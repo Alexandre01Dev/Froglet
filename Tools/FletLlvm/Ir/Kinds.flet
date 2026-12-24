@@ -1781,9 +1781,9 @@ export class Kinds {
         return fact;
     }
 
-    /// How a value is tested for type constant `index` by the number of its class, record or enum (typeOrders): the
-    /// first number that passes times 65536, plus how many do, times 16, plus the runtime's kind of what passes (4, 8 or
-    /// 9). 0 when its name may accept anything else.
+    /// How a value is tested for type constant `index` by the number of its class, of its record or of its enum's variant,
+    /// less 31 (FullEmitter.classOrder): the first that passes times 65536, plus how many do, times 16, plus the runtime's
+    /// kind of what passes (4, 8 or 9). 0 when its name may accept anything else.
     fun typeTest(index: Int): Int {
         if (index < 0 || index >= this.typeFacts.length || this.orders.length >= 65535) {
             return 0;
@@ -1801,11 +1801,22 @@ export class Kinds {
             return 0;
         }
         if (base == 9) {
-            return if (this.first[k] < 0) 0 else ((this.first[k] + 1) * 65536 + this.last[k] - this.first[k] + 1) * 16 + 9;
+            return if (!this.everyOrdered()) 0 else ((this.first[k] + 1) * 65536 + this.last[k] - this.first[k] + 1) * 16 + 9;
         }
-        Int at = if (base == 4) module.classes.length + k else module.classes.length + module.records.length + k;
-        // Its number alone: what markPlain says of the type stands above 16 bits (fletllvm_mod_types).
-        return (this.orders[at] % 65536 * 65536 + 1) * 16 + base;
+        var at = module.classes.length + 1;
+        if (base == 4) {
+            return ((at + k) * 65536 + 1) * 16 + base;
+        }
+        at += module.records.length;
+        for (e in 0..k) {
+            at += module.enums[e].variants.length;
+        }
+        return (at * 65536 + module.enums[k].variants.length) * 16 + base;
+    }
+
+    /// Whether every class has a number (numberClasses): not those that extend themselves.
+    fun everyOrdered(): Bool {
+        return !this.first.contains(-1);
     }
 
     /// The numbers of the module's types, its classes, records and enums in that order: a class's is followed by those
@@ -4107,7 +4118,7 @@ export class Kinds {
 export class Layout {
     var tags: List<Int> = [];
     var offsets: List<Int> = [];
-    var size: Int = 16;
+    var size: Int = 8;
 }
 
 export fun packedEnum(): Int { return 2147483648; }
@@ -4188,6 +4199,8 @@ export class Facts {
     var tests: Map<Int, Int> = {};
     /// Kinds.typeOrders.
     var orders: List<Int> = [];
+    /// Kinds.everyOrdered.
+    var ordered: Bool = false;
     /// Whether the code checks each value it takes for granted (FullWriter.fromMemory), to test this file.
     var check: Bool = false;
     // The program's own threshold of the cycle collector, in candidates; 0: the runtime's.
@@ -4214,6 +4227,7 @@ export fun factsFrom(kinds: Kinds): Facts {
     facts.targets = kinds.targets;
     facts.reached = kinds.reached;
     facts.orders = kinds.orders;
+    facts.ordered = kinds.everyOrdered();
     facts.layouts = kinds.layouts();
     Int records = module.records.length;
     for (t in 0..records + module.enums.length) {
@@ -4278,11 +4292,6 @@ export fun factsFrom(kinds: Kinds): Facts {
         facts.fields.add(found);
     }
     List<Int> ops = module.ops;
-    // Whether anything asks for the error a handler received again: a bare throw, or a finally that an error reached.
-    var rethrown = false;
-    for (ip in 0..ops.length) {
-        rethrown = rethrown || (ops[ip] == 53 && module.operands[ip] != 0 && kinds.kinds[ip] > 0);
-    }
     for (ip in 0..ops.length) {
         Int op = ops[ip];
         var place = 0;
@@ -4310,8 +4319,8 @@ export fun factsFrom(kinds: Kinds): Facts {
                     cell = list;
                 }
             } else if (op == 50 || op == 52) {
-                // EnterTry, LeaveCatch: 1 when nothing does, and the errors need not be kept for it.
-                facts.flags[ip] = if (rethrown) 0 else 1;
+                // EnterTry, LeaveCatch: 1 when no error is asked again of the runtime (Handlers.flet).
+                facts.flags[ip] = if (module.rethrows) 0 else 1;
             } else if (op == 15 && kinds.structCopied(ip) >= 0) {
                 facts.choices[ip] = [kinds.structCopied(ip)];
             } else if (op == 64) {

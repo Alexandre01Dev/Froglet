@@ -45,8 +45,7 @@ entry is in its slot and owned, as the code before this had it.
 
 ## Fields (stage 3)
 
-A field read or write of an object whose class is exactly the field's class (its class pointer is the one the module
-registered at that index) is a load or a store at the field's offset, with the retain and release it needs; a
+A field read or write of an object whose class is exactly the field's class (by the number in its header, stage 5) is a load or a store at the field's offset, with the retain and release it needs; a
 subclass, a value that is not an object, or a class registered elsewhere takes the runtime's path. The offsets the
 emitter relies on are checked by `_Static_assert`s in `fletllvm-full-rt.c`.
 
@@ -137,12 +136,17 @@ does not know (a callback of the runtime, an extern function, another thread) ma
   Set, a Deque, a PriorityQueue, a sorted, persistent or slot map holds its keys and values the same way. The form is a
   number (`Kinds.typed`), the same in the emitter and in `runtime/fletllvm-collections.h`.
 - A field of an object, and a part of a record or an enum value in a cell, takes 8 bytes when all the program puts in it has
-  one kind, a Bool one byte, and 16 bytes with its tag otherwise (`Kinds.layouts`). What may be absent is then a null
+  one kind, and 16 bytes with its tag otherwise (`Kinds.layouts`). What may be absent is then a null
   address, so an Int or a Float that may be null keeps its tag. An enum value keeps its variant in the byte of its address
   that no system uses. The module gives the runtime the same table (`fletllvm_mod_places`, `FrogletPlace` in
   `Froglet/Native/froglet-rt.h`), for what goes through every cell: the counts, the cycle collector, equality, hashing,
   printing and parcels between threads. Writing a value of another kind there, which only a mistake of the analysis could
   do, ends the program with a message.
+- The header of an object, a record or an enum value takes 8 bytes: its count, the cycle collector's state, and the number of
+  its type in `froglet_definitions` (`FROGLET_SHORT_CELLS` in `Froglet/Native/froglet-rt.h`). The classes come first, a class
+  followed by those that extend it, then the records, then the variants of the enums (`FullEmitter.classOrder`,
+  `fletllvm_number_types`): `is` compares the number with one range, and reads nothing else. A program has at most 65,504
+  types. The runtime files compiled without that option keep the header of 16 bytes, for the C# compiler.
 - `Ir/Constructors.flet` finds the fields that every constructor sets before anything can read them: their first null is
   not a value of the program, and they take 8 bytes without being called absent.
 - A List whose elements all have a cell and one kind (Strings, objects, records, enum values, lists, maps, functions) holds
@@ -188,14 +192,23 @@ functions named with `_any`. When clang cannot, or on Windows, the program calls
 A program that names no worker function is linked with a runtime built without `FROGLET_RT_WORKERS`: its state is then
 plain variables, not a thread's own.
 
+The frog that builds the next one may be older: it writes its own code and links it with the runtime files of the tree. Such
+a frog does not say `FROGLET_SHORT_CELLS`; the runtime then keeps the long header, and `fletllvm-older.h` the functions whose
+parameters have changed since.
+
 In a program of one unit, and for a function that only its unit calls, the direct entry is `internal`: clang writes it in
 its callers and drops it.
 
 ## Errors
 
 `Error("CODE", "text")` of two constants is one cell, made once. A throw keeps the very Error it was given
-(`fletllvm_thrown`) and the handler receives it (`fletllvm_catch`). The stack a bare `throw;` reads is kept only in a program
-that has one.
+(`fletllvm_thrown`) and the handler receives it (`fletllvm_catch`).
+
+A bare `throw;`, and the end of a `finally` that an error went through, throw the error of the handler they are in. The
+bytecode only says "the one caught last". `Ir/Handlers.flet` gives each such handler a local that holds its error, before
+anything is worked out: a handler left by `return`, `break` or `continue` leaves nothing behind, and what runs in a handler
+does not change what it throws again. The runtime's stack of caught errors is only for code whose handlers the pass cannot
+tell apart, which the compiler does not write.
 
 ## Measures
 

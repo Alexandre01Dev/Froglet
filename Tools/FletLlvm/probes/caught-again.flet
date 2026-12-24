@@ -1,0 +1,119 @@
+// What a bare `throw;` and the end of a `finally` throw again (Ir/Handlers.flet): the handler's own error, whatever ran since,
+// whichever way the handlers inside it were left, and whatever was stored in the parameter.
+import std.{sleep};
+
+class Lost extends Error {
+    var place: Int = 0;
+    init(place: Int) { this.code = "LOST"; this.message = "lost at ${place}"; this.place = place; }
+}
+
+fun fail(text: String): Int { throw Error("A", text); }
+fun returns(): Int { try { return fail("inner"); } catch (e: Error) { return 1; } }
+
+fun afterReturn() { try { fail("outer"); } catch (e: Error) { Int n = returns(); throw; } }
+fun afterBreak() {
+    try { fail("one"); } catch (e: Error) {
+        while (true) { try { fail("two"); } catch (x: Error) { break; } }
+        throw;
+    }
+}
+fun afterContinue(): Int {
+    var n = 0;
+    try { fail("one"); } catch (e: Error) {
+        for (i in 0..3) { try { fail("two ${i}"); } catch (x: Error) { n += 1; continue; } }
+        if (n == 3) { throw; }
+    }
+    return n;
+}
+fun assigned() {
+    try { fail("a"); } catch (e: Error) {
+        e = Error("B", "b");
+        print("now ${e.message}");
+        throw;
+    }
+}
+fun captured(): fun(): String {
+    fun(): String said = fun(): String => "";
+    try { fail("kept"); } catch (e: Error) {
+        said = fun(): String { String was = e.message; e = Error("C", "changed"); return was; };
+        print(said(), e.message);
+        try { throw; } catch (again: Error) { print("again ${again.message}"); }
+    }
+    return said;
+}
+fun typed(n: Int): String {
+    try {
+        if (n == 0) { throw Lost(7); }
+        fail("typed");
+    } catch (e: Lost) {
+        if (e.place > 5) { throw; }
+        return "small";
+    }
+    return "never";
+}
+fun either(n: Int): String {
+    try {
+        if (n == 0) { throw Lost(n); }
+        fail("either ${n}");
+    } catch (e: Lost) {
+        return "lost ${e.place}";
+    } catch (e: Error) {
+        if (e is Lost) { return "never"; }
+        if (n < 2) { return e.message; }
+        throw;
+    }
+    return "never";
+}
+fun closing(n: Int): Int {
+    try {
+        try { return fail("closing ${n}"); } finally {
+            try { fail("while closing"); } catch (e: Error) { print("closed after ${e.message}"); }
+        }
+    } catch (e: Error) {
+        print("then ${e.message}");
+        try { throw; } finally { print("last"); }
+    }
+}
+fun deferred() {
+    defer print("deferred", returns());
+    fail("in a block");
+}
+async fun waits() {
+    try { await sleep(1ms); fail("late"); } catch (e: Error) {
+        await sleep(1ms);
+        print("caught ${e.message}", returns());
+        throw;
+    }
+}
+fun told(name: String, run: fun(): Void) {
+    try { run(); print(name, "nothing"); } catch (e: Error) { print(name, e.code, e.message, e is Lost); }
+}
+
+told("return", fun(): Void { afterReturn(); });
+told("break", fun(): Void { afterBreak(); });
+told("continue", fun(): Void { print(afterContinue()); });
+told("assigned", fun(): Void { assigned(); });
+print(captured()());
+told("typed", fun(): Void { print(typed(0)); });
+told("other type", fun(): Void { print(typed(1)); });
+for (n in 0..3) { told("either", fun(): Void { print(either(n)); }); }
+told("finally", fun(): Void { print(closing(1)); });
+told("defer", fun(): Void { deferred(); });
+
+// The same at the top level, where the parameter is a global.
+var rounds = 0;
+while (rounds < 3) {
+    rounds += 1;
+    try {
+        try { fail("top ${rounds}"); } catch (e: Error) {
+            Int n = returns();
+            e = Error("B", "other");
+            if (rounds == 2) { continue; }
+            throw;
+        }
+    } catch (e: Error) { print("top", e.message); }
+}
+async fun last() {
+    try { await waits(); } catch (e: Error) { print("async", e.message); }
+}
+last().detach();

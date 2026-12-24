@@ -682,14 +682,58 @@ struct FrogletRecordDef {
     /* Whether a value of it can be on a cycle: the runtime then marks the ones it makes (FROGLET_AUX_CYCLIC). The C
      * backend, which marks them itself, leaves it false. */
     bool cyclic;
+    /* Its place in froglet_definitions, for a program of short cells (FROGLET_SHORT_CELLS). */
+    uint16_t number;
     /* Where each field is, when some take less than a FrogletValue; `cell_size` is then the cell's. NULL: see `slots`. */
     const FrogletPlace *places;
 };
 
 /*
+ * FROGLET_SHORT_CELLS: a program the Froglet-written back end wrote. The header of its objects, records and enum values
+ * takes 8 bytes: the count, the collector's state, and the number of the class or definition, its place in
+ * froglet_definitions, instead of its address. Every file of the
+ * runtime is compiled with it or none is. Without it, as for the C# compiler and for a frog older than it, the header has
+ * the address and takes 16. Both are read through froglet_definition_of and froglet_class_of.
+ */
+#if defined(FROGLET_SHORT_CELLS)
+#define FROGLET_DEFINITIONS 65536
+/* Written before the program's first cell is made, by its main thread alone. 0: no definition. */
+FROGLET_RT_DATA const void *froglet_definitions[FROGLET_DEFINITIONS];
+/* The runtime's own, at their numbers; what makes the program's types numbers them after. */
+FROGLET_RT_API void froglet_number_definitions(void);
+
+/* The numbers of the runtime's own classes and definitions; those of a program's types come after them. */
+enum {
+    FROGLET_NUMBER_FUTURE = 1,
+    FROGLET_NUMBER_FUTURE_LINK,
+    FROGLET_NUMBER_WORKER,
+    FROGLET_NUMBER_CHANNEL,
+    FROGLET_NUMBER_WORKER_STEP,
+    FROGLET_NUMBER_REFERENCE,
+    FROGLET_NUMBER_CELL_BOX,
+    FROGLET_NUMBER_JSON_DOCUMENT,
+    FROGLET_NUMBER_JSON,
+    FROGLET_NUMBER_ERROR,
+    FROGLET_NUMBER_CONSTANT_ERROR,
+    FROGLET_NUMBER_FIRST = 32
+};
+#define FROGLET_NUMBERED(name) .number = FROGLET_NUMBER_##name
+#else
+#define FROGLET_NUMBERED(name) .number = 0
+#endif
+
+/*
  * A record's header, named so that a generated cell with typed fields can declare it as its first member
  * and share this layout by construction rather than by assuming two structs agree.
  */
+#if defined(FROGLET_SHORT_CELLS)
+typedef struct FrogletRecordHeader {
+    int32_t references;
+    uint8_t collector;
+    uint8_t reserved;
+    uint16_t number;
+} FrogletRecordHeader;
+#else
 typedef struct FrogletRecordHeader {
     int32_t references;
     /* Sixteen bits are plenty for a record's fields, and the two bytes they leave hold the cycle collector's
@@ -708,6 +752,7 @@ typedef struct FrogletRecordHeader {
         struct FrogletRecord *pool_next;
     };
 } FrogletRecordHeader;
+#endif
 
 typedef struct FrogletRecord {
     FrogletRecordHeader header;
@@ -716,9 +761,43 @@ typedef struct FrogletRecord {
     FrogletValue fields[];
 } FrogletRecord;
 
+static inline const FrogletRecordDef *froglet_definition_of(const FrogletRecord *record) {
+#if defined(FROGLET_SHORT_CELLS)
+    return (const FrogletRecordDef *)froglet_definitions[record->header.number];
+#else
+    return record->header.definition;
+#endif
+}
+
+static inline int32_t froglet_field_count_of(const FrogletRecord *record) {
+#if defined(FROGLET_SHORT_CELLS)
+    return froglet_definition_of(record)->field_count;
+#else
+    return record->header.field_count;
+#endif
+}
+
+static inline void froglet_header_define(FrogletRecordHeader *header, const FrogletRecordDef *definition) {
+#if defined(FROGLET_SHORT_CELLS)
+    header->number = definition->number;
+#else
+    header->field_count = (int16_t)definition->field_count;
+    header->definition = definition;
+#endif
+}
+
+/* The link of a cell on a free list to the next: its second word, which a header or a part had. */
+static inline FrogletRecord **froglet_pool_link(FrogletRecord *cell) {
+    return (FrogletRecord **)(void *)((char *)cell + 8);
+}
+
+/* What a cell takes at the least: a free one holds a link after its first word. */
+#define FROGLET_SMALLEST_CELL 16u
+
 /* The size of a cell. Declared here because the pool keys on it. */
 static inline size_t froglet_record_size(int32_t field_count) {
-    return sizeof(FrogletRecord) + (size_t)field_count * sizeof(FrogletValue);
+    size_t size = sizeof(FrogletRecord) + (size_t)field_count * sizeof(FrogletValue);
+    return size < FROGLET_SMALLEST_CELL ? FROGLET_SMALLEST_CELL : size;
 }
 
 /* A typed layout states its own size; the uniform one is computed from the field count. */
@@ -857,6 +936,8 @@ struct FrogletClassDef {
     const FrogletPlace *places;
     const uint32_t *reference_tags;
     uint16_t place_count;
+    /* Its place in froglet_definitions (FROGLET_SHORT_CELLS). */
+    uint16_t number;
 };
 
 /* The `order` of a class whose instances are the virtual machine's native objects (a Json): they never cross to another
@@ -891,14 +972,35 @@ typedef struct FrogletObject {
     /* Set while this object's `equals` hook runs (bit 0), its `toString` (bit 1) or its `hashCode` (bit 2): a
      * hook running on its own receiver again is refused, as the virtual machine refuses it (FLET2601). */
     uint8_t hooks;
+#if defined(FROGLET_SHORT_CELLS)
+    uint16_t number;
+#else
     uint16_t reserved;
     const FrogletClassDef *klass;
+#endif
 } FrogletObject;
+
+static inline const FrogletClassDef *froglet_class_of(const FrogletObject *object) {
+#if defined(FROGLET_SHORT_CELLS)
+    return (const FrogletClassDef *)froglet_definitions[object->number];
+#else
+    return object->klass;
+#endif
+}
+
+static inline void froglet_object_define(FrogletObject *object, const FrogletClassDef *klass) {
+#if defined(FROGLET_SHORT_CELLS)
+    object->number = klass->number;
+#else
+    object->reserved = 0;
+    object->klass = klass;
+#endif
+}
 
 /* A boxed struct's value struct, where its cell holds it (FrogletClassDef.value_layout). */
 static inline const char *froglet_struct_members(FrogletValue value) {
     const FrogletObject *object = (const FrogletObject *)value.payload.reference;
-    return (const char *)object + object->klass->value_offset;
+    return (const char *)object + froglet_class_of(object)->value_offset;
 }
 
 /*
@@ -1203,13 +1305,13 @@ static inline void froglet_place_clear(void *at, uint32_t tag) {
 
 /* Field `index` of a record or an enum value that has no `slots`: borrowed, and put there (froglet_place_write). */
 static inline FrogletValue froglet_record_part(const FrogletRecord *record, int32_t index) {
-    const FrogletPlace *places = record->header.definition->places;
+    const FrogletPlace *places = froglet_definition_of(record)->places;
     return places == NULL ? record->fields[index]
         : froglet_place_read((const char *)record + places[index].offset, places[index].tag);
 }
 
 static inline void froglet_record_set_part(FrogletRecord *record, int32_t index, FrogletValue value) {
-    const FrogletPlace *places = record->header.definition->places;
+    const FrogletPlace *places = froglet_definition_of(record)->places;
     if (places == NULL)
         record->fields[index] = value;
     else
@@ -1222,17 +1324,17 @@ static inline uint32_t froglet_reference_tag(const FrogletClassDef *klass, uint1
 }
 
 static inline FrogletValue froglet_reference_part(const FrogletObject *object, uint16_t index) {
-    const FrogletClassDef *klass = object->klass;
+    const FrogletClassDef *klass = froglet_class_of(object);
     return froglet_place_read((const char *)object + klass->reference_offsets[index], froglet_reference_tag(klass, index));
 }
 
 static inline void froglet_reference_set(FrogletObject *object, uint16_t index, FrogletValue value) {
-    const FrogletClassDef *klass = object->klass;
+    const FrogletClassDef *klass = froglet_class_of(object);
     froglet_place_write((char *)object + klass->reference_offsets[index], froglet_reference_tag(klass, index), value);
 }
 
 static inline void froglet_reference_clear(FrogletObject *object, uint16_t index) {
-    const FrogletClassDef *klass = object->klass;
+    const FrogletClassDef *klass = froglet_class_of(object);
     froglet_place_clear((char *)object + klass->reference_offsets[index], froglet_reference_tag(klass, index));
 }
 
@@ -1434,8 +1536,8 @@ FROGLET_MAYBE_UNUSED static void froglet_release_child(FrogletValue child) {
 FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record) {
     while (record != NULL) {
         FrogletRecord *next = NULL;
-        const FrogletRecordDef *definition = record->header.definition;
-        int32_t field_count = record->header.field_count;
+        const FrogletRecordDef *definition = froglet_definition_of(record);
+        int32_t field_count = froglet_field_count_of(record);
 
         /* A typed layout holds only non-nullable scalars, so there is nothing in it to release. The
          * fields of a uniform one are decremented here rather than through froglet_release: calling the
@@ -1492,7 +1594,7 @@ FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record) {
         int32_t pool_class = froglet_pool_class(froglet_cell_size(definition));
         if (pool_class < FROGLET_POOL_CLASSES &&
                 froglet_pool_depth[pool_class] < froglet_pool_capacity) {
-            record->header.pool_next = froglet_pool[pool_class];
+            *froglet_pool_link(record) = froglet_pool[pool_class];
             froglet_pool[pool_class] = record;
             froglet_pool_depth[pool_class]++;
         } else {
@@ -1546,7 +1648,7 @@ FROGLET_MAYBE_UNUSED static void froglet_release_list(FrogletList *list) {
     int32_t pool_class = froglet_pool_class(block);
     if (pool_class < FROGLET_POOL_CLASSES && froglet_pool_depth[pool_class] < froglet_pool_capacity) {
         FrogletRecord *cell = (FrogletRecord *)(void *)list;
-        cell->header.pool_next = froglet_pool[pool_class];
+        *froglet_pool_link(cell) = froglet_pool[pool_class];
         froglet_pool[pool_class] = cell;
         froglet_pool_depth[pool_class]++;
     } else {
@@ -1589,7 +1691,7 @@ static inline FrogletValue froglet_take(FrogletValue *slot) {
 
 /* The receiver check the virtual machine makes before every record operation: nominal, by definition. */
 static inline bool froglet_is_record_of(FrogletValue value, const FrogletRecordDef *definition) {
-    return value.kind == FROGLET_RECORD && froglet_as_record(value)->header.definition == definition;
+    return value.kind == FROGLET_RECORD && froglet_definition_of(froglet_as_record(value)) == definition;
 }
 
 #define FROGLET_KIND_MISMATCH "FLET9031"
@@ -1635,7 +1737,7 @@ static inline FrogletValue froglet_record_new_bare(
 
     if (pool_class < FROGLET_POOL_CLASSES && froglet_pool[pool_class] != NULL) {
         record = froglet_pool[pool_class];
-        froglet_pool[pool_class] = record->header.pool_next;
+        froglet_pool[pool_class] = *froglet_pool_link(record);
         froglet_pool_depth[pool_class]--;
         FROGLET_ON_REUSE();
     } else {
@@ -1650,10 +1752,9 @@ static inline FrogletValue froglet_record_new_bare(
     FROGLET_ON_LIVE();
     FROGLET_ON_BORN(record, definition->name);
     record->header.references = 1;
-    record->header.field_count = (int16_t)definition->field_count;
     record->header.collector = 0;
     record->header.reserved = 0;
-    record->header.definition = definition;
+    froglet_header_define(&record->header, definition);
 
     /* native-objects: a record that can be on a cycle is marked by the code that builds it, which knows its
      * type statically, or by its definition; froglet_record_copy and froglet_record_with pass the mark on. */
@@ -1801,7 +1902,7 @@ static inline FrogletValue froglet_list_new(
     FrogletList *list;
     if (pool_class < FROGLET_POOL_CLASSES && froglet_pool[pool_class] != NULL) {
         list = (FrogletList *)(void *)froglet_pool[pool_class];
-        froglet_pool[pool_class] = froglet_pool[pool_class]->header.pool_next;
+        froglet_pool[pool_class] = *froglet_pool_link(froglet_pool[pool_class]);
         froglet_pool_depth[pool_class]--;
         FROGLET_ON_REUSE();
     } else {
@@ -1979,13 +2080,13 @@ static inline FROGLET_ALWAYS_INLINE bool froglet_check_accepts(const FrogletFiel
             return value.kind == FROGLET_INTEGER || value.kind == FROGLET_FLOAT;
         case FROGLET_CHECK_RECORD:
             return value.kind == FROGLET_RECORD &&
-                froglet_as_record(value)->header.definition == check->record;
+                froglet_definition_of(froglet_as_record(value)) == check->record;
         /* native-objects: a class contract accepts the classes the compiler found assignable to it; a
          * function contract, a function whose signature is the same interned text. */
         case FROGLET_CHECK_CLASS:
             return value.kind == FROGLET_OBJECT && froglet_class_set_contains(
                 (const FrogletClassSet *)(const void *)check->record,
-                ((const FrogletObject *)value.payload.reference)->klass);
+                froglet_class_of((const FrogletObject *)value.payload.reference));
         case FROGLET_CHECK_FUNCTION:
             return value.kind == FROGLET_FUNCTION &&
                 (const void *)((const FrogletClosure *)value.payload.reference)->definition->signature ==
@@ -2010,14 +2111,14 @@ static inline FROGLET_ALWAYS_INLINE bool froglet_check_accepts(const FrogletFiel
             return froglet_check_accepts_result((const FrogletResultCheck *)(const void *)check->record, value);
         case FROGLET_CHECK_ERROR:
             return value.kind == FROGLET_ERROR ||
-                (value.kind == FROGLET_OBJECT && ((const FrogletObject *)value.payload.reference)->klass->error_code != 0);
+                (value.kind == FROGLET_OBJECT && froglet_class_of((const FrogletObject *)value.payload.reference)->error_code != 0);
         case FROGLET_CHECK_FUTURE:
             return value.kind == FROGLET_OBJECT &&
-                ((const FrogletObject *)value.payload.reference)->klass == &froglet_future_class;
+                froglet_class_of((const FrogletObject *)value.payload.reference) == &froglet_future_class;
         case FROGLET_CHECK_ENUM: {
             if (value.kind != FROGLET_ENUM)
                 return false;
-            const FrogletRecordDef *variant = froglet_as_record(value)->header.definition;
+            const FrogletRecordDef *variant = froglet_definition_of(froglet_as_record(value));
             for (int32_t index = 0; index < check->kind; index++)
                 if (variant == &check->record[index])
                     return true;
@@ -2058,7 +2159,7 @@ static inline FROGLET_ALWAYS_INLINE bool froglet_check_accepts(const FrogletFiel
 static inline bool froglet_record_init_field(
         FrogletValue record, int32_t index, FrogletValue value, FrogletStatus *status) {
     FrogletRecord *cell = froglet_as_record(record);
-    const FrogletRecordDef *definition = cell->header.definition;
+    const FrogletRecordDef *definition = froglet_definition_of(cell);
     if (!froglet_check_accepts(&definition->field_checks[index], value)) {
         froglet_fail(status, FROGLET_FIELD_CONTRACT, "A Froglet record field rejected a value.");
         return false;
@@ -2076,7 +2177,7 @@ static inline bool froglet_record_init_field(
 /* Reads a field. The result is retained, so it is owned by whoever asked for it like any other value. */
 static inline FrogletValue froglet_record_field(FrogletValue record, int32_t index) {
     FrogletRecord *cell = froglet_as_record(record);
-    const FrogletRecordDef *definition = cell->header.definition;
+    const FrogletRecordDef *definition = froglet_definition_of(cell);
     /* A typed field is a scalar, so there is no count to take. */
     return definition->slots != NULL
         ? froglet_slot_read(cell, &definition->slots[index])
@@ -2093,7 +2194,7 @@ static inline FrogletValue froglet_record_field(FrogletValue record, int32_t ind
  */
 static inline FrogletValue froglet_record_field_borrowed(FrogletValue record, int32_t index) {
     FrogletRecord *cell = froglet_as_record(record);
-    const FrogletRecordDef *definition = cell->header.definition;
+    const FrogletRecordDef *definition = froglet_definition_of(cell);
     return definition->slots != NULL
         ? froglet_slot_read(cell, &definition->slots[index])
         : froglet_record_part(cell, index);
@@ -2102,13 +2203,13 @@ static inline FrogletValue froglet_record_field_borrowed(FrogletValue record, in
 /* A second record over the same fields, which is what the virtual machine's record copy produces. */
 static inline FrogletValue froglet_record_copy(FrogletValue source, FrogletStatus *status) {
     FrogletRecord *from = froglet_as_record(source);
-    FrogletValue copy = froglet_record_new_bare(from->header.definition, status);
+    FrogletValue copy = froglet_record_new_bare(froglet_definition_of(from), status);
     if (froglet_failed(status))
         return copy;
     copy.auxiliary = source.auxiliary; /* native-objects: the copy can be on a cycle when the original can. */
 
     FrogletRecord *to = froglet_as_record(copy);
-    const FrogletRecordDef *definition = from->header.definition;
+    const FrogletRecordDef *definition = froglet_definition_of(from);
     if (definition->slots != NULL) {
         /* Nothing in a typed cell holds a count, so the payload copies wholesale. */
         size_t payload = froglet_cell_size(definition) - sizeof(FrogletRecordHeader);
@@ -2117,7 +2218,7 @@ static inline FrogletValue froglet_record_copy(FrogletValue source, FrogletStatu
         return copy;
     }
 
-    for (int32_t index = 0; index < from->header.field_count; index++)
+    for (int32_t index = 0; index < froglet_field_count_of(from); index++)
         froglet_record_set_part(to, index, froglet_retain(froglet_record_part(from, index)));
     return copy;
 }
@@ -2126,18 +2227,18 @@ static inline FrogletValue froglet_record_copy(FrogletValue source, FrogletStatu
 static inline FrogletValue froglet_record_with(
         FrogletValue source, int32_t index, FrogletValue value, FrogletStatus *status) {
     FrogletRecord *from = froglet_as_record(source);
-    if (!froglet_check_accepts(&from->header.definition->field_checks[index], value)) {
+    if (!froglet_check_accepts(&froglet_definition_of(from)->field_checks[index], value)) {
         froglet_fail(status, FROGLET_FIELD_CONTRACT, "A Froglet record field rejected a value.");
         return froglet_null();
     }
 
-    FrogletValue updated = froglet_record_new_bare(from->header.definition, status);
+    FrogletValue updated = froglet_record_new_bare(froglet_definition_of(from), status);
     if (froglet_failed(status))
         return updated;
     updated.auxiliary = source.auxiliary; /* native-objects: as for a copy. */
 
     FrogletRecord *to = froglet_as_record(updated);
-    const FrogletRecordDef *definition = from->header.definition;
+    const FrogletRecordDef *definition = froglet_definition_of(from);
     if (definition->slots != NULL) {
         size_t payload = froglet_cell_size(definition) - sizeof(FrogletRecordHeader);
         memcpy((char *)to + sizeof(FrogletRecordHeader), (const char *)from + sizeof(FrogletRecordHeader),
@@ -2146,7 +2247,7 @@ static inline FrogletValue froglet_record_with(
         return updated;
     }
 
-    for (int32_t field = 0; field < from->header.field_count; field++) {
+    for (int32_t field = 0; field < froglet_field_count_of(from); field++) {
         froglet_record_set_part(to, field, froglet_retain(field == index ? value : froglet_record_part(from, field)));
     }
     return updated;
@@ -2259,9 +2360,9 @@ static inline bool froglet_equals(FrogletValue left, FrogletValue right) {
             case FROGLET_OBJECT: {
                 if (left.payload.reference == right.payload.reference)
                     return true;
-                const FrogletClassDef *klass = ((const FrogletObject *)left.payload.reference)->klass;
+                const FrogletClassDef *klass = froglet_class_of((const FrogletObject *)left.payload.reference);
                 if (klass->value_layout != NULL && klass->equals == NULL &&
-                    klass == ((const FrogletObject *)right.payload.reference)->klass)
+                    klass == froglet_class_of((const FrogletObject *)right.payload.reference))
                     return froglet_typed_payload_equals(klass->value_layout, froglet_struct_members(left),
                         froglet_struct_members(right));
                 return false;
@@ -2302,8 +2403,8 @@ static inline bool froglet_equals(FrogletValue left, FrogletValue right) {
         FrogletRecord *b = froglet_as_record(right);
         if (a == b)
             return true;
-        const FrogletRecordDef *definition = a->header.definition;
-        if (definition != b->header.definition)
+        const FrogletRecordDef *definition = froglet_definition_of(a);
+        if (definition != froglet_definition_of(b))
             return false;
 
         /* A typed cell holds scalars and inline records: compare them where they lie, which keeps the
@@ -2312,11 +2413,11 @@ static inline bool froglet_equals(FrogletValue left, FrogletValue right) {
             return froglet_typed_payload_equals(definition,
                 (const char *)a + sizeof(FrogletRecordHeader), (const char *)b + sizeof(FrogletRecordHeader));
 
-        for (int32_t index = 1; index < a->header.field_count; index++) {
+        for (int32_t index = 1; index < froglet_field_count_of(a); index++) {
             if (!froglet_equals(froglet_record_part(a, index), froglet_record_part(b, index)))
                 return false;
         }
-        if (a->header.field_count == 0)
+        if (froglet_field_count_of(a) == 0)
             return true;
         left = froglet_record_part(a, 0);
         right = froglet_record_part(b, 0);
@@ -2554,7 +2655,7 @@ static inline void *froglet_cell_take(size_t size, const char *type, FrogletStat
     void *cell;
     if (pool_class < FROGLET_POOL_CLASSES && froglet_pool[pool_class] != NULL) {
         FrogletRecord *pooled = froglet_pool[pool_class];
-        froglet_pool[pool_class] = pooled->header.pool_next;
+        froglet_pool[pool_class] = *froglet_pool_link(pooled);
         froglet_pool_depth[pool_class]--;
         FROGLET_ON_REUSE();
         cell = pooled;
@@ -2578,7 +2679,7 @@ static inline void froglet_cell_give_back(void *cell, size_t size) {
     int32_t pool_class = froglet_pool_class(size);
     if (pool_class < FROGLET_POOL_CLASSES && froglet_pool_depth[pool_class] < froglet_pool_capacity) {
         FrogletRecord *pooled = (FrogletRecord *)cell;
-        pooled->header.pool_next = froglet_pool[pool_class];
+        *froglet_pool_link(pooled) = froglet_pool[pool_class];
         froglet_pool[pool_class] = pooled;
         froglet_pool_depth[pool_class]++;
     } else {
@@ -2608,8 +2709,7 @@ static inline FrogletValue froglet_object_new(const FrogletClassDef *klass, Frog
     object->references = 1;
     object->collector = 0;
     object->hooks = 0;
-    object->reserved = 0;
-    object->klass = klass;
+    froglet_object_define(object, klass);
     for (uint16_t index = 0; index < klass->reference_count; index++)
         froglet_reference_clear(object, index);
 
@@ -2622,12 +2722,12 @@ static inline FrogletValue froglet_object_new(const FrogletClassDef *klass, Frog
 
 /* Whether a value is an instance of a class, for the receiver check a dynamic receiver needs. */
 static inline bool froglet_is_object_of(FrogletValue value, const FrogletClassDef *klass) {
-    return value.kind == FROGLET_OBJECT && froglet_as_object(value)->klass == klass;
+    return value.kind == FROGLET_OBJECT && froglet_class_of(froglet_as_object(value)) == klass;
 }
 
 /* Whether a value is an instance of one of a set of classes: a class and its subclasses, an interface's. */
 static inline bool froglet_is_instance(FrogletValue value, const FrogletClassSet *set) {
-    return value.kind == FROGLET_OBJECT && froglet_class_set_contains(set, froglet_as_object(value)->klass);
+    return value.kind == FROGLET_OBJECT && froglet_class_set_contains(set, froglet_class_of(froglet_as_object(value)));
 }
 
 /*
@@ -2650,7 +2750,7 @@ static inline FrogletMethod froglet_method_of(
         froglet_fail(status, FROGLET_NO_METHOD, "Method calls on Froglet objects require an object receiver.");
         return NULL;
     }
-    FrogletMethod method = froglet_as_object(receiver)->klass->methods[selector];
+    FrogletMethod method = froglet_class_of(froglet_as_object(receiver))->methods[selector];
     if (method == NULL)
         froglet_fail(status, FROGLET_NO_METHOD, "The receiver's class has no such method.");
     return method;
@@ -2662,7 +2762,7 @@ static inline FrogletMethod froglet_method_at(FrogletValue receiver, int32_t sel
         froglet_fail(status, FROGLET_NO_METHOD, "Method calls on Froglet objects require an object receiver.");
         return NULL;
     }
-    return froglet_as_object(receiver)->klass->methods[selector];
+    return froglet_class_of(froglet_as_object(receiver))->methods[selector];
 }
 
 /* A capture cell holding a scalar, with a count of one: the frame's. */
@@ -2813,8 +2913,7 @@ static inline FrogletValue froglet_object_frame(FrogletObject *object, const Fro
     object->references = FROGLET_FRAME_COUNT;
     object->collector = 0;
     object->hooks = 0;
-    object->reserved = 0;
-    object->klass = klass;
+    froglet_object_define(object, klass);
     FrogletValue value = froglet_null();
     value.payload.reference = object;
     value.kind = FROGLET_OBJECT;
@@ -2855,8 +2954,8 @@ FROGLET_MAYBE_UNUSED static bool froglet_equals_hooked(FrogletValue left, Frogle
     if (left.kind == FROGLET_OBJECT && right.kind == FROGLET_OBJECT) {
         if (left.payload.reference == right.payload.reference)
             return true;
-        const FrogletClassDef *klass = froglet_as_object(left)->klass;
-        if (klass != froglet_as_object(right)->klass)
+        const FrogletClassDef *klass = froglet_class_of(froglet_as_object(left));
+        if (klass != froglet_class_of(froglet_as_object(right)))
             return false;
         if (klass->equals == NULL && klass->value_layout != NULL)
             return froglet_typed_payload_equals(klass->value_layout, froglet_struct_members(left),
@@ -2869,12 +2968,12 @@ FROGLET_MAYBE_UNUSED static bool froglet_equals_hooked(FrogletValue left, Frogle
     FrogletRecord *b = froglet_as_record(right);
     if (a == b)
         return true;
-    if (a->header.definition != b->header.definition)
+    if (froglet_definition_of(a) != froglet_definition_of(b))
         return false;
     /* A typed cell holds no reference, so no object and no hook. */
-    if (a->header.definition->slots != NULL)
+    if (froglet_definition_of(a)->slots != NULL)
         return froglet_equals(left, right);
-    for (int32_t index = 0; index < a->header.field_count; index++) {
+    for (int32_t index = 0; index < froglet_field_count_of(a); index++) {
         if (!froglet_equals_hooked(froglet_record_part(a, index), froglet_record_part(b, index), status))
             return false;
         if (froglet_failed(status))
@@ -3125,7 +3224,7 @@ static inline FrogletValue froglet_enum_new(const FrogletRecordDef *variant, Fro
 }
 
 static inline bool froglet_is_variant(FrogletValue value, const FrogletRecordDef *variant) {
-    return value.kind == FROGLET_ENUM && froglet_as_record(value)->header.definition == variant;
+    return value.kind == FROGLET_ENUM && froglet_definition_of(froglet_as_record(value)) == variant;
 }
 
 /* The position of a boxed enum's variant in its enum's table, or -1 when the value is not of that enum. */
@@ -3135,7 +3234,7 @@ static inline int32_t froglet_variant_index(FrogletValue value, const FrogletRec
     /* The variants are one array, so a variant's index is its offset in it: no search. SyntaxKind has hundreds of
      * variants, and the loop this replaces made every test of a token's kind walk them. Compared as integers,
      * since a definition of another enum lies outside the array. */
-    uintptr_t offset = (uintptr_t)froglet_as_record(value)->header.definition - (uintptr_t)variants;
+    uintptr_t offset = (uintptr_t)froglet_definition_of(froglet_as_record(value)) - (uintptr_t)variants;
     if (offset >= (uintptr_t)count * sizeof(FrogletRecordDef) || offset % sizeof(FrogletRecordDef) != 0)
         return -1;
     return (int32_t)(offset / sizeof(FrogletRecordDef));
@@ -3147,7 +3246,7 @@ static inline FrogletValue froglet_enum_payload(FrogletValue value, int32_t inde
 }
 
 static inline bool froglet_enum_has_payload(FrogletValue value, int32_t index) {
-    return value.kind == FROGLET_ENUM && froglet_as_record(value)->header.field_count > index;
+    return value.kind == FROGLET_ENUM && froglet_field_count_of(froglet_as_record(value)) > index;
 }
 
 /* Ordinal equality of two static strings, which is .NET's string equality for text that encodes to UTF-8. */
@@ -3310,7 +3409,7 @@ typedef struct FrogletErrorCell {
 
 static const FrogletFieldCheck froglet_error_checks[1] = { { FROGLET_CHECK_ANY, 0, true, NULL } };
 FROGLET_MAYBE_UNUSED static const FrogletRecordDef froglet_error_definition = {
-    "Error", 0, froglet_error_checks, (uint16_t)sizeof(FrogletErrorCell), NULL
+    "Error", 0, froglet_error_checks, (uint16_t)sizeof(FrogletErrorCell), NULL, FROGLET_NUMBERED(ERROR)
 };
 
 static inline FrogletValue froglet_error_box(froglet_error_value error, FrogletStatus *status) {
@@ -3338,7 +3437,7 @@ static inline froglet_error_value froglet_error_of_object(
 /* native-objects: whether a dynamic value is an Error — a boxed one, or an instance of a class extending it. */
 static inline bool froglet_is_error_value(FrogletValue value) {
     return value.kind == FROGLET_ERROR ||
-        (value.kind == FROGLET_OBJECT && ((const FrogletObject *)value.payload.reference)->klass->error_code != 0);
+        (value.kind == FROGLET_OBJECT && froglet_class_of((const FrogletObject *)value.payload.reference)->error_code != 0);
 }
 
 static inline froglet_error_value froglet_error_unbox(FrogletValue value, FrogletStatus *status) {
@@ -3755,11 +3854,11 @@ static inline FrogletValue froglet_extern_nullable_pointer_result(void *pointer)
 /* The field an Error instance keeps its code or message in, borrowed. */
 static inline FrogletValue froglet_error_object_field(FrogletValue value, bool code) {
     const FrogletObject *object = (const FrogletObject *)value.payload.reference;
-    uint16_t offset = code ? object->klass->error_code : object->klass->error_message;
+    uint16_t offset = code ? froglet_class_of(object)->error_code : froglet_class_of(object)->error_message;
     uint32_t tag = FROGLET_PLACE_WIDE;
-    for (uint16_t index = 0; object->klass->places != NULL && index < object->klass->place_count; index++) {
-        if (object->klass->places[index].offset == offset)
-            tag = object->klass->places[index].tag;
+    for (uint16_t index = 0; froglet_class_of(object)->places != NULL && index < froglet_class_of(object)->place_count; index++) {
+        if (froglet_class_of(object)->places[index].offset == offset)
+            tag = froglet_class_of(object)->places[index].tag;
     }
     return froglet_place_read((const char *)object + offset, tag);
 }
@@ -3775,7 +3874,7 @@ static inline const char *froglet_error_object_text(FrogletValue value, bool cod
         *owned = froglet_text_to_cstr(froglet_as_text(field));
         return *owned;
     }
-    return ((const FrogletObject *)value.payload.reference)->klass->name;
+    return froglet_class_of((const FrogletObject *)value.payload.reference)->name;
 }
 
 /* An error-class instance as an Error: thrown, passed where an Error is expected, or read from an Any. */
@@ -4267,11 +4366,11 @@ static inline FrogletValue froglet_std_type_of(FrogletValue value, FrogletStatus
         case FROGLET_SORTED_SET: name = "SortedSet"; break;
         case FROGLET_SORTED_MAP: name = "SortedMap"; break;
         case FROGLET_SLOT_MAP: name = "SlotMap"; break;
-        case FROGLET_OBJECT: name = froglet_as_object(value)->klass->name; break;
-        case FROGLET_RECORD: name = froglet_as_record(value)->header.definition->name; break;
+        case FROGLET_OBJECT: name = froglet_class_of(froglet_as_object(value))->name; break;
+        case FROGLET_RECORD: name = froglet_definition_of(froglet_as_record(value))->name; break;
         case FROGLET_ENUM: {
             /* A variant's definition is named Enum.Variant: the enum's name is what precedes the last dot. */
-            const char *variant = froglet_as_record(value)->header.definition->name;
+            const char *variant = froglet_definition_of(froglet_as_record(value))->name;
             const char *dot = strrchr(variant, '.');
             if (dot == NULL) {
                 name = variant;
@@ -4441,7 +4540,7 @@ static inline bool froglet_element_overwrite_dynamic(const FrogletListDef *defin
         return true;
     }
     if (definition->element_kind == FROGLET_RECORD) {
-        if (value.kind == FROGLET_RECORD && froglet_as_record(value)->header.definition == definition->record) {
+        if (value.kind == FROGLET_RECORD && froglet_definition_of(froglet_as_record(value)) == definition->record) {
             memcpy(at, (const char *)froglet_as_record(value) + sizeof(FrogletRecordHeader), definition->element_size);
             return true;
         }
@@ -4855,7 +4954,7 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_dynamic_method(FrogletValue rec
         }
     }
     if (receiver.kind == FROGLET_OBJECT &&
-            ((const FrogletObject *)receiver.payload.reference)->klass == &froglet_future_class) {
+            froglet_class_of((const FrogletObject *)receiver.payload.reference) == &froglet_future_class) {
         if (count == 0 && strcmp(name, "detach") == 0)
             return froglet_null();
     }
@@ -5051,7 +5150,7 @@ FROGLET_RT_DATA const FrogletClassDef froglet_future_link_class;
 
 static inline bool froglet_is_future(FrogletValue value) {
     return value.kind == FROGLET_OBJECT &&
-        ((const FrogletObject *)value.payload.reference)->klass == &froglet_future_class;
+        froglet_class_of((const FrogletObject *)value.payload.reference) == &froglet_future_class;
 }
 
 /* The unit's boxed Result variants, by the index of Ok and of Err in the table. */

@@ -68,15 +68,15 @@ static const uint16_t fletllvm_json_references[1] = { (uint16_t)offsetof(FletLlv
 
 static const FrogletClassDef fletllvm_json_document_class = {
     "JsonDocument", (uint16_t)sizeof(FletLlvmJsonDocument), 2, false, fletllvm_json_document_references,
-    NULL, NULL, NULL, 0, 0, NULL, NULL, 0, FROGLET_CLASS_OF_HOST
+    NULL, NULL, NULL, 0, 0, NULL, NULL, 0, FROGLET_CLASS_OF_HOST, FROGLET_NUMBERED(JSON_DOCUMENT)
 };
 static const FrogletClassDef fletllvm_json_class = {
     "Json", (uint16_t)sizeof(FletLlvmJson), 1, false, fletllvm_json_references,
-    NULL, NULL, fletllvm_json_display, 0, 0, NULL, NULL, 0, FROGLET_CLASS_OF_HOST
+    NULL, NULL, fletllvm_json_display, 0, 0, NULL, NULL, 0, FROGLET_CLASS_OF_HOST, FROGLET_NUMBERED(JSON)
 };
 
 static inline bool fletllvm_is_json(const FrogletValue *value) {
-    return value->kind == FROGLET_OBJECT && froglet_as_object(*value)->klass == &fletllvm_json_class;
+    return value->kind == FROGLET_OBJECT && froglet_class_of(froglet_as_object(*value)) == &fletllvm_json_class;
 }
 
 /* ── Failures ────────────────────────────────────────────────────────────────────────────────────────────── */
@@ -115,7 +115,7 @@ static const char *fletllvm_json_kind_of(const FrogletValue *value) {
         case FROGLET_FUNCTION: return "Function";
         case FROGLET_ERROR: return "Error";
         case FROGLET_OBJECT: {
-            const FrogletClassDef *klass = froglet_as_object(*value)->klass;
+            const FrogletClassDef *klass = froglet_class_of(froglet_as_object(*value));
 #ifdef FROGLET_RT_WORKERS
             if (klass == &froglet_worker_class || klass == &froglet_channel_class || klass == &froglet_worker_step_class)
                 return "Shared";

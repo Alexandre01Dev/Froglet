@@ -11,6 +11,10 @@
 #define _GNU_SOURCE 1
 #endif
 #define FROGLET_RT_PRIVATE 1
+/* The header of 8 bytes that the code of FullEmitter reads and writes (froglet-rt.h). */
+#ifndef FROGLET_SHORT_CELLS
+#define FROGLET_SHORT_CELLS 1
+#endif
 #ifndef FLETLLVM_NO_MAIN
 #define FLETLLVM_NO_MAIN 1
 #endif
@@ -369,7 +373,7 @@ int32_t fletllvm_lib_enum_out(void *runtime, FletLlvmModule *mod, int32_t enum_i
         int32_t *result) {
     if (enum_index >= 0 && enum_index < mod->enum_count && value->kind == FROGLET_ENUM) {
         FletLlvmEnumDesc *e = &mod->enums[enum_index];
-        const FrogletRecordDef *definition = froglet_as_record(*value)->header.definition;
+        const FrogletRecordDef *definition = froglet_definition_of(froglet_as_record(*value));
         if (e->variant_defs != NULL && definition >= e->variant_defs && definition < e->variant_defs + e->variant_count) {
             if (result != NULL)
                 *result = (int32_t)(definition - e->variant_defs);
@@ -392,8 +396,8 @@ int32_t fletllvm_lib_record_in(void *runtime, FletLlvmModule *mod, int32_t recor
 int32_t fletllvm_lib_record_field(void *runtime, FletLlvmModule *mod, int32_t record_index, const FrogletValue *record,
         int32_t field, FrogletValue *out) {
     if (record_index < 0 || record_index >= mod->record_count || record->kind != FROGLET_RECORD ||
-            froglet_as_record(*record)->header.definition != &mod->records[record_index].rt_def ||
-            field < 0 || field >= froglet_as_record(*record)->header.definition->field_count)
+            froglet_definition_of(froglet_as_record(*record)) != &mod->records[record_index].rt_def ||
+            field < 0 || field >= froglet_definition_of(froglet_as_record(*record))->field_count)
         return froglet_lib_fail_text((FrogletLibRuntime *)runtime, FROGLET_KIND_MISMATCH,
             "The function's result is not the record it declares.");
     froglet_assign(out, froglet_record_part(froglet_as_record(*record), field));
@@ -439,8 +443,8 @@ int32_t fletllvm_lib_result(void *runtime, FrogletValue *value) {
     FrogletLibRuntime *state = (FrogletLibRuntime *)runtime;
     if (value->kind == FROGLET_ENUM) {
         FrogletRecord *record = froglet_as_record(*value);
-        const char *name = record->header.definition != NULL ? record->header.definition->name : NULL;
-        FrogletValue payload = record->header.definition->field_count > 0 ? froglet_record_part(record, 0) : froglet_null();
+        const char *name = froglet_definition_of(record) != NULL ? froglet_definition_of(record)->name : NULL;
+        FrogletValue payload = froglet_definition_of(record)->field_count > 0 ? froglet_record_part(record, 0) : froglet_null();
         if (name != NULL && strcmp(name, "Ok") == 0) {
             FrogletValue ok = froglet_retain(payload);
             froglet_release(value);

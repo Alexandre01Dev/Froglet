@@ -1922,11 +1922,12 @@ export fun buildNativeFromModule(tc: ToolchainPaths, mod: Module, bytecode: List
 /// call is left out of it.
 fun runtimeFlags(own: Bool, workers: Bool): String {
     // glibc declares strdup, realpath and PATH_MAX under -std=c11 only with _GNU_SOURCE, set before any header.
+    // FROGLET_SHORT_CELLS is the header of 8 bytes that the code of FullEmitter reads and writes.
     // FROGLET_RT_WORKERS gives each worker thread its own runtime state, so that std.workers and std.parallel run: every
     // allocation then asks which thread it is on.
     String defines = if (isWindowsHost()) "" else " -D_GNU_SOURCE";
     String linkedAlone = if (own) " -D_DLL -D_MT -DFROGLET_START=1 -ffunction-sections -fdata-sections" else "";
-    return "-std=c11 -O2 -DFROGLET_STANDALONE=1${if (workers) " -DFROGLET_RT_WORKERS=1" else ""}${defines}${linkedAlone}";
+    return "-std=c11 -O2 -DFROGLET_STANDALONE=1 -DFROGLET_SHORT_CELLS=1${if (workers) " -DFROGLET_RT_WORKERS=1" else ""}${defines}${linkedAlone}";
 }
 
 /// Whether the program can run workers: it names one of their functions. On Windows, whose runtime comes compiled

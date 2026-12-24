@@ -1,0 +1,202 @@
+// What a handler does with the error it received when a bare `throw;`, or the end of a `finally` an error went through,
+// throws it again. The bytecode only says "the error caught last" (Throw 1), for a machine that keeps a stack of them, and
+// nothing takes an error off that stack when a return, a break or a continue leaves the handler. Here the handler keeps its
+// error in a local of its own, which the code gives back like any other: nothing is left behind, and the error thrown
+// again is this handler's, whatever ran since.
+import Bytecode.Module.{Module, Function, Capture};
+
+/// The code of one handler: from its first instruction to the one after its last.
+class HandlerCode {
+    var start: Int;
+    var stop: Int;
+    var outer: Int;
+    /// Whether its error is thrown again, the local that then holds it, and whether that is the one it stores its error in.
+    var keeps: Bool = false;
+    var local: Int;
+    var own: Bool = false;
+
+    init(start: Int, stop: Int, outer: Int) {
+        this.start = start;
+        this.stop = stop;
+        this.outer = outer;
+        this.local = -1;
+    }
+}
+
+/// The code as it is written again.
+class Written {
+    var ops: List<Int> = [];
+    var operands: List<Int> = [];
+    var operands2: List<Int> = [];
+
+    fun put(op: Int, operand: Int, operand2: Int) {
+        this.ops.add(op);
+        this.operands.add(operand);
+        this.operands2.add(operand2);
+    }
+}
+
+/// Rewrites every Throw 1 of `module` as a throw of what its handler kept. When a handler's end or a Throw's handler is
+/// not known, the module stays as it is, with Module.rethrows set: the runtime's stack then serves.
+export fun keepCaught(module: Module) {
+    List<Int> ops = module.ops;
+    List<Int> operands = module.operands;
+    var any = false;
+    for (ip in 0..ops.length) {
+        any = any || (ops[ip] == 53 && operands[ip] != 0);
+    }
+    if (!any) {
+        return;
+    }
+    // Where each handler ends: at what the jump before it, the end of its try's body, goes to.
+    Map<Int, Int> stops = {};
+    for (ip in 0..ops.length) {
+        if (ops[ip] == 50) {
+            Int to = operands[ip];
+            if (to < 1 || to >= ops.length || ops[to - 1] != 31 || operands[to - 1] <= to) {
+                module.rethrows = true;
+                return;
+            }
+            stops[to] = operands[to - 1];
+        }
+    }
+    List<HandlerCode> handlers = [];
+    // The handler each instruction is in, the innermost one: -1 for none.
+    List<Int> within = [];
+    var inside = -1;
+    for (ip in 0..ops.length) {
+        while (inside >= 0 && ip >= handlers[inside].stop) {
+            inside = handlers[inside].outer;
+        }
+        Int? stop = stops.get(ip);
+        if (stop != null) {
+            handlers.add(HandlerCode(ip, stop as Int, inside));
+            inside = handlers.length - 1;
+        }
+        within.add(inside);
+        if (ops[ip] == 53 && operands[ip] != 0) {
+            if (inside < 0) {
+                module.rethrows = true;
+                return;
+            }
+            handlers[inside].keeps = true;
+        }
+    }
+    giveLocals(module, handlers);
+    rewrite(module, handlers, within);
+}
+
+/// The local of each handler that keeps its error: the one the handler starts by storing it in, when nothing else writes
+/// it before the handler ends; else a new one, after those of its function, that the handlers inside it do not use.
+fun giveLocals(module: Module, handlers: List<HandlerCode>) {
+    List<Int> starts = [0];
+    List<Int> owners = [-1];
+    for (f in 0..module.functions.length) {
+        starts.add(module.functions[f].entryPoint);
+        owners.add(f);
+    }
+    Map<Int, Int> functions = {};
+    for (i in 0..starts.length) {
+        functions[starts[i]] = owners[i];
+    }
+    var end = 0;
+    var first = 0;
+    var owner = -1;
+    var next = 0;
+    // The locals of the function that a closure or a reference reaches.
+    Map<Int, Bool> shared = {};
+    for (ip in 0..module.ops.length) {
+        Int? entered = functions.get(ip);
+        if (entered != null) {
+            owner = entered as Int;
+            first = if (owner < 0) 0 else module.functions[owner].localCount;
+            Map<Int, Bool> none = {};
+            shared = none;
+            end = ip;
+            while (end < module.ops.length && (end == ip || !functions.containsKey(end))) {
+                Int op = module.ops[end];
+                Int slot = module.operands[end];
+                if (op == 3 || op == 4 || op == 5 || op == 65) {
+                    first = if (slot < first) first else slot + 1;
+                    if (op == 5 || op == 65) {
+                        shared[slot] = true;
+                    }
+                } else if (op == 60) {
+                    for (capture in module.functions[slot].captures) {
+                        if (capture.source == 0) {
+                            shared[capture.index] = true;
+                            first = if (capture.index < first) first else capture.index + 1;
+                        }
+                    }
+                }
+                end += 1;
+            }
+            if (owner >= 0) {
+                for (slot in module.functions[owner].capturedLocals) {
+                    shared[slot] = true;
+                }
+            }
+        }
+        if (next < handlers.length && handlers[next].start == ip) {
+            HandlerCode handler = handlers[next];
+            next += 1;
+            if (!handler.keeps) {
+                continue;
+            }
+            handler.local = module.operands[ip];
+            handler.own = module.ops[ip] == 4 && !shared.containsKey(handler.local);
+            for (at in ip + 1..handler.stop) {
+                handler.own = handler.own && (module.ops[at] != 4 || module.operands[at] != handler.local);
+            }
+            if (!handler.own) {
+                handler.local = first;
+                var outer = handler.outer;
+                while (outer >= 0) {
+                    if (handlers[outer].local >= handler.local) {
+                        handler.local = handlers[outer].local + 1;
+                    }
+                    outer = handlers[outer].outer;
+                }
+                if (owner >= 0 && module.functions[owner].localCount <= handler.local) {
+                    module.functions[owner].localCount = handler.local + 1;
+                }
+            }
+        }
+    }
+}
+
+/// Writes the code again: a handler that keeps its error in a new local starts with Duplicate and StoreLocal, and every
+/// one throws it again with LoadLocal and Throw 0.
+fun rewrite(module: Module, handlers: List<HandlerCode>, within: List<Int>) {
+    Written code = Written();
+    List<Int> places = [];
+    var next = 0;
+    for (ip in 0..module.ops.length) {
+        places.add(code.ops.length);
+        if (next < handlers.length && handlers[next].start == ip) {
+            if (handlers[next].keeps && !handlers[next].own) {
+                code.put(16, 0, 0);
+                code.put(4, handlers[next].local, 0);
+            }
+            next += 1;
+        }
+        if (module.ops[ip] == 53 && module.operands[ip] != 0) {
+            code.put(3, handlers[within[ip]].local, 0);
+            code.put(53, 0, 0);
+        } else {
+            code.put(module.ops[ip], module.operands[ip], module.operands2[ip]);
+        }
+    }
+    places.add(code.ops.length);
+    for (at in 0..code.ops.length) {
+        if (code.ops[at] == 31 || code.ops[at] == 32 || code.ops[at] == 50) {
+            code.operands[at] = places[code.operands[at]];
+        }
+    }
+    for (f in module.functions) {
+        f.entryPoint = places[f.entryPoint];
+    }
+    module.ops = code.ops;
+    module.operands = code.operands;
+    module.operands2 = code.operands2;
+}

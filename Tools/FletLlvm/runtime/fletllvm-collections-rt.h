@@ -127,7 +127,7 @@ static int64_t fletllvm_map_find_simple(const FrogletMap *map, const FrogletMapD
 /* The hash a map keeps of a key that is no String and no Int. An instance of a class with hashCode has the virtual machine's
  * own, so that equals runs on the same keys as there. */
 static uint32_t fletllvm_key_hash(FrogletValue key, FrogletStatus *status) {
-    if (key.kind == FROGLET_OBJECT && froglet_as_object(key)->klass->hash_code != NULL)
+    if (key.kind == FROGLET_OBJECT && froglet_class_of(froglet_as_object(key))->hash_code != NULL)
         return froglet_hash_key_hooked(key, status);
     return froglet_hash_finish(fletllvm_hash_mix(key, status));
 }

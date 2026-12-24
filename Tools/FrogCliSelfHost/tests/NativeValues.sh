@@ -11,6 +11,10 @@
 #   field-places, list-places, constructor-fields, persistent-cycles   the programs of those names in
 #             Tools/FletLlvm/probes: fields of every width, read by all that goes through a cell, lists of every kind of
 #             element, what a constructor does with the fields of its object, cycles through persistent collections
+#   caught-again  what a bare throw and the end of a finally throw again: the handler's own error (Ir/Handlers.flet), where
+#             the machine throws the one caught last, whichever handler that was
+#   left      errors caught in handlers left early, and failures that were awaited: the program holds no more
+#   workers   400 workers started and joined one after the other: the whole program takes no more than for 40
 #   made-again   constructor-fields again and again: the program holds no more
 # The members of each collection: Tools/FletLlvm/probes (persistent-maps, slot-maps, ordered-members, wrong-kinds).
 #
@@ -340,7 +344,7 @@ if (many >= few * 2) { print("at most", few, "then", many); }
 END
 check knots "what the program holds while it makes cycles and never asks for them to be collected" "true"
 
-for probe in field-places list-places lists-in-tables collection-layouts collections-crossing constructor-fields persistent-cycles; do
+for probe in field-places list-places lists-in-tables collection-layouts collections-crossing constructor-fields persistent-cycles caught-again; do
     cp "$root/Tools/FletLlvm/probes/$probe.flet" "$work/$probe.flet"
     check "$probe" "Tools/FletLlvm/probes/$probe.flet" "$(cat "$root/Tools/FletLlvm/probes/$probe.expected")"
 done
@@ -364,5 +368,75 @@ END
 } > "$work/made-again.flet"
 check made-again "what the program holds once those objects are gone" "$(cat "$root/Tools/FletLlvm/probes/constructor-fields.expected")
 true"
+
+cat > "$work/left.flet" <<'END'
+include std.memory as memory;
+fun fail(n: Int): Int { throw Error("E", "failed ${n}"); }
+fun again() { try { fail(1); } catch (e: Error) { throw; } }
+fun returned(n: Int): Int { try { return fail(n); } catch (e: Error) { return 1; } }
+fun broken(n: Int): Int {
+    while (true) { try { fail(n); } catch (e: Error) { break; } };
+    return 1;
+}
+fun continued(n: Int): Int {
+    var seen = 0;
+    for (i in 0..2) { try { fail(n); } catch (e: Error) { seen += 1; continue; } }
+    return seen;
+}
+async fun late(n: Int): Int { await sleep(0ms); throw Error("E", "late ${n}"); }
+async fun held(rounds: Int): Int {
+    Int before = memory.bytes();
+    var sum = 0;
+    for (n in 0..rounds) {
+        sum += returned(n) + broken(n) + continued(n);
+        try { sum += await late(n); } catch (e: Error) { sum += 1; }
+    }
+    print(sum == rounds * 5);
+    return memory.bytes() - before;
+}
+async fun main() {
+    try { again(); } catch (e: Error) { print(e.message); }
+    Int few = await held(200);
+    Int many = await held(5000);
+    print(many < few + 50000);
+    if (many >= few + 50000) { print("held", few, "then", many); }
+}
+main().detach();
+END
+check left "the errors of handlers left by return, break and continue, and of futures that failed, are given back" "failed 1
+true
+true
+true"
+
+# What each worker leaves behind is outside the memory its starter counts: the peak of the whole program says it.
+peak() {
+    if [ "$(uname -s)" = Darwin ]; then
+        /usr/bin/time -l "$@" 2>&1 >/dev/null | awk '/peak memory/ { print int($1 / 1024) }'
+    else
+        /usr/bin/time -f %M "$@" 2>&1 >/dev/null | tail -1
+    fi
+}
+if [ -x /usr/bin/time ]; then
+    cat > "$work/workers.flet" <<'END'
+include std.cli as cli;
+fun texts(n: Int): Int {
+    List<String> all = [];
+    for (i in 0..5000) { all.add("a line of text number ${i}"); }
+    return all.length + n % 2;
+}
+Int rounds = if (cli.args().length > 0) 400 else 40;
+var sum = 0;
+for (k in 0..rounds) { sum += Worker.spawn(texts, k).joinBlocking(); }
+print(sum == rounds * 5000 + rounds / 2);
+END
+    "$frog" build --native "$work/workers.flet" -o "$work/workers" > "$work/workers.errors" 2>&1 || grep -v FLET1961 "$work/workers.errors" | head -5
+    few=$(peak "$work/workers") many=$(peak "$work/workers" more)
+    if [ "${few:-0}" -gt 0 ] && [ "${many:-0}" -lt $((few * 2)) ]; then
+        echo "ok   what 400 workers leave behind"
+    else
+        echo "FAIL what 400 workers leave behind: $few KB for 40, $many KB for 400"
+        failed=1
+    fi
+fi
 
 exit "$failed"

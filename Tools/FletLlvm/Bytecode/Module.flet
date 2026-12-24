@@ -402,6 +402,8 @@ export class Module {
     /// What the program may reach of the files and the environment when it runs, as fletllvm_program_grants reads it; null
     /// for everything. Not in a bytecode file: whoever builds the program says it.
     var grants: String? = null;
+    /// Whether a handler's error is thrown again from the runtime's stack of them (Ir/Handlers.flet).
+    var rethrows: Bool = false;
 }
 
 fun hasBit(flags: Int, bit: Int): Bool {

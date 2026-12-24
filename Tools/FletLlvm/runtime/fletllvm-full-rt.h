@@ -16,6 +16,9 @@
 #include <stdint.h>
 #include "froglet-rt.h"
 #include "fletllvm-extern.h"
+#ifndef FROGLET_SHORT_CELLS
+#include "fletllvm-older.h"
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -263,6 +266,10 @@ void fletllvm_future_then(FletLlvmModule *mod, const FrogletValue *future, const
 
 /* Last: the numbers of the module's classes, records and enums, in that order (NULL: none), and the cells of the enum
  * values that hold nothing. */
+#if defined(FROGLET_SHORT_CELLS)
+/* By another name, so that code written for the other header does not link with this runtime. */
+#define fletllvm_mod_types fletllvm_mod_numbered_types
+#endif
 void fletllvm_mod_types(FletLlvmModule *mod, const int32_t *orders, FrogletStatus *status);
 void fletllvm_mod_places(FletLlvmModule *mod, const uint32_t *tags, int32_t total, FrogletStatus *status);
 void fletllvm_init_module(FletLlvmModule *mod, FrogletStatus *status);

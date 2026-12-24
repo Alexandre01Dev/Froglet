@@ -142,7 +142,7 @@ static inline FrogletString *froglet_text_allocate(int64_t capacity, int wide, F
     FrogletString *text;
     if (pool_class < FROGLET_POOL_CLASSES && froglet_pool[pool_class] != NULL) {
         FrogletRecord *cell = froglet_pool[pool_class];
-        froglet_pool[pool_class] = cell->header.pool_next;
+        froglet_pool[pool_class] = *froglet_pool_link(cell);
         froglet_pool_depth[pool_class]--;
         text = (FrogletString *)(void *)cell;
         FROGLET_ON_REUSE();
@@ -212,7 +212,7 @@ FROGLET_MAYBE_UNUSED static void froglet_release_text(FrogletString *text) {
     int32_t pool_class = froglet_pool_class(size);
     if (pool_class < FROGLET_POOL_CLASSES && froglet_pool_depth[pool_class] < froglet_pool_capacity) {
         FrogletRecord *cell = (FrogletRecord *)(void *)text;
-        cell->header.pool_next = froglet_pool[pool_class];
+        *froglet_pool_link(cell) = froglet_pool[pool_class];
         froglet_pool[pool_class] = cell;
         froglet_pool_depth[pool_class]++;
     } else {
@@ -1719,7 +1719,7 @@ static inline FrogletValue froglet_map_new(const FrogletMapDef *definition, Frog
     FrogletMap *map;
     if (pool_class < FROGLET_POOL_CLASSES && froglet_pool[pool_class] != NULL) {
         FrogletRecord *cell = froglet_pool[pool_class];
-        froglet_pool[pool_class] = cell->header.pool_next;
+        froglet_pool[pool_class] = *froglet_pool_link(cell);
         froglet_pool_depth[pool_class]--;
         map = (FrogletMap *)(void *)cell;
         FROGLET_ON_REUSE();
@@ -2095,11 +2095,11 @@ FROGLET_MAYBE_UNUSED static uint64_t froglet_hash_mix(FrogletValue value) {
         case FROGLET_RECORD:
         case FROGLET_ENUM: {
             const FrogletRecord *cell = froglet_as_record(value);
-            const FrogletRecordDef *definition = cell->header.definition;
+            const FrogletRecordDef *definition = froglet_definition_of(cell);
             if (definition->slots != NULL)
                 return froglet_hash_members(definition, (const char *)cell + sizeof(FrogletRecordHeader));
             uint64_t hash = (uint64_t)(uintptr_t)definition;
-            for (int32_t field = 0; field < cell->header.field_count; field++) {
+            for (int32_t field = 0; field < froglet_field_count_of(cell); field++) {
                 hash = (hash ^ froglet_hash_mix(froglet_record_part(cell, field))) * 0x9E3779B97F4A7C15ull;
                 hash ^= hash >> 29;
             }
@@ -2107,7 +2107,7 @@ FROGLET_MAYBE_UNUSED static uint64_t froglet_hash_mix(FrogletValue value) {
         }
         case FROGLET_OBJECT: {
             /* A boxed struct hashes by its fields, as it compares by them (froglet_equals). */
-            const FrogletClassDef *klass = froglet_as_object(value)->klass;
+            const FrogletClassDef *klass = froglet_class_of(froglet_as_object(value));
             if (klass->value_layout != NULL && klass->equals == NULL)
                 return froglet_hash_members(klass->value_layout, froglet_struct_members(value));
             return (uint64_t)(uintptr_t)value.payload.reference;
@@ -2328,7 +2328,7 @@ static inline uint32_t froglet_vm_table_hash(uint32_t code) {
  */
 static inline uint32_t froglet_hash_key_hooked(FrogletValue key, FrogletStatus *status) {
     if (key.kind == FROGLET_OBJECT) {
-        const FrogletClassDef *klass = froglet_as_object(key)->klass;
+        const FrogletClassDef *klass = froglet_class_of(froglet_as_object(key));
         if (klass->hash_code != NULL) {
             int64_t code = klass->hash_code(key, status);
             if (froglet_failed(status))
@@ -2537,7 +2537,7 @@ FROGLET_MAYBE_UNUSED static void froglet_release_map(FrogletMap *map) {
     int32_t pool_class = froglet_pool_class(sizeof(FrogletMap));
     if (pool_class < FROGLET_POOL_CLASSES && froglet_pool_depth[pool_class] < froglet_pool_capacity) {
         FrogletRecord *cell = (FrogletRecord *)(void *)map;
-        cell->header.pool_next = froglet_pool[pool_class];
+        *froglet_pool_link(cell) = froglet_pool[pool_class];
         froglet_pool[pool_class] = cell;
         froglet_pool_depth[pool_class]++;
     } else {
@@ -2917,9 +2917,9 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
         case FROGLET_RECORD:
         case FROGLET_ENUM: {
             const FrogletRecord *cell = froglet_as_record(value);
-            const FrogletRecordDef *definition = cell->header.definition;
+            const FrogletRecordDef *definition = froglet_definition_of(cell);
             bool variant = value.kind == FROGLET_ENUM;
-            if (variant && cell->header.field_count == 0) {
+            if (variant && froglet_field_count_of(cell) == 0) {
                 froglet_display_name(display, definition, true);
                 return;
             }
@@ -2933,7 +2933,7 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
             }
             froglet_display_name(display, definition, variant);
             froglet_display_append(display, "(", 1);
-            for (int32_t field = 0; field < cell->header.field_count; field++) {
+            for (int32_t field = 0; field < froglet_field_count_of(cell); field++) {
                 if (display->limited)
                     break;
                 if (field > 0)
@@ -3010,16 +3010,16 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
                 return;
             }
             /* A boxed struct without a hook: FormatObjectFields, one level deeper as GetObjectDisplayString is. */
-            if (object->klass->to_string == NULL && object->klass->value_layout != NULL) {
-                froglet_display_members(display, object->klass->value_layout, froglet_struct_members(value), depth + 1);
+            if (froglet_class_of(object)->to_string == NULL && froglet_class_of(object)->value_layout != NULL) {
+                froglet_display_members(display, froglet_class_of(object)->value_layout, froglet_struct_members(value), depth + 1);
                 froglet_display_leave(display);
                 return;
             }
-            if (object->klass->to_string == NULL && object->klass->boxed_fields) {
-                froglet_display_word(display, object->klass->name);
+            if (froglet_class_of(object)->to_string == NULL && froglet_class_of(object)->boxed_fields) {
+                froglet_display_word(display, froglet_class_of(object)->name);
                 froglet_display_append(display, "(", 1);
-                const FrogletPlace *places = object->klass->places;
-                uint16_t fields = places == NULL ? object->klass->reference_count : object->klass->place_count;
+                const FrogletPlace *places = froglet_class_of(object)->places;
+                uint16_t fields = places == NULL ? froglet_class_of(object)->reference_count : froglet_class_of(object)->place_count;
                 for (uint16_t field = 0; field < fields && !display->limited; field++) {
                     FrogletValue held = places == NULL ? froglet_reference_part(object, field)
                         : froglet_place_read((const char *)object + places[field].offset, places[field].tag);
@@ -3033,14 +3033,14 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
                 froglet_display_leave(display);
                 return;
             }
-            if (object->klass->to_string == NULL) {
+            if (froglet_class_of(object)->to_string == NULL) {
                 froglet_fail(display->status, "FLET9032",
                     "The native runtime does not keep the identity number an instance displays with.");
                 display->limited = true;
                 froglet_display_leave(display);
                 return;
             }
-            FrogletValue text = object->klass->to_string(value, display->status);
+            FrogletValue text = froglet_class_of(object)->to_string(value, display->status);
             if (froglet_failed(display->status))
                 display->limited = true;
             else
