@@ -1,0 +1,22 @@
+import canon.db.{Database, DbError, DbValue, Row, describeError};
+
+fun best(): Result<String, DbError> {
+    using var pond = Database.memory()? {
+        pond.execute("CREATE TABLE frogs (name TEXT, jumps INTEGER)")?;
+        pond.execute("INSERT INTO frogs VALUES (?, ?)",
+            [DbValue.text("Kero"), DbValue.integer(60)])?;
+        pond.execute("INSERT INTO frogs VALUES (?, ?)",
+            [DbValue.text("Lily"), DbValue.integer(25)])?;
+
+        for (row in pond.query("SELECT name, jumps FROM frogs ORDER BY name")?) {
+            print(row.text("name"), row.integer("jumps"));
+        }
+        Row? first = pond.queryOne("SELECT name FROM frogs ORDER BY jumps DESC")?;
+        return Ok(first?.text("name") ?? "nobody");
+    }
+}
+
+match (best()) {
+    Ok(name) => print("the best jumper:", name),
+    Err(error) => print(describeError(error))
+}

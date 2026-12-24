@@ -1,0 +1,4 @@
+cut a log of 8
+cut a log of 4
+cut a log of 2
+no job left, closed: true

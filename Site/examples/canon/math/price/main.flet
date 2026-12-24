@@ -1,0 +1,12 @@
+import canon.math.decimal.{Decimal, Rounding, parseOrZero};
+
+print(0.1 + 0.2);
+Decimal fly = parseOrZero("0.10");
+Decimal gnat = parseOrZero("0.20");
+print(fly.plus(gnat).toString());
+
+Decimal bill = parseOrZero("19.90");
+match (bill.divide(Decimal.of(3), 2, Rounding.HalfUp)) {
+    Ok(share) => print("each of the 3 frogs pays", share.toString()),
+    Err(error) => print(error)
+}

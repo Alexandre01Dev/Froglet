@@ -1,0 +1,5 @@
+open the kitchen
+open the cellar
+both doors are open
+close the cellar
+close the kitchen

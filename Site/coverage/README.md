@@ -20,9 +20,12 @@ node Site/coverage/check.mjs web/state       # what one page must cover, for who
 | `redirects.tsv` | page that was dropped | `from`, `to`, `why` |
 | `features.jsonl` | feature | below |
 | `covers.tsv` | page | `rows` (the features whose home it is), `also` (those it mentions); written by `check.mjs --write`, never by hand |
-| `elsewhere.jsonl` | feature that no page of this site covers | the fields of `features.jsonl`, and `to` and `why`: where it is documented instead |
+| `elsewhere.jsonl` | feature that no page of this site covers | the fields of `features.jsonl`, `to` (the site that documents it; `nowhere yet` when `frog` does not have it, `nowhere` when no reader needs it) and `why`, in one line |
 | `glossary.tsv` | word of the glossary | `id`, `term`, `definition` |
-| `diagnostics-extra.jsonl` | error code to correct or to complete on the pages of codes | read by `tools/diagnostics.mjs` |
+| `diagnostics-text.jsonl` | error code | why it is reported, and what to write instead; written by hand |
+| `diagnostics-pages.jsonl` | page of the error codes | its first lines, its groups of codes; written by hand |
+| `diagnostics.jsonl` | error code | all that is known of it; written by `tools/diagnostics.mjs` from the sources of `frog` and the two files above, never by hand |
+| `search-words.tsv` | idea that a reader types in the search | `say` (the words), `to` (the pages that answer), `language` |
 | `sources.md` | file that was read to build this | |
 
 A row of `features.jsonl` has: `id`, `title`, `area`, `status`, `part` (the pass that found it), `sources` (files with
@@ -35,16 +38,18 @@ link there).
 | Status | What it says | On the page |
 |---|---|---|
 | `main` | in `main` | documented |
-| `main:csharp` | in `main`, in the C# code only: the C# frog, or a .NET program that hosts Froglet | documented, and the first line says which frog has it |
+| `main:csharp` | in the repository, and not in `frog` | one line where the reader meets it: `<Note>Not in <code>frog</code> yet.</Note>` |
 | `partial:<limit>` | there, but for what the limit says | the limit is on the page |
 | `branch:<name>` | on a branch that is not merged | `<Upcoming branch="<name>">` |
 | `planned` | decided or designed, not made | `<Planned>` |
 | `superseded:<id>` | replaced | says by what |
-| `removed` | gone | the history says when and why |
+| `removed` | gone | nothing: the site does not tell the history of the project |
 
-The passes A to G are of 6 December: their rows describe the C# compiler and its virtual machine unless they say
-otherwise. The pass H is of 22 December, and describes the frog written in Froglet at 0e6089a8. When a row of A to G and
-a row of H disagree, believe H. Check every row against the source before writing.
+There is one Froglet and one `frog`, and the pages name no other. The rows are older than that rule: what one of them
+gives to "the C# frog" alone is not in `frog`. The passes A to G are of 6 December, the pass H of 22 December, at
+0e6089a8: when a row of A to G and a row of H disagree, believe H. The pages were written and tried on 23 December, after
+the rows: when a page and a row disagree, believe the page, and put the row right. Check every row against the source
+before writing.
 
 ## What is checked
 
@@ -59,9 +64,9 @@ a row of H disagree, believe H. Check every row against the source before writin
 7. each `<Term>` has its word;
 8. `covers.tsv` says what `features.jsonl` says.
 
-It counts, without refusing them, the rows that a written page does not declare yet. `SiteCoverageTests`
-(`Tests/Froglet.Tests`, with .NET) does refuse them: it passes again when each page that was written before a row has been
-corrected. The site is complete when `pending.txt` is empty and that count is zero.
+It counts, without refusing them, the rows that a written page does not declare yet (`--owed` lists them);
+`SiteCoverageTests` (`Tests/Froglet.Tests`) refuses them. The site is complete when `pending.txt` is empty and that count
+is zero.
 
 ## To add something
 
@@ -69,7 +74,8 @@ corrected. The site is complete when `pending.txt` is empty and that count is ze
   into `parts.tsv` too.
 - **A feature**: a row in `features.jsonl`, with the page that documents it as its home, then `check.mjs --write`.
 - **A page to drop**: take it out of `pages.tsv` and `pending.txt`, say in `redirects.tsv` where it leads, give its rows
-  another home, change the links to it. Its id is not used again.
+  another home or move them to `elsewhere.jsonl`, change the links to it. Its id is not used again.
+- **A feature that no page needs**: move its row to `elsewhere.jsonl`, with `to` and `why`.
 - **A branch that is merged**: `check.mjs` names the rows whose status has to change.
 
 ## The passes
@@ -82,35 +88,34 @@ corrected. The site is complete when `pending.txt` is empty and that count is ze
 | D | 6 Dec 2026 | the subjects of the 1,001 commits of 52 branches |
 | E | 6 Dec 2026 | LilyFrame, where it speaks of Froglet |
 | F | 6 Dec 2026 | the tools and libraries that were beside Froglet, and the log of decisions |
-| G | 6 Dec 2026 | the code of the C# compiler, component by component |
-| H | 22 Dec 2026 | what changed since, at 0e6089a8, and what the other passes had missed: the compiler and the command written in Froglet, screens and pages, MOSS, DEW and WebGL2, native programs and their memory, Canon, other languages |
+| G | 6 Dec 2026 | the code of the compiler as it was then, component by component |
+| H | 22 Dec 2026 | what changed since, at 0e6089a8, and what the other passes had missed: the compiler and the command, screens and pages, MOSS, DEW and WebGL2, native programs and their memory, Canon, other languages |
 
 `sources.md` names the files. The 764 features that left the site on 10 December are in
 `attic/coverage/features-removed.jsonl`.
 
-## Counts (22 December 2026)
+## Counts (24 December 2026)
 
-| Part | Pages | To write | Rows | main | C# only | partial | branch | planned | gone |
+| Part | Pages | To write | Rows | main | not in frog | partial | branch | planned | gone |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Front pages | 7 | 6 | 4 | 1 | 0 | 0 | 0 | 3 | 0 |
+| Front pages | 7 | 4 | 4 | 1 | 0 | 0 | 0 | 3 | 0 |
 | The Book | 35 | 0 | 10 | 10 | 0 | 0 | 0 | 0 | 0 |
-| Field Notes | 64 | 1 | 24 | 24 | 0 | 0 | 0 | 0 | 0 |
-| Reference | 76 | 6 | 257 | 226 | 7 | 21 | 0 | 3 | 0 |
-| Error codes | 24 | 4 | 46 | 38 | 7 | 1 | 0 | 0 | 0 |
-| The standard library | 32 | 9 | 111 | 72 | 14 | 21 | 0 | 4 | 0 |
-| Canon | 21 | 21 | 22 | 6 | 0 | 16 | 0 | 0 | 0 |
-| The frog tool | 64 | 8 | 470 | 317 | 93 | 40 | 0 | 15 | 5 |
-| The web | 11 | 11 | 53 | 33 | 8 | 12 | 0 | 0 | 0 |
-| Shaders | 9 | 9 | 46 | 37 | 0 | 9 | 0 | 0 | 0 |
-| Other languages | 19 | 4 | 75 | 54 | 7 | 8 | 1 | 5 | 0 |
-| Platforms | 6 | 6 | 34 | 23 | 0 | 6 | 0 | 5 | 0 |
-| Security | 11 | 11 | 42 | 16 | 19 | 5 | 0 | 2 | 0 |
-| Your own syntax | 7 | 7 | 53 | 8 | 23 | 15 | 0 | 7 | 0 |
-| Speed and memory | 13 | 10 | 109 | 74 | 16 | 17 | 0 | 2 | 0 |
-| Backends | 8 | 8 | 44 | 7 | 26 | 7 | 1 | 3 | 0 |
-| How Froglet works | 18 | 18 | 142 | 113 | 19 | 8 | 1 | 1 | 0 |
-| How Froglet was made | 6 | 6 | 29 | 19 | 0 | 4 | 0 | 2 | 4 |
-| Contributing, and words | 2 | 1 | 17 | 13 | 0 | 1 | 0 | 2 | 1 |
-| **all** | **433** | **146** | **1588** | 1091 | 239 | 191 | 3 | 54 | 10 |
+| Field Notes | 65 | 0 | 24 | 24 | 0 | 0 | 0 | 0 | 0 |
+| Reference | 74 | 0 | 249 | 229 | 2 | 15 | 0 | 3 | 0 |
+| Error codes | 22 | 0 | 44 | 38 | 5 | 1 | 0 | 0 | 0 |
+| The standard library | 30 | 0 | 105 | 84 | 8 | 9 | 0 | 4 | 0 |
+| Canon | 21 | 0 | 22 | 6 | 0 | 16 | 0 | 0 | 0 |
+| The frog tool | 64 | 0 | 462 | 325 | 90 | 28 | 0 | 15 | 4 |
+| The web | 11 | 0 | 47 | 35 | 1 | 11 | 0 | 0 | 0 |
+| Shaders | 9 | 0 | 46 | 38 | 0 | 8 | 0 | 0 | 0 |
+| Other languages | 21 | 0 | 84 | 70 | 5 | 4 | 0 | 5 | 0 |
+| Platforms | 6 | 0 | 34 | 23 | 0 | 6 | 0 | 5 | 0 |
+| Security | 11 | 1 | 42 | 17 | 19 | 4 | 0 | 2 | 0 |
+| Your own syntax | 7 | 0 | 52 | 10 | 22 | 13 | 0 | 7 | 0 |
+| Speed and memory | 13 | 1 | 109 | 74 | 16 | 17 | 0 | 2 | 0 |
+| Backends | 8 | 0 | 45 | 9 | 25 | 8 | 0 | 3 | 0 |
+| How Froglet works | 19 | 0 | 102 | 86 | 11 | 5 | 0 | 0 | 0 |
+| Contributing, and words | 4 | 1 | 10 | 5 | 0 | 2 | 0 | 2 | 1 |
+| **all** | **427** | **7** | **1491** | 1084 | 204 | 147 | 0 | 51 | 5 |
 
-"C# only" is `main:csharp`, and "gone" is `superseded` and `removed`. 69 more rows are in `elsewhere.jsonl`.
+"Not in frog" is `main:csharp`, and "gone" is `superseded` and `removed`. 180 more rows are in `elsewhere.jsonl`.

@@ -1,0 +1,107 @@
+// from: d1b68424
+include std.dom;
+import site.{Page, Example, Code, Xref, Term};
+
+export fun App(): Node {
+    return <Page needs={["internals/01-overview"]}>
+        <p>
+            Un compilateur est un programme qui lit des programmes. Il peut donc lire ses propres fichiers. Le programme ci-dessous
+            ouvre le fichier où il est écrit et en compte les mots.
+        </p>
+        <Example id="internals/17-selfhost/own-text"/>
+        <p>
+            Ajoutez une ligne et relancez : le nombre augmente. frog fait la même chose avec ses propres fichiers. Il est écrit en
+            Froglet, il lit son propre texte, et ce qu’il en tire est un autre frog.
+        </p>
+
+        <h2>Il commence comme vos programmes</h2>
+        <p>
+            Voici le premier fichier de frog, sans son commentaire.
+        </p>
+        <Code text={"import Cli.Commands.{runCli};\ninclude std.cli as cli;\n\nfun main(): Int {\n    return runCli(cli.args());\n}"}/>
+        <p>
+            <code>cli.args()</code> donne les mots que vous avez tapés après <code>frog</code>. <code>runCli</code> regarde le
+            premier, <code>check</code>, <code>run</code> ou <code>build</code>, et appelle la fonction qui s’en occupe. Le nombre qui
+            revient est le code de sortie, 0 quand tout s’est bien passé.
+        </p>
+
+        <h2>Un frog construit le suivant</h2>
+        <p>
+            Depuis le dossier des sources, un seul script fait tout.
+        </p>
+        <Code text={"$ Tools/FrogCliSelfHost/selfcompile.sh --dev"}/>
+        <p>
+            Il réunit les sources dans un seul dossier, car le compilateur, l’écriture du programme natif et les commandes sont
+            rangés à part. Puis il appelle le frog que vous avez, comme vous le feriez pour n’importe quel programme :
+        </p>
+        <Code text={"frog build --native --dev --verbose --entry main -o frog-next src/main.flet"}/>
+        <p>
+            <code>--entry main</code> nomme la fonction par où commencer, et <code>--dev</code> demande une construction rapide. Vous
+            obtenez ceci dans <code>~/build/frog-selfhost</code>, ou dans le dossier que nomme la variable <code>OUT</code> :
+        </p>
+        <table>
+            <thead><tr><th>Nom</th><th>Ce que c’est</th></tr></thead>
+            <tbody>
+                <tr><td><code>frog</code></td><td>le frog qui marche ; mettez-en un ici, ou nommez-en un autre dans la variable <code>FROG</code></td></tr>
+                <tr><td><code>src/</code></td><td>les sources, réunies</td></tr>
+                <tr><td><code>frog-next</code></td><td>le frog qui vient d’être construit</td></tr>
+                <tr><td><code>home/</code></td><td>ce qui est gardé d’une construction à l’autre</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>frog</code> ne change pas. Si votre changement casse <code>frog-next</code>, corrigez les sources et reconstruisez
+            avec celui qui marche.
+        </p>
+
+        <h2>Changer une fonction</h2>
+        <p>
+            frog coupe un grand programme en morceaux d’environ 16 fonctions, et garde
+            le <Xref page="internals/08-native">code machine de chacun</Xref>. Changez l’intérieur d’une fonction : frog refait son
+            morceau, et au plus un autre, celui qui prépare les constantes. Ne changez rien, et vous retrouvez le dernier programme.
+        </p>
+        <p>
+            Sans <code>--dev</code>, la construction est plus longue et optimise davantage. Avec <code>--cold</code>, le code machine
+            qui était gardé est jeté.
+        </p>
+
+        <h2>Le nouveau travaille-t-il comme celui qui l’a fait ?</h2>
+        <p>
+            Donnez le même travail aux deux et comparez. Voici l’idée sur une ligne de texte : la traduire, puis traduire le résultat.
+        </p>
+        <Example id="internals/17-selfhost/again"/>
+        <p>
+            Le deuxième passage ne change rien. Cela s’appelle un point fixe. Écrivez <code>"hop 10"</code> à la place
+            de <code>"jump 10"</code>, et chaque passage ajoute un nombre.
+        </p>
+        <p>
+            Pour frog, le texte, ce sont ses propres sources, et le résultat est leur <Term id="bytecode">bytecode</Term>.
+        </p>
+        <Code text={"$ Tools/FrogCliSelfHost/selfcompile.sh --fixed-point"}/>
+        <p>
+            Le script construit <code>frog-next</code>, puis demande à <code>frog</code> et à <code>frog-next</code> le bytecode des
+            sources, sans rien reprendre d’avant. Il compare les deux fichiers octet par octet et finit
+            par <code>fixed point: same bytecode</code>, ou par <code>fixed point: the bytecode differs</code> et le code de sortie 1.
+        </p>
+        <p>
+            Deux fichiers égaux disent que le nouveau frog traduit comme celui qui l’a fait. Ils ne disent pas qu’il traduit bien : une
+            erreur que font les deux donne aussi des fichiers égaux. C’est à cela que
+            servent <Xref page="internals/18-testing">les tests</Xref>.
+        </p>
+
+        <h2>Où regarder</h2>
+        <table>
+            <thead><tr><th>Fichier</th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>Tools/FrogCliSelfHost/selfcompile.sh</code></td><td>construit frog avec frog ; ses premières lignes donnent les options</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/assemble.sh</code></td><td>réunit les sources dans un seul dossier</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/main.flet</code></td><td>le premier fichier de frog</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/Commands.flet</code></td><td><code>runCli</code> et les commandes principales</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/BuildCache.flet</code></td><td>ce qui est gardé d’une construction à l’autre</td></tr>
+            </tbody>
+        </table>
+        <p>
+            À lire ensuite : <Xref page="internals/18-testing">comment frog est testé</Xref>,
+            ou <Xref page="selfhost/index">de quoi frog est fait</Xref>.
+        </p>
+    </Page>;
+}

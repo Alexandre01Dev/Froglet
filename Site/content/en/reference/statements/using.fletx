@@ -1,4 +1,4 @@
-// covers: lang.errors.defer lang.errors.using
+// covers: lang.errors.defer lang.errors.using language.using-several
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 
@@ -10,7 +10,7 @@ export fun App(): Node {
             scope, where <code>finally</code> is tied to a statement (<Xref page="reference/statements/try">try and throw</Xref>). A tour is
             in <Xref page="notes/resources">Resource cleanup with using</Xref>.
         </p>
-        <Code text={"usingStatement = \"using\" ( resource | \"(\" resource \")\" ) block ;\nresource       = [ \"var\" | \"const\" ] ( typeRef IDENT | IDENT [ \":\" typeRef ] ) \"=\" expression ;\ndeferStatement = \"defer\" expression ;"}/>
+        <Code text={"usingStatement = \"using\" ( resource | \"(\" resource { \";\" resource } \")\" ) block ;\nresource       = [ \"var\" | \"const\" ] ( typeRef IDENT | IDENT [ \":\" typeRef ] ) \"=\" expression ;\ndeferStatement = \"defer\" expression ;"}/>
 
         <h2>using</h2>
         <ul>
@@ -24,11 +24,14 @@ export fun App(): Node {
                 the <code>?</code> of a Result. After an error, the error goes on once <code>dispose()</code> has
                 run.</li>
             <li>The name is visible in the block only (<Diag code="FLET1202"/> after it).</li>
-            <li>Nested <code>using</code> statements dispose from the inside out.</li>
+            <li>Nested <code>using</code> statements dispose from the inside out. One <code>using</code> may also hold
+                several resources, between parentheses, with a <code>;</code> between two: the last one is disposed of
+                first.</li>
             <li>The handle types of an <code>extern</code> block are <code>Disposable</code>: their <code>close</code> function is their <code>dispose</code> (<Xref page="reference/items/extern">Extern</Xref>).</li>
             <li>A <code>using</code> whose block leaves on every path counts as leaving for narrowing.</li>
         </ul>
         <Example id="reference/statements/using/using"/>
+        <Example id="reference/statements/using/several"/>
         <Example id="reference/statements/using/every-exit"/>
         <Example id="reference/statements/using/not-disposable"/>
         <Example id="reference/statements/using/not-initialized"/>

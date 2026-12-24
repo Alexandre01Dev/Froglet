@@ -1,0 +1,34 @@
+// from: 16666786
+// covers: canon.fs
+include std.dom;
+import site.{Page, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["canon/index"]}>
+        <p>
+            <code>canon.fs</code> sert à ce que <Xref page="std/fs">std.fs</Xref> ne sait pas faire d’un fichier : ajouter une
+            ligne à la fin, le copier, le renommer, l’effacer, ou en lire un gros ligne par ligne.
+        </p>
+        <p>
+            Il ne marche pas encore. Ses fonctions
+            demandent <Xref page="canon/index#what-does-not-run-yet">une bibliothèque que frog n’apporte pas encore</Xref> : un
+            programme natif s’arrête au premier appel (<Diag code="FLET3102"/>), et une page web est
+            refusée (<Diag code="FLET4140"/>). En attendant, <Xref page="std/fs">std.fs</Xref> lit et écrit des fichiers entiers.
+        </p>
+        <ul>
+            <li><code>File</code> lit un fichier, l’écrit, le complète et le copie. <code>File.open</code> donne un flux, où l’on
+                peut se déplacer.</li>
+            <li><code>rename</code>, <code>remove</code> et <code>removeAll</code> changent ce qu’il y a sur le
+                disque ; <code>stat</code> donne la taille et la date, et dit si c’est un fichier ou un dossier.</li>
+            <li><code>Dir</code> crée un dossier, en donne la liste, ou parcourt tout ce qu’il contient, sous-dossiers compris.</li>
+            <li><code>createTempFile</code> et <code>createTempDir</code> font une place pour un travail que personne ne
+                gardera.</li>
+        </ul>
+        <p>
+            Toutes ces fonctions donnent un Result, dont l’erreur dit ce qui s’est passé et pour quel
+            chemin : <code>NotFound</code>, <code>Denied</code>, <code>AlreadyExists</code> et d’autres. Les
+            lignes <code>capability fs</code> de <code>project.pad</code> ne limitent pas ce paquet : il compte comme du code
+            natif (<Xref page="security/capabilities">capacités</Xref>).
+        </p>
+    </Page>;
+}

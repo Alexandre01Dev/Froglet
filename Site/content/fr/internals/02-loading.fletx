@@ -1,0 +1,82 @@
+// from: f7d4df6f
+include std.dom;
+import site.{Page, Example, Code, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["internals/01-overview"]}>
+        <p>
+            Un programme peut tenir dans beaucoup de fichiers, et vous n’en nommez qu’un. frog part de celui-là, lit ce qu’il
+            importe, puis ce que ces fichiers importent, et s’arrête quand il a tout.
+        </p>
+        <Example id="internals/02-loading/two-files"/>
+        <p>
+            <code>pond.jump</code>, c’est le fichier <code>pond/jump.flet</code> : le point marque un dossier.
+            Ajoutez <code>import main.{"{jump}"};</code> en haut de <code>pond/jump.flet</code>. Chaque fichier attend maintenant
+            l’autre, et le premier message nomme la boucle : <Diag code="FLET1303"/>.
+        </p>
+
+        <h2>Qui passe en premier</h2>
+        <p>
+            Un fichier est prêt quand tout ce qu’il importe est prêt. Les fichiers sont donc mis dans l’ordre : d’abord ceux qui
+            n’ont besoin de rien, et le vôtre en dernier. Voici ce parcours, avec des noms à la place des fichiers.
+        </p>
+        <Example id="internals/02-loading/order"/>
+        <p>
+            Donnez à <code>"leaf"</code> la liste <code>["jump"]</code> : <code>pond</code> et <code>jump</code> passent alors avant
+            lui. Le programme s’exécute aussi dans cet ordre. Les variables d’un fichier importé ont leur valeur avant la première
+            ligne du vôtre.
+        </p>
+
+        <h2>D’un nom à un fichier</h2>
+        <p>Pour <code>import pond.jump</code>, frog prend le premier de ceux-ci qui existe.</p>
+        <table>
+            <thead><tr><th>Fichier</th><th>Quand</th></tr></thead>
+            <tbody>
+                <tr><td><code>pond/jump.web.flet</code>, <code>pond/jump.macos.flet</code></td><td>le programme est construit pour ce système ; le fichier le plus précis gagne</td></tr>
+                <tr><td><code>pond/jump.flet</code></td><td>pour tous les systèmes</td></tr>
+                <tr><td><code>pond/jump.fletx</code></td><td>un fichier avec des balises</td></tr>
+                <tr><td><code>pond/jump.dew</code></td><td>un <Xref page="shaders/index">shader</Xref></td></tr>
+                <tr><td>un paquet nommé <code>pond</code></td><td>il est installé, et <code>project.pad</code> le demande</td></tr>
+            </tbody>
+        </table>
+        <p>
+            La recherche commence dans le dossier de votre premier fichier, ou dans celui que <code>sources</code> nomme
+            dans <code>project.pad</code>. Les modules de <code>std</code> n’ont pas besoin de fichier : ils viennent avec frog.
+        </p>
+        <p>
+            Un <code>include</code> peut aussi nommer un fichier qui n’est pas du Froglet,
+            comme <code>"card.moss"</code> ou <code>"page.html"</code>. Le compilateur le lit, écrit un petit module Froglet qui
+            dit la même chose, et charge ce module.
+        </p>
+
+        <h2>Des lignes pour un autre système</h2>
+        <p>
+            Un fichier peut avoir des lignes marquées <code>@platform(windows)</code>. Quand frog construit pour un Mac, il met des
+            espaces à leur place avant de continuer. Les autres caractères ne bougent pas, et une erreur montre donc toujours la
+            bonne ligne et la bonne colonne. Quand <code>project.pad</code> cite plusieurs systèmes, frog vérifie le programme une
+            fois pour chacun. Si une erreur n’existe que sur l’un d’eux, le message le nomme.
+        </p>
+
+        <h2>Pour nos quatre lignes</h2>
+        <p>
+            Il y a un seul fichier, et il n’importe rien. Il appelle pourtant <code>print</code>, qui est écrit ailleurs : le
+            module <code>std</code> est ouvert dans tous les fichiers. Dans un projet, ce sont les lignes <code>include</code> de <code>project.pad</code> qui
+            disent quels modules sont ouverts.
+        </p>
+
+        <h2>Où regarder</h2>
+        <table>
+            <thead><tr><th>Fichier dans <code>Tools/FletSelfHost</code></th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>Compilation/SourceModuleGraph.flet</code></td><td><code>visitModule</code> suit les imports, <code>tryLocateModule</code> trouve un fichier, <code>DefaultPlatformSelection</code> met les espaces</td></tr>
+                <tr><td><code>Compilation/PlatformChecks.flet</code></td><td>réunit les messages des systèmes</td></tr>
+                <tr><td><code>ProjectSystem/FletProjectManifestLoader.flet</code></td><td>trouve et lit <code>project.pad</code></td></tr>
+                <tr><td><code>Moss/MossModule.flet</code>, <code>Html/HtmlModule.flet</code>, <code>Css/CssModule.flet</code></td><td>font un module d’une autre sorte de fichier</td></tr>
+            </tbody>
+        </table>
+        <p>
+            À lire ensuite : <Xref page="internals/03-lexing-parsing">des caractères à un arbre</Xref>,
+            ou <Xref page="platforms/index">un programme pour plusieurs systèmes</Xref>.
+        </p>
+    </Page>;
+}

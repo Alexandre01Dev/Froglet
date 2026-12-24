@@ -991,6 +991,72 @@ style footer {
     @xs { padding: 26px 18px 44px }
 }
 
+// ---- a letter: a sheet, and nothing beside it. The space between its paragraphs is in web/site.css
+
+style letterDesk {
+    background: soft
+    padding: 64px 24px 104px
+    @xs { padding: 20px 14px 56px }
+    @md { padding: 48px 24px 88px }
+}
+
+style letter {
+    max-width: 756px
+    margin: 0 auto
+    padding: 68px 88px 76px
+    background: card
+    border: 1px solid rule
+    radius: 6px
+    font-size: 16.5px
+    line-height: 1.72
+    @xs { padding: 34px 24px 40px; font-size: 16px; line-height: 1.68 }
+    @md { padding: 56px 64px 64px }
+}
+
+style letterDate {
+    margin: 0 0 44px
+    text-align: right
+    font-size: 15px
+    color: muted
+    @xs { margin: 0 0 26px }
+}
+
+style letterTitle {
+    margin: 0 0 30px
+    font-size: 30px
+    font-weight: 850
+    line-height: 1.15
+    letter-spacing: -0.022em
+    @xs { font-size: 26px; margin: 0 0 22px }
+}
+
+// the sentence that the whole letter turns around
+style letterHeart {
+    margin: 0
+    font-size: 21px
+    font-weight: 750
+    line-height: 1.45
+    letter-spacing: -0.01em
+    color: ink
+    @xs { font-size: 19px }
+}
+
+style letterEnd {
+    display: flex
+    direction: column
+    margin: 46px 0 0
+    font-size: 15px
+    line-height: 1.5
+    color: muted
+}
+
+style letterBy {
+    font-size: 18px
+    font-weight: 800
+    line-height: 1.5
+    color: ink
+}
+
 // ---- the home page (the course's cover), until the one that is drawn takes its place
 
 style hero {

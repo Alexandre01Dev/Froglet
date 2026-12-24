@@ -1,0 +1,130 @@
+// from: 758cb35e
+// covers: canon.regex
+include std.dom;
+import site.{Page, Example, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["canon/index"]}>
+        <p>
+            Le journal de Kero est plein d’heures : <code>7:30</code>, <code>12:05</code>. Une expression régulière est un motif
+            qui dit à quoi ressemble une heure, et <code>canon.regex</code> les trouve toutes.
+        </p>
+        <Example id="canon/regex/find"/>
+        <p>
+            <code>\d+</code> veut dire un chiffre ou plus. Chaque paire de parenthèses garde un groupe, ici l’heure et les
+            minutes. Dans une String, écrivez deux fois chaque <code>\</code> du motif.
+        </p>
+        <Note>
+            Importez <code>Match</code> avec <code>Regex</code>, comme ici. Et quand une valeur peut être <code>null</code>,
+            écrivez son type en entier : <code>Regex? time = …</code>, <code>Match? found = time.find(diary)</code>.
+            Après <code>const found = …</code>, ou sans l’import, frog ne trouve pas les méthodes, ou les prend pour
+            d’autres (<Diag code="FLET1213"/>, <Diag code="FLET1218"/>, <Diag code="FLET1205"/>).
+        </Note>
+
+        <h2>Vérifier ce qu’on a tapé, puis le réécrire</h2>
+        <p>
+            <code>matchesAll</code> est vrai quand le texte entier suit le motif. <code>replace</code> met un autre texte à la
+            place de chaque passage trouvé, et peut reprendre les groupes :
+        </p>
+        <Example id="canon/regex/typed"/>
+        <p>
+            <code>{"(?<year>…)"}</code> donne un nom à un groupe, et <code>{"\${year}"}</code> met son texte dans le
+            remplacement. Dans une String, écrivez un <code>\</code> devant ce <code>$</code>, sinon Froglet cherche une variable
+            appelée <code>year</code>. Un groupe sans nom est <code>$1</code>, <code>$2</code> et ainsi de suite, de gauche à
+            droite.
+        </p>
+
+        <h2>Un motif qui est faux</h2>
+        <p>
+            <code>compileOrNull</code> donne <code>null</code> pour un motif qu’il ne sait pas lire. <code>Regex.compile</code> dit
+            pourquoi, et à quel caractère, compté à partir de 0 :
+        </p>
+        <Example id="canon/regex/wrong"/>
+        <p>
+            Pour chercher un texte tel quel, avec ses points et ses points d’interrogation, passez-le d’abord
+            à <code>escape</code>.
+        </p>
+
+        <h2>Les motifs d’autres outils</h2>
+        <p>
+            Dans beaucoup de langages, un motif comme <code>(a+)+$</code> peut occuper un programme pendant des heures, si le
+            texte est fait pour. Ici, la durée d’une recherche suit la longueur du texte et la taille du motif, et un tel texte
+            ne prend pas plus de temps qu’un autre de même longueur.
+        </p>
+        <p>
+            En échange, trois formes sont refusées : <code>(?=…)</code> et <code>(?!…)</code>, qui regardent plus
+            loin, <code>{"(?<=…)"}</code> et <code>{"(?<!…)"}</code>, qui regardent en arrière, et <code>\1</code>, qui demande de
+            retrouver le même texte.
+        </p>
+
+        <h2>Ce qu’on écrit dans un motif</h2>
+        <table>
+            <thead><tr><th>Écrivez</th><th>Cela veut dire</th></tr></thead>
+            <tbody>
+                <tr><td><code>.</code></td><td>n’importe quel caractère, sauf la fin d’une ligne</td></tr>
+                <tr><td><code>[abc]</code>, <code>[a-z]</code>, <code>[^a-z]</code></td><td>l’un de ceux-là, un entre ces deux-là, un qui n’en est pas</td></tr>
+                <tr><td><code>\d</code>, <code>\w</code>, <code>\s</code></td><td>un chiffre ; une lettre sans accent, un chiffre ou <code>_</code> ; une espace, une tabulation ou la fin d’une ligne. Avec une majuscule, le contraire : <code>\D</code> est tout sauf un chiffre</td></tr>
+                <tr><td><code>*</code>, <code>+</code>, <code>?</code></td><td>autant de fois qu’on veut, au moins une fois, au plus une fois</td></tr>
+                <tr><td><code>{"{3}"}</code>, <code>{"{3,}"}</code>, <code>{"{3,5}"}</code></td><td>3 fois, 3 ou plus, de 3 à 5 ; 1000 au plus</td></tr>
+                <tr><td><code>*?</code>, <code>+?</code>, <code>??</code></td><td>la même chose, et le moins possible</td></tr>
+                <tr><td><code>a|b</code></td><td>l’un ou l’autre</td></tr>
+                <tr><td><code>(…)</code>, <code>{"(?<name>…)"}</code>, <code>(?:…)</code></td><td>un groupe ; un groupe avec un nom ; des parenthèses qui ne gardent rien</td></tr>
+                <tr><td><code>^</code>, <code>$</code></td><td>le début et la fin du texte, ou de chaque ligne avec l’option <code>m</code></td></tr>
+                <tr><td><code>\A</code>, <code>\z</code></td><td>le début et la fin du texte, toujours</td></tr>
+                <tr><td><code>\b</code>, <code>\B</code></td><td>le bord d’un mot ; partout sauf là</td></tr>
+                <tr><td><code>\n</code>, <code>\t</code>, <code>\r</code>, <code>\xHH</code>, <code>{"\\u{1F438}"}</code></td><td>un caractère par son nom ou par son numéro</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Les options se mettent après le motif, ensemble dans un même
+            texte : <code>{"compileOrNull(pattern, \"im\")"}</code>.
+        </p>
+        <table>
+            <thead><tr><th>Option</th><th>Ce qu’elle change</th></tr></thead>
+            <tbody>
+                <tr><td><code>i</code></td><td>minuscules et majuscules se valent</td></tr>
+                <tr><td><code>m</code></td><td><code>^</code> et <code>$</code> marchent aussi à chaque ligne</td></tr>
+                <tr><td><code>s</code></td><td><code>.</code> prend aussi la fin d’une ligne</td></tr>
+                <tr><td><code>x</code></td><td>les espaces du motif ne comptent pas, et <code>#</code> commence un commentaire</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Tout ce qu’il y a</h2>
+        <table>
+            <thead><tr><th>Fonction</th><th>Ce qu’elle donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"Regex.compile(pattern: String, flags: String = \"\"): Result<Regex, RegexError>"}</code></td><td>le motif, prêt à servir, ou ce qu’il a de faux</td></tr>
+                <tr><td><code>{"compileOrNull(pattern: String, flags: String = \"\"): Regex?"}</code></td><td>le même, ou <code>null</code></td></tr>
+                <tr><td><code>{"describeError(error: RegexError): String"}</code></td><td>l’erreur en une phrase</td></tr>
+                <tr><td><code>{"escape(text: String): String"}</code></td><td>un motif qui trouve ce texte-là, tel quel</td></tr>
+            </tbody>
+        </table>
+        <table>
+            <thead><tr><th>Sur une Regex</th><th>Ce que cela donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"isMatch(text: String): Bool"}</code></td><td>si un bout du texte suit le motif</td></tr>
+                <tr><td><code>{"matchesAll(text: String): Bool"}</code></td><td>si le texte entier le suit</td></tr>
+                <tr><td><code>{"find(text: String, from: Int = 0): Match?"}</code></td><td>le premier passage trouvé à partir de cet endroit</td></tr>
+                <tr><td><code>{"findAll(text: String): List<Match>"}</code></td><td>tous les passages, de gauche à droite</td></tr>
+                <tr><td><code>{"replace(text: String, replacement: String): String"}</code></td><td>le texte où chaque passage est remplacé ; <code>$0</code> est le passage entier, et <code>$$</code> un dollar</td></tr>
+                <tr><td><code>{"replaceFirst(text: String, replacement: String): String"}</code></td><td>la même chose pour le premier seulement</td></tr>
+                <tr><td><code>{"split(text: String): List<String>"}</code></td><td>les morceaux entre les passages</td></tr>
+                <tr><td><code>groupCount: Int</code></td><td>combien de groupes a le motif</td></tr>
+            </tbody>
+        </table>
+        <table>
+            <thead><tr><th>Sur un Match</th><th>Ce que cela donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>text(): String</code></td><td>ce qui a été trouvé</td></tr>
+                <tr><td><code>start: Int</code>, <code>end: Int</code></td><td>où cela commence et où cela s’arrête, compté comme le fait <code>substring</code></td></tr>
+                <tr><td><code>{"group(index: Int): String?"}</code>, <code>{"named(name: String): String?"}</code></td><td>le texte d’un groupe, ou <code>null</code> s’il n’a pas servi</td></tr>
+                <tr><td><code>{"groupStart(index: Int): Int"}</code>, <code>{"groupEnd(index: Int): Int"}</code></td><td>où est le groupe, ou -1</td></tr>
+                <tr><td><code>groupCount(): Int</code></td><td>combien il y a de groupes</td></tr>
+            </tbody>
+        </table>
+        <p>
+            À lire ensuite : <Xref page="canon/cli">canon.cli</Xref>, ou <Xref page="canon/text">canon.text</Xref> quand une
+            simple coupe suffit.
+        </p>
+    </Page>;
+}

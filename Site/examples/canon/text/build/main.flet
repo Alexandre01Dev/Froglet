@@ -1,0 +1,8 @@
+import canon.text.{StringBuilder};
+
+var song = StringBuilder();
+for (verse in 1..4) {
+    song.append("Ribbit ").appendInt(verse).appendLine("!");
+}
+song.append("The end.");
+print(song.toString());

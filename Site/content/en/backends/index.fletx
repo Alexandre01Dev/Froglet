@@ -34,7 +34,12 @@ export fun App(): Node {
             your machine: see <Xref page="backends/c-compilers">what frog needs</Xref>.
         </p>
         <p>
-            Making a program for <Xref page="backends/jvm">the Java virtual machine</Xref> is not in <code>frog</code> yet.
+            A native program will also load Froglet while it runs, as scripts and mods, each one in its sandbox. That part is not
+            in <code>frog</code> yet: <Xref page="notes/mods">Scripts and mods</Xref> shows how it works.
+        </p>
+        <p>
+            For people who already have Java, frog also makes a jar, for <Xref page="backends/jvm">the Java virtual
+            machine</Xref>. The same file runs on all their systems.
         </p>
 
         <h2>What they share</h2>

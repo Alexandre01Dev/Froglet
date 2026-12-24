@@ -1,0 +1,131 @@
+// from: 93c1f8a2
+// covers: canon.compress
+include std.dom;
+import site.{Page, Example, Code, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["canon/index"]}>
+        <p>
+            Un texte qui se répète prend beaucoup moins de place une fois compressé. <code>canon.compress</code> rend un fichier
+            plus petit avec gzip, et met plusieurs fichiers en un seul avec zip.
+        </p>
+        <Example id="canon/compress/gzip"/>
+        <p>
+            Écrivez <code>small</code> dans un fichier dont le nom finit par <code>.gz</code>,
+            avec <Xref page="std/fs">std.fs</Xref>, et d’autres programmes pourront l’ouvrir. Le deuxième argument
+            de <code>gzip</code> va de 0 à 9 : 9 cherche plus longtemps les répétitions, 0 ne fait que copier. Celui
+            de <code>gunzip</code> est une limite.
+        </p>
+        <p>
+            À part zstd, tout marche avec <code>frog run</code>, et dans un <Xref page="web/index">écran</Xref>, une page
+            web écrite dans un fichier <code>.fletx</code>. Le code de zstd est
+            dans <Xref page="canon/index#what-does-not-run-yet">une bibliothèque native</Xref> que frog n’apporte pas
+            encore. Un fichier <code>.flet</code> construit pour le web, ou en
+            bytecode, <Xref page="canon/index#in-a-web-page">ne peut pas se servir du paquet</Xref>.
+        </p>
+
+        <h2>Pourquoi gunzip demande une limite</h2>
+        <p>
+            Un petit fichier peut en contenir un énorme, et remplir la mémoire de votre programme. Dites combien d’octets vous
+            êtes prêt à recevoir :
+        </p>
+        <Example id="canon/compress/limit"/>
+        <p>
+            Le fichier porte aussi une somme de contrôle, un nombre calculé à partir de ses octets. <code>gunzip</code> la
+            recalcule : un fichier abîmé donne donc <code>Corrupt</code>, et jamais un texte faux.
+        </p>
+
+        <h2>Plusieurs fichiers en un seul : zip</h2>
+        <Example id="canon/compress/zip"/>
+        <p>
+            Les noms s’écrivent avec <code>/</code>, sur tous les systèmes. Le deuxième fichier est si court qu’il ne rétrécit
+            presque pas ; un fichier qui grossirait est rangé tel quel. <code>writer.finish()</code> donne les octets à écrire
+            dans <code>pond.zip</code>. Les mêmes fichiers donnent toujours les mêmes octets, datés du 1er janvier 1980, sauf si
+            vous appelez <code>setTime</code> avant de les ajouter.
+        </p>
+
+        <h2>Ouvrir un zip que quelqu’un a envoyé</h2>
+        <p>
+            Chaque fichier d’un zip dit où il veut aller. Vérifiez son nom avec <code>safePath</code> avant de l’écrire :
+        </p>
+        <Example id="canon/compress/safe"/>
+        <Warning>
+            Sans cette vérification, un zip peut écraser des fichiers hors du dossier que vous avez choisi. Regardez
+            aussi <code>entry.size</code> avant d’appeler <code>extract</code>, qui prend autant de mémoire que le fichier a
+            d’octets.
+        </Warning>
+
+        <h2>Quel format prendre</h2>
+        <table>
+            <thead><tr><th>Format</th><th>Pour</th><th>Compresser</th><th>Relire</th></tr></thead>
+            <tbody>
+                <tr><td>gzip</td><td>un seul fichier, <code>.gz</code> ; la réponse d’un serveur web</td><td><code>gzip(data, 6)</code></td><td><code>gunzip(data, limit)</code></td></tr>
+                <tr><td>zip</td><td>plusieurs fichiers, <code>.zip</code></td><td><code>ZipWriter</code></td><td><code>ZipArchive</code></td></tr>
+                <tr><td>zstd</td><td>un seul fichier, <code>.zst</code>, quand l’autre programme connaît zstd</td><td><code>zstdCompress(data, 3)</code></td><td><code>zstdDecompress(data, limit)</code></td></tr>
+                <tr><td>zlib</td><td>un morceau d’un autre format, comme PNG ou PDF</td><td><code>zlibCompress(data, 6)</code></td><td><code>zlibDecompress(data, limit)</code></td></tr>
+                <tr><td>DEFLATE</td><td>les octets compressés seuls, sans en-tête ni somme de contrôle. gzip, zip et zlib les mettent dans leurs fichiers</td><td><code>deflate(data, 6)</code></td><td><code>inflate(data, limit)</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un texte rétrécit bien. Un PNG, un JPEG ou une vidéo est déjà compressé, et reste aussi gros.
+        </p>
+
+        <h2>Tout ce qu’il y a</h2>
+        <table>
+            <thead><tr><th>Fonction</th><th>Ce qu’elle donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"gzip(data: List<UInt8>, level: Int): List<UInt8>"}</code><br/><code>{"zlibCompress(data: List<UInt8>, level: Int): List<UInt8>"}</code><br/><code>{"deflate(data: List<UInt8>, level: Int): List<UInt8>"}</code></td><td>les octets compressés, pour un niveau de 0 à 9</td></tr>
+                <tr><td><code>{"gunzip(data: List<UInt8>, limit: Int): Result<List<UInt8>, CompressError>"}</code><br/><code>{"zlibDecompress(data: List<UInt8>, limit: Int): Result<List<UInt8>, CompressError>"}</code><br/><code>{"inflate(data: List<UInt8>, limit: Int): Result<List<UInt8>, CompressError>"}</code></td><td>les octets comme ils étaient</td></tr>
+                <tr><td><code>{"zstdCompress(data: List<UInt8>, level: Int): Result<List<UInt8>, CompressError>"}</code><br/><code>{"zstdDecompress(data: List<UInt8>, limit: Int): Result<List<UInt8>, CompressError>"}</code></td><td>la même chose pour zstd, pour un niveau de 1 à 22</td></tr>
+                <tr><td><code>{"crc32(data: List<UInt8>): Int"}</code><br/><code>{"adler32(data: List<UInt8>): Int"}</code></td><td>la somme de contrôle de gzip et de zip, et celle de zlib. Elles trouvent un accident. Contre un changement fait exprès, <Xref page="canon/crypto">signez le fichier</Xref></td></tr>
+                <tr><td><code>describeError(error: CompressError): String</code></td><td>l’erreur en une phrase. C’est <code>Corrupt</code>, <code>TooLarge</code>, <code>Unsupported</code> ou <code>Invalid</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Quand les données arrivent par morceaux, <code>Crc32()</code> compte au fur et à mesure : <code>update(data)</code> pour
+            chaque morceau, puis <code>value()</code>.
+        </p>
+        <h3>ZipWriter</h3>
+        <p>
+            <code>ZipWriter</code>, <code>ZipArchive</code>, <code>ZipEntry</code> et <code>safePath</code> sont
+            dans <code>canon.compress.zip</code>.
+        </p>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"add(name: String, data: List<UInt8>): Result<Bool, CompressError>"}</code></td><td>le fichier est dedans. Un nom pris deux fois, ou qui n’est pas sûr, est refusé</td></tr>
+                <tr><td><code>{"addDirectory(name: String): Result<Bool, CompressError>"}</code></td><td>un dossier vide est dedans</td></tr>
+                <tr><td><code>setTime(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int)</code></td><td>la date des fichiers ajoutés ensuite</td></tr>
+                <tr><td><code>level: Int</code></td><td>6 ; 0 range chaque fichier tel quel</td></tr>
+                <tr><td><code>{"finish(): List<UInt8>"}</code></td><td>le zip, qui ne prend plus de fichiers</td></tr>
+            </tbody>
+        </table>
+        <h3>ZipArchive</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"ZipArchive.read(data: List<UInt8>): Result<ZipArchive, CompressError>"}</code></td><td>le zip, avec la liste de ses fichiers</td></tr>
+                <tr><td><code>{"entries: List<ZipEntry>"}</code><br/><code>{"names(): List<String>"}</code></td><td>ses fichiers et ses dossiers, ou seulement leurs noms</td></tr>
+                <tr><td><code>{"extract(index: Int): Result<List<UInt8>, CompressError>"}</code><br/><code>{"extractNamed(name: String): Result<List<UInt8>, CompressError>"}</code></td><td>les octets d’un fichier, vérifiés</td></tr>
+                <tr><td><code>find(name: String): Int</code></td><td>la place d’un fichier dans la liste, ou -1</td></tr>
+            </tbody>
+        </table>
+        <h3>ZipEntry</h3>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>name: String</code><br/><code>size: Int</code><br/><code>compressedSize: Int</code></td><td>son nom, et sa taille avant et après</td></tr>
+                <tr><td><code>isDirectory(): Bool</code></td><td>si c’est un dossier</td></tr>
+                <tr><td><code>modified(): String</code></td><td>sa date, comme <code>2026-03-08T09:30:00</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un zip avec un mot de passe, de plus de 4 Go ou de 65 534 fichiers, coupé en plusieurs fichiers, ou compressé
+            autrement qu’avec DEFLATE, est refusé avec <code>Unsupported</code>. Le fichier entier est dans la mémoire pendant que
+            vous y travaillez.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="canon/image">canon.image</Xref>, dont les fichiers PNG sont compressés avec ce paquet.
+        </p>
+    </Page>;
+}

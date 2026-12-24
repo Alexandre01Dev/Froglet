@@ -1,4 +1,4 @@
-// from: 200f0cdb
+// from: fc01dc36
 include std.dom;
 import site.{Page, Example, Code, Note, Xref};
 
@@ -50,7 +50,7 @@ export fun App(): Node {
         </p>
 
         <h2>Avec un registre</h2>
-        <Note>Pas encore dans <code>frog</code>. Aujourd’hui, les paquets viennent de dossiers de votre machine.</Note>
+        <Note>Pas encore dans <code>frog</code> : les paquets viennent de dossiers de votre machine.</Note>
         <table>
             <thead><tr><th>Ce que tente le voleur</th><th>Ce qui l’arrête</th></tr></thead>
             <tbody>

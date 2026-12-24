@@ -1,4 +1,4 @@
-// covers: toolchain-cli.exit-codes
+// covers: toolchain-cli.exit-codes toolchain-cli.exit-codes.today
 include std.dom;
 import site.{Page, Example, Code, Term, Xref, Diag};
 

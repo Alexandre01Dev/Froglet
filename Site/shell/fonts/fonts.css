@@ -1,5 +1,6 @@
 /* The site's fonts, served with it (no external request): MOSS has no @font-face. Nunito 5.2 (one file for every weight) and
-   JetBrains Mono 5.3, from @fontsource, latin subset: SIL Open Font License 1.1, the licences beside this file. */
+   JetBrains Mono 5.3, from @fontsource, latin subset: SIL Open Font License 1.1, the licences beside this file. JetBrains Mono
+   is without its joined signs, which tools/plain-font.mjs takes out of the files. */
 @font-face {
     font-family: "Nunito";
     font-style: normal;

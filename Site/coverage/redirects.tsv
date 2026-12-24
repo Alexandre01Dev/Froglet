@@ -7,3 +7,14 @@ backends/il	backends/index	a paragraph there: frozen, and in the C# frog only
 internals/07-il	internals/01-overview	a sentence there, for the same reason
 platforms/components	platforms/index	a line under "planned": nothing is built yet
 workbench/translators	workbench/lowering	a paragraph under "planned": its three features are plans
+reference/gpu	perf/gpu	@gpu is not in frog yet: one page says what it will be
+reference/runtime/realtime	reference/items/events	no module that comes with frog has a real-time event yet
+reference/diagnostics/mods	reference/diagnostics/index	frog reports no code of this family
+reference/diagnostics/il	reference/diagnostics/index	frog reports no code of this family
+std/gpu	perf/gpu	not in frog yet, as reference/gpu
+std/fory	std/json	not in frog yet
+tools/manifest/legacy	tools/manifest/project-pad	the site teaches one form of the manifest; FLET1523 says what to do with an older one
+history/index	selfhost/index	the site does not tell the history of the project
+history/timeline	selfhost/index	the site does not tell the history of the project
+history/decisions	selfhost/index	the site does not tell the history of the project
+history/tried-and-dropped	selfhost/index	the site does not tell the history of the project

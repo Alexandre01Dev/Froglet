@@ -1,4 +1,4 @@
-// covers: toolchain-cli.lower
+// covers: toolchain-cli.lower toolchain-cli.lower.today
 include std.dom;
 import site.{Page, Example, Code, Xref};
 

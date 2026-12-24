@@ -1,0 +1,71 @@
+// from: 42691e4f
+// covers: canon.test
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["canon/index", "tools/frog/test"]}>
+        <p>
+            Un test échoue, et <code>assert</code> dit seulement que quelque chose était faux. Avec <code>canon.test</code>, le
+            message donne les deux valeurs : celle qui est venue et celle que vous vouliez.
+        </p>
+        <Code text={"// pond_test.flet\nimport canon.test.{expectEqual, expectOk};\nimport canon.text.{parseInt};\n\nfun testReadsANumber() {\n    expectEqual(expectOk(parseInt(\"42\")), 42);\n}\n\nfun testCountsTheFlies() {\n    Int flies = 2 + 2;\n    expectEqual(flies, 5, \"flies\");\n}"}/>
+        <Code text={"$ frog test pond_test.flet\nok    pond_test.flet › testReadsANumber (511 ms)\nFAIL  pond_test.flet › testCountsTheFlies\n      error CANON_TEST: flies: expected 5, got 4\nerror: 1 of 2 tests failed"}/>
+        <p>
+            <Xref page="tools/frog/test">frog test</Xref> lance les fonctions appelées <code>test…</code> dans les fichiers qui
+            finissent par <code>_test.flet</code>. Le dernier texte, <code>"flies"</code>, est de vous, et se met devant le
+            message.
+        </p>
+        <Warning>
+            Tout marche dans un programme natif, sauf <code>Snapshots</code> et <code>runAndExit</code>, qui
+            appellent <Xref page="canon/index#what-does-not-run-yet">une bibliothèque que frog n’apporte pas encore</Xref>. Canon
+            dit aussi, au même endroit, quel fichier et quelle ligne il faut à votre projet. Une page web qui importe ce paquet
+            est refusée (<Diag code="FLET4140"/>).
+        </Warning>
+
+        <h2>Des tests dans un programme</h2>
+        <p>
+            Une <code>Suite</code> lance l’un après l’autre les tests que vous lui donnez, et continue après un échec :
+        </p>
+        <Example id="canon/test/suite"/>
+        <p>
+            <code>run()</code> donne le nombre d’échecs.
+        </p>
+
+        <h2>Tout ce qu’il y a</h2>
+        <p>
+            Chaque fonction, sauf <code>fail</code>, prend aussi un dernier
+            argument, <code>{"message: String? = null"}</code>, comme le <code>"flies"</code> plus haut. Un échec est
+            une <code>Error</code> dont le code est <code>CANON_TEST</code>.
+        </p>
+        <table>
+            <thead><tr><th>Fonction</th><th>Ce qu’elle veut</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"expect(condition: Bool)"}</code>, <code>expectTrue</code>, <code>expectFalse</code></td><td>vrai ; vrai ; faux</td></tr>
+                <tr><td><code>{"expectEqual(actual: Any?, expected: Any?)"}</code>, <code>expectNotEqual</code></td><td>la même valeur, ou une autre. Deux listes comptent pour la même quand <code>print</code> les montre pareil : <code>[1]</code> est donc égal à <code>["1"]</code></td></tr>
+                <tr><td><code>{"expectIntsEqual(actual: List<Int>, expected: List<Int>)"}</code>, <code>{"expectStringsEqual(actual: List<String>, expected: List<String>)"}</code></td><td>les mêmes éléments dans le même ordre ; le message donne le premier qui diffère</td></tr>
+                <tr><td><code>{"expectListEqual<T>(actual: ReadList<T>, expected: ReadList<T>)"}</code>, <code>{"expectDeepEqual(actual: Any?, expected: Any?)"}</code></td><td>les mêmes éléments, de n’importe quel type ; et aussi des listes dans des listes et des dictionnaires, comparés élément par élément</td></tr>
+                <tr><td><code>{"expectNear(actual: Float, expected: Float, tolerance: Float)"}</code></td><td>deux Float qui ne s’écartent pas de plus que <code>tolerance</code></td></tr>
+                <tr><td><code>{"expectNull(value: Any?)"}</code>, <code>{"expectNotNull<T>(value: T?): T"}</code></td><td><code>null</code> ; n’importe quoi d’autre, qu’elle vous rend</td></tr>
+                <tr><td><code>{"expectContains(text: String, part: String)"}</code></td><td>le morceau dans le texte</td></tr>
+                <tr><td><code>{"expectOk<T, E>(result: Result<T, E>): T"}</code>, <code>{"expectErr<T, E>(result: Result<T, E>): E"}</code></td><td>un <code>Ok</code>, ou un <code>Err</code> ; elle vous rend ce qu’il y a dedans</td></tr>
+                <tr><td><code>{"expectThrows(body: fun(): Void, code: String? = null): Error"}</code></td><td>une erreur, avec ce code si vous en donnez un ; elle vous rend l’erreur</td></tr>
+                <tr><td><code>{"fail(message: String)"}</code></td><td>rien : elle échoue toujours</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Pour écrire les vôtres : <code>failure(message)</code> crée l’Error sans la lancer, <code>show(value)</code> donne une
+            valeur comme les messages l’écrivent, et <code>sameValue</code> et <code>deepEqual</code> comparent comme
+            le font <code>expectEqual</code> et <code>expectDeepEqual</code>.
+        </p>
+        <p>
+            Sur une <code>Suite</code>, <code>{"test(name: String, body: fun(): Void)"}</code> ajoute un test, <code>run()</code> les lance tous, et <code>runAndExit()</code> termine
+            ensuite le programme avec 0 ou 1. <code>{"Snapshots(folder).check(name, text)"}</code> sert pour un long texte : la
+            première fois, elle le garde dans un fichier, et ensuite elle compare avec lui. Avec la
+            variable <code>CANON_UPDATE_SNAPSHOTS=1</code>, elle garde plutôt le nouveau texte.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="book/18-testing">comment écrire de bons tests</Xref>.
+        </p>
+    </Page>;
+}

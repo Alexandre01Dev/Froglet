@@ -1,0 +1,53 @@
+// from: d27d55b5
+// covers: examples.froglet-mobile-haptics platforms.android-library
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["platforms/expect-actual"]}>
+        <p>
+            Vous pouvez écrire un programme pour téléphones, et le faire vérifier pour Android et iOS depuis n’importe quel
+            ordinateur. Pour le mettre sur un téléphone dès aujourd’hui, faites-en une page web.
+        </p>
+        <Note>Construire une application pour Android ou iOS n’est pas encore dans <code>frog</code>.</Note>
+
+        <h2>Sur un téléphone, aujourd’hui</h2>
+        <p>
+            <code>frog build --target web</code> fait une page, et le navigateur du téléphone l’ouvre comme n’importe quelle
+            autre. <Xref page="web/build#phone-tablet-or-computer">Téléphone, tablette ou ordinateur</Xref> montre comment lui
+            donner de plus gros boutons.
+        </p>
+
+        <h2>Un programme, une version pour chaque téléphone</h2>
+        <p>
+            Mettez les fonctions qui changent d’un téléphone à l’autre dans un module qui a un fichier par système. Voici un
+            module qui fait vibrer le téléphone :
+        </p>
+        <Example id="platforms/mobile/buzz"/>
+        <p>
+            Cette page prend <code>buzz.flet</code>, qui ne fait rien. Android a <code>buzz.android.flet</code>, qui appelle une
+            méthode écrite en Kotlin, et iOS a <code>buzz.ios.flet</code>, qui appelle une fonction écrite en
+            Swift. <code>main.flet</code> est le même partout.
+        </p>
+        <p>
+            Dans <code>buzz.ios.flet</code>, écrivez <code>Int</code> à la place de <code>Int32</code>, puis lancez. frog refuse
+            le programme (<Diag code="FLET4120"/>), alors que rien ici n’est un téléphone : la
+            ligne <code>platforms</code> de <code>project.pad</code> lui demande de les vérifier tous. Pour vérifier un seul
+            système, donnez son nom :
+        </p>
+        <Code text={"$ frog check main.flet --target ios\nOK main.flet (1 functions, 14 instructions)"}/>
+        <p>
+            Les mots qui suivent <code>extern</code> sont expliqués dans <Xref page="ffi/swift-kotlin">Swift et Kotlin</Xref>. Pour
+            un exemple plus grand, avec ses fichiers Kotlin et Swift, voyez <code>Examples/FrogletMobileHaptics</code> dans le
+            dépôt de Froglet. frog le vérifie, et il n’a pas encore tourné sur un téléphone.
+        </p>
+
+        <h2>Ce dont l’application peut se servir</h2>
+        <p>
+            Un téléphone demande l’accord de son propriétaire avant d’ouvrir la caméra ou de donner la position. Vous en écrivez
+            la raison dans <code>project.pad</code> : voyez <Xref page="platforms/manifest">la ligne platforms</Xref>. Pour
+            savoir quel module de la bibliothèque standard marche où, voyez <Xref page="platforms/support">Ce qui marche sur
+            chaque plateforme</Xref>.
+        </p>
+    </Page>;
+}

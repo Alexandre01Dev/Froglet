@@ -1,0 +1,7 @@
+include std.fs as fs;
+
+fun jump(name: String, cm: Int): String {
+    return "${name} jumps ${cm} cm";
+}
+fs.writeText("jumps.txt", jump("Kero", 40));
+print(fs.readText("jumps.txt"));

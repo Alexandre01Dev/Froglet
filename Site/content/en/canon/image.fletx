@@ -1,0 +1,109 @@
+// covers: canon.image
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+// The picture that the first program writes: its bytes come from a run of it. Each pixel is shown ten times larger.
+const POND = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAQCAIAAACDRijCAAAAiElEQVR4nGMUiVrAQA3AAoSDyyAmkEGko2dVCWgijCJZ2MNIxGEOhPHmQAqZXhOxgRqBbOKbIwSMQ/camikopuP1LCmBjVcliotETLA7B+oooCx1XITXUVQzCMVrb+7gixqQLL0DG+SoJ9gdBRInNfrfvACZJSIBS9lgLkGH4/TamzcwpxHndwDHVCBZZ38AYQAAAABJRU5ErkJggg==";
+
+fun Pond(): Node {
+    return <img src={POND} width="240" height="160" alt="A green leaf on blue water, and a yellow firefly above it" style="image-rendering: pixelated; border-radius: 8px"/>;
+}
+
+export fun App(): Node {
+    return <Page needs={["canon/index"]}>
+        <p>
+            For <code>canon.image</code>, a picture is a grid of pixels that you read and change one by one. It opens PNG and
+            JPEG files and writes PNG. This program draws a pond:
+        </p>
+        <Example id="canon/image/pond"/>
+        <p>
+            Here is what it draws, ten times larger:
+        </p>
+        <Pond/>
+        <p>
+            A pixel has its red, its green and its blue, from 0 to 255. The first pixel, at 0 and 0, is the one at the top on the
+            left. Move the firefly to 2 and 2, or give the leaf another color.
+        </p>
+        <p>
+            All of it runs with <code>frog run</code>, and in a <Xref page="web/index">screen</Xref>, a web page written in
+            a <code>.fletx</code> file. A <code>.flet</code> file built for the web, or as
+            bytecode, <Xref page="canon/index#in-a-web-page">cannot use the package</Xref>.
+        </p>
+
+        <h2>From a file, and back</h2>
+        <p>
+            The package works on bytes. <Xref page="std/fs">std.fs</Xref> reads them from a file and writes them to another:
+        </p>
+        <Code text={"include std.fs as fs;\nimport canon.image.{Image, ImageError, decodePng, describeError, encodePng};\n\nmatch (decodePng(fs.readBytes(\"pond.png\"))) {\n    Ok(picture) => {\n        picture.setPixel(2, 2, 250, 220, 0);\n        fs.writeBytes(\"pond-2.png\", encodePng(picture));\n    }\n    Err(error) => print(describeError(error))\n}"}/>
+        <p>
+            For a JPEG, take <code>decodeJpeg(bytes)</code> from <code>canon.image.jpeg</code>. The name of a file can
+            lie: <code>detectFormat(bytes)</code> looks at the first bytes, and answers <code>"png"</code>, <code>"jpeg"</code>, <code>"gif"</code>, <code>"webp"</code>, <code>"bmp"</code> or
+            an empty text.
+        </p>
+        <table>
+            <thead><tr><th>Format</th><th>Read</th><th>Write</th></tr></thead>
+            <tbody>
+                <tr><td>PNG</td><td>every kind; of an animation, the first picture</td><td>yes</td></tr>
+                <tr><td>JPEG</td><td>yes, except the progressive kind, the colors for printing (CMYK) and a few rare kinds</td><td>no</td></tr>
+                <tr><td>GIF, WebP, BMP</td><td>no</td><td>no</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Change every pixel</h2>
+        <p>
+            There is no function to turn a picture grey or to make it smaller. Two loops do it:
+        </p>
+        <Example id="canon/image/grey"/>
+        <p>
+            The three numbers are what each color weighs for the eye: green looks lighter than blue. <code>half</code> keeps
+            one pixel out of four. Every pixel goes through your loop, so a photo from a phone takes a while: try with a small
+            picture first.
+        </p>
+        <p>
+            When you make a picture lighter, stop at 255: <code>setPixel</code> counts 256 as 0, and a white pixel would turn
+            black. Stay inside the picture too. One pixel too far to the right changes the next line, and nothing says so.
+        </p>
+
+        <h2>A damaged picture, or a huge one</h2>
+        <Example id="canon/image/errors"/>
+        <p>
+            A few bytes can announce a picture that would fill the memory. The second argument
+            of <code>decodePng</code> and <code>decodeJpeg</code> is the number of pixels that you accept. A larger picture is
+            refused before its pixels are read. Without this argument, the limit is 67,108,864 pixels.
+        </p>
+
+        <h2>All of it</h2>
+        <table>
+            <thead><tr><th>Function</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"decodePng(bytes: List<UInt8>, limit: Int = 67108864): Result<Image, ImageError>"}</code></td><td>the picture in a PNG file</td></tr>
+                <tr><td><code>{"decodeJpeg(bytes: List<UInt8>, limit: Int = 67108864): Result<Image, ImageError>"}</code></td><td>the picture in a JPEG file; it is in <code>canon.image.jpeg</code></td></tr>
+                <tr><td><code>{"encodePng(image: Image, level: Int = 6): List<UInt8>"}</code></td><td>a PNG file; the level goes from 0 to 9, and 9 looks longer for a smaller file</td></tr>
+                <tr><td><code>{"detectFormat(bytes: List<UInt8>): String"}</code></td><td>the format, from the first bytes</td></tr>
+                <tr><td><code>describeError(error: ImageError): String</code></td><td>the error as a sentence. It is <code>Corrupt</code>, <code>Unsupported</code>, <code>TooLarge</code> or <code>Invalid</code></td></tr>
+                <tr><td><code>maxPixels(): Int</code></td><td>the usual limit, 67108864</td></tr>
+            </tbody>
+        </table>
+        <h3>Image</h3>
+        <table>
+            <thead><tr><th>Member</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"Image.create(width: Int, height: Int, limit: Int = 67108864): Result<Image, ImageError>"}</code></td><td>a picture that is still transparent everywhere</td></tr>
+                <tr><td><code>width: Int</code><br/><code>height: Int</code></td><td>its size in pixels</td></tr>
+                <tr><td><code>red(x: Int, y: Int): Int</code><br/><code>green(x: Int, y: Int): Int</code><br/><code>blue(x: Int, y: Int): Int</code><br/><code>alpha(x: Int, y: Int): Int</code></td><td>one part of a pixel, from 0 to 255; an alpha of 0 is transparent</td></tr>
+                <tr><td><code>setPixel(x: Int, y: Int, r: Int, g: Int, b: Int, a: Int = 255)</code></td><td>the pixel is changed</td></tr>
+                <tr><td><code>{"pixels: List<UInt8>"}</code></td><td>all the pixels, one line after the other: red, green, blue and alpha, one byte each</td></tr>
+                <tr><td><code>hexAt(x: Int, y: Int): String</code></td><td>the pixel as on a web page, <code>#28aa3cff</code></td></tr>
+                <tr><td><code>isOpaque(): Bool</code></td><td>whether no pixel lets the background through</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A PNG with 16 bits for each color comes out with 8. The color profile of a file and the direction in which the phone
+            was held are not read, so a photo can come out lying on its side.
+        </p>
+        <p>
+            Read next: <Xref page="shaders/index">Shaders</Xref>, where the graphics card computes every pixel,
+            or <Xref page="canon/compress">canon.compress</Xref>, which this package uses for PNG.
+        </p>
+    </Page>;
+}

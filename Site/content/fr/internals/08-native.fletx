@@ -1,0 +1,102 @@
+// from: 36a62cf6
+include std.dom;
+import site.{Page, Example, Code, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["internals/06-bytecode-vm"]}>
+        <p>
+            Un processeur additionne deux nombres en un rien de temps, à condition de savoir que ce sont des nombres. En
+            Froglet, <code>x + x</code> peut être une somme, ou deux textes mis bout à bout. Avant d’écrire du code machine, frog
+            cherche donc ce que chaque valeur peut être.
+        </p>
+        <Example id="internals/08-native/twice"/>
+
+        <h2>Ce que chaque valeur peut être</h2>
+        <p>
+            Enlevez la dernière ligne. Dans tout le programme, <code>twice</code> ne reçoit plus que des Int, alors que personne ne
+            l’a écrit. Voici la partie qui additionne, comme frog l’écrit alors en LLVM IR, le langage qu’il donne
+            à <code>clang</code> :
+        </p>
+        <Code text={"define i64 @flcall_flet_fn_0(ptr %mod, ptr %status, i64 %p0) {\n  %t1 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %p0, i64 %p0)\n  %t2 = extractvalue { i64, i1 } %t1, 1\n  br i1 %t2, label %fail_2, label %int_1, !prof !0"}/>
+        <p>
+            Un nombre entre, il est ajouté à lui-même, et un test regarde si le résultat est trop grand pour un Int. Remettez la
+            dernière ligne, et le début de la fonction change :
+        </p>
+        <Code text={"define { i64, i64 } @flcall_flet_fn_0(ptr %mod, ptr %status, i64 %p0, i64 %q0) {"}/>
+        <p>
+            Chaque valeur voyage maintenant en deux nombres. Le deuxième dit ce qu’est le premier : 2 pour un Int, 6 pour un
+            texte. La fonction le regarde, puis prend un chemin sur trois : un pour deux Int, un pour deux Float, un pour tout le
+            reste.
+        </p>
+        <p>
+            Pour savoir tout cela, frog exécute le bytecode avec des sortes, un Int ou un texte, à la place des valeurs. Il va
+            d’appel en appel, et recommence là où quelque chose de nouveau arrive, jusqu’à ce que plus rien ne change. Il ne croit
+            que ce que font les étapes. Un type que vous avez écrit compte aux endroits où le programme le vérifie.
+        </p>
+
+        <h2>Nos quatre lignes</h2>
+        <p>
+            Voici les lignes de <code>jump</code> qui font le travail. Le nom est <code>%p0</code>, et <code>%p1</code> est le 40,
+            un nombre tout seul.
+        </p>
+        <Code text={"define i64 @flcall_flet_fn_0(ptr %mod, ptr %status, i64 %p0, i64 %p1) {\n  %t6 = call i64 @fletllvm_text_join(i64 %p0, i64 %t5, ptr %status)\n  %t9 = call i64 @fletllvm_text_of_int(i64 %p1, ptr %status)\n  %t12 = call i64 @fletllvm_text_append(i64 %t6, i64 %t9, i64 0, ptr %status)\n  call void @fl_drop_text(i64 %t9)\n  %t20 = call i64 @fletllvm_text_append(i64 %t12, i64 %t19, i64 0, ptr %status)\n  ret i64 %t20"}/>
+        <p>
+            Douze étapes sont devenues cinq appels : mettre bout à bout le nom et <code>" jumps "</code>, faire un texte du 40,
+            l’ajouter, rendre ce petit texte qui ne sert plus, ajouter <code>" cm"</code>.
+        </p>
+        <p>
+            Entre ces lignes, chaque appel qui peut échouer est suivi d’un test de <code>%status</code>. C’est ainsi que voyage une
+            erreur : une fonction qui échoue la laisse là et rend la main, et celle qui l’a appelée regarde. Quand tout va bien,
+            cela ne coûte que ce test.
+        </p>
+
+        <h2>Le runtime, en C</h2>
+        <p>
+            <code>fletllvm_text_join</code> est une fonction en C. Ce qu’un programme natif doit trouver tout prêt est écrit dans ce
+            langage : les textes, les listes, les dictionnaires, les records, la mémoire. Voici à quoi ressemble une valeur là-bas,
+            16 octets en tout.
+        </p>
+        <Code text={"typedef struct FrogletValue {\n    union {\n        uint64_t bits;\n        void *reference;\n    } payload;\n    uint8_t kind;\n    uint8_t auxiliary;\n    uint16_t variant;\n} FrogletValue;"}/>
+        <p>
+            Le C est compilé une fois, puis gardé. Un résultat trop grand pour un Int, une division par zéro et un indice en dehors
+            d’une liste sont testés, jamais laissés à ce que ferait le C. Ils arrêtent le programme avec les mêmes codes que
+            partout, comme <Diag code="FLET2003"/>.
+        </p>
+
+        <h2>Couper en morceaux</h2>
+        <p>
+            Jusqu’à 128 fonctions, un programme part au compilateur d’un seul tenant. Au-delà, il est coupé en morceaux d’environ 16
+            fonctions, écrits par plusieurs threads. Une fonction va dans son morceau d’après son nom, si bien qu’en ajouter une ne
+            déplace pas les autres. Quand un morceau a le même texte que la fois d’avant, son code machine est repris tel quel.
+        </p>
+        <p>
+            Sous Windows, avec un processeur x86-64, <code>clang</code> n’est pas appelé pour ces morceaux. Un petit compilateur
+            fourni avec frog lit le même LLVM IR et écrit le code machine. S’il rencontre une forme qu’il ne connaît pas, le morceau
+            va à <code>clang</code>.
+        </p>
+
+        <h2>Quand vous changez cette partie</h2>
+        <p>
+            Si frog se trompe de sorte, le programme lit un nombre comme un texte. Construisez-le avec cette variable, et chaque
+            valeur est vérifiée au moment où elle sert. Le programme s’arrête à la première qui n’est pas ce que frog croyait.
+        </p>
+        <Code text={"$ FROG_CHECK_KINDS=1 frog build --native main.flet"}/>
+
+        <h2>Où regarder</h2>
+        <table>
+            <thead><tr><th>Fichier</th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>Tools/FletLlvm/Ir/Kinds.flet</code></td><td>ce que chaque valeur peut être</td></tr>
+                <tr><td><code>Tools/FletLlvm/Ir/FullEmitter.flet</code></td><td>les 82 étapes en LLVM IR, et les morceaux</td></tr>
+                <tr><td><code>Tools/FletLlvm/runtime/fletllvm-full-rt.c</code></td><td>les fonctions que ce LLVM IR appelle</td></tr>
+                <tr><td><code>Froglet/Native/froglet-rt.h</code> et <code>.c</code></td><td>les valeurs, les objets, les listes, la mémoire</td></tr>
+                <tr><td><code>Tools/FletLlvm/runtime/fletobj.c</code></td><td>du LLVM IR au code machine, sans <code>clang</code></td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/NativeToolchain.flet</code></td><td>trouve <code>clang</code>, garde les morceaux, les réunit en un programme</td></tr>
+            </tbody>
+        </table>
+        <p>
+            À lire ensuite : <Xref page="internals/09-web-wasm">les mêmes étapes dans une page</Xref>,
+            ou <Xref page="internals/10-memory">qui rend la mémoire</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,11 @@
+/// How high Kero is, from 0 to 1, while the time goes from 0 to 1.
+export fun height(time: Float): Float {
+    return sin(time * PI)
+}
+
+export shader Pond(time: Float) {
+    pixel {
+        color = #024
+        if (distance(uv, vec2(0.5, 1.0 - height(time))) < 0.05) { color = #7c4 }
+    }
+}

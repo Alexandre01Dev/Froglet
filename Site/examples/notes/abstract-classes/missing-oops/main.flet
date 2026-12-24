@@ -1,0 +1,7 @@
+abstract class Shape {
+    abstract fun area(): Float
+}
+
+class Circle extends Shape {
+    var radius: Float = 1.0
+}

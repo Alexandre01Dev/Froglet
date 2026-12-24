@@ -1,0 +1,111 @@
+// from: c3ba6d96
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Froglet ne s’installe pas encore. Il sera publié sur GitHub. Cette page dit comment construire frog et ce site à partir de
+            leurs sources, et ce qu’il faut mettre dans un changement.
+        </p>
+        <p>
+            Un bon premier changement, c’est un mot. Quelqu’un qui connaît JavaScript écrit ceci :
+        </p>
+        <Example id="contributing/other-words"/>
+        <p>frog connaît ce mot, et donne le sien. Dans un terminal, deux lignes de plus suivent le message :</p>
+        <Code text={"  = help: String has no method 'toUpperCase'; Froglet's is 'toUpper()'.\n  = write: print(name.toUpper());"}/>
+        <p>
+            Les mots qu’il connaît sont dans une petite fonction. Vous pouvez <Xref page="contributing#add-a-word">en ajouter
+            un</Xref> sans connaître le compilateur.
+        </p>
+
+        <h2>Construire frog</h2>
+        <p>
+            Il vous faut Git, bash et un frog qui marche. Il faut aussi clang, sauf sous Windows avec un processeur
+            x86-64 : <Xref page="tools/frog/setup">frog doctor</Xref> dit s’il est là. Depuis le dossier des sources :
+        </p>
+        <Code text={"$ export FROG=$(which frog)\n$ Tools/FrogCliSelfHost/selfcompile.sh --dev\n$ ~/build/frog-selfhost/frog-next check Examples/Froglet/hello.flet"}/>
+        <p>
+            La première ligne dit quel frog fait le travail, la deuxième fabrique <code>frog-next</code> à partir des sources, la
+            troisième l’essaie. Pour lancer des programmes avec <code>frog-next</code>, mettez le dossier des sources dans la
+            variable <code>FROG_REPO_ROOT</code>, parce que le runtime en C est là.
+        </p>
+        <p>
+            Changez ensuite un fichier, construisez, et essayez de
+            nouveau. <Xref page="internals/17-selfhost">Comment frog construit frog</Xref> dit ce qui est gardé d’une construction à
+            l’autre. Pour trouver le fichier, cherchez votre sujet dans <Xref page="internals/index">Comment marche Froglet</Xref> :
+            chaque page finit par un tableau de fichiers.
+        </p>
+
+        <h2>Ajouter un mot</h2>
+        <p>
+            Voici la fonction qui connaît les noms des autres langages, avec deux de ses lignes.
+        </p>
+        <Example id="contributing/a-word"/>
+        <p>
+            Ruby dit <code>upcase</code>, et frog ne le connaît pas. Ajoutez <code>{"|| lower == \"upcase\""}</code> à la première
+            condition, et lancez.
+        </p>
+        <p>
+            La fonction entière s’appelle <code>renamedMember</code>, dans <code>Tools/FletSelfHost/Diagnostics/Hints.flet</code>.
+            Faites-y le même changement, construisez frog, puis lancez un programme qui appelle <code>upcase</code>. Le message
+            nomme <code>toUpper</code>, et <code>frog check</code> l’écrit dans le fichier à votre place.
+        </p>
+        <p>
+            Son test est un dossier de deux fichiers dans <code>Tools/FletSelfHost/tests/hints</code> : le programme
+            dans <code>failing.flet</code>, et ce que <code>frog check --format agent</code> doit en dire
+            dans <code>expected.txt</code>.
+        </p>
+        <p>
+            Les tournures entières, comme <code>elif</code> ou <code>===</code>, sont dans une
+            table, <code>Tools/FletSelfHost/Diagnostics/data/foreign-forms.tsv</code>. Elle avait 766 lignes le 23 décembre 2026,
+            et <code>frog fix</code> la lit. Le fichier <code>README.md</code> à côté explique les colonnes.
+        </p>
+
+        <h2>Ce qui va dans un changement</h2>
+        <ul>
+            <li>Un programme dans <code>Examples</code> qui montre ce qui est nouveau, avec le texte qu’il affiche à côté.</li>
+            <li>Pour une nouveauté de la bibliothèque, un court exemple dans le commentaire au-dessus d’elle.</li>
+            <li>Un <Xref page="internals/18-testing">test</Xref> qui échoue sans votre changement et réussit avec lui.</li>
+            <li>La page de ce site qui en parle, si un lecteur doit maintenant taper ou voir autre chose.</li>
+            <li>Une phrase qui dit ce qui a changé, et pourquoi.</li>
+        </ul>
+        <p>
+            Le code, les commentaires, les messages et la documentation sont en anglais. Quand les sources seront sur GitHub, un
+            changement s’y enverra sous la forme d’une « pull request ».
+        </p>
+
+        <h2>Changer ce site</h2>
+        <p>
+            Une page est elle aussi un programme. Celle-ci est <code>Site/content/fr/contributing.fletx</code>, et la page anglaise
+            porte le même nom dans <code>Site/content/en</code>. Voici une page entière :
+        </p>
+        <Code text={"include std.dom;\nimport site.{Page, Example};\n\nexport fun App(): Node {\n    return <Page>\n        <p>Kero jumps over the pond.</p>\n        <Example id=\"book/01-hello/hello\"/>\n    </Page>;\n}"}/>
+        <p>
+            Un exemple est un dossier dans <code>Site/examples</code> : <code>main.flet</code>, <code>expected.txt</code> avec ce qu’il
+            affiche, et <code>example.json</code> avec son nom. La construction compile la page. Avec <code>--check</code>, elle lance
+            aussi les exemples et compare.
+        </p>
+        <Code text={"$ node Site/tools/build.mjs --frog <frog> --out <folder> --check contributing\n$ node Site/coverage/check.mjs\n$ node Site/data/check.mjs --pages"}/>
+        <p>
+            La deuxième commande regarde les liens et les mots du glossaire, la troisième les phrases qu’aucune page n’a le droit de
+            contenir. Il vous faut Node, et une copie de deux autres projets dont le site se sert : Ribbit, qui colore le code, et
+            LilyFrame, qui lit les textes traduits. <code>--ribbit</code> et <code>--lilyframe</code> disent où ils sont.
+        </p>
+        <p>
+            Le reste est dans <code>Site/WRITING.md</code>. En bref : commencez par un petit programme qui marche, copiez ce qu’il
+            affiche quand vous le lancez vraiment, et donnez chaque chiffre avec sa date et sa machine.
+        </p>
+
+        <h2>Les licences</h2>
+        <p>
+            frog et les outils sont sous la Mozilla Public License 2.0. Ce qui finit dans les programmes des autres, c’est-à-dire la
+            bibliothèque, le runtime et les paquets, est sous MIT ou Apache 2.0, au choix. Les exemples et cette documentation aussi.
+            Le fichier <code>LICENSE</code> dit quelle licence va avec chaque dossier.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="selfhost/index">de quoi frog est fait</Xref>, ou <Xref page="internals/index">un
+            programme</Xref> suivi de son texte à la machine.
+        </p>
+    </Page>;
+}

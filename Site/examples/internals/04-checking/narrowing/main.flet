@@ -1,0 +1,6 @@
+fun letters(name: String?): Int {
+    if (name == null) { return 0; }
+    return name.length;
+}
+print(letters("Kero"));
+print(letters(null));

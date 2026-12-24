@@ -1,0 +1,10 @@
+fun jump(name: String, cm: Int): String {
+    await sleep(100ms);
+    return "${name} jumps ${cm} cm";
+}
+
+fun show(): Void {
+    print(await jump("Kero", 40));
+}
+show();
+print("The pond is calm.");

@@ -1,0 +1,10 @@
+import canon.text.{lines, split, parseIntOrNull};
+
+const diary = "Kero;3\nLily;12\nMoss;a lot";
+Int total = 0;
+for (line in lines(diary)) {
+    List<String> cells = split(line, ";");
+    print(cells[0], "wrote", cells[1]);
+    total = total + (parseIntOrNull(cells[1]) ?? 0);
+}
+print("flies we can count:", total);

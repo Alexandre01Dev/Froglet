@@ -1,0 +1,5 @@
+project pond {
+    include std
+    extensions = ["equal"]
+    features { pond.equal = [compiler] }
+}

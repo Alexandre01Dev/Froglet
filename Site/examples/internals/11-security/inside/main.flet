@@ -1,0 +1,13 @@
+// Where a path really leads: ".." goes back one folder.
+fun follow(parts: List<String>): String {
+    List<String> kept = [];
+    for (part in parts) {
+        if (part == "..") { kept.removeAt(kept.length - 1); } else { kept.add(part); }
+    }
+    return kept.join("/");
+}
+
+const allowed = "pond/saves/";
+const asked = follow(["pond", "saves", "..", "project.pad"]);
+print(asked);
+print(asked.startsWith(allowed));

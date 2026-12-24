@@ -119,11 +119,13 @@ export fun App(): Node {
         </p>
         <Code text={"frog build --target web main.flet\nerror FLET1725: Module 'std.fs' ships with Froglet in package 'std.fs', but the host compiling this program does not provide it (a web build for web). It runs on windows, macos, linux, android.\n  --> main.flet:1:9\n  |\n1 | include std.fs as fs;\n  |         ^^^^^^"}/>
         <p>
-            The same goes for starting a program with <code>std.process</code>, and
-            for <Xref page="book/25-calling-c">calling
-            C</Xref>. <Xref page="book/23-workers-and-actors">Workers</Xref> are not in a page yet either, and nothing
-            says so when you build: the program stops with <Diag code="FLET3301"/> when it gets to that line. So try
-            every button before you give the page to anybody.
+            The same goes for starting a program with <code>std.process</code>.
+        </p>
+        <p>
+            A page has no <Xref page="book/25-calling-c">C functions</Xref> and
+            no <Xref page="book/23-workers-and-actors">workers</Xref> yet, but a screen that uses one is built all the same.
+            It stops with <Diag code="FLET3301"/> when it gets to that line. For a worker, frog warns you when it builds; for
+            a C function it says nothing. So try every button before you give the page to anybody.
         </p>
 
         <Recap>

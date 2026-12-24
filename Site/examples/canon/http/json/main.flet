@@ -1,0 +1,28 @@
+include std.json as json;
+import canon.http.{Fields, Request, Response};
+import canon.http.server.{Server};
+
+record Frog {
+    name: String,
+    jumps: Int
+}
+
+var server = Server();
+server.get("/frogs/{name}", fun(request: Request, response: Response): Void {
+    String name = request.params.get("name") ?? "";
+    if (name == "Kero") {
+        response.setJson(json.encode(Frog(name: "Kero", jumps: 60)));
+    } else {
+        response.withStatus(404).setText("no frog called ${name}\n");
+    }
+});
+
+for (path in ["/frogs/Kero", "/frogs/Moss"]) {
+    Response answer = server.handle(Request.of("GET", path));
+    if (answer.isSuccess()) {
+        Frog frog = json.decode<Frog>(answer.text());
+        print(frog.name, frog.jumps);
+    } else {
+        print(answer.status, answer.text().trim());
+    }
+}

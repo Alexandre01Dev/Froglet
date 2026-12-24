@@ -30,7 +30,7 @@ export fun App(): Node {
           <div class="danse-tete">
             <div>
               <h2>Make it dance, in code or with nodes.</h2>
-              <p>Pick the steps in the nodes. Pull a wire into the empty space, and a menu offers what comes next. Pull it onto a node, and the order changes. The code writes itself beside them; change the code, and the nodes follow. It is one program, and the tool is called Tadpole.</p>
+              <p>Pick the steps in the nodes. Pull a wire into the empty space, and a menu offers what comes next. Pull it onto a node, and the order changes. The code writes itself beside them; change the code, and the nodes follow. It is one program, and the tool is called <a href={href("tadpole")}>Tadpole</a>.</p>
               <p class="gestes"><button class="plein" type="button" id="lance">Play</button></p>
             </div>
             <svg id="piste" role="img" aria-label="The frog, headphones on, dances on a record"></svg>
@@ -128,7 +128,7 @@ export fun App(): Node {
           <div class="danse-tete">
             <div>
               <h2>A program, a page or a library.</h2>
-              <p>One file is enough. frog makes it an application, a web page, or a library that C and Python call like one of theirs.</p>
+              <p>One file is enough. frog makes it an app compiled to machine code, a web page, or a library that C and Python call like one of theirs.</p>
               <div class="pastilles" id="cibles" role="tablist" aria-label="What you want to get"></div>
             </div>
             <svg id="magie" role="img" aria-label="The frog, a magician tonight, pulls a program out of its hat"></svg>
@@ -143,6 +143,28 @@ export fun App(): Node {
               <div class="volet" id="usage"></div>
               <pre class="sortie" id="faire" aria-live="polite"></pre>
               <div class="sortie page-livre" id="pageSortie" hidden=""></div>
+            </div>
+          </div>
+        </section>
+        <section class="bloc" id="scripts">
+          <div class="sand-title"><h2>Compiled, and open to scripts.</h2><small>Coming soon to frog.</small></div>
+          <div class="sand">
+            <div>
+              <p>frog turns your program into machine code. Once it runs, it can still load Froglet scripts, read by its own virtual machine: mods for a game, extensions for an editor.</p>
+              <div class="pastilles" id="sandNames" role="tablist" aria-label="Which script"></div>
+              <svg id="sand" role="img" aria-label="The frog plays in a wooden sandbox, with a bucket and a spade"></svg>
+              <p class="sand-time" id="sandTime"></p>
+              <p class="sand-said" aria-hidden="true"><span id="sandSaid"></span></p>
+            </div>
+            <div>
+              <p>Each script stays in its sandbox. It touches only what you lend it, for the time you give it. <a href={href("std/plugins")}>How it works</a>.</p>
+              <div class="ribbit" id="sandWindow">
+                <div class="onglets"><button class="puce" type="button" id="sandFile">castle.flet</button><button class="puce" type="button" id="sandGame">game.flet</button><button class="geste" type="button" id="sandLoad">Load</button></div>
+                <div class="volet" data-langue="froglet" data-modifiable="" id="sandScript"></div>
+                <div class="volet" data-langue="froglet" id="sandHost" hidden=""></div>
+                <pre class="sortie" id="sandPrints" hidden=""></pre>
+                <div class="etat" aria-live="polite"><span class="ok" id="sandState">No problems</span><span id="sandCode"></span></div>
+              </div>
             </div>
           </div>
         </section>

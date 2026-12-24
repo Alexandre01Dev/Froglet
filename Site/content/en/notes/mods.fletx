@@ -1,88 +1,69 @@
 // covers:
 include std.dom;
-import site.{Page, Code, Diag, Note, Warning, Xref};
+import site.{Page, Code, Diag, Note, Xref};
 
 export fun App(): Node {
-    return <Page needs={["security/capabilities"]}>
+    return <Page needs={["notes/interfaces"]}>
+        <p>
+            A Froglet program is compiled: people receive machine code. It can still take in new code while it runs, and that code
+            is written in Froglet too. A player adds a mod to a game, an editor gets an extension, a user writes a script to save
+            time. Froglet's virtual machine reads that code, so you build nothing again and the program does not stop.
+        </p>
         <Note>Not in <code>frog</code> yet.</Note>
+
+        <h2>Say what they can ask of each other</h2>
         <p>
-            A Froglet mod is distributed as a <code>.fletmod</code> archive containing verified bytecode
-            (<code>code.fletbc</code>), a manifest (<code>manifest.json</code>), optional assets and an optional
-            Ed25519 signature. The host game decides which API a mod can see, which runner executes it and what
-            budgets bound it. What a game can do until then is in <Xref page="security/mods">Mods</Xref>.
+            The game and its mods import the same file. It has two interfaces: <code>Pond</code> is what the game lends,
+            and <code>Mod</code> is what a mod must be able to do.
+        </p>
+        <Code text={"// api.flet\nexport interface Pond { fun say(text: String); }\nexport interface Mod {\n    fun start(pond: Pond);\n    fun score(flies: Int): Int;\n}"}/>
+
+        <h2>Write a mod</h2>
+        <p>It is a class that answers to <code>Mod</code>:</p>
+        <Code text={"// twice.flet\nimport api.{Pond, Mod};\n\nexport class Twice : Mod {\n    fun start(pond: Pond) { pond.say(\"every fly counts twice\"); }\n    fun score(flies: Int): Int { return flies * 2; }\n}"}/>
+        <p>Its author makes one file of it, the same for Windows, macOS and Linux:</p>
+        <Code text={"$ frog build --bytecode twice.flet -o twice.fletbc"}/>
+
+        <h2>Load it</h2>
+        <Code text={"// game.flet\ninclude std.plugins as plugins;\nimport api.{Pond, Mod};\n\nclass Game : Pond {\n    fun say(text: String) { print(\"[mod]\", text); }\n}\n\nMod mod = plugins.load<Mod>(\"twice.fletbc\", fuel: 100000);\nmod.start(Game());\nprint(mod.score(21));"}/>
+        <p>
+            The game prints <code>[mod] every fly counts twice</code>, then <code>42</code>. For the rest of the
+            game, <code>mod</code> is an object like any other.
         </p>
 
-        <h2>Package a mod with frog build --mod</h2>
+        <h2>The sandbox</h2>
         <p>
-            A mod author builds against the game's mod API stubs and packages the result as a <code>.fletmod</code> zip
-            archive. Pass <code>--strip</code> to omit debug names from the bytecode:
-        </p>
-        <Code text={"frog build --mod\nfrog build --mod --strip"}/>
-        <p>
-            The archive contains <code>manifest.json</code> (mod id, version, target game and version, requested
-            rights, digest), <code>code.fletbc</code> (versioned bytecode) and any <code>assets/</code> files.
-            Modules that declare <code>extern</code> functions cannot be emitted to bytecode (<Diag code="CCMEL04"/>),
-            and any native binary placed inside the archive is refused at load time (<code>FLET6022</code>).
-            Calling a game API stub outside the host game fails with <code>FLET6028</code>.
-        </p>
-
-        <h2>Configure a game's mod policy in project.pad</h2>
-        <p>
-            The game declares its mod rules through <code>mods</code> lines in <code>project.pad</code>. A mod starts
-            with no access to files, the network, processes or globals—it can call only the host API the game
-            exposes, and requesting any right the game does not grant is refused with <code>FLET6027</code>:
-        </p>
-        <Code text={"// Inside the game's project.pad\nmods runner vm              // or native, with fallback to vm\nmods limit batch=256        // max host calls batched per round trip (default 256)"}/>
-        <p>
-            An invalid <code>mods</code> setting in <code>project.pad</code> is reported with <code>FLET6020</code>.
-        </p>
-
-        <h2>Choose between VM and confined native execution</h2>
-        <p>
-            The game chooses the runner per its policy, and both runners produce the same results (including
-            floating-point arithmetic compiled with <code>-ffp-contract=off</code>) so multiplayer sessions stay in
-            sync:
+            A mod starts with nothing: no files, no network, no other programs. It reaches the objects that you hand to it, here
+            the pond, through their methods. Two options of <code>load</code> say the rest:
         </p>
         <table>
-            <thead><tr><th>Runner</th><th>Isolation and limits</th><th>Best for</th></tr></thead>
+            <thead><tr><th>Option</th><th>What it does</th></tr></thead>
             <tbody>
-                <tr><td>VM</td><td>fuzzed load-time bytecode verifier and per-call instruction budget</td><td>general client mods and untrusted scripts</td></tr>
-                <tr><td>Native (compiled locally by the game)</td><td>compiled from verified <code>.fletbc</code> into a cache keyed by mod hash, compiler version, target and options; runs in a confined child process with a wall-clock time limit (<code>FLET6030</code>)</td><td>heavy simulation mods and player-hosted servers</td></tr>
+                <tr><td><code>fuel: 100000</code></td><td>one call may take this many instructions, then it is stopped</td></tr>
+                <tr><td><code>caps: ["fs-read:maps"]</code></td><td>lends the folder <code>maps</code>, to read. A mod never gets more than the game has</td></tr>
             </tbody>
         </table>
         <p>
-            A native mod process confines itself before running mod code: on Linux with a memory limit, <code>no_new_privs</code>,
-            Landlock and a seccomp allow-list; on Windows inside an AppContainer with no capabilities and a job
-            object. If the OS refuses confinement, the loader refuses the mod with <code>FLET6031</code> rather than
-            running it unconfined. Host calls cross pipes in batches, carrying <code>null</code>, <code>Bool</code>, <code>Int</code>, <code>Float</code> and <code>String</code>;
-            a mod using other boundary types falls back
-            to the VM, or is refused if fallback is disabled (<code>FLET6029</code>).
+            A mod that wants files you did not lend is refused before its first line runs (<code>FLET3112</code>). A mod that never
+            ends runs out of fuel (<Diag code="FLET5001"/>). Your game catches the error and goes on:
         </p>
+        <Code text={"try { print(mod.score(21)); }\ncatch (error: Error) { print(\"this mod was stopped:\", error.code); }"}/>
 
-        <h2>Verify signatures and handle rejected mods</h2>
+        <h2>Change it while the game runs</h2>
         <p>
-            Before a single instruction executes, the loader checks the archive structure, digest, optional Ed25519
-            signature, manifest and bytecode tables, returning a specific <code>FLET60xx</code> code when a mod is
-            rejected:
+            <code>plugins.of(mod).reload("twice.fletbc")</code> puts the new version in the place of the old one. If the new one has
+            a mistake, the old one stays. After a reload, ask for the new object with <code>main()</code>. The variables that the mod
+            marks <code>store</code> keep their value.
         </p>
-        <table>
-            <thead><tr><th>Code</th><th>What failed</th></tr></thead>
-            <tbody>
-                <tr><td><Diag code="FLET6001"/>, <Diag code="FLET6002"/></td><td>truncated, malformed or unsupported <code>.fletbc</code> format version</td></tr>
-                <tr><td><code>FLET6010</code>, <code>FLET6011</code>, <code>FLET6012</code></td><td>bytecode verifier rejected tables, instructions or a disallowed module import</td></tr>
-                <tr><td><code>FLET6021</code>, <code>FLET6023</code></td><td>invalid <code>.fletmod</code> archive or digest mismatch</td></tr>
-                <tr><td><code>FLET6024</code></td><td>missing or invalid Ed25519 signature</td></tr>
-                <tr><td><code>FLET6025</code>, <code>FLET6026</code></td><td>invalid manifest, or mod built for a different game or game version</td></tr>
-            </tbody>
-        </table>
 
-        <Warning>
-            Never load untrusted user code as a C library made with <code>frog build --lib</code>: it runs
-            in the game's process, with all its rights, and nothing holds it.
-        </Warning>
-        <Note>
-            For capability restrictions on regular dependencies in your own application, see <Xref page="security/forbid">forbid</Xref> and <Xref page="security/grants">fine-grained
-            grants</Xref>.
-        </Note>
+        <h2>Mods from people you do not know</h2>
+        <p>
+            For these, a mod will travel as one file, <code>.fletmod</code>, that its author can sign and that the game checks
+            before it runs anything (<Xref page="security/mods">Mods</Xref>). A library made with <code>frog build --lib</code> is no substitute: it runs inside your
+            game with all its rights.
+        </p>
+        <p>
+            Next: <Xref page="std/plugins">every function of std.plugins</Xref>, or <Xref page="backends/vm">the virtual machine</Xref>.
+        </p>
     </Page>;
 }

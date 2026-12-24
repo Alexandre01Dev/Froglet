@@ -1,0 +1,12 @@
+import canon.i18n.{I18nError, Locale};
+
+fun english(message: String, value: String): Result<String, I18nError> {
+    Locale locale = Locale.of("en")?;
+    return locale.format(message, {"x": value});
+}
+
+String place = "{x, selectordinal, one {#st} two {#nd} few {#rd} other {#th}} jump";
+print(english(place, "1"), english(place, "22"), english(place, "13"));
+
+String moves = "it {x, select, frog {hops} fish {swims} other {waits}}";
+print(english(moves, "frog"), english(moves, "heron"));

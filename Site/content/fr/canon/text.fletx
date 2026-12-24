@@ -1,0 +1,136 @@
+// from: 7fe78160
+// covers: canon.text
+include std.dom;
+import site.{Page, Example, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["canon/index"]}>
+        <p>
+            Vous demandez combien de mouches Kero a mangées, et quelqu’un tape <code>three</code>. <code>canon.text</code> lit le
+            nombre écrit dans un texte, et dit ce qui ne va pas quand il n’y en a pas.
+        </p>
+        <Example id="canon/text/number"/>
+        <p>
+            <code>parseInt</code> ne lit que des nombres entiers. Si vous n’avez pas besoin de la raison,
+            écrivez <code>parseIntOrNull(typed) ?? 0</code> : un mauvais nombre compte alors pour 0.
+        </p>
+        <Note>
+            Le deuxième onglet contient le paquet entier : vous pouvez essayer dans ce programme les fonctions des tableaux
+            plus bas. Les autres programmes n’ont que la partie dont ils se servent. Pour mettre le paquet dans un projet à
+            vous, voyez <Xref page="canon/index#take-one-package">Canon</Xref>.
+        </Note>
+
+        <h2>Couper un texte</h2>
+        <p>
+            <code>lines</code> coupe à chaque fin de ligne, et <code>split</code> coupe où vous voulez. Ce programme lit un petit
+            journal, avec une grenouille par ligne :
+        </p>
+        <Example id="canon/text/cut"/>
+        <p>
+            Moss n’a pas écrit de nombre, et n’ajoute donc rien au total. Donnez-lui 5 mouches et relancez.
+        </p>
+
+        <h2>Construire un long texte</h2>
+        <p>
+            Une String ne change jamais : lui ajouter quelque chose en fabrique une nouvelle, avec tout ce qu’il y avait avant.
+            Dans une longue boucle, ajoutez plutôt à un <code>StringBuilder</code>. Il garde les morceaux et les colle en une
+            fois, dans <code>toString()</code>.
+        </p>
+        <Example id="canon/text/build"/>
+
+        <h2>Envoyer des octets là où il ne passe que du texte</h2>
+        <p>
+            Une image ou une clé est faite d’octets, et du JSON ou une adresse web ne contient que du texte. Base64 écrit
+            n’importe quels octets avec 64 caractères ordinaires. L’hexadécimal prend plus de place, deux caractères par octet,
+            et se lit plus facilement.
+        </p>
+        <Example id="canon/text/bytes"/>
+
+        <h2>Tout ce qu’il y a</h2>
+        <table>
+            <thead><tr><th>Fonction</th><th>Ce qu’elle donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"parseInt(text: String, radix: Int = 10): Result<Int, TextError>"}</code></td><td>le nombre, écrit avec des chiffres et peut-être un <code>+</code> ou un <code>-</code> devant. Tout le reste est une erreur, même une espace</td></tr>
+                <tr><td><code>{"parseIntOrNull(text: String, radix: Int = 10): Int?"}</code></td><td>le nombre, ou <code>null</code></td></tr>
+                <tr><td><code>{"parseIntBytes(bytes: List<UInt8>, start: Int, end: Int, radix: Int = 10): Result<Int, TextError>"}</code></td><td>le nombre écrit dans une partie d’une liste d’octets, de <code>start</code> à l’octet juste avant <code>end</code></td></tr>
+                <tr><td><code>{"intToString(value: Int, radix: Int = 10): String"}</code></td><td>le nombre dans une autre base : <code>intToString(255, 16)</code> donne <code>ff</code></td></tr>
+                <tr><td><code>{"describeError(error: TextError): String"}</code></td><td>l’erreur en une phrase</td></tr>
+                <tr><td><code>{"split(text: String, separator: String): List<String>"}</code></td><td>les morceaux ; deux séparateurs côte à côte en laissent un vide</td></tr>
+                <tr><td><code>{"lines(text: String): List<String>"}</code></td><td>les lignes, qu’elles finissent comme sous Linux ou comme sous Windows</td></tr>
+                <tr><td><code>{"join(parts: List<String>, separator: String = \"\"): String"}</code></td><td>les morceaux remis ensemble</td></tr>
+                <tr><td><code>{"format(template: String, values: ReadList<Any?>): String"}</code></td><td>le modèle, où chaque <code>{"{}"}</code> est rempli dans l’ordre, ou <code>{"{0}"}</code> et <code>{"{1}"}</code> selon leur numéro</td></tr>
+                <tr><td><code>{"compare(left: String, right: String): Int"}</code></td><td>moins que 0, 0 ou plus que 0. <code>names.sort(compare)</code> met les majuscules avant les minuscules, et les lettres accentuées après toutes les autres</td></tr>
+                <tr><td><code>{"base64Encode(bytes: List<UInt8>, urlSafe: Bool = false): String"}</code></td><td>les octets en Base64 ; avec <code>true</code>, sous la forme qu’accepte une adresse web</td></tr>
+                <tr><td><code>{"base64Decode(text: String): Result<List<UInt8>, TextError>"}</code></td><td>les octets, depuis l’une ou l’autre forme</td></tr>
+                <tr><td><code>{"hexEncode(bytes: List<UInt8>): String"}</code></td><td>deux caractères par octet</td></tr>
+                <tr><td><code>{"hexDecode(text: String): Result<List<UInt8>, TextError>"}</code></td><td>les octets, écrits en minuscules ou en majuscules</td></tr>
+                <tr><td><code>{"charAt(text: String, index: Int): String?"}</code></td><td>un caractère, ou <code>null</code> en dehors du texte</td></tr>
+                <tr><td><code>{"byteAt(text: String, index: Int): Int"}</code></td><td>un octet du texte en UTF-8, ou -1</td></tr>
+                <tr><td><code>{"fromCodePoint(codePoint: Int): String"}</code></td><td>le caractère qui porte ce numéro dans Unicode : 128056 est une grenouille</td></tr>
+                <tr><td><code>{"encodeCodePoint(codePoint: Int): List<UInt8>"}</code></td><td>le même, en octets</td></tr>
+                <tr><td><code>{"isDigit(byte: Int): Bool"}</code>, <code>isLetter</code>, <code>isSpace</code></td><td>ce qu’est un octet, pour les lettres sans accent</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>radix</code> va de 2 à 36. Toute autre valeur lance une Error dont le code est <code>CANON_RADIX</code>.
+        </p>
+        <p>
+            Une <code>TextError</code> est <code>Empty</code>, <code>InvalidAt(Int)</code> avec la place du premier mauvais
+            octet, <code>Overflow</code> quand le nombre est trop grand pour un Int, ou <code>BadLength(Int)</code> quand il
+            manque un morceau au Base64 ou à l’hexadécimal.
+        </p>
+        <p>
+            <code>repeat</code>, <code>padStart</code> et <code>padEnd</code> sont là aussi, mais une String les a
+            déjà : <code>{"\"7\".padStart(3, \"0\")"}</code> donne <code>007</code> sans aucun
+            paquet (<Xref page="std/core">std</Xref>).
+        </p>
+
+        <h3>StringBuilder</h3>
+        <table>
+            <thead><tr><th>Méthode</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"append(text: String)"}</code>, <code>{"appendLine(text: String = \"\")"}</code></td><td>ajoute un texte, ou un texte et la fin de la ligne</td></tr>
+                <tr><td><code>{"appendInt(value: Int)"}</code>, <code>{"appendFloat(value: Float)"}</code>, <code>{"appendValue(value: Any?)"}</code></td><td>ajoute une valeur comme <code>print</code> la montre</td></tr>
+                <tr><td><code>{"appendChar(codePoint: Int)"}</code></td><td>ajoute un caractère par son numéro</td></tr>
+                <tr><td><code>{"length(): Int"}</code>, <code>{"isEmpty(): Bool"}</code>, <code>clear()</code></td><td>combien il y en a ; repart de rien</td></tr>
+                <tr><td><code>{"toString(): String"}</code></td><td>le texte entier</td></tr>
+            </tbody>
+        </table>
+
+        <h3>StringView</h3>
+        <p>
+            Une vue montre une partie d’un texte sans la copier, ce qui aide à lire un gros fichier morceau par
+            morceau. <code>StringView.of(text)</code> en crée une. Les positions comptent des octets en UTF-8.
+        </p>
+        <table>
+            <thead><tr><th>Méthode</th><th>Ce qu’elle donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"StringView.of(text: String)"}</code>, <code>{"StringView.ofBytes(bytes: List<UInt8>)"}</code></td><td>une vue de l’ensemble</td></tr>
+                <tr><td><code>{"slice(from: Int, to: Int)"}</code>, <code>{"from(from: Int)"}</code>, <code>trim()</code></td><td>une vue plus petite</td></tr>
+                <tr><td><code>{"split(separator: String): List<StringView>"}</code>, <code>{"lines(): List<StringView>"}</code></td><td>plusieurs vues plus petites</td></tr>
+                <tr><td><code>{"indexOf(search: String, from: Int = 0): Int"}</code>, <code>{"indexOfByte(byte: Int, from: Int = 0): Int"}</code></td><td>l’endroit où cela se trouve, ou -1</td></tr>
+                <tr><td><code>{"contains(search: String)"}</code>, <code>{"startsWith(prefix: String)"}</code>, <code>{"endsWith(suffix: String)"}</code>, <code>{"equalsText(text: String)"}</code>, <code>{"equalsView(other: StringView)"}</code></td><td>vrai ou faux</td></tr>
+                <tr><td><code>{"length(): Int"}</code>, <code>{"isEmpty(): Bool"}</code>, <code>{"byteAt(index: Int): Int"}</code></td><td>sa taille en octets, et l’un d’eux</td></tr>
+                <tr><td><code>{"codePointAt(index: Int): Int"}</code>, <code>{"codePointLength(index: Int): Int"}</code></td><td>le caractère qui commence à cet octet, et le nombre d’octets qu’il prend</td></tr>
+                <tr><td><code>{"parseInt(radix: Int = 10): Result<Int, TextError>"}</code></td><td>le nombre qu’elle montre</td></tr>
+                <tr><td><code>{"toString(): String"}</code>, <code>{"toBytes(): List<UInt8>"}</code></td><td>une copie de ce qu’elle montre</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Les nombres à virgule</h2>
+        <p>
+            <code>canon.text.number</code> a <code>parseFloat</code>, <code>parseFloatOrNull</code>, <code>formatFloat</code> et <code>formatFixed</code>.
+            Ces fonctions ne marchent pas encore, parce qu’elles
+            appellent <Xref page="canon/index#what-does-not-run-yet">une bibliothèque native</Xref> que frog n’apporte pas.
+        </p>
+        <p>
+            En attendant, <Xref page="std/json">std.json</Xref> sait lire un tel nombre. Après <code>include std.json as
+            json;</code>, <code>{"json.decode<Float>(\"3.5\")"}</code> donne 3.5. Quand le texte n’est pas un nombre, il lance
+            une Error (<Diag code="FLET3303"/>). Pour écrire deux chiffres après la
+            virgule, <code>(3.14159).toFixed(2)</code> ne demande aucun paquet.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="canon/regex">canon.regex</Xref>, pour chercher un motif dans un texte.
+        </p>
+    </Page>;
+}

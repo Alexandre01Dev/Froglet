@@ -1,0 +1,14 @@
+fun jump(name: String, cm: Int): String {
+    return "${name} jumps ${cm} cm";
+}
+
+// What the program should print, and what it prints.
+const recorded = "Kero jumps 40 cm";
+const today = jump("Kero", 40);
+
+if (today == recorded) {
+    print("ok");
+} else {
+    print("expected: ${recorded}");
+    print("got:      ${today}");
+}

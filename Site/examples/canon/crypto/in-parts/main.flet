@@ -1,0 +1,13 @@
+import canon.crypto.{CryptoError, Hash, HashAlgorithm, hex, sha256};
+
+fun fingerprint(parts: List<String>): Result<String, CryptoError> {
+    using var hash = Hash.create(HashAlgorithm.Sha256)? {
+        for (part in parts) {
+            hash.updateText(part)?;
+        }
+        return Ok(hex(hash.finish()?));
+    }
+}
+
+print(fingerprint(["rib", "bit"]));
+print(hex(sha256(toUtf8("ribbit"))));

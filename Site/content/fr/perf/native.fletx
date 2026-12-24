@@ -1,0 +1,69 @@
+// from: 75c9ca9f
+// covers: perf-memory.native-alloc-branch perf-memory.native-codegen perf.native.windows-writer
+include std.dom;
+import site.{Page, Example, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["perf/index", "backends/native"]}>
+        <p>
+            La plupart du temps, un programme natif est assez rapide tel que vous l’écrivez. Cette page est pour les quelques
+            lignes qui tournent des milliers ou des millions de fois. Si vous ne savez pas
+            lesquelles, <Xref page="perf/profiling">cherchez-les d’abord</Xref>.
+        </p>
+        <p>L’une de ces deux fonctions recopie tout le texte à chaque tour. Laquelle ?</p>
+        <Example id="perf/native/two-names"/>
+        <p>
+            La seconde. Un texte ne change jamais : <code>text + "k"</code> doit donc en faire un nouveau. Quand une seule
+            variable tient l’ancien texte, personne d’autre ne peut le voir, et frog ajoute la lettre au bout. Dans la seconde
+            fonction, <code>before</code> le tient encore, et chaque tour recopie tout ce qui est déjà écrit.
+        </p>
+        <p>
+            Mettez <code>before = text;</code> sous la boucle et relancez : la réponse est <code>false</code>. Pour voir les
+            temps de votre ordinateur, affichez ce que rendent les deux fonctions.
+        </p>
+
+        <h2>Des copies dans une boucle</h2>
+        <p>
+            Une copie ne coûte presque rien. Dans une boucle où chaque copie est plus longue que la précédente, deux fois
+            plus de tours prennent environ quatre fois plus de temps. C’est aussi ce qui arrive avec ces lignes :
+        </p>
+        <table>
+            <thead><tr><th>À chaque tour</th><th>Écrivez plutôt</th></tr></thead>
+            <tbody>
+                <tr><td><code>text = letter + text</code></td><td>mettez les lettres dans une List, et faites un seul <code>join</code> à la fin</td></tr>
+                <tr><td><code>line.removeAt(0)</code>, sur une longue List</td><td><code>line.popFront()</code>, sur une Deque</td></tr>
+                <tr><td><code>depths.sort()</code>, après chaque <code>add</code></td><td>un seul <code>sort()</code> après la boucle. Pour prendre la plus petite valeur à tout moment, une PriorityQueue.</td></tr>
+                <tr><td><code>deepest(depths[1:])</code>, pour donner le reste d’une List à une fonction</td><td>donnez toute la List, et l’endroit où commencer</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Ce que chaque collection fait vite est
+            dans <Xref page="perf/memory#what-each-collection-does-fast">La mémoire en pratique</Xref>.
+        </p>
+
+        <h2>Ce que frog fait pour vous</h2>
+        <ul>
+            <li>Il cherche ce que chaque variable contient vraiment, dans tout le programme. Celle qui ne contient jamais
+                qu’un Int est un simple nombre de la machine, même si vous l’avez déclarée <code>Any</code>.</li>
+            <li>Il appelle une fonction directement. Une méthode aussi, quand une seule classe peut répondre.</li>
+            <li>Une suite d’appels comme <code>{"depths.filter(d -> d > 2).sum()"}</code> ne prend pas plus de temps que la
+                boucle que vous écririez à la main.</li>
+        </ul>
+        <p>
+            Écrivez donc ce qui se lit le mieux. Chaque somme d’Int reste vérifiée : si le résultat est trop grand, le
+            programme s’arrête avec <Diag code="FLET2003"/> au lieu de continuer avec un nombre faux.
+        </p>
+
+        <h2>Tous les cœurs</h2>
+        <p>
+            Un long calcul qui se coupe en parties indépendantes peut se servir de tous les cœurs du processeur,
+            avec <Xref page="std/parallel">std.parallel</Xref>.
+        </p>
+        <p>
+            <code>frog build</code> cherche déjà à faire le programme le plus rapide. Les autres choix, et ce qui fait le code
+            machine sur chaque système, sont dans <Xref page="backends/native#build-fast-or-build-to-give">Programmes
+            natifs</Xref>.
+        </p>
+        <p>À lire ensuite : <Xref page="perf/memory">La mémoire en pratique</Xref>.</p>
+    </Page>;
+}

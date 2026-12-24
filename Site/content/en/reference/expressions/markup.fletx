@@ -1,5 +1,5 @@
 // covers: ui.fletx.attributes ui.fletx.control-flow ui.fletx.elements ui.fletx.events ui.fletx.fragments
-// covers: ui.fletx.holes ui.fletx.markup-position ui.fletx.text
+// covers: ui.fletx.holes ui.fletx.markup-position ui.fletx.text ui.fletx.jsx-habits
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 
@@ -124,6 +124,22 @@ export fun App(): Node {
             markup expression needs a page to run in, such as a browser, so only the programs that fail to
             compile run here: <code>frog run</code> stops a component that builds nodes with <Diag code="FLET3001"/>.
         </Note>
+
+        <h2>Coming from JSX</h2>
+        <table>
+            <thead><tr><th>In JSX</th><th>In Froglet</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"{c ? a : b}"}</code></td><td><code>{"{if (c) a else b}"}</code></td></tr>
+                <tr><td><code>{"{c && <b>yes</b>}"}</code></td><td><code>{"{if (c) <b>yes</b>}"}</code></td></tr>
+                <tr><td><code>{"{leaves.map(l => <li key={l.id}>{l.name}</li>)}"}</code></td><td><code>{"{for (l in leaves) key(l.id) <li>{l.name}</li>}"}</code></td></tr>
+                <tr><td><code>className</code>, <code>htmlFor</code></td><td><code>class</code>, <code>for</code>: the names of HTML (<Diag code="FLET1920"/>)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Both arms of an <code>if</code> are of one kind: two nodes, or two texts. After the first arm, markup goes
+            between parentheses: <code>{"{if (a) <b/> else if (c) (<i/>) else (<u/>)}"}</code>. The function that shows a
+            page is exported (<Diag code="FLET1936"/>) and returns its markup (<Diag code="FLET1937"/>).
+        </p>
 
         <h2>What the page does with it</h2>
         <p>

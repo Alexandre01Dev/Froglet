@@ -1,0 +1,27 @@
+import canon.crypto.{
+    CryptoError, HashAlgorithm, describeError, equalConstantTime, newKey, pbkdf2
+};
+
+record Saved {
+    salt: List<UInt8>,
+    rounds: Int,
+    digest: List<UInt8>
+}
+
+fun save(password: String): Result<Saved, CryptoError> {
+    List<UInt8> salt = newKey(16)?;
+    List<UInt8> text = toUtf8(password);
+    List<UInt8> digest = pbkdf2(HashAlgorithm.Sha256, text, salt, 600000, 32)?;
+    return Ok(Saved(salt: salt, rounds: 600000, digest: digest));
+}
+
+fun isRight(password: String, saved: Saved): Result<Bool, CryptoError> {
+    List<UInt8> text = toUtf8(password);
+    List<UInt8> tried = pbkdf2(HashAlgorithm.Sha256, text, saved.salt, saved.rounds, 32)?;
+    return Ok(equalConstantTime(tried, saved.digest));
+}
+
+match (save("big pond")) {
+    Ok(saved) => print(isRight("big pond", saved), isRight("big-pond", saved)),
+    Err(error) => print(describeError(error))
+}

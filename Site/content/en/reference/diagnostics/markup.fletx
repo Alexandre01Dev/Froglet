@@ -95,7 +95,7 @@ export fun App(): Node {
             <p>{"This element has no such attribute. The names are those of HTML, "}<code>{"class"}</code>{" and not "}<code>{"className"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the name. Data of your own goes in an attribute that starts with "}<code>{"data-"}</code>{"."}</p>
             <Example id="reference/expressions/markup/class-name"/>
-            <p>{"See "}<Xref page="reference/expressions/markup">{"Markup expressions (.fletx)"}</Xref>{", "}<Xref page="reference/gpu">{"@gpu functions"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/expressions/markup">{"Markup expressions (.fletx)"}</Xref>{", "}<Xref page="notes/gpu">{"@gpu functions"}</Xref>{"."}</p>
         </section>
         <section id="FLET1921">
             <h3><code>{"FLET1921"}</code></h3>
@@ -103,7 +103,7 @@ export fun App(): Node {
             <p>{"A link or a style could run code or load a file from elsewhere: "}<code>{"javascript:"}</code>{" in an address, "}<code>{"url(…)"}</code>{" in a style."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Answer to the click with "}<code>{"onClick"}</code>{", and put the picture in the style sheet."}</p>
             <Example id="reference/expressions/markup/script-address"/>
-            <p>{"See "}<Xref page="reference/expressions/markup">{"Markup expressions (.fletx)"}</Xref>{", "}<Xref page="reference/gpu">{"@gpu functions"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/expressions/markup">{"Markup expressions (.fletx)"}</Xref>{", "}<Xref page="notes/gpu">{"@gpu functions"}</Xref>{"."}</p>
         </section>
         <h2>{"What a screen shows"}</h2>
         <section id="FLET1922">
@@ -112,11 +112,11 @@ export fun App(): Node {
             <p>{"Markup does not know how to show this value. It shows a "}<code>{"String"}</code>{", an "}<code>{"Int"}</code>{", a "}<code>{"Float"}</code>{", an element, a list of elements, or nothing for null."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Turn the value into text, or each one into an element: "}<code>{"{for (n in numbers) <li>{n}</li>}"}</code>{". If its type is not known, declare it."}</p>
             <Example id="reference/expressions/markup/hole-types"/>
-            <p>{"See "}<Xref page="reference/expressions/markup">{"Markup expressions (.fletx)"}</Xref>{", "}<Xref page="reference/gpu">{"@gpu functions"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/expressions/markup">{"Markup expressions (.fletx)"}</Xref>{"."}</p>
         </section>
         <section id="FLET1935">
             <h3><code>{"FLET1935"}</code></h3>
-            <ul><li><code>{"'…' exports '…', which '….fletx' does not: a variant replaces what its file exports, with the same names."}</code></li><li><code>{"'…' of '…' does not keep the contract of '….fletx': it is ……, the original is ……."}</code></li></ul>
+            <ul><li><code>{"'…' exports '…', which '….fletx' does not: a variant replaces what its file exports, with the same names."}</code></li><li><code>{"'…' of '…' does not keep the contract of '….fletx': it is …, the original is …."}</code></li></ul>
             <p>{"A file made for one kind of screen, such as "}<code>{"card.phone.fletx"}</code>{", does not export the same things as "}<code>{"card.fletx"}</code>{", whose place it takes."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Export the same names in both, with the same parameters and results."}</p>
             <p>{"See "}<Xref page="web/components">{"Components"}</Xref>{"."}</p>
@@ -127,7 +127,7 @@ export fun App(): Node {
             <p>{"The function "}<code>{"App"}</code>{" of the screen is not exported, so the build would write no page."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"export fun App(): Node"}</code>{". "}<code>{"frog fix"}</code>{" does it."}</p>
             <Example id="reference/diagnostics/flet1936/wrong"/>
-            <p>{"See "}<Xref page="web/components">{"Components"}</Xref>{", "}<Xref page="book/24-web-and-compute">{"Froglet in a web page"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/expressions/markup">{"Markup expressions (.fletx)"}</Xref>{", "}<Xref page="web/components">{"Components"}</Xref>{"."}</p>
         </section>
         <section id="FLET1937">
             <h3><code>{"FLET1937"}</code></h3>
@@ -135,6 +135,7 @@ export fun App(): Node {
             <p>{"Some markup stands alone, like a statement: it is built and thrown away."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"return"}</code>{" before it, or keep it in a variable. "}<code>{"frog fix"}</code>{" adds the "}<code>{"return"}</code>{" when it is the last line of a function."}</p>
             <Example id="reference/diagnostics/flet1937/wrong"/>
+            <p>{"See "}<Xref page="reference/expressions/markup">{"Markup expressions (.fletx)"}</Xref>{"."}</p>
         </section>
         <h2>{"State"}</h2>
         <section id="FLET1931">
@@ -143,7 +144,7 @@ export fun App(): Node {
             <p>{"A parameter or a variable has the name of a "}<code>{"state"}</code>{" of the file."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Rename one of them."}</p>
             <Example id="reference/diagnostics/flet1931/wrong"/>
-            <p>{"See "}<Xref page="reference/gpu">{"@gpu functions"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="web/state">{"State: what a screen remembers"}</Xref>{"."}</p>
         </section>
         <section id="FLET1932">
             <h3><code>{"FLET1932"}</code></h3>
@@ -230,7 +231,6 @@ export fun App(): Node {
             <p><code>{"Event '…' runs in real time, so its handler cannot be async: a real-time handler finishes within its frame."}</code></p>
             <p>{"The event is emitted at each frame, and its handler cannot wait."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Start the work with a function that is not awaited: "}<code>{"load().detach();"}</code>{"."}</p>
-            <p>{"See "}<Xref page="reference/concurrency/async">{"async functions and futures"}</Xref>{", "}<Xref page="reference/expressions/await">{"await"}</Xref>{"."}</p>
         </section>
         <section id="FLET1970">
             <h3><code>{"FLET1970"}</code></h3>

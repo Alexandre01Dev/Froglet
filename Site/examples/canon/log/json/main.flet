@@ -1,0 +1,7 @@
+import canon.log.{Level, LogFormat, Logger, Entry};
+
+var log = Logger(Level.Info).toStdout(LogFormat.Json);
+log.fixedClock(1798041600000);
+var north = log.withField("pond", "north");
+north.info("open");
+north.at(Level.Error).field("flies", 0).write("nothing to eat");

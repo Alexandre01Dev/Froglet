@@ -1,0 +1,3 @@
+platform windws, linux
+
+print("for Windows and Linux")

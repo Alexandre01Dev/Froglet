@@ -32,7 +32,7 @@ export fun App(): Node {
                 <tr><td><code>async</code>, <code>await</code>, <code>sleep</code></td><td>yes</td><td>yes</td><td>yes</td></tr>
                 <tr><td>Workers</td><td>yes</td><td>no, <Diag code="FLET3301"/></td><td>no, <Diag code="FLETVM02"/></td></tr>
                 <tr><td>Files and variables of the system</td><td>yes</td><td>no, <Diag code="FLET1725"/></td><td>with <code>frog debug</code></td></tr>
-                <tr><td>C libraries, with <code>extern</code></td><td>yes</td><td>no, <Diag code="CCMEL04"/></td><td>no, <Diag code="CCMEL04"/></td></tr>
+                <tr><td>C libraries, with <code>extern</code></td><td>yes</td><td>no, <Diag code="CCMEL04"/>. A screen is built, and stops at the call, <Diag code="FLET3301"/></td><td>no, <Diag code="CCMEL04"/></td></tr>
                 <tr><td><code>std.dom</code>, <code>std.webgl</code></td><td>no</td><td>yes</td><td>no</td></tr>
             </tbody>
         </table>

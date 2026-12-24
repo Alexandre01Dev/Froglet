@@ -3,8 +3,12 @@
    names the class of a style moss-<style>, and the drawings are those of shell/drawings. page.html marks <html data-js>
    before the page is drawn: without it, no script will come. */
 
+/* A word longer than its line (a name, an address) goes on below, never out of the window. */
+body { overflow-wrap: break-word; }
 h1, h2, h3 { text-wrap: balance; }
 p, li { text-wrap: pretty; }
+.moss-letter > p:not(.moss-letterEnd, .moss-letterDate) { margin: 0 0 1.05em; }
+.moss-letter > .moss-letterHeart:not(.moss-letterEnd) { margin: 1.35em 0; }
 a { text-decoration-thickness: 1px; }
 :focus-visible { outline: 2px solid var(--lf-wayDone); outline-offset: 3px; border-radius: 5px; }
 .skip { position: absolute; left: -999px; }
@@ -25,6 +29,10 @@ summary[class]::-webkit-details-marker { display: none; }
 .moss-recapBody > ul > li { position: relative; margin-top: 9px; padding-left: 27px; }
 .moss-recapBody > ul > li::before { content: ""; position: absolute; left: 2px; top: .55em; width: 12px; height: 12px; border-radius: 50%; background: var(--lf-frog); }
 .moss-turnNext { --lf-link: var(--lf-aheadInk); }
+
+/* In any code a reader sees the signs they type: "<=" and "=>" stay two, where a font for code joins them. The one of the site
+   has no joined sign (tools/plain-font.mjs): this is for one of the reader's own. */
+code, kbd, samp, pre, textarea, .choices { font-variant-ligatures: none !important; }
 
 /* A piece of code in a sentence, on what is not the page. */
 :is(.moss-note, .moss-callout, .moss-tryIt) > :first-child, .moss-noteBody > :first-child { margin-top: 0; }
@@ -78,10 +86,11 @@ main details > summary { font-weight: 700; color: var(--lf-ink); }
     .moss-tryIt::after { content: ""; position: absolute; right: 18px; bottom: 0; width: 138px; height: 150px; background: url("drawings/code.svg") center bottom / contain no-repeat; }
 }
 
-/* A narrow bar keeps the name of the file: "Open in Ribbit" gives its place to the buttons of the moment. */
+/* A narrow bar keeps the name of the file: "Open in Ribbit" gives its place to the buttons of the moment, and on a phone to
+   those of the nodes. */
 .moss-blocTab { flex: none; }
 .moss-stage .moss-bloc:has(:is([data-do="reset"], [data-do="repair"]):not([hidden])) [data-do="ribbit"] { display: none; }
-@media (max-width: 519.98px) { .moss-bloc:has(:is([data-do="reset"], [data-do="repair"]):not([hidden])) [data-do="ribbit"] { display: none; } }
+@media (max-width: 519.98px) { .moss-bloc:has(.views, :is([data-do="reset"], [data-do="repair"]):not([hidden])) [data-do="ribbit"] { display: none; } }
 
 /* An example as nodes, and the frog that dances what it prints. */
 .moss-stagePlace svg { display: block; width: 100%; height: 100%; overflow: visible; }
@@ -120,7 +129,7 @@ main details > summary { font-weight: 700; color: var(--lf-ink); }
 html:not([data-js]) [data-exercise-says] { display: none; }
 
 /* The home page is drawn in daylight. */
-[data-light] :is([data-theme-turn], .theme-choice) { display: none; }
+html[data-light] :is([data-theme-turn], .theme-choice) { display: none; }
 
 /* The choice of the theme, in the footer. */
 .theme-choice { display: inline-flex; gap: 14px; }
@@ -146,7 +155,7 @@ html:not([data-js]) [data-exercise-says] { display: none; }
 .moss-bloc .g { color: #F07A70; }
 .moss-bloc .a { color: #F0C27B; }
 .moss-bloc .h { color: #6FCF97; }
-.moss-bloc :is(pre, code, textarea) { font-variant-ligatures: none; tab-size: 4; }
+.moss-bloc :is(pre, code, textarea) { tab-size: 4; }
 .moss-bloc code { padding: 0; border-radius: 0; background: none; color: inherit; font: inherit; overflow-wrap: normal; }
 .moss-bloc [hidden] { display: none; }
 .moss-bloc ::selection { background: #2C5240; }
@@ -158,7 +167,7 @@ html:not([data-js]) [data-exercise-says] { display: none; }
 .moss-blocPane textarea::selection { background: #2F5C47; color: transparent; }
 .moss-blocPane:has(textarea:focus) { box-shadow: inset 0 0 0 1px #37604A; }
 /* What can be written at the caret (home/choix.js) */
-.choices { position: absolute; z-index: 60; width: max-content; min-width: 250px; max-width: min(520px, calc(100vw - 16px)); padding: 5px; border-radius: 11px; background: #232327; color: #E9E9E6; box-shadow: 0 0 0 1px #3A3A40, 0 14px 34px rgb(0 0 0 / .38); font: 13px/1.5 "JetBrains Mono", ui-monospace, monospace; font-variant-ligatures: none; }
+.choices { position: absolute; z-index: 60; width: max-content; min-width: 250px; max-width: min(520px, calc(100vw - 16px)); padding: 5px; border-radius: 11px; background: #232327; color: #E9E9E6; box-shadow: 0 0 0 1px #3A3A40, 0 14px 34px rgb(0 0 0 / .38); font: 13px/1.5 "JetBrains Mono", ui-monospace, monospace; }
 .choices[hidden], .choices [hidden] { display: none; }
 .choices ul { margin: 0; padding: 0; max-height: 220px; overflow-y: auto; list-style: none; scrollbar-width: thin; scrollbar-color: #4A4A52 transparent; }
 .choices li { display: flex; align-items: baseline; gap: 9px; margin: 0; padding: 3px 9px 3px 6px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
@@ -232,5 +241,25 @@ html:not([data-js]) .moss-blocPane[hidden] { display: block; margin-top: 7px; }
 .moss-railLink:has(> .moss-railNumber) { display: flex; }
 .moss-railNumber { flex: none; }
 
-/* A narrow phone has no room for the number in the bar: the word stays. */
-@media (max-width: 419px) { [data-version] > b { display: none; } }
+/* The bar of a phone: from 340 px up, all of it is in the window. The word beside the name stays, without the number; the light
+   and the dark are turned from the menu; a long word is cut before anything leaves the window. */
+.moss-menuList > [data-theme-turn] { display: none; }
+@media (max-width: 759.98px) {
+    .moss-topbarInner { padding-inline: 14px 8px; }
+    .moss-topbarInner > [data-theme-turn] { display: none; }
+    .moss-topbarInner > .moss-experimental { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .moss-topbar .moss-menuButton { padding-inline: 8px; }
+    .moss-menuList > [data-theme-turn] { display: flex; align-items: center; gap: 9px; border: 0; border-top: 1px solid var(--lf-rule); border-radius: 0 0 10px 10px; background: none; font-family: inherit; line-height: inherit; text-align: start; cursor: pointer; }
+    .moss-menuList > [data-theme-turn]:hover { background: var(--lf-soft); }
+}
+@media (max-width: 419.98px) { [data-version] > b { display: none; } }
+@media (max-width: 359.98px) {
+    .moss-topbarInner { gap: 3px; }
+    .moss-menuButton > .moss-languageMark { display: none; }
+}
+/* On a tablet or in a small window the bar has more words than a phone's, and less room than a wide one. */
+@media (min-width: 760px) and (max-width: 1279.98px) {
+    .moss-topbarInner { gap: 14px; }
+    .moss-experimental { margin-left: 0; }
+    .moss-search { min-width: 150px; }
+}

@@ -1,0 +1,86 @@
+// from: 6e5af661
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["internals/03-lexing-parsing", "internals/06-bytecode-vm"]}>
+        <p>
+            Votre éditeur ne sait rien de Froglet. Il sait que vous avez appuyé sur une touche, et où. Il lance
+            donc <code>frog lsp</code>, un programme qui répond à ses questions avec les pièces du compilateur.
+        </p>
+
+        <h2>Qu’y a-t-il sous la souris ?</h2>
+        <p>
+            Posez la souris sur <code>jump</code>, dans la dernière de nos quatre lignes. L’éditeur envoie la ligne et la colonne, et
+            frog compte depuis le début du texte : caractère 88. Il a l’arbre. Il cherche quel mot est à cette place, puis ce qui le
+            déclare. Voici trois questions sur notre programme, et ce que frog répond.
+        </p>
+        <table>
+            <thead><tr><th>Question</th><th>Réponse</th></tr></thead>
+            <tbody>
+                <tr><td>Qu’y a-t-il à 88 ?</td><td><code>fun jump(name: String, cm: Int): String</code></td></tr>
+                <tr><td>Où est <code>cm</code> ?</td><td>à 23, où il est déclaré, et à 70, où il sert</td></tr>
+                <tr><td>Peut-il s’appeler <code>two words</code> ?</td><td><code>'two words' contains the character ' ', which is not allowed in a name.</code></td></tr>
+            </tbody>
+        </table>
+        <p>Trouver le mot tient en quelques lignes :</p>
+        <Example id="internals/13-tooling/word"/>
+        <p>
+            Changez <code>at</code> en 2, puis en 14. Cela marche aussi sur un programme qui a des erreurs, et heureusement : pendant
+            que vous tapez, il y en a presque toujours une.
+        </p>
+
+        <h2>Les erreurs pendant que vous tapez</h2>
+        <p>
+            Pour les erreurs, frog compile le fichier
+            comme <Xref page="tools/frog/check"><code>frog check --no-fix</code></Xref>. L’éditeur et la commande trouvent donc les
+            mêmes. Seul le texte peut différer : pour un fichier ouvert, c’est celui de l’éditeur, même si vous ne l’avez pas
+            enregistré.
+        </p>
+
+        <h2>Arrêter un programme</h2>
+        <p>
+            <code>frog debug</code> exécute les <Xref page="internals/06-bytecode-vm">étapes</Xref> une par une, et regarde avant
+            chacune si vous voulez vous arrêter là. Quand il s’arrête, les variables gardent leurs valeurs. Une table dit de quelle
+            ligne vient l’étape, et c’est cette ligne que vous voyez.
+        </p>
+        <p>
+            Un deuxième thread lit ce que l’éditeur envoie, pour qu’un clic sur Pause soit entendu pendant que le programme tourne.
+            Quand vous demandez la valeur de <code>cm + 1</code>, le compilateur la lit comme une ligne de votre programme. Un appel
+            ou une affectation est refusé, parce que regarder un programme ne doit pas le changer.
+        </p>
+
+        <h2>Un assistant</h2>
+        <p>
+            <Xref page="tools/frog/mcp"><code>frog mcp</code></Xref> fait la même chose pour un assistant de code : vérifier un
+            fichier, le réparer, expliquer une erreur, trouver un exemple ou une page de la documentation.
+        </p>
+
+        <h2>Les couleurs</h2>
+        <p>
+            Un éditeur colore un fichier avant que frog ait répondu, avec une liste de mots et de motifs. Pour VS Code, Neovim et les
+            IDE de JetBrains, ces listes sont écrites à partir d’un seul fichier, <code>froglet-language.json</code>. Si vous donnez un
+            nouveau mot au langage, ajoutez-le là, puis lancez :
+        </p>
+        <Code text={"$ node Editors/Language/generate.mjs"}/>
+
+        <h2>Où regarder</h2>
+        <table>
+            <thead><tr><th>Fichier</th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/Lsp.flet</code></td><td>les questions d’un éditeur</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/LspSymbols.flet</code></td><td>les noms d’un fichier, où ils sont déclarés et où ils servent</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/LspAnalysis.flet</code></td><td>les erreurs pendant que vous tapez</td></tr>
+                <tr><td><code>Tools/FletVm/Debugging/Debugger.flet</code></td><td>quand s’arrêter, et que montrer</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/DebugSession.flet</code></td><td>les messages de <code>frog debug</code></td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/Mcp.flet</code></td><td>les réponses à un assistant</td></tr>
+                <tr><td><code>Editors/Language/froglet-language.json</code></td><td>les mots du langage, pour les couleurs</td></tr>
+                <tr><td><code>Editors/Languages/</code></td><td>quels fichiers vont à quel langage</td></tr>
+            </tbody>
+        </table>
+        <p>
+            À lire ensuite : <Xref page="internals/14-workbench">un langage à soi</Xref>,
+            ou <Xref page="tools/editors/lsp">toutes les questions</Xref> qu’un éditeur peut poser.
+        </p>
+    </Page>;
+}

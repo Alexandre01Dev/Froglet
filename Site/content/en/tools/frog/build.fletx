@@ -1,5 +1,5 @@
 // covers: toolchain-cli.frog-build toolchain-cli.build-native-files toolchain-cli.target-option
-// covers: toolchain-cli.target-platform-and-print-native-files
+// covers: toolchain-cli.target-platform-and-print-native-files toolchain-cli.build.native
 include std.dom;
 import site.{Page, Code, Note, Xref};
 

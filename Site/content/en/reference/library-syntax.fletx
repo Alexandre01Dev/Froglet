@@ -131,8 +131,10 @@ export fun App(): Node {
         </p>
         <Example id="reference/library-syntax/tally"/>
         <p>
-            Its JSON file describes the line, then the code that the line stands for. A package only describes: none
-            of its code runs while your program is compiled.
+            Its JSON file describes the line, then the code that the line stands for. frog runs nothing of the package
+            while it compiles your program. A package may bring a function that writes the code
+            instead (<Xref page="workbench/extension-packages">extension packages</Xref>), and frog runs that one only if
+            your project says yes, with <code>lowering-code</code> in <code>features</code> (<Diag code="FLET1750"/>).
         </p>
 
         <h2>When a name is wrong</h2>

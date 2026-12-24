@@ -1,9 +1,0 @@
-// covers:
-include std.dom;
-import site.{Page, Xref};
-
-export fun App(): Node {
-    return <Page needs={["reference/diagnostics/reading"]}>
-        <p>{"A mod is a file that a game loads while it runs. frog does not make them yet, and reports no code about them. "}<Xref page="security/mods">{"Mods"}</Xref>{" says what a game can do until then."}</p>
-    </Page>;
-}

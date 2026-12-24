@@ -5,7 +5,7 @@ import site.{Example, Page, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/diagnostics/reading"]}>
-        <p>{"Three subjects meet here: files that ask for the strict rules, functions that come from a C library, and what is taken from Java or Python."}</p>
+        <p>{"Three subjects meet here: files that ask for the strict rules, functions that come from a C library, and what is taken from other languages."}</p>
         <h2>{"Strict files"}</h2>
         <section id="FLET1801">
             <h3><code>{"FLET1801"}</code></h3>
@@ -36,7 +36,7 @@ export fun App(): Node {
         <section id="FLET1853">
             <h3><code>{"FLET1853"}</code></h3>
             <ul><li><code>{"Extern function '…' needs a library name, for example extern \"m\"."}</code></li><li><code>{"'…' is not a class name: extern \"java:java.lang.Math\" names the class whose static method is called."}</code></li><li><code>{"'…' is not a class name: extern \"kotlin:com.example.Haptics\" names the class whose static method is called."}</code></li><li><code>{"'…' is not a type name: extern \"swift:Haptics\" names the type whose static function is called."}</code></li></ul>
-            <details><summary>{"3 more messages with this code"}</summary><ul><li><code>{"'…' is not a C symbol name; an extern binds to an identifier of letters, digits and underscores."}</code></li><li><code>{"'…' is not a C symbol name; 'free' names a function of letters, digits and underscores."}</code></li><li><code>{"'……': …"}</code></li></ul></details>
+            <details><summary>{"3 more messages with this code"}</summary><ul><li><code>{"'…' is not a C symbol name; an extern binds to an identifier of letters, digits and underscores."}</code></li><li><code>{"'…' is not a C symbol name; 'free' names a function of letters, digits and underscores."}</code></li><li><code>{"'…': …"}</code></li></ul></details>
             <p>{"The name of the library, or of the function in the library, is missing or is not a C name."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"extern \"m\" fun cos(x: Float): Float;"}</code>{": the library first, then the function, named as in the C header."}</p>
             <Example id="reference/items/extern/symbol-name"/>
@@ -90,7 +90,7 @@ export fun App(): Node {
             <Example id="reference/items/extern/const-literal"/>
             <p>{"See "}<Xref page="reference/items/extern">{"extern blocks"}</Xref>{"."}</p>
         </section>
-        <h2>{"Java, Kotlin, Swift and Python"}</h2>
+        <h2>{"Functions of Java, Kotlin and Swift"}</h2>
         <section id="FLET1858">
             <h3><code>{"FLET1858"}</code></h3>
             <ul><li><code>{"Parameter '…' cannot cross to …: the generated glue carries Bool, Int32, Int64 (Int), Float32, Float64 (Float) and String, by value."}</code></li><li><code>{"'…' cannot return '…' from …: the generated glue returns Void, Bool, Int32, Int64 (Int), Float32, Float64 (Float) or String."}</code></li><li><code>{"A … function's string is released by the generated glue: drop the 'free' clause."}</code></li></ul>
@@ -106,33 +106,33 @@ export fun App(): Node {
             <Example id="reference/diagnostics/flet1859/wrong"/>
             <p>{"See "}<Xref page="ffi/swift-kotlin">{"Swift and Kotlin glue"}</Xref>{"."}</p>
         </section>
+        <h2>{"Files of other languages"}</h2>
         <section id="FLET1870">
             <h3><code>{"FLET1870"}</code></h3>
-            <p><code>{"Froglet imports from no language named '…': it knows python, java."}</code></p>
-            <p><code>{"import"}</code>{" names a language that Froglet does not know. It knows "}<code>{"python"}</code>{" and "}<code>{"java"}</code>{"."}</p>
-            <p><strong>{"Fix."}</strong>{" "}{"For another language, go through C: most of them can make a C library."}</p>
+            <ul><li><code>{"Froglet imports from no language named '…': it knows …."}</code></li><li><code>{"'…' is no language that Froglet calls: using interop.c, interop.rust, interop.python, interop.java or interop.csharp."}</code></li></ul>
+            <p>{"Froglet calls C, C++, Rust, Python, Java and C#. This word is the name of another language, or a typing mistake."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"c"}</code>{", which is for C++ too, "}<code>{"rust"}</code>{", "}<code>{"python"}</code>{", "}<code>{"java"}</code>{" or "}<code>{"csharp"}</code>{". Go, Zig, Nim, Swift and many others make C libraries: Froglet calls those as C."}</p>
             <Example id="reference/diagnostics/flet1870/wrong"/>
-        </section>
-        <section id="FLET1871">
-            <h3><code>{"FLET1871"}</code></h3>
-            <p><code>{"Only a file that starts with 'interop …' uses … code: add that line at the top of this file, so what depends on the embedded runtime stays in the files that say so."}</code></p>
-            <p>{"The file uses Python or Java, and does not say so in its first line."}</p>
-            <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"interop python"}</code>{" at the top of the file."}</p>
-            <Example id="reference/diagnostics/flet1871/wrong"/>
-        </section>
-        <section id="FLET1872">
-            <h3><code>{"FLET1872"}</code></h3>
-            <ul><li><code>{"… imports need a project.pad that embeds the runtime: create one with the line 'interop …' ('frog init' makes a project.pad)."}</code></li><li><code>{"… is off in this project: add the line 'interop …' to project.pad to embed … in its programs."}</code></li></ul>
-            <p>{"Python or Java is not part of this program. frog embeds neither: whatever "}<code>{"project.pad"}</code>{" says, an "}<code>{"import python"}</code>{" ends here."}</p>
-            <p><strong>{"Fix."}</strong>{" "}{"Run the Python code as a program of its own, with "}<code>{"std.process"}</code>{", or go through a C library."}</p>
-            <Example id="reference/diagnostics/flet1872/wrong"/>
+            <p>{"See "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
         </section>
         <section id="FLET1873">
             <h3><code>{"FLET1873"}</code></h3>
-            <p><code>{"'interop …' heads a file: move it above the file's first import, include or declaration."}</code></p>
-            <p><code>{"interop python"}</code>{" stands after other lines."}</p>
+            <p><code>{"'…' heads a file: move it above the file's first import, include or declaration."}</code></p>
+            <p>{"The line that names another language, "}<code>{"using interop.python;"}</code>{", stands after other lines."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Move it to the top of the file, above the first "}<code>{"import"}</code>{" or "}<code>{"include"}</code>{"."}</p>
-            <Example id="reference/diagnostics/flet1873/wrong"/>
+        </section>
+        <section id="FLET1874">
+            <h3><code>{"FLET1874"}</code></h3>
+            <p><code>{"This frog does not call …'s '…' yet."}</code></p>
+            <p>{"The language is one that Froglet calls, and frog does not understand the name that follows. In C, it is most often the name of a library where the name of its header is expected."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Name the header: "}<code>{"import c \"sqlite3.h\" as sqlite;"}</code>{"."}</p>
+        </section>
+        <section id="FLET1875">
+            <h3><code>{"FLET1875"}</code></h3>
+            <ul><li><code>{"'…' is not a type a Python module gives or takes: Int, Float, Bool, String, Any, PyObject, a List, a Set or a Map of them, each possibly `?`; Void and Result<T, Error> as a result."}</code></li><li><code>{"This file gives types to the Python module '…', and says 'module …;'."}</code></li><li><code>{"A line of python/….fleti is 'module …;', a '///' comment, 'native fun f(a: T): R;' or 'native let name: T;'."}</code></li><li><code>{"'…' is a function every Python module has: give this one another name, with '/// @python …' above it."}</code></li></ul>
+            <details><summary>{"2 more messages with this code"}</summary><ul><li><code>{"'…' is declared twice."}</code></li><li><code>{"'…' is not a parameter: 'name: Type'."}</code></li></ul></details>
+            <p>{"The file "}<code>{"python/<module>.fleti"}</code>{" gives types to a Python module that has none, and frog does not understand one of its lines."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Begin with "}<code>{"module math;"}</code>{", then write one line for each name: "}<code>{"native fun sqrt(x: Float): Float;"}</code>{" for a function, "}<code>{"native let pi: Float;"}</code>{" for a variable."}</p>
         </section>
     </Page>;
 }

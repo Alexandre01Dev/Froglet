@@ -5,21 +5,21 @@ import site.{Diag, Page, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/diagnostics/reading"]}>
-        <p>{"These codes come up when frog writes a compiled file or a library for C, and when a program uses that library."}</p>
+        <p>{"These codes come up when frog writes a compiled file or a library for C or Java, and when a program uses that library."}</p>
         <h2>{"A library for C: frog build --lib"}</h2>
         <section id="FLETC1515">
             <h3><code>{"FLETC1515"}</code></h3>
-            <ul><li><code>{"… is '…', a nullable type, which has no C mapping yet: a handle would be NULL, a scalar would need a flag beside it. Export a function taking or returning the type itself."}</code></li><li><code>{"… is '…': a Result crosses the C ABI only as a return type, where Err becomes the status <LIB>_ERR and its message."}</code></li><li><code>{"… is the struct '…', which is copied on every assignment; a handle cannot copy it. Export a class, or a record of scalars, instead."}</code></li><li><code>{"… is '…', which has no C mapping: scalars, String, records, enums, classes, lists and maps cross the C ABI (Docs/froglet/c-abi.md); Any, function values and other types do not yet."}</code></li></ul>
-            <details><summary>{"6 more messages with this code"}</summary><ul><li><code>{"… is a 'ref' parameter; C passes values, so export a function that returns the new value instead."}</code></li><li><code>{"… has no declared type, and a C signature needs one: write '…: Int', or the type it takes."}</code></li><li><code>{"… is '…': a Result needs an Ok type to return."}</code></li><li><code>{"… is generic: a C symbol has one signature. Export a function for each type instead."}</code></li><li><code>{"… is async: its result is a Future, which no C caller can await. Export a function that does the work synchronously."}</code></li><li><code>{"… was not found in the compiled module."}</code></li></ul></details>
-            <p>{"A function exported from a library has a type that C does not have: one that may be null, a "}<code>{"struct"}</code>{", a function, "}<code>{"Any"}</code>{", an "}<code>{"async"}</code>{" or a generic function."}</p>
+            <ul><li><code>{"… is a function of … parameters; 16 at most cross the C ABI: group them in a record."}</code></li><li><code>{"… is '…', and no other language can be given or give a '…'."}</code></li><li><code>{"… is the function '…': one crosses the C ABI as a parameter only. Export a function that does what this one does."}</code></li><li><code>{"… is '…': a Result crosses the C ABI only as a return type, where Err becomes the status <LIB>_ERR and its message."}</code></li></ul>
+            <details><summary>{"8 more messages with this code"}</summary><ul><li><code>{"… is the struct '…', which is copied on every assignment; a handle cannot copy it. Export a class, or a record of scalars, instead."}</code></li><li><code>{"… is '…', which has no C mapping: scalars, String, records, enums, classes, lists, maps and sets cross the C ABI (Docs/froglet/c-abi.md); Any and other types do not."}</code></li><li><code>{"… is a 'ref' parameter; C passes values, so export a function that returns the new value instead."}</code></li><li><code>{"… has no declared type, and a C signature needs one: write '…: Int', or the type it takes."}</code></li><li><code>{"… is '…': a Result needs an Ok type to return."}</code></li><li><code>{"… is generic: a C symbol has one signature. Export a function for each type instead."}</code></li><li><code>{"… is async: its result is a Future, which no C caller can await. Export a function that does the work synchronously."}</code></li><li><code>{"… was not found in the compiled module."}</code></li></ul></details>
+            <p>{"A function exported from a library has a type that no other language can be given: a "}<code>{"struct"}</code>{", "}<code>{"Any"}</code>{", a function that it returns, or the function is "}<code>{"async"}</code>{" or generic."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Export a function whose types cross, and call the other one from it. The message says what to write for this type; "}<Xref page="ffi/c-abi">{"the types that cross"}</Xref>{" are listed with their C names."}</p>
             <p>{"See "}<Xref page="reference/tiers">{"Behaviour per tier"}</Xref>{", "}<Xref page="reference/types/nullable">{"Nullable types"}</Xref>{"."}</p>
         </section>
         <section id="FLETC1516">
-            <h3><code>{"FLETC1516"}</code></h3>
-            <ul><li><code>{"The @symbol(\"…\") on line … is not a symbol a library can export: use letters, digits and '_', not starting with a digit or '__', not a C keyword or the runtime's prefix (flet, froglet)."}</code></li><li><code>{"… would be the C symbol '…', which … already is. Rename one of them."}</code></li><li><code>{"… has the name of … of the compiled program (a module it imports declares '…' too), and the library cannot tell which one it exports: rename one of them."}</code></li><li><code>{"'…' exports no function: a library needs at least one 'export fun' or an exported class."}</code></li></ul>
-            <details><summary>{"5 more messages with this code"}</summary><ul><li><code>{"'…' cannot name a C library: use letters, digits and '_', not starting with a digit, and not a C keyword or the runtime's own prefix (flet, froglet)."}</code></li><li><code>{"A second @symbol on line …: a declaration has one C symbol."}</code></li><li><code>{"The @symbol on line … needs one string, the C symbol: @symbol(\"geo_area_of_circle\")."}</code></li><li><code>{"The @symbol(\"…\") on line … names nothing: it goes before an 'export fun', or a constructor or method of an exported class."}</code></li><li><code>{"The @symbol(\"…\") on line … names nothing a C library exports: it goes before a constructor or a method."}</code></li></ul></details>
-            <p>{"The library, or one of its functions, cannot have this name in C, or two functions would have the same one, or the file exports no function at all."}</p>
+            <h3><code>{"FLETC1516"}</code> <small>{"error or warning"}</small></h3>
+            <ul><li><code>{"--for knows … and all, not '…'. A language that calls C functions uses the library's header."}</code></li><li><code>{"in …, …. Another name in … gives you the choice."}</code></li><li><code>{"'…' cannot name a C library: use letters, digits and '_', not starting with a digit, and not a C keyword or the runtime's own prefix (flet, froglet)."}</code></li><li><code>{"The @symbol(\"…\") on line … is not a symbol a library can export: use letters, digits and '_', not starting with a digit or '__', not a C keyword or the runtime's prefix (flet, froglet)."}</code></li></ul>
+            <details><summary>{"7 more messages with this code"}</summary><ul><li><code>{"… would be the C symbol '…', which … already is. Rename one of them."}</code></li><li><code>{"… has the name of … of the compiled program (a module it imports declares '…' too), and the library cannot tell which one it exports: rename one of them."}</code></li><li><code>{"'…' exports no function: a library needs at least one 'export fun' or an exported class."}</code></li><li><code>{"A second @symbol on line …: a declaration has one C symbol."}</code></li><li><code>{"The @symbol on line … needs one string, the C symbol: @symbol(\"geo_area_of_circle\")."}</code></li><li><code>{"The @symbol(\"…\") on line … names nothing: it goes before an 'export fun', or a constructor or method of an exported class."}</code></li><li><code>{"The @symbol(\"…\") on line … names nothing a C library exports: it goes before a constructor or a method."}</code></li></ul></details>
+            <p>{"The library, or one of its functions, cannot have this name in C, or two functions would have the same one, or the file exports no function at all. As a warning, two names are the same once written the way of another language: "}<code>{"max_height"}</code>{" and "}<code>{"maxHeight"}</code>{" in Python, where the second becomes "}<code>{"max_height2"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Rename it, or give the C name yourself: "}<code>{"@symbol(\"geo_area\")"}</code>{" before the function."}</p>
             <p>{"See "}<Xref page="reference/items/attributes">{"Attributes and annotations"}</Xref>{", "}<Xref page="ffi/c-abi">{"The C ABI of a Froglet library"}</Xref>{"."}</p>
         </section>
@@ -38,13 +38,32 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Export a function that does the same work with types that C has, or take "}<code>{"export"}</code>{" away."}</p>
             <p>{"See "}<Xref page="reference/items/structs">{"Structs"}</Xref>{", "}<Xref page="reference/items/visibility">{"Visibility and export"}</Xref>{"."}</p>
         </section>
+        <h2>{"A library for Java"}</h2>
+        <section id="FLET3112">
+            <h3><code>{"FLET3112"}</code> <small>{"running"}</small></h3>
+            <p><code>{"The function waits for a Future that nothing is left to complete."}</code></p>
+            <p>{"Java called an "}<code>{"async"}</code>{" function of the library, and the "}<code>{"Future"}</code>{" that the function waits for will never have a value: no timer and no worker is left to give it one."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Complete the "}<code>{"Future"}</code>{", or do not wait for it."}</p>
+        </section>
+        <section id="FLETJ1001">
+            <h3><code>{"FLETJ1001"}</code> <small>{"warning"}</small></h3>
+            <ul><li><code>{"… (line …) is left out of the Java classes: …."}</code></li><li><code>{"'…' is left out of the Java classes: the program has several types of that name"}</code></li></ul>
+            <p>{"Something that the library exports has no form in Java: a "}<code>{"struct"}</code>{", a generic function, a value of type "}<code>{"Any"}</code>{". It is left out of the Java classes, and the rest is built."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Export a function whose types Java has: numbers, "}<code>{"Bool"}</code>{", "}<code>{"String"}</code>{", lists, sets and maps of those, and functions of four parameters at most."}</p>
+        </section>
+        <section id="FLETJ1002">
+            <h3><code>{"FLETJ1002"}</code> <small>{"warning"}</small></h3>
+            <p><code>{"'…' (line …) is left out of the Java classes: another member already has the Java signature …(…)."}</code></p>
+            <p>{"Two exports would be the same method in Java, which tells two methods of one name apart by the types of their parameters. "}<code>{"Int"}</code>{" and "}<code>{"Int64"}</code>{" are both "}<code>{"long"}</code>{" there. The second is left out."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Give one of them another name."}</p>
+        </section>
         <h2>{"What a native program does not have"}</h2>
         <section id="FLETC1502">
             <h3><code>{"FLETC1502"}</code> <small>{"warning"}</small></h3>
             <p><code>{"A native program has no …: it stops when it comes to this."}</code></p>
             <p>{"The program uses something that native programs do not have, a function of "}<code>{"std.dom"}</code>{" for example. This is a warning when it is built: the program runs, and stops with "}<Diag code="FLET3001"/>{" if it comes to that line."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"For a page, build with "}<code>{"frog build --target web"}</code>{". Anywhere else, do without what the message names."}</p>
-            <p>{"See "}<Xref page="reference/memory/safety">{"Reference safety"}</Xref>{", "}<Xref page="reference/memory/value-semantics">{"Value and reference semantics"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="backends/matrix">{"Support matrix"}</Xref>{", "}<Xref page="backends/native">{"Native programs"}</Xref>{"."}</p>
         </section>
         <h2>{"While a native program runs"}</h2>
         <section id="FLETC1510">
@@ -52,13 +71,11 @@ export fun App(): Node {
             <ul><li><code>{"The native runtime cannot index this value dynamically yet."}</code></li><li><code>{"The native runtime cannot store this value into a typed collection reached as Any yet."}</code></li><li><code>{"The native runtime cannot write this value by index dynamically yet."}</code></li><li><code>{"The native runtime cannot iterate this value dynamically yet."}</code></li></ul>
             <p>{"While a native program runs, a collection held as "}<code>{"Any"}</code>{" is read, written or gone through, and native programs do not do this yet for that kind of collection."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Give the variable its real type, "}<code>{"Deque<Int>"}</code>{" in place of "}<code>{"Any"}</code>{"."}</p>
-            <p>{"See "}<Xref page="reference/types/any">{"Any and dynamic values"}</Xref>{", "}<Xref page="reference/types/functions">{"Function types"}</Xref>{"."}</p>
         </section>
         <h2>{"What frog cannot build"}</h2>
         <section id="CCMEL04">
             <h3><code>{"CCMEL04"}</code></h3>
             <ul><li><code>{"the module declares … extern function(s) ('…'): an extern binds a native library of the machine it was compiled on, so it cannot travel in a bytecode file."}</code></li><li><code>{"… holds no native code: '…' is a function of the native library '…' (extern), which only a native program calls (frog build, frog run)."}</code></li><li><code>{"extern function '…': its parameter '…' crosses as '…', …"}</code></li><li><code>{"extern function '…' returns '…', …"}</code></li></ul>
-            <details><summary>{"1 more messages with this code"}</summary><ul><li><code>{"this program calls native libraries with extern, …"}</code></li></ul></details>
             <p>{"The program calls a function that comes from a library, with "}<code>{"extern"}</code>{", and what is being built cannot carry the call. A bytecode file, a web page and a C library carry none. A native program carries the functions of C libraries, not those of Java, Kotlin or Swift. It also refuses one whose types cannot cross yet: the message lists the types that can."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Build a native program, with "}<code>{"frog run"}</code>{" or "}<code>{"frog build"}</code>{". When a type is refused, pass something that crosses, such as the numbers of a record one by one: see "}<Xref page="ffi/types">{"the types that cross"}</Xref>{"."}</p>
             <p>{"See "}<Xref page="reference/items/extern">{"extern blocks"}</Xref>{", "}<Xref page="web/build">{"Building for the web"}</Xref>{"."}</p>
@@ -68,12 +85,6 @@ export fun App(): Node {
             <p><code>{"This declaration needs an installed extension handler."}</code></p>
             <p>{"The file uses a declaration that belongs to an extension package, and nothing translates it."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Remove the declaration, or look for a newer version of the package."}</p>
-        </section>
-        <section id="FLETSH04">
-            <h3><code>{"FLETSH04"}</code></h3>
-            <p><code>{"The mapped module cannot be lowered by the standalone grammar interpreter."}</code></p>
-            <p>{"The file is written in a language that the project defines with a grammar, and frog could not translate the file with this grammar."}</p>
-            <p><strong>{"Fix."}</strong>{" "}{"Start from a grammar that works, with a few rules that each become one call, and add to it step by step. "}<Xref page="workbench/index">{"Your own syntax"}</Xref>{" shows one."}</p>
         </section>
         <h2>{"Faults of frog"}</h2>
         <table>

@@ -1,0 +1,132 @@
+// from: e2fc3531
+// covers: canon.overview canon.sys
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["std/index"]}>
+        <p>
+            Canon est une bibliothèque pour ce que beaucoup de programmes ont à faire, comme lire un nombre que quelqu’un a
+            tapé ou compter de l’argent au centime près. Elle est faite de vingt paquets, un par sujet, et un programme prend
+            ceux dont il a besoin.
+        </p>
+        <Example id="canon/index/first"/>
+        <p>
+            <code>gcd</code> trouve le plus grand nombre qui divise les deux autres. Elle vient du
+            paquet <code>canon.math</code>, que vous pouvez lire dans le deuxième onglet, et le programme l’importe comme il
+            importerait un de ses propres fichiers. Écrivez 27 mouches et relancez : cela fait maintenant 9 boîtes.
+        </p>
+
+        <h2>Prendre un paquet</h2>
+        <p>
+            La bibliothèque standard est dans <code>frog</code>. Un paquet de Canon est un fichier que vous copiez dans votre
+            projet, à l’endroit que dit son nom. Certains ont aussi un dossier du même nom, avec d’autres modules :
+        </p>
+        <Code text={"pond/\n    project.pad\n    main.flet\n    canon/\n        text.flet           // import canon.text.{split};\n        math.flet           // import canon.math.{gcd};\n        math/\n            bigint.flet     // import canon.math.bigint.{BigInt};"}/>
+        <p>
+            Les fichiers sont dans les sources de Froglet, sous <code>Packages/canon</code>. Froglet ne s’installe pas encore. Il
+            sera publié sur GitHub. En attendant, les exemples qui tournent dans ces pages ont les paquets dans leurs onglets.
+        </p>
+        <p>
+            Certains paquets en demandent d’autres : <code>canon.cli</code> veut <code>canon.text</code> à côté de lui. S’il en
+            manque un, frog dit lequel (<Diag code="FLET1302"/>).
+        </p>
+        <h3>Depuis un autre dossier</h3>
+        <p>
+            Plusieurs projets peuvent partager le même paquet. Laissez-le où il est, et écrivez le chemin qui y mène
+            dans <code>project.pad</code> :
+        </p>
+        <Code text={"project pond {\n    include std\n    dependencies {\n        canon.path { path = \"../canon/path\" }\n    }\n}"}/>
+        <Code text={"$ frog install\nInstalled\n  + canon.path 0.1.0\n  1 package"}/>
+        <p>
+            Cela marche pour <code>canon.path</code>, <code>canon.regex</code> et <code>canon.concurrent</code>, qui n’ont besoin
+            d’aucun autre paquet. Les détails sont dans la page de <Xref page="tools/frog/packages">frog install</Xref>.
+        </p>
+        <Note>
+            Pas encore dans <code>frog</code> : <code>frog add canon.text</code>, une seule commande pour apporter un paquet avec
+            ceux dont il a besoin.
+        </Note>
+
+        <h2>Les paquets</h2>
+        <table>
+            <thead><tr><th>Paquet</th><th>À quoi il sert</th><th>Dans une page web</th><th>Dans un programme natif</th></tr></thead>
+            <tbody>
+                <tr><td><Xref page="canon/text">canon.text</Xref></td><td>lire un nombre dans un texte, couper un texte, en construire un long, Base64</td><td>oui, sauf les nombres à virgule</td><td>oui, sauf les nombres à virgule</td></tr>
+                <tr><td><Xref page="canon/path">canon.path</Xref></td><td>le nom, l’extension et le dossier dans un chemin de fichier</td><td>pas encore</td><td>oui</td></tr>
+                <tr><td><Xref page="canon/regex">canon.regex</Xref></td><td>chercher et remplacer avec un motif</td><td>oui</td><td>oui</td></tr>
+                <tr><td><Xref page="canon/math">canon.math</Xref></td><td>des nombres de toute taille, des centimes exacts, des dés</td><td>oui, sauf le hasard fourni par le système</td><td>oui, sauf le hasard fourni par le système</td></tr>
+                <tr><td><Xref page="canon/cli">canon.cli</Xref></td><td>les options et l’aide d’une commande</td><td>oui</td><td>oui</td></tr>
+                <tr><td><Xref page="canon/concurrent">canon.concurrent</Xref></td><td>des délais, de nouveaux essais, des groupes de tâches</td><td>oui</td><td>oui</td></tr>
+                <tr><td><Xref page="canon/log">canon.log</Xref></td><td>dire ce que fait le programme, avec la date et le niveau</td><td>pas encore</td><td>avec une date que vous donnez</td></tr>
+                <tr><td><Xref page="canon/test">canon.test</Xref></td><td>des tests qui montrent les deux valeurs quand ils échouent</td><td>pas encore</td><td>oui, sauf les instantanés</td></tr>
+                <tr><td><Xref page="canon/time">canon.time</Xref></td><td>des dates, des durées, des décalages horaires</td><td>les calculs, pas l’horloge</td><td>les calculs, pas l’horloge</td></tr>
+                <tr><td><Xref page="canon/data">canon.data</Xref></td><td>JSON, CSV, INI, TOML et XML</td><td>oui, sauf les nombres à virgule</td><td>oui, sauf les nombres à virgule</td></tr>
+                <tr><td><Xref page="canon/compress">canon.compress</Xref></td><td>gzip, zlib, zip et zstd</td><td>oui, sauf zstd</td><td>oui, sauf zstd</td></tr>
+                <tr><td><Xref page="canon/image">canon.image</Xref></td><td>lire et écrire du PNG, lire du JPEG</td><td>oui</td><td>oui</td></tr>
+                <tr><td><Xref page="canon/i18n">canon.i18n</Xref></td><td>les pluriels, les nombres et les dates en anglais, français, russe et arabe</td><td>oui, sauf les nombres à virgule</td><td>oui, sauf les nombres à virgule</td></tr>
+                <tr><td><Xref page="canon/http">canon.http</Xref></td><td>un client et un serveur HTTP</td><td>les adresses, les routes et les réponses, pas le réseau</td><td>les adresses, les routes et les réponses, pas le réseau</td></tr>
+                <tr><td><Xref page="canon/net">canon.net</Xref></td><td>TCP, UDP et TLS</td><td>lire une adresse, rien d’autre</td><td>lire une adresse, rien d’autre</td></tr>
+                <tr><td><Xref page="canon/fs">canon.fs</Xref></td><td>les fichiers et les dossiers, morceau par morceau</td><td>non</td><td>pas encore</td></tr>
+                <tr><td><Xref page="canon/process">canon.process</Xref></td><td>lancer d’autres programmes et leur parler</td><td>non</td><td>pas encore</td></tr>
+                <tr><td><Xref page="canon/crypto">canon.crypto</Xref></td><td>empreintes, signatures, chiffrement</td><td>non</td><td>pas encore</td></tr>
+                <tr><td><Xref page="canon/ws">canon.ws</Xref></td><td>WebSocket</td><td>non</td><td>pas encore</td></tr>
+                <tr><td><Xref page="canon/db">canon.db</Xref></td><td>SQLite</td><td>non</td><td>pas encore</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>canon.all</code> est un <Xref page="tools/packages/packs">pack</Xref>, un seul nom pour tous. Leur licence est, à
+            votre choix, MIT ou Apache 2.0.
+        </p>
+
+        <h2>Ce qui ne marche pas encore</h2>
+        <p>
+            Seul le système peut ouvrir un fichier ou une connexion, ou dire l’heure qu’il est. Canon le lui demande par un
+            paquet de plus, <code>canon.sys</code>, qui appelle frogsys, une bibliothèque écrite en Rust. SQLite, zstd et le
+            chiffrement y sont aussi, avec le code qui lit les nombres à virgule. <code>frog</code> n’apporte pas encore
+            frogsys : un programme natif tourne jusqu’au premier appel qui en a besoin, et s’arrête là,
+            avec <Diag code="FLET3102"/>.
+        </p>
+        <p>
+            La plupart des paquets importent <code>canon.sys</code>, même pour ce qui marche sans frogsys. Copiez donc aussi son
+            fichier, <code>canon/sys.flet</code>, et ajoutez la ligne <code>native frogsys</code> à <code>project.pad</code>.
+            Sans cette ligne, le programme est refusé (<Diag code="FLET1851"/>).
+        </p>
+        <h3>Dans une page web</h3>
+        <p>
+            Un navigateur ne peut pas charger une telle bibliothèque. Un <Xref page="web/index">écran</Xref> tourne jusqu’à
+            l’appel, et s’arrête là, avec <Diag code="FLET3301"/>. Un fichier <code>.flet</code> construit pour le web, ou en
+            bytecode, est refusé dès que le programme importe <code>canon.sys</code> (<Diag code="CCMEL04"/>). Les blocs de ces
+            pages sont de tels fichiers : ils montrent donc certains programmes sans les lancer.
+        </p>
+        <p>
+            <code>canon.path</code> ne connaît pas encore le web. frog refuse une page qui s’en sert (<Diag code="FLET4140"/>), ou
+            qui se sert de <code>canon.log</code>, de <code>canon.test</code> ou de <code>canon.fs</code>, qui l’importent.
+        </p>
+        <p>
+            Si votre écran affiche telle quelle une valeur d’un paquet, une <code>Date</code> par exemple, construisez-le
+            avec <code>--keep-all</code>. Autrement, frog laisse de côté la fonction qui l’écrit, et la page s’arrête. Vous
+            pouvez aussi écrire <code>day.toString()</code>.
+        </p>
+
+        <h2>Ce que les paquets ont en commun</h2>
+        <p>
+            Une fonction qui peut échouer donne un <Xref page="reference/types/optional-result">Result</Xref>. Le paquet a un enum
+            qui dit ce qui n’a pas marché, et une fonction <code>describeError</code> qui en fait une phrase. Quand la raison ne
+            vous sert à rien, beaucoup de fonctions ont une deuxième forme qui donne <code>null</code> : <code>parseInt</code> et <code>parseIntOrNull</code>.
+        </p>
+        <p>
+            Chaque paquet a sa propre fonction <code>describeError</code>. Si vous en prenez deux, donnez-leur donc un nom :
+        </p>
+        <Code text={"include canon.text as text;\ninclude canon.regex as regex;\n\n// then text.describeError(error), and regex.describeError(error)"}/>
+        <p>
+            Quand vous appelez les méthodes d’une valeur, importez aussi son
+            type : <code>Match</code> avec <code>Regex</code>, <code>Matches</code> avec <code>Cli</code>. Et si la valeur peut
+            être <code>null</code>, écrivez ce type devant son
+            nom : <code>Regex? time = compileOrNull(pattern)</code>. Avec <code>const time</code>, ou sans l’import, frog ne
+            trouve pas les méthodes (<Diag code="FLET1213"/>, <Diag code="FLET1218"/>).
+        </p>
+        <p>
+            À lire ensuite : <Xref page="canon/text">canon.text</Xref>, pour lire un nombre et couper un texte.
+        </p>
+    </Page>;
+}

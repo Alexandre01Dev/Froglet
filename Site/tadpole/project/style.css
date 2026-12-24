@@ -1,0 +1,190 @@
+/* The section #project of the page /tadpole: the whole project seen from above, and what pond says of it. Every rule begins
+   with .tadpole. The scene is drawn at one size (places.js) and scaled whole: what is written on it is measured in parts of
+   its width (1cqw), so no name ever moves onto a line. */
+.tadpole .water { --out: 23px; position: relative; container-type: inline-size; isolation: isolate; user-select: none; -webkit-user-select: none; }
+.tadpole .water > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.tadpole .water-rings { --edge: transparent, #000 9%, #000 91%, transparent; position: absolute; inset: -8% calc(-1 * var(--out)); width: calc(100% + 2 * var(--out)); height: 116%; pointer-events: none; -webkit-mask: linear-gradient(90deg, var(--edge)), linear-gradient(var(--edge)); -webkit-mask-composite: source-in; mask: linear-gradient(90deg, var(--edge)) intersect, linear-gradient(var(--edge)); }
+.tadpole .water-above { z-index: 4; }
+
+/* ---- A leaf is a file. Each folder has its own green. */
+.tadpole .water [data-folder="own"] { --leaf: #E4EDDC; --rim: #C5D6B7; --deep: #64785C; }
+.tadpole .water [data-folder="front"] { --leaf: #DBEFC2; --rim: #B6D88C; --deep: #558022; }
+.tadpole .water [data-folder="rooms"] { --leaf: #CFECD6; --rim: #9DD0AE; --deep: #2A7850; }
+.tadpole .water [data-folder="kitchen"] { --leaf: #ECEDBA; --rim: #CDD17F; --deep: #726F12; }
+.tadpole .water [data-folder="outside"] { --leaf: #C8E8E1; --rim: #92CABF; --deep: #17756A; }
+.tadpole .leaf-shade { fill: #0E6B5D; opacity: .1; transform: translate(0, 6.5px); }
+.tadpole .leaf-shape { fill: var(--leaf); stroke: var(--rim); stroke-width: 2.4; stroke-linejoin: round; }
+.tadpole .leaf-veins { fill: none; stroke: var(--rim); stroke-width: 1.7; stroke-linecap: round; opacity: .75; }
+.tadpole .leaf-file { fill: var(--soft); font: 500 var(--files) var(--mono); text-anchor: middle; }
+.tadpole .folder { fill: var(--deep); font: 850 var(--folders) Nunito, system-ui, sans-serif; letter-spacing: -.01em; text-anchor: middle; }
+
+/* ---- A function is a drop of water on it, and a button. */
+.tadpole .drop { position: absolute; z-index: 2; box-sizing: border-box; height: calc(var(--tall) * 1cqw); padding: 0 calc(var(--pad) * 1cqw - 1.5px); border: 1.5px solid var(--rim); border-radius: 99px; background: #fff; color: var(--ink); font: 600 calc(var(--letters) * 1cqw)/1 var(--mono); white-space: nowrap; transform: translate(-50%, -50%); }
+.tadpole .drop:hover { border-color: var(--ink); }
+.tadpole .drop-start { position: absolute; z-index: 1; width: 2.2cqw; height: 2.2cqw; transform: translate(-50%, -50%); }
+.tadpole .drop-start svg { display: block; width: 100%; height: 100%; fill: #8FAA8E; stroke: #8FAA8E; stroke-width: 2.4; stroke-linejoin: round; }
+
+/* ---- A line goes from a function to the one it calls, and ends with a small head there. */
+.tadpole .way-line { fill: none; stroke: #8FAA8E; stroke-width: 1.5; }
+.tadpole .way-end { fill: #8FAA8E; }
+.tadpole .way-lit { fill: none; stroke: var(--lit); stroke-width: 2.8; stroke-linecap: round; stroke-dasharray: 1 3; stroke-dashoffset: -1.03; }
+.tadpole .way-tip { fill: var(--lit); }
+
+/* ---- An answer: what it does not name goes quiet when the stone lands, what it names lights when the ring is there. */
+.tadpole .water { --lit: #118072; --lit-1: #118072; --on-1: #fff; --lit-2: #7CC6B9; --lit-3: #B4DFD7; --lit-4: #D8EEEA; }
+.tadpole .water[data-asks="calls"] { --lit: #D9811A; --lit-1: #F2B25C; --on-1: var(--ink); }
+.tadpole .water :is(.drop, .way, .drop-start svg, .leaf-shape, .leaf-veins, .leaf-shade, .leaf-file) { transition: opacity .2s, color .2s, background-color .2s, border-color .2s, fill .2s, stroke .2s; }
+.tadpole .answers.moves :is(.drop, .drop-start svg) { transition-duration: .28s; transition-delay: var(--at, 0s); }
+.tadpole .answers.moves :is(.way, .leaf-shape, .leaf-veins, .leaf-shade, .leaf-file) { transition-duration: .45s; }
+.tadpole .answers .leaf[data-quiet] .leaf-shape { fill: color-mix(in srgb, var(--leaf) 45%, #FBFCF9); stroke: color-mix(in srgb, var(--rim) 45%, #FBFCF9); }
+.tadpole .answers .leaf[data-quiet] .leaf-veins { opacity: .36; }
+.tadpole .answers .leaf[data-quiet] .leaf-shade { opacity: .04; }
+.tadpole .answers .leaf[data-quiet] .leaf-file { fill: #87958A; }
+.tadpole .answers .way[data-quiet] { opacity: .3; }
+.tadpole .answers .drop[data-quiet] { border-color: transparent; background: rgb(255 255 255 / .72); color: #68776C; }
+.tadpole .answers .drop-start[data-quiet] svg { opacity: .35; }
+.tadpole .answers .drop-start[data-step] svg { fill: #118072; stroke: #118072; }
+.tadpole .answers .drop[data-step] { border-color: var(--lit-1); background: var(--lit-1); color: var(--on-1); }
+.tadpole .answers .drop[data-step="2"] { border-color: var(--lit-2); background: var(--lit-2); color: var(--ink); }
+.tadpole .answers .drop[data-step="3"] { border-color: var(--lit-3); background: var(--lit-3); color: var(--ink); }
+.tadpole .answers .drop[data-step="4"] { border-color: var(--lit-4); background: var(--lit-4); color: var(--ink); }
+.tadpole .answers .drop[data-stone] { z-index: 3; border-color: var(--ink); background: var(--ink); color: #fff; transition-duration: .1s; }
+.tadpole .answers .drop[data-quiet]:is(:hover, :focus-visible) { border-color: var(--ink); background: #fff; color: var(--ink); transition-delay: 0s; }
+.tadpole .way-over { opacity: 0; transition: opacity .16s; }
+.tadpole .way-over.on { opacity: 1; }
+.tadpole .way-over.on[data-step="2"] { opacity: .8; }
+.tadpole .way-over.on[data-step="3"] { opacity: .62; }
+.tadpole .way-over.on[data-step="4"] { opacity: .5; }
+.tadpole .way-over.on .way-lit { stroke-dashoffset: 0; }
+.tadpole .answers.moves .way-over.on .way-lit { animation: tadpole-lights var(--long) linear var(--at) backwards; }
+.tadpole .answers.moves[data-asks="calls"] .way-over.on .way-lit { animation-name: tadpole-lights-on; }
+.tadpole .answers.moves .way-over.on .way-tip { animation: tadpole-comes-in .2s linear var(--at) backwards; }
+@keyframes tadpole-lights { from { stroke-dashoffset: -1.03; } }
+@keyframes tadpole-lights-on { from { stroke-dashoffset: 1.03; } }
+@keyframes tadpole-comes-in { from { opacity: 0; } }
+.tadpole .splash { fill: #4FA99B; }
+@media (pointer: coarse) { .tadpole .drop::after { content: ""; position: absolute; inset: -6px -4px; } }
+@media (prefers-reduced-motion: reduce) { .tadpole .water * { transition: none !important; } }
+
+/* ---- The leaf of a test carries a flower, which opens when the test has to run. */
+.tadpole .flower path { fill: #fff; stroke: #A9C196; stroke-width: 1.5; stroke-linejoin: round; transform: rotate(calc(var(--turn) * .3)); transition: transform .3s, stroke .2s; }
+.tadpole .flower circle { fill: #FFD25A; opacity: 0; transition: opacity .2s; }
+.tadpole .answers.moves .flower path { transition: transform .5s cubic-bezier(.3, 1.5, .5, 1) var(--at, 0s), stroke .3s var(--at, 0s); }
+.tadpole .answers.moves .flower circle { transition: opacity .3s var(--at, 0s); }
+.tadpole .answers .leaf[data-blooms] .flower path { stroke: #118072; transform: rotate(var(--turn)); }
+.tadpole .answers .leaf[data-blooms] .flower circle { opacity: 1; }
+/* The one file somebody reads. */
+.tadpole .answers .leaf[data-open] .leaf-shape { stroke: var(--ink); }
+.tadpole .splash-ring { fill: none; stroke: #118072; stroke-width: 2.6; vector-effect: non-scaling-stroke; }
+
+/* ---- The section: the pond, and beside it the function, the three questions and the answer. */
+.tadpole > #project:not(#stage) { display: block; width: min(1320px, 100% - 48px); }
+.tadpole #project > .part-text { max-width: none; margin-inline: max(0px, (100% - 1120px) / 2); }
+.tadpole #project > .part-text > * { max-width: 700px; }
+.tadpole #pond:empty { aspect-ratio: 1320 / 660; }
+.tadpole .seen-from-above { display: grid; grid-template: "pond what" auto "pond asks" auto "pond said" auto "pond answer" minmax(0, 1fr) / minmax(0, 1fr) 460px; column-gap: 28px; min-height: 724px; margin-top: 22px; }
+.tadpole .seen-from-above > .water { grid-area: pond; align-self: center; }
+.tadpole .seen-what { grid-area: what; display: flex; align-items: start; justify-content: space-between; gap: 16px; }
+.tadpole .seen-name { font: 700 21px/1.25 var(--mono); letter-spacing: -.02em; }
+.tadpole .seen-title { color: var(--soft); font-size: 16px; line-height: 1.4; }
+.tadpole .seen-asks { grid-area: asks; margin-top: 16px; border-block: 1.5px solid var(--line); }
+.tadpole .seen-ask { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 38px; padding: 0; border: 0; background: none; color: var(--soft); font-size: 16px; font-weight: 700; text-align: left; }
+.tadpole .seen-ask + .seen-ask { border-top: 1px solid var(--line); }
+.tadpole .seen-ask::before { content: ""; flex: none; box-sizing: border-box; width: 13px; height: 13px; border: 2.5px solid #B9CBA9; border-radius: 50%; }
+.tadpole .seen-ask:hover { color: var(--ink); }
+.tadpole .seen-ask[aria-pressed="true"] { color: var(--ink); font-weight: 800; }
+.tadpole .seen-ask[aria-pressed="true"]::before { border-width: 4px; border-color: var(--teal); background: #fff; }
+.tadpole .seen-ask code { margin-left: auto; padding: 0; background: none; color: var(--soft); font: 500 13px/1 var(--mono); }
+.tadpole .seen-said { grid-area: said; margin-top: 16px !important; color: var(--ink); font-size: 18px; font-weight: 650; line-height: 1.42; }
+.tadpole .seen-said.waits { visibility: hidden; }
+.tadpole .seen-said code { padding: 1px 5px; border-radius: 6px; background: #E9F3DC; color: var(--ink); font: 600 .86em/1.3 var(--mono); }
+.tadpole .seen-answer { grid-area: answer; display: flex; flex-direction: column; min-height: 0; margin-top: 16px; }
+.tadpole .seen-tabs { display: flex; gap: 20px; }
+.tadpole .seen-reads { min-height: 32px; padding: 0; border: 0; border-bottom: 2.5px solid transparent; background: none; color: var(--soft); font-size: 15px; font-weight: 700; }
+.tadpole .seen-reads:hover { color: var(--ink); }
+.tadpole .seen-reads[aria-pressed="true"] { border-color: var(--frog); color: var(--ink); font-weight: 800; }
+.tadpole .seen-text { flex: 0 1 auto; box-sizing: border-box; min-height: 92px; max-height: 392px; margin-top: 8px; padding: 12px 13px; overflow: auto; border: 1px solid var(--line); border-radius: 14px; background: #fff; color: var(--text); font: 500 11.5px/1.5 var(--mono); }
+.tadpole .seen-text > div { padding-left: calc((var(--deep, 0) + 2) * 1ch); text-indent: -2ch; overflow-wrap: anywhere; white-space: pre-wrap; }
+.tadpole .seen-typed { margin-bottom: 5px; color: var(--ink); font-weight: 600; }
+.tadpole .seen-typed b { color: #0F7669; }
+.tadpole .seen-line.json { color: var(--ink); }
+.tadpole .json i { color: #6F8175; font-style: normal; }
+.tadpole .seen-text.moves .seen-line { animation: tadpole-comes-in .22s linear var(--at, 0s) backwards; }
+/* ---- The three views hang on a wire, as the programs of the stage do; a line says what one sees. */
+.tadpole .seen-views { margin: 20px max(0px, (100% - 1120px) / 2) 0; }
+.tadpole .seen-tells { min-height: 25px; margin-top: 6px !important; color: var(--soft); font-size: 16.5px; line-height: 1.5; }
+
+/* ---- An agent at work: what it is asked, its four steps on a wire, what each one gives it, and how much it has read. */
+.tadpole .errand { grid-row: 1 / -1; grid-column: 2; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.tadpole .errand-asked { align-self: end; max-width: 340px; padding: 11px 17px; border-radius: 18px 18px 4px 18px; background: #E9F3DC; color: var(--ink); font-size: 16.5px; font-weight: 750; line-height: 1.4; }
+.tadpole .errand-steps { position: relative; margin: 12px 0 0; padding: 0; list-style: none; }
+.tadpole .errand-steps::before { content: ""; position: absolute; left: 6px; top: 20px; bottom: 36px; width: 3px; border-radius: 2px; background: #D3E3C2; }
+.tadpole .errand-steps li { margin: 0; padding: 0; }
+.tadpole .errand-step { position: relative; display: grid; gap: 3px; box-sizing: border-box; width: 100%; padding: 8px 0 8px 29px; border: 0; background: none; color: var(--soft); font-size: 16px; font-weight: 700; line-height: 1.35; text-align: left; }
+.tadpole .errand-step::before { content: ""; position: absolute; left: 0; top: 11px; box-sizing: border-box; width: 15px; height: 15px; border: 3px solid var(--frog); border-radius: 50%; background: var(--paper); }
+.tadpole .errand-step:hover { color: var(--ink); }
+.tadpole .errand-step[aria-pressed="true"] { color: var(--ink); font-weight: 800; }
+.tadpole .errand-step[aria-pressed="true"]::before { background: var(--frog); }
+.tadpole .errand-step code { overflow: hidden; padding: 0; background: none; color: var(--soft); font: 500 12.5px/1.4 var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.tadpole .errand-step code b { font-weight: 600; color: #0F7669; }
+.tadpole .errand-got { flex: 1 1 auto; height: 0; max-height: none; min-height: 150px; margin-top: 12px; }
+.tadpole .seen-text > .errand-code { padding: 0; font-size: 12.5px; line-height: 1.75; text-indent: 0; white-space: normal; }
+.tadpole .errand-code > div { padding: 0 8px; white-space: pre-wrap; }
+.tadpole .errand-code .errand-old { opacity: .6; text-decoration: line-through; text-decoration-color: #B4553F; }
+.tadpole .errand-code .errand-new { background: #EAF5DD; box-shadow: inset 3px 0 0 #86C440; }
+.tadpole .errand-code .c-k { color: #7440C2; } .tadpole .errand-code .c-t { color: #14679F; } .tadpole .errand-code .c-f { color: #8A5200; } .tadpole .errand-code .c-s { color: #1B7440; } .tadpole .errand-code .c-c { color: #5E7265; } .tadpole .errand-code .c-n { color: #A83B1C; }
+.tadpole .errand-read { margin-top: 16px; }
+.tadpole .errand-read p { margin-top: 10px; color: var(--soft); font-size: 15px; line-height: 1.45; }
+.tadpole .errand-read button { display: inline; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 750; text-decoration: underline; text-decoration-color: var(--frog); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+
+/* ---- Lengths, to one scale. */
+.tadpole .lengths { display: grid; gap: 9px; margin: 0; }
+.tadpole .lengths > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: baseline; }
+.tadpole .lengths dt { color: var(--ink); font-size: 14.5px; font-weight: 700; line-height: 1.3; }
+.tadpole .lengths dd { margin: 0; color: var(--soft); font: 500 13px/1.3 var(--mono); }
+.tadpole .lengths .length { grid-column: 1 / -1; display: flex; height: 11px; }
+.tadpole .length i { flex: 1 1 0; min-width: 0; background: #D5E2C9; box-shadow: inset -1px 0 0 var(--paper); transition: background-color .25s; }
+.tadpole .lengths > :first-child i { background: #9BD3C9; }
+.tadpole .lengths i[data-on], .tadpole .seen-foot .lengths > :first-child i { background: #118072; }
+.tadpole .seen-foot { margin-top: 14px; }
+.tadpole .seen-foot .length i { box-shadow: none; }
+
+/* ---- Froglet's compiler: 225 leaves in a canvas, the names of the folders, and the name of the leaf one points at. */
+.tadpole .lake-leaves { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tadpole .lake { touch-action: manipulation; }
+.tadpole .lake-names .folder { paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
+.tadpole .lake-flag { position: absolute; z-index: 3; padding: 3px 9px 4px; border: 1.5px solid var(--ink); border-radius: 9px; background: #fff; color: var(--ink); font: 600 12.5px/1.3 var(--mono); white-space: nowrap; pointer-events: none; opacity: 0; transform: translate(-50%, -100%); }
+.tadpole .lake-flag.here { opacity: 1; }
+.tadpole .lake-flag.stone { z-index: 2; background: var(--ink); color: #fff; }
+.tadpole select.seen-name { max-width: 100%; margin: -3px 0; padding: 3px 26px 3px 0; border: 0; border-radius: 6px; appearance: none; -webkit-appearance: none; field-sizing: content; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6.2 8 10l4-3.8' fill='none' stroke='%2358A017' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right center / 20px no-repeat; color: var(--ink); text-overflow: ellipsis; cursor: pointer; }
+.tadpole [data-view="compiler"] .seen-what > div { min-width: 0; }
+.tadpole [data-view="compiler"] .seen-text { max-height: 312px; }
+
+@media (max-width: 1180px) {
+    .tadpole .seen-from-above { grid-template: "pond pond" auto "what said" auto "asks answer" auto / minmax(0, 1fr) minmax(0, 1.1fr); column-gap: 36px; min-height: 0; }
+    .tadpole .seen-from-above > .water { justify-self: center; width: min(920px, 100%); }
+    .tadpole .seen-what, .tadpole .seen-said { margin-top: 22px !important; }
+    .tadpole .seen-text { height: 330px; }
+    .tadpole .errand { grid-row: 2 / -1; grid-column: 1 / -1; display: grid; grid-template: "asked got" auto "steps got" auto "read got" auto / minmax(0, 1fr) minmax(0, 1.1fr); column-gap: 36px; margin-top: 22px; }
+    .tadpole .errand-asked { grid-area: asked; justify-self: start; border-radius: 18px 18px 18px 4px; }
+    .tadpole .errand-steps { grid-area: steps; }
+    .tadpole .errand-got { grid-area: got; height: auto; max-height: 420px; margin-top: 0; }
+    .tadpole .errand-read { grid-area: read; }
+}
+@media (max-width: 900px) {
+    .tadpole > #project:not(#stage) { width: calc(100% - 32px); }
+    .tadpole .water { --out: 15px; }
+    .tadpole .seen-from-above { grid-template: "pond pond" auto "what said" auto "asks said" auto "answer answer" auto / minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; }
+}
+/* On a phone the answer stays in sight, at the foot of the window, while one plays with the pond. */
+@media (max-width: 720px) {
+    .tadpole .seen-from-above { grid-template: "pond" auto "said" 116px "what" auto "asks" auto "answer" auto / minmax(0, 1fr); }
+    .tadpole .seen-from-above[data-view="agent"] { grid-template: "asked" auto "steps" auto "pond" auto "got" auto "read" auto / minmax(0, 1fr); }
+    .tadpole .errand { display: contents; }
+    .tadpole .errand-asked { margin-top: 0; }
+    .tadpole .errand-steps { margin-bottom: 14px; }
+    .tadpole .errand-got { height: 230px; margin-top: 16px; }
+    .tadpole .seen-said { grid-row: 1 / 3; grid-column: 1; align-self: end; position: sticky; bottom: 10px; z-index: 6; box-sizing: border-box; margin: 0 !important; padding: 11px 14px; border: 1.5px solid var(--line); border-radius: 14px; background: #fff; box-shadow: 0 6px 22px rgb(21 38 29 / .1); font-size: 16.5px; }
+}
+
+@media (prefers-reduced-motion: reduce) { .tadpole .seen-text.moves .seen-line { animation: none; } .tadpole .flower :is(path, circle) { transition: none; } }

@@ -5,7 +5,7 @@ import site.{Example, Page, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/diagnostics/reading"]}>
-        <p>{"A program is made of files that take names from one another. These codes are about what a file asks from another one: a module, a package, or a style sheet written in CSS."}</p>
+        <p>{"A program is made of files that take names from one another. These codes are about what a file asks from another one: a module, a package, a file in another language, or a style sheet written in CSS."}</p>
         <h2>{"import and include"}</h2>
         <section id="FLET1301">
             <h3><code>{"FLET1301"}</code></h3>
@@ -17,12 +17,13 @@ export fun App(): Node {
         </section>
         <section id="FLET1302">
             <h3><code>{"FLET1302"}</code></h3>
-            <ul><li><code>{"Unable to read included file '…'."}</code></li><li><code>{"Unable to read imported module '…'."}</code></li></ul>
-            <p>{"No file answers to this module. "}<code>{"import game.board"}</code>{" reads "}<code>{"game/board.flet"}</code>{", looked for from the folder of the first file of the program."}</p>
-            <p><strong>{"Fix."}</strong>{" "}{"Correct the spelling, or create the file. A module of the standard library is written with its first word: "}<code>{"std.math"}</code>{"."}</p>
+            <ul><li><code>{"'…' is not beside this file."}</code></li><li><code>{"'…' is a file of this project, which a plain import names: import ….{…}."}</code></li><li><code>{"'…' is not a public type of .NET, nor a file: write import csharp \"…\"."}</code></li><li><code>{"'…' is not a public type of .NET, nor a file: a type is written with its namespace, import csharp \"System.Text.StringBuilder\", and a file with its extension, import csharp \"Tools.cs\". One of a package needs the package: frog add csharp <package>."}</code></li></ul>
+            <details><summary>{"13 more messages with this code"}</summary><ul><li><code>{"Unable to read included file '…'."}</code></li><li><code>{"Unable to read imported module '…'."}</code></li><li><code>{"The file is `…`: import …, with the same capitals."}</code></li><li><code>{"the crate … has no module '…'."}</code></li><li><code>{"'…' is not a crate that this project asks for: `frog add rust …` adds it. A file is written with its extension, import rust \"….rs\"."}</code></li><li><code>{"the crate … … has no module '…'."}</code></li><li><code>{"… uses the crate `…`, which this project does not ask for: `frog add rust …` adds it."}</code></li><li><code>{"… imports `…`, which the Python of this program does not have: `frog add python <package>` installs the package that brings it, `…` or another name."}</code></li><li><code>{"… imports …, which is in no file and no library of this project: `frog add java <group>:<artifact>` adds a library of Maven Central, `frog search java <words>` finds its name."}</code></li><li><code>{"'…' is not …: the class is `….…`."}</code></li><li><code>{"'…' is not …. A class is written with its package, `java.util.UUID`; one of a library needs the library: `frog add java <group>:<artifact>`."}</code></li><li><code>{"'…' is a package, which is installed; its module is …: import python \"…\"."}</code></li><li><code>{"Python has no module '…' for this program: it is not in the standard library of …, nor in …. `frog add python <package>` installs a package for this project, and FROG_PYTHON names another Python."}</code></li></ul></details>
+            <p>{"Nothing has this name: no file of the project in Froglet or in another language, and no package that the project asked for. "}<code>{"import game.board"}</code>{" reads "}<code>{"game/board.flet"}</code>{", looked for from the folder of the first file of the program."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Correct the spelling, or create the file. A module of the standard library is written with its first word: "}<code>{"std.math"}</code>{". A package of another language is added first: "}<code>{"frog add python numpy"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1302/wrong"/>
             <Example id="reference/diagnostics/flet1302/fixed"/>
-            <p>{"See "}<Xref page="reference/names/modules">{"Modules, import and include"}</Xref>{", "}<Xref page="ffi/foreign-files">{"Files in other languages beside your program"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/names/modules">{"Modules, import and include"}</Xref>{", "}<Xref page="ffi/foreign-files">{"Other languages, both ways"}</Xref>{"."}</p>
         </section>
         <section id="FLET1303">
             <h3><code>{"FLET1303"}</code></h3>
@@ -30,11 +31,11 @@ export fun App(): Node {
             <p>{"Two files import each other, directly or through others, so neither can be read first."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Move what both of them use into a third file, and import that one from both."}</p>
             <Example id="reference/diagnostics/flet1303/wrong"/>
-            <p>{"See "}<Xref page="reference/names/modules">{"Modules, import and include"}</Xref>{", "}<Xref page="book/19-modules-and-projects">{"Modules and projects"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/names/modules">{"Modules, import and include"}</Xref>{", "}<Xref page="shaders/froglet">{"Shaders from Froglet"}</Xref>{"."}</p>
         </section>
         <section id="FLET1306">
             <h3><code>{"FLET1306"}</code></h3>
-            <ul><li><code>{"Module '…' does not export '…'."}</code></li><li><code>{"Native module '…' does not export '…'."}</code></li></ul>
+            <ul><li><code>{"… has no '…'."}</code></li><li><code>{"Module '…' does not export '…'."}</code></li><li><code>{"Native module '…' does not export '…'."}</code></li></ul>
             <p>{"The module exists, and exports nothing of this name. What a file declares stays in that file until it is marked."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"export"}</code>{" in front of the declaration, or correct the name."}</p>
             <Example id="reference/diagnostics/flet1306/wrong"/>
@@ -79,7 +80,7 @@ export fun App(): Node {
             <p><code>{"Only functions, event contracts, classes, structs, records, enums, newtypes, interfaces, and constants (`export const NAME: Type = literal;`, an Int, Float, String or Bool literal) can be exported between source modules; …"}</code></p>
             <p>{"This cannot be exported. A module exports functions, types, events, and constants whose value is a number, a string or a "}<code>{"Bool"}</code>{"; never a "}<code>{"var"}</code>{", nor a list."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Keep the variable in its module and export functions that read it and write it. For a list, export a function that returns it."}</p>
-            <p>{"See "}<Xref page="reference/items/visibility">{"Visibility and export"}</Xref>{", "}<Xref page="reference/names/modules">{"Modules, import and include"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/variables">{"Variables and constants"}</Xref>{", "}<Xref page="reference/items/visibility">{"Visibility and export"}</Xref>{"."}</p>
         </section>
         <section id="FLET1307">
             <h3><code>{"FLET1307"}</code></h3>
@@ -104,6 +105,64 @@ export fun App(): Node {
             <p>{"The package lists the modules that others may import, in the "}<code>{"api"}</code>{" block of its "}<code>{"project.pad"}</code>{", and this one is not in the list."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Import one of the modules that the message names. If the package is yours, add this module to its "}<code>{"api"}</code>{" block."}</p>
             <p>{"See "}<Xref page="tools/packages/api">{"A package's public API, and packages without sources"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Files and packages of other languages"}</h2>
+        <section id="FLET1391">
+            <h3><code>{"FLET1391"}</code></h3>
+            <p><code>{"`…` cannot be used from Froglet: …."}</code></p>
+            <p>{"Froglet cannot use this name of a file in another language. The message says where it is declared, and why: a C function that takes "}<code>{"..."}</code>{", a "}<code>{"union"}</code>{", a class that is not "}<code>{"public"}</code>{", or a function that the header declares and that no file defines."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"In that language, write a small function that takes what your program has and calls this one, then import yours. When nothing defines the function, put its "}<code>{".c"}</code>{" file beside the header, or name the library in "}<code>{"project.pad"}</code>{": "}<code>{"native pcre2-8"}</code>{"."}</p>
+        </section>
+        <section id="FLET1392">
+            <h3><code>{"FLET1392"}</code></h3>
+            <ul><li><code>{"… runs Java and does not compile it: install a JDK."}</code></li><li><code>{"C#'s '…' is read from the .NET SDK, version 10 or later, which was not found: https://dotnet.microsoft.com/download installs it, or set DOTNET_ROOT to its folder."}</code></li><li><code>{"'…' is a class of the JDK, and this machine has none that frog finds: install one, or set JAVA_HOME to where it is."}</code></li><li><code>{"'…' is a module of Python, and …"}</code></li></ul>
+            <details><summary>{"10 more messages with this code"}</summary><ul><li><code>{"The Froglet runtime of this install has no …: reinstall Froglet, then run `frog doctor`."}</code></li><li><code>{"no Java is found to run the program: set JAVA_HOME, or put java on PATH."}</code></li><li><code>{"`#:package …` says no version: write one, such as `#:package …@1.2.3`."}</code></li><li><code>{"the package … … is not in NuGet's folder of this machine (…), and frog downloads nothing: `dotnet restore` of the C# file that asks for it puts it there."}</code></li><li><code>{"… is compiled by the .NET SDK, version … or later, which was not found: https://dotnet.microsoft.com/download installs it, or set DOTNET_ROOT to its folder."}</code></li><li><code>{"the runtime folder holds no fletllvm-jvm.java: …."}</code></li><li><code>{"building a program that calls Java takes a JDK, and …"}</code></li><li><code>{"… is compiled by cargo, which is not installed: https://rustup.rs installs it with rustc."}</code></li><li><code>{"… is compiled by rustc: …"}</code></li><li><code>{"… is Java: building this program takes a JDK, and …"}</code></li></ul></details>
+            <p>{"A file of another language is built with the tools of that language, and one of them is not on this machine: "}<code>{"rustc"}</code>{" or "}<code>{"cargo"}</code>{" for Rust, a JDK for Java, the .NET SDK for C#, Python itself for Python."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Install what the message names, then build again."}</p>
+        </section>
+        <section id="FLET1393">
+            <h3><code>{"FLET1393"}</code></h3>
+            <ul><li><code>{"The C compiler stops here: … When the header is not yours, write one of your own that defines what it asks for, then includes it, and import that."}</code></li><li><code>{"This header is C++: it includes <…>. Froglet calls C++ through a header in C, which declares the functions you need; frog compiles the .cpp beside it."}</code></li><li><code>{"the C# compiler takes no file whose path holds a \", as that of … does: rename the folder or the file."}</code></li><li><code>{"cargo refuses …: what it says is above."}</code></li></ul>
+            <details><summary>{"1 more messages with this code"}</summary><ul><li><code>{"`…` cannot be compiled where it is: a folder or a file of its path has a `\"` in its name, which … has no way to write (…). Rename it."}</code></li></ul></details>
+            <p>{"The file cannot be read or compiled as it is. A C header may want something to be defined before it, a header in C++ cannot be called directly, "}<code>{"cargo"}</code>{" may refuse the crate, and a Python file may be in an encoding that frog does not read."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"For a C header that wants a macro, write a header of your own that defines it and includes the other one, and import yours. For C++, write a header in C that declares the functions you need, and define them in a "}<code>{".cpp"}</code>{" file beside it with "}<code>{"extern \"C\""}</code>{"."}</p>
+        </section>
+        <section id="FLET1394">
+            <h3><code>{"FLET1394"}</code></h3>
+            <p><code>{"Two files stand for this module: … and …. Say which one at the end of the line: using interop.…."}</code></p>
+            <p>{"Two files beside the program could be this module, "}<code>{"physics.h"}</code>{" and "}<code>{"physics.rs"}</code>{" for example."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Say which one at the end of the line: "}<code>{"import physics.{step} using interop.c;"}</code>{"."}</p>
+        </section>
+        <section id="FLET1395">
+            <h3><code>{"FLET1395"}</code></h3>
+            <ul><li><code>{"`…` is a … file, which this frog does not call yet."}</code></li><li><code>{"…: a web page runs no …. Leave this module out of the web program, with 'when platform' or a file for each platform."}</code></li><li><code>{"'…' is Python, which a program does not call on Windows yet."}</code></li><li><code>{"… cannot be called from a program built on Windows yet."}</code></li></ul>
+            <p>{"This program cannot run code of that language. A web page runs none, and a program made for Windows does not call Python or C# yet."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Leave the module out of the web program: write "}<Xref page="platforms/index">{"a file for each platform"}</Xref>{", "}<code>{"physics.native.flet"}</code>{" and "}<code>{"physics.web.flet"}</code>{"."}</p>
+        </section>
+        <section id="FLET1396">
+            <h3><code>{"FLET1396"}</code></h3>
+            <ul><li><code>{"… is not the file frog.lock names: its SHA-256 is …, and … was expected. Delete it, then `frog install` downloads it again."}</code></li><li><code>{"… is no longer the package that frog.lock pins: … was changed on this machine. Delete the package's folder, then `frog install` downloads it again."}</code></li><li><code>{"… is in …, and frog did not put it there from what frog.lock pins: `frog install` does."}</code></li><li><code>{"… is no longer the package that frog.lock pins: … was changed on this machine. `frog install` puts it back."}</code></li></ul>
+            <details><summary>{"2 more messages with this code"}</summary><ul><li><code>{"… cannot be held to frog.lock: its archive is not on this machine, or is not the one that is pinned (…). `frog install` brings it."}</code></li><li><code>{"… is no longer the crate that frog.lock pins: … was changed on this machine. `frog install` puts it back."}</code></li></ul></details>
+            <p>{"A package of another language is not the one that "}<code>{"frog.lock"}</code>{" names: one of its files changed on this machine. frog does not put it in the program."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Run "}<code>{"frog install"}</code>{". If the message names a folder or a file to delete, delete it first. A version that is published never changes: when the content still differs, find out why before you use the package."}</p>
+        </section>
+        <section id="FLET1397">
+            <h3><code>{"FLET1397"}</code></h3>
+            <p><code>{"`…` is not in the project, nor a header of a library that is installed: what it declares is unknown here."}</code></p>
+            <p>{"A C file includes a header that is not in the project, and that no library of this machine has. The functions that use what it declares are left out."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Put the header beside the file, or install the library it comes with: "}<code>{"brew install zlib"}</code>{", or "}<code>{"apt install zlib1g-dev"}</code>{"."}</p>
+        </section>
+        <section id="FLET1398">
+            <h3><code>{"FLET1398"}</code></h3>
+            <ul><li><code>{"frog read `….…` as …, and javac …: tell the authors of Froglet, with the file."}</code></li><li><code>{"….java declares no class: put its methods in `public class … { ... }`, so that others can call them."}</code></li><li><code>{"the Java library … cannot be read: run 'frog install'."}</code></li><li><code>{"javac refuses the project's Java files: its messages are above."}</code></li></ul>
+            <p>{"A Java file cannot be used as it is: it declares no class, or "}<code>{"javac"}</code>{" refuses it. The message may also be about a library that cannot be read."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Put the methods in a class that has the name of the file, "}<code>{"public class Tools { … }"}</code>{" in "}<code>{"Tools.java"}</code>{". When "}<code>{"javac"}</code>{" refuses the file, its own messages stand above this one. For a library, run "}<code>{"frog install"}</code>{"."}</p>
+        </section>
+        <section id="FLET1399">
+            <h3><code>{"FLET1399"}</code></h3>
+            <ul><li><code>{"`…` is …: leave out `using …`."}</code></li><li><code>{"`…` is …: using interop.…."}</code></li><li><code>{"`…` is a … file: say so above the imports of this file, `using interop.…;`, on this import alone, …, or in project.pad for the whole project."}</code></li></ul>
+            <p>{"The program uses a file of another language and does not say so. One line says it, so that whoever opens the program sees that a part of it is not in Froglet."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Run "}<code>{"frog check"}</code>{": it writes the line. By hand, it is "}<code>{"using interop.c;"}</code>{" above the imports of the file, or "}<code>{"using interop.c"}</code>{" in "}<code>{"project.pad"}</code>{" for the whole project. The languages are "}<code>{"c"}</code>{", for C++ too, "}<code>{"rust"}</code>{", "}<code>{"python"}</code>{", "}<code>{"java"}</code>{" and "}<code>{"csharp"}</code>{"."}</p>
         </section>
         <h2>{"Style sheets in CSS"}</h2>
         <section id="FLET1340">

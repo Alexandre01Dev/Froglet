@@ -1,0 +1,63 @@
+// covers: perf-memory.compile-times perf.compile-times.today perf.auto.kept-work
+include std.dom;
+import site.{Page, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["perf/index", "backends/c-compilers"]}>
+        <p>
+            The first build of a program is the long one. frog cuts the program into pieces and keeps what it made of
+            each, so the next build only makes the pieces that changed. Here is a program of 400 functions, built three
+            times:
+        </p>
+        <table>
+            <thead><tr><th>Before the build</th><th>What <code>frog build --verbose</code> says</th></tr></thead>
+            <tbody>
+                <tr><td>nothing was built yet</td><td><code>reused 0 of 23 LLVM objects</code></td></tr>
+                <tr><td>nothing changed</td><td><code>reused 23 of 23 LLVM objects</code></td></tr>
+                <tr><td>one function changed</td><td><code>reused 21 of 23 LLVM objects</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            After the change, two pieces were compiled again and the 21 others were taken as they were. If your second
+            build is as long as the first, look at this line. It starts at <code>0</code> again when the
+            folder <code>~/.frog/cache</code> was emptied, or when <code>FROG_NO_CACHE=1</code> is set.
+        </p>
+
+        <h2>While you write</h2>
+        <p>Most of the time you only want to know if the program is right. This does not need a program:</p>
+        <Code text={"frog check --watch pond.flet"}/>
+        <p>
+            frog checks the file, waits, and checks again each time you save. It never calls <code>clang</code>, which
+            takes most of the time of a build. An <Xref page="tools/editors/overview">editor</Xref> does the same while
+            you type.
+        </p>
+        <ul>
+            <li>To try the program, use <code>frog run</code>. It asks <code>clang</code> for a quick build.
+                Keep <code>frog build</code> for the program that you give away.</li>
+            <li>To run one test, give a part of its name: <code>frog test --filter jump</code>.</li>
+            <li>To work on a page, build the page: <code>frog build --target web</code> does not
+                need <code>clang</code> at all.</li>
+        </ul>
+
+        <h2>Find what takes long</h2>
+        <p>
+            With <code>--verbose</code>, frog prints each step with its seconds: the files it reads, the checks, the
+            pieces, <code>clang</code>, then the link that joins everything. When most of them go
+            to <code>clang</code>:
+        </p>
+        <ul>
+            <li>Cut a very long function into several. A function is never divided between two pieces, so one change in
+                it compiles all of it again.</li>
+            <li>Look at the memory of the computer. frog runs several <code>clang</code> at once, and each of them needs
+                memory. On a small computer, <code>FROG_JOBS=2</code>, for two at a time, may be faster.</li>
+            <li>On a machine that builds your project after each change, keep the folder <code>~/.frog/cache</code> from
+                one build to the next.</li>
+        </ul>
+        <p>
+            On Windows, on the usual x86-64 processors, frog writes the program itself without <code>clang</code>, and a
+            build is shorter. <Xref page="backends/c-compilers">What frog needs to build a program</Xref> says more
+            about each system.
+        </p>
+        <p>Next: <Xref page="backends/native">how a native program is made</Xref>.</p>
+    </Page>;
+}

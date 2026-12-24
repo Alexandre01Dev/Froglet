@@ -10,7 +10,8 @@
 // locales/<language>.json holds the texts of one language: {"key": "message"}. A key with a dot is a text of the
 // interface: LilyFrame's lily.app.strings makes a function of it (tools/texts.flet), and its message is written as that
 // module reads it, {name} for a value. A key with a slash is a title or a group of coverage/, whose English is there and
-// not in en.json: page/std/json, group/std/Every program, part/std, chapters/IV.
+// not in en.json: page/std/json, group/std/Every program, part/std, chapters/IV; or why an example is only shown, whose
+// English is in its example.json: reason/A page starts no other program.
 //
 // locales/from/<language>.json says from which English text each one was translated, by its hash. A text that is not there
 // is not translated: the site shows the English. When the English changes, the translation stays, and the build says so.
@@ -19,6 +20,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { hash } from "./cache.mjs";
+import { held } from "./french.mjs";
 import { titles } from "./pages.mjs";
 import { readSettings } from "./settings.mjs";
 
@@ -39,6 +41,9 @@ export class Locales {
         /** Every text of the site in English: the interface, then the titles of coverage/. */
         this.english = new Map([...Object.entries(this.interface), ...titles(site)]);
         this.texts = new Map(codes.map((code) => [code, code === this.source ? this.interface : this.read(`${code}.json`) ?? {}]));
+        // French needs its signs held to its words, however its file is written.
+        const french = this.texts.get("fr") ?? {};
+        for (const [key, text] of Object.entries(french)) french[key] = held(text);
         this.from = new Map(codes.map((code) => [code, this.read(`from/${code}.json`) ?? {}]));
     }
 

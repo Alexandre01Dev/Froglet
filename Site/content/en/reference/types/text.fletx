@@ -1,4 +1,4 @@
-// covers: lang.strings.display types.string-semantics
+// covers: lang.strings.display types.string-semantics lang.strings.display.native std.strings.index
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 

@@ -1,0 +1,15 @@
+abstract class Animal {
+    abstract fun name(): String
+    abstract fun sound(): String
+    fun greet() { print("${this.name()}: ${this.sound()}") }
+}
+
+abstract class Frog extends Animal {
+    override fun sound(): String { return "ribbit" }
+}
+
+class TreeFrog extends Frog {
+    override fun name(): String { return "tree frog" }
+}
+
+TreeFrog().greet()

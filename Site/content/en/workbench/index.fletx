@@ -81,7 +81,7 @@ export fun App(): Node {
             <li><Xref page="workbench/tutorial">Tutorial</Xref>: a small language, one step at a time.</li>
             <li><Xref page="workbench/grammars">Grammars</Xref>: words, rules, and names that must exist.</li>
             <li><Xref page="workbench/lowering">Lowering</Xref>: what a text becomes.</li>
-            <li><Xref page="workbench/editor">In the editor</Xref>: colors, suggestions and errors for your language.</li>
+            <li><Xref page="workbench/editor">In the editor</Xref>: the mistakes of your files, underlined.</li>
             <li><Xref page="workbench/modular">Renaming a word, replacing a module</Xref>.</li>
         </ul>
     </Page>;

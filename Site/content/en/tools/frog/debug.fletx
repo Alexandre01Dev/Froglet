@@ -1,6 +1,6 @@
-// covers: toolchain-cli.debug
+// covers: toolchain-cli.debug toolchain-cli.debug.froglet
 include std.dom;
-import site.{Page, Example, Code, Xref};
+import site.{Page, Example, Code, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/run"]}>
@@ -51,6 +51,10 @@ export fun App(): Node {
             one step at a time. So it is slower than with <code>frog run</code>, and a program that uses something that
             FletVm lacks, such as workers or <code>std.http</code>, is refused at the launch.
         </p>
+        <Warning>
+            Under the debugger, the <Xref page="security/grants">grants</Xref> of <code>project.pad</code> are not held: the
+            program can open every file that you can.
+        </Warning>
 
         <h2>A session</h2>
         <p>

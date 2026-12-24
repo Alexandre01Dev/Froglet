@@ -31,8 +31,8 @@ body > [data-theme] { position: absolute; inset: 0; }
   [data-popup="quick"] { top: 48px !important; width: calc(100% - 16px) !important; }
 }
 
-/* As in the small editors of the site: the signs of an arrow or of a tag stay apart. */
-[data-code-view] { font-variant-ligatures: none; }
+/* As in the small editors of the site: the signs of an arrow or of a tag stay apart, in the code, the lists and what is printed. */
+* { font-variant-ligatures: none !important; }
 
 :focus-visible { outline: 2px solid var(--lf-accent, #71d7a2); outline-offset: 2px; }
 [data-path]:focus-visible, [data-wb]:focus-visible, [data-side]:focus-visible, [data-panel]:focus-visible { outline-offset: -2px; }

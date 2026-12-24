@@ -1,6 +1,6 @@
 // covers: toolchain-cli.add toolchain-cli.install toolchain-cli.install-native-flags toolchain-cli.list
 // covers: toolchain-cli.remove toolchain-cli.search toolchain-cli.update toolchain-cli.frog-packages
-// covers: toolchain-cli.package-commands packages.frog-add-partial
+// covers: toolchain-cli.package-commands packages.frog-add-partial toolchain-cli.packages.today
 include std.dom;
 import site.{Page, Code, Note, Planned, Term, Xref, Diag};
 

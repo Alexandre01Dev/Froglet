@@ -1,0 +1,11 @@
+import canon.compress.{describeError, gunzip, gzip};
+import canon.text.{repeat};
+
+String song = repeat("ribbit ", 200);
+List<UInt8> small = gzip(toUtf8(song), 6);
+print(song.length, "bytes become", small.length);
+
+match (gunzip(small, 1000000)) {
+    Ok(bytes) => print("the same song:", fromUtf8(bytes) == song),
+    Err(error) => print(describeError(error))
+}

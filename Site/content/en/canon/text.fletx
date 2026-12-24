@@ -1,0 +1,133 @@
+// covers: canon.text
+include std.dom;
+import site.{Page, Example, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["canon/index"]}>
+        <p>
+            You ask how many flies Kero ate, and someone types <code>three</code>. <code>canon.text</code> reads the
+            number in a text, and says what is wrong when there is none.
+        </p>
+        <Example id="canon/text/number"/>
+        <p>
+            <code>parseInt</code> reads whole numbers only. When you do not need the reason,
+            write <code>parseIntOrNull(typed) ?? 0</code>: a bad number then counts as 0.
+        </p>
+        <Note>
+            The second tab is the whole package, so you can try the functions of the tables below in this program. The
+            other programs carry only the part they use. To put it in a project of yours,
+            see <Xref page="canon/index#take-one-package">Canon</Xref>.
+        </Note>
+
+        <h2>Cut a text</h2>
+        <p>
+            <code>lines</code> cuts where a line ends, and <code>split</code> cuts where you say. This program reads a
+            short diary with one frog on each line:
+        </p>
+        <Example id="canon/text/cut"/>
+        <p>
+            Moss wrote no number, so he adds nothing to the total. Give him 5 flies and run it again.
+        </p>
+
+        <h2>Build a long text</h2>
+        <p>
+            A String never changes: adding to it makes a new one, with everything that came before. In a long loop, add
+            to a <code>StringBuilder</code>. It keeps the pieces and joins them once, in <code>toString()</code>.
+        </p>
+        <Example id="canon/text/build"/>
+
+        <h2>Send bytes where only text fits</h2>
+        <p>
+            A picture or a key is made of bytes, and JSON or a web address holds only text. Base64 writes any bytes with 64
+            plain characters. Hex takes more room, two characters for each byte, and is easier to read.
+        </p>
+        <Example id="canon/text/bytes"/>
+
+        <h2>All of it</h2>
+        <table>
+            <thead><tr><th>Function</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"parseInt(text: String, radix: Int = 10): Result<Int, TextError>"}</code></td><td>the number, written with digits and perhaps a <code>+</code> or a <code>-</code> before them. Anything else is an error, even a space</td></tr>
+                <tr><td><code>{"parseIntOrNull(text: String, radix: Int = 10): Int?"}</code></td><td>the number, or <code>null</code></td></tr>
+                <tr><td><code>{"parseIntBytes(bytes: List<UInt8>, start: Int, end: Int, radix: Int = 10): Result<Int, TextError>"}</code></td><td>the number written in a part of a list of bytes, from <code>start</code> up to the byte before <code>end</code></td></tr>
+                <tr><td><code>{"intToString(value: Int, radix: Int = 10): String"}</code></td><td>the number in another base: <code>intToString(255, 16)</code> is <code>ff</code></td></tr>
+                <tr><td><code>{"describeError(error: TextError): String"}</code></td><td>the error as a sentence</td></tr>
+                <tr><td><code>{"split(text: String, separator: String): List<String>"}</code></td><td>the pieces; two separators side by side leave an empty one</td></tr>
+                <tr><td><code>{"lines(text: String): List<String>"}</code></td><td>the lines, whether they end as on Linux or as on Windows</td></tr>
+                <tr><td><code>{"join(parts: List<String>, separator: String = \"\"): String"}</code></td><td>the pieces put back together</td></tr>
+                <tr><td><code>{"format(template: String, values: ReadList<Any?>): String"}</code></td><td>the template with its <code>{"{}"}</code> filled in order, or <code>{"{0}"}</code> and <code>{"{1}"}</code> by number</td></tr>
+                <tr><td><code>{"compare(left: String, right: String): Int"}</code></td><td>less than 0, 0 or more than 0. <code>names.sort(compare)</code> puts capitals before small letters, and accented letters after all the others</td></tr>
+                <tr><td><code>{"base64Encode(bytes: List<UInt8>, urlSafe: Bool = false): String"}</code></td><td>the bytes in Base64; with <code>true</code>, in the form that a web address accepts</td></tr>
+                <tr><td><code>{"base64Decode(text: String): Result<List<UInt8>, TextError>"}</code></td><td>the bytes, from either form</td></tr>
+                <tr><td><code>{"hexEncode(bytes: List<UInt8>): String"}</code></td><td>two characters for each byte</td></tr>
+                <tr><td><code>{"hexDecode(text: String): Result<List<UInt8>, TextError>"}</code></td><td>the bytes, from small letters or capitals</td></tr>
+                <tr><td><code>{"charAt(text: String, index: Int): String?"}</code></td><td>one character, or <code>null</code> outside the text</td></tr>
+                <tr><td><code>{"byteAt(text: String, index: Int): Int"}</code></td><td>one byte of the text in UTF-8, or -1</td></tr>
+                <tr><td><code>{"fromCodePoint(codePoint: Int): String"}</code></td><td>the character with this number in Unicode: 128056 is a frog</td></tr>
+                <tr><td><code>{"encodeCodePoint(codePoint: Int): List<UInt8>"}</code></td><td>the same, in bytes</td></tr>
+                <tr><td><code>{"isDigit(byte: Int): Bool"}</code>, <code>isLetter</code>, <code>isSpace</code></td><td>what a byte is, for plain letters without accents</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>radix</code> goes from 2 to 36. Any other throws an Error with the code <code>CANON_RADIX</code>.
+        </p>
+        <p>
+            A <code>TextError</code> is <code>Empty</code>, <code>InvalidAt(Int)</code> with the place of the first bad
+            byte, <code>Overflow</code> when the number is too large for an Int, or <code>BadLength(Int)</code> when Base64
+            or hex has a piece missing.
+        </p>
+        <p>
+            <code>repeat</code>, <code>padStart</code> and <code>padEnd</code> are here too, but a String has them
+            already: <code>{"\"7\".padStart(3, \"0\")"}</code> gives <code>007</code> without any
+            package (<Xref page="std/core">std</Xref>).
+        </p>
+
+        <h3>StringBuilder</h3>
+        <table>
+            <thead><tr><th>Method</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"append(text: String)"}</code>, <code>{"appendLine(text: String = \"\")"}</code></td><td>adds a text, or a text and the end of the line</td></tr>
+                <tr><td><code>{"appendInt(value: Int)"}</code>, <code>{"appendFloat(value: Float)"}</code>, <code>{"appendValue(value: Any?)"}</code></td><td>adds a value as <code>print</code> shows it</td></tr>
+                <tr><td><code>{"appendChar(codePoint: Int)"}</code></td><td>adds one character by its number</td></tr>
+                <tr><td><code>{"length(): Int"}</code>, <code>{"isEmpty(): Bool"}</code>, <code>clear()</code></td><td>how much is there; starts again from nothing</td></tr>
+                <tr><td><code>{"toString(): String"}</code></td><td>the whole text</td></tr>
+            </tbody>
+        </table>
+
+        <h3>StringView</h3>
+        <p>
+            A view shows a part of a text without copying that part, which helps when you read a large file piece by
+            piece. <code>StringView.of(text)</code> makes one. Positions count bytes in UTF-8.
+        </p>
+        <table>
+            <thead><tr><th>Method</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"StringView.of(text: String)"}</code>, <code>{"StringView.ofBytes(bytes: List<UInt8>)"}</code></td><td>a view of the whole</td></tr>
+                <tr><td><code>{"slice(from: Int, to: Int)"}</code>, <code>{"from(from: Int)"}</code>, <code>trim()</code></td><td>a smaller view</td></tr>
+                <tr><td><code>{"split(separator: String): List<StringView>"}</code>, <code>{"lines(): List<StringView>"}</code></td><td>several smaller views</td></tr>
+                <tr><td><code>{"indexOf(search: String, from: Int = 0): Int"}</code>, <code>{"indexOfByte(byte: Int, from: Int = 0): Int"}</code></td><td>where it is, or -1</td></tr>
+                <tr><td><code>{"contains(search: String)"}</code>, <code>{"startsWith(prefix: String)"}</code>, <code>{"endsWith(suffix: String)"}</code>, <code>{"equalsText(text: String)"}</code>, <code>{"equalsView(other: StringView)"}</code></td><td>true or false</td></tr>
+                <tr><td><code>{"length(): Int"}</code>, <code>{"isEmpty(): Bool"}</code>, <code>{"byteAt(index: Int): Int"}</code></td><td>its size in bytes, and one of them</td></tr>
+                <tr><td><code>{"codePointAt(index: Int): Int"}</code>, <code>{"codePointLength(index: Int): Int"}</code></td><td>the character that starts at this byte, and how many bytes it takes</td></tr>
+                <tr><td><code>{"parseInt(radix: Int = 10): Result<Int, TextError>"}</code></td><td>the number it shows</td></tr>
+                <tr><td><code>{"toString(): String"}</code>, <code>{"toBytes(): List<UInt8>"}</code></td><td>a copy of what it shows</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Numbers with a point</h2>
+        <p>
+            <code>canon.text.number</code> has <code>parseFloat</code>, <code>parseFloatOrNull</code>, <code>formatFloat</code> and <code>formatFixed</code>.
+            They do not run yet, because they call <Xref page="canon/index#what-does-not-run-yet">a native library</Xref> that frog does not
+            bring.
+        </p>
+        <p>
+            Until then, <Xref page="std/json">std.json</Xref> can read such a number. After <code>include std.json as
+            json;</code>, <code>{"json.decode<Float>(\"3.5\")"}</code> gives 3.5. When the text is no number, it throws an
+            Error (<Diag code="FLET3303"/>). To write two digits after the point, <code>(3.14159).toFixed(2)</code> needs no
+            package.
+        </p>
+        <p>
+            Next: <Xref page="canon/regex">canon.regex</Xref>, to look for a pattern in a text.
+        </p>
+    </Page>;
+}

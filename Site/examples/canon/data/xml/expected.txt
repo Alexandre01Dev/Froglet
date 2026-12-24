@@ -1,0 +1,7 @@
+Kero 60
+Moss 25
+<pond name="Lily">
+  <frog jumps="60">Kero</frog>
+  <frog jumps="25">Moss</frog>
+  <fish>Nila &amp; Koi</fish>
+</pond>

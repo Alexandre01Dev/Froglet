@@ -1,4 +1,4 @@
-// covers: toolchain-cli.files-and-folders toolchain-cli.user-config
+// covers: toolchain-cli.files-and-folders toolchain-cli.user-config toolchain-cli.files.today
 include std.dom;
 import site.{Page, Code, Note, Xref};
 

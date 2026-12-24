@@ -1,0 +1,14 @@
+import canon.test.{Suite, expectEqual, expectOk, expectStringsEqual};
+import canon.text.{split, parseInt};
+
+var pond = Suite("pond");
+pond.test("counts the frogs", fun() { expectEqual(2 + 3, 5); });
+pond.test("reads a number", fun() {
+    expectEqual(expectOk(parseInt("41")), 42, "the answer");
+});
+pond.test("splits", fun() {
+    expectStringsEqual(split("Kero,Lily", ","), ["Kero", "Moss"]);
+});
+
+Int failed = pond.run();
+print(failed, "to repair");

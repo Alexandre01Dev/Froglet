@@ -1,5 +1,5 @@
 fun average(total: Int, count: Int): Float {
-    Float sum = total                   // stored as the Float 7.0, on every tier
+    Float sum = total                   // stored as the Float 7.0
     return sum / count
 }
 

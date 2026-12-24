@@ -1,0 +1,16 @@
+import canon.http.{Fields, Request, Response};
+import canon.http.server.{Server};
+
+var server = Server();
+server.post("/flies", fun(request: Request, response: Response): Void {
+    Fields form = request.form();
+    String count = form.get("count") ?? "0";
+    String frog = form.get("frog") ?? "nobody";
+    response.withStatus(201).setText("${count} flies for ${frog}");
+});
+
+String kind = "application/x-www-form-urlencoded";
+Request order = Request.of("POST", "/flies").withText("frog=Lily&count=3", kind);
+Response answer = server.handle(order);
+print(answer.status, answer.text());
+print(server.handle(Request.of("GET", "/flies")).status);

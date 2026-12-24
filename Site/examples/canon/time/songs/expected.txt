@@ -1,0 +1,5 @@
+PT9M42.5S 582
+under ten minutes: true
+PT1H30M is 5400 seconds
+P2DT3H is 183600 seconds
+P1M is refused: years, months and weeks have no fixed length

@@ -57,6 +57,7 @@ export fun App(): Node {
                 <tr><td><code>.fleti</code></td><td>the declarations of functions that Froglet does not write itself. A file that a package or a build made opens read-only</td></tr>
                 <tr><td><code>project.pad</code></td><td>colours. <code>frog check</code> reports its errors</td></tr>
                 <tr><td><code>.moss</code></td><td>colours. <code>frog build</code> reports its errors</td></tr>
+                <tr><td><code>.dew</code></td><td>its errors, while a Froglet file that imports it is open. No colours yet</td></tr>
             </tbody>
         </table>
 

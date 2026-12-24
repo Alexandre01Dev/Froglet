@@ -1,4 +1,4 @@
-// covers: lang.strings.members std.conversions std.min-max-clamp std.number.tofixed
+// covers: lang.strings.members std.conversions std.min-max-clamp std.number.tofixed std.strings.repeat-pad
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref};
 
@@ -29,9 +29,12 @@ export fun App(): Node {
                 <tr><td><code>replace(search: String, replacement: String): String</code></td><td>every occurrence replaced</td><td>unsafe</td></tr>
                 <tr><td><code>trim(): String</code></td><td>without the whitespace at both ends</td><td>unsafe</td></tr>
                 <tr><td><code>toUpper(): String</code>, <code>toLower(): String</code></td><td>in upper or lower case, the same in every language</td><td>unsafe</td></tr>
+                <tr><td><code>repeat(count: Int): String</code></td><td>the text that many times, as <code>text * count</code> gives it; <code>FLET3002</code> for a negative count</td><td>unsafe</td></tr>
+                <tr><td><code>padStart(width: Int, fill?: String): String</code>, <code>padEnd(width: Int, fill?: String): String</code></td><td>filled up to <em>width</em>, before or after the text, with spaces or with <em>fill</em>; a longer text stays as it is</td><td>unsafe</td></tr>
             </tbody>
         </table>
         <Example id="std/core/string-members"/>
+        <Example id="std/core/pad"/>
         <p>
             The second argument of <code>substring</code> is a count, not an end index. Without it the String is taken
             to its end. A start or a count that goes past the end is <code>FLET3002</code>.
@@ -74,9 +77,9 @@ export fun App(): Node {
         </p>
         <p>
             Both take an <code>Int</code>, a <code>Float</code>, any integer or float width, a <code>Number</code> or an <code>Any</code>, and their static result is exactly <code>Int</code> or <code>Float</code>. Neither
-            reads text: a String, a Bool, a Duration, an Angle or a nullable value is <code>FLET1216</code> at
-            compile time, and a value that turns out not to be a number at run time is <code>FLET3002</code>. Both are
-            real-time safe and allocate nothing.
+            is made to read text: a String, a Bool, a Duration, an Angle or a nullable value is <code>FLET1216</code> at
+            compile time. An <code>Any</code> that does not hold a number is <code>FLET3002</code> at run time, but for a
+            text of digits, which a native program reads. Both are real-time safe and allocate nothing.
         </p>
         <p>
             <code>String(value)</code> is <code>str(value)</code>: the display text, which allocates.

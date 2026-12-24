@@ -1,1 +1,0 @@
-FLET3301: fory.encode: values of type Deque<Int> have no XLang form

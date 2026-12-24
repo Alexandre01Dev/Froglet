@@ -53,6 +53,7 @@ notes/functions	beginner	Functions	First programs
 notes/closures	intermediate	Closures	First programs
 notes/records	intermediate	Records and with	Shapes of data
 notes/classes	intermediate	Classes	Shapes of data
+notes/abstract-classes	intermediate	Abstract classes	Shapes of data
 notes/structs	intermediate	Structs and statics	Shapes of data
 notes/enums	intermediate	Enums	Shapes of data
 notes/match	intermediate	match and patterns	Shapes of data
@@ -94,12 +95,12 @@ notes/gpu	advanced	@gpu functions	Shaders and GPU
 notes/ffi	advanced	extern blocks	C
 notes/call-c	advanced	Call a C library	C
 notes/expose-c	advanced	Expose Froglet to C	C
-notes/platforms	advanced	when platform	Platforms
+notes/platforms	advanced	What changes from one system to another	Platforms
 notes/several-platforms	advanced	Writing for several platforms	Platforms
 notes/build-library	intermediate	Build and publish a library	Packages and mods
 notes/publish	intermediate	Publish a package	Packages and mods
 notes/private-package	intermediate	Share a package privately	Packages and mods
-notes/mods	advanced	Load mods safely	Packages and mods
+notes/mods	advanced	Scripts and mods	Packages and mods
 notes/profile	advanced	Find what is slow	Speed and memory
 notes/trace	advanced	Tracing and the black box	Speed and memory
 notes/memory	advanced	Memory inspection	Speed and memory
@@ -109,7 +110,7 @@ reference/index	reference	The Froglet Reference	Start here
 reference/notation	reference	Notation	Start here
 reference/tiers	reference	Behaviour per tier	Start here
 reference/editions	reference	Editions	Start here
-reference/spec-differences	reference	Differences between the specification and the compiler	Start here
+reference/spec-differences	reference	Where frog differs from the specification	Start here
 reference/lexical/source-files	reference	Source files and encoding	Files and words
 reference/lexical/tokens	reference	Tokens, identifiers and keywords	Files and words
 reference/lexical/comments	reference	Comments	Files and words
@@ -177,33 +178,29 @@ reference/concurrency/workers	reference	Workers	Tasks
 reference/concurrency/pools	reference	pool: parallel loops	Tasks
 reference/runtime/startup	reference	Program startup and the entry point	Running
 reference/runtime/errors	reference	Runtime errors and panics	Running
-reference/runtime/budgets	reference	Instruction and memory budgets	Running
+reference/runtime/budgets	reference	Time and memory limits	Running
 reference/platforms	reference	Platform conditions: @platform and when platform	Running
-reference/gpu	reference	@gpu functions	Running
-reference/runtime/realtime	reference	Real-time rules	Running
 reference/diagnostics/index	reference	Diagnostics index	Start here
 reference/diagnostics/reading	reference	Reading a diagnostic	Start here
 reference/diagnostics/lexical	reference	FLET10xx-11xx: characters, strings and syntax	Families
 reference/diagnostics/names-types	reference	FLET12xx: names and types	Families
-reference/diagnostics/modules	reference	FLET13xx: modules, imports and exports	Families
+reference/diagnostics/modules	reference	FLET13xx: modules, imports and other languages	Families
 reference/diagnostics/shaders	reference	FLET1380-1389: DEW shaders	Families
 reference/diagnostics/declarations	reference	FLET14xx: functions, classes and members	Families
 reference/diagnostics/project	reference	FLET15xx: the project manifest	Families
 reference/diagnostics/control	reference	FLET16xx, 135x and 137x: language features, copies, chains and contracts	Families
 reference/diagnostics/classes	reference	FLET17xx: packages and language extensions	Families
-reference/diagnostics/generics	reference	FLET18xx: extern functions and strict mode	Families
+reference/diagnostics/generics	reference	FLET18xx: strict files, C and other languages	Families
 reference/diagnostics/markup	reference	FLET19xx: project analysis, workers and markup	Families
 reference/diagnostics/runtime	reference	FLET20xx-33xx: calls, objects, collections and the standard library	Families
 reference/diagnostics/platforms	reference	FLET40xx-42xx: program errors, platforms and capabilities	Families
-reference/diagnostics/packages	reference	FLET50xx and FLET90xx: budgets, real time and VM consistency	Families
-reference/diagnostics/mods	reference	FLET60xx: mods	Families
-reference/diagnostics/native	reference	FLETC: native C	Families
+reference/diagnostics/packages	reference	FLET50xx and FLET90xx: limits, and faults of Froglet	Families
+reference/diagnostics/native	reference	FLETC: native programs, libraries for C and Java	Families
 reference/diagnostics/web	reference	FLETJS: web build	Families
 reference/diagnostics/moss	reference	LF: MOSS style sheets	Families
 reference/diagnostics/flint	reference	FLINT: rules a project turns on	Families
-reference/diagnostics/docs	reference	FD and FROGGEN: docs and generators	Families
+reference/diagnostics/docs	reference	FD: the documentation of a package	Families
 reference/diagnostics/workbench	reference	FLW: language workbench	Families
-reference/diagnostics/il	reference	FLETIL: IL tier	Families
 reference/diagnostics/engines	reference	FLETVM, FLETJ, FLETJVM, FLETLLVM: the other machines	Families
 std/index	reference	The standard library	Every program
 std/prelude	reference	Globals and the prelude	Every program
@@ -233,21 +230,19 @@ std/ui	reference	std.ui	Pages and pictures
 std/graphic-shader	reference	graphic.shader	Pages and pictures
 std/webgl	reference	std.webgl	Pages and pictures
 std/webgl-names	reference	std.webgl.names: the constants of WebGL2	Pages and pictures
-std/gpu	reference	frog.gpu	Pages and pictures
-std/memory	reference	std.memory	Memory, binary data, what is planned
-std/fory	reference	fory and codec: binary serialization	Memory, binary data, what is planned
-std/planned	reference	Planned modules	Memory, binary data, what is planned
-canon/index	reference	Canon: a base library, one package a subject	Runs today
-canon/text	reference	canon.text: text, bytes, reading numbers	Runs today
-canon/path	reference	canon.path: file paths as text	Runs today
-canon/regex	reference	canon.regex: regular expressions	Runs today
-canon/math	reference	canon.math: exact and random numbers	Runs today
-canon/cli	reference	canon.cli: command-line options	Runs today
-canon/concurrent	reference	canon.concurrent: time limits, retries, groups of tasks	Runs today
+std/memory	reference	std.memory	Memory, and what is planned
+std/planned	reference	Planned modules	Memory, and what is planned
+canon/index	reference	Canon: a base library, one package a subject	Text, numbers, tasks
+canon/text	reference	canon.text: text, bytes, reading numbers	Text, numbers, tasks
+canon/path	reference	canon.path: file paths	Text, numbers, tasks
+canon/regex	reference	canon.regex: regular expressions	Text, numbers, tasks
+canon/math	reference	canon.math: big numbers, exact cents, dice	Text, numbers, tasks
+canon/cli	reference	canon.cli: command-line options	Text, numbers, tasks
+canon/concurrent	reference	canon.concurrent: time limits, retries, groups of tasks	Text, numbers, tasks
 canon/fs	reference	canon.fs: files and folders	Files, time, data
-canon/process	reference	canon.process: running programs	Files, time, data
+canon/process	reference	canon.process: start other programs	Files, time, data
 canon/log	reference	canon.log: logs	Files, time, data
-canon/test	reference	canon.test: assertions and snapshots	Files, time, data
+canon/test	reference	canon.test: tests that show both values	Files, time, data
 canon/time	reference	canon.time: dates and times	Files, time, data
 canon/data	reference	canon.data: JSON, CSV and other formats	Files, time, data
 canon/crypto	reference	canon.crypto: hashes, signatures, encryption	Files, time, data
@@ -260,7 +255,7 @@ canon/image	reference	canon.image: PNG and JPEG	Network, databases, pictures
 canon/i18n	reference	canon.i18n: plurals, numbers and dates by language	Network, databases, pictures
 tools/index	reference	The toolchain	Every day
 tools/frog/overview	reference	frog: overview, arguments and output	Every day
-tools/frog/new	reference	frog new, frog init and the project wizard	Every day
+tools/frog/new	reference	frog new and frog init	Every day
 tools/frog/run	reference	frog run	Every day
 tools/frog/build	reference	frog build	Every day
 tools/frog/check	reference	frog check	Every day
@@ -282,20 +277,15 @@ tools/frog/build-lib	reference	frog build --lib	Other builds, the debugger
 tools/frog/dew	reference	frog dew	Other builds, the debugger
 tools/frog/bind	reference	frog bind	Other builds, the debugger
 tools/frog/debug	reference	frog debug	Other builds, the debugger
-tools/installers	reference	Installing and updating	Installing, and what only the C# frog has
-tools/frog/setup	reference	frog setup, doctor and update	Installing, and what only the C# frog has
-tools/frog/config	reference	frog config and the project window	Installing, and what only the C# frog has
-tools/frog/packages	reference	frog add, remove, install, update, list, search	Installing, and what only the C# frog has
-tools/frog/tool	reference	frog tool install and frog x	Installing, and what only the C# frog has
-tools/frog/extension	reference	frog extension	Installing, and what only the C# frog has
-tools/frog/publish	reference	frog publish and frog yank	Installing, and what only the C# frog has
-tools/frog/registry	reference	frog registry	Installing, and what only the C# frog has
-tools/frog/trace	reference	frog trace and frog diagnose	Installing, and what only the C# frog has
+tools/frog/trace	reference	frog trace	Other builds, the debugger
+tools/installers	reference	Installing frog	Installing
+tools/frog/setup	reference	frog doctor, setup and update	Installing
 tools/manifest/project-pad	reference	project.pad	The manifest
 tools/manifest/directives	reference	Every project.pad directive	The manifest
 tools/manifest/dependencies	reference	Dependencies and version ranges	The manifest
-tools/manifest/legacy	reference	The old froglet.fletproj format	The manifest
+tools/frog/config	reference	frog config	The manifest
 tools/packages/overview	reference	Packages	Packages
+tools/frog/packages	reference	frog add, remove, install, update, list, search	Packages
 tools/packages/names	reference	Package names: owner.name	Packages
 tools/packages/lock	reference	frog.lock, installation and the cache	Packages
 tools/packages/git	reference	Git sources and folder dependencies	Packages
@@ -304,7 +294,10 @@ tools/packages/bundled	reference	Bundled packages: std	Packages
 tools/packages/native	reference	Packages with native libraries	Packages
 tools/packages/api	reference	A package's public API, and packages without sources	Packages
 tools/packages/docs	reference	Documenting a package	Packages
+tools/frog/publish	reference	frog publish and frog yank	Packages
 tools/packages/ai-skills	reference	AI skills in packages	Packages
+tools/frog/tool	reference	frog tool install and frog x	Packages
+tools/frog/extension	reference	frog extension	Packages
 tools/frog-docs	reference	frog-docs and doc packages	Packages
 tools/frogpkg/overview	reference	frogpkg	frogpkg
 tools/frogpkg/using	reference	Finding and reading packages	frogpkg
@@ -313,6 +306,7 @@ tools/frogpkg/signing	reference	Signatures and keys	frogpkg
 tools/frogpkg/rules	reference	Names, reservations, look-alikes, yanks and cooldown	frogpkg
 tools/frogpkg/runnable	reference	Runnable examples	frogpkg
 tools/frogpkg/private	reference	Private registries and read tokens	frogpkg
+tools/frog/registry	reference	frog registry	frogpkg
 tools/frogpkg/server	reference	Running a registry: frog registry serve	frogpkg
 tools/frogpkg/api	reference	The registry API	frogpkg
 tools/frogpkg/operating	reference	Operating frogpkg: deployment, storage and administration	frogpkg
@@ -322,13 +316,14 @@ tools/editors/jetbrains	reference	JetBrains IDEs	Editors
 tools/editors/neovim	reference	Neovim	Editors
 tools/editors/lsp	reference	The language server	Editors
 tools/editors/debugger	reference	The debugger	Editors
+tadpole	all	Tadpole	Editors
 web/index	intermediate	The web	
 web/components	intermediate	Components	
 web/state	intermediate	State: what a screen remembers	
 web/moss	intermediate	Styles with MOSS	
 web/include-css	intermediate	Including a style sheet	
 web/include-html	intermediate	Including an HTML page	
-web/page-logic	intermediate	Froglet as a page's logic: <script type="application/froglet">	
+web/page-logic	intermediate	Froglet in an HTML page	
 web/build	intermediate	Building for the web	
 web/webgl	advanced	WebGL2 and shaders in a page	
 web/playground	intermediate	The playground	
@@ -343,7 +338,7 @@ shaders/targets	advanced	Targets, exceptions, GLSL and limits
 shaders/engine-rules	advanced	Shaders and the project: targets and engine rules	
 shaders/froglet	intermediate	Shaders from Froglet	
 ffi/index	advanced	FFI and embedding	Froglet calls them
-ffi/foreign-files	intermediate	Files in other languages beside your program	Froglet calls them
+ffi/foreign-files	intermediate	Other languages, both ways	Froglet calls them
 ffi/foreign-packages	intermediate	Packages of other languages	Froglet calls them
 ffi/extern-blocks	advanced	extern blocks	Froglet calls them
 ffi/types	advanced	Type mapping across the boundary	Froglet calls them
@@ -356,13 +351,13 @@ ffi/bind	advanced	Generating bindings with frog bind	Froglet calls them
 ffi/rust	advanced	Froglet and Rust	Froglet calls them
 ffi/python	advanced	Froglet and Python	Froglet calls them
 ffi/java	advanced	Froglet and Java	Froglet calls them
+ffi/dotnet	advanced	Froglet and C#	Froglet calls them
 ffi/what-can-go-wrong	advanced	What can go wrong	Froglet calls them
 ffi/c-library	advanced	Building a C library from Froglet	They call Froglet
 ffi/c-abi	advanced	The C ABI of a Froglet library	They call Froglet
 ffi/packages-for	intermediate	A library for other languages	They call Froglet
 ffi/swift-kotlin	advanced	Swift and Kotlin glue	They call Froglet
-ffi/dotnet	advanced	Froglet and .NET	.NET
-ffi/embedding	advanced	Embedding Froglet in a host	.NET
+ffi/embedding	advanced	Froglet in your application	They call Froglet
 platforms/index	intermediate	Platforms	
 platforms/support	reference	Platform support	
 platforms/when-platform	intermediate	when platform	
@@ -373,20 +368,20 @@ security/index	intermediate	Security
 security/guarantees	intermediate	What Froglet guarantees, and what it does not	
 security/capabilities	intermediate	Capabilities	
 security/forbid	intermediate	forbid: refusing rights to a project and its dependencies	
-security/grants	intermediate	Fine-grained grants at run time	
-security/supply-chain	intermediate	Supply chain: lock, signatures, cooldown, look-alikes	
+security/grants	intermediate	What a running program may open	
+security/supply-chain	intermediate	Supply chain: what stops a bad package	
 security/untrusted-folders	intermediate	Opening code you did not write	
 security/tool-commands	intermediate	Tool commands and their rights	
-security/sandboxes	advanced	Sandboxes and confinement	
-security/mods	advanced	Mods: .fletmod and .fletbc	
+security/sandboxes	advanced	Sandboxes: what holds a running program	
+security/mods	advanced	Mods	
 security/reporting	intermediate	Reporting a vulnerability	
 workbench/index	advanced	The language workbench	
 workbench/modular	advanced	Renaming a word, replacing a module	
 workbench/grammars	advanced	Grammars in .fgram	
 workbench/lowering	advanced	Lowering to Froglet	
 workbench/editor	advanced	Editor support for a new language	
-workbench/tutorial	advanced	Tutorial: a dialogue language	
-workbench/extension-packages	advanced	Language-extension packages: froglet-package.json, features and use	
+workbench/tutorial	advanced	Tutorial: a small language	
+workbench/extension-packages	advanced	Add a word to Froglet	
 perf/index	advanced	Performance and memory	
 perf/fast-code	advanced	Code that stays fast	
 perf/automatic	advanced	How Froglet speeds up your code	
@@ -395,42 +390,39 @@ perf/memory	advanced	Memory in practice
 perf/profiling	advanced	Profiling a program	
 perf/compile-times	advanced	Compile times	
 perf/benchmarks	advanced	Benchmark results	
-perf/tier-benchmarks	advanced	Benchmarks of the tiers	
+perf/tier-benchmarks	advanced	How fast FletVm runs	
 perf/ai-writing	intermediate	How well AI models write Froglet	
-perf/paged-collections	advanced	Paged collections and their storage packages	
-perf/frog-memory	advanced	frog-memory: budgets and governors	
-perf/gpu	advanced	GPU computing with @gpu	
-backends/index	advanced	Backends	
+perf/paged-collections	advanced	Collections kept on disk	
+perf/frog-memory	advanced	A memory budget	
+perf/gpu	advanced	Calculations on the graphics card	
+backends/index	advanced	What a program can become	
 backends/native	advanced	Native programs	
 backends/c-compilers	advanced	What frog needs to build a program	
 backends/js	advanced	How a browser runs Froglet	
 backends/wasm	advanced	WebAssembly	
-backends/vm	advanced	The bytecode VM	
+backends/vm	advanced	FletVm, the bytecode machine	
 backends/jvm	advanced	The Java virtual machine	
 backends/matrix	reference	Support matrix	
 internals/index	internals	How Froglet works	
-internals/01-overview	internals	Overview and tiers	
-internals/02-loading	internals	Loading: manifest, packages, module graph	
-internals/03-lexing-parsing	internals	Lexing and parsing	
-internals/04-checking	internals	Checking	
-internals/05-lowering	internals	Lowering: async, closures, synthesis	
-internals/06-bytecode-vm	internals	Bytecode and the VM	
-internals/08-native	internals	Native C and its runtime	
-internals/09-web-wasm	internals	The web build and WASM	
-internals/10-memory	internals	Memory across tiers	
-internals/11-security	internals	Capabilities, the verifier and mods	
-internals/12-packages	internals	Projects, packages and the registry	
-internals/13-tooling	internals	Language server, debugger and editors	
-internals/14-workbench	internals	The language workbench	
-internals/15-ffi	internals	FFI glue	
-internals/16-shaders	internals	From .dew files to one program	
-internals/17-selfhost	internals	Self-hosting	
-internals/18-testing	internals	Testing Froglet	
+internals/01-overview	internals	The whole path, from text to program	
+internals/02-loading	internals	Finding the files	
+internals/03-lexing-parsing	internals	From characters to a tree	
+internals/04-checking	internals	Checking the types	
+internals/05-lowering	internals	What frog rewrites	
+internals/06-bytecode-vm	internals	The bytecode, step by step	
+internals/08-native	internals	From steps to machine code	
+internals/09-web-wasm	internals	Inside a web page	
+internals/10-memory	internals	Memory	
+internals/11-security	internals	How capabilities are held	
+internals/12-packages	internals	Packages	
+internals/13-tooling	internals	What your editor asks	
+internals/14-workbench	internals	A language of your own	
+internals/15-ffi	internals	Calling C	
+internals/16-shaders	internals	A shader, from the file to the card	
+internals/17-selfhost	internals	How frog builds frog	
 selfhost/index	internals	Froglet written in Froglet	
-history/index	all	How Froglet was made	
-history/timeline	all	Timeline	
-history/decisions	all	The big decisions and why	
-history/tried-and-dropped	all	Tried and dropped	
+internals/18-testing	internals	How frog is tested	
 changelog/index	all	Changelog	
 contributing	all	Contributing to Froglet and to this site	
+ai	all	Where we stand on AI	
 glossary	all	Glossary	

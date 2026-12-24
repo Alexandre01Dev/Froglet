@@ -1,0 +1,11 @@
+/// How high the water is at `x`: 0 is calm water.
+export fun wave(x: Float, time: Float): Float {
+    return sin(x * 2.0 + time) * 0.1
+}
+
+export shader Pond(time: Float) {
+    pixel {
+        const up = 0.5 - uv.y
+        color = if (up < wave(uv.x * 4.0, time)) #3fa796 else #ffe2b8
+    }
+}

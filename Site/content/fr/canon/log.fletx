@@ -1,0 +1,84 @@
+// from: f5af538c
+// covers: canon.log
+include std.dom;
+import site.{Page, Example, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["canon/index"]}>
+        <p>
+            Votre programme tourne toute la nuit, et le matin vous voulez savoir ce qu’il a fait. <code>canon.log</code> écrit une
+            ligne pour chaque chose qui vaut d’être dite, avec la date et son importance.
+        </p>
+        <Example id="canon/log/pond"/>
+        <p>
+            Il manque la ligne sur l’eau, et c’est voulu. Le journal a été créé avec <code>Level.Info</code>,
+            et <code>debug</code> est en dessous. Le jour où vous cherchez une erreur, mettez <code>Level.Debug</code> à cet
+            endroit.
+        </p>
+        <Warning>
+            Seule une partie marche déjà, dans un programme natif. Donnez la date vous-même avec <code>fixedClock</code>, en
+            millisecondes depuis 1970, et écrivez avec <code>toStdout</code> ou <code>toMemory</code>. L’horloge, la sortie
+            d’erreur et les fichiers demandent <Xref page="canon/index#what-does-not-run-yet">une bibliothèque que frog n’apporte
+            pas encore</Xref>, et la première ligne qui l’appelle arrête le programme (<Diag code="FLET3102"/>). Canon dit aussi,
+            au même endroit, quel fichier et quelle ligne il faut à votre projet. Une page web qui importe ce paquet est
+            refusée (<Diag code="FLET4140"/>).
+        </Warning>
+
+        <h2>Ajouter des valeurs</h2>
+        <p>
+            <code>at(level)</code> commence une ligne, chaque <code>field</code> ajoute une valeur, et <code>write</code> la
+            termine. Les valeurs restent à part du message : un outil peut donc chercher <code>flies=3</code>.
+        </p>
+
+        <h2>Des lignes pour une machine</h2>
+        <p>
+            Avec <code>LogFormat.Json</code>, chaque ligne est un objet JSON. <code>withField</code> crée un deuxième journal, qui
+            ajoute la même valeur à toutes ses lignes, et laisse le premier comme il était :
+        </p>
+        <Example id="canon/log/json"/>
+        <p>
+            La deuxième ligne finit par les deux valeurs : <code>{"\"pond\":\"north\",\"flies\":0"}</code>.
+        </p>
+
+        <h2>Tout ce qu’il y a</h2>
+        <p>
+            Les niveaux sont <code>Trace</code>, <code>Debug</code>, <code>Info</code>, <code>Warn</code> et <code>Error</code>, du
+            plus petit détail au plus grave. Les formats sont <code>LogFormat.Text</code> et <code>LogFormat.Json</code>.
+        </p>
+        <table>
+            <thead><tr><th>Sur un Logger</th><th>Ce que cela fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"Logger(level: Level)"}</code></td><td>un journal qui écrit ce niveau et ceux du dessus, nulle part pour l’instant</td></tr>
+                <tr><td><code>{"toStdout(format: LogFormat)"}</code></td><td>envoie les lignes à la sortie du programme</td></tr>
+                <tr><td><code>{"toMemory(format: LogFormat)"}</code>, <code>{"memoryLines(): List<String>"}</code></td><td>garde les lignes, et les rend, pour un test</td></tr>
+                <tr><td><code>{"toStderr(format: LogFormat)"}</code>, <code>{"toFile(path: String, format: LogFormat)"}</code></td><td>vers la sortie d’erreur ; à la fin d’un fichier. Ces deux-là ne marchent pas encore</td></tr>
+                <tr><td><code>{"fixedClock(millis: Int)"}</code></td><td>la date de toutes les lignes</td></tr>
+                <tr><td><code>trace</code>, <code>debug</code>, <code>info</code>, <code>warn</code>, <code>{"error(message: String)"}</code></td><td>écrit une ligne à ce niveau</td></tr>
+                <tr><td><code>{"log(level: Level, message: String)"}</code></td><td>la même chose, avec le niveau dans une variable</td></tr>
+                <tr><td><code>{"at(level: Level): Entry"}</code>, puis <code>{"field(name: String, value: Any?)"}</code> et <code>{"write(message: String)"}</code></td><td>écrit une ligne avec des valeurs</td></tr>
+                <tr><td><code>{"write(level: Level, message: String, fields: ReadMap<String, Any?>)"}</code></td><td>la même chose avec un dictionnaire : <code>{"log.write(Level.Warn, \"few flies left\", {\"flies\": 3})"}</code></td></tr>
+                <tr><td><code>{"withField(name: String, value: Any?): Logger"}</code>, <code>{"with(fields: ReadMap<String, Any?>): Logger"}</code></td><td>un autre journal, qui ajoute une ou plusieurs valeurs à chacune de ses lignes</td></tr>
+                <tr><td><code>{"enabled(level: Level): Bool"}</code></td><td>si ce niveau est écrit, pour s’épargner un long calcul</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un même journal peut écrire à plusieurs endroits : <code>.toStdout(…).toMemory(…)</code>.
+        </p>
+        <table>
+            <thead><tr><th>Fonction</th><th>Ce qu’elle donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"parseLevel(name: String): Level?"}</code></td><td>le niveau appelé <code>warn</code>, <code>WARN</code> ou <code>warning</code>, pour une option de votre commande</td></tr>
+                <tr><td><code>{"levelName(level: Level): String"}</code>, <code>{"levelRank(level: Level): Int"}</code></td><td><code>WARN</code> ; un nombre de 0 à 4</td></tr>
+                <tr><td><code>{"isoTime(millis: Int): String"}</code></td><td>la date telle que les lignes la montrent</td></tr>
+                <tr><td><code>{"formatLine(format, millis, level, message, fields)"}</code>, <code>{"jsonString(text: String): String"}</code></td><td>une ligne, sans l’écrire ; un texte entre les guillemets de JSON</td></tr>
+            </tbody>
+        </table>
+        <Note>
+            Importez <code>Entry</code> avec <code>Logger</code> quand vous prenez <code>at</code>. Sans lui, frog ne trouve
+            pas <code>field</code> (<Diag code="FLET1213"/>).
+        </Note>
+        <p>
+            À lire ensuite : <Xref page="canon/time">canon.time</Xref>, pour les dates.
+        </p>
+    </Page>;
+}

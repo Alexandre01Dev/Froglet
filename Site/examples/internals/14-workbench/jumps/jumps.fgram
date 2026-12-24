@@ -1,0 +1,22 @@
+language jumps {
+    forms = module
+    start = Jumps
+}
+
+tokens {
+    skip space    = /[ \t]+/
+    keywords "jumps"
+    token NAME    = /[A-Z][a-z]*/
+    token NUMBER  = /[0-9]+/
+    token NEWLINE = /\r?\n/
+}
+
+rules {
+    Jumps = (NEWLINE / jumps:Jump)* EOF
+    Jump  = name:NAME "jumps" cm:NUMBER NEWLINE?
+}
+
+lower {
+    Jumps = "export fun show() {\n{each jumps sep \"\n\"}\n}"
+    Jump  = "    print(\"{name} jumps {cm} cm\");"
+}

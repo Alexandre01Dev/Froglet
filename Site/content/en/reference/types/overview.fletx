@@ -1,4 +1,5 @@
 // covers: lang.modules.strict-edition types.builtin-table types.gradual-typing types.grammar.type-ref
+// covers: types.checked-while-running
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
 

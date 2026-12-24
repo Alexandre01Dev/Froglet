@@ -1,4 +1,4 @@
-// from: 13e482ee
+// from: bc7d7b99
 include std.dom;
 import site.{Page, Code, Note, Xref, Diag};
 
@@ -50,9 +50,8 @@ export fun App(): Node {
         <p>
             Les trois commandes lisent un dossier fourni avec frog, <code>~/.frog/ai</code>, ou celui que désigne la
             variable <code>FROG_AI_HOME</code>. Une nouvelle version de frog le remplace : n’y gardez rien à vous. S’il manque,
-            elles le disent et s’arrêtent :
+            elles le nomment et s’arrêtent.
         </p>
-        <Code text={"frog brief\nfrog: ~/.frog/ai is missing: run the Froglet installer again (it writes the AI folder there), or set FROG_AI_HOME to an AI folder."}/>
         <Note>
             <code>frog doc --json</code>, dans le dossier d’une bibliothèque, affiche ce qu’elle montre aux autres.
             Voir <Xref page="tools/packages/docs">documenter un paquet</Xref>.

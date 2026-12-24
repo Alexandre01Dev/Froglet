@@ -1,0 +1,8 @@
+import canon.time.{Date, describeError};
+
+for (text in ["2026-02-28", "2026-02-29", "2026-2-28", "28/02/2026"]) {
+    match (Date.parse(text)) {
+        Ok(date) => print(text, "is a", date.weekday()),
+        Err(error) => print(text, "is refused:", describeError(error))
+    }
+}

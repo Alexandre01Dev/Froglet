@@ -1,12 +1,15 @@
 // A page as Markdown, beside its HTML: the same text without the menus, for whoever reads the site with a program. A link
 // leads to the Markdown of the other page.
 import path from "node:path";
+import { languageOf } from "./code-language.mjs";
 import { Element, Text, parse } from "./document.mjs";
 
 /** A fence longer than any run of ` in the code. */
 const fence = (code) => "`".repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map(([run]) => run.length + 1)));
-const block = (code, name) => {
+/** ending is that of a file of this language. */
+const block = (code, ending) => {
     const mark = fence(code);
+    const name = { flet: "froglet", fletx: "froglet", txt: "text" }[ending] ?? ending;
     return `${mark}${name}\n${code.replace(/\n+$/, "")}\n${mark}`;
 };
 
@@ -51,7 +54,7 @@ export function markdown(id, { html }, { pages, example, address }) {
         }
     };
     const indent = (text, by) => text.split("\n").map((line, at) => (at === 0 || !line ? line : by + line)).join("\n");
-    const isBlock = (node) => node instanceof Element && /^(address|article|aside|blockquote|div|dl|figure|h[1-6]|ol|p|pre|section|table|ul)$/.test(node.localName);
+    const isBlock = (node) => node instanceof Element && /^(address|article|aside|blockquote|dd|div|dl|dt|figure|h[1-6]|ol|p|pre|section|table|ul)$/.test(node.localName);
     /** The blocks of an element, one under the other. */
     const blocks = (node) => {
         const out = [];
@@ -86,10 +89,10 @@ export function markdown(id, { html }, { pages, example, address }) {
     /** A program with what it prints, or code that is only shown. */
     const code = (figure) => {
         const shown = figure.getAttribute("data-code");
-        if (shown !== null) return block(shown, /^(frog |\$ |> |dotnet |git )/.test(shown.trim()) ? "sh" : "froglet");
+        if (shown !== null) return block(shown, languageOf(shown));
         const { files = [], expected = "" } = example(figure.getAttribute("data-example"));
-        const parts = files.map((file) => (files.length > 1 ? `\`${file.name}\`\n\n` : "") + block(file.text, file.name.endsWith(".flet") || file.name.endsWith(".fletx") ? "froglet" : path.extname(file.name).slice(1)));
-        if (expected.trim()) parts.push(`${locales.say(words, "markdown.output")}\n\n${block(expected, "text")}`);
+        const parts = files.map((file) => (files.length > 1 ? `\`${file.name}\`\n\n` : "") + block(file.text, path.extname(file.name).slice(1)));
+        if (expected.trim()) parts.push(`${locales.say(words, "markdown.output")}\n\n${block(expected, "txt")}`);
         return parts.join("\n\n");
     };
     const one = (node) => {

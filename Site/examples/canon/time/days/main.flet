@@ -1,0 +1,14 @@
+import canon.time.{Date};
+
+// The eggs are laid on 8 March.
+// Twelve weeks later, the first frogs leave the water.
+var eggs = Date(2026, 3, 8);
+var frogs = eggs.plusDays(12 * 7);
+print(frogs, frogs.weekday());
+print(Date(2026, 6, 21).daysSince(frogs), "days before the concert");
+
+// One month later, two, three: always the last day of the month.
+var moon = Date(2026, 1, 31);
+for (months in 1..4) {
+    print(moon.plusMonths(months));
+}

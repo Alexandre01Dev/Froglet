@@ -1,0 +1,9 @@
+// A Set never holds the same frog twice.
+var looks = 0;
+
+Set<Int> pond = Set<Int>();
+for (frog in 0..1000) {
+    pond.add(frog);
+    looks += 1;
+}
+print(pond.length, "frogs,", looks, "looks");

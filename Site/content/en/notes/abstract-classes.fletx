@@ -1,0 +1,73 @@
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/classes"]}>
+        <p>
+            An abstract class holds what several classes have in common and leaves out what differs from one to the
+            next. You never make an object of it. Other classes extend it, and each one fills in what is missing.
+        </p>
+
+        <h2>A method without a body</h2>
+        <Example id="notes/abstract-classes/tables"/>
+        <p>
+            Both formats show a table the same way, one row after the other, so <code>show</code> is written once,
+            in <code>Table</code>. What a row looks like depends on the format: <code>abstract fun row</code> has no
+            body, and each class writes its own. Inside <code>show</code>, the call <code>this.row(cells)</code> reaches
+            the method of the object that is showing.
+        </p>
+
+        <h2>Fields and a constructor</h2>
+        <Example id="notes/abstract-classes/fields"/>
+        <p>
+            An abstract class may have fields, an <code>init</code> and methods with a body, like any other class. Its
+            constructor is run by the classes that extend it, with <code>super(...)</code> as the first line of their own.
+        </p>
+        <p>
+            The list is a <code>{"List<Shape>"}</code>. It holds squares and rectangles, and <code>describe</code> works
+            on both without knowing which is which.
+        </p>
+
+        <h2>What frog refuses</h2>
+        <Example id="notes/abstract-classes/not-built-oops"/>
+        <p>
+            Nobody can tell the area of a shape that is only a shape, so <code>Shape()</code> does not
+            compile (<Diag code="FLET1428"/>). Make a square, or another class that extends it.
+        </p>
+        <Example id="notes/abstract-classes/missing-oops"/>
+        <p>
+            <code>Circle</code> extends <code>Shape</code> and forgets the area. The message names the method to
+            write (<Diag code="FLET1426"/>). It comes too when the method is there with other parameters: they must be
+            the same. And <code>abstract fun</code> is refused in a class that is not
+            abstract (<Diag code="FLET1418"/>).
+        </p>
+
+        <h2>One step at a time</h2>
+        <Example id="notes/abstract-classes/in-steps"/>
+        <p>
+            A class may fill in a part and leave the rest, if it is abstract too. <code>Frog</code> knows the sound of
+            all frogs, and <code>TreeFrog</code> only has its name to add.
+        </p>
+
+        <h2>Abstract class or interface?</h2>
+        <p>
+            An <Xref page="notes/interfaces">interface</Xref> lists methods and gives nothing: no field, no code. A class
+            may implement several. An abstract class gives its fields and its code, and a class extends only one.
+        </p>
+        <p>
+            Start with an interface when the classes only need to be used the same way. Take an abstract class when they
+            would otherwise repeat the same lines. The two also work together:
+        </p>
+        <Example id="notes/abstract-classes/with-interface"/>
+        <p>
+            The list asks for players, whatever they are. <code>Drum</code> gets its volume and
+            its <code>play</code> from <code>Instrument</code>. <code>Radio</code> has nothing in common with an
+            instrument, and implements <code>Player</code> by itself.
+        </p>
+
+        <p>
+            More: <Xref page="book/08-classes">Classes</Xref> in the Book; <Xref page="reference/items/classes">Classes</Xref> in the Reference.
+        </p>
+    </Page>;
+}

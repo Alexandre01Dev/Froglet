@@ -1,4 +1,4 @@
-// from: 1b0b4239
+// from: 75ecac4b
 include std.dom;
 import site.{Page, Example, Diag, Xref};
 
@@ -76,9 +76,8 @@ export fun App(): Node {
         </p>
         <Example id="security/guarantees/whole-number"/>
         <p>
-            Écrivez <code>9.0</code>, et vous obtenez 4.5. Dans un programme natif, un paramètre et un résultat de
-            type <code>Float</code> gardent l’Int eux aussi (<Xref page="reference/types/numbers">Types
-            numériques</Xref>).
+            Écrivez <code>9.0</code>, et vous obtenez 4.5. Une variable, un paramètre ou un résultat de
+            type <code>Float</code> n’a pas ce piège (<Xref page="reference/types/numbers">Types numériques</Xref>).
         </p>
         <p>
             Un Future que personne n’attend ne vaut qu’un avertissement, <Diag code="FLET1961"/>, que

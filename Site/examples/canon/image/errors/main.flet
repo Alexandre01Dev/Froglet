@@ -1,0 +1,19 @@
+import canon.image.{Image, ImageError, decodePng, describeError, detectFormat, encodePng};
+
+fun open(bytes: List<UInt8>): String {
+    return match (decodePng(bytes, 100)) {
+        Ok(picture) => "${picture.width} by ${picture.height}",
+        Err(error) => describeError(error)
+    };
+}
+
+fun demo(): Result<Bool, ImageError> {
+    List<UInt8> png = encodePng(Image.create(8, 4)?);
+    print(open(png));
+    print(open(png[0:40]));
+    print(open(encodePng(Image.create(20, 10)?)));
+    print(open(toUtf8("ribbit")), "/", detectFormat(toUtf8("GIF89a")));
+    return Ok(true);
+}
+
+print(demo());

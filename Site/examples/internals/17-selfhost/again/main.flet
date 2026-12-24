@@ -1,0 +1,9 @@
+// A small translation: each "hop" becomes "jump 10".
+fun build(text: String): String {
+    return text.replace("hop", "jump 10");
+}
+
+const first = build("Kero hop, Lily hop");
+const second = build(first);
+print(first);
+print(if (first == second) "same" else "different");

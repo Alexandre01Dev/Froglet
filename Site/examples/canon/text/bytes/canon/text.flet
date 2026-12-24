@@ -1,0 +1,143 @@
+// From the package canon.text: the part that this program needs.
+export enum TextError {
+    Empty,
+    InvalidAt(Int),
+    Overflow,
+    BadLength(Int)
+}
+
+export fun describeError(error: TextError): String {
+    return match (error) {
+        TextError.Empty => "empty text",
+        TextError.InvalidAt(position) => "invalid character at byte ${position}",
+        TextError.Overflow => "the number does not fit in an Int",
+        TextError.BadLength(length) => "a length of ${length} is not allowed here"
+    };
+}
+
+fun base64Byte(value: Int, urlSafe: Bool): UInt8 {
+    if (value < 26) {
+        UInt8 upper = 65 + value;
+        return upper;
+    }
+    if (value < 52) {
+        UInt8 lower = 71 + value;
+        return lower;
+    }
+    if (value < 62) {
+        UInt8 digit = value - 4;
+        return digit;
+    }
+    UInt8 last = if (value == 62) (if (urlSafe) 45 else 43) else (if (urlSafe) 95 else 47);
+    return last;
+}
+
+export fun base64Encode(bytes: List<UInt8>, urlSafe: Bool = false): String {
+    List<UInt8> out = [];
+    Int length = bytes.length;
+    Int index = 0;
+    while (index + 2 < length) {
+        Int group = bytes[index] * 65536 + bytes[index + 1] * 256 + bytes[index + 2];
+        out.add(base64Byte(group / 262144, urlSafe));
+        out.add(base64Byte((group / 4096) % 64, urlSafe));
+        out.add(base64Byte((group / 64) % 64, urlSafe));
+        out.add(base64Byte(group % 64, urlSafe));
+        index = index + 3;
+    }
+    Int left = length - index;
+    UInt8 pad = 61;
+    if (left == 1) {
+        Int group = bytes[index] * 65536;
+        out.add(base64Byte(group / 262144, urlSafe));
+        out.add(base64Byte((group / 4096) % 64, urlSafe));
+        if (!urlSafe) {
+            out.add(pad);
+            out.add(pad);
+        }
+    } else if (left == 2) {
+        Int group = bytes[index] * 65536 + bytes[index + 1] * 256;
+        out.add(base64Byte(group / 262144, urlSafe));
+        out.add(base64Byte((group / 4096) % 64, urlSafe));
+        out.add(base64Byte((group / 64) % 64, urlSafe));
+        if (!urlSafe) {
+            out.add(pad);
+        }
+    }
+    return fromUtf8(out);
+}
+
+fun base64Value(byte: Int): Int {
+    if (byte >= 65 && byte <= 90) {
+        return byte - 65;
+    }
+    if (byte >= 97 && byte <= 122) {
+        return byte - 71;
+    }
+    if (byte >= 48 && byte <= 57) {
+        return byte + 4;
+    }
+    if (byte == 43 || byte == 45) {
+        return 62;
+    }
+    if (byte == 47 || byte == 95) {
+        return 63;
+    }
+    return -1;
+}
+
+export fun base64Decode(text: String): Result<List<UInt8>, TextError> {
+    List<UInt8> input = toUtf8(text);
+    Int length = input.length;
+    while (length > 0 && input[length - 1] == 61) {
+        length = length - 1;
+    }
+    if (input.length - length > 2 || length % 4 == 1) {
+        return Err(TextError.BadLength(input.length));
+    }
+    List<UInt8> out = [];
+    Int index = 0;
+    Int group = 0;
+    Int filled = 0;
+    while (index < length) {
+        Int value = base64Value(input[index]);
+        if (value < 0) {
+            return Err(TextError.InvalidAt(index));
+        }
+        group = group * 64 + value;
+        filled = filled + 1;
+        if (filled == 4) {
+            UInt8 first = group / 65536;
+            UInt8 second = (group / 256) % 256;
+            UInt8 third = group % 256;
+            out.add(first);
+            out.add(second);
+            out.add(third);
+            group = 0;
+            filled = 0;
+        }
+        index = index + 1;
+    }
+    if (filled == 2) {
+        UInt8 first = group / 16;
+        out.add(first);
+    } else if (filled == 3) {
+        UInt8 first = group / 1024;
+        UInt8 second = (group / 4) % 256;
+        out.add(first);
+        out.add(second);
+    }
+    return Ok(out);
+}
+
+export fun hexEncode(bytes: List<UInt8>): String {
+    List<UInt8> out = [];
+    for (byte in bytes) {
+        Int high = byte / 16;
+        Int low = byte % 16;
+        UInt8 first = if (high < 10) 48 + high else 87 + high;
+        UInt8 second = if (low < 10) 48 + low else 87 + low;
+        out.add(first);
+        out.add(second);
+    }
+    return fromUtf8(out);
+}

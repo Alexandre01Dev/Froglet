@@ -1,0 +1,111 @@
+// covers: canon.i18n
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["canon/index", "canon/time"]}>
+        <p>
+            One fly, two flies, 1,500 flies: each language has its own rules for such a line. <code>canon.i18n</code> knows
+            those of English, French, Russian and Arabic, and writes numbers, dates and lists the way their readers do.
+        </p>
+        <Example id="canon/i18n/flies"/>
+        <p>
+            The message holds every form, and the count chooses one. <code>#</code> is the count itself, written with the commas
+            or spaces of the language. <code>=0</code> is for this very number; <code>other</code> must always be there.
+        </p>
+        <p>
+            Except for <code>formatFloat</code>, all of it runs with <code>frog run</code>, and in
+            a <Xref page="web/index">screen</Xref>, a web page written in a <code>.fletx</code> file. That function
+            needs <Xref page="canon/index#what-does-not-run-yet">a native library</Xref> that frog does not bring yet.
+            A <code>.flet</code> file built for the web, or as
+            bytecode, <Xref page="canon/index#in-a-web-page">cannot use the package</Xref>.
+        </p>
+
+        <h2>The forms of each language</h2>
+        <p>
+            A translator fills in the forms that the language has:
+        </p>
+        <table>
+            <thead><tr><th>Language</th><th>Forms, and whole numbers that take them</th></tr></thead>
+            <tbody>
+                <tr><td>English</td><td><code>one</code>: 1; <code>other</code>: 0, 2, 21</td></tr>
+                <tr><td>French</td><td><code>one</code>: 0, 1; <code>many</code>: 1,000,000; <code>other</code>: 2, 21</td></tr>
+                <tr><td>Russian</td><td><code>one</code>: 1, 21, 101; <code>few</code>: 2 to 4, 22; <code>many</code>: 0, 5, 11, 12, 25</td></tr>
+                <tr><td>Arabic</td><td><code>zero</code>: 0; <code>one</code>: 1; <code>two</code>: 2; <code>few</code>: 3 to 10, 103; <code>many</code>: 11 to 99, 111; <code>other</code>: 100, 101</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A form that the message does not have is replaced by <code>other</code>. The count goes in as a text, so that 1.0 is
+            not 1: English says “1.0 flies”.
+        </p>
+
+        <h2>Choose by a rank, or by a word</h2>
+        <Example id="canon/i18n/choose"/>
+        <p>
+            <code>selectordinal</code> is for a rank, <code>select</code> for a word. In a message, two single quotes print one,
+            and <code>{"'{'"}</code> prints a brace.
+        </p>
+
+        <h2>Dates and times</h2>
+        <Example id="canon/i18n/dates"/>
+        <p>
+            The date and the time come from <Xref page="canon/time">canon.time</Xref>. There are four lengths:
+        </p>
+        <table>
+            <thead><tr><th>Length</th><th>English, <code>en-US</code></th><th>English, <code>en-GB</code></th><th>French</th></tr></thead>
+            <tbody>
+                <tr><td><strong>Full</strong></td><td>Sunday, March 8, 2026</td><td>Sunday 8 March 2026</td><td>dimanche 8 mars 2026</td></tr>
+                <tr><td><strong>Long</strong></td><td>March 8, 2026</td><td>8 March 2026</td><td>8 mars 2026</td></tr>
+                <tr><td><strong>Medium</strong></td><td>Mar 8, 2026</td><td>8 Mar 2026</td><td>8 mars 2026</td></tr>
+                <tr><td><strong>Short</strong></td><td>3/8/26</td><td>08/03/2026</td><td>08/03/2026</td></tr>
+            </tbody>
+        </table>
+        <p>
+            For an order of your own, <code>{"locale.render(\"EEEE d MMMM\", date, time)"}</code> takes
+            the <Xref page="canon/time#write-a-date">letters of canon.time</Xref> and puts the names in the language:
+            “dimanche 8 mars” in French.
+        </p>
+
+        <h2>Numbers and lists</h2>
+        <Example id="canon/i18n/numbers"/>
+        <p>
+            A price is a <code>Decimal</code> of <Xref page="canon/math">canon.math</Xref>, which keeps 9.50
+            exact; <code>formatFloat</code> takes a <code>Float</code>. The two numbers after the price are the fewest and the
+            most digits after the point. In French, the space inside a number is a narrow one, on which the line cannot
+            break, so <code>formatInt(1500)</code> is not equal to the text that you type with the space bar.
+        </p>
+
+        <h2>Another language</h2>
+        <p>
+            <code>Locale.of("de")</code> answers <code>I18nError.UnknownLocale</code>. A region takes the rules of its
+            language: <code>fr-CA</code> gives French, <code>en-AU</code> American English. Only <code>en-GB</code> has rules of
+            its own. The package has no currencies, no “three days ago”, and only the Gregorian calendar.
+        </p>
+
+        <h2>All of it</h2>
+        <h3>Locale</h3>
+        <table>
+            <thead><tr><th>Member</th><th>What it gives</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"Locale.of(tag: String): Result<Locale, I18nError>"}</code></td><td>the rules of a language, for <code>en</code>, <code>en-GB</code>, <code>fr</code>, <code>ru</code> or <code>ar</code></td></tr>
+                <tr><td><code>{"format(pattern: String, values: Map<String, String>): Result<String, I18nError>"}</code></td><td>the message, filled in</td></tr>
+                <tr><td><code>plural(count: Int): PluralCategory</code><br/><code>pluralOf(value: Decimal): PluralCategory</code><br/><code>ordinal(count: Int): PluralCategory</code></td><td>the form of a count, or of a rank, when you write no message; <code>categoryName(category)</code> gives its name</td></tr>
+                <tr><td><code>formatInt(value: Int): String</code><br/><code>formatDecimal(value: Decimal, minFraction: Int = 0, maxFraction: Int = 3): String</code><br/><code>formatFloat(value: Float, maxFraction: Int = 3): String</code></td><td>the number; a half is rounded away from zero</td></tr>
+                <tr><td><code>formatPercent(fraction: Decimal): String</code></td><td><code>26%</code> for 0.256</td></tr>
+                <tr><td><code>{"formatList(items: List<String>, disjunction: Bool = false): String"}</code></td><td>the words with “and”, or with “or”</td></tr>
+                <tr><td><code>formatDate(date: Date, style: DateStyle): String</code><br/><code>formatTime(time: TimeOfDay, style: DateStyle): String</code><br/><code>formatDateTime(date: Date, time: TimeOfDay, dateStyle: DateStyle, timeStyle: DateStyle): String</code></td><td>the date, the time, or both</td></tr>
+                <tr><td><code>render(pattern: String, date: Date, time: TimeOfDay): String</code></td><td>both, in an order of your own</td></tr>
+                <tr><td><code>weekdayName(day: Weekday): String</code><br/><code>monthName(month: Int): String</code><br/><code>monthTitle(month: Int): String</code></td><td>the name of a day; of a month inside a date, and alone. In Russian the two differ</td></tr>
+            </tbody>
+        </table>
+        <p>
+            A message can also fail: <code>MissingArgument</code> when a value was not given, <code>NotANumber</code> when a count
+            is no number, <code>BadPattern</code> when the message has a mistake. <code>describeError</code> makes a sentence of
+            the error.
+        </p>
+        <p>
+            Read next: <Xref page="canon/time">canon.time</Xref>, for the dates themselves,
+            or <Xref page="canon/index">the other packages</Xref>.
+        </p>
+    </Page>;
+}

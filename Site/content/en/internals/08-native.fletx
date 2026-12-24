@@ -1,0 +1,99 @@
+// covers: internals.native.compile-cache internals.native.runtime-ccmel internals.native.llvm-generator
+include std.dom;
+import site.{Page, Example, Code, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["internals/06-bytecode-vm"]}>
+        <p>
+            A processor adds two numbers in no time, as long as it knows that they are numbers. In Froglet, <code>x + x</code> can
+            be a sum or two texts put end to end. So before writing machine code, frog finds out what each value can be.
+        </p>
+        <Example id="internals/08-native/twice"/>
+
+        <h2>What each value can be</h2>
+        <p>
+            Take out the last line. In the whole program, <code>twice</code> now receives an Int and nothing else, although
+            nobody wrote it. Here is the part that adds, as frog writes it then in LLVM IR, the language that it hands
+            to <code>clang</code>:
+        </p>
+        <Code text={"define i64 @flcall_flet_fn_0(ptr %mod, ptr %status, i64 %p0) {\n  %t1 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %p0, i64 %p0)\n  %t2 = extractvalue { i64, i1 } %t1, 1\n  br i1 %t2, label %fail_2, label %int_1, !prof !0"}/>
+        <p>
+            One number comes in, it is added to itself, and one test follows, for a result too large for an Int. With the last
+            line back, the first line of the function changes:
+        </p>
+        <Code text={"define { i64, i64 } @flcall_flet_fn_0(ptr %mod, ptr %status, i64 %p0, i64 %q0) {"}/>
+        <p>
+            Each value now travels as two numbers. The second one says what the first one is: 2 for an Int, 6 for a text. The
+            function looks at it, then takes one of three ways: one for two Ints, one for two Floats, one for all the rest.
+        </p>
+        <p>
+            To find this out, frog runs the bytecode with kinds, an Int or a text, in place of values. It goes from call to call,
+            and begins again wherever something new arrives, until nothing changes. It believes only what the steps do. A type
+            that you wrote counts at the places where the program checks it.
+        </p>
+
+        <h2>Our four lines</h2>
+        <p>
+            Here are the lines of <code>jump</code> that do the work. The name is <code>%p0</code>, and <code>%p1</code> is the
+            40, a bare number.
+        </p>
+        <Code text={"define i64 @flcall_flet_fn_0(ptr %mod, ptr %status, i64 %p0, i64 %p1) {\n  %t6 = call i64 @fletllvm_text_join(i64 %p0, i64 %t5, ptr %status)\n  %t9 = call i64 @fletllvm_text_of_int(i64 %p1, ptr %status)\n  %t12 = call i64 @fletllvm_text_append(i64 %t6, i64 %t9, i64 0, ptr %status)\n  call void @fl_drop_text(i64 %t9)\n  %t20 = call i64 @fletllvm_text_append(i64 %t12, i64 %t19, i64 0, ptr %status)\n  ret i64 %t20"}/>
+        <p>
+            Twelve steps have become five calls: join the name and <code>" jumps "</code>, make a text of the 40, add it, give
+            back the little text that is no longer needed, add <code>" cm"</code>.
+        </p>
+        <p>
+            Between these lines, each call that can fail is followed by a test of <code>%status</code>. That is how an error
+            travels: a function that fails leaves it there and returns, and its caller looks. When all goes well, the cost is
+            this one test.
+        </p>
+
+        <h2>The runtime, in C</h2>
+        <p>
+            <code>fletllvm_text_join</code> is a function in C. What a native program needs to have ready is written in this
+            language: texts, lists, maps, records, memory. This is what a value looks like there, 16 bytes in all.
+        </p>
+        <Code text={"typedef struct FrogletValue {\n    union {\n        uint64_t bits;\n        void *reference;\n    } payload;\n    uint8_t kind;\n    uint8_t auxiliary;\n    uint16_t variant;\n} FrogletValue;"}/>
+        <p>
+            The C is compiled once, then kept. A result too large for an Int, a division by zero and an index outside a list are
+            tested, never left to what C would do. They stop the program with the same codes as everywhere, such
+            as <Diag code="FLET2003"/>.
+        </p>
+
+        <h2>Cut into pieces</h2>
+        <p>
+            Up to 128 functions, a program goes to the compiler in one piece. Above, it is cut into pieces of about 16 functions,
+            written by several threads. A function goes to its piece by its name, so adding one does not move the others. When a
+            piece has the same text as the last time, its machine code is taken back as it was.
+        </p>
+        <p>
+            On Windows with an x86-64 processor, <code>clang</code> is not called for these pieces. A small compiler that comes with
+            frog reads the same LLVM IR and writes the machine code. When it meets a shape that it does not know, that piece goes
+            to <code>clang</code>.
+        </p>
+
+        <h2>When you change this part</h2>
+        <p>
+            If frog is wrong about a kind, the program reads a number as a text. Build with this variable, and each value is
+            checked as it is used. The program stops at the first one that is not what frog believed.
+        </p>
+        <Code text={"$ FROG_CHECK_KINDS=1 frog build --native main.flet"}/>
+
+        <h2>Where to look</h2>
+        <table>
+            <thead><tr><th>File</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>Tools/FletLlvm/Ir/Kinds.flet</code></td><td>what each value can be</td></tr>
+                <tr><td><code>Tools/FletLlvm/Ir/FullEmitter.flet</code></td><td>the 82 steps in LLVM IR, and the pieces</td></tr>
+                <tr><td><code>Tools/FletLlvm/runtime/fletllvm-full-rt.c</code></td><td>the functions that this IR calls</td></tr>
+                <tr><td><code>Froglet/Native/froglet-rt.h</code> and <code>.c</code></td><td>values, objects, lists, memory</td></tr>
+                <tr><td><code>Tools/FletLlvm/runtime/fletobj.c</code></td><td>from LLVM IR to machine code, without <code>clang</code></td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/src/Cli/NativeToolchain.flet</code></td><td>finds <code>clang</code>, keeps the pieces, links</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Next: <Xref page="internals/09-web-wasm">the same steps in a page</Xref>, or <Xref page="internals/10-memory">who gives
+            the memory back</Xref>.
+        </p>
+    </Page>;
+}

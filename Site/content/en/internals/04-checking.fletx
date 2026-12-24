@@ -1,0 +1,106 @@
+// covers: internals.checker.binding-and-passes internals.checker.events-realtime internals.checker.generics internals.checker.moves-and-workers internals.checker.narrowing internals.checker.overloads internals.checker.reference-safety internals.checker.type-representation internals.checking.today
+include std.dom;
+import site.{Page, Example, Code, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["internals/03-lexing-parsing"]}>
+        <p>
+            A tree can be well made and still mean nothing: <code>"Kero" * 2</code> is one. The checker gives a type to each
+            branch, from the leaves up, and refuses the ones that have none.
+        </p>
+        <Example id="internals/04-checking/types"/>
+        <p>
+            Put <code>Tree.Number(3)</code> in the place of <code>Tree.Text("Kero")</code>, and the second product has a type
+            too. A leaf knows its own type, and a branch asks its children.
+        </p>
+
+        <h2>The types of our four lines</h2>
+        <p>
+            You can ask the checker for the type of anything: give the value to a name of another type. The message says what it
+            found.
+        </p>
+        <Example id="internals/04-checking/ask"/>
+        <p>Asked in this way about each part of the program, it answers:</p>
+        <table>
+            <thead><tr><th>Part</th><th>Type</th></tr></thead>
+            <tbody>
+                <tr><td><code>name</code></td><td><code>String</code></td></tr>
+                <tr><td><code>cm</code></td><td><code>Int</code></td></tr>
+                <tr><td><code>{"\"\${name} jumps \${cm} cm\""}</code></td><td><code>String</code></td></tr>
+                <tr><td><code>"Kero"</code></td><td><code>String</code></td></tr>
+                <tr><td><code>40</code></td><td><code>Int</code></td></tr>
+                <tr><td><code>jump("Kero", 40)</code></td><td><code>String</code></td></tr>
+                <tr><td><code>print(jump("Kero", 40))</code></td><td><code>Void</code>: nothing comes back</td></tr>
+            </tbody>
+        </table>
+        <p>
+            In an editor, put the mouse on a name: you read its type there.
+        </p>
+
+        <h2>The order of the work</h2>
+        <ol>
+            <li>The names of all classes, enums and records, in every file. A class can then use another one written below.</li>
+            <li>Their members, and the first line of each function: its parameters and what it gives back.</li>
+            <li>The imports, tied to what they name.</li>
+            <li>The top-level code, then the body of each function.</li>
+            <li>What only the whole program can tell, such as a value <Xref page="reference/concurrency/workers">moved to another
+                thread</Xref> and used afterwards.</li>
+        </ol>
+        <p>
+            At point 4, the bytecode of an expression is written as soon as its type is known. If there was an error, this
+            bytecode is thrown away.
+        </p>
+
+        <h2>What a test proves</h2>
+        <p>
+            After <code>if (name == null) {"{ return 0; }"}</code>, the name cannot be null any more. The checker notes it, for
+            the lines where it is true.
+        </p>
+        <Example id="internals/04-checking/narrowing"/>
+        <p>
+            In an editor, the mouse on the last <code>name</code> shows the
+            note: <code>Narrowed to `String` by the test on line 2; declared `String?`.</code> Now
+            write <code>name = null;</code> just before the last <code>return</code>. The note is erased,
+            and <code>name.length</code> is refused with <Diag code="FLET1245"/>.
+        </p>
+        <p>
+            All this is worked out before anything is <Xref page="internals/05-lowering">lowered</Xref>. A function
+            with <code>await</code> in it follows the same rules.
+        </p>
+
+        <h2>What is not done again</h2>
+        <p>
+            You change one file out of forty and run <code>frog check</code> again. For the thirty-nine others, frog has kept
+            what it wrote for each function. It takes that back if the file is the same, and if what it uses of the other files
+            is the same too. <code>--no-cache</code> does everything again. After a change in this part of frog,
+            run <code>frog check --replay-check</code>: it does both, and compares.
+        </p>
+
+        <h2>The line to write</h2>
+        <p>
+            Many errors come with the corrected line. The checker can write it, because at that moment it knows the types and the
+            names that exist. A table of forms from other languages, such
+            as <code>elif</code> or <code>xs.push(4)</code>, helps too.
+        </p>
+        <p>
+            When a line is certain, <Xref page="tools/frog/check"><code>frog check</code></Xref> writes it in your file, then says
+            what is left. <code>frog check --no-fix</code> changes nothing.
+        </p>
+
+        <h2>Where to look</h2>
+        <table>
+            <thead><tr><th>File in <code>Tools/FletSelfHost</code></th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>Compilation/BytecodeCompiler.flet</code></td><td><code>compile</code> has the order above; <code>inferExpressionType</code> gives a type</td></tr>
+                <tr><td><code>Compilation/Semantics/FletNarrowingAnalysis.flet</code></td><td>what a test proves, and on which lines</td></tr>
+                <tr><td><code>Compilation/BodyRecords.flet</code></td><td>the functions kept from the last time</td></tr>
+                <tr><td><code>Diagnostics/Hints.flet</code>, <code>Diagnostics/FixTable.flet</code></td><td>the line to write: <Xref page="contributing#add-a-word">a good place to start</Xref></td></tr>
+                <tr><td><code>Diagnostics/data/foreign-forms.tsv</code></td><td>the table of forms from other languages, one row each</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Next: <Xref page="internals/05-lowering">what is rewritten in simpler pieces</Xref>, or <Xref page="reference/types/overview">the
+            types</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,11 @@
+import lz4_block.{compress, tryDecompress};
+
+var song = "Ribbit, ribbit, says the frog. ".repeat(40);
+var bytes = toUtf8(song);
+var small = compress(bytes);
+print(bytes.length, "bytes became", small.length);
+
+match (tryDecompress(small, bytes.length)) {
+    Ok(back) => { print("the same song:", fromUtf8(back) == song); }
+    Err(e) => { print("damaged:", e.message); }
+}

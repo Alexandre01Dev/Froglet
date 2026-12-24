@@ -60,7 +60,8 @@ export fun App(): Node {
             Calling an async function starts it and returns a Future at once. Keeping the Futures in a list and
             awaiting them afterwards lets the three waits overlap: the whole takes about the longest delay, 300 ms,
             not the sum. The answers come in the order they finish, while the loop that awaits gives the results in
-            the order of the jobs.
+            the order of the jobs. When you only need the results, <code>await Future.all(pending)</code> gives them in a
+            list, in one line (<Xref page="reference/concurrency/async">async functions and futures</Xref>).
         </p>
 
         <h2>At most N at a time</h2>

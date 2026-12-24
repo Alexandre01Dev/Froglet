@@ -1,4 +1,4 @@
-// from: 127f89ab
+// from: 51eaed59
 // covers: language.iterators.sources language.iterators.steps language.iterators.ends language.iterators.in-place
 include std.dom;
 import site.{Page, Example, Note, Warning, Xref, Diag};
@@ -134,7 +134,7 @@ export fun App(): Node {
             <li>Un enchaînement tient sur une ligne : une ligne ne peut ni commencer ni finir par son point. S’il devient long, mettez la première moitié dans un <code>const</code>, qui est alors une liste.</li>
             <li><code>sort()</code> trie une liste sur place et ne rend rien. Gardez l’enchaînement dans un <code>const</code>, puis triez-le.</li>
             <li>La fonction d’une étape peut être un bloc : <code>{"cm -> { const m = cm / 100.0; m > 0.3 }"}</code>. Sa dernière expression est sa valeur.</li>
-            <li>Un enchaînement qui finit par un nombre ou un Bool n’alloue rien. Une <Xref page="reference/runtime/realtime">fonction qu’un jeu appelle à chaque image</Xref> peut donc s’en servir. S’il construit une liste, il y est refusé (<Diag code="FLET5004"/>).</li>
+            <li>Un enchaînement qui finit par un nombre ou un Bool n’alloue rien. Une fonction qu’un jeu appelle à chaque image peut donc s’en servir. S’il construit une liste, il y est refusé (<Diag code="FLET5004"/>).</li>
         </ul>
         <p>
             À lire ensuite : les <Xref page="reference/expressions/lambdas">lambdas</Xref>, ces petites fonctions que

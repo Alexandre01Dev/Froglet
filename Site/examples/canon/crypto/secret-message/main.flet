@@ -1,0 +1,21 @@
+import canon.crypto.{
+    Cipher, CryptoError, SealedMessage, describeError, newKey, openMessage, sealMessage
+};
+
+fun letters(): Result<String, CryptoError> {
+    // Kero and Lily both have the key.
+    // Everybody can read the header, and nobody can change it.
+    List<UInt8> key = newKey(32)?;
+    List<UInt8> header = toUtf8("to: Lily");
+    List<UInt8> note = toUtf8("meet me at noon");
+    SealedMessage letter = sealMessage(Cipher.Aes256Gcm, key, note, header)?;
+
+    match (openMessage(Cipher.Aes256Gcm, key, letter, toUtf8("to: Moss"))) {
+        Ok(text) => print("Moss reads", fromUtf8(text)),
+        Err(error) => print("header changed:", describeError(error))
+    }
+    List<UInt8> opened = openMessage(Cipher.Aes256Gcm, key, letter, header)?;
+    return Ok(fromUtf8(opened));
+}
+
+print(letters());

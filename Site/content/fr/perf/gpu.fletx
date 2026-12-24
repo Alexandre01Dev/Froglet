@@ -1,0 +1,44 @@
+// from: 42e5e89b
+// covers: gpu.fgpu.abi gpu.fgpu.backends gpu.fgpu.build-tools gpu.fgpu.callbacks gpu.fgpu.commands-sync
+// covers: gpu.fgpu.context-buffers gpu.fgpu.pipelines-shaders gpu.fgpu.run-1d gpu.future-backends gpu.host-integration
+include std.dom;
+import site.{Page, Example, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["perf/index"]}>
+        <p>
+            Une carte graphique (GPU) fait le même petit calcul sur des milliers de nombres en même temps. En Froglet, vous le
+            demanderez avec un seul mot au-dessus d’une fonction, <code>@gpu</code> :
+        </p>
+        <Code text={"@gpu\nfun double(from: List<Float32>, to: List<Float32>) {\n    for (i in 0..from.length) {\n        to[i] = from[i] * 2.0;\n    }\n}"}/>
+        <Note>Pas encore dans <code>frog</code>.</Note>
+
+        <h2>Ce que vous pouvez utiliser aujourd’hui</h2>
+        <p>
+            Pour un long calcul, prenez tous les cœurs du processeur. Ce programme compte, pour chaque nombre jusqu’à 100 000,
+            combien de pas il lui faut pour descendre à 1 :
+        </p>
+        <Example id="perf/gpu/cores"/>
+        <p>
+            <code>sumBlocking</code> donne à chaque cœur sa part des nombres, puis additionne ce qu’ils ont trouvé. Les autres
+            fonctions sont dans <Xref page="std/parallel">std.parallel</Xref>.
+        </p>
+        <p>
+            Pour une image, servez-vous dès maintenant de la carte graphique, dans une page web :
+            un <Xref page="shaders/index">shader</Xref> est une fonction que la carte lance pour chaque pixel.
+        </p>
+
+        <h2>Quand une carte graphique en vaut la peine</h2>
+        <ul>
+            <li>Il y a énormément de nombres. Les envoyer à la carte et les reprendre demande du temps : pour quelques milliers
+                de nombres, c’est plus long que le calcul.</li>
+            <li>Chaque résultat se calcule sans les autres. Additionner une liste de gauche à droite, c’est autre chose : chaque
+                pas attend le précédent.</li>
+            <li>Il n’y a que des nombres, ni textes ni objets.</li>
+        </ul>
+        <p>
+            <code>@gpu</code> marchera sur les cartes de tous les fabricants, par Vulkan, Direct3D 12 ou Metal, et sur le processeur d’un ordinateur qui n’a pas de carte de ce
+            genre.
+        </p>
+    </Page>;
+}

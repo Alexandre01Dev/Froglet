@@ -1,0 +1,110 @@
+// covers: editors.language.drift-tests editors.neovim.tests editors.vscode.build-and-test examples.frogpackages.walkthrough-runner internals.testing.benchmarks
+// covers: packages.frog_memory.tooling
+// covers: tools.fory-interop internals.testing.native-llvm
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["internals/17-selfhost"]}>
+        <p>
+            To test a program, run it and compare what it prints with what it should print. Here is a whole test.
+        </p>
+        <Example id="internals/18-testing/recorded"/>
+        <p>
+            Write <code>hops</code> in place of <code>jumps</code> inside the function. The test shows what it expected and
+            what it got. The tests of frog itself do the same, with files. For a program of yours,
+            see <Xref page="tools/frog/test"><code>frog test</code></Xref>.
+        </p>
+
+        <h2>A program and its answer</h2>
+        <p>
+            The folder <code>Tools/FletSelfHost/tests/backends/probes</code> had 244 small programs on December 23, 2026. Each
+            one tries one thing, and the file beside it has the answer. This one, <code>int-division-truncation.flet</code>,
+            divides whole numbers.
+        </p>
+        <Example id="internals/18-testing/division"/>
+        <p>
+            The same programs run as native programs and on FletVm, the machine of the debugger. Both must give the same
+            answer. <Xref page="backends/matrix">The table of engines</Xref> says where they do not.
+        </p>
+
+        <h2>A script that uses frog as you do</h2>
+        <p>
+            The other tests call the real <code>frog</code> in an empty folder and look at what it says and writes. This one
+            gives <code>frog fix</code> a style with a word of CSS in it.
+        </p>
+        <Code text={"$ Tools/FrogCliSelfHost/tests/FixStyle.sh ./frog-next /tmp/fix-style"}/>
+        <Code text={"ok   dry run: the moss repair is shown\nok   dry run: read as a style, not as Froglet\nok   dry run: it compiles after the repair\nok   dry run: nothing written\nok   fix: the style is rewritten\nok   fix: a program that includes it compiles\nok   a style that compiles: nothing to fix\nok   a style that compiles: byte for byte\nok   another file: refused\nok   another file: says what frog fix repairs\n10 of 10 checks passed"}/>
+        <p>
+            A script takes a frog and a new folder. It prints a line for each check, <code>ok</code> or <code>FAIL</code>, then
+            how many passed. The first lines of its file say what it checks.
+        </p>
+
+        <h2>Which one to run</h2>
+        <p>
+            Start with the one that is closest to your change. The first folder is <code>Tools/FletSelfHost/tests</code>, the
+            second <code>Tools/FrogCliSelfHost/tests</code>.
+        </p>
+        <table>
+            <thead><tr><th>You changed</th><th>First folder</th><th>Second folder</th></tr></thead>
+            <tbody>
+                <tr><td>how Froglet is read</td><td><code>bare_conditions.sh</code>, <code>shortcuts.sh</code></td><td></td></tr>
+                <tr><td>what the check refuses</td><td><code>late_failures.sh</code></td><td><code>Guarantees.sh</code>, <code>CheckFixes.sh</code></td></tr>
+                <tr><td>the bytecode</td><td><code>bytecode_gaps.sh</code></td><td></td></tr>
+                <tr><td>native programs</td><td><code>mixed_locals.sh</code></td><td><code>NativeValues.sh</code>, <code>WorkerValues.sh</code>, <code>LongRunning.sh</code></td></tr>
+                <tr><td>calls to C</td><td></td><td><code>Extern.sh</code></td></tr>
+                <tr><td>web pages</td><td><code>web_values.sh</code></td><td><code>PageValues.sh</code></td></tr>
+                <tr><td>projects, packages, capabilities</td><td><code>project_capabilities.sh</code></td><td><code>Packages.sh</code>, <code>Audit.sh</code></td></tr>
+                <tr><td>contracts, shaders</td><td><code>contracts.sh</code>, <code>dew.sh</code></td><td></td></tr>
+                <tr><td>what your editor and the debugger ask</td><td></td><td><code>Lsp.sh</code>, <code>Debug.sh</code></td></tr>
+                <tr><td><code>frog test</code>, <code>frog check --watch</code></td><td></td><td><code>TestCommand.sh</code>, <code>Watch.sh</code></td></tr>
+                <tr><td>how frog is built</td><td></td><td><code>NativeModule.sh</code>, <code>BuildCache.sh</code>, <code>UnitCache.sh</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            The editors have theirs: <code>npm test</code> in <code>Editors/VSCode</code>, and for Neovim, from the folder of the
+            sources, <code>nvim --headless --clean -l Editors/Neovim/test/languages.lua</code>.
+        </p>
+
+        <h2>Does the test see anything?</h2>
+        <p>
+            A test can say <code>ok</code> and look at nothing. To find out, break the program on purpose.
+        </p>
+        <Example id="internals/18-testing/blind-spot"/>
+        <p>
+            Change <code>{"<="}</code> to <code>{"<"}</code>. The function is wrong now, and the test still
+            says <code>ok</code>: nothing tries a gap of exactly 40. Add <code>&amp;&amp; canCross(40)</code> after the last
+            check, and the mistake shows.
+        </p>
+
+        <h2>What one run does not show</h2>
+        <ul>
+            <li>Memory that grows: <code>LongRunning.sh</code> makes 300,000 objects, each
+                in <Xref page="internals/10-memory">a loop of references</Xref>, and forgets them. The program may never hold
+                more than 24 MB.</li>
+            <li>A wrong guess in native code: with the variable <code>FROG_CHECK_KINDS=1</code>, <code>frog run</code> makes
+                a program that checks each value whose type the compiler takes for granted.</li>
+            <li>An answer kept for too long: <code>frog check --replay-check main.flet</code> compiles a program three times. The
+                first time it keeps what it finds, the second it reads that back, the third it starts from nothing. The three
+                results must be the same.</li>
+        </ul>
+        <p>
+            There is no test yet that runs a native program under a sanitizer, a tool that watches every access to memory.
+        </p>
+
+        <h2>Where to look</h2>
+        <table>
+            <thead><tr><th>Folder</th><th>What is there</th></tr></thead>
+            <tbody>
+                <tr><td><code>Tools/FletSelfHost/tests</code></td><td>the language: reading, checking, bytecode, shaders, small languages</td></tr>
+                <tr><td><code>Tools/FletSelfHost/tests/backends/probes</code></td><td>the small programs and their answers</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/tests</code></td><td>the commands of <code>frog</code>, native programs, pages</td></tr>
+                <tr><td><code>Tools/FrogCliSelfHost/tests/lsp_client.py</code>, <code>dap_client.py</code></td><td>two small programs that play the editor, and question the language server and the debugger</td></tr>
+                <tr><td><code>Editors</code></td><td>each editor and its tests</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Next: <Xref page="contributing">send a change</Xref>, or <Xref page="selfhost/index">what frog is made of</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,82 @@
+// from: dc4b5730
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Vous écrivez quatre lignes, et Kero saute 40 cm. Entre les deux, frog lit votre texte, le vérifie, le découpe en
+            petites étapes et les donne à la machine. Ces pages suivent les mêmes quatre lignes d’un bout à l’autre.
+        </p>
+        <Example id="internals/index/jump"/>
+        <p>
+            Remplacez <code>40</code> par <code>"far"</code>. Kero ne saute plus : frog s’arrête à la vérification, avant que le
+            programme démarre.
+        </p>
+
+        <h2>Ce que deviennent les quatre lignes</h2>
+        <table>
+            <thead><tr><th>Moment</th><th>Ce que frog a ensuite</th></tr></thead>
+            <tbody>
+                <tr>
+                    <td><Xref page="internals/02-loading">Chargement</Xref></td>
+                    <td>le texte, 106 caractères, et les fichiers qu’il demande (ici, aucun)</td>
+                </tr>
+                <tr>
+                    <td><Xref page="internals/03-lexing-parsing">Lecture</Xref></td>
+                    <td>33 morceaux, de <code>fun</code> à la fin du fichier, puis un arbre de 23 nœuds</td>
+                </tr>
+                <tr>
+                    <td><Xref page="internals/04-checking">Vérification</Xref></td>
+                    <td>un type pour chaque expression : <code>jump("Kero", 40)</code> est un <code>String</code></td>
+                </tr>
+                <tr>
+                    <td><Xref page="internals/05-lowering">Réécriture</Xref></td>
+                    <td>le même arbre : ces lignes sont déjà assez simples</td>
+                </tr>
+                <tr>
+                    <td><Xref page="internals/06-bytecode-vm">Bytecode</Xref></td>
+                    <td>18 petites étapes, comme <code>CallFlet</code> et <code>Add</code></td>
+                </tr>
+                <tr>
+                    <td><Xref page="internals/08-native">Programme natif</Xref></td>
+                    <td>du code pour votre processeur, dans un fichier que vous pouvez lancer</td>
+                </tr>
+                <tr>
+                    <td><Xref page="internals/09-web-wasm">Page web</Xref></td>
+                    <td>les 18 étapes dans un <code>main.js</code>, à côté du script qui les exécute</td>
+                </tr>
+            </tbody>
+        </table>
+        <p>
+            Jusqu’au bytecode, frog fait le même travail pour un ordinateur et pour un navigateur. Les deux dernières lignes sont
+            deux sorties.
+        </p>
+
+        <h2>Regarder votre propre programme</h2>
+        <p>
+            Ce que montrent ces pages a été affiché par frog, ou par la partie de frog que la page nomme. Vous pouvez faire
+            pareil avec un programme à vous. La première commande affiche ses étapes, la deuxième nomme chaque moment avec le
+            temps qu’il a pris, la troisième écrit la page.
+        </p>
+        <Code text={"$ frog lower main.flet\n$ frog build --bytecode --verbose main.flet\n$ frog build --target web main.flet"}/>
+
+        <h2>Autour du chemin</h2>
+        <ul>
+            <li><Xref page="internals/10-memory">La mémoire</Xref> : quand une valeur est rendue, et qui trouve les boucles.</li>
+            <li><Xref page="internals/11-security">Les capacités</Xref> : comment frog tient un programme à ce qu’il a demandé.</li>
+            <li><Xref page="internals/12-packages">Les projets et les paquets</Xref> : <code>project.pad</code> et <code>frog.lock</code>.</li>
+            <li><Xref page="internals/13-tooling">Les éditeurs et le débogueur</Xref>, faits avec la même lecture et la même vérification.</li>
+            <li><Xref page="internals/14-workbench">L’atelier de langages</Xref>, pour un petit langage à vous.</li>
+            <li><Xref page="internals/15-ffi">Les appels à C</Xref> et <Xref page="internals/16-shaders">les shaders</Xref>.</li>
+            <li><Xref page="internals/17-selfhost">Comment frog construit frog</Xref>, et <Xref page="internals/18-testing">comment il est testé</Xref>.</li>
+        </ul>
+        <p>
+            Chaque page finit par les fichiers à ouvrir si vous voulez changer cette
+            partie. <Xref page="contributing">Contribuer</Xref> dit comment construire votre changement et l’essayer.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="internals/01-overview">tout le chemin sur une page</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,5 +1,5 @@
 // covers: lang.collections.iteration lang.control.break-continue lang.control.for-in lang.control.while
-// covers: language.grammar.for-range-step lang.control.for-optional-source
+// covers: language.grammar.for-range-step lang.control.for-optional-source language.loops.two-names
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 

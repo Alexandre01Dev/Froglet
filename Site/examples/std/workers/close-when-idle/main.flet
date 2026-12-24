@@ -1,0 +1,15 @@
+// Each job may add others: nobody knows which one is the last.
+const jobs = WorkerChannel<Int>(closeWhenIdle: true)
+
+fun main() {
+    jobs.trySend(8)
+    for await (size in jobs) {
+        print("cut a log of", size)
+        if (size > 2) {
+            jobs.trySend(size / 2)
+        }
+    }
+    print("no job left, closed:", jobs.isClosed())
+}
+
+main().detach()

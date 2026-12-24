@@ -3,6 +3,7 @@
 // page change when only the frame or another page did.
 import path from "node:path";
 import { Element, Text, parse, serialize } from "./document.mjs";
+import { hold } from "./french.mjs";
 
 /**
  * The whole page as its reader gets it, without the <head>: { html, links, planned, problems }. links are the sections it
@@ -91,6 +92,7 @@ export async function finish(id, { html, facts }, { pages, frame, block, live, t
         else if (address.startsWith("#")) links.push({ to: id, section: address.slice(1) });
         else if (!/^(https?|mailto):/.test(address)) problems.push(`it links to ${address}: write the page's id, <Xref page="…"> or href("…")`);
     }
+    hold(whole, language);
     return { html: serialize(whole, true), links, planned: [...planned], problems };
 }
 
