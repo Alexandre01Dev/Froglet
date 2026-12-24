@@ -9,6 +9,7 @@ const tellIt = (op, value = {}) => call('receive', op, JSON.stringify(value));
 let page = null; // what the page gave: { compile, frog, runner, leave, colours }
 let files = {}; // the files as they are now
 let given = {}; // and as the page gave them
+let had = {}; // what the page gave with them, that the workbench is built for
 let home = '/projet'; // their folder on the disk of the command line
 let kept = read();
 
@@ -171,24 +172,30 @@ const quiet = () => document.documentElement.setAttribute('data-lily-platform', 
 still.addEventListener('change', quiet);
 quiet();
 
-let narrow = false, built = false;
-const NARROW = 640;
-addEventListener('resize', () => { if (built && innerWidth > 0 && (innerWidth < NARROW) !== narrow) tellIt('narrow', { narrow: (narrow = !narrow) }); });
+let narrow = false, low = false, built = false;
+const NARROW = 640, LOW = 460;
+addEventListener('resize', () => {
+  if (!built || innerWidth === 0 || ((innerWidth < NARROW) === narrow && (innerHeight < LOW) === low)) return;
+  [narrow, low] = [innerWidth < NARROW, innerHeight < LOW];
+  tellIt('narrow', { narrow, low });
+});
 
 window.ribbit = {
   /** The editor measures its font once: the workbench is not built before the font is there (or late). */
   ready: Promise.race([document.fonts.load('14px "JetBrains Mono"').catch(() => {}), new Promise((ok) => setTimeout(ok, 1500))]),
-  /** Whether these files can go in the workbench that is there: it can take a new text, not lose a file. */
-  takes: (other) => !built || Object.keys(files).join('\n') === Object.keys(other).join('\n'),
+  /** Whether these files can go in the workbench that is there: it can take a new text, not lose a file, nor get a panel or
+   *  the theme of another page. */
+  takes: (other, { runner, frog, theme = '' }) => !built || (Object.keys(files).join('\n') === Object.keys(other).join('\n') && !!runner === had.runner && !!frog === had.frog && theme === had.theme),
   open(theirs, { active, project, locale, compile, frog, runner, view: shown = true, theme = '', leave, colours: paint }) {
     // Files that no compiler reads have nothing against them.
     if (runner) compile ??= async () => ({ ok: true, module: null, problems: [] });
     page = { compile, frog, runner, leave, colours: paint };
     [problems, answer] = [[], null];
+    had = { runner: !!runner, frog: !!frog, theme };
     given = { ...theirs };
     files = { ...theirs };
     home = '/' + (project.replace(/[^\p{L}\p{N}_.-]+/gu, '-') || 'projet');
-    narrow = innerWidth < NARROW;
+    [narrow, low] = [innerWidth < NARROW, false];
     document.documentElement.lang = locale;
     tellIt('open', {
       files: Object.entries(given).map(([path, text]) => ({ path, text })), active, project, home, locale, narrow, frog: !!frog, theme, draws: !!runner, view: kept.view ?? shown,

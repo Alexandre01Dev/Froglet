@@ -147,7 +147,7 @@ function show({ files, actif, depuis, onFerme, compile, frog, runner, vue = true
       late = setTimeout(() => wait.classList.add("on"), 350);
       try {
         ribbit = await load();
-        if (!ribbit.takes(files)) ribbit = await (frame = arrive(() => view.contentWindow.location.reload()));
+        if (!ribbit.takes(files, { runner, frog, theme })) ribbit = await (frame = arrive(() => view.contentWindow.location.reload()));
         if (closing) return { ferme };
         ribbit.open(files, { active: actif ?? Object.keys(files)[0], project: projet, locale, compile, frog, runner, view: vue, theme, leave: ferme, colours });
         break;

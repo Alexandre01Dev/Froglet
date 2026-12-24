@@ -260,7 +260,11 @@ class Block {
     change(texts) {
         Object.assign(this.files, texts);
         for (const name of Object.keys(texts)) this.pres.get(name).textContent = texts[name];
-        this.again.hidden = Object.keys(this.first).every((name) => this.first[name] === this.files[name]);
+        const same = Object.keys(this.first).every((name) => this.first[name] === this.files[name]);
+        if (same !== this.again.hidden) {
+            this.again.hidden = same;
+            this.tab().scrollIntoView({ block: "nearest", inline: "nearest" });
+        }
         this.tall();
         clearTimeout(this.waits);
         this.waits = setTimeout(() => this.make(), 200);

@@ -37,6 +37,8 @@ class PageWorkbench extends Workbench {
     /// A screen one touches: what is opened is read first, and the keyboard waits for a touch in the text.
     var touch: Bool = false;
     var narrow: Bool = false;
+    /// A narrow screen that the keyboard leaves little of: the code has it all, and what it draws comes back after.
+    var low: Bool = false;
     /// The pane shown on a narrow screen: "editor", "side", or a panel ("problems", "pond", "terminal").
     var alone: String = "editor";
     var menu: ExtensionMenu? = null;
@@ -151,8 +153,14 @@ class PageWorkbench extends Workbench {
         this.showPanel = this.placeOf(pane) == "bottom";
     }
 
-    fun setNarrow(narrow: Bool) {
-        if (narrow == this.narrow) { return; }
+    fun setNarrow(narrow: Bool, low: Bool) {
+        if (narrow == this.narrow) {
+            if (low == this.low) { return; }
+            this.low = low;
+            this.drawZones();
+            return;
+        }
+        this.low = low;
         this.narrow = narrow;
         if (narrow) { this.showAlone("editor"); } else { this.showSide = true; }
         this.placePreview();
@@ -166,7 +174,7 @@ class PageWorkbench extends Workbench {
         if (p.id == "pond" && !this.pondOn) { return false; }
         if (this.narrow && this.maximized == "") {
             // What the code draws stays under the code: one sees both.
-            if (p.id == "preview") { return this.alone == "editor" && !this.onSettings; }
+            if (p.id == "preview") { return this.alone == "editor" && !this.onSettings && !this.low; }
             return if (panel) this.showPanel else p.id == this.alone;
         }
         if (panel && this.maximized == "") { return this.showPanel; }
@@ -539,7 +547,7 @@ fun build(o: Json) {
         wb.frog = true;
         wb.addTerminal(host);
     }
-    if (flagOf(o, "narrow")) { wb.setNarrow(true); }
+    if (flagOf(o, "narrow")) { wb.setNarrow(true, false); }
     wb.setProject(textOf(o, "project"), "", false);
     settings.onChange(fun() {
         const user: Layer = settings.user;
@@ -633,7 +641,7 @@ export fun receive(op: String, payload: String) {
     if (op == "open") { open(o); return; }
     if (made.length == 0) { return; }
     if (op == "problems") { showProblems(o); }
-    if (op == "narrow") { bench().setNarrow(flagOf(o, "narrow")); }
+    if (op == "narrow") { bench().setNarrow(flagOf(o, "narrow"), flagOf(o, "low")); }
     if (op == "focus") { bench().refocus(); }
     if (op == "frog") { host.answered(o); }
     if (op == "drawn") { drawn(o); }
