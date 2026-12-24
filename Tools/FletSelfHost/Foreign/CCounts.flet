@@ -227,6 +227,18 @@ export fun isOutName(name: String): Bool {
     return ["out", "dst", "dest", "output", "to", "target", "result", "results"].contains(lastWord(name)) || smallWords(name).contains("out");
 }
 
+/// Whether the number `count` is of what C reads, `inputSize`, and `name` where it writes, `dest`; or the reverse.
+fun isOfOtherSide(count: String, name: String): Bool {
+    List<String> words = smallWords(count);
+    if (words.length < 2) {
+        return false;
+    }
+    Bool isIn = ["in", "input", "src", "source"].contains(words[0]);
+    Bool isOut = ["out", "output", "dst", "dest"].contains(words[0]);
+    Bool isRead = ["in", "input", "src", "source"].contains(lastWord(name));
+    return (isIn && isOutName(name) && !isRead) || (isOut && isRead);
+}
+
 fun plainName(name: String): String {
     return name.toLower().replace("_", "");
 }
@@ -413,7 +425,8 @@ class CCounter {
         for (at in 0..this.parameters.length) {
             if (this.parameters[at].isProduct && this.isFree(at) && this.parameters[at].count < 0) {
                 // m[i * n + j]: `n` is not how many there are, and the body says it as `double m[n * n]` does.
-                this.parameters[at].countedBy = "?";
+                // `out += 4` only says that there are several.
+                this.parameters[at].countedBy = if (this.parameters[at].factors.length > 0) "?" else "+=";
             }
         }
         this.readEnds();
@@ -592,12 +605,12 @@ class CCounter {
     }
 
     /// Whether the body lets the integer `count` be how many values `at` leads to. Not `n` for `m[i * n + j]`, nor `count` for `points[2 * i]`, where a number that is
-    /// said in bytes is trusted for bytes; nor a number of bytes for what is not bytes.
+    /// said in bytes is trusted for bytes; nor a number of bytes for what is not bytes, nor `inputSize` for `dest`.
     fun mayPair(at: Int, count: Int): Bool {
         CParameter pointer = this.parameters[at];
         CParameter number = this.parameters[count];
         Bool bytes = this.target(at).kind == CKind.Void || this.isBytes(at);
-        if ((number.isByteCount && !bytes) || this.isOneOf(at, count)) {
+        if ((number.isByteCount && !bytes) || this.isOneOf(at, count) || isOfOtherSide(this.name(count), this.name(at)) || (number.inBody != "" && pointer.miscounted.contains(number.inBody))) {
             return false;
         }
         if (!pointer.isProduct) {
@@ -676,9 +689,7 @@ class CCounter {
         String name = this.shown(at);
         const how = "and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer";
         if (this.parameters[at].countedBy != "") {
-            // `out += 4` only says that there are several.
-            Bool isMade = this.parameters[at].countedBy != "?" || this.parameters[at].factors.length > 0;
-            return "C writes in ${name}, ${if (isMade) "whose length is not one of the parameters but is made from them: write a C function that takes the length" else how}";
+            return "C writes in ${name}, ${if (this.parameters[at].countedBy != "+=") "whose length is not one of the parameters but is made from them: write a C function that takes the length" else how}";
         }
         if (this.target(at).kind == CKind.Void) {
             return "";
@@ -686,6 +697,14 @@ class CCounter {
         if (this.roles[at] == CRole.Pointers) {
             // `Info **infos, int *count`: C makes the array, and leaves one pointer.
             return if (!this.isMany(at) || (at + 1 < this.parameters.length && this.roles[at + 1] == CRole.Values && this.isCounter(at + 1))) "" else "C writes in ${name}, ${how}";
+        }
+        for (k in 0..this.parameters.length) {
+            Bool isMiscounted = this.parameters[k].inBody != "" && this.parameters[at].miscounted.contains(this.parameters[k].inBody);
+            // `source, dest, inputSize`
+            Bool isOther = k == at + 1 && isOfOtherSide(this.name(k), this.name(at));
+            if (this.roles[k] == CRole.Integer && (isMiscounted || isOther)) {
+                return "C writes in ${name}, and ${this.shown(k)} is not how many values it takes: write a C function that is given the length of ${name}, right after it";
+            }
         }
         Bool bytes = this.isBytes(at);
         if (!bytes && this.parameters[at].isIndexed) {

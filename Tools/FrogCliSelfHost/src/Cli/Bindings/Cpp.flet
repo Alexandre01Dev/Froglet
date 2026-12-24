@@ -359,9 +359,10 @@ class CppWriter {
     fun rawType(value: BoundValue): String {
         String prefix = "::" + this.library.name;
         if (value.cross == "text" || value.cross == "bytes") { return "detail::Text"; }
-        if (value.cross == "struct") { return "${prefix}_${value.type.name}"; }
-        if (value.cross == "object") { return "${prefix}_${value.type.name} *"; }
-        return if (this.library.boundEnum(value.type.name) != null) "${prefix}_${value.type.name}" else this.numberName(value.type);
+        String name = this.library.sourceOf(value.type.name);
+        if (value.cross == "struct") { return "${prefix}_${name}"; }
+        if (value.cross == "object") { return "${prefix}_${name} *"; }
+        return if (this.library.boundEnum(value.type.name) != null) "${prefix}_${name}" else this.numberName(value.type);
     }
 
     /// The fields of a record of numbers as the C struct's.
@@ -380,7 +381,8 @@ class CppWriter {
         List<String> parts = [];
         for (field in record.fields) {
             BoundRecord? inner = this.library.boundRecord(field.type.name);
-            String own = "${value}.${if (cppWords().contains(field.name)) field.name + "_" else field.name}";
+            String name = if (field.source == "") field.name else field.source;
+            String own = "${value}.${if (cppWords().contains(name)) name + "_" else name}";
             parts.add(if (inner == null) own else "${cppTypeName(inner.name)}${this.madeFields(inner, own)}");
         }
         return "{${parts.join(", ")}}";
@@ -476,7 +478,7 @@ class CppWriter {
     /// What a class is and has: the bodies come once the records it takes are whole.
     fun writeClassShape(klass: BoundClass) {
         String name = cppTypeName(klass.name);
-        String prefix = "::${this.library.name}_${klass.name}";
+        String prefix = "::${this.library.name}_${this.library.sourceOf(klass.name)}";
         String base = if (klass.bases.length == 0) "" else cppTypeName(klass.bases[0]);
         this.comment(klass.doc, "");
         this.out.add("class ${name}${if (base == "") "" else " : public ${base}"} {");
@@ -516,7 +518,7 @@ class CppWriter {
     fun writeClassBodies(klass: BoundClass) {
         String name = cppTypeName(klass.name);
         for (member in this.inOrder(klass)) {
-            String self = if (member.isStatic || member.role == "new") "" else "static_cast<::${this.library.name}_${klass.name} *>(detail::Access::number(*this))";
+            String self = if (member.isStatic || member.role == "new") "" else "static_cast<::${this.library.name}_${this.library.sourceOf(klass.name)} *>(detail::Access::number(*this))";
             if (member.role == "new" && member.name == "new") {
                 this.out.add("inline ${name}::${name}(${this.parameterList(member, false)}) : ${name}([&] {");
                 this.writeCall(member, "", "    ", "");

@@ -13,6 +13,21 @@ fun isWriter(name: String): Bool {
         "puts"].contains(name);
 }
 
+/// Functions of the C library, and a few others, that keep nothing they are given.
+export fun keepsNothing(name: String): Bool {
+    return ["strcpy", "strncpy", "strlcpy", "strcat", "strncat", "strlcat", "strlen", "strnlen", "strcmp", "strncmp", "strcasecmp", "strncasecmp", "strcoll", "strxfrm",
+        "strchr", "strrchr", "strstr", "strpbrk", "strspn", "strcspn", "strdup", "strndup", "memcpy", "memmove", "memset", "memcmp", "memchr", "printf", "fprintf",
+        "sprintf", "snprintf", "vprintf", "vfprintf", "vsprintf", "vsnprintf", "dprintf", "asprintf", "vasprintf", "puts", "fputs", "fgets", "fread", "fwrite", "sscanf", "perror",
+        "atoi", "atol", "atoll", "atof", "strtol", "strtoul", "strtoll", "strtoull", "strtod", "strtof", "qsort", "bsearch", "free", "assert", "fopen", "freopen",
+        "remove", "rename", "open", "creat", "read", "write", "stat", "lstat", "access", "mkdir", "rmdir", "unlink", "chdir", "opendir", "realpath", "getenv", "setenv",
+        "unsetenv", "system", "popen", "strftime", "strptime", "mktime", "gmtime", "localtime", "mbstowcs", "wcstombs", "wcslen", "iconv", "dlopen", "dlsym", "send", "recv",
+        "getaddrinfo", "inet_pton", "isnan", "isinf", "__builtin_expect", "regcomp", "regexec", "regerror", "fnmatch", "glob", "memmem", "strcasestr", "stpcpy", "stpncpy",
+        "bcmp", "bzero", "strchrnul", "memrchr", "mempcpy", "index", "rindex", "basename", "dirname", "wcschr", "strtold", "strtoimax", "strtoumax", "wcscmp", "wcscpy", "wcsncpy", "scanf",
+        "fscanf", "vsscanf", "fputc", "fputs_unlocked", "sendto", "connect", "bind", "writev", "pread", "pwrite", "chmod",
+        "chown", "link", "symlink", "readlink", "truncate", "fdopen", "setlocale", "nanosleep", "clock_gettime", "timegm", "asctime", "ctime", "inet_addr", "inet_aton",
+        "gethostbyname", "execl", "execv", "execvp", "execve", "syslog", "OutputDebugStringA", "abs", "exit"].contains(name);
+}
+
 export fun isNull(token: CToken): Bool {
     return token.text == "NULL" || token.text == "0" || token.text == "nullptr";
 }
@@ -140,8 +155,8 @@ fun isDeclaredAt(tokens: List<CToken>, start: Int, k: Int): Bool {
         return false;
     }
     var first = k;
-    while (first > start && ![";", "{", "}"].contains(tokens[first - 1].text)) {
-        first -= 1;
+    while (first > start && ![";", "{", "}", "("].contains(tokens[first - 1].text)) {
+        first = if ([")", "]"].contains(tokens[first - 1].text)) openOf(tokens, first - 1, start) else first - 1;
     }
     return ["char", "unsigned", "signed", "void", "register"].contains(tokens[first].text);
 }
@@ -246,12 +261,11 @@ fun isHarmless(tokens: List<CToken>, start: Int, end: Int, k: Int, name: String)
     return after == ";" && from > start && tokens[from - 1].text == "return" && pastCasts(tokens, from, end) == k;
 }
 
-/// Whether the body shows that what it gives stays its own: a literal, a part of something, a variable that is not of the body, what one of
-/// `owners` gives, functions that give what is theirs, or what a function gives that is not one of `read`, those whose body was read: `getenv("HOME")`. A doubt
+/// Whether what the body gives may stay its own: a literal, a part of something, a variable that is not of the body or that goes elsewhere too, or what a function gives
+/// whose body does not show that it is new, `getenv("HOME")`. A doubt
 /// says yes: a text that nobody frees costs its memory, and one freed that is not the caller's ends the program. Without `read` only what shows is said.
-/// `fillers`: those that leave a new block where they are told, `text_read(&text)`.
-export fun givesItsOwn(tokens: List<CToken>, start: Int, end: Int, owners: Set<String>, read: Set<String>?, fillers: Set<String>): Bool {
-    CReturned returned = CReturned(tokens, start, end, owners, read, fillers);
+export fun givesItsOwn(tokens: List<CToken>, start: Int, end: Int, known: CKnown): Bool {
+    CReturned returned = CReturned(tokens, start, end, known);
     for (k in start..end) {
         if (tokens[k].kind == CTokenKind.Name && tokens[k].text == "return" && returned.isOwnValue(k + 1, 0)) {
             return true;
@@ -260,20 +274,45 @@ export fun givesItsOwn(tokens: List<CToken>, start: Int, end: Int, owners: Set<S
     return false;
 }
 
-/// Whether the body leaves a new block where a parameter leads, `*out = malloc(n)`, `*out = made`.
-export fun fillsNew(tokens: List<CToken>, start: Int, end: Int, makers: Set<String>): Bool {
-    Set<String> made = Set<String>();
-    for (k in start..end - 2) {
-        if (tokens[k].kind == CTokenKind.Name && tokens[k + 1].text == "=" && isAllocator(tokens[pastCasts(tokens, k + 2, end)].text, makers)) {
-            made.add(tokens[k].text);
+/// Whether what the body leaves where its parameter `name` leads is always a new block that nothing else holds, `*out = malloc(n)`, `*out = made`.
+export fun fillsNew(tokens: List<CToken>, start: Int, end: Int, name: String, known: CKnown): Bool {
+    CReturned body = CReturned(tokens, start, end, known);
+    body.filled = name;
+    var fills = false;
+    for (k in start + 1..end - 2) {
+        if (tokens[k].kind != CTokenKind.Name || tokens[k].text != name || [".", "->"].contains(tokens[k - 1].text)) {
+            continue;
+        }
+        if (tokens[k + 1].text == "=" && tokens[k - 1].text != "*") {
+            return false;
+        }
+        if (tokens[k + 1].text == "=" && !isNull(tokens[pastCasts(tokens, k + 2, end)])) {
+            if (body.isOwnValue(k + 2, 0)) {
+                return false;
+            }
+            fills = true;
+        } else if (["(", ","].contains(tokens[k - 1].text) && [",", ")"].contains(tokens[k + 1].text)) {
+            // asprintf(out, "%d", n), text_read(out)
+            String called = tokens[max(body.openBefore(k - 1) - 1, start)].text;
+            fills = fills || soundsMaking(called) || known.fillers.contains(called);
         }
     }
+    return fills;
+}
+
+/// Whether the variable `name` takes a new block somewhere in the body, `copy = malloc(n);`, `text = strdup(text);`: to free it is to free that one, for a body
+/// that does so only when it made it.
+export fun takesNew(tokens: List<CToken>, start: Int, end: Int, name: String): Bool {
     for (k in start + 1..end - 2) {
-        if (tokens[k].kind == CTokenKind.Name && tokens[k - 1].text == "*" && tokens[k + 1].text == "=") {
-            String value = tokens[pastCasts(tokens, k + 2, end)].text;
-            if (isAllocator(value, makers) || made.contains(value)) {
+        if (tokens[k].text != name || tokens[k].kind != CTokenKind.Name || tokens[k + 1].text != "=" || [".", "->"].contains(tokens[k - 1].text)) {
+            continue;
+        }
+        var at = k + 2;
+        while (at < end && tokens[at].text != ";") {
+            if (tokens[at].kind == CTokenKind.Name && tokens[at + 1].text == "(" && soundsMaking(tokens[at].text)) {
                 return true;
             }
+            at += 1;
         }
     }
     return false;
@@ -310,40 +349,61 @@ fun endOfCast(tokens: List<CToken>, at: Int, end: Int): Int {
     return if (close > at + 1 && (after.kind == CTokenKind.Name || after.kind == CTokenKind.Text || ["(", "&", "*"].contains(after.text))) close else -1;
 }
 
+/// What the other functions of a program do, as far as their bodies say.
+export class CKnown {
+    /// Those whose body shows that they give a new block, those whose body was read, null when none was looked for, and those that leave a new block where they are told.
+    var givers: Set<String>;
+    var read: Set<String>?;
+    var fillers: Set<String>;
+    /// `item_add/1`: a function that keeps what it is given in that place.
+    var keepers: Set<String>;
+
+    init(read: Set<String>?) {
+        this.givers = Set<String>();
+        this.read = read;
+        this.fillers = Set<String>();
+        this.keepers = Set<String>();
+    }
+
+    /// Whether the function `name` may keep what it is given as its argument `place`.
+    fun mayKeep(name: String, place: Int): Bool {
+        Set<String>? read = this.read;
+        return read != null && (if (read.contains(name)) this.keepers.contains("${name}/${place}") else !keepsNothing(name) && !["realloc", "sizeof"].contains(name));
+    }
+}
+
 /// What one body gives.
 class CReturned {
     var tokens: List<CToken>;
     var start: Int;
     var end: Int;
-    var owners: Set<String>;
-    var read: Set<String>?;
-    var fillers: Set<String>;
+    var known: CKnown;
+    /// The parameter that the body leaves a text in, when that is what is asked.
+    var filled: String = "";
 
-    init(tokens: List<CToken>, start: Int, end: Int, owners: Set<String>, read: Set<String>?, fillers: Set<String>) {
-        this.fillers = fillers;
+    init(tokens: List<CToken>, start: Int, end: Int, known: CKnown) {
         this.tokens = tokens;
         this.start = start;
         this.end = end;
-        this.owners = owners;
-        this.read = read;
+        this.known = known;
     }
 
     /// Whether the function `name` gives what stays its own. `isMember`: it is called through a field, `hooks->allocate(n)`.
     fun isOwner(name: String, isMember: Bool): Bool {
-        Set<String>? read = this.read;
-        if (!isMember && this.owners.contains(name)) {
-            return true;
+        Set<String>? read = this.known.read;
+        if (read == null) {
+            return false;
         }
-        return read != null && (isMember || !read.contains(name)) && !soundsMaking(name);
+        return if (!isMember && read.contains(name)) !this.known.givers.contains(name) else !soundsMaking(name);
     }
 
     /// Whether the function `name`, which is given the place of a text, may leave there what stays its own.
     fun leavesOwn(name: String, isMember: Bool): Bool {
-        Set<String>? read = this.read;
+        Set<String>? read = this.known.read;
         if (name.startsWith("strto") || read == null) {
             return false;
         }
-        return !soundsMaking(name) && (isMember || !this.fillers.contains(name));
+        return if (!isMember && read.contains(name)) !this.known.fillers.contains(name) else !soundsMaking(name);
     }
 
     /// Whether the expression at `from`, up to its `;` or `,`, leads to memory that is not the caller's, as far as it shows.
@@ -402,8 +462,66 @@ class CReturned {
         return false;
     }
 
+    /// Whether the variable `name`, at `at`, goes where it stays: `song->label = made`, `last = made`, `names_add(made)`.
+    fun isShared(name: String, at: Int): Bool {
+        List<CToken> tokens = this.tokens;
+        if (this.known.read == null || ![";", ",", ")", "}"].contains(tokens[at + 1].text)) {
+            return false;
+        }
+        var from = at;
+        while (from - 1 > this.start && tokens[from - 1].text == ")" && !this.isCallBefore(from - 1)) {
+            // (char *)made
+            from = openOf(tokens, from - 1, this.start);
+        }
+        String before = tokens[from - 1].text;
+        if (before == "=") {
+            // Another variable of the body has it too: `char *end = made;`.
+            CToken left = tokens[from - 2];
+            Bool isPlain = left.kind == CTokenKind.Name && ![".", "->"].contains(tokens[from - 3].text) && (tokens[from - 3].text != "*" || isDeclaredAt(tokens, this.start, from - 2));
+            Bool isFilled = this.filled != "" && left.text == this.filled && tokens[from - 3].text == "*";
+            return !isFilled && (!isPlain || !this.isDeclared(left.text));
+        }
+        if (before == "{" || before == ":" || before == "?") {
+            return before == "{";
+        }
+        if (before != "(" && before != ",") {
+            return false;
+        }
+        Int open = this.openBefore(from - 1);
+        CToken called = tokens[max(open - 1, this.start)];
+        if (called.kind != CTokenKind.Name || ["if", "while", "for", "switch", "return", "sizeof", "free"].contains(called.text)) {
+            return false;
+        }
+        if ([".", "->"].contains(tokens[max(open - 2, this.start)].text)) {
+            return true;
+        }
+        var place = 0;
+        var k = open + 1;
+        while (k < from) {
+            place += if (tokens[k].text == ",") 1 else 0;
+            k = if (["(", "[", "{"].contains(tokens[k].text)) closeOf(tokens, k, this.end) + 1 else k + 1;
+        }
+        return this.known.mayKeep(called.text, place);
+    }
+
+    /// Whether the bracket that closes at `at` is that of a call or of a test, not of a cast.
+    fun isCallBefore(at: Int): Bool {
+        Int open = openOf(this.tokens, at, this.start);
+        return open > this.start && this.tokens[open - 1].kind == CTokenKind.Name && this.tokens[open - 1].text != "return";
+    }
+
+    /// Whether `name` is a variable of the body that is not static.
+    fun isDeclared(name: String): Bool {
+        for (k in this.start..this.end) {
+            if (this.tokens[k].kind == CTokenKind.Name && this.tokens[k].text == name && isDeclaredAt(this.tokens, this.start, k)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// Whether `name` is not a variable of the body, or is one that takes somewhere what is not the caller's: `char *name = names[k];`,
-    /// `library_name(&name);`.
+    /// `library_name(&name);`, or that goes where it stays.
     fun isGivenOwn(name: String, depth: Int): Bool {
         List<CToken> tokens = this.tokens;
         var isDeclared = false;
@@ -416,7 +534,7 @@ class CReturned {
             isDeclared = isDeclared || here;
             // `*text = c` writes in it.
             Bool taken = k + 2 < this.end && tokens[k + 1].text == "=" && (here || k == this.start || tokens[k - 1].text != "*");
-            isOwn = isOwn || (taken && depth < 4 && this.isOwnValue(k + 2, depth + 1));
+            isOwn = isOwn || (taken && depth < 4 && this.isOwnValue(k + 2, depth + 1)) || (!here && this.isShared(name, k));
             if (!here && k - 2 > this.start && tokens[k - 1].text == "&" && ["(", ","].contains(tokens[k - 2].text)) {
                 Int open = this.openBefore(k - 2);
                 CToken called = tokens[max(open - 1, this.start)];

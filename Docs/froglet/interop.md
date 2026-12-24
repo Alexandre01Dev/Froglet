@@ -104,7 +104,8 @@ need, and call that.
 
 - **Which files are compiled.** For `physics.h`: `physics.c` beside it, in `src/` or in the folder above, and the files beside that
   one that define what the header declares and it does not, as `trees.c` for zlib's `deflate.h`; without a `physics.c`, the files of the header's folder that
-  define what it declares. Then the same for each header of the project that they include. A source finds the project's
+  define what it declares. Then the same for each header of the project that they include. A file of tests or of examples is taken last, and when two files define the
+  same function, `audio_null.c` and `audio_dummy.c`, neither is: keep one of them there, or include it in `audio.c`. A source finds the project's
   headers with `#include "physics.h"`, whichever of these folders each is in. A function that nothing defines stops the build with its name and the places where
   frog looked (`FLET1391`).
 - **A pointer and a length** make one list: `mean(const double *values, int count)` is `mean(values: List<Float>): Float`. The number that
@@ -113,7 +114,7 @@ need, and call that.
   after the call: `int load(Vec2 *points, int capacity)` fills the list you give, which says how many it may write.
 - **Several lists.** Pointers side by side share the count that follows them: `dot(const double *a, const double *b, int n)` takes two lists of
   the same length, else the call is refused (`FLET2005`). A list that C fills beside one it reads may be longer, not shorter. With as many
-  counts as pointers, each has its own: `src, dst, srcSize, dstCapacity`.
+  counts as pointers, each has its own: `src, dst, srcSize, dstCapacity`; and `source, dest, inputSize` says nothing of `dest`.
 - **A text and a number.** After a `const char *`, a number is its length only when its name says so (`len`, `length`, `text_length`):
   `say(const char *text, int count)` keeps its two parameters.
 - **Several texts or objects**: `const char *const *words, int count` is `List<String>`, and `Node **nodes, int count` is `List<Node>`, which C
@@ -131,10 +132,13 @@ need, and call that.
 - **What the body shows.** When the C file is in your project, its body says more than the names. `m[i * n + j]` shows that `n` is the side of a table and not how
   many values it has: `trace(const double *m, int n)` is `trace(m: List<Float>, n: Int32)`. `bins[letter]++` shows that `int *bins` is several values, and
   `while (first != last)` that `last` is where the values of `first` end: these two are left out, with the reason. `points[2 * i]`, `bits[i / 8]` and
-  `size / sizeof(int)` show that the number beside the list is not its length: you give both, `path_length(points: List<Float>, count: Int32)`. And `*out = 3`,
+  `size / sizeof(int)` show that the number beside the list is not its length: you give both, `path_length(points: List<Float>, count: Int32)`. So do a loop up to
+  `size * size`, `values[count]`, two values written for each one read, and `memset(items, 0, count * sizeof(int))` for a `void *items`. And `*out = 3`,
   the only thing that is done with `out`, that it is one value, `ref`.
 - **A block that only C can make.** `free((size_t *)block - 2)` and `text[-1]` reach what comes before the memory that they are given, as the strings of sds have their
   length there. What Froglet gives has nothing there: such a function is left out, with the reason.
+- **An object made in your memory.** `Arena *arena_init(void *memory, size_t size)` gives a place in the memory of the list, which is C's for the call only: it is left
+  out too. Give Froglet a function that makes the memory itself, `return arena_init(malloc(size), size);`.
 - **What you give C** is there until the call returns. When the C files of your project show that C keeps it, in a variable or a field, C is given a
   copy that stays for as long as the program runs, one however often you give the same: values that change at each call take memory each time. Of a
   library without its source, frog knows only what the header says: a pointer with the function that frees it (`void (*)(void *)`, as in
@@ -142,7 +146,8 @@ need, and call that.
   A text, or a list that is only read, that C frees, `void eat(char *text) { ...; free(text); }`, or that it keeps in a field that it frees later, is a block of
   C's own too. A function that frees a struct or a list that it writes in is left out.
   What a struct of the body holds is gone with it, under whatever name other functions fill it (`LZ4_stream_t state;`), and so is what a block holds that the body
-  makes and frees: no copy stays for it.
+  makes and frees on every way out: no copy stays for it. A block that is freed only when something fails stays, and so does what is put where a field leads,
+  `list.items[n] = text`, unless the body frees that field.
   A library that keeps anything else reads freed memory later: call it through a small C function of yours that gives it a copy. This is also so of a list
   that your C gives to a function that frog cannot read: one of another library, or one called through a pointer, `hooks->write(values, count)`. A text or a
   struct given there stays, as it costs little. A C file of more than 400,000 characters is not read, and every text
@@ -191,6 +196,8 @@ need, and call that.
   takes may be `null`. An object that it takes may not, since most functions of C would stop the program: when yours takes NULL, its header says
   so, `int work(Pool *_Nullable pool, int hours);`, and `work(null, 21)` is right. For a header that is not yours, write a function in one of
   yours, `static inline int work_alone(int hours) { return work(NULL, hours); }`, and import that.
+- **A struct that holds texts** is a record of texts. Two pointers in one text, `struct Lexer { const char *start, *current; }`, become two texts, each a copy, and C can no
+  longer take one from the other: keep such a struct behind a pointer, `Lexer *lexer_new(const char *text)`, and it is an object.
 - **A struct is of the header it is imported from.** `Vec` of `vec.h` and `Vec` of `world.h`, which includes `vec.h`, are two types for Froglet: import all
   that uses it from one header, `import world.{Vec, len, wind}`, which offers what it includes.
 - **Constants** are the macros and the enums that are a number or a text, with the value C computes: after `#define HEADER 16 + 4`, `HEADER * 2`

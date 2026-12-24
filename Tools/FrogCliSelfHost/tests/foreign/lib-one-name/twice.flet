@@ -32,6 +32,15 @@ export class Tall extends Box {
 export class Wide extends Tall {
     init() { super(1); }
 }
+export record RGBColor { red: Int }
+export record RgbColor { red: Int, blue: Int }
+export fun mixed(color: RgbColor): RgbColor { return RgbColor(red: color.blue, blue: color.red); }
+export class IOBox { fun size(): Int { return 1; } }
+export class IoBox {
+    var size: Int = 2;
+    fun twice(): Int { return this.size * 2; }
+}
+export fun larger(box: IoBox): IoBox { box.size += 1; return box; }
 export fun cards(boxes: List<Box>): Int {
     var all = 0;
     for (box in boxes) { all = all * 10 + box.value; }

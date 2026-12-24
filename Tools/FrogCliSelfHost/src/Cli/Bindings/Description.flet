@@ -7,6 +7,8 @@ import Diagnostics.FixTable.{splitOn};
 /// A parameter, a result or a field.
 export class BoundValue {
     var name: String = "";
+    /// The name that the source has for it, which the C header keeps, when `separateNames` gave it another; or "".
+    var source: String = "";
     var type: LibType;
     /// How it crosses: `number`, `text`, `struct`, `object`, `bytes` or `function`; "" for a field.
     var cross: String = "";
@@ -102,6 +104,13 @@ export class BoundLibrary {
     var functions: List<BoundFunction> = [];
     /// What the library has and other languages do not get, a sentence each.
     var skipped: List<String> = [];
+    /// The types that `separateNames` gave another name, with the one that the source and the C header have.
+    var renamed: Map<String, String> = {};
+
+    /// What the C header calls the type `name`.
+    fun sourceOf(name: String): String {
+        return this.renamed.get(name) ?? name;
+    }
 
     fun boundRecord(name: String): BoundRecord? {
         for (record in this.records) {
@@ -493,6 +502,7 @@ fun renameValues(values: List<BoundValue>, habits: NameHabits, types: NamesTaken
     for (value in values) { names.add(value.name); }
     taken.giveAll(names, what);
     for (value in values) {
+        value.source = value.name;
         value.name = taken.nameOf(value.name);
         renameTypes(value.type, types);
     }
@@ -526,6 +536,7 @@ export fun separateNames(library: BoundLibrary, habits: NameHabits): List<String
     List<String> said = [];
     NamesTaken types = NamesTaken(habits.write, said);
     types.giveAll(library.typeNames(), "the types");
+    for (name in types.given) { library.renamed[types.nameOf(name)] = name; }
     NamesTaken functions = NamesTaken(habits.functions, said);
     List<String> names = [];
     for (function in library.functions) { names.add(function.name); }

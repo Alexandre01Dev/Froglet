@@ -3,7 +3,7 @@
 // ends at the next `;` and says so in `problems`: the C compiler, which compiles the real file, has the last word.
 import Foreign.CTokens.{CToken, CTokenKind, CTokens, CMacro, wholeNumber};
 import Foreign.CMacros.{CMacros};
-import Foreign.COwnership.{givesItsOwn, givesNewBlock};
+import Foreign.COwnership.{CKnown, givesItsOwn, givesNewBlock};
 import Host.Chars.{codeUnitsOf};
 import Host.Numbers.{tryParseFloat};
 
@@ -149,8 +149,13 @@ export class CGiven {
     /// of the body, with its place.
     var outside: Set<Int>;
     var passed: Map<Int, Int> = {};
-    /// Those of them that lead inside what the parameter leads to: `&state->inner`.
+    /// Those of them that lead inside what the parameter leads to: `&state->inner`; and those that are a variable of the body, or lead into one.
     var inside: Set<Int>;
+    var local: Set<Int>;
+    /// Those that are where a field of a parameter leads: `stream->state`.
+    var behind: Map<Int, CLeft> = {};
+    /// The arguments that are a number of the body as it is given, with its name.
+    var numbers: Map<Int, String> = {};
     /// What it lets go would be the caller's: more than an address that C gave.
     var isItself: Bool = false;
 
@@ -161,6 +166,7 @@ export class CGiven {
         this.fields = Set<String>();
         this.outside = Set<Int>();
         this.inside = Set<Int>();
+        this.local = Set<Int>();
     }
 }
 
@@ -168,10 +174,17 @@ export class CGiven {
 export class CLeft {
     var place: Int;
     var field: String;
+    /// It is not in the struct itself but where its field leads: `reader->items[n] = text;`.
+    var isBehind: Bool;
 
-    init(place: Int, field: String) {
+    init(place: Int, field: String, isBehind: Bool) {
         this.place = place;
         this.field = field;
+        this.isBehind = isBehind;
+    }
+
+    fun isSame(other: CLeft): Bool {
+        return this.place == other.place && this.field == other.field && this.isBehind == other.isBehind;
     }
 }
 
@@ -209,6 +222,10 @@ export class CParameter {
     /// The numbers that it is a product of.
     var isProduct: Bool = false;
     var factors: Set<String>;
+    /// The numbers of the body that are not how many there are: `i < size * size`, `values[count]`, two values for each.
+    var miscounted: Set<String>;
+    /// What the body frees of it, by itself or by a function that it gives it to: "", itself, and its fields.
+    var lets: Set<String>;
     /// Of a number: it counts bytes, `size / sizeof(int)`.
     var isByteCount: Bool = false;
     /// The place of `last` in `(const int *first, const int *last)`, the pointer that it is compared with; or -1.
@@ -225,6 +242,8 @@ export class CParameter {
         this.keptOf = Set<String>();
         this.freedOf = Set<String>();
         this.factors = Set<String>();
+        this.miscounted = Set<String>();
+        this.lets = Set<String>();
         this.givenBack = Set<String>();
     }
 }
@@ -327,6 +346,11 @@ export class CFunction {
     var releasedBy: String = "";
     /// Its body shows that the text it gives stays its own.
     var givesItsOwn: Bool = false;
+    /// It gives a block that it made, as `void *`; and all that it gives was made for its caller, as far as its body and those that it calls show.
+    var makesBlock: Bool = false;
+    var givesNew: Bool = false;
+    /// It leaves one where a parameter leads, `*text = malloc(n)`.
+    var leavesBlock: Bool = false;
     /// The place of the parameter that the body gives back, `return state;`, or -1.
     var givesBack: Int;
     /// Where its body is in the tokens read; 0 when it is not there.
@@ -655,7 +679,7 @@ export class CReader {
                         function.type.parameters[k].inBody = declarator.type.parameters[k].name;
                     }
                     if (givesText(function.type)) {
-                        function.givesItsOwn = givesItsOwn(this.tokens, body, function.bodyEnd, Set<String>(), null, Set<String>());
+                        function.givesItsOwn = givesItsOwn(this.tokens, body, function.bodyEnd, CKnown(null));
                         if (function.releasedBy == "" && givesNewBlock(this.tokens, body, function.bodyEnd, Set<String>())) {
                             function.releasedBy = "free";
                         }

@@ -6,7 +6,7 @@ import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary, ForeignPart};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import ProjectSystem.FletDependencyLock.{FletDependencyLock};
 import ProjectSystem.FletForeignPackages.{FletForeignDependency, FletLockedForeign, isSameForeign};
-import Foreign.CTokens.{CTokens, CToken, CTokenKind, CMacro, readCTokens};
+import Foreign.CTokens.{CTokens, CToken, CTokenKind, CMacro, readCTokens, smallWords};
 import Foreign.COwnership.{closeOf};
 import Foreign.CPreprocessor.{CPlatform, preprocessC, headerIn, isStandardHeader, isSystemHeader};
 import Foreign.CReader.{CType, CParameter, CDeclarations, CConstant, CFunction, CRecord, CUnread, readC, givesText};
@@ -19,6 +19,7 @@ import Foreign.RustCrate.{RustCrate, cargoFeatures, splitPath};
 import Foreign.PythonPlan.{loadPythonUnit, loadPythonModule, loadPythonBridge};
 import Foreign.CSharpPlan.{loadCSharpUnit};
 import Foreign.ForeignNeeds.{missingCrates};
+import Diagnostics.FixTable.{splitOn};
 import Host.Files.{readAllText, FileText, listDir, filesNamed};
 import Host.FileSystem.{getDirectoryName, getFileName, getFileNameWithoutExtension, getFullPath, combine, fileExists, isDirectory, separator};
 import Host.System.{hostSystem};
@@ -441,6 +442,8 @@ fun readOwners(declared: CDeclarations, tokens: CTokens, platform: CPlatform): L
             parameter.isIndexed = shown.isIndexed;
             parameter.isProduct = shown.isProduct;
             parameter.factors = shown.factors;
+            parameter.miscounted = shown.miscounted;
+            parameter.givenBack = shown.givenBack;
             parameter.inBody = shown.inBody;
             parameter.isPart = shown.isPart;
             parameter.isOne = shown.isOne;
@@ -656,6 +659,8 @@ export class CDefinitions {
     var libraries: List<String> = [];
     /// The functions that these headers declare and that no source defines, each with where it is declared, and the functions defined.
     var undefined: Map<String, ForeignPlace> = {};
+    /// Those that several files define, `audio_null.c and audio_dummy.c`, of which none was taken.
+    var several: Map<String, String> = {};
     var defined: Set<String>;
 }
 
@@ -684,7 +689,11 @@ export fun cDefinitionsOf(path: String, platform: CPlatform): CDefinitions {
             if (!made.headerFolders.contains(folder)) {
                 made.headerFolders.add(folder);
             }
-            List<String> own = cSourcesFor(file, k, declared, platform);
+            CSources sourcesOf = cSourcesOf(file, k, declared, platform);
+            List<String> own = sourcesOf.files;
+            for (name in sourcesOf.several) {
+                made.several[name] = sourcesOf.several[name];
+            }
             String? library = if (own.length == 0) builtLibraryOf(file, platform) else null;
             if (library != null && !made.libraries.contains(library)) {
                 made.libraries.add(library);
@@ -774,6 +783,24 @@ fun callsAny(text: String, names: List<String>): Bool {
     return false;
 }
 
+/// `text` without what an `#if` may leave out.
+fun withoutIfs(text: String): String {
+    List<String> kept = [];
+    var depth = 0;
+    for (line in splitOn(text, "\n")) {
+        String start = line.trim();
+        String word = if (start.startsWith("#")) start.substring(1).trim() else "";
+        if (word.startsWith("if")) {
+            depth += 1;
+        } else if (word.startsWith("endif")) {
+            depth -= 1;
+        } else if (depth <= 0) {
+            kept.add(line);
+        }
+    }
+    return kept.join("\n");
+}
+
 /// Those of `names` that the C text seems to define, as far as its brackets show: `name(…) {`, or a name after them, as in old C and before attributes.
 fun seemDefined(text: String, names: List<String>): Set<String> {
     Set<String> wanted = Set<String>();
@@ -781,7 +808,7 @@ fun seemDefined(text: String, names: List<String>): Set<String> {
         wanted.add(name);
     }
     Set<String> found = Set<String>();
-    List<CToken> tokens = readCTokens(text, 0);
+    List<CToken> tokens = readCTokens(withoutIfs(text), 0);
     for (k in 0..tokens.length - 2) {
         if (tokens[k].kind == CTokenKind.Name && tokens[k + 1].text == "(" && wanted.contains(tokens[k].text)) {
             Int after = closeOf(tokens, k + 1, tokens.length - 1) + 1;
@@ -793,29 +820,63 @@ fun seemDefined(text: String, names: List<String>): Set<String> {
     return found;
 }
 
-/// Those of `wanted` that the C file at `path` does not define: trees.c has what deflate.h declares and deflate.c only calls.
-fun notDefinedBy(path: String, wanted: List<String>, platform: CPlatform): List<String> {
-    List<String> missing = [];
-    FileText? text = readAllText(path);
-    if (text == null || text.text.length > mostOfSource || seemDefined(text.text, wanted).length == wanted.length) {
-        return missing;
-    }
-    Set<String> defined = Set<String>();
-    for (function in readC(preprocessC(path, platform), platform.shortLong()).functions) {
-        if (function.isDefined) {
-            defined.add(function.name);
+/// What one C file defines for the others: the functions of its own text, and with them those of the .c files that it includes.
+class CFileFunctions {
+    var path: String;
+    var own: Set<String>;
+    var all: Set<String>;
+    var included: Set<String>;
+
+    init(path: String, platform: CPlatform) {
+        this.path = path;
+        this.own = Set<String>();
+        this.all = Set<String>();
+        this.included = Set<String>();
+        CDeclarations read = readC(preprocessC(path, platform), platform.shortLong());
+        for (k in 1..read.files.length) {
+            if (read.files[k].toLower().endsWith(".c")) {
+                this.included.add(getFullPath(read.files[k]));
+            }
+        }
+        for (function in read.functions) {
+            if (function.isDefined && !function.isStatic) {
+                this.all.add(function.name);
+                if (function.file == 0 || !read.files[function.file].toLower().endsWith(".c")) {
+                    this.own.add(function.name);
+                }
+            }
         }
     }
-    for (name in wanted) {
-        if (!defined.contains(name)) {
-            missing.add(name);
+
+    fun shares(other: CFileFunctions): Bool {
+        for (name in this.all) {
+            if (other.all.contains(name)) {
+                return true;
+            }
         }
+        return false;
     }
-    return missing;
+
+    /// Whether its name says that it is not a part of what others use: `test_store.c`, `audio_mock.c`.
+    fun isAside(): Bool {
+        List<String> aside = ["test", "tests", "mock", "mocks", "stub", "stubs", "fake", "example", "examples", "demo", "bench", "benchmark", "fuzz", "fuzzer", "sample"];
+        return smallWords(getFileNameWithoutExtension(this.path)).any(fun(word: String): Bool => aside.contains(word));
+    }
+}
+
+/// The source of a header: its files, and the functions that several files define, `audio_null.c` and `audio_dummy.c`, none of which is taken.
+class CSources {
+    var files: List<String> = [];
+    var several: Map<String, String> = {};
 }
 
 fun cSourcesFor(header: String, number: Int, declared: CDeclarations, platform: CPlatform): List<String> {
-    List<String> found = [];
+    return cSourcesOf(header, number, declared, platform).files;
+}
+
+fun cSourcesOf(header: String, number: Int, declared: CDeclarations, platform: CPlatform): CSources {
+    CSources sources = CSources();
+    List<String> found = sources.files;
     // The functions it declares and no text read so far defines.
     var wanted = List<String>();
     for (function in declared.functions) {
@@ -826,12 +887,23 @@ fun cSourcesFor(header: String, number: Int, declared: CDeclarations, platform: 
     var folder = getDirectoryName(header) ?? "";
     String stem = getFileName(header);
     stem = stem.substring(0, stem.length - 2);
+    CFileFunctions? mine = null;
     for (place in ["", "src", "../src", ".."]) {
         for (extension in [".c", ".cpp", ".cc", ".cxx"]) {
             String candidate = getFullPath(combine(if (place == "") folder else combine(folder, place), stem + extension));
             if (fileExists(candidate) && found.length == 0) {
                 found.add(candidate);
-                wanted = if (extension == ".c") notDefinedBy(candidate, wanted, platform) else List<String>();
+                FileText? text = readAllText(candidate);
+                Bool isWhole = extension != ".c" || text == null || text.text.length > mostOfSource || seemDefined(text.text, wanted).length == wanted.length;
+                mine = if (isWhole) null else CFileFunctions(candidate, platform);
+                List<String> missing = [];
+                for (name in wanted) {
+                    // trees.c has what deflate.h declares and deflate.c only calls.
+                    if (mine != null && !(mine as CFileFunctions).all.contains(name)) {
+                        missing.add(name);
+                    }
+                }
+                wanted = missing;
                 folder = getDirectoryName(candidate) ?? folder;
             }
         }
@@ -840,9 +912,10 @@ fun cSourcesFor(header: String, number: Int, declared: CDeclarations, platform: 
         }
     }
     if (wanted.length == 0) {
-        return found;
+        return sources;
     }
     var read = 0;
+    List<CFileFunctions> others = [];
     for (name in filesNamed(folder, [".c", ".cpp", ".cc", ".cxx"])) {
         read += 1;
         if (read > mostSources) {
@@ -850,7 +923,7 @@ fun cSourcesFor(header: String, number: Int, declared: CDeclarations, platform: 
         }
         String candidate = getFullPath(combine(folder, name));
         FileText? text = readAllText(candidate);
-        if (text == null || found.contains(candidate) || (found.length > 0 && isCppFile(name)) || !(callsAny(text.text, wanted) || text.text.contains(getFileName(header)))) {
+        if (text == null || found.contains(candidate) || (mine != null && isCppFile(name)) || !(callsAny(text.text, wanted) || text.text.contains(getFileName(header)))) {
             continue;
         }
         if (isCppFile(name)) {
@@ -859,17 +932,37 @@ fun cSourcesFor(header: String, number: Int, declared: CDeclarations, platform: 
             }
             continue;
         }
-        var defines = false;
-        var starts = false;
-        for (function in readC(preprocessC(candidate, platform), platform.shortLong()).functions) {
-            if (function.isDefined && !function.isStatic) {
-                starts = starts || function.name == "main";
-                defines = defines || wanted.contains(function.name);
-            }
-        }
-        if (defines && !starts) {
-            found.add(candidate);
+        CFileFunctions other = CFileFunctions(candidate, platform);
+        if (!other.all.contains("main") && (mine == null || !other.shares(mine))) {
+            others.add(other);
         }
     }
-    return found;
+    takeSources(sources, others, wanted);
+    return sources;
+}
+
+/// Adds to `sources` those of `others` that define what is `wanted`, one for each function: a program with two of them is not linked.
+fun takeSources(sources: CSources, others: List<CFileFunctions>, wanted: List<String>) {
+    List<CFileFunctions> taken = [];
+    for (name in wanted) {
+        List<CFileFunctions> all = others.filter(fun(other: CFileFunctions): Bool => other.own.contains(name));
+        List<CFileFunctions> main = all.filter(fun(other: CFileFunctions): Bool => !other.isAside());
+        List<CFileFunctions> makers = if (main.length > 0) main else all;
+        if (makers.length == 1) {
+            if (!taken.contains(makers[0])) {
+                taken.add(makers[0]);
+            }
+        } else if (makers.length > 1) {
+            sources.several[name] = makers.map(fun(maker: CFileFunctions): String => getFileName(maker.path)).join(" and ");
+        }
+    }
+    List<CFileFunctions> kept = [];
+    for (one in taken) {
+        // One that includes another has it already.
+        Bool isIncluded = taken.any(fun(other: CFileFunctions): Bool => other != one && other.included.contains(one.path));
+        if (!isIncluded && !kept.any(fun(other: CFileFunctions): Bool => other.shares(one))) {
+            kept.add(one);
+            sources.files.add(one.path);
+        }
+    }
 }

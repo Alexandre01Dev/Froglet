@@ -754,7 +754,10 @@ class CPlanner {
         before = first;
         CType result = function.type.target as CType;
         List<String> gives = [];
-        String trouble = this.planResult(function, result, made, gives);
+        var trouble = this.planResult(function, result, made, gives);
+        if (trouble == "") {
+            trouble = this.troubleOfPlace(parameters, made.result);
+        }
         if (trouble != "") {
             this.leaveOut(function.name, trouble, function.file, function.line);
             return;
@@ -962,6 +965,24 @@ class CPlanner {
             Bool isList = role == CRole.Pointers || (role == CRole.Values && ((parameters[k].type.target as CType).kind != CKind.Void || this.counts.countOf[k] >= 0));
             if (parameters[k].kept == keptStored && isList && isFilled(parameters[k])) {
                 return "C keeps `${frogletName(parameters[k].name, k)}` after the call, and may write in it later, where Froglet gives a copy: say `const` when C only reads it, or write a C function that keeps a copy of its own";
+            }
+        }
+        return "";
+    }
+
+    /// Why what the function gives, a `result`, leads to nothing after the call: it is a place in the memory of a list, `Arena *arena_init(void *memory, size_t size)`,
+    /// which Froglet lends for the call. "" when it does not.
+    fun troubleOfPlace(parameters: List<CParameter>, result: ForeignType?): String {
+        ForeignType? given = if (result != null && result.kind == ForeignKind.Option) result.parts[0] else result;
+        if (given == null || ![ForeignKind.Address, ForeignKind.Object].contains(given.kind)) {
+            return "";
+        }
+        for (k in 0..parameters.length) {
+            CRole role = this.roleOf(parameters[k]);
+            Bool isAddress = parameters[k].type.kind == CKind.Pointer && (parameters[k].type.target as CType).kind == CKind.Void && this.counts.countOf[k] < 0;
+            if (parameters[k].givenBack.contains("") && !isAddress && [CRole.Text, CRole.Values, CRole.Pointers].contains(role)) {
+                return "it gives a place in the memory that `${frogletName(parameters[k].name, k)}` leads to, and Froglet lends that memory for the call only: " +
+                    "write a C function that makes the memory, `malloc(size)`, and gives what is in it";
             }
         }
         return "";

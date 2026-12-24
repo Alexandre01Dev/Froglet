@@ -1,0 +1,33 @@
+// What stays is still there once the memory that was let go is written over, and what C frees was made for it to free.
+using interop.c;
+
+import lives.*
+
+fun made(text: String): String { return ["", text].join(""); }
+Reader reader = reader_new(made("a text that a reader keeps")) ?? throw Error("no reader");
+Reader opened = Reader();
+reader_open(made("a text that another one keeps"), opened);
+item_add(made("a name in a list of items"));
+word_add(made("a word in a table"));
+word_add_here(made("a word in the same table"));
+word_add_by(made("one more word in the table"));
+stir();
+print("${reader_text(reader)} | ${reader_text(opened)}");
+print("${item_name(0)} | ${word_at(0)} | ${word_at(1)} | ${word_at(2)}");
+print("${words_of("one two  three")} ${packed_sum([1, 2, 3])} ${upper_count("One Two", 0)} ${upper_count("One Two", 1)}");
+
+for (k in 0..300) {
+    text_upper("frog");
+    text_temp("a text of the ring");
+    text_same("a text that is known");
+    text_label(k);
+    text_home();
+}
+print("${text_upper("frog")} ${text_temp("ring")} ${text_same("a text that is known")} ${text_label(7)} ${text_home()}");
+
+for (k in 0..300) {
+    Note note = note_new(made("a title"), made("a body"), made("a tag")) ?? throw Error("no note");
+    if (k == 299) { print("${note_title(note)}"); }
+    note.dispose();
+}
+print("done");

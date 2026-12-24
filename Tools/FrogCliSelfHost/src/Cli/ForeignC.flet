@@ -52,6 +52,11 @@ export fun undefinedFunctions(shims: List<ShimDef>): List<String> {
                 continue;
             }
             ForeignPlace at = definitions.undefined[name];
+            String? several = definitions.several.get(name);
+            if (several != null) {
+                said.add("${getFileName(at.file)}:${at.line} declares `${name}`, and ${several} define it: frog cannot tell which one the program needs, and takes none. Keep one of them beside the header, or include the one you want in the header's own .c file.");
+                continue;
+            }
             List<String> defined = [];
             for (other in definitions.defined) {
                 defined.add(other);

@@ -9,3 +9,4 @@ for _, call in ipairs { function() return twice.small(1e300) end, function() ret
     local ok, said = pcall(call)
     print("Lua", ok, ok and said or said:match("1e%+300 is too large for a Float32"))
 end
+print("Lua", twice.mixed({ red = 1, blue = 2 }).red, twice.IOBox.new():size(), twice.larger(twice.IoBox2.new()):twice())
