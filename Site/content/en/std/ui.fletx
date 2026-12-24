@@ -48,7 +48,7 @@ export fun App(): Node {
         <h2>Where it runs</h2>
         <p>
             In a page, built with <code>frog build --target web</code>. In a native program, an effect runs once, and the
-            first write of a state stops the program with <Diag code="FLET3001"/>, because the flush is a timer of the
+            first write of a state stops the program with <Diag code="FLET3301"/>, because the flush is a timer of the
             page:
         </p>
         <Example id="std/ui/state-needs-page"/>

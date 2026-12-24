@@ -26,3 +26,5 @@ FrogletLoweringTests/003	A String doubled until there is no memory left: each en
 notes/time/two-tickers	Two loops that sleep, on a machine too loaded to wake them on time
 workers/spawn-join	The program prints which engine runs it: native here, the virtual machine in the C# frog
 processes/steps	The program starts `frog`: the C# frog finds it beside itself, a native program in PATH only, as documented
+Undefined function '(fory|codec)\.	The C# frog's answer is that of `frog examples check`, which has no std.fory and no std.codec; its `frog check` refuses the program with the new one's code
+TargetAxisTests/005	A file that says `target jvm`, which no page can be built from

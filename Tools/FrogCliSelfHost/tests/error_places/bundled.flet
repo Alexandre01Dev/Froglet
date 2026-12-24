@@ -1,0 +1,4 @@
+// A failure in a module that comes with frog says its line there, whose text no file of the machine has.
+import lib.counter.{counter};
+
+counter();

@@ -4362,10 +4362,13 @@ static bool froglet_read_sorted(FrogletReader *reader, FrogletSortedTree *tree, 
         } else {
             ok = froglet_read(reader, &item, definition->value_size);
         }
-        if (ok && froglet_sorted_store(tree, definition, &key_place, &item, true, status) < 0) {
-            if (values)
+        if (ok) {
+            FrogletValue old = froglet_null();
+            ok = froglet_sorted_store(tree, definition, &key_place, &item, true, &old, status) >= 0;
+            if (ok)
+                froglet_release_child(old);
+            else if (values)
                 froglet_release(&item);
-            ok = false;
         }
         froglet_release(&key);
         if (!ok)

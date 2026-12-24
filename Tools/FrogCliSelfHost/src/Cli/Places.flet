@@ -7,13 +7,15 @@
 // one when its file is another; then that file's number; how far its text starts from the one before it in the file (twice
 // that, or minus twice that less one when it is before); its length. A number is written in base 32, the lowest digit first,
 // each digit as the character '0' + digit, 32 more when another follows: no character of the text is one an IR constant escapes
-// but `\`.
+// but `\`. In a source that comes with frog, `<std.ui>`, which the runtime cannot read, where a text starts is its line and
+// its column there (startIn).
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.Instruction.{Instruction};
 import Bytecode.OpCode.{OpCode};
 import Host.FileSystem.{getFullPath, isPathRooted};
 import Llvm.Bytecode.Module.{ModulePlaces};
 import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
 
 fun addNumber(out: List<UInt8>, value: Int) {
@@ -30,6 +32,16 @@ fun neverFails(op: OpCode): Bool {
     return op == OpCode.LoadConstant || op == OpCode.LoadLocal || op == OpCode.StoreLocal || op == OpCode.Duplicate ||
         op == OpCode.Jump || op == OpCode.EnterTry || op == OpCode.LeaveTry || op == OpCode.LeaveCatch || op == OpCode.Pop ||
         op == OpCode.Halt;
+}
+
+fun comesWithFrog(source: SourceText): Bool { return source.filePath.startsWith("<"); }
+
+fun startIn(source: SourceText, start: Int): Int {
+    if (!comesWithFrog(source) || start > source.length()) {
+        return start;
+    }
+    TextPosition at = source.getPosition(start);
+    return (at.line - 1) * 65536 + at.column - 1;
 }
 
 export fun placesOf(module: BytecodeModule): ModulePlaces {
@@ -49,16 +61,17 @@ export fun placesOf(module: BytecodeModule): ModulePlaces {
             addNumber(out, source);
             start = 0;
         }
-        Int moved = span.start - start;
+        Int begins = startIn(module.sources[source], span.start);
+        Int moved = begins - start;
         addNumber(out, if (moved >= 0) 2 * moved else -2 * moved - 1);
         addNumber(out, if (span.length > 0) span.length else 0);
         last = ip;
         file = source;
-        start = span.start;
+        start = begins;
     }
     List<String> files = [];
     for (source in module.sources) {
-        files.add(if (isPathRooted(source.filePath)) source.filePath else getFullPath(source.filePath));
+        files.add(if (comesWithFrog(source) || isPathRooted(source.filePath)) source.filePath else getFullPath(source.filePath));
     }
     return ModulePlaces(fromUtf8(out), files);
 }

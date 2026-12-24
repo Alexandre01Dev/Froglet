@@ -1,3 +1,2 @@
 the module compiles anywhere
-[fletllvm] unsupported native function: std.dom.document (argc=0)
-FLET3001: Unsupported native function in FletLlvm runtime.
+FLET3301: std.dom needs a page: build the logic with frog build --lib (a page host) or frog build --target web.

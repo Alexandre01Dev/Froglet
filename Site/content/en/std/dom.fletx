@@ -21,7 +21,7 @@ export fun App(): Node {
 
         <p>
             A native program has no page. <code>frog check</code> accepts it, and <code>frog run</code> runs it up to its
-            first page call, which is <code>FLET3001</code>:
+            first page call, which is <code>FLET3301</code>:
         </p>
         <Example id="std/dom/no-page"/>
 

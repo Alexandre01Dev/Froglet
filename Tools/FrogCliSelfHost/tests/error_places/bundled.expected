@@ -1,0 +1,5 @@
+count 0, double 0
+error FLET3301: std.dom needs a page: build the logic with frog build --lib (a page host) or frog build --target web.
+    --> <std.ui>:299:9
+error: Runtime error
+exit 2

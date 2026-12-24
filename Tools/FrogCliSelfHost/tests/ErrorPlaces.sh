@@ -24,11 +24,16 @@ check() { # <what it says> <got> <wanted>
 
 for file in *.expected; do
     name=${file%.expected}
-    case $name in sums_test | refused) continue ;; esac
+    case $name in sums_test | refused | bundled) continue ;; esac
     "$frog" run "$name.flet" > "$name.out" 2>&1
     echo "exit $?" >> "$name.out"
     check "$name.flet" "$name.out" "$file"
 done
+
+"$frog" run bundled.flet > bundled.all 2>&1
+echo "exit $?" >> bundled.all
+sed -n '/^count/,$p' bundled.all > bundled.out
+check "bundled.flet, after the compiler's warning" bundled.out bundled.expected
 
 "$frog" run --release lines.flet > lines.fast 2>&1
 echo "exit $?" >> lines.fast

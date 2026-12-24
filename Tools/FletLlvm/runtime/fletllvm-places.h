@@ -56,6 +56,10 @@ static int64_t fletllvm_place_number(const char **at) {
     }
 }
 
+/* What comes with frog, `<std.ui>`, is no file of the machine: `start` is the line and the column there, both from 0. */
+#define FLETLLVM_PLACE_COLUMNS 65536
+static bool fletllvm_place_comes_with_frog(const char *path) { return path[0] == '<'; }
+
 static bool fletllvm_place_of(int32_t site, FletLlvmSourcePlace *place) {
     if (fletllvm_places == NULL || site < 0)
         return false;
@@ -222,9 +226,15 @@ static void fletllvm_say_place(int32_t site, bool whole) {
     char *path = fletllvm_place_path(&place);
     if (path == NULL)
         return;
-    char *text = fletllvm_place_source(path);
+    char *text = fletllvm_place_comes_with_frog(path) ? NULL : fletllvm_place_source(path);
     if (text == NULL) {
-        fprintf(stderr, "  --> %s\n", fletllvm_place_shown(path, whole));
+        if (fletllvm_place_comes_with_frog(path)) {
+            long long there = (long long)(place.start / FLETLLVM_PLACE_COLUMNS) + 1;
+            fprintf(stderr, "%*s--> %s:%lld:%lld\n", snprintf(NULL, 0, "%lld", there) + 1, "", path, there,
+                (long long)(place.start % FLETLLVM_PLACE_COLUMNS) + 1);
+        } else {
+            fprintf(stderr, "  --> %s\n", fletllvm_place_shown(path, whole));
+        }
         free(path);
         return;
     }
