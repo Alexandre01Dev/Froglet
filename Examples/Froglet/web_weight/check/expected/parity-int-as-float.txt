@@ -1,0 +1,19 @@
+top 1.5
+argument 1.5 1.5 1.5 2.5 1.5 1.5 1.5 3.5
+result 1.5 1.5 0.5
+shown 1.5
+any 1.5
+closure 1.5
+value 1.5 1.5
+object 1.5 1.5 1.5 1.5
+field 2.5 3.5
+method 4.5
+default 1.5 2.5
+record 1.5 2.5 Spot(3, 5)
+enum 1.5 Circle(3)
+list 4.5 2 3
+map 1 2.5
+local 1.5 1
+variable 3.5 4 3.5
+math 1.5 3 3.5
+future Ok(1.5)

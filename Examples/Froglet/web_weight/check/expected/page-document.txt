@@ -1,0 +1,123 @@
+Pond HTML 2 true
+Deep pond
+true true 2 bold [P#first, P#second, B]
+one two bold P first wide true true true true DIV#card 8 8 0
+ONE P#un.a b
+b c true true false true true true z c e
+null false
+a "title" true false true
+false
+3 true true
+v
+false
+teal 4px
+--deep: 4px;
+typed false false false
+changed true true true
+true
+true
+before words after words words true
+said
+said again
+true
+[LIa, HR, BR, LIz]
+[HR, BR, LIz, LIa]
+3 0 list
+0
+2 2 za true true true 2 2
+0 2
+true
+made true true false
+10 20 10 20 30 40 40 60 0 0
+5 6 true true 0 0 0 0
+8 9 9
+a line
+! an error
+12
+[1, two]
+an element that is not there: FLET2012 Cannot cast null to 'Element'.
+a script: FLET3305 A script element cannot be created.
+a bad name: FLET3305 'a b' is not an element name.
+a handler: FLET3305 The attribute onclick is refused (event handler attributes and srcdoc).
+a script's address: FLET3305 The URL of href is refused (script and non-raster data: URLs).
+a script's address of a button: FLET3305 The attribute formaction is refused (event handler attributes and srcdoc).
+a data address: FLET3305 The URL of src is refused (script and non-raster data: URLs).
+a picture's address: data:image/png;base64,AA
+a style: FLET3305 A style with a script URL or a CSS expression is refused.
+a property: FLET3305 'co lor' is not a CSS property.
+a data name: FLET3305 'a-b' is not a dataset name (a hyphen before a lower-case letter).
+an attribute's name: FLET3305 '1a' is not an attribute name.
+the text of a style: FLET3305 The document's own elements stay where they are.
+a listener that is none: FLET2028 A listener must be a function.
+a timer that is none: FLET2028 A timer's callback must be a function.
+content of what has none: FLET3304 content is a template element's.
+Moshown seen big
+Alshown true
+send: pond a message
+/start ?q=1 #top 1 s0
+/next true 2
+back at /next -
+hash #deep true false
+the end of the file
+started 0
+zain a templatex1y2
+zain a templatey2w3 5
+two of one key: FLET3305 dom.list: two items have the key 'y'.
+at 0
+! [object Object]
+tick 1
+tick 2
+at 50
+pressed 1 click BUTTON#press BUTTON#press   false false true false false 0 3 4 0 0 0
+pressed 2 click BUTTON#press BUTTON#press Enter Enter false false false false true 0 0 0 0 0 0
+main heard click
+document heard click
+main heard click
+document heard click
+fails next
+! [object Object]
+input more
+resized
+back at /next s1
+hash  false false
+tick 3
+dump:
+<html data-form-factor="desktop" data-platform="web" lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>
+      "Deep pond"
+  <body>
+    <main class="wide" id="main">
+      <p class="z c e" data-long-name="v" id="first" src="data:image/png;base64,AA" title="a \"title\"">
+        "ONE"
+      <p id="second" style="--deep: 4px;">
+        "two"
+        <b>
+          "bold"
+      <input id="field" value="typed">
+      <input id="box" type="checkbox">
+      <button id="press" type="button">
+        "Press"
+      <ul id="list">
+        <li>
+          "z"
+        <li>
+          "a"
+        <li class="made">
+          <i>
+            "in a template"
+        <li data-key="y">
+          "y2"
+        <li data-key="w">
+          "w3"
+      <template id="mold">
+        #content
+          <li class="made">
+            <i>
+              "in a template"
+      <div data-mini-rect="10,20,30,40" id="card">
+        <span data-text="name">
+          "Al"
+        <em class="" data-attr-title="note" data-class-big="big" data-show="open" hidden="" title="">
+          "shown"

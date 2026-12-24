@@ -1,0 +1,33 @@
+// std.webgl: what the browser is handed (numbers, Lists, arrays), the arrays and the matrices, frames, and what answers later.
+include std.dom;
+include std.webgl;
+include std.webgl.names as GL;
+
+fun say(label: String, work: fun(): Any?) {
+    try { print("${label}: ${work()}"); } catch (e: Error) { print("${label}: ${e.code} ${e.message}"); }
+}
+fun numbers(a: Float32Array): String { List<String> l = []; for (i in 0..a.length) { l.add(a.get(i).toFixed(3)); }; return l.join(" "); }
+
+Element canvas = document.getElementById("canvas") as Element;
+WebGL2RenderingContext gl = webgl2(canvas) as WebGL2RenderingContext;
+print(gl.drawingBufferWidth, gl.drawingBufferHeight, webgl2(document.createElement("canvas"), {"antialias": false, "alpha": true}) == null);
+gl.clearColor(0.25, 1, 0, 1.0); gl.clear(GL.COLOR_BUFFER_BIT); gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+WebGLShader shader = gl.createShader(GL.VERTEX_SHADER) as WebGLShader; gl.shaderSource(shader, "void main() {}"); gl.compileShader(shader); print(gl.getShaderParameter(shader, GL.COMPILE_STATUS) ?? "-", gl.getShaderInfoLog(shader) ?? "-");
+Float32Array points = Float32Array([0, 0.5, 1]); WebGLBuffer? buffer = gl.createBuffer(); gl.bindBuffer(GL.ARRAY_BUFFER, buffer); gl.bufferData(GL.ARRAY_BUFFER, points, GL.STATIC_DRAW);
+
+Float32Array f = Float32Array(4); f.set(1, 2.5); f.setAll([1, 0.5], 2); print(numbers(f), f.length, f.get(1), typeOf(f.get(1)), numbers(f.part(1, 3)), f.part(2).length); f.fill(7); f.fill(1, 1, 2); print(numbers(f)); f.set(0, 0); print(f.asInts().get(0), f.asInts().length);
+Int32Array ints = Int32Array([1, -2, 3]); ints.set(0, 5); print(ints.get(0) + ints.get(1), typeOf(ints.get(0)), ints.length); Uint8Array bytes = Uint8Array(3); bytes.set(0, 300); bytes.fill(9, 1); print(bytes.get(0), bytes.get(2)); Uint16Array shorts = Uint16Array([65535, 1]); Uint32Array large = Uint32Array([4294967295]); print(shorts.get(0), large.get(0), Float32Array(points).length);
+say("past the end", fun(): Any? => f.get(4)); say("below the start", fun(): Any? { f.set(-1, 0); return 0; }); say("too many at once", fun(): Any? { f.setAll([1, 2], 3); return 0; }); say("a length below zero", fun(): Any? => Float32Array(-1)); say("a text in it", fun(): Any? => Float32Array(["4"])); say("a matrix of four", fun(): Any? { matrixProduct(f, f, f); return 0; });
+
+Float32Array place = Float32Array(16); Float32Array back = Float32Array(16); Float32Array both = Float32Array(16);
+matrixPlace(place, 1, 2, 3, 0.4, 0.5, 0.6, 2, 3, 0.5); print(numbers(place)); print(matrixInverse(back, place), matrixInverse(back, Float32Array(16))); matrixInverse(back, place); matrixProduct(both, place, back); print(numbers(both));
+Float32Array sight = Float32Array([1, 0, 0, 9, -1, 0, 0, 9, 0, 1, 0, 9, 0, -1, 0, 9, 0, 0, 1, 9, 0, 0, -1, 9, 0, 0, 5]); print(matrixReach(place, 0, 0, 0, 1, sight), matrixReach(place, 50, 0, 0, 1, sight)); say("a short sight", fun(): Any? => matrixReach(place, 0, 0, 0, 1, f));
+
+Element copy = document.getElementById("copy") as Element; copyPicture(canvas, copy, 20, 10); print(copy.getAttribute("width") ?? "-");
+var frames = 0;
+fun frame(time: Float) { frames += 1; print("frame", frames, typeOf(time)); if (frames < 3) { requestAnimationFrame(frame); }; }
+requestAnimationFrame(frame); const never = requestAnimationFrame(fun(t: Float) { print("never"); }); cancelAnimationFrame(never); print(lessMotion());
+onScreen(canvas, fun(seen: Bool) { print("on screen", seen); }); onPixels(canvas, fun(width: Int, height: Int) { print("pixels", width, height); }); onContent(document.body, fun() { print("content"); });
+loadBytes("/some", 100, fun(got: Uint8Array?) { print("bytes", got?.length ?? -1, got?.get(4) ?? -1); }); loadBytes("/none", 100, fun(got: Uint8Array?) { print("none", got == null); }); loadBytes("/long", 3, fun(got: Uint8Array?) { print("too long", got == null); });
+imageOf(Uint8Array([1, 2]), "image/png", fun(image: Any?) { print("picture", image != null); }); imageOf(Uint8Array([1, 2]), "text/html", fun(image: Any?) { print("no picture", image == null); });
+print("the end of the file");

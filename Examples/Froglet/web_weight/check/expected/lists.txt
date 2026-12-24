@@ -1,0 +1,39 @@
+[5, 3, 9, 1] 4 1 5 1 true false 2 -1 4
+[5, 9, 1, 4] 3 7 [5, 9, 1, 4]
+[9, 1] [5, 9] [1, 4] [5, 1] [4, 1, 9, 5] [1, 4] [] [] [5, 9, 1, 4]
+[1, 4, 5] 9 3
+[1, 4, -1, -1] false false
+[] 0
+[6, 2, 4] [3, 2] 6 4 3
+true false 32 [4, 5]
+161700 1 null
+each 3
+each 1
+[Apple, apple, fig, pear] Apple apple fig pear Appleapplefigpear
+[-0.5, 1, 2.5] 1 Int 1
+[[1, 2, 5], [9, 4]] [9, 4] 2
+[[77, 2, 5], [9, 4]] true
+[1, a, null, 2.5, [1], true] 6 1 false
+refused: FLET2501 List index must be an Int within bounds.
+refused: FLET2501 List index must be an Int within bounds.
+refused: FLET2507 last requires a non-empty List.
+refused: FLET2507 pop() requires a non-empty List.
+refused: FLET3002 removeAt index must be within the List bounds.
+refused: FLET2501 List index must be an Int within bounds.
+a place that is no Int: FLET2501 List index must be an Int within bounds.
+add: FLET2504 A collection cannot be modified while it is being iterated.
+removeAt: FLET2504 A collection cannot be modified while it is being iterated.
+clear: FLET2504 A collection cannot be modified while it is being iterated.
+pop: FLET2504 A collection cannot be modified while it is being iterated.
+sort: FLET2504 A collection cannot be modified while it is being iterated.
+truncate: FLET2504 A collection cannot be modified while it is being iterated.
+a place set: FLET2504 A collection cannot be modified while it is being iterated.
+resize: FLET2504 A collection cannot be modified while it is being iterated.
+nothing: 3 turns, [1, 2, 3]
+before 1
+0 77
+0 2
+0 5
+1 4
+once 6
+[0, 1, 2, 3, 4] [3, 2, 1]

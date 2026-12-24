@@ -1,0 +1,6 @@
+[
+  {"text": "#total"},
+  {"click": "#add"}, {"text": "#total"},
+  {"click": "#add"}, {"click": "#add"}, {"text": "#total"},
+  {"dump": true}
+]

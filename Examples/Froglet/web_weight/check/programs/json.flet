@@ -1,0 +1,17 @@
+// std.json: read, asked, written, decoded into a type and refused.
+include std.json as json;
+fun say(label: String, work: fun(): Any?) {
+    try { print("${label}: ${work()}"); } catch (e: Error) { print("${label}: ${e.code} ${e.message}"); }
+}
+record Point { x: Int, y: Float }
+record Frog { name: String, at: Point, tags: List<String>, sizes: Map<String, Int>, note: String?, awake: Bool }
+String text = "{\"name\": \"Mo\", \"at\": {\"x\": 3, \"y\": 1}, \"tags\": [\"a\", \"b\"], \"sizes\": {\"leg\": 4}, \"note\": null, \"awake\": true}";
+Frog mo = json.decode<Frog>(text); print(mo, mo.at.y, mo.tags.length, mo.sizes["leg"], json.encode(mo), json.decode<Frog>(json.encode(mo)) == mo);
+print(json.encode<List<Float>>([1, 2.5, 3.0]), json.encode<Map<String, List<Bool>>>({"k": [true, false]}), json.encode("q\"\n\\é"), json.encode(1), json.decode<List<Int>>("[1, 2]"), json.decode<Map<String, Float>>("{\"a\": 1}"));
+Json v = json.parse("{\"n\": -1.5e3, \"i\": 12345678901234567890, \"b\": 9007199254740993, \"l\": [1, \"two\", null, true, {\"k\": []}], \"u\": \"\\u00e9\\ud83d\\ude00\", \"n\": 7}");
+print(v.length, v.keys(), v.has("n"), v.has("q"), v.isObject, v.isArray, v.isNull);
+fun of(from: Json, key: String): Json { return from.get(key) as Json; }; fun nth(from: Json, i: Int): Json { return from.at(i) as Json; }
+print(of(v, "n").int, of(v, "n").float, of(v, "i").int, of(v, "i").text, of(v, "b").int, of(v, "u").text, of(v, "u").isString, of(v, "n").isNumber, of(v, "l").length, of(v, "l").items().length);
+print(nth(of(v, "l"), 0).int, nth(of(v, "l"), 1).text, nth(of(v, "l"), 2).isNull, nth(of(v, "l"), 3).bool, of(v, "l").at(9) == null, v.get("q") == null, nth(of(v, "l"), 4).get("k") != null, json.quote("a\tb"), json.tryParse("[1,") == null, json.tryParse("[1]") != null);
+for (bad in ["", "{", "[1,]", "{\"a\" 1}", "\"open", "01", "nul", "[1] 2", "\"\\x\"", "{\"a\": 1,}"]) { say("refused ${bad}", fun(): Any? => json.parse(bad)); }
+for (bad in ["{}", "{\"x\": \"a\", \"y\": 1}", "[]", "{\"x\": 1.5, \"y\": 1}"]) { say("not a Point: ${bad}", fun(): Any? => json.decode<Point>(bad)); }

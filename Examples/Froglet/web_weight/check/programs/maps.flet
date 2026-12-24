@@ -1,0 +1,47 @@
+// Map: its members, its order, every kind of key, what is refused, and a map changed while a loop goes through it.
+fun say(label: String, work: fun(): Any?) {
+    try { print("${label}: ${work()}"); } catch (e: Error) { print("${label}: ${e.code} ${e.message}"); }
+}
+record Place { x: Int, y: Int }
+record Named { name: String, at: Place }
+enum Side { Left, Right, At(Int) }
+struct Pair { var a: Int = 0; var b: Int = 0; }
+class Plain { var n: Int = 0; }
+class Tag { var id: Int; init(id: Int) { this.id = id; }; fun equals(other: Tag): Bool { return other.id == this.id; }; fun hashCode(): Int { return this.id; } }
+
+Map<String, Int> m = {"b": 2, "a": 1};
+print(m, m.length, m["a"], m.get("a") ?? 0, m.get("a", 9), m.get("z", 9), m.containsKey("b"), m.containsKey("z"), len(m));
+print("${m.get("z")}"); m["c"] = 3; m.set("a", 10); m["b"] += 5; print(m, m.remove("b"), m.remove("b"), m); m["b"] = 7; print(m);
+for (key in m) { print(key, m[key]); }; for (key, value in m) { print(key, value); }; for (_, value in m) { print(value); }
+print(m == {"a": 10, "c": 3, "b": 7}, m == {"a": 10}, {"a": 1} == {"a": 1.0}); m.clear(); print(m, m.length);
+Map<String, List<Int>> lists = {"l": [1]}; lists["l"].add(2); List<Int> empty = []; lists["n"] = empty; print(lists, lists["l"][1]);
+Map bare = { name: "frog", hp: 12 }; print(bare, bare["hp"] as Int + 1);
+
+Map<Int, String> ints = {1: "one", -1: "minus", 9007199254740993: "large"}; ints[0] = "zero"; print(ints, ints[-1], ints[9007199254740993], ints.containsKey(9007199254740992), ints.length);
+Map<Float, String> floats = {}; floats[0.5] = "half"; floats[2.0] = "two"; floats[2] = "still two"; floats[0.0] = "zero"; print(floats, floats[2.0], floats.containsKey(0.0), floats.length);
+Map<Bool, Int> bools = {true: 1, false: 0}; print(bools, bools[false]);
+Map<Place, String> places = {}; places[Place(x: 1, y: 2)] = "a"; places[Place(x: 1, y: 2)] = "b"; places[Place(x: 2, y: 1)] = "c"; print(places, places[Place(x: 2, y: 1)], places.length, places.containsKey(Place(x: 0, y: 0)));
+Map<Named, Int> deep = {}; deep[Named(name: "n", at: Place(x: 1, y: 1))] = 1; print(deep.containsKey(Named(name: "n", at: Place(x: 1, y: 1))), deep.containsKey(Named(name: "n", at: Place(x: 1, y: 2))));
+Map<Side, Int> sides = {}; sides[Side.Left] = 1; sides[Side.At(3)] = 3; sides[Side.At(3)] += 1; sides[Side.At(4)] = 4; print(sides, sides[Side.At(3)], sides.remove(Side.Left), sides.length);
+Map<Pair, Int> pairs = {}; Pair pair = Pair(); pair.a = 1; pairs[pair] = 1; Pair other = Pair(); other.a = 2; pairs[other] = 2; pairs[other] += 1; print(pairs, pairs.length, pairs.containsKey(Pair()));
+Plain one = Plain(); Plain two = Plain(); Map<Plain, Int> objects = {}; objects[one] = 1; objects[two] = 2; objects[one] = 3; print(objects.length, objects[one], objects.containsKey(Plain()));
+Map<Tag, Int> tags = {}; tags[Tag(1)] = 1; tags[Tag(1)] = 2; tags[Tag(2)] = 3; print(tags.length, tags[Tag(1)], tags.remove(Tag(2)), tags.containsKey(Tag(2)));
+Map<Any, String> any = {}; any[1] = "int"; any["1"] = "text"; any[1.0] = "float"; any[true] = "bool"; any[Place(x: 1, y: 1)] = "record"; print(any.length, any[1], any["1"], any[1.0], any[true]);
+for (key in any) { print(typeOf(key), key); }
+
+for (work in [fun(): Any? { return m["none"]; }, fun(): Any? { return ints[5]; }, fun(): Any? { return places[Place(x: 9, y: 9)]; }]) { say("no such key", work); }
+Any list = [1]; say("a List as a key", fun(): Any? { any[list] = "l"; return any.length; });
+Any? nothing = null; say("null as a key", fun(): Any? { Any map = any; map[nothing] = "n"; return any.length; });
+Any five = 5; say("a place of an Int", fun(): Any? => five["k"]); say("a place of an Int set", fun(): Any? { five["k"] = 1; return five; });
+fun changing(label: String, change: fun(Map<String, Int>): Void) {
+    say(label, fun(): Any? { Map<String, Int> v = {"a": 1, "b": 2}; var turns = 0; for (k in v) { turns += 1; change(v); }
+        return "${turns} turns, ${v}"; });
+    say(label + ", with values", fun(): Any? { Map<String, Int> v = {"a": 1, "b": 2}; var turns = 0; for (k, x in v) { turns += x; change(v); }
+        return "${turns}, ${v}"; });
+}
+changing("a key added", fun(v: Map<String, Int>) { v["c"] = 3; });
+changing("a key set", fun(v: Map<String, Int>) { v["a"] = 3; });
+changing("a key removed", fun(v: Map<String, Int>) { v.remove("b"); });
+changing("no key removed", fun(v: Map<String, Int>) { v.remove("z"); });
+changing("cleared", fun(v: Map<String, Int>) { v.clear(); });
+print({"dup": 1, "dup": 2}.length, {"x": 1}.filter((k, v) -> v > 5).length, {"x": 1, "y": 8}.filter((k, v) -> v > 5));

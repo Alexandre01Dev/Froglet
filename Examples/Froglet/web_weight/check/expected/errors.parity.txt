@@ -1,0 +1,38 @@
+error ZERO nothing
+broken the wheel is broken Broken the wheel is broken
+got 2
+thrown again: AGAIN nothing, again
+abZERO.
+in the loop 0 ZERO
+in the loop 0 ZERO
+returned 2 went through
+1
+2
+3
+from below: DEEP bottom
+panic: FLET2010 stop
+assert: FLET2011 not equal
+assert alone: FLET2011 Assertion failed
+from a constructor: NEW no
+from a closure: ZERO nothing
+passed on A
+-t: FLET2001 Unary '-' requires a number, found String.
+t * t: FLET2001 Operator '*' requires numeric operands, found String and String.
+a place of null: FLET2503 Type 'Null' does not support indexing.
+length of 5: FLET3004 Type 'Int' has no property 'length'.
+a loop over 5: FLET2503 Type 'Int' is not iterable.
+a List's place by a text: FLET2501 List index must be an Int within bounds.
+an Error's own: [C, m, true, Error(C): m]
+an argument: FLET2005 Parameter 'n' expects 'Int', but received 'String'.
+a result: FLET2012 Cannot cast a 'String' to 'Int'.
+kept: KEPT for later
+Error(KEPT): for later [Error(KEPT): for later] KEPT true
+a class of its own: Broken door
+lid
+thrown after a try: ZERO nothing
+thrown after a loop's try: Broken the wheel is broken
+inner the wheel is broken
+thrown again alone: ZERO nothing
+the inner thrown again: Broken the wheel is broken
+14
+end

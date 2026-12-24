@@ -1,0 +1,7 @@
+3 hello a! 1 4
+add: 42
+greet: hello page?
+total: 3
+later: 8
+add: FLET2005
+nowhere: undefined

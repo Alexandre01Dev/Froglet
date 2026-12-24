@@ -1,0 +1,28 @@
+// The order things happen in: operands, arguments, places and fields are read left to right and once; `and` and `or` stop early;
+// loops in loops with break, continue and return; match and if as values; variables of the same name.
+var trace = "";
+fun t(name: String, value: Int): Int { trace += name; return value; }
+fun b(name: String, value: Bool): Bool { trace += name; return value; }
+fun show(label: String, value: Any?) { print(label, "${value}", trace); trace = ""; }
+class Pot { var n: Int = 1; var l: List<Int> = []; fun self(name: String): Pot { trace += name; return this; }; fun add(v: Int): Pot { this.n += v; return this; } }
+fun three(a: Int, b: Int, c: Int): Int { trace += "call"; return a * 100 + b * 10 + c; }
+
+show("sum", t("a", 1) + t("b", 2) * t("c", 3) - t("d", 4)); show("call", three(t("a", 1), t("b", 2), t("c", 3))); show("named", three(c: t("c", 3), a: t("a", 1), b: t("b", 2)));
+show("and", b("a", false) && b("b", true)); show("or", b("a", true) || b("b", false)); show("mixed", b("a", false) || b("b", true) && !b("c", false)); show("both", b("a", true) && b("b", true));
+List<Int> l = [1, 2, 3]; l[t("i", 1)] += t("v", 5); show("a place", l); l[t("i", 0)] = l[t("j", 2)] + t("v", 1); show("two places", l); Map<String, Int> m = {"k": 1}; m["k"] = t("a", 2) + m["k"]; show("a key", m);
+Pot pot = Pot(); pot.self("p").n += t("v", 4); show("a field", pot.n); pot.self("p").add(t("a", 1)).add(t("b", 2)); show("a chain", pot.n); show("a List", [t("a", 1), t("b", 2)]); show("a Map", {"x": t("a", 1), "y": t("b", 2)});
+show("if", if (b("c", true)) t("y", 1) else t("n", 2)); show("match", match (t("m", 2)) { 1 => t("one", 1), 2 => t("two", 2), _ => t("other", 3) }); Int? none = null; show("??", none ?? t("d", 9)); Int? some = 4; show("?? kept", some ?? t("d", 9));
+show("text", "${t("a", 1)}-${t("b", 2)}"); show("nested", three(three(1, 2, 3), if (b("c", false)) 1 else t("e", 2), [t("f", 3), 4][0]));
+
+var out = ""; for (i in 0..5) { if (i == 1) { continue; }; for (j in 0..5) { if (j == 2) { continue; }; if (j > i) { break; }; if (i == 4 && j == 3) { break; }; out += str(i) + str(j) + " "; } }; print(out);
+fun find(rows: List<List<Int>>, wanted: Int): String { for (y in 0..rows.length) { var x = 0; while (x < rows[y].length) { if (rows[y][x] == wanted) { return "${y},${x}"; }; x += 1; } }; return "none"; }; print(find([[1, 2], [3, 4, 5]], 5), find([[1]], 2));
+fun kinds(items: List): String { var said = ""; for (item in items) { match (item) { Int n => { if (n < 0) { said += "stop"; break; }; said += "int" + str(n); }, String s => { if (s == "") { continue; }; said += s; }, _ => { said += "?"; } }; said += ";"; }; return said; }; print(kinds([1, "a", "", 2.5, [1], -1, 7]));
+var n = 100; var steps = 0; while (true) { steps += 1; if (n == 1) { break; } else if (n % 2 == 0) { n = Int(n / 2); } else { n = n * 3 + 1; } }; print(steps);
+var x = 1; { var x = 2; { var x = 3; print(x); }; print(x); }; print(x); for (x in 7..8) { print(x); }; print(x);
+fun many(n: Int): Int { var a = n; var b = a + 1; var c = b + a; if (c > 10) { var d = c - 10; a = d; } else if (c > 5) { a = c * 2; b = a - 1; } else { while (c > 0) { c -= 1; a += c; } }; return a * 10000 + b * 100 + c; }; for (v in [1, 2, 3, 4, 9]) { print(many(v)); }
+fun levels(n: Int): String { return if (n < 0) "below" else if (n == 0) "zero" else if (n < 10) (if (n % 2 == 0) "even" else "odd") else "large"; }; print([-1, 0, 4, 5, 50].map(v -> levels(v)).collect());
+fun acker(m: Int, n: Int): Int { if (m == 0) { return n + 1; }; if (n == 0) { return acker(m - 1, 1); }; return acker(m - 1, acker(m, n - 1)); }; print(acker(2, 3));
+var left = 1; var right = 2; const held = left; left = right; right = held; print(left, right); Int p; if (left > right) { p = 5; } else { p = 6; }; print(p);
+print(1 + 2 * 3 - 4 + (5 - 6) * (7 + 8 * (9 - 10)) - -3, (1 - 2) - (3 - 4), 2 - (3 - 4) * 5, !(1 < 2) == false, -(-(3)), 10 - 3 - 2, 100 / 10 / 5);
+for (i in 5..0 step -2) { out = "${i}${out}"; }; print(out.length, out.substring(0, 6));; for (i in 0..0) { print("never"); }; for (i in 3..1) { print("never"); }
+fun nothing(): Void { if (left == 2) { return; }; print("never"); }; nothing(); var log: List<String> = []; for (i in 0..3) { log.add(match (i) { 0 => "zero", 1 => "one", _ => "more" }); }; print(log);

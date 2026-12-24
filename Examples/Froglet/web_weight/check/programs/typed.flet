@@ -1,0 +1,23 @@
+// What a declared type holds a value to when it runs: arguments, results, variables, fields and items; the integers of a fixed
+// width; Float32; lengths; casts; and the types a value says it is.
+fun say(label: String, work: fun(): Any?) {
+    try { print("${label}: ${work()}"); } catch (e: Error) { print("${label}: ${e.code} ${e.message}"); }
+}
+Any text = "t"; Any five = 5; Any half = 0.5; Any yes = true; Any list = [1, "a"]; Any map = {"k": 1}; Any big = 9007199254740993; Any nine = 900;
+record R { a: Int, f: Float }; class C { var n: Int = 0; var f: Float = 0; var t: String = ""; }; enum E { One, Two(Int) }; class D extends C { }
+fun int(v: Int): Int { return v; }; fun float(v: Float): Float { return v; }; fun string(v: String): String { return v; }; fun bool(v: Bool): Bool { return v; }; fun ints(v: List<Int>): Int { return v.length; }
+fun maybe(v: Int?): String { return if (v == null) "null" else "some"; }; fun object(v: C): Int { return v.n; }; fun result(v: Any): Int { Any r = v; return r; }
+Any fInt = int; Any fFloat = float; Any fString = string; Any fBool = bool; Any fInts = ints; Any fMaybe = maybe; Any fObject = object; Any fResult = result;
+for (v in [text, five, half, yes, list, map, big]) {
+    say("Int of ${v}", fun(): Any? => fInt(v)); say("Float of ${v}", fun(): Any? => fFloat(v)); say("String of ${v}", fun(): Any? => fString(v)); say("Bool of ${v}", fun(): Any? => fBool(v));
+    say("result ${v}", fun(): Any? => fResult(v)); say("variable", fun(): Any? { Int i = v; return i; }); say("cast", fun(): Any? { return v as Int; }); say("kind", fun(): Any? => typeOf(v));
+}
+say("ints", fun(): Any? => fInts([1, 2])); say("not ints", fun(): Any? => fInts(five)); say("maybe", fun(): Any? => [fMaybe(5), fMaybe(null)]); say("not maybe", fun(): Any? => fMaybe("x")); say("an object", fun(): Any? => fObject(D())); say("not an object", fun(): Any? => fObject(R(a: 1, f: 2)));
+print(fFloat(5), typeOf(fFloat(5)), float(3), typeOf(R(a: 1, f: 2).f)); C c = C(); c.f = 4; print(typeOf(c.f), c.f); say("a field", fun(): Any? { Any o = c; c.n = five as Int; c.t = text as String; return [c.n, c.t]; });
+List<Float> floats = [1, 2.5]; floats.add(3); print(floats, typeOf(floats[2])); List<Int> only = [1]; say("an item", fun(): Any? { only.add(text as Int); return only; });
+Int8 a = 127; UInt8 b = 255; Int16 s = 32767; UInt16 u = 65535; Int32 i = 2147483647; UInt32 w = 4294967295; UInt64 q = 9223372036854775807; Float32 f32 = 0.1; print(a, b, s, u, i, w, q, f32, typeOf(a), typeOf(b), typeOf(i), typeOf(q), typeOf(f32));
+say("Int8", fun(): Any? { Int8 x = a + 1; return x; }); say("UInt8", fun(): Any? { UInt8 x = b + 1; return x; }); say("UInt8 below", fun(): Any? { UInt8 x = b - 256; return x; }); say("Int16", fun(): Any? { Int16 x = s + 1; return x; }); say("UInt16", fun(): Any? { UInt16 x = u + 1; return x; });
+say("Int32", fun(): Any? { Int32 x = i + 1; return x; }); say("UInt32", fun(): Any? { UInt32 x = w + 1; return x; }); say("from Int", fun(): Any? { UInt8 x = nine; return x; }); say("sum", fun(): Any? => a + b + i); say("bytes", fun(): Any? { List<UInt8> l = [1, 2]; l.add(nine); return l; });
+print(f32 + 0.2, f32 * 2);
+print(12px, 3px + 4px, 2 * 1.5rem, -4px, 6px / 4, 1fr, 4px == 4px, 4px < 5px, (12px).value, (12px).unit, typeOf(4px)); say("two units", fun(): Any? { Any p = 1px; Any r = 1rem; return p + r; });
+for (v in [text, five, half, yes, list, map, R(a: 1, f: 1), C(), D(), E.One, E.Two(2), int, 4px]) { print(typeOf(v), v is Int, v is Float, v is String, v is Bool, v is List, v is List<Int>, v is Map, v is R, v is C, v is D, v is E, v is Error, v is Any); }

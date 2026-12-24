@@ -1,0 +1,34 @@
+// async functions: the order things happen in, await in loops, in try and in expressions, sleep and its cancel, then, Futures made
+// and gathered, async methods and closures, and what fails.
+fun log(text: Any) { print(text); }
+async fun after(ms: Duration, name: String): String { await sleep(ms); print("woke", name); return name; }
+async fun plain(n: Int): Int { return n + 1; }
+async fun fails(name: String): Int { await sleep(1ms); throw Error("FAILS", name); }
+class Pond { var frogs: Int = 0; async fun add(n: Int): Int { await sleep(1ms); this.frogs += n; return this.frogs; } }
+async fun loops(): Int { var total = 0; for (i in 0..3) { total += await plain(i); }; while (total < 10) { total += await plain(total); if (total > 8) { break; } }; return total; }
+async fun guarded(): String { try { await fails("inner"); return "never"; } catch (e: Error) { return e.code + " " + e.message; } }
+async fun between(): Int { try { return await plain(1); } finally { print("finally of between"); } }
+async fun all() {
+    print("one", await plain(1), await plain(2) * 10, [await plain(3), await plain(4)]);
+    print("loops", await loops()); print("guarded", await guarded()); print("between", await between());
+    const slow = after(30ms, "slow"); const quick = after(10ms, "quick"); print("both started"); print(await quick, await slow);
+    print("all", await Future.all([after(5ms, "a"), after(2ms, "b")])); print("any", await Future.any([after(9ms, "late"), after(3ms, "early")]));
+    Pond pond = Pond(); print("pond", await pond.add(2), await pond.add(3), pond.frogs);
+    const f = async fun(n: Int): Int { await sleep(1ms); return n * 3; }; print("closure", await f(5));
+    const s = sleep(50ms); print("cancel", s.cancel(), s.cancel()); const done = plain(5); print(typeOf(done), await done, await done);
+    try { await Future.failed(Error("MADE", "by hand")); } catch (e: Error) { print(e.code, e.message); }; print("resolved", await Future.resolved(7));
+    try { await Future.all([plain(1), fails("in all")]); } catch (e: Error) { print("all fails", e.code, e.message); }
+    var started = now(); await sleep(100ms); print("a tenth of a second", now() - started >= 90ms);
+    print("end of all");
+}
+// A Future completed by hand: later, once more, and at once with a failure.
+fun(Result<Int, Error>): Void complete = fun(r: Result<Int, Error>) { print("not yet"); };
+const made = Future.from(fun(done: fun(Result<Int, Error>): Void) { complete = done; }); made.then(fun(r) { print("made by hand", r); }); complete(Ok(5));
+try { complete(Ok(6)); print("completed twice"); } catch (e: Error) { print(e.code, e.message); }
+const refused = Future.from(fun(done: fun(Result<Int, Error>): Void) { done(Err(Error("BY_HAND", "a failure"))); });
+async fun both() { try { print(await made, await refused); } catch (e: Error) { print("both", e.code, e.message); } }
+both();
+plain(41).then(fun(r) { print("then", r); });
+fails("told").then(fun(r) { print("then of a failure", r); });
+all().then(fun(r) { print("last"); });
+print("the end of the file comes first");

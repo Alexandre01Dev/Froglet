@@ -1,0 +1,51 @@
+5 5
+7 [1, 7, 3]
+8 {k: 8}
+9 9
+6 6
+5 [5, 7, 3] 7 16
+12 12
+P(1, 2) P(3, 2) true
+4
+[4, 2]
+{a: 1, b: 8} [4, 2] 2
+first: 3
+isEmpty: [false, false, false]
+true false
+remove: [1, 2]
+keys: [a]
+sort: [2, 1]
+get of a List: FLET3004 Type 'List' has no method 'get'.
+set of a List: FLET3004 Type 'List' has no method 'set'.
+front of a List: FLET3004 Type 'List' has no property 'front'.
+then of a List: FLET3004 Type 'List' has no method 'then'.
+a member of null: FLET3004 Type 'Null' has no property 'message'.
+a method of null: FLET3004 Type 'Null' has no method 'clear'.
+toFixed(21): FLET3002 toFixed expects a number of digits from 0 to 20.
+toFixed of a text: FLET3004 Type 'String' has no method 'toFixed'.
+min of a List of texts: FLET3002 min expects a collection of numbers, but it holds a 'String'.
+max of a number: FLET3002 max with one argument expects a List, Set or Deque of numbers, but received 'Int'.
+clamp of a Float: FLET3002 clamp requires minimum <= maximum, neither of them NaN, but received 0.9 and 0.1.
+len of 5: FLET3002 len expects a String or a collection, but received 'Int'.
+min of an empty List: FLET2507 min() requires a non-empty collection.
+1 2.5
+two names over a List: FLET2503 Type 'List' has no values to iterate: for (key, value in …) takes a Map, SortedMap or PersistentMap.
+a slice of 5: FLET2503 Type 'Int' does not support slicing.
+a slice of step 0: FLET2506 A List slice step cannot be zero.
+a slice of a text: FLET2503 Type 'String' does not support slicing.
+join by 1: FLET3002 join expects a List of Strings.
+a text's place by a text: FLET2501 String index must be an Int within bounds.
+get of a Map: 1
+sleep of a text: FLET3002 sleep needs a Duration such as 250ms.
+fromUtf8 of 300: FLET2005 fromUtf8 expects bytes from 0 to 255; element 0 is not one.
+then of a Future held as Any: asked
+then with what is no function: FLET2028 then needs a function of the runtime that runs it.
+a length by zero: FLET2002 Division by zero.
+lengths of two units compared: FLET2001 Length comparison requires matching units.
+12 P(1, 2) Two(3) 1.5 PersistentList[1] 9007199254740993 - - true 11
+80 3160 40
+70 64 -1 33
+false false
+project: FLET3006 std.project: a web page cannot run frog.
+unbound: FLET3006 std.unbound: a web page cannot run unbound-electron.
+later: Ok(1)

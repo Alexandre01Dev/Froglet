@@ -1,0 +1,14 @@
+[
+  {"dump": true},
+  {"click": "#abc"}, {"count": "#rows li"}, {"text": "#words"},
+  {"click": "#row-b"},
+  {"click": "#open"},
+  {"input": "#typed", "text": "frog"}, {"text": "#echo"},
+  {"dump": true},
+  {"click": "#mixed"},
+  {"dump": true},
+  {"click": "#less"}, {"text": "#rows"}, {"text": "#plain"},
+  {"click": "#open"},
+  {"click": "#none"},
+  {"dump": true}
+]

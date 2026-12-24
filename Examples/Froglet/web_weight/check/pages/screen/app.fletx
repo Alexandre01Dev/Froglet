@@ -1,0 +1,47 @@
+// A screen with all that std.ui does: state, derived values, effects that end with what showed them, a store, rows kept by
+// their key when they are added, moved, changed and removed, conditions, components with defaults and children, attributes of
+// every kind, styles with variants, and a drawing in SVG.
+include std.dom;
+include std.ui;
+include board as board;
+include "app.moss" as s;
+
+fun Badge(text: String, strong: Bool = false, children: List<Node> = []): Node {
+    return <span class="badge" data-strong={strong} aria-label={"badge " + text}>{text}{children}</span>;
+}
+
+fun RowView(row: board.Row, onPick: fun(String): Void): Node {
+    effect { print("row effect", row.id, board.selected() == row.id); }
+    return <li id={"row-" + row.id} class={s.row(selected: board.selected() == row.id, size: if (row.size > 2) RowSize.large else RowSize.medium)} onClick={fun(e: Event) { onPick(row.id); }}>{row.label} {row.size}</li>;
+}
+
+fun Drawing(width: Int): Node {
+    return <svg width={width} height="20" viewBox="0 0 40 20"><g transform="translate(1 1)"><rect x="0" y="0" width={width / 2} height="10"/><path d="M0 0L10 10"/></g></svg>;
+}
+
+fun make(id: String, size: Int = 1): board.Row { return board.Row(id: id, label: id.toUpper(), size: size); }
+
+export fun App(): Node {
+    state typed = "";
+    state open = false;
+    state count = 0;
+    derived half = count / 2;
+    derived words = "${count} rows, ${half}";
+    effect { print("count", count, words); }
+    effect { if (open) { print("typed", typed); } }
+    fun pick(id: String): Void { board.setSelected(id); }
+    fun put(rows: List<board.Row>) { board.setRows(rows); count = rows.length; }
+    return <main class={s.page} style={{"max-width": "40rem", "--gap": "2px"}}>
+        <input id="typed" type="text" value={typed} placeholder="type" disabled={count > 3} onInput={fun(e: Event) { typed = (e.target as Element).value; }}/>
+        <p id="echo" title={if (typed == "") null else typed}>{typed} &amp; {typed.length}</p>
+        <button id="open" type="button" aria-pressed={open} onClick={fun(e: Event) { open = !open; }}>{if (open) "Close" else "Open"}</button>
+        <button id="abc" type="button" onClick={fun(e: Event) { put([make("a"), make("b"), make("c")]); }}>abc</button>
+        <button id="mixed" type="button" onClick={fun(e: Event) { put([make("d"), make("c"), make("b", 3), make("a")]); }}>dcba</button>
+        <button id="less" type="button" onClick={fun(e: Event) { put([make("b", 3), make("d")]); }}>bd</button>
+        <button id="none" type="button" onClick={fun(e: Event) { put([]); flush(); print("flushed", document.querySelectorAll("li").length); }}>none</button>
+        <ul id="rows">{for (row in board.rows()) key(row.id) <RowView row={row} onPick={pick}/>}</ul>
+        <ol id="plain">{for (i in 0..count) <li>{i}</li>}</ol>
+        {if (open) <section id="more"><Badge text="one" strong/><Badge text="two">and <b>three</b></Badge><Drawing width={20 + count}/></section> else <em id="closed">closed</em>}
+        <p id="words">{words}{if (count > 2) <i> many</i>}</p>
+    </main>;
+}

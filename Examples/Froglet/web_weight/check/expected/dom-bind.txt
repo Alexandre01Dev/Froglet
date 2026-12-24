@@ -1,0 +1,446 @@
+7
+true
+-
+>HELLO world
+0
+dump:
+<html data-form-factor="desktop" data-platform="web">
+  <head>
+    <title>
+      "t"
+  <body>
+    <div class="paid" data-attr-title="name" data-class-paid="paid" id="card" title="Pens">
+      <h1 data-text="name">
+        "Pens"
+      <p data-show="paid">
+        "paid"
+      <span data-text="customer.city">
+        "Lyon"
+      <a data-attr-href="link" href="https://x.test/a">
+        "x"
+      <template>
+        #content
+          <b data-text="name">
+            "kept"
+    <ul id="rows">
+      <li id="own">
+        "not the list's"
+      <li data-key="a">
+        <b data-text="name">
+          "A"
+        <i data-class-many="many" data-text="qty">
+          "1"
+      <li data-key="b">
+        <b data-text="name">
+          "B"
+        <i class="many" data-class-many="many" data-text="qty">
+          "2"
+      <li data-key="c">
+        <b data-text="name">
+          "C"
+        <i class="many" data-class-many="many" data-text="qty">
+          "3"
+    <ul id="tags">
+      <li data-key="x">
+        "x"
+      <li data-key="y">
+        "y"
+    <p id="t">
+      ">"
+      "HELLO"
+      "world"
+      "<b>not markup</b>"
+      "["
+      <em>
+    <template id="row">
+      #content
+        <li>
+          <b data-text="name">
+          <i data-class-many="many" data-text="qty">
+(a message of the host: left out)
+dump:
+<html data-form-factor="desktop" data-platform="web">
+  <head>
+    <title>
+      "t"
+  <body>
+    <div class="paid" data-attr-title="name" data-class-paid="paid" id="card" title="Pens">
+      <h1 data-text="name">
+        "Pens"
+      <p data-show="paid">
+        "paid"
+      <span data-text="customer.city">
+        "Lyon"
+      <a data-attr-href="link" href="https://x.test/a">
+        "x"
+      <template>
+        #content
+          <b data-text="name">
+            "kept"
+    <ul id="rows">
+      <li id="own">
+        "not the list's"
+      <li data-key="a">
+        <b data-text="name">
+          "A"
+        <i data-class-many="many" data-text="qty">
+          "1"
+      <li data-key="b">
+        <b data-text="name">
+          "B"
+        <i class="many" data-class-many="many" data-text="qty">
+          "2"
+      <li data-key="c">
+        <b data-text="name">
+          "C"
+        <i class="many" data-class-many="many" data-text="qty">
+          "3"
+    <ul id="tags">
+      <li data-key="x">
+        "x"
+      <li data-key="y">
+        "y"
+    <p id="t">
+      ">"
+      "HELLO"
+      "world"
+      "<b>not markup</b>"
+      "["
+      <em>
+    <template id="row">
+      #content
+        <li>
+          <b data-text="name">
+          <i data-class-many="many" data-text="qty">
+(a message of the host: left out)
+dump:
+<html data-form-factor="desktop" data-platform="web">
+  <head>
+    <title>
+      "t"
+  <body>
+    <div class="paid" data-attr-title="name" data-class-paid="paid" id="card" title="Pens">
+      <h1 data-text="name">
+        "Pens"
+      <p data-show="paid">
+        "paid"
+      <span data-text="customer.city">
+        "Lyon"
+      <a data-attr-href="link" href="https://x.test/a">
+        "x"
+      <template>
+        #content
+          <b data-text="name">
+            "kept"
+    <ul id="rows">
+      <li id="own">
+        "not the list's"
+      <li data-key="a">
+        <b data-text="name">
+          "A"
+        <i data-class-many="many" data-text="qty">
+          "1"
+      <li data-key="b">
+        <b data-text="name">
+          "B"
+        <i class="many" data-class-many="many" data-text="qty">
+          "2"
+      <li data-key="c">
+        <b data-text="name">
+          "C"
+        <i class="many" data-class-many="many" data-text="qty">
+          "3"
+    <ul id="tags">
+      <li data-key="x">
+        "x"
+      <li data-key="y">
+        "y"
+    <p id="t">
+      ">"
+      "HELLO"
+      "world"
+      "<b>not markup</b>"
+      "["
+      <em>
+    <template id="row">
+      #content
+        <li>
+          <b data-text="name">
+          <i data-class-many="many" data-text="qty">
+(a message of the host: left out)
+(a message of the host: left out)
+dump:
+<html data-form-factor="desktop" data-platform="web">
+  <head>
+    <title>
+      "t"
+  <body>
+    <div class="paid" data-attr-title="name" data-class-paid="paid" id="card" title="Pens">
+      <h1 data-text="name">
+        "Pens"
+      <p data-show="paid">
+        "paid"
+      <span data-text="customer.city">
+        "Lyon"
+      <a data-attr-href="link" href="https://x.test/a">
+        "x"
+      <template>
+        #content
+          <b data-text="name">
+            "kept"
+    <ul id="rows">
+      <li id="own">
+        "not the list's"
+      <li data-key="a">
+        <b data-text="name">
+          "A"
+        <i data-class-many="many" data-text="qty">
+          "1"
+      <li data-key="b">
+        <b data-text="name">
+          "B"
+        <i class="many" data-class-many="many" data-text="qty">
+          "2"
+      <li data-key="c">
+        <b data-text="name">
+          "C"
+        <i class="many" data-class-many="many" data-text="qty">
+          "3"
+    <ul id="tags">
+      <li data-key="x">
+        "x"
+      <li data-key="y">
+        "y"
+    <p id="t">
+      ">"
+      "HELLO"
+      "world"
+      "<b>not markup</b>"
+      "["
+      <em>
+    <template id="row">
+      #content
+        <li>
+          <b data-text="name">
+          <i data-class-many="many" data-text="qty">
+(a message of the host: left out)
+(a message of the host: left out)
+dump:
+<html data-form-factor="desktop" data-platform="web">
+  <head>
+    <title>
+      "t"
+  <body>
+    <div class="paid" data-attr-title="name" data-class-paid="paid" id="card" title="Pens">
+      <h1 data-text="name">
+        "Pens"
+      <p data-show="paid">
+        "paid"
+      <span data-text="customer.city">
+        "Lyon"
+      <a data-attr-href="link" href="https://x.test/a">
+        "x"
+      <template>
+        #content
+          <b data-text="name">
+            "kept"
+    <ul id="rows">
+      <li id="own">
+        "not the list's"
+      <li data-key="a">
+        <b data-text="name">
+          "A"
+        <i data-class-many="many" data-text="qty">
+          "1"
+      <li data-key="b">
+        <b data-text="name">
+          "B"
+        <i class="many" data-class-many="many" data-text="qty">
+          "2"
+      <li data-key="c">
+        <b data-text="name">
+          "C"
+        <i class="many" data-class-many="many" data-text="qty">
+          "3"
+    <ul id="tags">
+      <li data-key="x">
+        "x"
+      <li data-key="y">
+        "y"
+    <p id="t">
+      ">"
+      "HELLO"
+      "world"
+      "<b>not markup</b>"
+      "["
+      <em>
+    <template id="row">
+      #content
+        <li>
+          <b data-text="name">
+          <i data-class-many="many" data-text="qty">
+(a message of the host: left out)
+dump:
+<html data-form-factor="desktop" data-platform="web">
+  <head>
+    <title>
+      "t"
+  <body>
+    <div class="paid" data-attr-title="name" data-class-paid="paid" id="card" title="Pens">
+      <h1 data-text="name">
+        "Pens"
+      <p data-show="paid">
+        "paid"
+      <span data-text="customer.city">
+        "Lyon"
+      <a data-attr-href="link" href="https://x.test/a">
+        "x"
+      <template>
+        #content
+          <b data-text="name">
+            "kept"
+    <ul id="rows">
+      <li id="own">
+        "not the list's"
+      <li data-key="a">
+        <b data-text="name">
+          "A"
+        <i data-class-many="many" data-text="qty">
+          "1"
+      <li data-key="b">
+        <b data-text="name">
+          "B"
+        <i class="many" data-class-many="many" data-text="qty">
+          "2"
+      <li data-key="c">
+        <b data-text="name">
+          "C"
+        <i class="many" data-class-many="many" data-text="qty">
+          "3"
+    <ul id="tags">
+      <li data-key="x">
+        "x"
+      <li data-key="y">
+        "y"
+    <p id="t">
+      ">"
+      "HELLO"
+      "world"
+      "<b>not markup</b>"
+      "["
+      <em>
+    <template id="row">
+      #content
+        <li>
+          <b data-text="name">
+          <i data-class-many="many" data-text="qty">
+(a message of the host: left out)
+dump:
+<html data-form-factor="desktop" data-platform="web">
+  <head>
+    <title>
+      "t"
+  <body>
+    <div class="paid" data-attr-title="name" data-class-paid="paid" id="card" title="Pens">
+      <h1 data-text="name">
+        "Pens"
+      <p data-show="paid">
+        "paid"
+      <span data-text="customer.city">
+        "Lyon"
+      <a data-attr-href="link" href="https://x.test/a">
+        "x"
+      <template>
+        #content
+          <b data-text="name">
+            "kept"
+    <ul id="rows">
+      <li id="own">
+        "not the list's"
+      <li data-key="a">
+        <b data-text="name">
+          "A"
+        <i data-class-many="many" data-text="qty">
+          "1"
+      <li data-key="b">
+        <b data-text="name">
+          "B"
+        <i class="many" data-class-many="many" data-text="qty">
+          "2"
+      <li data-key="c">
+        <b data-text="name">
+          "C"
+        <i class="many" data-class-many="many" data-text="qty">
+          "3"
+    <ul id="tags">
+      <li data-key="x">
+        "x"
+      <li data-key="y">
+        "y"
+    <p id="t">
+      ">"
+      "HELLO"
+      "world"
+      "<b>not markup</b>"
+      "["
+      <em>
+    <template id="row">
+      #content
+        <li>
+          <b data-text="name">
+          <i data-class-many="many" data-text="qty">
+(a message of the host: left out)
+dump:
+<html data-form-factor="desktop" data-platform="web">
+  <head>
+    <title>
+      "t"
+  <body>
+    <div class="paid" data-attr-title="name" data-class-paid="paid" id="card" title="Pens">
+      <h1 data-text="name">
+        "Pens"
+      <p data-show="paid">
+        "paid"
+      <span data-text="customer.city">
+        "Lyon"
+      <a data-attr-href="link" href="https://x.test/a">
+        "x"
+      <template>
+        #content
+          <b data-text="name">
+            "kept"
+    <ul id="rows">
+      <li id="own">
+        "not the list's"
+      <li data-key="a">
+        <b data-text="name">
+          "A"
+        <i data-class-many="many" data-text="qty">
+          "1"
+      <li data-key="b">
+        <b data-text="name">
+          "B"
+        <i class="many" data-class-many="many" data-text="qty">
+          "2"
+      <li data-key="c">
+        <b data-text="name">
+          "C"
+        <i class="many" data-class-many="many" data-text="qty">
+          "3"
+    <ul id="tags">
+      <li data-key="x">
+        "x"
+      <li data-key="y">
+        "y"
+    <p id="t">
+      ">"
+      "HELLO"
+      "world"
+      "<b>not markup</b>"
+      "["
+      <em>
+    <template id="row">
+      #content
+        <li>
+          <b data-text="name">
+          <i data-class-many="many" data-text="qty">

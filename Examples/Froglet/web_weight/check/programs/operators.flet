@@ -1,0 +1,65 @@
+// Arithmetic, comparison and logic: Int up to 64 bits (a page keeps it as a number, then as a BigInt), Float, mixes of both,
+// what divides by zero or leaves the range, the order operands are computed in, and compound assignment.
+fun say(label: String, work: fun(): Any?) {
+    try { print("${label}: ${work()}"); } catch (e: Error) { print("${label}: ${e.code} ${e.message}"); }
+}
+fun of(v: Any): Any { return v; } // a value whose type is only known when it runs
+
+Int a = 7; Int b = -2; Int zero = 0; Float nothing = 0.0;
+print(a + b, a - b, a * b, a / b, a % b, -a, -a / 2, -a % 3, 7 / 2, 7 % -3);
+print(7.0 / 2, 7 / 2.0, 7.5 % 2, -7.5 % 2, 0.1 + 0.2, 1.0, -0.0, 0.0001, 0.00001234, 100000000000000000.0, 123456789012345680.0, 1000000000000000000000000.0 * 10.0, 1.0 / 3);
+print(1 + 0.5, 2 * 1.5, 3 - 0.5, 2 == 2.0, 1 < 1.5, 2.0 >= 2, typeOf(1 + 1), typeOf(1 + 1.0), typeOf(2.0 * 2));
+
+// Around 2^53 and up to the ends of the 64-bit range.
+Int edge = 9007199254740991;
+print(edge, edge + 1, edge + 2, edge + 2 - 2, (edge + 2) * 2, (edge + 9) / 2, (edge + 9) % 10, -(edge + 2), -edge - 5);
+Int big = 9223372036854775807; Int low = -big - 1;
+print(big, low, big - 1, low + 1, big / 3, big % 1000, low / 2, big / big, big - big, typeOf(big), typeOf(big - big));
+print(3037000499 * 3037000499, 4294967296 * 2147483647, -4294967296 * 2147483648);
+print(edge + 1 == edge + 2, edge + 2 > edge + 1, big > 1, low < 0, big == big, big != low, big + 0.5 > 1, Float(big));
+for (work in [fun(): Any? => big + 1, fun(): Any? => low - 1, fun(): Any? => big * 2, fun(): Any? => -low, fun(): Any? => low / -1, fun(): Any? => 3037000500 * 3037000500]) { say("past the range", work); }
+for (work in [fun(): Any? => a / zero, fun(): Any? => a % zero, fun(): Any? => 1.5 / zero, fun(): Any? => 1.5 % nothing, fun(): Any? => big / zero]) { say("by zero", work); }
+
+// The same through values whose type is not known when compiled.
+Any x = 6; Any y = 1.5; Any s = "six"; Any t = true; Any n = 9007199254740993;
+say("if 6", fun(): Any? { if (x) { return "yes"; }; return "no"; }); say("not 6", fun(): Any? => !x); say("6 and true", fun(): Any? => x && true); say("true and 6", fun(): Any? => t && x); say("six or true", fun(): Any? => s || true); say("while 6", fun(): Any? { while (x) { return "in"; }; return "out"; }); say("6 as a question", fun(): Any? => if (x) 1 else 2); say("not true", fun(): Any? => !t); Any zero0 = 0; Any empty = ""; Any no = []; say("not of 0, a text, a List", fun(): Any? => [!zero0, !empty, !no, if (zero0) 1 else 2, if (empty) 1 else 2, if (no) 1 else 2]);
+say("past 2^53 from a Float", fun(): Any? => [Int(9007199254740994.0) + 1, Int(9007199254740994.0) == 9007199254740994]);
+say("6 + 1.5", fun(): Any? => (x as Int) + (y as Float));
+for (v in [x, y, s, t, n, [1], {"k": 1}]) { print(typeOf(v), str(v), v == 6, v == "six", v is Int, v is Float, v is String, v is Bool, v is List, v is Map); }
+
+print(!true, !(a > 0), a > 0 && b > 0, a > 0 || b > 0, true && !false);
+List<String> seen = [];
+fun mark(name: String, v: Bool): Bool { seen.add(name); return v; }
+print(mark("a", false) && mark("b", true), mark("c", true) || mark("d", true), mark("e", true) && (mark("f", false) || mark("g", true)), seen);
+seen.clear();
+fun num(name: String, v: Int): Int { seen.add(name); return v; }
+print(num("1", 1) + num("2", 2) * num("3", 3) - num("4", 4), [num("5", 5), num("6", 6)], num("7", 7) < num("8", 8), seen);
+
+// Compound assignment, on a variable, a list's place, a map's place and a field: each place computed once.
+class Pot { var n: Int = 1; var f: Float = 1.5; var l: List<Int> = []; }
+Pot pot = Pot(); pot.l.add(1); pot.l.add(2); List<Int> list = [10, 20, 30]; Map<String, Int> map = {"k": 5};
+seen.clear();
+fun at(i: Int): Int { seen.add("at ${i}"); return i; }
+fun potOf(): Pot { seen.add("pot"); return pot; }
+a += 3; a -= 1; a *= 2; a /= 4; a %= 3;
+list[at(1)] += num("value", 5); list[at(-1)] *= 2; map["k"] -= 1; potOf().n += 4; potOf().l[at(0)] += 9; pot.f /= 2;
+print(a, list, map, pot.n, pot.f, pot.l, seen);
+String word = "a"; word += "b"; word += str(1); word += "${1.0}"; print(word);
+Float f = 1; f += 1; print(f, typeOf(f), f / 4);
+var untyped = 1; untyped = "text"; print(untyped);
+
+print(if (a > 100) "big" else "small", if (true) 1 else 2, null ?? "none", (null as Int?) ?? 3);
+Int? none = null; Int? some = 4;
+print(none ?? some ?? 0, none == null, some == 4, some != null, none == some);
+var i = 0; var loops = "";
+while (true) { i += 1; if (i == 2) { continue; }; if (i > 5) { break; }; loops += str(i); }
+for (k in 10..0 step -3) { loops += ",${k}"; }
+for (k in 0..3) { for (j in 0..3) { if (j == 1) { continue; }; if (k == 1) { break; }; loops += " ${k}${j}"; } }
+print(loops);
+Int step = 0;
+say("a step of zero", fun(): Any? { for (k in 0..3 step step) { return k; }
+    return "none"; });
+print(1 == 1.0, 0.1 + 0.2 == 0.3, 1 / 3.0, 2.5.toFixed(0), 1.005.toFixed(2), (-1.5).toFixed(0), 1000000000000000000000.0.toFixed(2), 5.toFixed(3), Int(-2.9), Int(7), Float(2));
+say("Int of a large Float", fun(): Any? => Int(1000000000000000000000000000000.0));
+print(min(3, 1), max(2.5, 1), clamp(5, 0, 3), clamp(-1.5, -1.0, 1.0), min(-0.0, 0.0), abs(-2.5));
+fun abs(v: Float): Float { return if (v < 0) -v else v; }

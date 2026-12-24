@@ -1,0 +1,26 @@
+dog says woof on 4 legs dog says yip on 3 legs! [] [a] {k: 1} none 9007199254740993 3 Float 2
+dog dog true true false true Puppy 2 false true
+a cast: FLET2012 Cannot cast a 'Dog' to 'Puppy'.
+a cast of a text: FLET2012 Cannot cast a 'String' to 'Dog'.
+a cast of an Int: no text
+puppy of 2
+dog
+int 5
+text
+list of 2
+other
+true false true
+true false [#1, #2] #3 #4 true {k: #6}
+1 5 false Spot(6, 0) 6
+[Spot(9, 0), Spot(5, 0)] Spot(1, 0) Spot(9, 7)
+100 1
+50
+2 3 -1
+8
+1 2 2
+1 0
+true
+a member of an Int: FLET3004 Type 'Int' has no property 'message'.
+a null object: FLET2012 Cannot cast null to 'Box'.
+0 true
+<Dog #42> [Spot(0, 0)]

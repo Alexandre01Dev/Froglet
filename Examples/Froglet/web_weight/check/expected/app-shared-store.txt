@@ -1,0 +1,12 @@
+dump:
+<html data-form-factor="desktop" data-platform="web">
+  <head>
+    <meta charset="utf-8">
+    <meta content="width=device-width, initial-scale=1" name="viewport">
+    <title>
+      "app"
+  <body>
+    <div>
+      <ul id="list">
+      <p>
+        "Selected:"

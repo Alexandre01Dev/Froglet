@@ -1,0 +1,14 @@
+#total: Nothing yet.
+#total: 1 x 2.5 = 2.5 (half: 1.25, pairs: 0)
+#total: 3 x 2.5 = 7.5 (half: 3.75, pairs: 1)
+dump:
+<html data-form-factor="desktop" data-platform="web">
+  <head>
+    <meta charset="utf-8">
+    <title>
+      "Cart"
+  <body>
+    <button id="add">
+      "Add one"
+    <p id="total">
+      "3 x 2.5 = 7.5 (half: 3.75, pairs: 1)"
