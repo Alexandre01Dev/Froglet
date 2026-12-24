@@ -43,7 +43,7 @@ static const FrogletListDef *fletllvm_list_def(FletLlvmModule *mod, int32_t form
 
 /* A record whose values the code holds by their parts, all numbers and Bools: how a list lays them, `words` of 8 bytes
  * for each, a part's kind and place given by fletllvm_mod_set_record_part (a record in it: its number, else -1). */
-void fletllvm_mod_set_record_row(FletLlvmModule *mod, int32_t record, int32_t words) {
+FROGLET_SMALL void fletllvm_mod_set_record_row(FletLlvmModule *mod, int32_t record, int32_t words) {
     if (mod->shared || record < 0 || record >= mod->record_count)
         return;
     FletLlvmRecordDesc *r = &mod->records[record];
@@ -54,7 +54,7 @@ void fletllvm_mod_set_record_row(FletLlvmModule *mod, int32_t record, int32_t wo
     r->row_def = (FrogletListDef){ "List<record>", FROGLET_RECORD, (uint16_t)(words * 8), &r->row, false, false };
 }
 
-void fletllvm_mod_set_record_part(FletLlvmModule *mod, int32_t record, int32_t field, int32_t kind, int32_t word, int32_t inner) {
+FROGLET_SMALL void fletllvm_mod_set_record_part(FletLlvmModule *mod, int32_t record, int32_t field, int32_t kind, int32_t word, int32_t inner) {
     if (mod->shared || record < 0 || record >= mod->record_count || mod->records[record].slots == NULL)
         return;
     FrogletFieldSlot *slot = &mod->records[record].slots[field];
@@ -251,7 +251,7 @@ void fletllvm_box_enum(FletLlvmModule *mod, int32_t enum_id, uint64_t tag, const
 }
 
 /* How many parts a variant holds. */
-void fletllvm_mod_set_enum_arity(FletLlvmModule *mod, int32_t enum_id, int32_t variant, int32_t arity) {
+FROGLET_SMALL void fletllvm_mod_set_enum_arity(FletLlvmModule *mod, int32_t enum_id, int32_t variant, int32_t arity) {
     if (mod->shared || enum_id < 0 || enum_id >= mod->enum_count)
         return;
     FletLlvmEnumDesc *e = &mod->enums[enum_id];
@@ -269,6 +269,6 @@ void fletllvm_open_enum(uint64_t cell, uint64_t tag, FrogletValue *out, int32_t 
         out[i] = i < count ? froglet_record_part(record, i) : froglet_null();
 }
 
-void fletllvm_fail_part(FrogletStatus *status, int32_t kind) {
+FROGLET_SMALL void fletllvm_fail_part(FrogletStatus *status, int32_t kind) {
     froglet_fail(status, "FLET2005", kind == FROGLET_RECORD ? "Expected record value." : "Expected enum value.");
 }

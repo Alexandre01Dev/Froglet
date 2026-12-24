@@ -261,7 +261,7 @@ static FletLlvmModule *fletllvm_main_mod;
 
 /* A failure whose message was written for it, `message` on the heap, which goes to it: an Error that catches it holds
  * it, and nothing does once that is gone. `code` lasts by itself. */
-static void fletllvm_fail_with(FrogletStatus *status, const char *code, char *message) {
+FROGLET_SMALL static void fletllvm_fail_with(FrogletStatus *status, const char *code, char *message) {
     FrogletErrorObject *texts = message != NULL ? (FrogletErrorObject *)calloc(1, sizeof *texts) : NULL;
     if (texts == NULL || froglet_failed(status)) {
         free(message);
@@ -289,7 +289,7 @@ typedef struct FletLlvmText {
     size_t length;
 } FletLlvmText;
 
-static void fletllvm_say_list(FletLlvmText *to, const char *format, va_list values) {
+FROGLET_SMALL static void fletllvm_say_list(FletLlvmText *to, const char *format, va_list values) {
     va_list again;
     va_copy(again, values);
     int more = vsnprintf(NULL, 0, format, again);
@@ -303,7 +303,7 @@ static void fletllvm_say_list(FletLlvmText *to, const char *format, va_list valu
 }
 
 /* Adds to a text; it stays as it is when there is no memory. */
-static void fletllvm_say(FletLlvmText *to, const char *format, ...) {
+FROGLET_SMALL static void fletllvm_say(FletLlvmText *to, const char *format, ...) {
     va_list values;
     va_start(values, format);
     fletllvm_say_list(to, format, values);
@@ -311,7 +311,7 @@ static void fletllvm_say(FletLlvmText *to, const char *format, ...) {
 }
 
 /* A failure whose message is written here. */
-static void fletllvm_fail_saying(FrogletStatus *status, const char *code, const char *format, ...) {
+FROGLET_SMALL static void fletllvm_fail_saying(FrogletStatus *status, const char *code, const char *format, ...) {
     FletLlvmText message = { NULL, 0 };
     va_list values;
     va_start(values, format);
@@ -402,7 +402,7 @@ void fletllvm_program_grants(const char *text, int64_t length, FrogletStatus *st
 typedef enum FletLlvmAsked { FLETLLVM_READS, FLETLLVM_WRITES, FLETLLVM_VARIABLE } FletLlvmAsked;
 
 /* A call the grants refused says which path or variable and the line that would grant it, as the virtual machine does. */
-static void fletllvm_say_refusal(FrogletStatus *status, FrogletValue asked, FletLlvmAsked how) {
+FROGLET_SMALL static void fletllvm_say_refusal(FrogletStatus *status, FrogletValue asked, FletLlvmAsked how) {
     if (!froglet_failed(status) || strcmp(status->code, "FLET3006") != 0)
         return;
     char *name = froglet_text_to_cstr(froglet_as_text(asked));
@@ -699,7 +699,7 @@ void fletllvm_mod_set_collector(int64_t candidates) {
     froglet_default_gc_threshold = candidates;
 }
 
-void fletllvm_mod_init(FletLlvmModule *mod,
+FROGLET_SMALL void fletllvm_mod_init(FletLlvmModule *mod,
     int32_t global_count, int32_t const_count, int32_t func_count,
     int32_t class_count, int32_t enum_count, int32_t record_count,
     int32_t native_count, FrogletStatus *status) {
@@ -805,7 +805,7 @@ void fletllvm_mod_set_const_f64(FletLlvmModule *mod, int32_t index, double value
         mod->consts[index] = froglet_from_f64(value);
 }
 
-void fletllvm_mod_set_const_str(FletLlvmModule *mod, int32_t index, const char *utf8, int64_t byte_len, FrogletStatus *status) {
+FROGLET_SMALL void fletllvm_mod_set_const_str(FletLlvmModule *mod, int32_t index, const char *utf8, int64_t byte_len, FrogletStatus *status) {
     if (index >= 0 && index < mod->const_count)
     {
         mod->consts[index] = froglet_text_from_utf8((const uint8_t *)utf8, (size_t)byte_len, status);
@@ -822,7 +822,7 @@ void fletllvm_mod_set_const_length_unit(FletLlvmModule *mod, int32_t index, int3
         mod->consts[index] = froglet_from_length_unit((uint8_t)unit);
 }
 
-void fletllvm_mod_set_func(FletLlvmModule *mod, int32_t index, FletLlvmFn fn, const char *name,
+FROGLET_SMALL void fletllvm_mod_set_func(FletLlvmModule *mod, int32_t index, FletLlvmFn fn, const char *name,
     int32_t param_count, int32_t capture_count, const char *return_type) {
     if (mod->shared || index < 0 || index >= mod->func_count)
         return;
@@ -842,7 +842,7 @@ void fletllvm_mod_set_func(FletLlvmModule *mod, int32_t index, FletLlvmFn fn, co
 }
 
 /* A method's direct entry, which a call site that remembers its receiver's class calls. */
-void fletllvm_mod_set_direct(FletLlvmModule *mod, int32_t index, FletLlvmDirect direct) {
+FROGLET_SMALL void fletllvm_mod_set_direct(FletLlvmModule *mod, int32_t index, FletLlvmDirect direct) {
     if (mod->shared || index < 0 || index >= mod->func_count)
         return;
     mod->funcs[index].direct = direct;
@@ -864,7 +864,7 @@ void fletllvm_mod_set_func_param(FletLlvmModule *mod, int32_t func_index, int32_
 
 static inline size_t fletllvm_cell_size(size_t size) { return size < FROGLET_SMALLEST_CELL ? FROGLET_SMALLEST_CELL : size; }
 
-void fletllvm_mod_set_class(FletLlvmModule *mod, int32_t index, int32_t id, const char *name,
+FROGLET_SMALL void fletllvm_mod_set_class(FletLlvmModule *mod, int32_t index, int32_t id, const char *name,
     int32_t base_id, bool is_struct, bool is_error,
     int32_t field_count, int32_t method_count, int32_t assignable_count) {
     if (mod->shared || index < 0 || index >= mod->class_count)
@@ -898,7 +898,7 @@ void fletllvm_mod_set_class(FletLlvmModule *mod, int32_t index, int32_t id, cons
 typedef void (*FletLlvmMake)(int32_t form, FrogletValue *out, FrogletStatus *status);
 static FletLlvmMake fletllvm_empties[9];
 
-static void fletllvm_set_class_field(FletLlvmModule *mod, int32_t class_index, int32_t field_index,
+FROGLET_SMALL static void fletllvm_set_class_field(FletLlvmModule *mod, int32_t class_index, int32_t field_index,
     const char *name, const char *type_name, bool is_readonly, int32_t default_const_kind,
     int64_t default_i64, double default_f64, const char *default_str, int64_t default_str_len, FrogletStatus *status) {
     if (class_index < 0 || class_index >= mod->class_count)
@@ -971,13 +971,13 @@ void fletllvm_mod_set_class_field(FletLlvmModule *mod, int32_t class_index, int3
         default_str, default_str_len, status);
 }
 
-void fletllvm_mod_set_class_field_form(FletLlvmModule *mod, int32_t class_index, int32_t field_index, int32_t form) {
+FROGLET_SMALL void fletllvm_mod_set_class_field_form(FletLlvmModule *mod, int32_t class_index, int32_t field_index, int32_t form) {
     if (!mod->shared && class_index >= 0 && class_index < mod->class_count && field_index >= 0 &&
             field_index < mod->classes[class_index].field_count)
         mod->classes[class_index].fields[field_index].form = form;
 }
 
-void fletllvm_mod_set_class_method(FletLlvmModule *mod, int32_t class_index, int32_t method_index,
+FROGLET_SMALL void fletllvm_mod_set_class_method(FletLlvmModule *mod, int32_t class_index, int32_t method_index,
     const char *name, int32_t function_id, int32_t param_count) {
     if (mod->shared || class_index < 0 || class_index >= mod->class_count)
         return;
@@ -989,7 +989,7 @@ void fletllvm_mod_set_class_method(FletLlvmModule *mod, int32_t class_index, int
     }
 }
 
-void fletllvm_mod_set_class_assignable(FletLlvmModule *mod, int32_t class_index, int32_t idx, const char *name) {
+FROGLET_SMALL void fletllvm_mod_set_class_assignable(FletLlvmModule *mod, int32_t class_index, int32_t idx, const char *name) {
     if (mod->shared || class_index < 0 || class_index >= mod->class_count)
         return;
     FletLlvmClassDesc *c = &mod->classes[class_index];
@@ -997,7 +997,7 @@ void fletllvm_mod_set_class_assignable(FletLlvmModule *mod, int32_t class_index,
         c->assignable[idx] = name;
 }
 
-void fletllvm_mod_set_enum(FletLlvmModule *mod, int32_t index, int32_t id, const char *name, int32_t variant_count) {
+FROGLET_SMALL void fletllvm_mod_set_enum(FletLlvmModule *mod, int32_t index, int32_t id, const char *name, int32_t variant_count) {
     if (mod->shared || index < 0 || index >= mod->enum_count)
         return;
     FletLlvmEnumDesc *e = &mod->enums[index];
@@ -1008,7 +1008,7 @@ void fletllvm_mod_set_enum(FletLlvmModule *mod, int32_t index, int32_t id, const
     e->variant_defs = variant_count > 0 ? (FrogletRecordDef *)calloc((size_t)variant_count, sizeof(FrogletRecordDef)) : NULL;
 }
 
-void fletllvm_mod_set_enum_variant(FletLlvmModule *mod, int32_t enum_index, int32_t variant_index, const char *name) {
+FROGLET_SMALL void fletllvm_mod_set_enum_variant(FletLlvmModule *mod, int32_t enum_index, int32_t variant_index, const char *name) {
     if (mod->shared || enum_index < 0 || enum_index >= mod->enum_count)
         return;
     FletLlvmEnumDesc *e = &mod->enums[enum_index];
@@ -1023,7 +1023,7 @@ void fletllvm_mod_set_enum_variant(FletLlvmModule *mod, int32_t enum_index, int3
     }
 }
 
-void fletllvm_mod_set_record(FletLlvmModule *mod, int32_t index, int32_t id, const char *name, int32_t field_count) {
+FROGLET_SMALL void fletllvm_mod_set_record(FletLlvmModule *mod, int32_t index, int32_t id, const char *name, int32_t field_count) {
     if (mod->shared || index < 0 || index >= mod->record_count)
         return;
     FletLlvmRecordDesc *r = &mod->records[index];
@@ -1039,12 +1039,12 @@ void fletllvm_mod_set_record(FletLlvmModule *mod, int32_t index, int32_t id, con
     r->rt_def.cyclic = true;
 }
 
-void fletllvm_mod_set_record_key(FletLlvmModule *mod, int32_t index, const char *key) {
+FROGLET_SMALL void fletllvm_mod_set_record_key(FletLlvmModule *mod, int32_t index, const char *key) {
     if (!mod->shared && index >= 0 && index < mod->record_count)
         mod->records[index].key = key;
 }
 
-void fletllvm_mod_set_record_field(FletLlvmModule *mod, int32_t record_index, int32_t field_index,
+FROGLET_SMALL void fletllvm_mod_set_record_field(FletLlvmModule *mod, int32_t record_index, int32_t field_index,
     const char *name, const char *type_name) {
     if (mod->shared || record_index < 0 || record_index >= mod->record_count)
         return;
@@ -1059,7 +1059,7 @@ void fletllvm_mod_set_record_field(FletLlvmModule *mod, int32_t record_index, in
  * passesTest): the classes by their orders, so that one and those that extend it follow one another, when each has one, else
  * as they come; then the records; then the enums' variants. */
 static const FrogletRecordDef fletllvm_constant_error_def;
-static void fletllvm_number_types(FletLlvmModule *mod, const int32_t *orders, int64_t variants, FrogletStatus *status) {
+FROGLET_SMALL static void fletllvm_number_types(FletLlvmModule *mod, const int32_t *orders, int64_t variants, FrogletStatus *status) {
 #if defined(FROGLET_SHORT_CELLS)
     mod->definitions = froglet_definitions;
     if (mod->shared)
@@ -1098,7 +1098,7 @@ static void fletllvm_number_types(FletLlvmModule *mod, const int32_t *orders, in
 #endif
 }
 
-void fletllvm_mod_types(FletLlvmModule *mod, const int32_t *orders, FrogletStatus *status) {
+FROGLET_SMALL void fletllvm_mod_types(FletLlvmModule *mod, const int32_t *orders, FrogletStatus *status) {
     int64_t variants = 0;
     for (int32_t i = 0; i < mod->enum_count; i++)
         variants += mod->enums[i].variant_count;
@@ -1144,7 +1144,7 @@ void fletllvm_mod_types(FletLlvmModule *mod, const int32_t *orders, FrogletStatu
 }
 
 /* Gives a class, a record or a variant `count` places by their `tags`; the size of its cell. */
-static size_t fletllvm_place_parts(FrogletPlace *places, const uint32_t *tags, int32_t count) {
+FROGLET_SMALL static size_t fletllvm_place_parts(FrogletPlace *places, const uint32_t *tags, int32_t count) {
     size_t at = sizeof(FrogletObject);
     for (int32_t i = 0; i < count; i++) {
         places[i].tag = tags[i];
@@ -1159,7 +1159,7 @@ static size_t fletllvm_place_parts(FrogletPlace *places, const uint32_t *tags, i
  * class, then each record, the tag of each field's place (FrogletPlace); for each enum, how many parts each variant has and
  * the most one has, then the tag of each. `total`: how many tags and variants there are, no less than the places needed.
  */
-void fletllvm_mod_places(FletLlvmModule *mod, const uint32_t *tags, int32_t total, FrogletStatus *status) {
+FROGLET_SMALL void fletllvm_mod_places(FletLlvmModule *mod, const uint32_t *tags, int32_t total, FrogletStatus *status) {
     if (mod->shared)
         return;
     size_t needed = (size_t)total;
@@ -1224,34 +1224,34 @@ void fletllvm_val_release(FrogletValue *slot) { froglet_release(slot); }
 
 /* What the generated code gives up with, where it does the work itself: each reports the error the runtime's function
  * for the same operation reports. */
-void fletllvm_fail_overflow(FrogletStatus *status) {
+FROGLET_SMALL void fletllvm_fail_overflow(FrogletStatus *status) {
     froglet_fail(status, FROGLET_OVERFLOW, "Integer arithmetic overflow.");
 }
 
-void fletllvm_fail_division(FrogletStatus *status) {
+FROGLET_SMALL void fletllvm_fail_division(FrogletStatus *status) {
     froglet_fail(status, FROGLET_DIVIDE_BY_ZERO, "Division by zero.");
 }
 
-void fletllvm_fail_object(FrogletStatus *status, int32_t what) {
+FROGLET_SMALL void fletllvm_fail_object(FrogletStatus *status, int32_t what) {
     if (what == 2)
         froglet_fail(status, "FLET2404", "Method calls on Froglet objects require an object receiver.");
     else
         froglet_fail(status, "FLET2401", "Field access requires a Froglet object.");
 }
 
-void fletllvm_fail_modified(FrogletStatus *status) {
+FROGLET_SMALL void fletllvm_fail_modified(FrogletStatus *status) {
     froglet_fail(status, "FLET2504", "A collection cannot be modified while it is being iterated.");
 }
 
-void fletllvm_fail_pop(FrogletStatus *status) {
+FROGLET_SMALL void fletllvm_fail_pop(FrogletStatus *status) {
     froglet_fail(status, FROGLET_LIST_EMPTY, "pop() requires a non-empty List.");
 }
 
-void fletllvm_fail_index(FrogletStatus *status) {
+FROGLET_SMALL void fletllvm_fail_index(FrogletStatus *status) {
     froglet_fail(status, FROGLET_LIST_INDEX, "List index must be an Int within bounds.");
 }
 
-void fletllvm_fail_step(FrogletStatus *status) {
+FROGLET_SMALL void fletllvm_fail_step(FrogletStatus *status) {
     froglet_fail(status, "FLET2505", "A range step cannot be zero.");
 }
 
@@ -3219,7 +3219,7 @@ FletLlvmDirect fletllvm_callee(uint64_t payload, uint64_t tag, int32_t argc, Fro
     return (FletLlvmDirect)closure->typed;
 }
 
-void fletllvm_fail_call(FrogletStatus *status) {
+FROGLET_SMALL void fletllvm_fail_call(FrogletStatus *status) {
     froglet_fail(status, "FLET2005", "Value is not callable.");
 }
 
@@ -3419,7 +3419,7 @@ void fletllvm_call_method(FletLlvmModule *mod, const FrogletValue *receiver, int
 }
 
 /* A method no class of the program that the receiver can be of has, or one of null: what the call fails with. */
-void fletllvm_fail_method(FletLlvmModule *mod, FrogletValue *recv, int32_t name_const_idx, FrogletValue *args, int32_t argc,
+FROGLET_SMALL void fletllvm_fail_method(FletLlvmModule *mod, FrogletValue *recv, int32_t name_const_idx, FrogletValue *args, int32_t argc,
     FrogletValue *out, FrogletStatus *status) {
     fletllvm_call_method(mod, recv, name_const_idx, args, argc, out, status);
     if (!froglet_failed(status))
@@ -3611,7 +3611,7 @@ static int64_t fletllvm_hook_hash_code(FrogletValue self, FrogletStatus *status)
     return code;
 }
 
-static void fletllvm_mark_error_classes(FletLlvmModule *mod) {
+FROGLET_SMALL static void fletllvm_mark_error_classes(FletLlvmModule *mod) {
     /* A class's toString, equals and hashCode become the C runtime's hooks, so that displaying an instance, ==
        and a map's keys run them as the virtual machine does. */
     for (int32_t i = 0; i < mod->class_count; i++) {
@@ -3647,7 +3647,7 @@ static void fletllvm_mark_error_classes(FletLlvmModule *mod) {
 
 /* Hands the program's Result enum to the C runtime, as the C backend does with froglet_futures_bind, so that
    sleep, Future.from and await complete futures with the Result the compiled code matches on. */
-static void fletllvm_bind_results(FletLlvmModule *mod) {
+FROGLET_SMALL static void fletllvm_bind_results(FletLlvmModule *mod) {
     for (int32_t i = 0; i < mod->enum_count; i++) {
         FletLlvmEnumDesc *e = &mod->enums[i];
         if (!fletllvm_name_is(e->name, "Result") || e->variant_defs == NULL)
@@ -3756,7 +3756,7 @@ void fletllvm_update_record_field(FletLlvmModule *mod, const FrogletValue *rec, 
 /* ── Lists, maps, collections, indexing, slicing, iteration ──────────────────────────────────────────────── */
 
 /* FLET2503 with the type of the value that cannot do `what`, as the virtual machine words it. */
-static void fletllvm_fail_kind(FrogletStatus *status, const FrogletValue *value, const char *what) {
+FROGLET_SMALL static void fletllvm_fail_kind(FrogletStatus *status, const FrogletValue *value, const char *what) {
     fletllvm_fail_saying(status, "FLET2503", "Type '%s' %s", fletllvm_runtime_type_name(fletllvm_active_mod, value), what);
 }
 
@@ -3789,7 +3789,7 @@ void fletllvm_fail_clamp(FrogletStatus *status, int64_t low, int64_t high) {
     fletllvm_fail_saying(status, "FLET3002", "clamp requires minimum <= maximum, neither of them NaN, but received %lld and %lld.", (long long)low, (long long)high);
 }
 
-void fletllvm_fail_clamp_real(FrogletStatus *status, double low, double high) {
+FROGLET_SMALL void fletllvm_fail_clamp_real(FrogletStatus *status, double low, double high) {
     char least[32], most[32];
     least[froglet_format_f64(low, least)] = 0;
     most[froglet_format_f64(high, most)] = 0;
@@ -4836,7 +4836,7 @@ X(sqrt) X(sin) X(cos) X(tan) X(atan2) X(exp) X(log) X(log10) X(pow) X(hypot) X(a
 #undef X
 
 /* FLET3004, a property or a method the value has not, as the virtual machine words it. */
-static void fletllvm_fail_member(FrogletStatus *status, const FrogletValue *receiver, const char *what, const char *name) {
+FROGLET_SMALL static void fletllvm_fail_member(FrogletStatus *status, const FrogletValue *receiver, const char *what, const char *name) {
     fletllvm_fail_saying(status, "FLET3004", "Type '%s' has no %s '%s'.", fletllvm_runtime_type_name(fletllvm_active_mod, receiver), what, name);
 }
 
@@ -5507,7 +5507,7 @@ static void fletllvm_set_last_error(FletLlvmLastError last) {
 }
 
 /* "Extern function '<name>'", then the message. */
-static void fletllvm_fail_extern(FrogletStatus *status, const char *code, const FletLlvmExtern *function, const char *format, ...) {
+FROGLET_SMALL static void fletllvm_fail_extern(FrogletStatus *status, const char *code, const FletLlvmExtern *function, const char *format, ...) {
     FletLlvmText message = { NULL, 0 };
     fletllvm_say(&message, "Extern function '%s'", function->name);
     va_list values;
@@ -5983,7 +5983,7 @@ static const char *fletllvm_take(FletLlvmModule *mod, const FletLlvmParameter *p
     return at;
 }
 
-static void fletllvm_fail_misfit(FrogletStatus *status, const FletLlvmExtern *function, char scalar, int64_t index, FrogletValue value) {
+FROGLET_SMALL static void fletllvm_fail_misfit(FrogletStatus *status, const FletLlvmExtern *function, char scalar, int64_t index, FrogletValue value) {
     char *text = fletllvm_display(value);
     fletllvm_fail_extern(status, "FLET2005", function, " was given a 'List<%s>' whose element %lld is %s, outside its C type.",
         fletllvm_scalar_name(scalar), (long long)index, text != NULL ? text : "?");
@@ -6102,7 +6102,7 @@ static FletLlvmSlot *fletllvm_lend(FletLlvmModule *mod, const FletLlvmExtern *fu
     return slot + 1;
 }
 
-static void fletllvm_fail_range(FrogletStatus *status, const FletLlvmExtern *function) {
+FROGLET_SMALL static void fletllvm_fail_range(FrogletStatus *status, const FletLlvmExtern *function) {
     fletllvm_fail_extern(status, FROGLET_OVERFLOW, function, " %s a value outside the supported range: A UInt64 result above "
         "Int64.MaxValue cannot be held by a dynamic value.", strchr(function->parameters, '&') != NULL ? "wrote" : "returned");
 }
@@ -6446,7 +6446,7 @@ int32_t fletllvm_uncaught(FrogletStatus *status, FrogletValue *out) {
     return 0;
 }
 
-int main(int argc, char **argv) {
+FROGLET_SMALL int main(int argc, char **argv) {
 #ifdef _WIN32
     char **utf8 = fletllvm_utf8_arguments(argc);
     if (utf8 != NULL)

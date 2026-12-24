@@ -408,7 +408,7 @@ static FROGLET_RT_TLS uint64_t froglet_gc_threshold_now = FROGLET_CYCLE_THRESHOL
 /* ---- settings ------------------------------------------------------------------------------------------- */
 
 /* A size or a count from the environment: digits, then an optional K, M or G (KiB, MiB, GiB), "B" ignored. */
-static bool froglet_env_u64(const char *name, uint64_t *out) {
+FROGLET_SMALL static bool froglet_env_u64(const char *name, uint64_t *out) {
     const char *text = getenv(name);
     if (text == NULL || *text == '\0')
         return false;
@@ -458,7 +458,7 @@ static const FrogletProfile froglet_profiles[] = {
     { "desktop", 0u, 0u, 0u },
 };
 
-static const FrogletProfile *froglet_profile_named(const char *name) {
+FROGLET_SMALL static const FrogletProfile *froglet_profile_named(const char *name) {
     if (name == NULL || *name == '\0')
         return NULL;
     for (size_t index = 0; index < sizeof froglet_profiles / sizeof froglet_profiles[0]; index++)
@@ -488,7 +488,7 @@ typedef struct FrogletSettings {
     uint64_t trim_threshold;
 } FrogletSettings;
 
-static uint64_t froglet_setting(uint64_t host, const char *environment, uint64_t profile) {
+FROGLET_SMALL static uint64_t froglet_setting(uint64_t host, const char *environment, uint64_t profile) {
     uint64_t value = 0;
     if (host != 0)
         return host;
@@ -497,7 +497,7 @@ static uint64_t froglet_setting(uint64_t host, const char *environment, uint64_t
     return profile;
 }
 
-static FrogletSettings froglet_settings_resolve(const FrogletWorldConfig *config) {
+FROGLET_SMALL static FrogletSettings froglet_settings_resolve(const FrogletWorldConfig *config) {
     const char *profile_name = FROGLET_CONFIG_HAS(config, profile) && config->profile != NULL
         ? config->profile : getenv("FROGLET_DEVICE_PROFILE");
     const FrogletProfile *profile = froglet_profile_named(profile_name);
@@ -634,7 +634,7 @@ static void froglet_nodes_release(FrogletWorld *world, FrogletNodes *nodes) {
 
 /* ---- opening and closing --------------------------------------------------------------------------------- */
 
-FROGLET_RT_API FrogletWorld *froglet_world_open(const FrogletWorldConfig *config) {
+FROGLET_SMALL FROGLET_RT_API FrogletWorld *froglet_world_open(const FrogletWorldConfig *config) {
     FrogletWorld *world = (FrogletWorld *)calloc(1, sizeof(FrogletWorld));
     if (world == NULL)
         return NULL;
@@ -3181,7 +3181,7 @@ static void froglet_failed_futures_clear(void) {
     froglet_failed_count = 0;
 }
 
-FROGLET_RT_API bool froglet_futures_take_failure(FrogletStatus *status) {
+FROGLET_SMALL FROGLET_RT_API bool froglet_futures_take_failure(FrogletStatus *status) {
     if (froglet_has_continuation_failure) {
         froglet_has_continuation_failure = false;
         *status = froglet_continuation_failure;
@@ -3206,7 +3206,7 @@ FROGLET_RT_API bool froglet_futures_take_failure(FrogletStatus *status) {
 }
 
 /* Waits the seconds a timer still needs: the program's own thread has nothing else to do. */
-static void froglet_futures_wait(double seconds) {
+FROGLET_SMALL static void froglet_futures_wait(double seconds) {
 #if defined(_WIN32)
     DWORD milliseconds = (DWORD)(seconds * 1000.0);
     Sleep(milliseconds == 0 ? 1 : milliseconds);

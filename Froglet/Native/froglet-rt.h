@@ -53,8 +53,15 @@
 #endif
 #define FROGLET_LIKELY(CONDITION) __builtin_expect(!!(CONDITION), 1)
 #define FROGLET_UNLIKELY(CONDITION) __builtin_expect(!!(CONDITION), 0)
+/* Before a function that runs once, or to say what failed: its code is made small, not fast. */
+#if defined(__clang__)
+#define FROGLET_SMALL __attribute__((noinline, cold, minsize))
+#else
+#define FROGLET_SMALL __attribute__((noinline, cold))
+#endif
 #else
 #define FROGLET_MAYBE_UNUSED
+#define FROGLET_SMALL
 #define FROGLET_ALWAYS_INLINE
 #define FROGLET_LIKELY(CONDITION) (CONDITION)
 #define FROGLET_UNLIKELY(CONDITION) (CONDITION)
