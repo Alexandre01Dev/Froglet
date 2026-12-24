@@ -15,6 +15,9 @@
 #define _XOPEN_SOURCE 700
 #endif
 
+#ifndef FROGLET_RT_PRIVATE
+#define FROGLET_RELEASE_APART 1
+#endif
 #include "froglet-rt.h"
 
 /*

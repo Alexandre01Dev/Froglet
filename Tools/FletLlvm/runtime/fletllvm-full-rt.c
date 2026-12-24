@@ -3,6 +3,10 @@
  * Links alongside Froglet/Native/froglet-rt.c (compiled with -DFROGLET_STANDALONE=1 -IFroglet/Native).
  * Every Froglet value uses Froglet/Native/froglet-rt.h's 16-byte FrogletValue layout and reference counting.
  */
+#ifndef FROGLET_RT_PRIVATE
+#define FROGLET_FREES_HERE 1 /* for fletllvm-inline.c */
+#endif
+#define FROGLET_RELEASE_APART 1
 #include "fletllvm-full-rt.h"
 
 #include <ctype.h>
@@ -1349,20 +1353,17 @@ void fletllvm_drop(uint64_t payload, uint64_t tag) {
 }
 
 void fletllvm_dropped(uint64_t payload, uint64_t tag) {
-    FrogletValue value = fletllvm_value_of_words(payload, tag);
-    if (*froglet_references_of(value) > 0) {
-        if (value.auxiliary & FROGLET_AUX_CYCLIC)
-            froglet_cycle_note(value.payload.reference, value.kind);
-        return;
-    }
-    if (value.kind == FROGLET_LIST)
-        froglet_release_list(froglet_as_list(value));
-    else if (value.kind == FROGLET_RECORD)
-        froglet_release_cell(froglet_as_record(value));
-    else if (value.kind == FROGLET_STRING || value.kind == FROGLET_MAP)
-        froglet_release_text_or_map(value);
-    else
-        froglet_release_dead(value);
+    froglet_release_rest(fletllvm_value_of_words(payload, tag));
+}
+
+void fletllvm_dropped_text(uint64_t payload) {
+    if (*froglet_references_of(fletllvm_value_of_words(payload, FROGLET_STRING)) <= 0)
+        froglet_release_text_or_map(fletllvm_value_of_words(payload, FROGLET_STRING));
+}
+
+/* What fl_drop_text does, for a path rarely taken. */
+void fletllvm_drop_text(uint64_t payload) {
+    fletllvm_drop(payload, FROGLET_STRING);
 }
 
 /* Two Strings of the same length (fl_same_text). */
