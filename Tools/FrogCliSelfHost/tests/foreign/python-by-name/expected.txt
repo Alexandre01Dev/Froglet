@@ -3,11 +3,8 @@ fixed <dir>/main.flet:5 FLET1213 syntax hint.FLET1213.what-has-is-read-by-its
   + print((datetime.pyAttr("date") as Any).fromisoformat("2026-12-23").year);
 fixed <dir>/main.flet:6 FLET1213 syntax hint.FLET1213.what-has-is-read-by-its
   - print(os.path.basename("/pond/frog.txt"), pathlib.Path.cwd().is_dir());
-  + print((os.pyAttr("path") as Any).basename("/pond/frog.txt"), pathlib.Path.cwd().is_dir());
-fixed <dir>/main.flet:6 FLET1213 syntax hint.FLET1213.what-has-is-read-by-its
-  - print((os.pyAttr("path") as Any).basename("/pond/frog.txt"), pathlib.Path.cwd().is_dir());
-  + print((os.pyAttr("path") as Any).basename("/pond/frog.txt"), (pathlib.pyAttr("Path") as Any).cwd().is_dir());
-fixed 3 in 1 file
+  + print(os.path.basename("/pond/frog.txt"), (pathlib.pyAttr("Path") as Any).cwd().is_dir());
+fixed 2 in 1 file
 OK main.flet
 2026
 frog.txt true
