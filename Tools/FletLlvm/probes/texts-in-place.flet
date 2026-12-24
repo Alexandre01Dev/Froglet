@@ -1,0 +1,98 @@
+// Texts built piece by piece in a function's frame, where an earlier one, or an earlier turn's, can still be read: an Add
+// writes after its left operand, where that one is, only when nothing else reads what is there.
+fun tag(n: Int): String { return if (n % 3 == 0) "" else if (n % 3 == 1) "é" else "€"; }
+fun long(n: Int): String { var s = ""; for (k in 0..n % 12) { s += "0123456789"; }; return s; }
+fun chains(n: Int): Int {
+    var sum = 0;
+    var last = "";
+    var before = "none";
+    for (i in 0..n) {
+        // The last turn's is read while this one's is made.
+        last = "a${i}" + (if (last.endsWith("${i - 1}z")) "=" else "#") + "${last.length}" + "|${i}z";
+        if (last.startsWith("a${i}=") || i == 0) { sum += 1; }
+        // Both this turn's and the last one's.
+        String now = "<${i}:${before.length}:${tag(i)}>${i * 7}";
+        if (now == before) { print("same", i); }
+        if (now.contains("${i}:${before.length}")) { sum += now.length; }
+        before = now;
+    }
+    return sum;
+}
+fun overflows(n: Int): Int {
+    var sum = 0;
+    for (i in 0..n) {
+        String s = "x${i}" + long(i) + "y${i}" + long(i + 5) + tag(i) + "z${i}";
+        if (s.startsWith("x${i}") && s.endsWith("z${i}") && s.indexOf("y${i}") == "x${i}".length + long(i).length) { sum += s.length; }
+        String wide = "${i}€" + "-" + "${i}" + tag(i + 1) + "é" + "${i}";
+        if (wide.indexOf("€-${i}") > 0 && wide.endsWith("é${i}")) { sum += wide.length; }
+        String first = tag(i) + "" + "${i}" + "" + tag(i + 1);
+        if (first == tag(i) + "${i}" + tag(i + 1)) { sum += 1; }
+    }
+    return sum;
+}
+fun middle(n: Int): Int {
+    var sum = 0;
+    for (i in 0..n) {
+        String inner = "p${i}q";
+        String s = "s${i}" + inner + (if (i % 2 == 0) inner + "e" else "o" + inner + "${inner.length}") + "t";
+        if (inner != "p${i}q") { print("inner", i, inner); }
+        if (s == "s${i}p${i}q" + (if (i % 2 == 0) "p${i}qe" else "op${i}q${inner.length}") + "t") { sum += 1; }
+        Map<String, Int> seen = {};
+        for (k in 0..3) { seen["k${i}" + "/" + "${k}" + "!"] = k; }
+        for (k in 0..3) { sum += seen["k${i}/${k}!"]; }
+        List<String> kept = [];
+        for (k in 0..3) { kept.add("l" + "${k}" + "m" + "${i}"); }
+        if (kept.join(",") == "l0m${i},l1m${i},l2m${i}") { sum += 1; }
+    }
+    return sum;
+}
+fun doubled(s: String): String { return s + s + "," + s; }
+fun fails(i: Int): String { if (i % 4 == 3) { throw Error("T1", "no ${i}" + "!"); }; return "ok" + "${i}"; }
+fun guarded(n: Int): String {
+    var out = "";
+    for (i in 0..n) {
+        try { out = out + "[" + "${i}" + ":" + fails(i) + "]"; } catch (error: Error) { out = out + "{" + error.message + "}"; }
+        if (out.length > 60) { out = "${out.length}"; }
+    }
+    return out;
+}
+fun words(n: Int): String {
+    // Each turn's text begins with the last one's.
+    var line = "words:";
+    for (i in 0..n) {
+        line = line + " " + "w${i}" + "=" + "${i * i}";
+        if (line.length > 90) { line = "more:" + "${line.length}"; }
+    }
+    return line + " end";
+}
+fun swapped(n: Int): Int {
+    var a = "a";
+    var b = "b";
+    var sum = 0;
+    for (i in 0..n) {
+        String both = a + "-" + b + "${i}";
+        a = b + "${i % 7}" + a.trim();
+        b = both + "|" + a;
+        if (both.startsWith("a")) { sum += 1; }
+        sum = (sum * 31 + a.length + b.length * 3) % 1000003;
+        if (a.length > 40) { a = "${i}"; }
+        if (b.length > 70) { b = both.replace("-", "+") + "."; b = if (b.length > 60) "b" else b; }
+    }
+    return sum;
+}
+fun grow(ref text: String, piece: String): Int {
+    // The kind of a ref parameter is only known when the program runs: its length is still a String's.
+    text = text + piece;
+    if (text.length > 300) { text = "cut"; }
+    return text.length;
+}
+fun byRef(n: Int): Int {
+    String mine = "";
+    var sum = 0;
+    for (i in 0..n) { sum += grow(ref mine, "piece ${i}"); }
+    return sum;
+}
+print(chains(500), overflows(300), middle(200), doubled("ab1"), guarded(50));
+print(words(3));
+print(words(40));
+print(swapped(500), byRef(200));
