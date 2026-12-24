@@ -33,7 +33,7 @@ import Cli.LibWrappers.{renderSource};
 import Cli.NativeModule.{nativeModuleOf};
 import Cli.NativeNames.{LibraryNeeds, libraryNeeds};
 import Cli.PageBeside.{PagePlace, exportsApplication, startOf, writePageBeside};
-import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, isWindowsHost, runBuildBatch, clangVersion, scheduleShims, shellWord, shimsOfText};
+import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, isWindowsHost, runBuildBatch, clangVersion, mimallocObject, scheduleShims, shellWord, shimsOfText};
 include std.cli as cli;
 include std.fs as fs;
 include std.platform as platform;
@@ -291,14 +291,14 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     // The runtime has a separate cache entry per profile. The module's stamp includes the full clang command.
     Bool workers = startsWorkers(mod);
     String profile = if (compact) "z" else if (devMode) "dev" else "rel";
-    String libRtObj = combine(tc.cacheDir, "fletllvm-lib${if (workers) "-workers" else ""}${if (needs.page) "-page" else ""}-${profile}.o");
+    String libRtObj = combine(tc.cacheDir, "fletllvm-lib${if (workers) "-workers" else ""}${if (needs.page) "-page" else ""}${if (tc.mimalloc == "") "" else "-mimalloc"}-${profile}.o");
     String modObj = combine(workDir, "${name}.o");
     String bridgeObj = combine(workDir, "${name}_lib.o");
     String allObj = combine(workDir, "${name}_all.o");
     List<String> cmds = [];
     IrObjectCache cache = IrObjectCache(tc);
     String? sources = librarySources(tc);
-    String libRtCmd = "${shellWord(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden -DFROGLET_STANDALONE=1${if (workers) " -DFROGLET_RT_WORKERS=1" else ""}${if (needs.page) " -DFLETLLVM_PAGE=1" else ""} -I${shellWord(tc.nativeRtDir)} -I${shellWord(tc.llvmRtDir)} -c ${shellWord(combine(tc.llvmRtDir, "fletllvm-lib.c"))}";
+    String libRtCmd = "${shellWord(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden -DFROGLET_STANDALONE=1${if (workers) " -DFROGLET_RT_WORKERS=1" else ""}${if (needs.page) " -DFLETLLVM_PAGE=1" else ""}${tc.mimallocFlags()} -I${shellWord(tc.nativeRtDir)} -I${shellWord(tc.llvmRtDir)} -c ${shellWord(combine(tc.llvmRtDir, "fletllvm-lib.c"))}";
     if (!cache.scheduleRuntime(libRtObj, libRtCmd, sources, cmds)) {
         return false;
     }
@@ -315,6 +315,13 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
         return false;
     }
     objects.add(libRtObj);
+    if (tc.mimalloc != "") {
+        String? allocator = mimallocObject(tc, cache, "-std=c11 ${optFlag}${pic} -fvisibility=hidden${if (windows) "" else " -D_GNU_SOURCE"}${tc.mimallocFlags()}", cmds);
+        if (allocator == null) {
+            return false;
+        }
+        objects.add(allocator as String);
+    }
     List<String> quotedObjects = [];
     for (o in objects) { quotedObjects.add(shellWord(o)); }
     List<String> quotedMachine = [];

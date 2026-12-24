@@ -1,0 +1,69 @@
+// The allocator of a native program or library (Docs/froglet/memory.md). The first that speaks wins: `--malloc malloc` or
+// `mimalloc`, FROGLET_MIMALLOC (1 or 0), the `allocator` line of project.pad; else the C library's.
+import Host.Files.{environmentVariable};
+import Host.FileSystem.{combine, fileExists, getDirectoryName};
+import Cli.CliArgs.{CliArguments};
+import Cli.NativeToolchain.{ToolchainPaths, frogFolder, isWindowsHost, resolveToolchain};
+import Cli.ProjectManifest.{ProjectManifest};
+
+/// The tools and the runtime of a build that these arguments ask for in this project, with mimalloc's sources when the
+/// build is to have them (ToolchainPaths.mimalloc).
+export fun toolchainFor(args: CliArguments, project: ProjectManifest?): ToolchainPaths {
+    String? asked = args.getValue("malloc");
+    String said = environmentVariable("FROGLET_MIMALLOC") ?? "";
+    String line = if (project == null) "" else (project as ProjectManifest).allocator;
+    var source = "";
+    if (asked != null) {
+        source = if (asked == "mimalloc") "--malloc" else "";
+    } else if (said == "1" || said == "0") {
+        source = if (said == "1") "FROGLET_MIMALLOC=1" else "";
+    } else if (line == "mimalloc") {
+        source = "allocator = mimalloc";
+    }
+    // On Windows the runtime comes compiled, without mimalloc: clang makes the program then.
+    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"), args.hasFlag("clang") || (source != "" && isWindowsHost()));
+    if (tc.error != null) {
+        return tc;
+    }
+    if (asked != null && !["malloc", "system", "mimalloc"].contains(asked as String)) {
+        tc.error = "--malloc '${asked}' is not an allocator: malloc or mimalloc.";
+    } else if (source != "") {
+        tc.mimalloc = mimallocFolder(tc);
+        if (tc.mimalloc == "") {
+            tc.error = "${source}: mimalloc's sources were not found (beside frog in mimalloc/, in FROGLET_MIMALLOC_DIR, or in the repository's ThirdParty/mimalloc).";
+        }
+    }
+    return tc;
+}
+
+/// The folder of mimalloc's `include` and `src`: FROGLET_MIMALLOC_DIR when it is set, else beside the runtime of an
+/// install or of a checkout, else beside frog; "" when there is none.
+fun mimallocFolder(tc: ToolchainPaths): String {
+    String named = environmentVariable("FROGLET_MIMALLOC_DIR") ?? "";
+    if (named != "") {
+        return if (holdsMimalloc(named)) named else "";
+    }
+    List<String> places = [];
+    String? runtime = getDirectoryName(tc.nativeRtDir);
+    if (runtime != null) {
+        places.add(combine(runtime as String, "mimalloc"));
+        String? checkout = getDirectoryName(runtime as String);
+        if (checkout != null) {
+            places.add(combine(combine(checkout as String, "ThirdParty"), "mimalloc"));
+        }
+    }
+    String? beside = frogFolder();
+    if (beside != null) {
+        places.add(combine(beside as String, "mimalloc"));
+    }
+    for (place in places) {
+        if (holdsMimalloc(place)) {
+            return place;
+        }
+    }
+    return "";
+}
+
+fun holdsMimalloc(folder: String): Bool {
+    return fileExists(combine(combine(folder, "src"), "static.c")) && fileExists(combine(combine(folder, "include"), "mimalloc.h"));
+}

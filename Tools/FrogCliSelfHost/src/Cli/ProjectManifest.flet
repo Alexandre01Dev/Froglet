@@ -33,6 +33,8 @@ export class ProjectManifest {
     var dependencies: List<ProjectDependency> = [];
     var nativeLibs: List<String> = [];
     var targets: List<String> = [];
+    /// The `allocator` line of its native builds: auto, malloc or mimalloc; "" without one.
+    var allocator: String = "";
     var siteFolder: String? = null;
     /// The folder whose files a site is given as they are.
     var publicFolder: String? = null;
@@ -189,6 +191,7 @@ export fun parseProjectManifest(text: String, filePath: String, rootDir: String)
             else if (key == "froglet") { m.froglet = val; }
             else if (key == "description") { m.description = val; }
             else if (key == "license") { m.license = val; }
+            else if (key == "allocator") { m.allocator = val; }
             else if (key == "site") { m.siteFolder = projectFolder(m, key, val); }
             else if (key == "public") { m.publicFolder = projectFolder(m, key, val); }
             else if (key == "startup") {
@@ -211,6 +214,8 @@ export fun parseProjectManifest(text: String, filePath: String, rootDir: String)
         } else if (head == "dependency" && parts.length >= 2) {
             String spec = if (parts.length >= 3) stripQuotes(parts[2]) else "*";
             m.dependencies.add(ProjectDependency(stripQuotes(parts[1]), spec));
+        } else if (head == "allocator" && parts.length == 2) {
+            m.allocator = stripQuotes(parts[1]);
         } else if (head == "site" && parts.length == 2) {
             m.siteFolder = projectFolder(m, head, stripQuotes(parts[1]));
         } else if (head == "public" && parts.length == 2) {

@@ -38,6 +38,10 @@ mimalloc, `0` malloc), then the manifest's line, then `auto`. Any other value in
 command line, a usage error. mimalloc asked for when its sources are missing is an error; chosen by `auto`, it falls
 back to `malloc`. The code is `FletCMimalloc.Choose`.
 
+The `frog` written in Froglet reads the same options in the same order for `frog run`, `frog build` and `frog build --lib`
+(`Tools/FrogCliSelfHost/src/Cli/Allocator.flet`). Its `auto` is `malloc` on Windows too, whose small blocks its runtime
+serves itself; `mimalloc` there has clang make the program, as `--clang` does.
+
 **Why libraries keep `malloc`.** A library lives in a host that loads it and budgets it (FrogLight), so what counts is
 its memory at rest. mimalloc was the plan; the measurements decided against it on Linux: no faster (×0.996 over 39
 kernels), a larger peak (×1.26, +350 KiB per process), and at rest it keeps what a burst used (a library that built and

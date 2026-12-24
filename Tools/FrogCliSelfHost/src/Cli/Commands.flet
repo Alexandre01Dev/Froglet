@@ -19,6 +19,7 @@ import Compilation.SourceModuleGraph.{DefaultPlatformSelection};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import Cli.SlangTools.{SlangTools};
 import Dew.DewSlangFile.{DewSlangTools};
+import Cli.Allocator.{toolchainFor};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
 import Cli.ProjectManifest.{ProjectManifest, findProjectRoot, loadProjectManifest, warnOldManifest};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
@@ -1108,7 +1109,7 @@ fun cmdBuild(args: CliArguments): Int {
             cachedOut = cachedOut + ".exe";
             exeAdded = " (.exe added: Windows starts a program by its extension)";
         }
-        ToolchainPaths early = resolveToolchain(args.getValue("cc"), args.getValue("runtime"), args.hasFlag("clang"));
+        ToolchainPaths early = toolchainFor(args, proj);
         if (early.error == null) {
             cache = openBuildCache(early.cacheDir, args, "native", getFullPath(target.entryPath), nativeCacheKey(early, args.hasFlag("dev")));
         }
@@ -1203,7 +1204,7 @@ fun cmdBuild(args: CliArguments): Int {
         return 0;
     }
 
-    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"), args.hasFlag("clang"));
+    ToolchainPaths tc = toolchainFor(args, proj);
     if (tc.error != null) {
         cli.eprint("error: ${tc.error}");
         if (!wantLib && !args.hasFlag("native") && !args.hasFlag("llvm") && !args.hasFlag("ccmel")) {
@@ -1453,7 +1454,7 @@ fun cmdRun(args: CliArguments): Int {
     String ext = if (isWindowsHost()) ".exe" else "";
     Bool dev = !args.hasFlag("release");
     BuildCache cache = BuildCache();
-    ToolchainPaths early = resolveToolchain(args.getValue("cc"), args.getValue("runtime"), args.hasFlag("clang"));
+    ToolchainPaths early = toolchainFor(args, target.project);
     if (early.error == null) {
         cache = openBuildCache(early.cacheDir, args, "run", getFullPath(target.entryPath), nativeCacheKey(early, dev));
         cache.artifactName = "${baseName}${ext}";
@@ -1473,7 +1474,7 @@ fun cmdRun(args: CliArguments): Int {
         cli.eprint("error FLET1776: '${getFileName(target.entryPath)}' includes the page '${getFileName(page as String)}', whose elements exist in a browser only: build it with `frog build --target web ${getFileName(target.entryPath)} -o out` and open out/${getFileName(page as String)}.");
         return 1;
     }
-    ToolchainPaths tc = resolveToolchain(args.getValue("cc"), args.getValue("runtime"), args.hasFlag("clang"));
+    ToolchainPaths tc = toolchainFor(args, target.project);
     if (tc.error != null) {
         cli.eprint("error: ${tc.error}");
         return 1;

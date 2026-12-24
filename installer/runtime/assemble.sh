@@ -11,8 +11,9 @@
 #            fletllvm-lib.c (frog build --lib), fletobj.c (what writes and links the programs of frog build on
 #            Windows), every .h and .rs of Tools/FletLlvm/runtime, and bindings/, what frog build --lib --for writes
 #            packages from
+#   mimalloc/  ThirdParty/mimalloc's sources, for a build whose allocator it is
 # (the files NativeToolchain.flet's runtimeSources keys the cached objects with, and fletobj.c). Files of an earlier
-# layout in those two folders are replaced; nothing else in <destination> is touched. Prints each file with its size.
+# layout in those folders are replaced; nothing else in <destination> is touched. Prints each file with its size.
 #
 # With <frog>, on Windows, that frog builds one small program so that <destination> also gets
 #   prebuilt/  the two runtime objects and fletobj.exe, compiled by this machine's clang, each named after its sources:
@@ -29,10 +30,13 @@ for f in "$native/froglet-rt.c" "$llvm/fletllvm-full-rt.c"; do
     [ -f "$f" ] || { echo "assemble.sh: $f not found: $src is not a Froglet checkout" >&2; exit 1; }
 done
 mkdir -p "$dst/native" "$dst/llvm/bindings"
+rm -rf "$dst/mimalloc/include" "$dst/mimalloc/src"
+mkdir -p "$dst/mimalloc"
 rm -f "$dst"/native/*.c "$dst"/native/*.h "$dst"/llvm/*.c "$dst"/llvm/*.h "$dst"/llvm/*.rs "$dst"/llvm/bindings/*.template
 cp "$native/froglet-rt.c" "$native"/*.h "$dst/native/"
 cp "$llvm/fletllvm-full-rt.c" "$llvm/fletllvm-inline.c" "$llvm/fletllvm-lib.c" "$llvm/fletobj.c" "$llvm"/*.h "$llvm"/*.rs "$dst/llvm/"
 cp "$llvm"/bindings/*.template "$dst/llvm/bindings/"
+cp -R "$src/ThirdParty/mimalloc/include" "$src/ThirdParty/mimalloc/src" "$src/ThirdParty/mimalloc/LICENSE" "$dst/mimalloc/"
 if [ -n "$frog" ]; then
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
@@ -50,4 +54,7 @@ for f in "$dst"/native/* "$dst"/llvm/* "$dst"/llvm/bindings/* "$dst"/prebuilt/*;
     total=$((total + size))
     printf '%9d  %s\n' "$size" "${f#"$dst"/}"
 done
+size=$(find "$dst/mimalloc" -type f -exec cat {} + | wc -c | tr -d ' ')
+total=$((total + size))
+printf '%9d  mimalloc/\n' "$size"
 printf '%9d  total in %s\n' "$total" "$dst"

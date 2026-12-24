@@ -28,6 +28,13 @@ export class ToolchainPaths {
     var error: String? = null;
     // --clang: clang compiles the program's units and lld links them, where frog would write them itself (unitWriterSource).
     var clangAsked: Bool = false;
+    // The folder of mimalloc's sources when the build is to have it (Cli/Allocator.flet), else "".
+    var mimalloc: String = "";
+
+    /// What the runtime is compiled with to take its memory from mimalloc, after a space; "" when it does not.
+    fun mimallocFlags(): String {
+        return if (this.mimalloc == "") "" else " -DFROGLET_MIMALLOC -DMI_BUILD_RELEASE -Dmi_decl_export= -I${shellWord(combine(this.mimalloc, "include"))}";
+    }
 }
 
 export fun isWindowsHost(): Bool {
@@ -425,7 +432,7 @@ export fun nativeCacheKey(tc: ToolchainPaths, devMode: Bool): String {
     String linkLine = if (lldBesideClang(tc)) "link lld" else "link default";
     // Added and not interpolated: where frog runs on the C# frog, a text that long is cut by an interpolation.
     String sources = runtimeSources(tc) ?? "";
-    return "${devLine}\n${linkLine}\nclang ${tc.clang}\nclang version ${version}\n${gcLine}runtime\n" + sources;
+    return "${devLine}\n${linkLine}\nclang ${tc.clang}\nclang version ${version}\n${gcLine}mimalloc ${tc.mimalloc}\nruntime\n" + sources;
 }
 
 /// The batch lines that set the environment vcvars64.bat makes, from its saved copy (2.5 s less a build), else by
@@ -1937,11 +1944,12 @@ export fun buildNativeFromModule(tc: ToolchainPaths, mod: Module, bytecode: List
 
 /// The flags of the two runtime objects: -O2 for every build, compiled once per machine and per runtime source.
 /// `workers`: for a program that runs workers (usesWorkers); one that does not pays nothing for them.
+/// `mimalloc`: ToolchainPaths.mimallocFlags.
 /// `own`: for a program that fletobj links, which reads no library: the C library is Windows' own ucrtbase.dll (-D_DLL),
 /// the start-up code is the runtime's (FROGLET_START). Each function and each table has a section of its own (a Mac's objects
 /// need no flag for that), so that what a program does not reach is left out of it (linkFlags). Elsewhere than on Windows,
 /// which reads them to walk a thread's stack, no table says how to unwind the runtime: nothing unwinds through it.
-fun runtimeFlags(own: Bool, workers: Bool): String {
+fun runtimeFlags(own: Bool, workers: Bool, mimalloc: String): String {
     // glibc declares strdup, realpath and PATH_MAX under -std=c11 only with _GNU_SOURCE, set before any header.
     // FROGLET_SHORT_CELLS is the header of 8 bytes that the code of FullEmitter reads and writes.
     // FROGLET_RT_WORKERS gives each worker thread its own runtime state, so that std.workers and std.parallel run: every
@@ -1949,7 +1957,7 @@ fun runtimeFlags(own: Bool, workers: Bool): String {
     String defines = if (isWindowsHost()) "" else " -D_GNU_SOURCE";
     String linkedAlone = if (own) " -D_DLL -D_MT -DFROGLET_START=1" else "";
     String tables = if (isWindowsHost()) "" else " -fno-unwind-tables -fno-asynchronous-unwind-tables";
-    return "-std=c11 -O2 -DFROGLET_STANDALONE=1 -DFROGLET_SHORT_CELLS=1${if (workers) " -DFROGLET_RT_WORKERS=1" else ""}${defines}${linkedAlone} -ffunction-sections -fdata-sections${tables}";
+    return "-std=c11 -O2 -DFROGLET_STANDALONE=1 -DFROGLET_SHORT_CELLS=1${if (workers) " -DFROGLET_RT_WORKERS=1" else ""}${defines}${linkedAlone} -ffunction-sections -fdata-sections${tables}${mimalloc}";
 }
 
 /// What is said to the linker besides the objects. It leaves out what the program does not reach, which only Windows' does unasked,
@@ -2008,7 +2016,7 @@ fun inlineUnit(tc: ToolchainPaths, cache: IrObjectCache, flags: String, sources:
     return if (works) path else "";
 }
 
-/// The two runtime objects of these flags, fletllvm-full-rt then froglet-rt: the install's (runtimeGiven), else the
+/// The two runtime objects of these flags, fletllvm-full-rt then froglet-rt, then mimalloc's when the build has it: the install's (runtimeGiven), else the
 /// cache's, named after a hash of their sources and flags, so that a frog of another version with the same runtime, a
 /// --dev build and a release build all link the same ones, and a changed runtime is compiled again by itself (`cmds`;
 /// scheduleRuntime checks the whole key, not the hash). Null when one cannot be prepared.
@@ -2030,7 +2038,22 @@ fun runtimeObjects(tc: ToolchainPaths, cache: IrObjectCache, common: String, sou
         }
         objects.add(object);
     }
+    if (tc.mimalloc != "") {
+        String? object = mimallocObject(tc, cache, common, cmds);
+        if (object == null) {
+            return null;
+        }
+        objects.add(object as String);
+    }
     return objects;
+}
+
+/// The object of mimalloc, compiled with `flags` once per version and per folder; null when it cannot be prepared.
+export fun mimallocObject(tc: ToolchainPaths, cache: IrObjectCache, flags: String, cmds: List<String>): String? {
+    String source = combine(combine(tc.mimalloc, "src"), "static.c");
+    String? sources = filesTag([source, combine(combine(tc.mimalloc, "include"), "mimalloc.h")]);
+    String object = runtimeInCache(tc, "mimalloc", sources, flags);
+    return if (cache.scheduleRuntime(object, "${shellWord(tc.clang)} ${flags} -c ${shellWord(source)}", sources, cmds)) object else null;
 }
 
 /// A tag of the texts of `files`, or null when one cannot be read.
@@ -2243,7 +2266,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         rtTag = textTag(rtSources as String);
     }
     Bool linksItself = cache.writer != "" && isWindowsHost();
-    String rtFlags = runtimeFlags(linksItself, usesWorkers(mod));
+    String rtFlags = runtimeFlags(linksItself, usesWorkers(mod), tc.mimallocFlags());
     List<String>? runtime = runtimeObjects(tc, cache, rtFlags, rtSources, rtTag, cmds);
     if (runtime == null) {
         return false;
@@ -2441,7 +2464,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         }
         // lld takes the C library from its files: it links the runtime objects made for that.
         List<String> more = [];
-        List<String>? other = runtimeObjects(tc, cache, runtimeFlags(false, true), rtSources, rtTag, more);
+        List<String>? other = runtimeObjects(tc, cache, runtimeFlags(false, true, ""), rtSources, rtTag, more);
         if (other == null) {
             return false;
         }
