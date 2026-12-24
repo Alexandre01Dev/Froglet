@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>The pond, alone</title>
+<link rel="stylesheet" href="../style.css"><link rel="stylesheet" href="style.css">
+<style>
+@font-face { font-family: Nunito; font-weight: 200 1000; src: url(/shared/fonts/nunito-latin-wght-normal.fc2cdf38.woff2) format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; src: url(/shared/fonts/jetbrains-mono-latin-400-normal.9b52c797.woff2) format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 600; src: url(/shared/fonts/jetbrains-mono-latin-600-normal.4b7c1cce.woff2) format("woff2"); }
+body { margin: 0; background: #FBFCF9; }
+.tadpole { padding: 40px 0 80px; }
+</style></head>
+<body><div class="tadpole" data-page="cover"></div>
+<script type="module">
+const language = new URLSearchParams(location.search).get("lang") === "en" ? "en" : "fr";
+document.documentElement.lang = language;
+document.querySelector(".tadpole").innerHTML = await (await fetch(`words-${language}.html`)).text();
+const { Project } = await import("./project.js");
+window.project = new Project(document.getElementById("project"));
+</script></body></html>

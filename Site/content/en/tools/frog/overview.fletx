@@ -1,6 +1,6 @@
 // covers: toolchain-cli.overview toolchain-cli.frog-one-cli toolchain-cli.argument-syntax toolchain-cli.help
 // covers: toolchain-cli.version toolchain-cli.output-modes toolchain-cli.interactive-questions toolchain-cli.showcase
-// covers: toolchain-cli.frogletcli-alias tools.frogletcli
+// covers: toolchain-cli.frogletcli-alias tools.frogletcli toolchain-cli.options-that-do-nothing
 include std.dom;
 import site.{Page, Code, Note, Term, Xref};
 

@@ -1,4 +1,4 @@
-// covers:
+// covers: ui.froglet-dom
 include std.dom;
 import site.{Page, Example, Diag, Code, Note, Xref};
 

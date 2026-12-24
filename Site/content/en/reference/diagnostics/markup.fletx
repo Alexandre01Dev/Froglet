@@ -127,7 +127,7 @@ export fun App(): Node {
             <p>{"The function "}<code>{"App"}</code>{" of the screen is not exported, so the build would write no page."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"export fun App(): Node"}</code>{". "}<code>{"frog fix"}</code>{" does it."}</p>
             <Example id="reference/diagnostics/flet1936/wrong"/>
-            <p>{"See "}<Xref page="web/components">{"Components"}</Xref>{", "}<Xref page="book/24-web-and-compute">{"Froglet in a web page"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/expressions/markup">{"Markup expressions (.fletx)"}</Xref>{", "}<Xref page="web/components">{"Components"}</Xref>{"."}</p>
         </section>
         <section id="FLET1937">
             <h3><code>{"FLET1937"}</code></h3>
@@ -135,6 +135,7 @@ export fun App(): Node {
             <p>{"Some markup stands alone, like a statement: it is built and thrown away."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"return"}</code>{" before it, or keep it in a variable. "}<code>{"frog fix"}</code>{" adds the "}<code>{"return"}</code>{" when it is the last line of a function."}</p>
             <Example id="reference/diagnostics/flet1937/wrong"/>
+            <p>{"See "}<Xref page="reference/expressions/markup">{"Markup expressions (.fletx)"}</Xref>{"."}</p>
         </section>
         <h2>{"State"}</h2>
         <section id="FLET1931">

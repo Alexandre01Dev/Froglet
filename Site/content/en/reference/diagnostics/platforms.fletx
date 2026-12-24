@@ -55,7 +55,7 @@ export fun App(): Node {
             <ul><li><code>{"'…' is not a target name: use native, web or jvm."}</code></li><li><code>{"'…' is not a target name; did you mean '…'?"}</code></li></ul>
             <p>{"A platform is named that Froglet does not know."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Take the nearest one from the message. The platforms are "}<code>{"windows"}</code>{", "}<code>{"macos"}</code>{", "}<code>{"linux"}</code>{", "}<code>{"android"}</code>{", "}<code>{"ios"}</code>{" and "}<code>{"web"}</code>{", and some of them have a family name, such as "}<code>{"pc"}</code>{"."}</p>
-            <p>{"See "}<Xref page="reference/platforms">{"Platform conditions: @platform and when platform"}</Xref>{", "}<Xref page="platforms/manifest">{"The platforms line and platform settings"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/lexical/source-files">{"Source files and encoding"}</Xref>{", "}<Xref page="reference/platforms">{"Platform conditions: @platform and when platform"}</Xref>{"."}</p>
         </section>
         <section id="FLET4102">
             <h3><code>{"FLET4102"}</code></h3>
@@ -76,7 +76,7 @@ export fun App(): Node {
             <details><summary>{"3 more messages with this code"}</summary><ul><li><code>{"The project does not target … ('platforms' line): this line is not checked and not used."}</code></li><li><code>{"'…' is headed '…', and this … is for …: nothing of it is compiled."}</code></li><li><code>{"This file is headed '…': nothing of it is checked here."}</code></li></ul></details>
             <p>{"A warning: this file, this declaration or this arm is for a platform that the project does not list. Nothing checks it."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Add the platform to "}<code>{"platforms"}</code>{", or remove the code."}</p>
-            <p>{"See "}<Xref page="reference/items/attributes">{"Attributes and annotations"}</Xref>{", "}<Xref page="reference/platforms">{"Platform conditions: @platform and when platform"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/attributes">{"Attributes and annotations"}</Xref>{", "}<Xref page="reference/lexical/source-files">{"Source files and encoding"}</Xref>{"."}</p>
         </section>
         <section id="FLET4111">
             <h3><code>{"FLET4111"}</code></h3>
@@ -160,6 +160,7 @@ export fun App(): Node {
             <p><code>{"A file has one '…' line: list every name in the first one."}</code></p>
             <p>{"A file says twice for what it is made."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write every name in the first line."}</p>
+            <p>{"See "}<Xref page="reference/lexical/source-files">{"Source files and encoding"}</Xref>{"."}</p>
         </section>
         <h2>{"when platform"}</h2>
         <section id="FLET4140">

@@ -1,5 +1,5 @@
 // covers: toolchain-cli.run toolchain-cli.frog-run toolchain-cli.run-tiers backends.run-tiers toolchain-cli.run-events
-// covers: toolchain-cli.run-serving
+// covers: toolchain-cli.run-serving toolchain-cli.run.native
 include std.dom;
 import site.{Page, Example, Code, Note, Term, Xref};
 

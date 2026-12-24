@@ -113,6 +113,7 @@ export fun App(): Node {
             <p>{"Froglet calls C, C++, Rust, Python, Java and C#. This word is the name of another language, or a typing mistake."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"c"}</code>{", which is for C++ too, "}<code>{"rust"}</code>{", "}<code>{"python"}</code>{", "}<code>{"java"}</code>{" or "}<code>{"csharp"}</code>{". Go, Zig, Nim, Swift and many others make C libraries: Froglet calls those as C."}</p>
             <Example id="reference/diagnostics/flet1870/wrong"/>
+            <p>{"See "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
         </section>
         <section id="FLET1873">
             <h3><code>{"FLET1873"}</code></h3>

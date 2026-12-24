@@ -1,4 +1,4 @@
-// covers: language.error-model-details types.error
+// covers: language.error-model-details types.error types.error.class-without-init
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Planned, Xref, Diag};
 

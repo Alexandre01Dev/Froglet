@@ -1,4 +1,4 @@
-// covers: toolchain-cli.debug
+// covers: toolchain-cli.debug toolchain-cli.debug.froglet
 include std.dom;
 import site.{Page, Example, Code, Warning, Xref};
 

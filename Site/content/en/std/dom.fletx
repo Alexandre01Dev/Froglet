@@ -1,4 +1,5 @@
 // covers: security.dom-checks std.dom std.dom.node-remove ui.host.froglet-dom-selectors-bind web.dom web.froglet-page.selectors web.std-dom-api web.std-dom-bind-list web.std-dom-not-yet
+// covers: std.dom.history
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Planned, Xref};
 
@@ -31,6 +32,8 @@ export fun App(): Node {
             <tbody>
                 <tr><td><code>document: Document</code></td><td>the page</td></tr>
                 <tr><td><code>window: Window</code></td><td>the window: its size and its events</td></tr>
+                <tr><td><code>history: History</code></td><td>the addresses this tab went through: <code>pushState(state: String, url: String)</code>, <code>replaceState(state, url)</code>, <code>back()</code>, <code>length</code>, <code>state</code> (<code>String?</code>)</td></tr>
+                <tr><td><code>location: Location</code></td><td>the address of the page: <code>pathname</code>, <code>search</code>, <code>href</code>, and <code>hash</code>, which can also be written</td></tr>
                 <tr><td><code>console: Console</code></td><td><code>log(value)</code> and <code>error(value)</code>, the value shown as <code>str</code> shows it</td></tr>
                 <tr><td><code>{"setTimeout(callback: fun(), ms: Int): Int"}</code></td><td>calls once after <em>ms</em>; the timer's id</td></tr>
                 <tr><td><code>{"setInterval(callback: fun(), ms: Int): Int"}</code></td><td>calls every <em>ms</em>; the timer's id</td></tr>
@@ -107,7 +110,7 @@ export fun App(): Node {
                 <tr><td><code>DOMTokenList</code></td><td><code>add(token)</code>, <code>remove(token)</code>; <code>toggle(token, force?)</code>, <code>contains(token)</code>, <code>replace(token, newToken)</code> answer a <code>Bool</code></td></tr>
                 <tr><td><code>DOMStringMap</code></td><td><code>get(name): String?</code>, <code>set(name, value)</code>, <code>delete(name)</code>, <code>has(name): Bool</code></td></tr>
                 <tr><td><code>CSSStyleDeclaration</code></td><td><code>setProperty(property, value)</code>; <code>removeProperty(property)</code> and <code>getPropertyValue(property)</code> answer the old or current value</td></tr>
-                <tr><td><code>Event</code></td><td><code>type</code>, <code>key</code>, <code>code</code> (String); <code>target</code>, <code>currentTarget</code> (<code>Element?</code>); <code>shiftKey</code>, <code>ctrlKey</code>, <code>altKey</code>, <code>metaKey</code>, <code>repeat</code> (Bool); <code>clientX</code>, <code>clientY</code>, <code>button</code>, <code>deltaX</code>, <code>deltaY</code>, <code>detail</code> (Int); <code>data</code> (<code>String?</code>); <code>preventDefault()</code>, <code>stopPropagation()</code></td></tr>
+                <tr><td><code>Event</code></td><td><code>type</code>, <code>key</code>, <code>code</code> (String); <code>target</code>, <code>currentTarget</code> (<code>Element?</code>); <code>shiftKey</code>, <code>ctrlKey</code>, <code>altKey</code>, <code>metaKey</code>, <code>repeat</code> (Bool); <code>clientX</code>, <code>clientY</code>, <code>button</code>, <code>deltaX</code>, <code>deltaY</code>, <code>detail</code> (Int); <code>data</code>, <code>state</code> (<code>String?</code>); <code>oldURL</code>, <code>newURL</code> (String); <code>preventDefault()</code>, <code>stopPropagation()</code></td></tr>
                 <tr><td><code>Window</code></td><td><code>innerWidth</code>, <code>innerHeight</code>, <code>addEventListener</code>, <code>removeEventListener</code></td></tr>
             </tbody>
         </table>
@@ -128,6 +131,15 @@ export fun App(): Node {
             kept in a <code>const</code>. A failure inside a listener is written on the console and the page goes on, as
             a browser reports a listener's exception.
         </p>
+        <p>
+            <code>window</code> hears <code>popstate</code>, with the <code>state</code> of the address it comes to, when
+            the visitor goes back or forward and when the script writes <code>location.hash</code>. If only the part of
+            the address after <code>#</code> has changed, <code>hashchange</code> follows,
+            with <code>oldURL</code> and <code>newURL</code>. <code>pushState</code> and <code>replaceState</code> change
+            the address and call no listener. Write <code>history</code> and <code>location</code> alone: they are not
+            members of <code>window</code> here (<code>FLET1213</code>).
+        </p>
+        <Code text={"window.addEventListener(\"popstate\", fun(e: Event) { show(location.pathname) })\n\nfun open(page: String) {\n    history.pushState(\"\", page)\n    show(page)\n}"}/>
         <p>
             Here is a page's logic that uses most of the API: a template cloned at each click, a class toggled,
             a dataset entry, a key that clears the list and a timer. It is checked

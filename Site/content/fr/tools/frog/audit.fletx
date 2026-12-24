@@ -1,4 +1,4 @@
-// from: 0a785b20
+// from: 751fb4dc
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref};
 
@@ -45,9 +45,8 @@ export fun App(): Node {
             </tbody>
         </table>
         <Warning>
-            La liste a des trous. Un bloc <code>native</code> avec une <code>source</code> ou une <code>url</code> n’y est pas,
-            sauf si le nom de la bibliothèque commence par <code>lib</code>. Les lignes <code>forbid</code> du projet n’y sont pas
-            non plus. Le code des paquets installés n’est pas lu : auditez un paquet dans son propre dossier.
+            La liste a deux trous. Les lignes <code>forbid</code> du projet n’y sont pas. Le code des paquets installés n’est pas
+            lu : auditez un paquet dans son propre dossier.
         </Warning>
         <p>
             Les dossiers <code>build</code>, <code>bin</code>, <code>obj</code> et <code>node_modules</code>, et ceux dont le nom

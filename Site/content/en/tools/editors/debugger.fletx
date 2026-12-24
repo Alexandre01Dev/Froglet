@@ -2,7 +2,7 @@
 // covers: debugger.evaluate debugger.exceptions debugger.launch-configuration debugger.launch-targets
 // covers: debugger.limits debugger.output-and-exit debugger.requests debugger.stepping
 // covers: debugger.variables docs-tooling.guide.debugging docs-tooling.guide.debugging-dap
-// covers: editors.feature.debugging
+// covers: editors.feature.debugging debugger.froglet.use
 include std.dom;
 import site.{Page, Example, Code, Xref};
 

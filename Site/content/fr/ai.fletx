@@ -1,0 +1,22 @@
+// from: 56d373cd
+// covers:
+include std.dom;
+import site.{Letter, Heart};
+
+// What the author of Froglet thinks of AI and how the projects are made with it, as a letter. The ideas are the author's: nothing is added to them.
+export fun App(): Node {
+    return <Letter title="Notre rapport à l’IA" by="Alexandre Taillet" role="Créateur de Froglet, LilyFrame et Unbound" date="24 décembre 2026">
+        <p>À celles et ceux qui utilisent nos projets,</p>
+        <p>Froglet, LilyFrame et Unbound sont développés avec l’aide de l’intelligence artificielle. Nous préférons le dire clairement, et expliquer la place que nous lui donnons.</p>
+        <Heart>Notre but n’est pas de dépendre de l’IA. Nous l’utilisons comme un outil, pour mieux comprendre et mieux avancer.</Heart>
+        <p>Cette technologie nous fascine, et elle nous fait gagner du temps. Nous mettons ce temps dans des projets plus grands, plus complets et mieux optimisés, avec l’envie d’améliorer le monde numérique. L’IA n’est pas une excuse pour en faire moins.</p>
+        <p>Nous voulons aussi des outils dans l’air du temps. Froglet est un langage moderne, pensé pour un monde où l’IA existe et où elle change notre façon de développer. Les technologies qui l’accompagnent suivent le même chemin.</p>
+        <p>Derrière Froglet, il y a un ancien développeur qui a appris à programmer tout jeune, comme un hobby, pour le plaisir. De cette passion est née une vision personnelle de ce que devrait être un langage de programmation, celui dans lequel on rêverait de programmer. L’IA permet, en grande partie, de donner vie à ces idées.</p>
+        <p>Tout cela s’adresse aussi aux personnes qui veulent passer le cap et travailler avec l’IA. C’est un outil qui peut être formidable, s’il est bien utilisé.</p>
+        <p>Nous gardons le contrôle. L’équipe comprend ce qu’elle construit : elle relit ce que l’IA propose, elle corrige, et elle décide de ce qui reste. Le code passe par des tests, et les exemples de la documentation sont exécutés.</p>
+        <p>Tout est fait pour que nos projets soient entièrement documentés, maintenant et plus tard. Nous y tenons par transparence, et pour que n’importe qui puisse entrer dans un projet sans le connaître d’avance, avec tous les outils nécessaires.</p>
+        <p>Aujourd’hui, l’IA nous aide aussi pour les maquettes, les designs et les animations, parce qu’elle nous fait gagner du temps. C’est une étape. À long terme, nous voulons un travail vraiment artistique, avec des parties faites à la main. Nous n’en avons pas encore les moyens, mais c’est la direction que nous avons choisie. Nous n’utilisons pas d’images sorties d’un générateur.</p>
+        <p>Nous pensons que les métiers artistiques ne vont pas disparaître, et qu’ils resteront importants. L’IA devrait même nous amener à travailler avec d’autres personnes, pour créer ensemble des choses encore meilleures pour tout le monde.</p>
+        <p>Ce qui est important, c’est la personne qui est derrière l’outil. C’est elle qui donne sa magie à ce que nous faisons, et il ne faut pas l’oublier.</p>
+    </Letter>;
+}

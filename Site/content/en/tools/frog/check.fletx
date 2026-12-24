@@ -1,4 +1,5 @@
-// covers: toolchain-cli.check toolchain-cli.frog-check-test
+// covers: toolchain-cli.check toolchain-cli.frog-check-test toolchain-cli.check.repairs toolchain-cli.check.watch
+// covers: toolchain-cli.check.dew
 include std.dom;
 import site.{Page, Example, Code, Note, Xref, Diag};
 
@@ -18,6 +19,8 @@ export fun App(): Node {
             <li>With a folder: the project in it.</li>
             <li>Without a name: the project of the current folder (or a folder above it), from the file
                 that <code>frog run</code> starts. In a project with a <code>site</code> folder, every screen of it.</li>
+            <li>A shader file (<code>.dew</code>) is checked with the Froglet file that imports it. For the shader
+                alone, use <Xref page="tools/frog/dew">frog dew</Xref>.</li>
         </ul>
         <p>
             A module that nothing imports is not checked. Neither are the test files: give the name of

@@ -118,6 +118,7 @@ export fun App(): Node {
             <details><summary>{"2 more messages with this code"}</summary><ul><li><code>{"Only a package lists its API modules: name it first (project weather { … })."}</code></li><li><code>{"'…' is not a module of package '…': its API modules start with its name."}</code></li></ul></details>
             <p>{"The block "}<code>{"api"}</code>{" does not list the modules of this package, or a program that is not a package has one."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"api { modules = [\"weather\", \"weather.model\"] }"}</code>{", with names that start with the name of the package."}</p>
+            <p>{"See "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
         </section>
         <h2>{"What the project uses"}</h2>
         <section id="FLET1502">

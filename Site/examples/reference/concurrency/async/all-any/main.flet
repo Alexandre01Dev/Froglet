@@ -1,0 +1,17 @@
+fun arrive(name: String, wait: Duration): String {
+    await sleep(wait)
+    return name
+}
+fun lost(name: String): Future<String> {
+    return Future.failed(Error("Lost", "${name} did not come"))
+}
+async fun meet() {
+    print(await Future.all([arrive("Lily", 20ms), arrive("Moss", 5ms)]))    // the order of the list
+    print(await Future.any([lost("Fern"), arrive("Lily", 20ms), arrive("Moss", 5ms)]))
+    try {
+        await Future.all([arrive("Lily", 5ms), lost("Fern")])
+    } catch (e) {
+        print(e.code, e.message)
+    }
+}
+meet().detach()

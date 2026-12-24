@@ -1,4 +1,5 @@
 // covers: lang.functions.lambdas language.closures language.closures-delivered language.grammar.anonymous-function
+// covers: language.lambdas.arrow
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 

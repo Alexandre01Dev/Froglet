@@ -1,4 +1,4 @@
-// covers: std.globals std.globals~d std.inspection std.panic-assert std.range
+// covers: std.globals std.globals~d std.inspection std.panic-assert std.range std.cpu-count
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref};
 

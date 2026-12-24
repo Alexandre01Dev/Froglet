@@ -1,4 +1,4 @@
-// covers: toolchain-cli.test testing.frog-test-conventions
+// covers: toolchain-cli.test testing.frog-test-conventions toolchain-cli.test.today
 include std.dom;
 import site.{Page, Example, Code, Note, Xref, Diag};
 

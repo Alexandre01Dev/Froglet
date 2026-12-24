@@ -220,14 +220,14 @@ export fun App(): Node {
             <p>{"In "}<code>{"project.pad"}</code>{", a setting of "}<code>{"syntax"}</code>{", "}<code>{"contracts"}</code>{" or "}<code>{"dew"}</code>{" has a value that is not one of its choices. Names are written without quotes."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Take one of the values that the message lists."}</p>
             <Example id="reference/diagnostics/flet1756/wrong"/>
-            <p>{"See "}<Xref page="reference/library-syntax">{"Turning syntax on and off"}</Xref>{", "}<Xref page="shaders/engine-rules">{"Shaders and the project: targets and engine rules"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/library-syntax">{"Turning syntax on and off"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
         </section>
         <section id="FLET1757">
             <h3><code>{"FLET1757"}</code></h3>
             <p><code>{"'…' in … names no installed syntax: write a library, package, feature or keyword name (installed: …, … (…), …)."}</code></p>
             <p><code>{"syntax"}</code>{" names a library that is not there, so nothing would be turned on."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the name; the message lists those that can be."}</p>
-            <p>{"See "}<Xref page="reference/library-syntax">{"Turning syntax on and off"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/library-syntax">{"Turning syntax on and off"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
         </section>
         <section id="FLET1758">
             <h3><code>{"FLET1758"}</code> <small>{"warning"}</small></h3>

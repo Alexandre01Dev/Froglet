@@ -176,6 +176,23 @@ export fun Home(children: List<Node>): Node {
     return <div class="home" data-page="cover" data-home="">{children}</div>;
 }
 
+// ---- a letter
+
+// A text that its author signs, on a sheet alone on its page: the date, its title, its paragraphs, then who signs.
+export fun Letter(title: String, by: String, role: String, date: String, children: List<Node>): Node {
+    return <div data-page="cover"><div class={s.letterDesk}>
+        <article class={s.letter}>
+            <p class={s.letterDate}>{date}</p>
+            <h1 class={s.letterTitle}>{title}</h1>
+            {children}
+            <p class={s.letterEnd}><span class={s.letterBy}>{by}</span><span>{role}</span></p>
+        </article>
+    </div></div>;
+}
+
+// The sentence of a letter that says the most, in larger letters.
+export fun Heart(children: List<Node>): Node { return <p class={s.letterHeart}>{children}</p>; }
+
 // The contents of the course, part by part: frame.fletx draws them, from coverage/parts.tsv.
 export fun BookContents(): Node {
     return <div data-fill="drawBookContents"></div>;

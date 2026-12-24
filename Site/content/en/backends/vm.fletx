@@ -1,4 +1,5 @@
 // covers: backends.execution-modes-fbc backends.vm-fast-path backends.vm-model toolchain-cli.fbc-serialized-graph backends.vm.fletvm
+// covers: toolchain-cli.run.compare toolchain-cli.build-bytecode-templates
 include std.dom;
 import site.{Page, Example, Code, Note, Xref, Diag, Term};
 

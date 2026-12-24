@@ -1,4 +1,4 @@
-// covers: lang.literals.units types.dimensional types.grammar.unit-literals types.units
+// covers: lang.literals.units types.dimensional types.grammar.unit-literals types.units lang.literals.units.native
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 

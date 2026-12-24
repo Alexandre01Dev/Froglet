@@ -329,7 +329,7 @@ fun Footer(): Node {
             <button type="button" data-theme-choice="light">{t.themeLight()}</button>
             <button type="button" data-theme-choice="dark">{t.themeDark()}</button>
         </span>
-        <span>{t.footerWritten()} {t.footerAlso()} <a href="https://lilyframe.dev">LilyFrame</a>. <a href={href("glossary")}>{t.footerGlossary()}</a></span>
+        <span>{t.footerWritten()} {t.footerAlso()} <a href="https://lilyframe.dev">LilyFrame</a>. <a href={href("ai")}>{t.footerAi()}</a>. <a href={href("glossary")}>{t.footerGlossary()}</a></span>
     </footer>;
 }
 

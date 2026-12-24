@@ -339,6 +339,7 @@ shaders/engine-rules	advanced	Shaders and the project: targets and engine rules
 shaders/froglet	intermediate	Shaders from Froglet	
 ffi/index	advanced	FFI and embedding	Froglet calls them
 ffi/foreign-files	intermediate	Other languages, both ways	Froglet calls them
+ffi/foreign-packages	intermediate	Packages of other languages	Froglet calls them
 ffi/extern-blocks	advanced	extern blocks	Froglet calls them
 ffi/types	advanced	Type mapping across the boundary	Froglet calls them
 ffi/ownership	advanced	Ownership across the boundary	Froglet calls them
@@ -354,6 +355,7 @@ ffi/dotnet	advanced	Froglet and C#	Froglet calls them
 ffi/what-can-go-wrong	advanced	What can go wrong	Froglet calls them
 ffi/c-library	advanced	Building a C library from Froglet	They call Froglet
 ffi/c-abi	advanced	The C ABI of a Froglet library	They call Froglet
+ffi/packages-for	intermediate	A library for other languages	They call Froglet
 ffi/swift-kotlin	advanced	Swift and Kotlin glue	They call Froglet
 ffi/embedding	advanced	Froglet in your application	They call Froglet
 platforms/index	intermediate	Platforms	
@@ -422,4 +424,5 @@ selfhost/index	internals	Froglet written in Froglet
 internals/18-testing	internals	How frog is tested	
 changelog/index	all	Changelog	
 contributing	all	Contributing to Froglet and to this site	
+ai	all	Where we stand on AI	
 glossary	all	Glossary	

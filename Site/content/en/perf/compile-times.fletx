@@ -1,4 +1,4 @@
-// covers: perf-memory.compile-times perf.compile-times.today
+// covers: perf-memory.compile-times perf.compile-times.today perf.auto.kept-work
 include std.dom;
 import site.{Page, Code, Diag, Xref};
 

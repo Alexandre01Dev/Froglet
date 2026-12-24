@@ -1,4 +1,4 @@
-// covers: toolchain-cli.host-modules
+// covers: toolchain-cli.host-modules std.where-modules-run
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref};
 

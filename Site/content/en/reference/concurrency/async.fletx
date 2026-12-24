@@ -1,5 +1,5 @@
 // covers: lang.async.await lang.async.for-await lang.async.future lang.async.scheduling-semantics
-// covers: lang.scheduling-syntax language.async-await language.async-future
+// covers: lang.scheduling-syntax language.async-await language.async-future lang.async.all-any
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Planned, Xref, Diag};
 
@@ -28,6 +28,8 @@ export fun App(): Node {
                 <tr><td><code>Future.resolved(value)</code></td><td>a Future already completed with <code>Ok(value)</code></td></tr>
                 <tr><td><code>Future.failed(error)</code></td><td>a Future already failed with an <code>Error</code> (<Diag code="FLET1970"/> for any other value)</td></tr>
                 <tr><td><code>Future.from(executor)</code></td><td>a pending Future. The executor is called at once with a completer, <code>{"fun(Result<T, Error>): Void"}</code>, which may be kept and called later</td></tr>
+                <tr><td><code>Future.all(futures)</code></td><td>a Future of a List: all the values, in the order of the Futures given. It fails with the first failure. An empty list gives <code>[]</code></td></tr>
+                <tr><td><code>Future.any(futures)</code></td><td>a Future of the first value to come. It fails only when all have failed, with the error of the first in the list. For an empty list, the code of the error is <code>FutureEmpty</code></td></tr>
                 <tr><td><code>future.then(callback)</code></td><td>calls the callback with the Result once the Future completes</td></tr>
                 <tr><td><code>future.detach()</code></td><td>lets the Future run with nobody awaiting it</td></tr>
                 <tr><td><code>future.cancel()</code></td><td>stops a pending <code>sleep</code>, which then never completes; true if it stopped one. Any other Future answers false and is left as it is</td></tr>
@@ -49,6 +51,7 @@ export fun App(): Node {
         </ul>
         <Example id="reference/concurrency/async/futures"/>
         <Example id="reference/concurrency/async/from"/>
+        <Example id="reference/concurrency/async/all-any"/>
         <Example id="reference/concurrency/async/complete-twice"/>
         <Example id="reference/concurrency/async/failed-not-error"/>
         <Example id="reference/concurrency/async/executor"/>

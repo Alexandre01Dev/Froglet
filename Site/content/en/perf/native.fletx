@@ -1,4 +1,5 @@
-// covers: perf-memory.native-alloc-branch perf-memory.native-codegen perf.native.windows-writer
+// covers: perf-memory.native-alloc-branch perf-memory.native-codegen perf.native.windows-writer perf.fast.native
+// covers: perf.auto.native
 include std.dom;
 import site.{Page, Example, Xref, Diag};
 

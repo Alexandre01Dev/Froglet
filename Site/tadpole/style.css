@@ -246,7 +246,6 @@
 .tadpole .about-out button { color: #A45A00; }
 .tadpole #about button:hover { text-decoration: underline; text-underline-offset: 3px; }
 .tadpole #map { position: relative; min-width: 0; }
-.tadpole #map:empty { aspect-ratio: 700 / 500; }
 .tadpole .pond { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .tadpole .pond-leaf { fill: #E2F1CF; stroke: #CDE5B1; stroke-width: 3; stroke-linejoin: round; }
 .tadpole .pond-veins { fill: none; stroke: #D1E8B6; stroke-width: 2.6; stroke-linecap: round; }
@@ -263,7 +262,6 @@
 
 /* The file, letter by letter */
 .tadpole #letters { position: relative; margin-top: 28px; }
-.tadpole #letters:empty { height: 272px; }
 .tadpole .letters-sheet { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 500px; border: 1px solid var(--line); border-radius: 18px; background: #fff; }
 .tadpole .letters-page { position: relative; min-height: calc(var(--rows) * 1.9em + 68px); padding: 34px 28px; color: var(--ink); font: 500 16px/1.9 var(--mono); }
 .tadpole .letters-page span { position: absolute; left: calc(28px + var(--column) * 1ch); top: calc(34px + var(--row) * 1.9em); border-radius: 3px; transition: left .32s cubic-bezier(.2, .8, .3, 1), background .15s; }
@@ -317,6 +315,16 @@
 .tadpole #further { padding-bottom: 96px; }
 .tadpole #further p { max-width: 720px; margin-top: 12px; }
 
+/* The room of what the scripts draw, kept until they come: the page does not jump while it opens, and an address with a section
+   (tadpole.html#where) shows that section. The heights are those of the drawings. Without scripts, nothing comes. */
+.tadpole #stage:empty { height: calc(clamp(384px, 48vh, 540px) + 156px); }
+.tadpole #map:empty { aspect-ratio: 700 / 500; }
+.tadpole #letters:empty { height: 272px; }
+.tadpole #proposal:empty { display: block; grid-column: 1 / -1; height: 426px; }
+html:not([data-js]) .tadpole :is(#stage, #map, #about, #letters, #proposal):empty { display: none; }
+/* The map stands upright where it has less than 520 pixels (map.js). */
+@media (max-width: 551px), (min-width: 901px) and (max-width: 983px) { .tadpole #map:empty { aspect-ratio: 360 / 600; } }
+
 @media (max-width: 1180px) {
     .tadpole .panels { grid-template-columns: minmax(0, 1fr) 404px; }
     .tadpole .paper { --line-high: 20px; }
@@ -353,7 +361,6 @@
     .tadpole #project .part-text { display: contents; }
     .tadpole #project .part-text > * { max-width: 640px; }
     .tadpole #map { order: 1; margin-top: 24px; }
-    .tadpole #map:empty { aspect-ratio: 360 / 600; }
     .tadpole #about { order: 2; min-height: 136px; margin-top: 14px; }
     .tadpole .letters-sheet { grid-template-columns: minmax(0, 1fr); }
     .tadpole .letters-page { min-height: calc(var(--rows) * 1.9em + 34px); padding: 20px 14px 14px; font-size: min(12px, 3.07vw); }
@@ -362,11 +369,16 @@
     .tadpole .letters-board { height: 166px; }
     .tadpole .asked { justify-self: start; margin-top: 18px; border-radius: 18px 18px 18px 4px; }
     .tadpole .slip { flex-wrap: wrap; padding: 16px 16px 18px; }
+    .tadpole #stage:empty { height: 1142px; }
+    .tadpole #letters:empty { height: 339px; }
+    .tadpole #proposal:empty { height: 556px; }
 }
 @media (max-width: 480px) {
     .tadpole > section:not(#stage), .tadpole #stage > *, .tadpole #stage > .panels { width: calc(100% - 24px); }
     .tadpole .choose { gap: 0 10px; }
     .tadpole .choice-name { gap: 7px; font-size: 15.5px; }
+    .tadpole #stage:empty { height: 1232px; }
+    .tadpole #proposal:empty { height: 799px; }
 }
 @media (prefers-reduced-motion: reduce) {
     .tadpole *, .tadpole *::before, .tadpole *::after { transition: none !important; animation-duration: .01s !important; }

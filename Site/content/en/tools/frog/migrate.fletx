@@ -1,4 +1,4 @@
-// covers: toolchain-cli.migrate toolchain-cli.frog-migrate
+// covers: toolchain-cli.migrate toolchain-cli.frog-migrate toolchain-cli.migrate.editions
 include std.dom;
 import site.{Page, Code, Xref};
 

@@ -1,4 +1,5 @@
 // covers: types.floats-number types.integers types.numeric-promotion types.studio.numeric-types
+// covers: types.int-in-a-float-place
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
 

@@ -54,7 +54,7 @@ export function markdown(id, { html }, { pages, example, address }) {
         }
     };
     const indent = (text, by) => text.split("\n").map((line, at) => (at === 0 || !line ? line : by + line)).join("\n");
-    const isBlock = (node) => node instanceof Element && /^(address|article|aside|blockquote|div|dl|figure|h[1-6]|ol|p|pre|section|table|ul)$/.test(node.localName);
+    const isBlock = (node) => node instanceof Element && /^(address|article|aside|blockquote|dd|div|dl|dt|figure|h[1-6]|ol|p|pre|section|table|ul)$/.test(node.localName);
     /** The blocks of an element, one under the other. */
     const blocks = (node) => {
         const out = [];

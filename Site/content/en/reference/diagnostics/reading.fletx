@@ -1,4 +1,4 @@
-// covers: lang.diagnostics.format toolchain-cli.diagnostic-format
+// covers: lang.diagnostics.format toolchain-cli.diagnostic-format toolchain-cli.diagnostics.runtime-one-line
 include std.dom;
 import site.{Page, Example, Note, Xref};
 

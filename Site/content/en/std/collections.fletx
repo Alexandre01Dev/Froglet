@@ -1,4 +1,4 @@
-// covers: std.collections-delivered std.list.sort std.list.sort~e
+// covers: std.collections-delivered std.list.sort std.list.sort~e std.list.join
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref};
 
@@ -41,6 +41,7 @@ export fun App(): Node {
                 <tr><td><code>last: T</code></td><td>the last value; <code>FLET2507</code> when empty</td></tr>
                 <tr><td><code>removeAt(index: Int): T</code></td><td>removes and returns the value at an index</td></tr>
                 <tr><td><code>contains(value): Bool</code>, <code>indexOf(value): Int</code></td><td>a search from the start; -1 when absent</td></tr>
+                <tr><td><code>join(separator?): String</code></td><td>one String made of the elements, with the separator between two, or nothing when it is left out. The elements are Strings: <code>FLET3002</code> for any other</td></tr>
                 <tr><td><code>length: Int</code>, <code>clear(): Void</code></td><td>the count; empties the list</td></tr>
                 <tr><td><code>resize(length, fill)</code>, <code>truncate(length)</code></td><td>sizes the list (<Xref page="std/utf8">byte buffers</Xref>)</td></tr>
                 <tr><td><code>sort(compare?)</code></td><td>sorts in place (below)</td></tr>
@@ -48,6 +49,7 @@ export fun App(): Node {
         </table>
         <Example id="std/collections/list"/>
         <Example id="std/collections/list-empty"/>
+        <Example id="std/collections/join"/>
         <p>
             A negative index counts from the end (<code>xs[-1]</code> is the last value); an index outside the list
             is <code>FLET2501</code>.

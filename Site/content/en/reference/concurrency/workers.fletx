@@ -1,4 +1,4 @@
-// covers: lang.workers.crossing-move
+// covers: lang.workers.crossing-move lang.workers.reach-by-name
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 
@@ -27,9 +27,13 @@ export fun App(): Node {
                 value held in a variable, nor a method, which would carry its object (<Diag code="FLET1981"/>). Its
                 arguments are checked against its parameters.</li>
             <li>A spawned lambda captures only <code>const</code> locals holding immutable values (<Diag code="FLET1982"/>):
-                a <code>var</code> would diverge from the worker's copy.</li>
+                a <code>var</code> would diverge from the worker's copy. Such a <code>const</code> compiles, but the
+                program stops with <Diag code="FLET2040"/> when the worker starts: for now, give the value to the
+                lambda as an argument.</li>
             <li>The code a worker runs, its entry and all it can call or build, reads only constants holding immutable
-                values; reading or writing another static is <Diag code="FLET1983"/>.</li>
+                values; reading or writing another static is <Diag code="FLET1983"/>. The methods it calls are found by their
+                name and their number of parameters, whatever the object: if the error names a method that the worker
+                never calls, give that method another name.</li>
         </ul>
         <Example id="reference/concurrency/workers/entry-value"/>
         <Example id="reference/concurrency/workers/capture-var"/>

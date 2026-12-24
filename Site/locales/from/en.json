@@ -484,6 +484,9 @@
     "footer.also": [
         "f772cb61"
     ],
+    "footer.ai": [
+        "acfa2dbd"
+    ],
     "footer.glossary": [
         "2367879e"
     ],
@@ -1923,6 +1926,9 @@
         "28034762",
         "5e2a3428"
     ],
+    "page/ffi/foreign-packages": [
+        "abc863ea"
+    ],
     "page/ffi/extern-blocks": [
         "2199e0e8"
     ],
@@ -1968,6 +1974,9 @@
     ],
     "page/ffi/c-abi": [
         "13d02387"
+    ],
+    "page/ffi/packages-for": [
+        "12087e11"
     ],
     "page/ffi/swift-kotlin": [
         "bfb9de8f"
@@ -2203,14 +2212,17 @@
     "page/contributing": [
         "bc4400da"
     ],
+    "page/ai": [
+        "acfa2dbd"
+    ],
     "page/glossary": [
         "2367879e"
     ],
     "reason/It needs the packages json and text, which a page does not have.": [
         "551ea443"
     ],
-    "reason/The output shown is a run of the frog written in C#.": [
-        "eac80c10"
+    "reason/The warning is printed by frog check --warnings.": [
+        "ed40c032"
     ],
     "reason/This program runs with frog on your machine. The blocks of this site cannot run canon.compress yet.": [
         "34a9afdc"
@@ -2278,8 +2290,8 @@
     "reason/It needs the SQLite library of the machine, which a page does not have.": [
         "3861c193"
     ],
-    "reason/The tasks come from the --invoke option of the frog written in C#.": [
-        "98f9d916"
+    "reason/The tasks come from the --invoke option, which frog does not have yet.": [
+        "2798c2f1"
     ],
     "reason/Starts operating-system threads, which the page's runner does not offer; the output shown is a run of frog run.": [
         "2f1e8a09"

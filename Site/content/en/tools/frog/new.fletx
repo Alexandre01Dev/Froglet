@@ -1,5 +1,6 @@
 // covers: toolchain-cli.new toolchain-cli.init toolchain-cli.new-templates toolchain-cli.frog-new-templates
 // covers: toolchain-cli.new-language tools.frog-new-language toolchain-cli.frog-new-wizard toolchain-cli.project-creator
+// covers: toolchain-cli.new.today toolchain-cli.new.starters
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref};
 
@@ -79,6 +80,18 @@ export fun App(): Node {
         <p>
             <Xref page="tools/frog/config">frog config</Xref> changes these settings later.
         </p>
+
+        <h2>Start from an example</h2>
+        <Code text={"frog new --template\nfrog new tasks --template todo-form"}/>
+        <p>
+            The first line lists fifteen small projects, by subject: several files and their tests, files and JSON, a
+            server and its client, a C library, screens. The second copies one into the folder <code>tasks</code>.
+            Its <code>README.md</code> gives the command that runs it, and what to change first. The projects are
+            in <code>~/.frog/ai</code>, with the texts that <Xref page="tools/frog/lookup">frog doc</Xref> reads.
+        </p>
+        <Note>
+            The three under <code>plugins</code> need <code>std.plugins</code>, which is not in <code>frog</code> yet.
+        </Note>
 
         <h2>The name</h2>
         <p>

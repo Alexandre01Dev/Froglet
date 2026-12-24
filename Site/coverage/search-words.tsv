@@ -123,7 +123,7 @@ concatenate | concat | string concatenation | StringBuilder | join strings	notes
 regex | regexp | regular expression | regular expressions | re.match	canon/regex	
 unicode | utf-8 | utf8 | emoji | encoding | code point | utf-16 | bytes	std/utf8 notes/text reference/types/text	
 escape | newline | \n | multiline string | multi-line string | raw string | heredoc | quotes	reference/lexical/strings	
-pad | padding | align columns | left pad	notes/text#line-up-columns	
+pad | padding | align columns | left pad | padStart | padEnd | zfill | ljust | rjust	notes/text#line-up-columns	
 # Modules, packages, the project
 import | require | use | include | module | modules | #include | using namespace	reference/names/modules notes/modules	
 namespace | namespaces | qualified name	reference/names/qualified	
@@ -134,6 +134,7 @@ publish a package | npm publish | cargo publish | crates.io | pypi | registry | 
 private registry | private package | self-hosted registry	notes/private-package tools/frogpkg/private	
 local package | path dependency | monorepo | workspace | git dependency	tools/packages/git	
 semver | version range | version ranges | caret version	tools/manifest/dependencies#version-ranges	
+starter | starters | sample project | example project | project template	tools/frog/new#start-from-an-example	
 new project | create a project | project structure | folder structure | project layout | scaffold | npm init | cargo new | boilerplate	tools/frog/new book/19-modules-and-projects#make-it-a-project	
 standard library | stdlib | std	std/index	
 # The tools
@@ -202,9 +203,11 @@ jit | interpreter | bytecode | virtual machine | vm | aot | llvm	backends/index 
 budget | time limit | untrusted script	reference/runtime/budgets notes/mods	
 # Screens and the web
 react | jsx | tsx | component | components | vue | svelte | frontend | ui | html | user interface | fletx	reference/expressions/markup notes/fletx web/index	
+className | htmlFor | coming from react | coming from jsx | ternary in markup	reference/expressions/markup#coming-from-jsx	
 useState | state | hook | hooks | redux | useEffect	notes/fletx#state-derived-values-and-effects web/state	
 onclick | event handler | click event | addEventListener | button click	reference/expressions/markup#events std/dom#events	
 css | stylesheet | tailwind | styling | style | styles	web/moss web/include-css	
+history | pushState | popstate | hashchange | location.hash | browser history | back button	std/dom#events	
 dom | document | querySelector | getElementById | browser api | innerHTML	std/dom notes/dom	
 webassembly | wasm | javascript | js | compile to javascript | browser | web page | website | web	tools/frog/build-web web/build notes/web-page	
 shader | shaders | glsl | webgl | opengl | vulkan | canvas | 3d | graphics	shaders/index notes/shaders	

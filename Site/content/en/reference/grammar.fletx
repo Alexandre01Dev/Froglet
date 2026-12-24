@@ -1,4 +1,4 @@
-// covers:
+// covers: language.trailing-comma
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref, Diag};
 
@@ -26,17 +26,20 @@ export fun App(): Node {
         <p>
             A file is a sequence of declarations and statements, at module scope or in a block alike. The rules are in <Xref page="reference/statements/overview">Statements</Xref> and <Xref page="reference/lexical/source-files">Source files</Xref>.
         </p>
-        <Code text={"program     = [ 'strict' \";\" ] separators { declaration separators } ;\nseparators  = { NL | \";\" } ;\nSEP         = ( NL | \";\" ) separators ;\nFIELDSEP    = ( \",\" | NL | \";\" ) separators ;\nblock       = \"{\" separators { declaration separators } \"}\" ;\ndeclaration = importDecl | includeDecl | useDecl | excludeDecl | exportDecl\n            | annotation | classDecl | structDecl | interfaceDecl | recordDecl | enumDecl\n            | newtypeDecl | eventDecl | handler | externDecl | functionDecl | variableDecl\n            | extensionForm | statement ;\nstatement   = block | ifStatement | whileStatement | forStatement | matchStatement\n            | whenPlatform | tryStatement | throwStatement | usingStatement | deferStatement\n            | returnStatement | \"break\" | \"continue\" | emitStatement | expression ;"}/>
+        <Code text={"program     = [ 'strict' \";\" ] separators { fileHeader } { declaration separators } ;\nfileHeader  = ( 'target' | 'platform' ) IDENT { \",\" IDENT } SEP ;\nseparators  = { NL | \";\" } ;\nSEP         = ( NL | \";\" ) separators ;\nFIELDSEP    = ( \",\" | NL | \";\" ) separators ;\nblock       = \"{\" separators { declaration separators } \"}\" ;\ndeclaration = importDecl | includeDecl | useDecl | excludeDecl | exportDecl\n            | annotation | classDecl | structDecl | interfaceDecl | recordDecl | enumDecl\n            | newtypeDecl | eventDecl | handler | externDecl | functionDecl | variableDecl\n            | extensionForm | statement ;\nstatement   = block | ifStatement | whileStatement | forStatement | matchStatement\n            | whenPlatform | tryStatement | throwStatement | usingStatement | deferStatement\n            | returnStatement | \"break\" | \"continue\" | emitStatement | expression ;"}/>
         <p>
             A statement ends at the end of its line. The line goes on only where the grammar still needs a token: after a binary operator, after the opening parenthesis of a call and around the commas between its arguments, inside brackets and braces. A line that starts with an operator is a statement of its own.
         </p>
         <Example id="reference/grammar/line-start-operator"/>
+        <p>
+            A last comma is allowed where a list is written: parameters, arguments, elements, fields, cases, type arguments, names of an import. Three lists refuse it: the parameters of a short lambda, <code>{"(a, b) -> a + b"}</code>, the type written before a name, <code>{"Map<String, Int> flies"}</code>, and the names of a <code>when platform</code> arm.
+        </p>
 
         <h2>Modules and visibility</h2>
         <p>
             The rules are in <Xref page="reference/names/modules">Modules</Xref> and <Xref page="reference/items/visibility">Visibility</Xref>. An import list may go over several lines.
         </p>
-        <Code text={"importDecl  = \"import\" modulePath \".\" ( IDENT | \"*\" | \"{\" IDENT { { NL } \",\" { NL } IDENT } \"}\" ) ;\nincludeDecl = \"include\" ( modulePath | STRING ) [ \"as\" IDENT ] ;\nuseDecl     = \"use\" modulePath ;               (* activates a package's feature *)\nexcludeDecl = \"exclude\" modulePath ;\nexportDecl  = \"export\" declaration ;           (* the checker takes only the forms of Visibility *)\nmodulePath  = IDENT { \".\" IDENT } ;"}/>
+        <Code text={"importDecl  = \"import\" modulePath \".\" ( IDENT | \"*\" | \"{\" IDENT { { NL } \",\" { NL } IDENT } \"}\" ) ;\nincludeDecl = \"include\" ( modulePath | STRING ) [ \"as\" IDENT ] ;\nuseDecl     = \"use\" modulePath ;               (* activates a package's feature *)\nexcludeDecl = \"exclude\" modulePath ;\nexportDecl  = ( \"export\" | 'internal' ) declaration ;   (* the checker takes only the forms of Visibility *)\nmodulePath  = IDENT { \".\" IDENT } ;"}/>
 
         <h2>Annotations</h2>
         <p>
@@ -91,7 +94,7 @@ export fun App(): Node {
         <p>
             The rules are in <Xref page="reference/statements/if">if</Xref>, <Xref page="reference/statements/loops">Loops</Xref>, <Xref page="reference/statements/return">return</Xref>, <Xref page="reference/statements/try">try</Xref> and <Xref page="reference/statements/using">using and defer</Xref>. A range <code>a..b</code> exists only in the header of a <code>for</code>.
         </p>
-        <Code text={"ifStatement     = \"if\" condition separators block [ separators \"else\" separators ( ifStatement | block ) ] ;\ncondition       = \"(\" expression \")\" | expression ;   (* without parentheses, the first \"{\" opens the block *)\nwhileStatement  = \"while\" condition separators block ;\nforStatement    = \"for\" [ 'await' ] ( \"(\" forHeader \")\" | forHeader ) separators block ;\nforHeader       = IDENT [ \",\" IDENT ] \"in\" forValue ;\nforValue        = expression [ \"..\" expression [ 'step' expression ] ] ;\nreturnStatement = \"return\" [ expression ] ;             (* the expression starts on the line of return *)\ntryStatement    = \"try\" separators block { separators catchClause } [ separators \"finally\" separators block ] ;\ncatchClause     = \"catch\" \"(\" parameter \")\" separators block ;   (* one catch or the finally, at least: FLET1108 *)\nthrowStatement  = \"throw\" [ expression ] ;              (* without a value: rethrow, in a catch *)\nusingStatement  = \"using\" ( resource | \"(\" resource \")\" ) separators block ;\nresource        = [ \"var\" | \"const\" ] ( typeRef IDENT | IDENT [ \":\" typeRef ] ) \"=\" expression ;   (* FLET1107 without a value *)\ndeferStatement  = \"defer\" expression ;                  (* no block *)"}/>
+        <Code text={"ifStatement     = \"if\" condition separators block [ separators \"else\" separators ( ifStatement | block ) ] ;\ncondition       = \"(\" expression \")\" | expression ;   (* without parentheses, the first \"{\" opens the block *)\nwhileStatement  = \"while\" condition separators block ;\nforStatement    = \"for\" [ 'await' ] ( \"(\" forHeader \")\" | forHeader ) separators block ;\nforHeader       = IDENT [ \",\" IDENT ] \"in\" forValue ;\nforValue        = expression [ \"..\" expression [ 'step' expression ] ] ;\nreturnStatement = \"return\" [ expression ] ;             (* the expression starts on the line of return *)\ntryStatement    = \"try\" separators block { separators catchClause } [ separators \"finally\" separators block ] ;\ncatchClause     = \"catch\" \"(\" parameter \")\" separators block ;   (* one catch or the finally, at least: FLET1108 *)\nthrowStatement  = \"throw\" [ expression ] ;              (* without a value: rethrow, in a catch *)\nusingStatement  = \"using\" ( resource | \"(\" resource { \";\" resource } \")\" ) separators block ;\nresource        = [ \"var\" | \"const\" ] ( typeRef IDENT | IDENT [ \":\" typeRef ] ) \"=\" expression ;   (* FLET1107 without a value *)\ndeferStatement  = \"defer\" expression ;                  (* no block *)"}/>
         <Example id="reference/grammar/range-not-value"/>
         <Example id="reference/grammar/defer-block"/>
 
