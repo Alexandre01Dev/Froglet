@@ -70,3 +70,19 @@ void minmax(const int *values, int n, int *low, int *high) {
     *low = *high = n > 0 ? values[0] : 0;
     for (int i = 1; i < n; i++) { if (values[i] < *low) *low = values[i]; if (values[i] > *high) *high = values[i]; }
 }
+#define BATCH 2
+static unsigned long check_words(unsigned long crc, const uint8_t *buf, size_t len) {
+    while (len >= 3 * BATCH) {
+        for (size_t i = 0; i < BATCH; i++) crc += buf[i] + buf[i + BATCH] + buf[i + 2 * BATCH];
+        buf += 3 * BATCH;
+        len -= 3 * BATCH;
+    }
+    while (len--) crc += *buf++;
+    return crc;
+}
+unsigned long check_sum(unsigned long crc, const uint8_t *buf, unsigned len) { return check_words(crc, buf, len); }
+int board_sum(const uint8_t *cells, int size) {
+    int n = size, sum = 0;
+    for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) sum += cells[y * n + x];
+    return sum;
+}

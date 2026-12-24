@@ -50,4 +50,8 @@ int squeeze(uint8_t *dest, size_t *dest_length, const uint8_t *source, size_t so
 int unpack_all(const uint8_t *source, int source_size, void *output, int maxout);
 int pack_into(const uint8_t *src, uint8_t *dst, int srcSize, int dstCapacity);
 void minmax(const int *values, int n, int *low, int *high);
+/** As zlib's crc32 does: three places at a time, a fixed number of bytes apart. */
+unsigned long check_sum(unsigned long crc, const uint8_t *buf, unsigned len);
+/** A board of `size` by `size`, so that `size` does not count its cells, under another name in the body either. */
+int board_sum(const uint8_t *cells, int size);
 #endif

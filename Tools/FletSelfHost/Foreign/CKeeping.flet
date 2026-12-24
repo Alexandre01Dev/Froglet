@@ -427,7 +427,9 @@ class CFollower {
                 Int left = if (this.text(k - 1) == ")") openOf(this.tokens, k - 1, this.start) else k - 1;
                 Int right = if (this.text(k + 1) == "(") closeOf(this.tokens, k + 1, this.end) else k + 1;
                 for (at in left..right + 1) {
-                    factors.add(this.text(at));
+                    if (at != k) {
+                        this.addFactor(factors, at);
+                    }
                 }
             }
         }
@@ -435,6 +437,31 @@ class CFollower {
             this.isProduct = true;
             for (factor in factors) {
                 this.factors.add(factor);
+            }
+        }
+    }
+
+    /// Adds what stands at `at` to the factors of a product, and what a variable of the body was made from: `int stride = width * 3; cells[y * stride + x]`.
+    fun addFactor(factors: Set<String>, at: Int): Void {
+        List<Int> pending = [at];
+        while (pending.length > 0) {
+            Int next = pending.pop();
+            String name = this.text(next);
+            if (factors.contains(name)) {
+                continue;
+            }
+            factors.add(name);
+            if (this.tokens[next].kind != CTokenKind.Name || !this.locals.containsKey(name)) {
+                continue;
+            }
+            for (k in this.start..this.end - 1) {
+                if (this.text(k) == name && this.text(k + 1) == "=" && ![".", "->"].contains(this.text(k - 1))) {
+                    for (made in k + 2..this.edgeFrom(k + 1, 1, [";", ","]) + 1) {
+                        if (this.tokens[made].kind == CTokenKind.Name) {
+                            pending.add(made);
+                        }
+                    }
+                }
             }
         }
     }

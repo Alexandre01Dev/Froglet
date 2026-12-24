@@ -57,6 +57,9 @@ void keep_field(const char *text) {
     View view = view_of();
     if (view.count > 4) view.places[4] = text;
 }
+#ifdef __clang__
+#pragma clang diagnostic ignored "-Wdeprecated-non-prototype"
+#endif
 void keep_old(text, unused) const char *text; int unused; { slots[5] = text; (void)unused; }
 void keep_last(const char *text) { slots[6] = ({ const char *same = text; same; }); }
 void keep_wide(const char *text) {

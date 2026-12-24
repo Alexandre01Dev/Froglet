@@ -90,3 +90,6 @@ print("${low} to ${high}");
 List<Int> output = [0, 0, 0, 0, 0, 0, 0, 0, 0];
 print("${unpack_all([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], output)} ${output}");
 print("${pack_into([4, 3, 2], output)} ${output[:4]}");
+List<Int> many = [];
+for (k in 0..40) { many.add(k); }
+print("${check_sum(1, many)} ${board_sum([1, 2, 3, 4], 2)}");
