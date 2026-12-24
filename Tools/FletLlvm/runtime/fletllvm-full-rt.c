@@ -3413,8 +3413,12 @@ void fletllvm_create_object(FletLlvmModule *mod, int32_t class_id, FrogletValue 
         } else {
             bool text = own != NULL && cls->fields[i].default_value.kind == FROGLET_STRING;
             FrogletPlace place = fletllvm_place(&cls->rt_def, i);
-            froglet_place_write((char *)obj + place.offset, place.tag,
-                froglet_retain(text ? own[i].default_value : cls->fields[i].default_value));
+            FrogletValue first = text ? own[i].default_value : cls->fields[i].default_value;
+            /* A place for numbers alone holds no null: its constructor sets it before anything reads it (Constructors.flet). */
+            if (first.kind == FROGLET_NULL)
+                froglet_place_clear((char *)obj + place.offset, place.tag);
+            else
+                froglet_place_write((char *)obj + place.offset, place.tag, froglet_retain(first));
         }
     }
     froglet_move(out, v);

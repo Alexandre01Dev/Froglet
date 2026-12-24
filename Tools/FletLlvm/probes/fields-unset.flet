@@ -1,0 +1,236 @@
+// Fields that have no value until the constructor gives them one, of every kind of number, in a class that the runtime makes: one with
+// a list or a text of its own, or with many fields.
+enum Color { Red, Green }
+record Point { x: Int, y: Int }
+class Low { var name: String; init(name: String) { this.name = name; } }
+
+class Listed {
+    var f0: Int;
+    var f1: Float;
+    var f2: Bool;
+    var f3: Duration;
+    var f4: Byte;
+    var f5: Int32;
+    var f6: UInt16;
+    var f7: Float32;
+    var f8: String;
+    var f9: Int?;
+    var f10: Duration?;
+    var f11: List<Int>;
+    var f12: Any;
+    var f13: Color;
+    var f14: Point;
+    var f15: Low;
+    var names: List<String> = [];
+    init() {
+        this.f0 = 3;
+        this.f1 = 0.5;
+        this.f2 = true;
+        this.f3 = 1500ms;
+        this.f4 = 7;
+        this.f5 = -9;
+        this.f6 = 65535;
+        this.f7 = 0.25;
+        this.f8 = "text";
+        this.f9 = 4;
+        this.f10 = 2s;
+        this.f11 = [1, 2];
+        this.f12 = 6;
+        this.f13 = Color.Green;
+        this.f14 = Point(x: 1, y: 2);
+        this.f15 = Low("low");
+    }
+    fun said(): String {
+        return "${this.f0} ${this.f1} ${this.f2} ${this.f3} ${this.f4} ${this.f5} ${this.f6} ${this.f7} ${this.f8} ${this.f9} ${this.f10} ${this.f11} ${this.f12} ${this.f13} ${this.f14.x} ${this.f15.name}";
+    }
+}
+
+class Named {
+    var f0: Int;
+    var f1: Float;
+    var f2: Bool;
+    var f3: Duration;
+    var f4: Byte;
+    var f5: Int32;
+    var f6: UInt16;
+    var f7: Float32;
+    var f8: String;
+    var f9: Int?;
+    var f10: Duration?;
+    var f11: List<Int>;
+    var f12: Any;
+    var f13: Color;
+    var f14: Point;
+    var f15: Low;
+    var title: String = "a title that is longer than fifteen units";
+    init() {
+        this.f0 = 3;
+        this.f1 = 0.5;
+        this.f2 = true;
+        this.f3 = 1500ms;
+        this.f4 = 7;
+        this.f5 = -9;
+        this.f6 = 65535;
+        this.f7 = 0.25;
+        this.f8 = "text";
+        this.f9 = 4;
+        this.f10 = 2s;
+        this.f11 = [1, 2];
+        this.f12 = 6;
+        this.f13 = Color.Green;
+        this.f14 = Point(x: 1, y: 2);
+        this.f15 = Low("low");
+    }
+    fun said(): String {
+        return "${this.f0} ${this.f1} ${this.f2} ${this.f3} ${this.f4} ${this.f5} ${this.f6} ${this.f7} ${this.f8} ${this.f9} ${this.f10} ${this.f11} ${this.f12} ${this.f13} ${this.f14.x} ${this.f15.name}";
+    }
+}
+
+class Many {
+    var f0: Int;
+    var f1: Float;
+    var f2: Bool;
+    var f3: Duration;
+    var f4: Byte;
+    var f5: Int32;
+    var f6: UInt16;
+    var f7: Float32;
+    var f8: String;
+    var f9: Int?;
+    var f10: Duration?;
+    var f11: List<Int>;
+    var f12: Any;
+    var f13: Color;
+    var f14: Point;
+    var f15: Low;
+    var n0: Int;
+    var n1: Int;
+    var n2: Int;
+    var n3: Int;
+    var n4: Int;
+    var n5: Int;
+    var n6: Int;
+    var n7: Int;
+    var n8: Int;
+    var n9: Int;
+    var n10: Int;
+    var n11: Int;
+    var n12: Int;
+    var n13: Int;
+    var n14: Int;
+    var n15: Int;
+    var n16: Int;
+    var n17: Int;
+    var n18: Int;
+    var n19: Int;
+    var n20: Int;
+    var n21: Int;
+    var n22: Int;
+    var n23: Int;
+    var n24: Int;
+    var n25: Int;
+    var n26: Int;
+    var n27: Int;
+    var n28: Int;
+    var n29: Int;
+    init() {
+        this.f0 = 3;
+        this.f1 = 0.5;
+        this.f2 = true;
+        this.f3 = 1500ms;
+        this.f4 = 7;
+        this.f5 = -9;
+        this.f6 = 65535;
+        this.f7 = 0.25;
+        this.f8 = "text";
+        this.f9 = 4;
+        this.f10 = 2s;
+        this.f11 = [1, 2];
+        this.f12 = 6;
+        this.f13 = Color.Green;
+        this.f14 = Point(x: 1, y: 2);
+        this.f15 = Low("low");
+        this.n0 = 0;
+        this.n1 = 1;
+        this.n2 = 2;
+        this.n3 = 3;
+        this.n4 = 4;
+        this.n5 = 5;
+        this.n6 = 6;
+        this.n7 = 7;
+        this.n8 = 8;
+        this.n9 = 9;
+        this.n10 = 10;
+        this.n11 = 11;
+        this.n12 = 12;
+        this.n13 = 13;
+        this.n14 = 14;
+        this.n15 = 15;
+        this.n16 = 16;
+        this.n17 = 17;
+        this.n18 = 18;
+        this.n19 = 19;
+        this.n20 = 20;
+        this.n21 = 21;
+        this.n22 = 22;
+        this.n23 = 23;
+        this.n24 = 24;
+        this.n25 = 25;
+        this.n26 = 26;
+        this.n27 = 27;
+        this.n28 = 28;
+        this.n29 = 29;
+    }
+    fun said(): String {
+        return "${this.f0} ${this.f1} ${this.f2} ${this.f3} ${this.f4} ${this.f5} ${this.f6} ${this.f7} ${this.f8} ${this.f9} ${this.f10} ${this.f11} ${this.f12} ${this.f13} ${this.f14.x} ${this.f15.name}";
+    }
+}
+
+class Plain {
+    var f0: Int;
+    var f1: Float;
+    var f2: Bool;
+    var f3: Duration;
+    var f4: Byte;
+    var f5: Int32;
+    var f6: UInt16;
+    var f7: Float32;
+    var f8: String;
+    var f9: Int?;
+    var f10: Duration?;
+    var f11: List<Int>;
+    var f12: Any;
+    var f13: Color;
+    var f14: Point;
+    var f15: Low;
+    init() {
+        this.f0 = 3;
+        this.f1 = 0.5;
+        this.f2 = true;
+        this.f3 = 1500ms;
+        this.f4 = 7;
+        this.f5 = -9;
+        this.f6 = 65535;
+        this.f7 = 0.25;
+        this.f8 = "text";
+        this.f9 = 4;
+        this.f10 = 2s;
+        this.f11 = [1, 2];
+        this.f12 = 6;
+        this.f13 = Color.Green;
+        this.f14 = Point(x: 1, y: 2);
+        this.f15 = Low("low");
+    }
+    fun said(): String {
+        return "${this.f0} ${this.f1} ${this.f2} ${this.f3} ${this.f4} ${this.f5} ${this.f6} ${this.f7} ${this.f8} ${this.f9} ${this.f10} ${this.f11} ${this.f12} ${this.f13} ${this.f14.x} ${this.f15.name}";
+    }
+}
+
+for (k in 0..3) { print(Listed().said()); }
+print(Named().said());
+print(Many().said());
+print(Many().n29);
+print(Plain().said());
+List<Listed> all = [];
+for (k in 0..1000) { all.add(Listed()); }
+print(all[999].said());
