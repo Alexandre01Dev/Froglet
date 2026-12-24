@@ -14,7 +14,8 @@
 // awaits, "sync" elsewhere); anywhere else, as an expression ("expression"). Its text is replaced by the Froglet the
 // lowering answers, padded with line breaks so that the lines after it keep their numbers; the includes the answer
 // starts with are written once, at the head of the first line. A construct the lowering copies into its answer (one
-// nested in a body) is lowered on the next pass. Under a project's `syntax.deny` naming std.parallel
+// nested in a body) is lowered on the next pass. One that does not follow its pattern to the end, or whose block does not
+// parse, is refused as C#'s parser refuses it: what comes before its block is blanked, and the parser reads the rest. Under a project's `syntax.deny` naming std.parallel
 // (Extensions/FletSyntaxPolicy.flet), each construct is FLET1759 at its keyword instead, and its text is blanked (a
 // statement) or replaced by `null` (an expression), its line breaks kept, so that nothing else is reported about it.
 import Lexing.Lexer.{Lexer};
@@ -26,16 +27,34 @@ import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Host.FileSystem.{getFileName};
 import Extensions.ParallelLowering.{lower};
 import Parsing.AnchoredParser.{CopiedText, markedParts, reportLoweringErrors};
+import Parsing.Parser.{Parser};
 import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSetting};
 
-/// One `pool` construct: its text's bounds, its tokens' indices and where it stands.
+/// What the tokens after a `pool` are: the pattern they follow, and the index of the first one that leaves it.
+class PoolHead {
+    /// The pattern's name in the package, "" for none.
+    var id: String;
+    /// The brace that opens the block, or the token in its place; with `parentheses`, the one in the place of the head's '('.
+    var stop: Int;
+    var parentheses: Bool;
+
+    init(id: String, stop: Int, parentheses: Bool = false) {
+        this.id = id;
+        this.stop = stop;
+        this.parentheses = parentheses;
+    }
+}
+
+/// One `pool` construct: its text's bounds, its tokens' indices and where it stands. Of one that does not follow its pattern,
+/// `broken` says how, and the text ends where the parser goes on.
 class PoolConstruct {
     var start: Int;
     var end: Int;
     var firstToken: Int;
     var lastToken: Int;
     var where: String;
+    var broken: PoolHead? = null;
 
     init(start: Int, end: Int, firstToken: Int, lastToken: Int, where: String) {
         this.start = start;
@@ -66,6 +85,22 @@ fun addPart(parts: List<Int>, start: Int, from: Int, length: Int) {
     parts.add(length);
 }
 
+/// As many spaces as `text` has characters, its line breaks kept.
+fun blanks(text: String): String {
+    var out = "";
+    for (i in 0..text.length) {
+        String c = text.substring(i, 1);
+        out = out + (if (c == "\n" || c == "\r") c else " ");
+    }
+    return out;
+}
+
+/// `text`, all of a construct that comes before its block, blanked: the block is then a statement, or a function where a value
+/// is read.
+fun blankHead(text: String, where: String): String {
+    return if (where == "expression" && text.length > 5) "fun()" + blanks(text.substring(5)) else blanks(text);
+}
+
 export class FletBundledLowering {
     /// The source with every `pool` construct lowered, or the source itself when it has none.
     ///
@@ -93,7 +128,7 @@ export class FletBundledLowering {
     /// expression), its line breaks kept; null when the source has none.
     static fun refuse(source: SourceText, diagnostics: DiagnosticBag, deny: FletSyntaxSetting): SourceText? {
         List<SyntaxToken> tokens = [];
-        List<PoolConstruct>? found = FletBundledLowering.constructsOf(source, tokens);
+        List<PoolConstruct>? found = FletBundledLowering.constructsOf(source, tokens, false);
         if (found == null) {
             return null;
         }
@@ -167,8 +202,9 @@ export class FletBundledLowering {
         return false;
     }
 
-    /// The `pool` constructs of the source, outermost first, or null when it has none; its tokens go to `tokens`.
-    static fun constructsOf(source: SourceText, tokens: List<SyntaxToken>): List<PoolConstruct>? {
+    /// The `pool` constructs of the source, outermost first, or null when it has none; its tokens go to `tokens`. `broken`:
+    /// those that do not follow their pattern too.
+    static fun constructsOf(source: SourceText, tokens: List<SyntaxToken>, broken: Bool): List<PoolConstruct>? {
         if (!FletBundledLowering.mayHoldConstruct(source)) {
             return null;
         }
@@ -182,8 +218,9 @@ export class FletBundledLowering {
         var index = 0;
         while (index < tokens.length) {
             SyntaxToken token = tokens[index];
-            Int end = if (token.kind == SyntaxKind.IdentifierToken && token.text == "pool") FletBundledLowering.constructEnd(tokens, index) else -1;
-            if (end < 0) {
+            PoolHead head = FletBundledLowering.headOf(tokens, index);
+            Int end = if (head.id != "") FletBundledLowering.blockEnd(tokens, head) else -1;
+            if (head.id == "" || (end < 0 && !broken)) {
                 index += 1;
                 continue;
             }
@@ -191,6 +228,13 @@ export class FletBundledLowering {
             if (index == 0 || FletBundledLowering.endsStatement(tokens[index - 1].kind)) {
                 FunctionBody? body = FletBundledLowering.innermost(bodies, token.position);
                 where = if (body != null && (body as FunctionBody).isAsync) "async" else "sync";
+            }
+            if (end < 0) {
+                PoolConstruct left = PoolConstruct(token.position, tokens[head.stop].position, index, head.stop - 1, where);
+                left.broken = head;
+                constructs.add(left);
+                index = head.stop;
+                continue;
             }
             constructs.add(PoolConstruct(token.position, tokens[end].position + 1, index, end, where));
             index = end + 1;
@@ -204,7 +248,7 @@ export class FletBundledLowering {
     /// One pass over the source; `written` are the includes the passes before it have written at its head.
     static fun lowerOnce(source: SourceText, written: List<String>, diagnostics: DiagnosticBag): SourceText? {
         List<SyntaxToken> tokens = [];
-        List<PoolConstruct>? found = FletBundledLowering.constructsOf(source, tokens);
+        List<PoolConstruct>? found = FletBundledLowering.constructsOf(source, tokens, true);
         if (found == null) {
             return null;
         }
@@ -219,10 +263,42 @@ export class FletBundledLowering {
             addPart(parts, lowered.length, last, 0);
             lowered = lowered + source.getText(TextSpan.fromBounds(last, construct.start));
             String original = source.getText(TextSpan.fromBounds(construct.start, construct.end));
-            var answer = lower(original, fileName, construct.where);
+            PoolHead? broken = construct.broken;
+            if (broken != null) {
+                FletBundledLowering.reportBroken(broken as PoolHead, construct.where, tokens, source, diagnostics);
+                addPart(parts, lowered.length, construct.start, 0);
+                lowered = lowered + (if ((broken as PoolHead).parentheses) "0" + blanks(original.substring(1)) else blankHead(original, construct.where));
+                last = construct.end;
+                continue;
+            }
+            var answer = "";
+            Error? stopped = null;
+            try {
+                answer = lower(original, fileName, construct.where);
+            } catch (e: Error) {
+                stopped = e;
+            }
+            if ((stopped != null || answer.startsWith("!")) && FletBundledLowering.blockFails(source, tokens, construct)) {
+                Int open = FletBundledLowering.headOf(tokens, construct.firstToken).stop;
+                addPart(parts, lowered.length, construct.start, 0);
+                String head = source.getText(TextSpan.fromBounds(construct.start, tokens[open].position));
+                lowered = lowered + blankHead(head, construct.where) + source.getText(TextSpan.fromBounds(tokens[open].position, construct.end));
+                last = construct.end;
+                continue;
+            }
+            if (stopped != null) {
+                throw stopped as Error;
+            }
             if (answer.startsWith("!")) {
                 reportLoweringErrors(answer, original, source, construct.start, "std.parallel.pool", TextSpan(construct.start, 4), diagnostics);
                 answer = "";
+            }
+            // A construct is a statement of its own: C#'s parser wants a separator after it.
+            if (construct.where != "expression" && construct.lastToken + 1 < tokens.length) {
+                SyntaxToken next = tokens[construct.lastToken + 1];
+                if (next.kind != SyntaxKind.EndOfFileToken && !FletBundledLowering.endsStatement(next.kind) && source.isAuthors(next.span())) {
+                    diagnostics.report("FLET1101", "Expected ';' or a line break between statements.", source, next.span());
+                }
             }
             while (answer.startsWith("include ") && answer.indexOf("\n") > 0) {
                 Int lineEnd = answer.indexOf("\n");
@@ -278,40 +354,80 @@ export class FletBundledLowering {
         }
     }
 
-    /// The index of the token that closes the construct `pool` starts at `start`, or -1 when the tokens there do not
-    /// follow one of the package's patterns.
-    static fun constructEnd(tokens: List<SyntaxToken>, start: Int): Int {
+    /// What follows the token at `start`, which is no `pool` or starts no construct when the answer has no name.
+    static fun headOf(tokens: List<SyntaxToken>, start: Int): PoolHead {
+        PoolHead none = PoolHead("", start);
+        if (tokens[start].kind != SyntaxKind.IdentifierToken || tokens[start].text != "pool") {
+            return none;
+        }
         var at = start + 1;
+        var options = "";
         if (at < tokens.length && tokens[at].kind == SyntaxKind.OpenParenthesisToken) {
             at = FletBundledLowering.closing(tokens, at) + 1;
             if (at == 0) {
-                return -1;
+                return none;
             }
+            options = "-options";
         }
         if (at >= tokens.length) {
-            return -1;
+            return none;
         }
+        var id = "pool-together${options}";
         if (tokens[at].kind == SyntaxKind.ForKeyword) {
+            id = "pool-for${options}";
             at += 1;
             if (at < tokens.length && tokens[at].kind == SyntaxKind.IdentifierToken && tokens[at].text == "await") {
                 at += 1;
             }
-            if (at >= tokens.length || tokens[at].kind != SyntaxKind.OpenParenthesisToken) {
-                return -1;
+            Int close = if (at < tokens.length && tokens[at].kind == SyntaxKind.OpenParenthesisToken) FletBundledLowering.closing(tokens, at) else -1;
+            if (close < 0) {
+                return if (at < tokens.length) PoolHead(id, at, true) else none;
             }
-            at = FletBundledLowering.closing(tokens, at) + 1;
-            if (at == 0) {
-                return -1;
-            }
+            at = close + 1;
         } else if (tokens[at].kind == SyntaxKind.IdentifierToken && tokens[at].text == "together") {
             at += 1;
         } else {
-            return -1;
+            return none;
         }
-        if (at >= tokens.length || tokens[at].kind != SyntaxKind.OpenBraceToken) {
-            return -1;
+        while (at < tokens.length && (tokens[at].kind == SyntaxKind.NewLineToken || tokens[at].kind == SyntaxKind.SemicolonToken)) {
+            at += 1;
         }
-        return FletBundledLowering.closing(tokens, at);
+        return if (at < tokens.length) PoolHead(id, at) else none;
+    }
+
+    /// The index of the token that closes the block after `head`, or -1 without one.
+    static fun blockEnd(tokens: List<SyntaxToken>, head: PoolHead): Int {
+        return if (head.parentheses || tokens[head.stop].kind != SyntaxKind.OpenBraceToken) -1 else FletBundledLowering.closing(tokens, head.stop);
+    }
+
+    /// What C#'s parser says of a head that leaves its pattern (Parser.Extensions.cs, ParsePatternElement); of a block that
+    /// is never closed, the parser says it.
+    static fun reportBroken(head: PoolHead, where: String, tokens: List<SyntaxToken>, source: SourceText, diagnostics: DiagnosticBag) {
+        String id = if (where == "expression") "${head.id}-value" else head.id;
+        if (head.parentheses) {
+            diagnostics.report("FLET1718", "Syntax '${id}' from feature 'std.parallel.pool' expects '(' and its closing ')' here.", source, tokens[head.stop].span());
+        } else if (tokens[head.stop].kind != SyntaxKind.OpenBraceToken) {
+            diagnostics.report("FLET1104", "Expected a block after '${id}'.", source, tokens[head.stop].span());
+        }
+    }
+
+    /// Whether the block of `construct` does not parse, the constructs in it read as their blocks alone.
+    static fun blockFails(source: SourceText, tokens: List<SyntaxToken>, construct: PoolConstruct): Bool {
+        Int open = FletBundledLowering.headOf(tokens, construct.firstToken).stop;
+        var text = "";
+        var last = tokens[open].position;
+        for (index in open + 1..construct.lastToken) {
+            PoolHead head = FletBundledLowering.headOf(tokens, index);
+            if (head.id != "" && FletBundledLowering.blockEnd(tokens, head) >= 0) {
+                String where = if (FletBundledLowering.endsStatement(tokens[index - 1].kind)) "sync" else "expression";
+                text = text + source.getText(TextSpan.fromBounds(last, tokens[index].position)) +
+                    blankHead(source.getText(TextSpan.fromBounds(tokens[index].position, tokens[head.stop].position)), where);
+                last = tokens[head.stop].position;
+            }
+        }
+        Parser parser = Parser(SourceText.from(text + source.getText(TextSpan.fromBounds(last, construct.end)), source.filePath));
+        parser.parseCompilationUnit();
+        return parser.diagnostics.count() > 0;
     }
 
     /// The index of the token that closes the parenthesis or brace at `open`, or -1.
