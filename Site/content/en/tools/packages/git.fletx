@@ -1,24 +1,26 @@
 // covers: packages.git-sources packages.git-sources~d
 include std.dom;
-import site.{Page, Code, Warning, Xref, Diag};
+import site.{Page, Code, Note, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/manifest/dependencies"]}>
         <p>
-            Only the frog written in C# installs packages. A package does not have to be on a registry: a project may
+            A package does not have to be on a registry: a project may
             take it from its Git repository, at a tag or a commit. frog checks the tree out, packs it exactly as <code>frog publish</code> would, and pins it
             in <code>frog.lock</code> by commit and SHA-256. The
             page <Xref page="tools/manifest/dependencies">dependencies</Xref> gives the other rules of
             the <code>dependencies</code> block.
         </p>
+        <Note>
+            Git sources are not in <code>frog</code> yet. A folder on your machine works: see the end of this page.
+        </Note>
 
         <h2>Adding one</h2>
         <Code text={"frog add git+https://example.org/frogs/colors@v1.2.0\nfrog add github:frogs/colors@v1.2.0                                   # the same on GitHub, written short\nfrog add git+https://example.org/frogs/colors@4b1c0e7d2f9a8c3b6e5d4f3a2b1c0d9e8f7a6b5c   # a commit\nfrog add git+file:///srv/git/colors.git@v1.0.0                        # a repository on this machine"}/>
         <p>
             The package names itself: frog reads the <code>project.pad</code> at that tag, which must have a name and
-            a version, and writes the entry under that name. With a bare repository on this machine:
+            a version, and writes the entry under that name. <code>frog.lock</code> keeps the commit:
         </p>
-        <Code text={"frog add git+file:///…/colors.git@v1.0.0\nAdded colors git+file:///…/colors.git@v1.0.0\n  + colors 1.0.0\n  1 package in 110 ms"}/>
         <Code text={"// project.pad\ndependencies { colors = \"git+file:///…/colors.git@v1.0.0\" }"}/>
         <Code text={"// frog.lock\n\"colors\": {\n  \"version\": \"1.0.0\",\n  \"integrity\": \"sha256:320f43cc9fe5d2483cbd34fe092430dd6d86178341e2282535f9efaa0dbe0756\",\n  \"dependencies\": {},\n  \"source\": \"git+file:///…/colors.git@v1.0.0\",\n  \"commit\": \"c8378ff1b7c3e42637e6b094441ab00cb04ae827\"\n}"}/>
 
@@ -39,19 +41,12 @@ export fun App(): Node {
             <li>A Git package may depend on registry packages and on other Git packages, which are fetched the same
                 way. A registry package may not depend on a Git one: <code>frog publish</code> refuses it.</li>
         </ul>
-        <Code text={"frog add git+file:///…/colors.git@master\nerror: Failed\n  'master' is not a tag of file:///…/colors.git. A Git source takes a tag or a commit — never a branch, which would make the lock float.\n  → Tag a release (git tag v1.0.0 && git push --tags), or name a full commit hash."}/>
-        <Code text={"frog add git+file:///…/colors.git@^1.0\nerror: Invalid command\n  '^1.0' is a version range: a Git source takes a tag or a commit, never a range, so the lock cannot float.\n  → Help: frog help add"}/>
-        <Code text={"frog add git+http://example.org/x.git@v1.0.0\nerror: Invalid command\n  'http://example.org/x.git' is not a repository frog can fetch: use https (or file:// for a repository on this machine), without credentials, a query or a fragment.\n  → Help: frog help add"}/>
-        <p>
-            In the manifest, an invalid Git source is <Diag code="FLET1516"/>, like any invalid dependency.
-        </p>
 
         <h2>Later installs</h2>
         <p>
             Every later install, <code>--frozen</code> included, checks out the commit the lock records, not the tag:
             a tag moved to another commit changes nothing. The tree is packed again and must give the lock's
-            SHA-256, or the install is refused. Git is one of the three programs an install may start, with a C or
-            C++ compiler and cargo; frog itself, not the package library, starts it.
+            SHA-256, or the install is refused.
         </p>
         <Warning>
             A Git package is not checked by a registry: no licence rule, no look-alike test, no <Xref page="tools/frogpkg/rules">cooldown</Xref>.
@@ -61,8 +56,8 @@ export fun App(): Node {
 
         <h2>A folder on your machine</h2>
         <p>
-            Two projects that move together need neither a registry nor Git. <code>frog add ../mylib</code> takes the
-            package from its folder:
+            Two projects that move together need neither a registry nor Git. Give the path of the folder, then
+            run <code>frog install</code>:
         </p>
         <Code text={"// project.pad\ndependencies { mylib { path = \"../mylib\" } }"}/>
         <p>

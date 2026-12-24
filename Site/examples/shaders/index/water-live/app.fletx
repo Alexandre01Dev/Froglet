@@ -1,0 +1,9 @@
+include std.dom;
+import main.{draw};
+import water.{Water};
+
+const water = Water(time: 0.0);
+
+export fun App(): Node {
+    return draw(water, fun(seconds: Float) { water.time = seconds; });
+}

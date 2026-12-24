@@ -1,0 +1,5 @@
+var flies = 3;
+while (flies > 0) {
+    flies -= 1;
+}
+print(flies);

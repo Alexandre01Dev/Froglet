@@ -49,7 +49,7 @@ export fun App(): Node {
         </Warning>
         <Example id="reference/lexical/literals/negative-out-of-range"/>
         <p>
-            An <code>Int</code> literal given to a <code>Float</code> is stored as a Float, on every tier: after the
+            An <code>Int</code> literal given to a <code>Float</code> is stored as a Float: after the
             declaration <code>Float r = 3</code>, the value of <code>r / 2</code> is 1.5
             (<Xref page="reference/types/conversions">Conversions</Xref>).
         </p>
@@ -77,15 +77,5 @@ export fun App(): Node {
                 (<Diag code="FLET1216"/>); interpolation shows it as <code>null</code>.</li>
         </ul>
         <Example id="reference/lexical/literals/bool-null"/>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM: an annotated sized number is held as an <code>Int</code> or a <code>Float</code> checked against
-                its range, so <code>typeOf</code> of a <code>UInt8</code> is <code>Int</code>.</li>
-            <li>IL and native C: a sized number is stored at its width; a <code>Float32</code> is rounded to a
-                C <code>float</code>.</li>
-            <li>web: an <code>Int</code> is a JavaScript number while it is a safe integer and a BigInt beyond, so
-                arithmetic stays exact; the sized types are refused (<Diag code="FLETJS003"/>).</li>
-        </ul>
     </Page>;
 }

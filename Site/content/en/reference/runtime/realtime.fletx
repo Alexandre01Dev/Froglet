@@ -3,34 +3,21 @@ include std.dom;
 import site.{Page, Example, Code, Note, Warning, Planned, Xref, Diag};
 
 export fun App(): Node {
-    return <Page needs={["reference/items/events", "reference/runtime/budgets"]}>
+    return <Page needs={["reference/items/events"]}>
         <p>
             A game calls some handlers once per frame. Code there must finish within the frame and should not make
             garbage, so the compiler checks the handlers of real-time events, and everything they call, for
             operations that allocate or that may block. This is soft real time: Froglet aims at a frame budget and
-            promises no hard deadline, since .NET's collector, the operating system and the graphics drivers add
-            delays of their own.
+            promises no hard deadline, since the operating system and the graphics drivers add delays of their own.
         </p>
-
-        <h2>Domains</h2>
-        <table>
-            <thead><tr><th>Domain</th><th>For</th><th>Rules</th></tr></thead>
-            <tbody>
-                <tr><td><code>start</code></td><td>initialisation and loading</td><td>allocation and async code allowed</td></tr>
-                <tr><td><code>update</code></td><td>each frame</td><td>real-time: no allocation, no blocking, no async handler</td></tr>
-                <tr><td><code>fixedUpdate</code></td><td>each fixed simulation step</td><td>real-time, and handlers run in a stable order</td></tr>
-                <tr><td><code>task</code></td><td>loading and deferred work</td><td>may suspend; planned (below)</td></tr>
-            </tbody>
-        </table>
-        <ul>
-            <li>Real time is a property of an event, declared by the host module that owns it. The game engine's core
-                module declares <code>game.start</code> as not real-time and <code>game.update</code> and <code>game.fixedUpdate</code> as
-                real-time; handlers subscribe with <code>on</code>.</li>
-            <li>An event declared in Froglet source is never real-time. <code>frog run</code> alone declares no
-                real-time event: the programs below that use <code>game.update</code> need the engine's host.</li>
-            <li>The scheduler of the engine caps the fixed steps it catches up per frame, and keeps the order of the
-                handlers within a phase.</li>
-        </ul>
+        <p>
+            Real time is a property of an event, declared by the native module that owns it. An event declared in
+            Froglet source is never real-time.
+        </p>
+        <Note>
+            No module that comes with <code>frog</code> declares a real-time event yet: no handler has to follow these
+            rules.
+        </Note>
         <Example id="reference/runtime/realtime/source-event"/>
 
         <h2>What a real-time handler may not do</h2>
@@ -56,26 +43,11 @@ export fun App(): Node {
             functions, <code>typeOf</code>, <code>len</code>, <code>Int</code>, <code>Float</code>, <code>min</code>, <code>max</code> and <code>clamp</code> are
             real-time safe, and so are a list's <code>pop</code> and <code>last</code> and a SlotMap's <code>set</code> and <code>remove</code>.
         </p>
-        <Example id="reference/runtime/realtime/allocation"/>
-        <Example id="reference/runtime/realtime/transitive"/>
-        <Example id="reference/runtime/realtime/async-handler"/>
         <Note>
             The specification also lists synchronous file and network operations, blocking waits, repeated string
             building and loops without a bound. The first three come from native functions, refused unless declared
-            safe; string interpolation and unbounded loops are not checked today. The instruction budget stops a
-            loop that never ends (<Xref page="reference/runtime/budgets">Instruction and memory budgets</Xref>).
+            safe; string interpolation and unbounded loops are not checked.
         </Note>
-
-        <h2>Native functions</h2>
-        <p>
-            A function or event that a .NET module provides says whether it is real-time safe and whether it may
-            allocate: <code>[FletFunction("move", RealtimeSafe = true, MayAllocate = false)]</code> in C#,
-            or <code>/// Real-time: safe. Allocation: none.</code> in its interface file
-            (<Xref page="ffi/dotnet">Froglet and .NET</Xref>). Without that metadata a native function is not
-            real-time safe. The compiler checks it, and the bytecode loader checks it again before the program runs.
-            A native constructor always allocates: the binding generator refuses one that claims otherwise
-            (<Diag code="FROGGEN115"/>).
-        </p>
 
         <h2>Profiling metadata and scheduling words</h2>
         <p>
@@ -88,17 +60,10 @@ export fun App(): Node {
             Scheduled code that never blocks a thread: <code>task loadLevel() {"{"} … {"}"}</code>, compiled to a
             state machine, <code>after 3s {"{"} … {"}"}</code> and <code>every 500ms {"{"} … {"}"}</code>, and a runtime that tells
             frame time, fixed simulation time, scaled game time and unscaled time apart. The words <code>task</code>, <code>wait</code>, <code>after</code>, <code>every</code>, <code>budget</code> and <code>at</code> are
-            set aside for it but are not keywords yet: they are ordinary names today. Until then, asynchronous work
+            set aside for it but are not keywords yet: they are ordinary names. Until then, asynchronous work
             is <code>async</code> and <code>await</code> (<Xref page="reference/concurrency/async">async functions and futures</Xref>),
             and <code>sleep</code> gives a delay.
         </Planned>
         <Example id="reference/runtime/realtime/scheduling-words"/>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>The check is the compiler's, before any tier: a program that passes it is real-time clean on the VM
-                and under typed IL. The engine's host decides which tier runs a handler.</li>
-            <li>The VM charges the whole handler group of one dispatch a single instruction budget.</li>
-        </ul>
     </Page>;
 }

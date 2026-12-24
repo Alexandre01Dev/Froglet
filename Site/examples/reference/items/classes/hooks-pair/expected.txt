@@ -3,5 +3,6 @@ error FLET1410: Class 'Tag' must declare equals and hashCode together.
   |
 3 |     fun equals(other: Tag): Bool { return this.name == other.name }
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

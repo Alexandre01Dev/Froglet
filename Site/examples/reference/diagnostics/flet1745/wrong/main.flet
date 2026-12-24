@@ -1,2 +1,3 @@
 use acme.twice;
+use other.twice;
 print(twice 21);

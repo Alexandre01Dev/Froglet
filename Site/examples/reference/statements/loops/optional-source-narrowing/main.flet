@@ -1,7 +1,7 @@
 fun total(prices: Map<String, Int>?): Int {
     var sum = 0
     for (item in prices?) {
-        sum += prices[item]                    // prices is not null here: no ! and no ??
+        sum += prices[item]                    // prices is not null here
     }
     return sum
 }

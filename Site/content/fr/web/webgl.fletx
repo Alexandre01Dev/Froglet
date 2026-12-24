@@ -1,0 +1,123 @@
+// from: 2a946047
+include std.dom;
+import site.{Page, Example, Code, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page needs={["web/components", "shaders/index"]}>
+        <p>
+            Avec WebGL2, une page dessine sur la carte graphique. C’est ce qu’il faut pour de l’eau qui bouge, une scène en
+            trois dimensions ou des milliers de points à la fois. Une page Froglet s’en sert par <code>std.webgl</code>. Le
+            plus petit dessin est une toile, un <code>canvas</code>, remplie d’une seule couleur. Appuyez
+            sur <strong>Lancer</strong> pour la voir.
+        </p>
+        <Example id="web/webgl/color"/>
+        <p>
+            <code>webgl2(canvas)</code> donne de quoi dessiner, ou <code>null</code> quand le navigateur n’a pas WebGL2. La page
+            montre alors une phrase à la place du dessin. Les deux appels de <code>main.flet</code> portent le même nom que
+            dans tous les livres sur WebGL, car <code>std.webgl</code> ne renomme rien. Changez les trois premiers nombres de
+            la couleur.
+        </p>
+
+        <h2>De l’eau</h2>
+        <p>
+            Pour dessiner plus qu’une couleur, on écrit un <Term id="shader">shader</Term> : un petit programme que la carte
+            graphique lance une fois pour chaque point de l’image. En Froglet, il s’écrit en <Term id="dew">DEW</Term>, dans un
+            fichier à part.
+        </p>
+        <Example id="web/webgl/water"/>
+        <p>
+            Ouvrez <code>water.dew</code>. <code>uv</code> est la place du point, de 0 à 1, en partant d’en haut à gauche.
+            Écrivez 0.12 pour <code>height</code>, et les vagues sont plus hautes. Écrivez 30 à la place de 14, et elles se
+            resserrent. Les deux couleurs sont celles du ciel et de l’eau.
+        </p>
+
+        <h2>Du shader à la carte</h2>
+        <p>
+            Dans <code>main.flet</code>, le shader est devenu une classe, <code>Water</code>, et son
+            paramètre <code>time</code> un champ. Pour chaque image, le programme change ce champ, envoie les nombres du shader
+            à la carte, puis dessine.
+        </p>
+        <p>
+            Froglet n’a pas de code tout prêt pour cet envoi. Ici, il se trouve dans <code>card.flet</code>, 65 lignes que vous
+            pouvez copier. Elles conviennent à tout shader qui ne lit pas d’image.
+        </p>
+        <table>
+            <thead><tr><th>Dans card.flet</th><th>Ce que cela fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>load</code></td><td>Demande au shader ses deux textes, avec <code>program.vertex(Target.Web)</code> et <code>program.pixel(Target.Web)</code>, et les fait compiler par la carte</td></tr>
+                <tr><td><code>corners</code></td><td>Envoie les quatre coins d’un rectangle aussi grand que la toile. Pour chacun, sa position et son <code>uv</code></td></tr>
+                <tr><td><code>Numbers</code></td><td>Reçoit les paramètres du shader, chacun avec sa place en octets, et les garde dans un tableau</td></tr>
+                <tr><td><code>place</code></td><td>Réserve sur la carte la place de ce tableau</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Deux de ces nombres ne viennent pas de vous. <code>dewModel</code> et <code>dewCamera</code> sont des matrices qui
+            disent où se trouve l’objet et d’où on le regarde. Pour une image plate, elles ne doivent rien
+            changer : <code>Numbers</code> écrit donc des 1 sur leur diagonale. Sans ces 1, tous les coins tombent au même
+            endroit et la toile reste vide.
+        </p>
+
+        <h2>La taille, et quand s’arrêter</h2>
+        <p>
+            Une toile a son propre nombre de pixels, quelle que soit sa taille dans la page. Pour une image nette, donnez-lui
+            autant de pixels que l’écran en a à cet endroit :
+        </p>
+        <Code text={"onPixels(canvas, fun(width: Int, height: Int) {\n    canvas.setAttribute(\"width\", \"\${width}\");\n    canvas.setAttribute(\"height\", \"\${height}\");\n    gl.viewport(0, 0, width, height);\n});"}/>
+        <table>
+            <thead><tr><th>Fonction</th><th>À quoi elle sert</th></tr></thead>
+            <tbody>
+                <tr><td><code>requestAnimationFrame(callback)</code></td><td>Appelle votre fonction une fois, juste avant l’image suivante, avec le temps en millisecondes. Redemandez à chaque image</td></tr>
+                <tr><td><code>onPixels(element, changed)</code></td><td>Appelle <code>changed</code> avec la taille en pixels de l’écran, tout de suite, puis à chaque changement</td></tr>
+                <tr><td><code>onScreen(element, changed)</code></td><td>Dit quand l’élément devient visible et quand il sort de l’écran. Arrêtez de dessiner quand on ne le voit plus</td></tr>
+                <tr><td><code>lessMotion()</code></td><td>Vrai quand le lecteur a demandé à son système moins de mouvement. L’eau dessine alors une seule image et ne bouge pas</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Pour voir la page à travers un dessin, activez le mélange avec ces deux lignes. Les couleurs que donne un shader DEW
+            sont déjà multipliées par leur opacité, d’où le <code>GL.ONE</code>.
+        </p>
+        <Code text={"gl.enable(GL.BLEND);\ngl.blendFunc(GL.ONE, GL.ONE_MINUS_SRC_ALPHA);"}/>
+
+        <h2>Quand rien ne s’affiche</h2>
+        <ul>
+            <li>
+                « Undefined native method 'vertex' » (<Diag code="FLET1213"/>) : le fichier se sert d’un <code>Program</code> sans
+                l’importer. Ajoutez <code>Program</code> aux noms de <code>import graphic.shader</code>. C’est pareil
+                pour <code>Attribute</code> et <code>Uniform</code>.
+            </li>
+            <li>
+                « The card refuses this shader » : le message qui suit vient du pilote graphique. Il parle de GLSL, le langage
+                dans lequel DEW est traduit.
+            </li>
+            <li>
+                Une toile vide et aucun message : regardez d’abord les deux matrices, puis <code>gl.getError()</code>, qui
+                donne 0 quand tout va bien.
+            </li>
+            <li>
+                Un programme natif n’a pas <code>std.webgl</code> : il s’arrête au premier appel. Construisez le dessin comme
+                une page.
+            </li>
+        </ul>
+
+        <h2>Ce que pèse la page</h2>
+        <p>
+            Une page n’emporte que ce dont elle se sert : sans <code>std.webgl</code>, elle n’en contient rien. Ces pages ont
+            été construites sur un Mac le 23 décembre 2026. La dernière colonne est ce qui voyage, une fois compressé avec
+            gzip.
+        </p>
+        <table>
+            <thead><tr><th>Page</th><th>Ses scripts</th><th>Compressés</th></tr></thead>
+            <tbody>
+                <tr><td><code>print("Kero");</code></td><td>19,2 Ko</td><td>7,8 Ko</td></tr>
+                <tr><td>Le bouton du <Xref page="web/playground">bac d’essai</Xref></td><td>42,7 Ko</td><td>14,5 Ko</td></tr>
+                <tr><td>L’eau de cette page</td><td>56,7 Ko</td><td>18,4 Ko</td></tr>
+                <tr><td>La même eau, construite avec <code>--keep-all</code></td><td>139,2 Ko</td><td>39,2 Ko</td></tr>
+            </tbody>
+        </table>
+        <p>
+            À lire ensuite : <Xref page="shaders/index">écrire des shaders</Xref>, puis <Xref page="std/webgl">toutes les
+            fonctions de <code>std.webgl</code></Xref>. Vous pouvez aussi donner à la carte du GLSL écrit à la main :
+            voyez <Xref page="std/graphic-shader">graphic.shader</Xref>.
+        </p>
+    </Page>;
+}

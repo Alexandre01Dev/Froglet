@@ -1,0 +1,7 @@
+error FLET1962: await is only valid inside a function, which then becomes async; top-level code and field initializers cannot await. Wrap the code in a function and call it.
+  --> main.flet:4:7
+  |
+4 | print(await parallel.map([60, 42], twice));
+  |       ^^^^^
+
+error: Compilation failed: 1 error(s)

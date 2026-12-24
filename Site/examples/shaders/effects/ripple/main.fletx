@@ -1,0 +1,12 @@
+include std.dom;
+import main.{draw};
+import lilies.{Lilies};
+import ripple.{Ripple};
+
+const ripple = Ripple(time: 0.0);
+
+export fun App(): Node {
+    return draw(Lilies(), effects: [ripple], tick: fun(seconds: Float) {
+        ripple.time = seconds;
+    });
+}

@@ -1,4 +1,4 @@
-// from: 5ea4a045
+// from: 981dc09d
 include std.dom;
 import site.{Page, Lead, Example, Code, Margin, Warning, Recap, Exercise, Diag, Xref};
 
@@ -89,9 +89,9 @@ export fun App(): Node {
         </p>
         <Warning>
             Sans la ligne <code>capability fs-read "texts"</code>, le programme ne compile pas
-            (<Diag code="FLET4202"/>). Avec elle, un programme construit par le frog d’aujourd’hui peut quand même lire
-            les autres fichiers de votre disque. Le <Xref page="book/26-capabilities">chapitre 26</Xref> dit ce que
-            cette ligne fait et ce qu’elle ne fait pas.
+            (<Diag code="FLET4202"/>). Avec elle, il lit les fichiers du dossier <code>texts</code>, et aucun autre :
+            tout autre chemin l’arrête, avec <Diag code="FLET3006"/>. Le <Xref page="book/26-capabilities">chapitre
+            26</Xref> parle de ces lignes.
         </Warning>
 
         <h2>Le tester sans fichier</h2>

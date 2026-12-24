@@ -14,6 +14,7 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Follow the message. To go from two values to one: "}<code>{"votes.map((name, count) -> count).sum()"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1350/wrong"/>
             <Example id="reference/diagnostics/flet1350/fixed"/>
+            <p>{"See "}<Xref page="reference/expressions/iterators">{"Iterator chains"}</Xref>{"."}</p>
         </section>
         <section id="FLET1351">
             <h3><code>{"FLET1351"}</code></h3>
@@ -22,6 +23,7 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Turn each value into a number first: "}<code>{"words.map(w -> w.length).sum()"}</code>{". For anything else, use "}<code>{"fold"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1351/wrong"/>
             <Example id="reference/diagnostics/flet1351/fixed"/>
+            <p>{"See "}<Xref page="reference/expressions/iterators">{"Iterator chains"}</Xref>{"."}</p>
         </section>
         <section id="FLET1352">
             <h3><code>{"FLET1352"}</code></h3>
@@ -31,7 +33,7 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Call it on the list itself, "}<code>{"list.retain(x -> x > 2);"}</code>{", or keep the result of "}<code>{"filter"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1352/wrong"/>
             <Example id="reference/diagnostics/flet1352/fixed"/>
-            <p>{"See "}<Xref page="book/13-iterators">{"Chains: describing a loop instead of writing it"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/expressions/iterators">{"Iterator chains"}</Xref>{"."}</p>
         </section>
         <section id="FLET1353">
             <h3><code>{"FLET1353"}</code></h3>
@@ -49,6 +51,7 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Compare: "}<code>{"requires list.length > 0"}</code>{", not "}<code>{"requires list.length"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1370/wrong"/>
             <Example id="reference/diagnostics/flet1370/fixed"/>
+            <p>{"See "}<Xref page="std/contracts">{"std.contracts"}</Xref>{"."}</p>
         </section>
         <section id="FLET1371">
             <h3><code>{"FLET1371"}</code></h3>
@@ -57,6 +60,7 @@ export fun App(): Node {
             <p>{"A contract stands where nothing could check it: on a lambda, a constructor, an "}<code>{"async"}</code>{" function, or a method without a body. The code also reports "}<code>{"implies"}</code>{" outside a contract, and a "}<code>{"uses"}</code>{" that names no contract of the file."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Put the contract on a function that has a body, or check the condition in the code with "}<code>{"assert"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1371/wrong"/>
+            <p>{"See "}<Xref page="std/contracts">{"std.contracts"}</Xref>{"."}</p>
         </section>
         <section id="FLET1372">
             <h3><code>{"FLET1372"}</code></h3>
@@ -64,6 +68,7 @@ export fun App(): Node {
             <p>{"A class that extends another asks for more than its parent does. Whoever holds the parent does not know about it."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Put the condition on the method of the parent, or test it in the body."}</p>
             <Example id="reference/diagnostics/flet1372/wrong"/>
+            <p>{"See "}<Xref page="std/contracts">{"std.contracts"}</Xref>{"."}</p>
         </section>
         <section id="FLET1373">
             <h3><code>{"FLET1373"}</code></h3>
@@ -72,6 +77,7 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Say what the function changed: "}<code>{"ensures list.length == 0"}</code>{". Rename the parameter if it is called "}<code>{"result"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1373/wrong"/>
             <Example id="reference/diagnostics/flet1373/fixed"/>
+            <p>{"See "}<Xref page="std/contracts">{"std.contracts"}</Xref>{"."}</p>
         </section>
         <section id="FLET1374">
             <h3><code>{"FLET1374"}</code></h3>
@@ -79,6 +85,7 @@ export fun App(): Node {
             <p>{"In an "}<code>{"ensures"}</code>{", "}<code>{"before(…)"}</code>{" is a value as it was when the function started. Froglet does not write "}<code>{"old(…)"}</code>{", and "}<code>{"before"}</code>{" takes one value."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"ensures list.length == before(list.length) + 1"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1374/wrong"/>
+            <p>{"See "}<Xref page="std/contracts">{"std.contracts"}</Xref>{"."}</p>
         </section>
         <section id="FLET1375">
             <h3><code>{"FLET1375"}</code></h3>
@@ -87,6 +94,7 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Keep the value in a variable, and return it after the "}<code>{"try"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1375/wrong"/>
             <Example id="reference/diagnostics/flet1375/fixed"/>
+            <p>{"See "}<Xref page="std/contracts">{"std.contracts"}</Xref>{"."}</p>
         </section>
         <h2>{"Features that a project turns on"}</h2>
         <section id="FLET1601">
@@ -134,7 +142,7 @@ export fun App(): Node {
             <p>{"The function received an object that it may only read ("}<code>{"readonly"}</code>{", or "}<code>{"Read<Counter>"}</code>{"), and calls a method that may change it."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Call a method that assigns no field. If the function has to change the object, take it without "}<code>{"readonly"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1621/wrong"/>
-            <p>{"See "}<Xref page="book/16-clone-and-readonly">{"clone, deepClone and readonly"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/memory/copies">{"Copies and read-only views"}</Xref>{"."}</p>
         </section>
         <section id="FLET1622">
             <h3><code>{"FLET1622"}</code></h3>
@@ -142,7 +150,7 @@ export fun App(): Node {
             <p>{"A parameter has two of the words "}<code>{"ref"}</code>{", "}<code>{"clone"}</code>{" and "}<code>{"readonly"}</code>{", which say three different things: write to the caller's variable, work on a copy, only read."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Keep one."}</p>
             <Example id="reference/diagnostics/flet1622/wrong"/>
-            <p>{"See "}<Xref page="book/16-clone-and-readonly">{"clone, deepClone and readonly"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/memory/copies">{"Copies and read-only views"}</Xref>{", "}<Xref page="book/16-clone-and-readonly">{"clone, deepClone and readonly"}</Xref>{"."}</p>
         </section>
         <section id="FLET1623">
             <h3><code>{"FLET1623"}</code></h3>
@@ -151,7 +159,7 @@ export fun App(): Node {
             <p>{"This value cannot be copied, or it holds something that cannot be, such as a function or a "}<code>{"Set"}</code>{". Classes, structs, records, lists and maps can, when the compiler knows the type of all that they hold."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write the type ("}<code>{"List<Int>"}</code>{" rather than "}<code>{"Any"}</code>{"), or copy the parts that you need one by one. For a set, build a new one from its values."}</p>
             <Example id="reference/diagnostics/flet1623/wrong"/>
-            <p>{"See "}<Xref page="book/16-clone-and-readonly">{"clone, deepClone and readonly"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/memory/copies">{"Copies and read-only views"}</Xref>{"."}</p>
         </section>
         <section id="FLET1624">
             <h3><code>{"FLET1624"}</code></h3>
@@ -159,7 +167,7 @@ export fun App(): Node {
             <p><code>{"clone"}</code>{" changes nothing here: a number, a string or a struct is already the function's own. Or the parameter has no type, which "}<code>{"clone"}</code>{" and "}<code>{"readonly"}</code>{" need."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Remove "}<code>{"clone"}</code>{", or write the type: "}<code>{"readonly list: List<Int>"}</code>{"."}</p>
             <Example id="reference/diagnostics/flet1624/wrong"/>
-            <p>{"See "}<Xref page="book/16-clone-and-readonly">{"clone, deepClone and readonly"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/memory/copies">{"Copies and read-only views"}</Xref>{"."}</p>
         </section>
         <section id="FLET1625">
             <h3><code>{"FLET1625"}</code> <small>{"warning"}</small></h3>
@@ -167,6 +175,7 @@ export fun App(): Node {
             <p>{"A warning. "}<code>{"deepClone()"}</code>{" copies everything that the value holds, and it stands in a loop or in a function that runs at each frame."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Copy once, before the loop. "}<code>{"clone()"}</code>{" copies the first level only; "}<code>{"readonly"}</code>{" copies nothing."}</p>
             <Example id="reference/diagnostics/flet1625/wrong"/>
+            <p>{"See "}<Xref page="reference/memory/copies">{"Copies and read-only views"}</Xref>{"."}</p>
         </section>
         <section id="FLET1627">
             <h3><code>{"FLET1627"}</code></h3>
@@ -174,6 +183,7 @@ export fun App(): Node {
             <p>{"The object may only be read here. "}<code>{"clone()"}</code>{" copies its first level: what it holds would come with it, and could then be changed."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"deepClone()"}</code>{", which copies everything."}</p>
             <Example id="reference/diagnostics/flet1627/wrong"/>
+            <p>{"See "}<Xref page="reference/memory/copies">{"Copies and read-only views"}</Xref>{"."}</p>
         </section>
     </Page>;
 }

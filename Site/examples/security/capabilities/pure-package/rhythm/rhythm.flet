@@ -1,0 +1,3 @@
+export fun beat(times: Int): String {
+    return "ribbit ".repeat(times).trim();
+}

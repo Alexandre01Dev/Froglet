@@ -39,5 +39,6 @@ error FLET1101: Expected ';' or a line break between statements.
   |
 2 | a frog jumps in"
   |                ^
-error: Compilation failed: 7 errors
-  → frog explain FLET1004 shows why, with an example and its fix.
+
+error: Compilation failed: 7 error(s)
+help: Froglet's rules in one page: frog brief

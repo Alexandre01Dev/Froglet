@@ -1,0 +1,122 @@
+// covers: ui.fletx.components ui.fletx.components.children ui.fletx.components.variants
+include std.dom;
+import site.{Page, Example, Code, Diag, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["web/state"]}>
+        <p>
+            Three frogs, and each gets the same line on the page. Write that line once, in a function that returns
+            a <code>Node</code>, and use the function as a tag. It is then called a <Term id="component">component</Term>.
+        </p>
+        <Example id="web/components/frogs"/>
+        <p>
+            What you write in the tag are the arguments, by their names. A text goes between quotes, anything else between
+            braces. An attribute without a value is <code>true</code>: Moss is asleep. That parameter has a default, so the
+            two other frogs leave it out. Add a fourth frog, asleep or not.
+        </p>
+        <p>
+            The name starts with a capital letter. With a small one, frog looks for an element of HTML and finds
+            none (<Diag code="FLET1913"/>).
+        </p>
+
+        <h2>Arguments are checked</h2>
+        <p>
+            This program is wrong on purpose, twice.
+        </p>
+        <Example id="web/components/missing"/>
+        <p>
+            The first frog has no name, and nobody said that a frog has a color. Give the name, then take the color away
+            or add a parameter for it. A value of another type, <code>cm="far"</code>, is refused as well (<Diag code="FLET1216"/>).
+        </p>
+        <p>
+            The default of a parameter is a constant: a number, a text, <code>null</code>. A function cannot be
+            one (<Diag code="FLET1295"/>).
+        </p>
+
+        <h2>Content, and what a button does</h2>
+        <p>
+            A panel does not know what it will hold. What you write between its two tags comes in the
+            parameter <code>children</code>, and the panel shows it where it wants. What its button does is a function, given
+            like any other argument.
+        </p>
+        <Example id="web/components/panel"/>
+        <p>
+            The panel only says that somebody wants to close it. The screen decides what happens. In place of "You have read
+            it.", put a button that opens the panel again.
+        </p>
+        <p>
+            A panel without any content is <Diag code="FLET1293"/> here. To allow one, let <code>children</code> be <code>null</code>,
+            and show an empty list in its place:
+        </p>
+        <Code text={"fun Panel(title: String, children: List<Node>? = null): Node {\n    return <section><h3>{title}</h3>{children ?? List<Node>()}</section>;\n}"}/>
+
+        <h2>Each one has its own memory</h2>
+        <p>
+            A <Xref page="web/state">state</Xref> inside a component belongs to one use of it. When Kero jumps, Lily's
+            number does not move.
+        </p>
+        <Example id="web/components/counters"/>
+
+        <h2>An argument that changes</h2>
+        <p>
+            Let both frogs jump, then press <strong>More rain</strong>. Kero is back at 0.
+        </p>
+        <Example id="web/components/kept"/>
+        <p>
+            In <code>{"<Frog rain={rain}/>"}</code> the argument reads a state. When it rains more, the whole line is made
+            again, with a new <code>jumps</code>. <code>CalmFrog</code> takes a function that gives the rain. Its line is made
+            once, and only the words for the rain are written again. Do the same for any component that remembers something, or
+            that holds a field.
+        </p>
+        <p>
+            Content between two tags does not have this problem: <code>{"<Panel title=\"Sky\"><p>{rain}</p></Panel>"}</code> writes
+            the number again and leaves the panel alone.
+        </p>
+
+        <h2>A piece of a drawing</h2>
+        <p>
+            A component can also return a piece of SVG, such as a <code>{"<g>"}</code> or a <code>{"<circle>"}</code>, for
+            a drawing that is elsewhere.
+        </p>
+        <Example id="web/components/pads"/>
+
+        <h2>In a file of its own</h2>
+        <p>
+            Export the component, and import it like any other function.
+        </p>
+        <Example id="web/components/other-file"/>
+        <p>
+            <code>{"<Badge/>"}</code> comes from the <code>import</code>, <code>{"<parts.Badge/>"}</code> from
+            the <code>include</code>. One of the two is enough. Do not have both a <code>parts.flet</code> and
+            a <code>parts.fletx</code>: frog takes the first and never reads the other.
+        </p>
+
+        <h2>Another form on a phone</h2>
+        <p>
+            A list is fine on a large screen. On a phone, the same places fit better in a menu that opens. Put that form in
+            a second file, <code>Menu.mobile.fletx</code>.
+        </p>
+        <Example id="web/components/by-device"/>
+        <p>
+            <code>main.fletx</code> still says <code>{"<Menu/>"}</code>. The page that frog builds holds both forms, and shows
+            the one of the device it is on. The block above always shows the list. The other endings
+            are <code>.tablet.fletx</code> and <code>.desktop.fletx</code>. Each form has the same parameters and gives the
+            same type, or it is <Diag code="FLET1935"/>.
+        </p>
+        <p>
+            When only sizes and colors change, <Xref page="web/moss">a style</Xref> is enough.
+        </p>
+
+        <h2>App, the screen itself</h2>
+        <p>
+            The build looks for a component named <code>App</code>. It must be exported (<Diag code="FLET1936"/>,
+            which <code>frog fix</code> repairs). Give it no parameter: nobody would fill it, and a default is not used
+            either. A <code>.fletx</code> file without <code>App</code> is a file of components, and gets no page.
+        </p>
+        <p>
+            Read next: <Xref page="web/moss">styles with MOSS</Xref>, or <Xref page="reference/expressions/markup">every
+            rule of markup</Xref>. A piece of HTML that somebody else wrote can be a component
+            too: <Xref page="web/include-html">Including an HTML page</Xref>.
+        </p>
+    </Page>;
+}

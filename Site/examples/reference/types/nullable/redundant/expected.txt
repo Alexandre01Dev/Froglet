@@ -9,5 +9,6 @@ error FLET1235: Type 'Null?' has an invalid or redundant optional form.
   |
 2 | Null? empty = null
   | ^^^^^
-error: Compilation failed: 2 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

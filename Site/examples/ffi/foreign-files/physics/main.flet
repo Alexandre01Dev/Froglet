@@ -1,0 +1,11 @@
+using interop.c;
+
+import physics.{step, mean, Vec2, GRAVITY}
+
+Vec2 at = Vec2(x: 0.0, y: 100.0);
+Vec2 speed = Vec2(x: 3.0, y: 0.0);
+for (second in 1..4) {
+    at = step(at, ref speed, 1.0);
+    print("after ${second} s: ${at}");
+}
+print("the mean of three numbers: ${mean([1.0, 2.0, 6.0])}, g = ${GRAVITY}");

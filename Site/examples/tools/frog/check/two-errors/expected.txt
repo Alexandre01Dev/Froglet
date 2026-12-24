@@ -9,5 +9,6 @@ error FLET1202: Undefined name 'perimeter'.
   |
 5 | print(perimeter)
   |       ^^^^^^^^^
-error: Compilation failed: 2 errors
-  → frog explain FLET1216 shows why, with an example and its fix.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

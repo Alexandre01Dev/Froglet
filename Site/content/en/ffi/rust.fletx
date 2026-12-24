@@ -1,0 +1,168 @@
+// covers: ffi.rust
+include std.dom;
+import site.{Page, Example, Code, Note, Diag, Xref};
+
+// Two files side by side where the page is wide enough for both, one under the other elsewhere. The letters are a little smaller
+// than in the other blocks, so that more pairs fit.
+fun Pair(children: List<Node>): Node {
+    return <div style="display: flex; flex-wrap: wrap; gap: 0 14px; zoom: .88">{children}</div>;
+}
+
+// A file with its name above it. Its text is copied from the program that was run.
+fun File(name: String, text: String): Node {
+    return <div style="flex: 1 1 auto; min-width: 0; max-width: 100%">
+        <p style="margin-bottom: -12px"><code>{name}</code></p>
+        <Code text={text}/>
+    </div>;
+}
+
+export fun App(): Node {
+    return <Page needs={["ffi/foreign-files"]}>
+        <p>
+            Put a Rust file beside your program and call its functions. You write no <code>extern "C"</code>, and
+            no <code>Cargo.toml</code>.
+        </p>
+        <Pair>
+            <File name="wheel.rs" text={"use std::f64::consts::PI;\n\n/// How far a wheel rolls in one turn.\npub fn turn(radius: f64) -> f64 {\n    2.0 * PI * radius\n}"}/>
+            <File name="main.flet" text={"using interop.rust;\n\nimport wheel.{turn}\n\nprint(turn(0.3));"}/>
+        </Pair>
+        <Code text={"$ frog run main.flet\n1.8849555921538759"}/>
+        <p>
+            What is <code>pub</code> in the file can be imported, with <Xref page="ffi/rust#what-stays-out">a few
+            exceptions</Xref>. <code>frog check</code> only reads it; <code>frog run</code> compiles it with
+            your <code>rustc</code>, into the program. In the other direction, frog
+            makes <Xref page="ffi/rust#froglet-from-rust">a Rust crate of a Froglet file</Xref>.
+        </p>
+        <Note>
+            A web page cannot run the programs of this page. They need Rust, and Froglet on your machine. Froglet cannot be
+            installed yet. The release will come on GitHub.
+        </Note>
+
+        <h2>Records and results</h2>
+        <p>
+            A <code>struct</code> whose fields are <code>pub</code>, without methods, is a record in Froglet, and
+            a <code>Result</code> is a <code>Result</code>. This file has one of each.
+        </p>
+        <File name="words.rs" text={"//! Words of a text.\nuse std::collections::HashMap;\nuse std::num::ParseIntError;\n\n/// A word and how many times it is written.\npub struct Count {\n    pub word: String,\n    pub times: usize,\n}\n\n/// The words written most, the most frequent first.\npub fn most_used(text: &str, how_many: usize) -> Vec<Count> {\n    let mut times: HashMap<String, usize> = HashMap::new();\n    for word in text.split_whitespace() {\n        *times.entry(word.to_lowercase()).or_insert(0) += 1;\n    }\n    let mut counts: Vec<Count> = times\n        .into_iter()\n        .map(|(word, times)| Count { word, times })\n        .collect();\n    counts.sort_by(|a, b| {\n        b.times.cmp(&a.times).then(a.word.cmp(&b.word))\n    });\n    counts.truncate(how_many);\n    counts\n}\n\n/// The number a text starts with, or the error of Rust's own parser.\npub fn first_number(text: &str) -> Result<i64, ParseIntError> {\n    text.split_whitespace().next().unwrap_or(\"\").parse()\n}"}/>
+        <File name="main.flet" text={"using interop.rust;\n\nimport words.{most_used, first_number}\n\nfor (count in most_used(\"the frog saw the fly and the fly saw the frog\", 3)) {\n    print(\"\${count.word}: \${count.times}\");\n}\nmatch (first_number(\"42 frogs\")) {\n    Ok(number) => print(\"the number is \${number}\"),\n    Err(error) => print(\"no number: \${error.message}\")\n}\nmatch (first_number(\"many frogs\")) {\n    Ok(number) => print(\"the number is \${number}\"),\n    Err(error) => print(\"no number: \${error.message}\")\n}"}/>
+        <Code text={"$ frog run main.flet\nthe: 4\nfly: 2\nfrog: 2\nthe number is 42\nno number: invalid digit found in string"}/>
+
+        <h2>A Cargo package of your own</h2>
+        <p>
+            When the Rust code has several files or needs crates, put its Cargo folder beside the program. This
+            one, <code>shapes</code>, uses a second crate, <code>units</code>.
+        </p>
+        <Example id="ffi/rust/crate"/>
+        <p>
+            <code>{"import shapes.{…}"}</code> finds <code>shapes/Cargo.toml</code> and offers what the library offers
+            to other crates, its <code>pub use</code> included. Here <code>Square</code> hides its field, so it is a
+            class, whose object stays in Rust. <code>Square::new(1.0)</code> is written <code>Square(1.0)</code>.
+        </p>
+        <p>
+            Crates that this <code>Cargo.toml</code> takes from crates.io are downloaded by <code>frog install</code>,
+            which pins them in <code>frog.lock</code>. A build downloads nothing.
+        </p>
+
+        <h2>A crate of crates.io</h2>
+        <p>
+            <code>frog add rust regex</code> adds the crate to the project. Froglet can then import
+            it, <code>import rust "regex" as regex</code>, and your <code>.rs</code> files can
+            write <code>use regex::Regex;</code>. A program that calls the crate directly is
+            in <Xref page="ffi/foreign-files#packages-of-other-languages">Files in other languages</Xref>.
+        </p>
+        <p>
+            Going through a file of yours is often simpler. A generic function has no single form that Froglet could
+            call: write the one you need in Rust, with its types, and import that.
+        </p>
+
+        <h2>Errors and panics</h2>
+        <p>
+            An error enum of Rust is an enum in Froglet, with what its variants hold, and <code>match</code> takes it
+            apart. Import its type with the functions.
+        </p>
+        <Example id="ffi/rust/errors"/>
+        <p>
+            Any other error is an <code>Error</code>: its message is what Rust displays, and for a file its code is the
+            kind of failure. A panic does not end the program. It is an <code>Error</code> too, with the
+            code <code>Panic</code>, which a <code>catch</code> can take.
+        </p>
+
+        <h2>Who owns an object</h2>
+        <p>
+            A Rust object is let go when Froglet's last use of it is gone, or at once with <code>dispose()</code>. Three
+            situations need care:
+        </p>
+        <ul>
+            <li>You give the object to a function that takes it by value. Rust has it now, and to use it again is the
+                error <Diag code="FLET3107"/>.</li>
+            <li>A method that takes <code>&amp;mut self</code> calls a function of yours, which uses the same object. In
+                Rust the compiler would refuse it. Here it is the error <code>FLET3109</code>, when it happens.</li>
+            <li>The object keeps a function of yours, which itself uses the object. Each holds the other, so neither is
+                ever let go: call <code>dispose()</code>.</li>
+        </ul>
+
+        <h2>What each type becomes</h2>
+        <table>
+            <thead><tr><th>Rust</th><th>Froglet</th></tr></thead>
+            <tbody>
+                <tr><td><code>i8</code> to <code>i64</code>, <code>u8</code> to <code>u64</code>, <code>usize</code></td><td><code>Int</code>; a number that does not fit is an error, on the way in and on the way back</td></tr>
+                <tr><td><code>f64</code>, <code>f32</code>, <code>bool</code></td><td><code>Float</code>, <code>Bool</code></td></tr>
+                <tr><td><code>String</code>, <code>&amp;str</code>, <code>char</code>, <code>Path</code></td><td><code>String</code></td></tr>
+                <tr><td><code>{"Option<T>"}</code></td><td><code>T?</code></td></tr>
+                <tr><td><code>{"Vec<T>"}</code>, <code>&amp;[T]</code>, an iterator</td><td><code>{"List<T>"}</code>, a copy</td></tr>
+                <tr><td><code>&amp;mut [T]</code></td><td>your list, changed after the call</td></tr>
+                <tr><td><code>&amp;mut i32</code>, <code>&amp;mut String</code></td><td>a <code>ref</code> parameter: <code>bump(ref n)</code></td></tr>
+                <tr><td><code>HashMap</code>, <code>BTreeMap</code>, <code>HashSet</code>, <code>BTreeSet</code></td><td><code>Map</code>, <code>Set</code></td></tr>
+                <tr><td>a struct of <code>pub</code> fields, without methods</td><td>a record, a copy</td></tr>
+                <tr><td>any other struct</td><td>a class; <code>print</code> shows its <code>Display</code>, else its <code>Debug</code></td></tr>
+                <tr><td><code>impl Fn(A) -&gt; B</code>, <code>&amp;dyn Fn</code></td><td>a function, which Rust has until the call ends</td></tr>
+                <tr><td><code>{"Box<dyn Fn>"}</code></td><td>a function, which Rust may keep</td></tr>
+            </tbody>
+        </table>
+
+        <h2>What stays out</h2>
+        <p>The line that imports one of these is refused with <code>FLET1391</code>, which says why and what to do:</p>
+        <table>
+            <thead><tr><th>In Rust</th><th>What frog says</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"pub fn generic<T: Clone>(value: T) -> T"}</code></td><td>it is generic: write a function of the types you need</td></tr>
+                <tr><td><code>{"pub async fn later() -> i32"}</code></td><td>it is async: write a function that waits for it</td></tr>
+                <tr><td><code>{"pub unsafe fn danger(p: *const i32) -> i32"}</code></td><td>it is unsafe: write a safe function that calls it</td></tr>
+                <tr><td><code>{"pub fn huge() -> i128"}</code></td><td>it gives a <code>i128</code></td></tr>
+                <tr><td><code>{"pub fn say(who: &dyn Speak) -> String"}</code></td><td>its parameter <code>who</code> is a <code>&amp;dyn Speak</code></td></tr>
+                <tr><td><code>{"pub fn plain(f: fn(i32) -> i32) -> i32"}</code></td><td>its parameter <code>f</code> is a <code>{"fn(i32) -> i32"}</code>: a function of the program goes where an <code>impl Fn</code> or a <code>{"Box<dyn Fn>"}</code> is taken</td></tr>
+                <tr><td><code>{"pub fn total(books: &[Book]) -> f64"}</code>, where a <code>Book</code> has methods</td><td>its parameter <code>books</code> is a <code>&amp;[Book]</code>: an object crosses alone, <code>&amp;Book</code>, or in a Vec that is given back; write a function that takes one <code>Book</code> a call</td></tr>
+                <tr><td><code>{"pub fn pairs() -> Vec<(String, i32)>"}</code></td><td>it gives a <code>{"Vec<(String, i32)>"}</code>: a struct whose fields are <code>pub</code> crosses, a tuple does not</td></tr>
+                <tr><td><code>{"pub fn cell() -> Option<Option<i32>>"}</code></td><td>it gives a <code>{"Option<Option<i32>>"}</code>: null would say both <code>None</code> and <code>Some(None)</code></td></tr>
+            </tbody>
+        </table>
+        <p>What a macro writes is not seen either.</p>
+
+        <h2>Froglet from Rust</h2>
+        <p>
+            Write <code>export</code> before what Rust may call. <code>frog build --lib --for rust</code> makes a crate,
+            which depends on no other.
+        </p>
+        <File name="scoring.flet" text={"/// One jump, in centimetres.\nexport record Jump { distance: Int, height: Int, clean: Bool }\n\n/// What a player wins.\nexport enum Medal { Gold, Silver, Bronze }\n\n/// The points of a jump: twice as many when the frog lands well.\nexport fun score(jump: Jump): Int {\n    if (jump.distance < 0) {\n        throw Error(\"FOUL\", \"A frog does not jump backwards.\");\n    }\n    Int points = jump.distance + 2 * jump.height;\n    return if (jump.clean) points * 2 else points;\n}\n\n/// What a player did.\nexport class Card {\n    readonly player: String = \"\";\n    var points: Int = 0;\n\n    init(player: String) {\n        this.player = player;\n    }\n\n    /// Adds a jump, and gives its points.\n    fun add(jump: Jump): Int {\n        Int points = score(jump);\n        this.points += points;\n        return points;\n    }\n\n    /// The medal of these points, or null.\n    fun medal(): Medal? {\n        return if (this.points >= 300) Medal.Gold\n            else if (this.points >= 200) Medal.Silver\n            else if (this.points >= 100) Medal.Bronze\n            else null;\n    }\n}\n\n/// The players, the best first.\nexport fun podium(cards: List<Card>): List<String> {\n    List<Card> ordered = cards[:];\n    ordered.sort(fun(a: Card, b: Card): Int => b.points - a.points);\n    return ordered.map(fun(card: Card): String => card.player);\n}"}/>
+        <File name="src/main.rs" text={"use scoring::{Card, Jump, podium};\n\nfn main() -> Result<(), scoring::Error> {\n    let (kim, lou) = (Card::new(\"Kim\")?, Card::new(\"Lou\")?);\n    println!(\"{} points for {} {:?}\",\n        kim.add(Jump { distance: 120, height: 30, clean: true })?,\n        kim.player(), kim.medal()?);\n    lou.add(Jump { distance: 80, height: 5, clean: false })?;\n    println!(\"the best first: {:?}\", podium(&[lou.clone(), kim])?);\n    if let Err(foul) = lou.add(Jump { distance: -5, height: 0, clean: false }) {\n        println!(\"{foul}\");\n    }\n    Ok(())\n}"}/>
+        <Code text={"$ frog build --lib --for rust scoring.flet\n$ cargo add --path build/rust/scoring\n$ cargo run --quiet\n360 points for Kim Some(Gold)\nthe best first: [\"Kim\", \"Lou\"]\nFOUL: A frog does not jump backwards."}/>
+        <ul>
+            <li>Every call gives a <code>Result</code>, because any Froglet function can fail. Its
+                error, <code>scoring::Error</code>, has your code and your message.</li>
+            <li>A record and an enum are a <code>struct</code> and an <code>enum</code>, copied at each call.
+                A <code>Card</code> is a handle on an object that stays in the library, and <code>lou.clone()</code> is
+                a second handle on the same card.</li>
+            <li>A <code>List</code> parameter is a slice, a <code>String</code> one a <code>&amp;str</code>, and a
+                function parameter a closure that gives a <code>Result</code>.</li>
+            <li>Rust has no default values: give every argument. Functions that share a name get one each, with their
+                types: <code>area_float</code>.</li>
+            <li>The crate asks for Rust 1.85 or later. It serves the system that built it; for another one, build it
+                there too.</li>
+        </ul>
+        <p>
+            Read next: <Xref page="ffi/foreign-files">Files in other languages</Xref>, for the other languages and for
+            two programs that talk in JSON, or <Xref page="ffi/c-library">Building a C library from Froglet</Xref>, for
+            what <code>export</code> accepts.
+        </p>
+    </Page>;
+}

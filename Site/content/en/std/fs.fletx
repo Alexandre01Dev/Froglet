@@ -9,12 +9,10 @@ export fun App(): Node {
             project, <code>project.pad</code> asks for them with one line each.
         </p>
         <Example id="std/fs/saves"/>
-        <Warning>
-            A native program is not held to the folders and variables of these lines yet. With <code>capability fs
-            "saves"</code> it can still read and write every file that the person who runs it can, and read every
-            variable. Do not count on these lines to contain a program that you do not
-            trust: <a href="#what-the-lines-of-project-pad-hold-back">what they hold back today</a> is below.
-        </Warning>
+        <p>
+            The program reaches only what these lines name. Here it writes in <code>saves/</code>; anywhere else, the call
+            fails.
+        </p>
 
         <h2>std.fs</h2>
         <Code text={"include std.fs as fs;"}/>
@@ -31,8 +29,8 @@ export fun App(): Node {
             </tbody>
         </table>
         <ul>
-            <li>A relative path starts in the folder where the program was started, not in the one
-                of <code>project.pad</code>.</li>
+            <li>A relative path starts in the folder of <code>project.pad</code>. In a file that belongs to no project, it
+                starts in the folder where the program was started.</li>
             <li>Writing makes the file, never its folder: call <code>createFolder</code> first.</li>
             <li>Give a list of bytes its type, <code>{"List<UInt8> raw = [0, 255, 10]"}</code>. Without it the list is
                 a <code>{"List<Int>"}</code>, which <code>writeBytes</code> refuses (<Diag code="FLET1216"/>).</li>
@@ -49,7 +47,8 @@ export fun App(): Node {
         <Code text={"include std.env as env;\n\n// project.pad: capability env HOME\nprint(env.get(\"HOME\") ?? \"no home\")"}/>
         <p>
             <code>{"get(name: String): String?"}</code> answers the variable's value, or null when it is not set. A
-            name that is empty, or that holds <code>=</code> or a NUL character, is <Diag code="FLET3002"/>.
+            name that is empty, or that holds <code>=</code> or a NUL character, is <Diag code="FLET3002"/>. A name that
+            no <code>capability env</code> line gives is <Diag code="FLET3006"/>.
         </p>
 
         <h2>What the lines of project.pad hold back</h2>
@@ -58,27 +57,29 @@ export fun App(): Node {
             Write a folder, and a name that ends in <code>*</code>, between double quotes. A plain name needs none.
         </p>
         <table>
-            <thead><tr><th></th><th>The frog written in Froglet</th><th>The frog written in C#</th></tr></thead>
+            <thead><tr><th>What happens</th><th>What you get</th></tr></thead>
             <tbody>
-                <tr><td>a file of the project includes the module, and its line is missing</td><td>does not compile: <Diag code="FLET4202"/>, with the line to write</td><td>compiles, then every call is <Diag code="FLET3006"/></td></tr>
-                <tr><td>the program reaches a folder or a variable that no line names</td><td><strong>nothing stops it</strong></td><td><Diag code="FLET3006"/>, with the line to write</td></tr>
-                <tr><td><code>forbid fs</code></td><td><strong>not read</strong></td><td>the module is refused (<Diag code="FLET1739"/>); with a <code>capability fs</code> line beside it, the manifest is (<Diag code="FLET1526"/>)</td></tr>
-                <tr><td>a file that belongs to no project</td><td>compiles, and reaches every file</td><td>reaches none: <Diag code="FLET3006"/></td></tr>
+                <tr><td>a file of the project includes the module, and its line is missing</td><td>it does not compile: <Diag code="FLET4202"/>, with the line to write</td></tr>
+                <tr><td>the program reaches a folder or a variable that no line names</td><td>the call fails: <Diag code="FLET3006"/>, with the line to write</td></tr>
+                <tr><td><code>capability fs</code> names no folder</td><td>the program reaches the folder of <code>project.pad</code> and all below it</td></tr>
+                <tr><td><code>forbid fs</code></td><td>the module is refused: <Diag code="FLET1739"/></td></tr>
+                <tr><td>the file belongs to no project</td><td>it compiles, and reaches every file and every variable</td></tr>
             </tbody>
         </table>
         <p>
+            A path that leaves the folder with <code>..</code>, or through a link, is refused like any other. So is a
+            device, such as <code>/dev/null</code>.
+        </p>
+        <p>
             A library writes <code>capabilities fs</code> instead. Once <code>project.pad</code> has
             a <code>capabilities</code> line, a module that is not in the list does not compile
-            (<Diag code="FLET1736"/>). The frog written in C# also reads <code>capabilities fs?</code>, for a library
-            that works without files too, and its rules on folders and names are
-            in <Xref page="security/grants">run-time grants</Xref>. A .NET program that hosts Froglet grants
-            everything, unless it calls <code>FletHostBuilder.UseGrants</code>.
+            (<Diag code="FLET1736"/>). <code>capabilities fs?</code> is for a library that works without files too. The
+            rules on folders and names are in <Xref page="security/grants">run-time grants</Xref>.
         </p>
 
         <h2>In a web page</h2>
         <p>
-            A page has neither files nor variables. The build accepts the program, and the page stops at the first call
-            with <Diag code="FLET3301"/>.
+            A page has neither files nor variables, and the build refuses the module: <Diag code="FLET1725"/>.
         </p>
         <Note>
             Next: <Xref page="notes/files">short programs with files</Xref>, then <Xref page="notes/working-with-files">read

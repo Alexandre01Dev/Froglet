@@ -1,0 +1,4 @@
+strict;
+
+const flies = 3;
+print(if (flies) "still hungry" else "full");

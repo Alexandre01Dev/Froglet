@@ -82,20 +82,20 @@ export fun App(): Node {
         <h2>Uncaught errors</h2>
         <Example id="notes/errors/uncaught"/>
         <p>
-            An error nobody catches ends the program with exit code 2 and the place it was thrown.
+            An error nobody catches ends the program with exit code 2. The last line is its code and its message.
         </p>
         <Example id="notes/errors/observer"/>
         <p>
             A handler <code>on runtime.error</code> is told of an uncaught error before the program stops. It
-            observes; it does not recover.
+            observes; it does not recover. A page does not call it; <code>frog run</code> prints
+            the line <code>observed:</code> before the error.
         </p>
 
         <h2>Endless loops</h2>
         <Example id="notes/errors/budget"/>
         <p>
-            Run with an instruction budget, as <code>frog run --max-instructions</code> and this site do, an
-            endless loop stops with <Diag code="FLET5001"/>. Without the option, <code>frog run</code> sets no
-            limit. This is the program <code>errors/instruction_budget.flet</code> of the repository's examples.
+            Nothing stops an endless loop under <code>frog run</code>: it goes on until you press Ctrl+C. This site stops
+            an example that keeps the page busy for more than 0.4 seconds, with <Diag code="FLET5001"/>.
         </p>
 
         <h2>The repository's example</h2>

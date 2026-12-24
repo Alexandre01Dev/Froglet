@@ -99,15 +99,5 @@ export fun App(): Node {
             block (<Xref page="reference/expressions/calls">Calls</Xref>).
         </p>
         <Example id="reference/statements/match/contextual"/>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM: everything on this page.</li>
-            <li>typed IL: literal, enum, <code>Result</code>, record and type matches. A module where an arm's value
-                cannot join the others (<Diag code="FLETIL1305"/>), or that matches an enum
-                or <code>Result</code> on an <code>Any</code> subject (<Diag code="FLETIL1603"/>), stays on the VM.</li>
-            <li>native C: enum, <code>Result</code>, record and type matches, as on the VM.</li>
-            <li>web: the typed matches; a module the typed lowering refuses is <Diag code="FLETJS010"/>.</li>
-        </ul>
     </Page>;
 }

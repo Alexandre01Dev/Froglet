@@ -22,8 +22,8 @@ fun runSteps(steps: List<Step>): Bool {
 }
 
 List<Step> steps = [
+    Step(name: "clean", program: "git", arguments: ["diff", "--quiet"]),
     Step(name: "check", program: "frog", arguments: ["check"]),
-    Step(name: "test", program: "frog", arguments: ["test"]),
     Step(name: "lint", program: "frog-lint", arguments: ["."])
 ]
 print(if (runSteps(steps)) "all steps passed" else "stopped")

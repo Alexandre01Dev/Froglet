@@ -1,6 +1,6 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Code, Diag, Note, Warning, Xref};
+import site.{Page, Example, Code, Diag, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/dom"]}>
@@ -31,9 +31,7 @@ export fun App(): Node {
         <h2>Validate a form and show field errors</h2>
         <Example id="notes/web-page/form"/>
         <p>
-            <code>e.preventDefault()</code> stops the browser from submitting the form. Reading <code>handleInput.value</code> into
-            a typed variable (<code>const name: String</code>) gives the web compiler the type it needs to lower string
-            members without <Diag code="FLETJS007"/>. Setting <code>textContent</code> always writes text, never
+            <code>e.preventDefault()</code> stops the browser from submitting the form. Setting <code>textContent</code> always writes text, never
             HTML, and <code>classList.toggle("invalid", badName)</code> adds or removes the error class in one call.
         </p>
 
@@ -66,16 +64,9 @@ export fun App(): Node {
         </p>
         <Code text={"frog build --target web slug.flet -o web\n# writes web/slug.js\n\n// app.js\nimport { slugify } from \"./slug.js\";\nconsole.log(slugify(\"Hello, Froglet 0.1!\")); // hello-froglet-0-1"}/>
 
-        <Warning>
-            The web build compiles a subset of Froglet: <code>try</code>/<code>catch</code>, classes, structs, <code>Set</code>,
-            list slices and <code>extern</code> are refused with <Diag code="FLETJS002"/>, and
-            sized numbers such as <code>Int32</code> or <code>UInt8</code> with <Diag code="FLETJS003"/>. Use
-            records, <code>List</code>, <code>Map</code>, <code>Int</code> and <code>Float</code>.
-        </Warning>
         <Note>
-            For reactive components without hand-written HTML, see Make a desktop
-            window; for the full web build contract and limits, see <Xref page="web/build">Building for the
-            web</Xref>.
+            For components without hand-written HTML, see <Xref page="web/components">Components</Xref>; for the
+            full web build contract and limits, see <Xref page="web/build">Building for the web</Xref>.
         </Note>
     </Page>;
 }

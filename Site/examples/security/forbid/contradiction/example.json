@@ -1,0 +1,7 @@
+{
+    "id": "security/forbid/contradiction",
+    "expectCodes": [
+        "FLET1526"
+    ],
+    "expectExit": 1
+}

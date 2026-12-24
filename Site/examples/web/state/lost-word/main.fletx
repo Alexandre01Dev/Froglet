@@ -1,0 +1,10 @@
+include std.dom;
+import main.{label};
+
+export fun App(): Node {
+    state jumps = 0;
+    return <main>
+        <button onClick={fun() { jumps += 1; }}>{label(jumps)}</button>
+        {if (jumps > 0) <input placeholder="Name this jump"/>}
+    </main>;
+}

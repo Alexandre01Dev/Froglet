@@ -1,0 +1,7 @@
+{
+    "id": "platforms/manifest/no-reason",
+    "expectCodes": [
+        "FLET4204"
+    ],
+    "expectExit": 1
+}

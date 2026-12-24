@@ -1,0 +1,2 @@
+Built the screens for the web: …/out
+  index.html, with the modules of its Froglet scripts and their style sheets

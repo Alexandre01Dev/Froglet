@@ -1,0 +1,3 @@
+import reeds.{Reeds};
+
+print(Reeds().passes().length);

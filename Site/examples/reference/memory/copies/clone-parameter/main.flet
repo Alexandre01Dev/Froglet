@@ -1,0 +1,7 @@
+fun longest(clone jumps: List<Int>): Int {
+    jumps.sort();
+    return jumps[-1];
+}
+
+const jumps = [42, 60, 18];
+print(longest(jumps), jumps);

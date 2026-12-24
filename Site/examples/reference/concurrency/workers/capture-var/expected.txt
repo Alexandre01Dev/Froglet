@@ -3,5 +3,6 @@ error FLET1982: The function given to Worker.spawn captures 'factor', a variable
   |
 3 |     var worker = Worker.spawn(fun(): Int => factor * 21)
   |                               ^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

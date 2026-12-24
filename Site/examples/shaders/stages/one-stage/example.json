@@ -1,0 +1,7 @@
+{
+    "id": "shaders/stages/one-stage",
+    "expectCodes": [
+        "FLET1384"
+    ],
+    "expectExit": 1
+}

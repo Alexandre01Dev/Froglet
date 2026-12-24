@@ -1,7 +1,2 @@
 the top-level code ends
-error FLET2041: Worker #1 (risky) failed and nothing joined it: LOST: nobody joins this worker
-  --> main.flet:2:11
-  |
-2 |     throw Error("LOST", "nobody joins this worker")
-  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Runtime error
+FLET2041: Worker #1 (risky) failed and nothing joined it: LOST: nobody joins this worker

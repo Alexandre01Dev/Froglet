@@ -1,3 +1,5 @@
 {
-  "id": "std/trace/measure-failure"
+  "id": "std/trace/measure-failure",
+  "run": false,
+  "reason": "std.trace is not in a native program yet"
 }

@@ -7,10 +7,13 @@ export fun App(): Node {
         <p>
             A library for your team does not need a public registry. You can share it through a folder, a registry
             that you serve yourself, a private Git repository, or, while you write it, from the folder beside your
-            project. The commands of this page are those of the frog written in C#. The one written in Froglet neither
-            publishes nor installs packages, and its <code>frog install</code> replaces your <code>frog.lock</code> by an
-            empty one.
+            project.
         </p>
+        <Note>
+            Not in <code>frog</code> yet, except the folder beside your
+            project: <code>{"mylib { path = \"../mylib\" }"}</code> under <code>dependencies</code>,
+            then <code>frog install</code>.
+        </Note>
 
         <h2>Share packages through a folder registry</h2>
         <p>

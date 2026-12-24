@@ -1,61 +1,111 @@
 17 [9, 2, 5, 1] 2
 [5, 1, 9, 2] 11 [60, 3, 0, 0, 0, 0, 0, 0] 3 [95, 98, 99, 0, 0]
 28 258
+2 3 2
+[5, 3, 2, 1, 0] [7, 7, 7, 7]
 21 19 11
 5 3
-error FLET1391: `grid_clear` (loops.h:26) cannot be used from Froglet: C writes in `cells`, and `size` is not how many values it takes: write a C function that is given the length of `cells`, right after it.
+error FLET1391: `grid_clear` (loops.h:33) cannot be used from Froglet: C writes in `cells`, and `size` is not how many values it takes: write a C function that is given the length of `cells`, right after it.
   --> <dir>/refused.flet:3:15
   |
-3 | import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze}
+3 | import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze, upper, frame, concat}
   |               ^^^^^^^^^^
 
-error FLET1391: `rows_clear` (loops.h:27) cannot be used from Froglet: C writes in `cells`, and `n` is not how many values it takes: write a C function that is given the length of `cells`, right after it.
+error FLET1391: `rows_clear` (loops.h:34) cannot be used from Froglet: C writes in `cells`, and `n` is not how many values it takes: write a C function that is given the length of `cells`, right after it.
   --> <dir>/refused.flet:3:27
   |
-3 | import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze}
+3 | import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze, upper, frame, concat}
   |                           ^^^^^^^^^^
 
-error FLET1391: `both` (loops.h:28) cannot be used from Froglet: C writes in `out`, and `n` is not how many values it takes: write a C function that is given the length of `out`, right after it.
+error FLET1391: `both` (loops.h:35) cannot be used from Froglet: C writes in `out`, and `n` is not how many values it takes: write a C function that is given the length of `out`, right after it.
   --> <dir>/refused.flet:3:39
   |
-3 | import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze}
+3 | import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze, upper, frame, concat}
   |                                       ^^^^
 
-error FLET1391: `quoted` (loops.h:29) cannot be used from Froglet: C writes in `dst`, and `len` is not how many values it takes: write a C function that is given the length of `dst`, right after it.
+error FLET1391: `quoted` (loops.h:36) cannot be used from Froglet: C writes in `dst`, and `len` is not how many values it takes: write a C function that is given the length of `dst`, right after it.
   --> <dir>/refused.flet:3:45
   |
-3 | import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze}
+3 | import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze, upper, frame, concat}
   |                                             ^^^^^^
 
-error FLET1391: `bits_of` (loops.h:30) cannot be used from Froglet: C writes in `bits`, and `count` is not how many values it takes: write a C function that is given the length of `bits`, right after it.
+error FLET1391: `bits_of` (loops.h:37) cannot be used from Froglet: C writes in `bits`, and `count` is not how many values it takes: write a C function that is given the length of `bits`, right after it.
   --> <dir>/refused.flet:3:53
   |
-3 | import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze}
+3 | import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze, upper, frame, concat}
   |                                                     ^^^^^^^
 
-error FLET1391: `sums_of` (loops.h:31) cannot be used from Froglet: C writes in `sums`, and `count` is not how many values it takes: write a C function that is given the length of `sums`, right after it.
+error FLET1391: `sums_of` (loops.h:38) cannot be used from Froglet: C writes in `sums`, and `count` is not how many values it takes: write a C function that is given the length of `sums`, right after it.
   --> <dir>/refused.flet:3:62
   |
-3 | import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze}
+3 | import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze, upper, frame, concat}
   |                                                              ^^^^^^^
 
-error FLET1391: `twice` (loops.h:32) cannot be used from Froglet: C writes in `out`, and `count` is not how many values it takes: write a C function that is given the length of `out`, right after it.
+error FLET1391: `twice` (loops.h:39) cannot be used from Froglet: C writes in `out`, and `count` is not how many values it takes: write a C function that is given the length of `out`, right after it.
   --> <dir>/refused.flet:3:71
   |
-3 | import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze}
+3 | import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze, upper, frame, concat}
   |                                                                       ^^^^^
 
-error FLET1391: `sort_of` (loops.h:33) cannot be used from Froglet: C writes in `seen`, and `count` is not how many values it takes: write a C function that is given the length of `seen`, right after it.
+error FLET1391: `sort_of` (loops.h:40) cannot be used from Froglet: C writes in `seen`, and `count` is not how many values it takes: write a C function that is given the length of `seen`, right after it.
   --> <dir>/refused.flet:3:78
   |
-3 | import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze}
+3 | import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze, upper, frame, concat}
   |                                                                              ^^^^^^^
 
-error FLET1391: `squeeze` (loops.h:34) cannot be used from Froglet: C writes in `dest`, and `inputSize` is not how many values it takes: write a C function that is given the length of `dest`, right after it.
+error FLET1391: `squeeze` (loops.h:41) cannot be used from Froglet: C writes in `dest`, and `inputSize` is not how many values it takes: write a C function that is given the length of `dest`, right after it.
   --> <dir>/refused.flet:3:87
   |
-3 | import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze}
+3 | import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze, upper, frame, concat}
   |                                                                                       ^^^^^^^
 
-error: Compilation failed: 9 error(s)
+error FLET1391: `upper` (loops.h:42) cannot be used from Froglet: C writes in `dst`, and `len` is not how many values it takes: write a C function that is given the length of `dst`, right after it.
+  --> <dir>/refused.flet:3:96
+  |
+3 | import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze, upper, frame, concat}
+  |                                                                                                ^^^^^
+
+error FLET1391: `frame` (loops.h:43) cannot be used from Froglet: C writes in `out`, and `len` is not how many values it takes: write a C function that is given the length of `out`, right after it.
+  --> <dir>/refused.flet:3:103
+  |
+3 | import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze, upper, frame, concat}
+  |                                                                                                       ^^^^^
+
+error FLET1391: `concat` (loops.h:44) cannot be used from Froglet: C writes in `out`, and `n` is not how many values it takes: write a C function that is given the length of `out`, right after it.
+  --> <dir>/refused.flet:3:110
+  |
+3 | import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze, upper, frame, concat}
+  |                                                                                                              ^^^^^^
+
+error FLET1391: `insert_first` (loops.h:45) cannot be used from Froglet: C writes in `values`, and `count` is not how many values it takes: write a C function that is given the length of `values`, right after it.
+  --> <dir>/refused.flet:4:15
+  |
+4 | import loops.{insert_first, insert_at, hex_two, gain, louder}
+  |               ^^^^^^^^^^^^
+
+error FLET1391: `insert_at` (loops.h:46) cannot be used from Froglet: C writes in `values`, and `count` is not how many values it takes: write a C function that is given the length of `values`, right after it.
+  --> <dir>/refused.flet:4:29
+  |
+4 | import loops.{insert_first, insert_at, hex_two, gain, louder}
+  |                             ^^^^^^^^^
+
+error FLET1391: `hex_two` (loops.h:47) cannot be used from Froglet: C writes in `out`, and `len` is not how many values it takes: write a C function that is given the length of `out`, right after it.
+  --> <dir>/refused.flet:4:40
+  |
+4 | import loops.{insert_first, insert_at, hex_two, gain, louder}
+  |                                        ^^^^^^^
+
+error FLET1391: `gain` (loops.h:48) cannot be used from Froglet: C writes in `samples`, and `count` is not how many values it takes: write a C function that is given the length of `samples`, right after it.
+  --> <dir>/refused.flet:4:49
+  |
+4 | import loops.{insert_first, insert_at, hex_two, gain, louder}
+  |                                                 ^^^^
+
+error FLET1391: `louder` (loops.h:49) cannot be used from Froglet: C writes in `samples`, and `count` is not how many values it takes: write a C function that is given the length of `samples`, right after it.
+  --> <dir>/refused.flet:4:55
+  |
+4 | import loops.{insert_first, insert_at, hex_two, gain, louder}
+  |                                                       ^^^^^^
+
+error: Compilation failed: 17 error(s)
 help: Froglet's rules in one page: frog brief

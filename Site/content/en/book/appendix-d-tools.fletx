@@ -14,22 +14,21 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Command</th><th>What it does</th><th>Page</th></tr></thead>
             <tbody>
-                <tr><td><code>frog new</code>, <code>frog init</code></td><td>a project in a new folder (<code>--template app|lib|game|web</code>), or of an existing one</td><td><Xref page="tools/frog/new">new</Xref></td></tr>
+                <tr><td><code>frog new</code>, <code>frog init</code></td><td>a project in a new folder, or in the folder where you are</td><td><Xref page="tools/frog/new">new</Xref></td></tr>
                 <tr><td><code>frog migrate</code></td><td>moves a project to another edition of the language</td><td><Xref page="tools/frog/migrate">migrate</Xref></td></tr>
-                <tr><td><code>frog run</code></td><td>runs a file or the project, on a tier (<code>--vm</code>, <code>--il</code>, <code>--native</code>)</td><td><Xref page="tools/frog/run">run</Xref></td></tr>
+                <tr><td><code>frog run</code></td><td>makes a native program of a file or a project, and starts it</td><td><Xref page="tools/frog/run">run</Xref></td></tr>
                 <tr><td><code>frog check</code></td><td>compiles without running and shows every problem</td><td><Xref page="tools/frog/check">check</Xref></td></tr>
                 <tr><td><code>frog test</code></td><td>runs the <code>*_test.flet</code> files</td><td><Xref page="tools/frog/test">test</Xref></td></tr>
                 <tr><td><code>frog explain</code></td><td>what a diagnostic code means, with an example and its fix</td><td><Xref page="tools/frog/explain">explain</Xref></td></tr>
+                <tr><td><code>frog build</code></td><td>a native program, to give to somebody</td><td><Xref page="tools/frog/build">build</Xref></td></tr>
                 <tr><td><code>frog build --lib</code></td><td>a C library of the exported functions, with its header</td><td><Xref page="tools/frog/build-lib">build --lib</Xref></td></tr>
-                <tr><td><code>frog build --target web</code></td><td>a site or a module as HTML, CSS and JavaScript</td><td><Xref page="tools/frog/build-web">build --target web</Xref></td></tr>
+                <tr><td><code>frog build --target web</code></td><td>a page or a module for a browser</td><td><Xref page="tools/frog/build-web">build --target web</Xref></td></tr>
                 <tr><td><code>frog lower</code></td><td>the Froglet a file of a workbench language becomes</td><td><Xref page="tools/frog/lower">lower</Xref></td></tr>
                 <tr><td><code>frog debug</code></td><td>the debug adapter an editor starts</td><td><Xref page="tools/frog/debug">debug</Xref></td></tr>
-                <tr><td><code>frog trace</code>, <code>frog diagnose</code></td><td>the engine's newest black box report; a run under the Tracy profiler</td><td><Xref page="tools/frog/trace">trace</Xref></td></tr>
-                <tr><td><code>frog add</code>, <code>remove</code>, <code>install</code>, <code>update</code>, <code>list</code></td><td>dependencies and <code>frog.lock</code></td><td><Xref page="tools/frog/packages">packages</Xref></td></tr>
-                <tr><td><code>frog search</code>, <code>publish</code>, <code>yank</code>, <code>key</code>, <code>doc</code></td><td>the registry, and publishing a library</td><td><Xref page="tools/frog/publish">publish</Xref></td></tr>
-                <tr><td><code>frog registry serve</code></td><td>an HTTP registry on this machine</td><td><Xref page="tools/frog/registry">registry</Xref></td></tr>
+                <tr><td><code>frog trace</code></td><td>the engine's newest black box report</td><td><Xref page="tools/frog/trace">trace</Xref></td></tr>
+                <tr><td><code>frog install</code>, <code>frog list</code></td><td>the packages that a project takes from folders, and <code>frog.lock</code></td><td><Xref page="tools/frog/packages">packages</Xref></td></tr>
                 <tr><td><code>frog mcp</code>, <code>frog ai skills</code></td><td>Froglet's tools for an AI agent, over MCP</td><td><Xref page="tools/frog/mcp">mcp</Xref></td></tr>
-                <tr><td><code>frog doctor</code>, <code>setup</code>, <code>update --self</code></td><td>what is installed around frog; installing the editor parts</td><td><Xref page="tools/frog/setup">setup</Xref></td></tr>
+                <tr><td><code>frog doctor</code></td><td>says whether everything is there to build a program</td><td><Xref page="tools/frog/setup">doctor</Xref></td></tr>
             </tbody>
         </table>
         <p>Every diagnostic code has an explanation:</p>
@@ -37,7 +36,7 @@ export fun App(): Node {
         <p>
             Exit codes are the same for every command that compiles: 0 when it worked, 1 when it did not compile,
             2 when the program failed while running (<Xref page="tools/frog/exit-codes">exit codes</Xref>). The
-            environment variables frog reads, such as <code>FROG_REGISTRY</code> and <code>FROGLET_CC</code>, are
+            environment variables frog reads, such as <code>FROGLET_CC</code> and <code>FROG_NO_CACHE</code>, are
             in <Xref page="tools/frog/env">environment</Xref>.
         </p>
         <Note>
@@ -45,14 +44,19 @@ export fun App(): Node {
             language server gets one, <code>frog fmt</code> will use the same rules
             (<Xref page="tools/frog/fmt">fmt</Xref>).
         </Note>
-        <p>
-            Two programs are called <code>frog</code>: today's, written in Froglet, and the first one, written in C#. Only
-            the second manages packages and registries (<code>add</code>, <code>remove</code>, <code>update</code>, <code>search</code>, <code>publish</code>, <code>yank</code>, <code>key</code>, <code>registry</code>),
-            and has <code>debug</code>, <code>trace</code> and <code>setup</code>. It has two more
-            commands: <Xref page="tools/frog/bind"><code>frog bind</code></Xref> writes Froglet declarations from the header
-            of a C library, and <Xref page="tools/frog/tool"><code>frog tool</code></Xref> runs the commands that packages
-            provide.
-        </p>
+        <h3>Not in frog yet</h3>
+        <ul>
+            <li><code>frog add</code>, <code>remove</code>, <code>update</code> and <code>search</code>, for the packages of a
+                registry (<Xref page="tools/frog/packages">packages</Xref>).</li>
+            <li><code>frog publish</code>, <code>yank</code> and <code>key</code>, to publish a library
+                (<Xref page="tools/frog/publish">publish</Xref>), and <code>frog registry serve</code>, a registry on your
+                own machine (<Xref page="tools/frog/registry">registry</Xref>).</li>
+            <li><code>frog bind</code>, which writes Froglet declarations from the header of a C library
+                (<Xref page="tools/frog/bind">bind</Xref>), and <code>frog tool</code>, which runs the commands that packages
+                provide (<Xref page="tools/frog/tool">tool</Xref>).</li>
+            <li><code>frog setup</code> and <code>frog update --self</code>, to install the editor parts and a newer frog
+                (<Xref page="tools/frog/setup">setup</Xref>).</li>
+        </ul>
 
         <h2>Editors</h2>
         <ul>
@@ -65,7 +69,7 @@ export fun App(): Node {
             <li><strong>Neovim</strong> and any editor with a language-server client
                 (<Xref page="tools/editors/neovim">Neovim</Xref>, <Xref page="tools/editors/lsp">the language server</Xref>).</li>
             <li><strong>The debugger</strong> is <code>frog debug</code>, a Debug Adapter Protocol server over standard
-                input and output, so any DAP client can use it. A session runs on the virtual machine. The debugging
+                input and output, so any DAP client can use it. The debugging
                 guide, with every option of a launch configuration, is <Xref page="tools/editors/debugger">the
                 debugger</Xref>.</li>
         </ul>
@@ -74,7 +78,8 @@ export fun App(): Node {
         <ul>
             <li><Xref page="tools/frog-docs">frog-docs</Xref> builds the documentation sites of libraries, in Froglet,
                 C, Rust and C#.</li>
-            <li><Xref page="tools/installers">The installers</Xref> put frog and its parts on a machine.</li>
+            <li><Xref page="tools/installers">The installers</Xref> will put frog and its parts on a machine. They are not
+                published yet.</li>
         </ul>
         <p>The tools part starts at <Xref page="tools/index">Tools</Xref>.</p>
     </Page>;

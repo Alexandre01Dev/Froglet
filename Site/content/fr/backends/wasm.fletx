@@ -1,0 +1,33 @@
+// from: 3a2f9cc5
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["backends/index"]}>
+        <p>
+            WebAssembly est une sorte de code machine que les navigateurs exécutent, et vite. frog n’en écrit pas : une page
+            construite avec <code>frog build --target web</code> est <Xref page="backends/js">une liste d’étapes que lit une
+            petite machine</Xref>.
+        </p>
+
+        <h2>compute fun</h2>
+        <p>
+            Vous verrez peut-être le mot <code>compute</code> devant <code>fun</code>. Il signale une fonction qui ne fait que
+            calculer avec des nombres, le genre de travail que l’on confie à WebAssembly.
+        </p>
+        <Example id="backends/wasm/spread"/>
+        <p>
+            frog la construit comme toutes les autres fonctions, pour un ordinateur et pour une page. Enlevez le mot : le résultat
+            est le même, et le temps qu’elle prend aussi. Écrivez-le quand vous voulez dire au lecteur de quel genre de fonction
+            il s’agit.
+        </p>
+
+        <h2>Pour un long calcul dans une page</h2>
+        <p>
+            Quand le même calcul se répète pour des milliers de points, <Xref page="web/webgl">un shader</Xref> le confie à la
+            carte graphique. Quand il peut se faire ailleurs, faites-le dans un <Xref page="backends/native">programme
+            natif</Xref>, et laissez la page montrer le résultat.
+        </p>
+        <p>À lire ensuite : <Xref page="backends/js">comment un navigateur exécute Froglet</Xref>.</p>
+    </Page>;
+}

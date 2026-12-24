@@ -7,15 +7,14 @@ import site.{Page, Code, Note, Warning, Planned, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["ffi/c-library"]}>
         <p>
-            This page is the ABI version 2 contract of every library built by <code>frog build --lib</code>. For how
-            the compiler emits and tests this layer internally, see <Xref page="internals/15-ffi">FFI glue</Xref> and <Xref page="internals/18-testing">Testing Froglet</Xref>.
+            This page is the ABI version 2 contract of every library built by <code>frog build --lib</code>.
         </p>
 
         <h2>Exports, naming and @symbol</h2>
         <p>
             A library exports every <code>export fun</code>, every exported class and interface (its constructors,
             methods, static members and public fields), and every exported record and enum (declared in the header even
-            if unused). Non-exported functions are compiled in if needed and hidden; <code>export extern</code> declarations are already C functions and are not wrapped.
+            if unused). Non-exported functions are compiled in if needed and hidden.
         </p>
         <p>
             Every exported name is prefixed with the library name (<code>scoring_score</code>, <code>scoring_Jump</code>, <code>scoring_Medal_Gold</code>). Froglet casing is preserved; parameters whose
@@ -26,15 +25,15 @@ export fun App(): Node {
         </p>
         <p>
             Only exported functions, handle <code>_retain</code>/<code>_release</code> functions and the runtime's
-            lifecycle functions have external visibility; everything else — including CCMEL — is <code>static</code> (<code>FROGLET_RT_PRIVATE</code>) inside one translation unit, so two Froglet libraries linked into the same
-            process never clash.
+            lifecycle functions are visible from outside. Everything else stays hidden in the library, so on macOS and Linux two
+            Froglet libraries linked into the same process never clash.
         </p>
         <p>
             To choose an explicit C symbol name on an <code>export fun</code>, constructor or method, annotate it with <code>@symbol("name")</code>:
         </p>
         <Code text={"@symbol(\"geo_area_of_circle\")\nexport fun area(radius: Float): Float { return radius * radius * 3.0; }"}/>
         <p>
-            The VM and IL tiers ignore <code>@symbol</code>. The name is used verbatim (no automatic prefix) and must be
+            The name is used verbatim (no automatic prefix) and must be
             a C identifier of at most 128 characters, not a C keyword, not starting with <code>__</code>, <code>flet</code> or <code>froglet</code>, and not colliding with any other exported symbol, handle helper
             or upcast. Any violation — including placing <code>@symbol</code> on a field or private function, passing
             other than one string argument, or repeating it — fails the build with <Diag code="FLETC1516"/>.
@@ -75,7 +74,7 @@ export fun App(): Node {
             <tbody>
                 <tr><td><code>{"<LIB>_OK"}</code></td><td>0</td><td>call succeeded</td><td><code>""</code></td></tr>
                 <tr><td><code>{"<LIB>_ERR"}</code></td><td>1</td><td>returned <code>Result.Err(e)</code></td><td><code>e</code>'s code if an <code>Error</code>, else <code>""</code></td></tr>
-                <tr><td><code>{"<LIB>_FAILED"}</code></td><td>2</td><td><code>throw</code> or runtime error</td><td>VM code (<code>FLET2002</code>, <code>FLET2003</code>) or thrown code</td></tr>
+                <tr><td><code>{"<LIB>_FAILED"}</code></td><td>2</td><td><code>throw</code> or runtime error</td><td>the error's code, such as <code>FLET2002</code>, or the one you threw</td></tr>
                 <tr><td><code>{"<LIB>_MISUSE"}</code></td><td>3</td><td>caller broke the ABI contract</td><td><Diag code="FLETC1517"/></td></tr>
             </tbody>
         </table>
@@ -141,7 +140,6 @@ export fun App(): Node {
         <h2>Result returns</h2>
         <p>
             An exported function returning <code>{"Result<T, E>"}</code> writes <code>T</code> to the result pointer on <code>Ok</code> and returns <code>{"<LIB>_ERR"}</code> on <code>Err(e)</code> with <code>e</code>'s code and <code>str(e)</code> in the runtime. <code>Result</code> parameters are refused (<Diag code="FLETC1515"/>).
-            Note that <code>{"Result<T, String>"}</code> is supported natively, while <code>{"Result<T, Error>"}</code> is still refused on <code>main</code> by the native backend (<Diag code="FLETC1501"/>).
         </p>
         <Code text={"int64_t value = 0;\nswitch (parse_number(runtime, \"\", 0, &value)) {\ncase PARSE_OK:  printf(\"%lld\\n\", (long long)value); break;\ncase PARSE_ERR: printf(\"refused: %s\\n\", parse_error_message(runtime)); break;\ndefault:        printf(\"failed: %s\\n\", parse_error_code(runtime)); break;\n}"}/>
 
@@ -151,45 +149,26 @@ export fun App(): Node {
             <li><code>create</code> runs top-level initialisers. On failure it still sets <code>*runtime</code> (unless
                 out of memory) holding the error and refusing calls: read the error, then call <code>destroy</code>.</li>
             <li><strong>One runtime at a time per library:</strong> a second <code>create</code> before <code>destroy</code> returns <code>{"<LIB>_MISUSE"}</code>; after <code>destroy</code>, a new <code>create</code> re-runs top-level code.</li>
-            <li><strong>One thread at a time:</strong> CCMEL reference counts are non-atomic. Any thread may call, but
+            <li><strong>One thread at a time:</strong> reference counts are not atomic. Any thread may call, but
                 only one thread may be inside a runtime at once.</li>
-            <li>Cycles are collected after every call by default. Compiling with <code>-DFROGLET_TRACK_ALLOCATIONS</code> exports <code>{"<lib>_debug_live_cells()"}</code>, which returns 0 after <code>destroy</code>.</li>
-            <li>Untrusted code does not belong in a native library; run untrusted scripts on the VM under an instruction
-                budget or in WASM.</li>
+            <li>Cycles are collected after every call by default.</li>
+            <li>The library runs with the rights of the program that loads it: untrusted code does not belong in it.</li>
         </ul>
         <p>
-            Every library also exports its runtime world's memory controls (additive, still ABI 2; uses system <code>malloc</code> or a dedicated mimalloc heap with <code>frog build --lib --malloc mimalloc</code>):
+            Every library also exports its memory controls:
         </p>
         <Code text={"scoring_status scoring_memory_stats(const scoring_runtime *rt, FrogletMemoryStats *stats); /* size first */\nscoring_status scoring_memory_configure(scoring_runtime *rt, const FrogletWorldConfig *config);\nuint64_t scoring_memory_collect(scoring_runtime *rt, uint64_t budget_ns); /* 0 = all; returns waiting */\nuint64_t scoring_memory_trim(scoring_runtime *rt, uint64_t max_bytes);\nscoring_status scoring_memory_on_pressure(scoring_runtime *rt,\n    void (*handler)(void *context, uint64_t bytes, uint64_t quota), void *context);"}/>
         <p>
             <code>FrogletWorldConfig</code> and <code>FrogletMemoryStats</code> are versioned by their leading <code>size</code> field; <code>gc_budget_ns</code> bounds post-call collection and <code>gc_idle_only</code> defers collection until <code>memory_collect</code> is called.
         </p>
 
-        <h2>Pages and std.dom (ABI 2)</h2>
-        <p>
-            A library that includes <code>std.dom</code> (or <code>std.json</code>, or calls <code>std.trace</code>)
-            exports four additional page-host functions and the <code>FROGLET_DOM_TYPES</code>-guarded structs <code>FrogletDomCall</code>, <code>FrogletDomResult</code> and <code>FrogletDomHostFn</code>:
-        </p>
-        <Code text={"logic_status logic_dom_attach(logic_runtime *rt, FrogletDomHostFn host, void *ctx);\nlogic_status logic_dom_dispatch(logic_runtime *rt, int64_t listener, int64_t event);\nlogic_status logic_dom_message(logic_runtime *rt, int64_t listener,\n    const char *channel, size_t channel_len, const char *payload, size_t payload_len);\nlogic_status logic_dom_forget(logic_runtime *rt, int64_t listener);"}/>
-        <p>
-            Each page call invokes the host callback with an operation id <code>op</code>, receiver <code>node</code>, <code>text</code>/<code>text2</code>, <code>other</code> and <code>number</code> (<code>Bool</code> as 0/1,
-            -1 when omitted). The host returns status 0 (ok), 1 (refused, <Diag code="FLET3305"/>), 2 (no such node, <Diag code="FLET3304"/>) or 3 (bound exceeded, <Diag code="FLET3306"/>) along with <code>value</code>, <code>text</code>/<code>has_text</code> or <code>nodes</code>. Page values are uncounted <code>FROGLET_HANDLE</code> values (kind 12). Up to 65,536 closures live in the listener table, handed to
-            the host as 1-based indices and freed with <code>dom_forget</code>; a failing listener returns <code>{"<LIB>_FAILED"}</code>. <code>std.json</code> documents are freed when the host call returns
-            (<Diag code="FLET3302"/> if retained). <code>std.trace</code> uses ops 180 (<code>mark</code>), 181/182
-            (<code>measure</code> begin/end; nesting above 64 ignored) and 183 (<code>report</code>), and never fails a
-            script.
-        </p>
-
         <h2>Not yet in the C ABI</h2>
         <Planned>
             <ul>
-                <li>Nullable types (<code>T?</code>), C function-pointer callbacks (beyond numbered DOM listeners),
+                <li>Nullable types (<code>T?</code>), C function-pointer callbacks,
                     reading fields of non-class record handles or list elements from C, exported global variables
                     (<Diag code="FLETC1518"/>), subclass-owned wrappers for inherited members, and payload enums as C
                     tagged unions.</li>
-                <li>Native backend limits on <code>main</code>: <code>{"Result<T, Error>"}</code> and <code>Int(Float)</code> (<Diag code="FLETC1501"/>, <Diag code="FLETC1502"/>), function-value
-                    parameters taking dynamic maps such as <code>{"Map<String, Any>"}</code> (<Diag code="FLETC1501"/>),
-                    context-only typed <code>List</code>/<code>Map</code> literals (<Diag code="FLETC1510"/>, <Diag code="FLETC1512"/> — declare a typed variable first), last-bit <code>Float32</code> differences vs the VM, and untested Windows cross-builds.</li>
             </ul>
         </Planned>
     </Page>;

@@ -1,0 +1,20 @@
+include std.dom;
+import main.{spot};
+
+fun Pad(x: Int, y: Int): Node {
+    return <g>
+        <circle cx={x} cy={y} r="16" fill="seagreen"/>
+        <circle cx={x + 5} cy={y - 5} r="4" fill="gold"/>
+    </g>;
+}
+
+export fun App(): Node {
+    state pads = 3;
+    return <main>
+        <svg width="300" height="100">
+            <rect width="300" height="100" fill="lightblue"/>
+            {for (i in 0..pads) <Pad x={spot(i).x} y={spot(i).y}/>}
+        </svg>
+        <p><button onClick={fun() { pads += 1; }}>One more lily pad</button></p>
+    </main>;
+}

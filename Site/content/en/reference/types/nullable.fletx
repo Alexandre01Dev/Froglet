@@ -27,7 +27,8 @@ export fun App(): Node {
             <li>A <code>T?</code> collection is iterated with <code>for (item in x?)</code>, which runs zero times when it is
                 null and has <code>x</code> not null in its body (<Xref page="reference/statements/loops">Loops</Xref>).</li>
             <li>A <code>T?</code> declared without an initializer is <code>null</code>.</li>
-            <li>A value of unknown type that turns out to be null where a <code>T</code> is written stops the program
+            <li>A value whose type is not known, such as an element of a <code>List</code> without a type argument, is
+                checked when it is put in a variable: a null in a <code>T</code> stops the program
                 with <Diag code="FLET2005"/>.</li>
             <li><code>print</code> and <code>str</code> refuse a nullable argument (<Diag code="FLET1216"/>);
                 interpolation writes <code>null</code>.</li>
@@ -64,6 +65,8 @@ export fun App(): Node {
             <li>A function type cannot take <code>?</code>: in <code>fun(): Int?</code> the <code>?</code> belongs to the
                 result. A function that may be absent is an <code>{"Optional<fun(...): T>"}</code>.</li>
             <li><code>print</code> refuses an Optional as it refuses a <code>T?</code>.</li>
+            <li>C has no <code>T?</code>: an optional type in an exported function
+                of <code>frog build --lib</code> is refused (<Diag code="FLETC1515"/>).</li>
         </ul>
         <Example id="reference/types/nullable/optional"/>
         <Example id="reference/types/nullable/optional-absent"/>
@@ -79,17 +82,17 @@ export fun App(): Node {
         <h2>Defaults and definite assignment</h2>
         <p>
             A variable or a field whose type is nullable may be declared without a value and starts
-            at <code>null</code>. A non-nullable one needs a value unless its type has a default: numbers, Bool,
-            Duration, Angle, Length, the collections, structs, and classes that have a constructor without
-            parameters (<Xref page="reference/items/variables">Variables and constants</Xref>). Each collection field gets its
-            own empty collection. A constructor must assign every field without a default on every path,
-            across <code>try</code>, <code>catch</code> and <code>finally</code> (see
+            at <code>null</code>. A non-nullable variable needs a value unless its type has a default: numbers, Bool,
+            Duration, Angle, Length, the collections, and the structs and classes that can be built without
+            arguments (<Xref page="reference/items/variables">Variables and constants</Xref>). A non-nullable field has a
+            default only for a number, a Bool or a collection. A constructor must assign every other field on
+            every path, across <code>try</code>, <code>catch</code> and <code>finally</code> (see
             the page <Xref page="reference/items/classes">Classes</Xref>).
         </p>
 
         <h2>Where a null still gets through</h2>
         <p>
-            The compiler accepts four programs today that bring a <code>null</code> to a type without <code>?</code>. A native
+            The compiler accepts four programs that bring a <code>null</code> to a type without <code>?</code>. A native
             program then goes on with it.
         </p>
         <ul>
@@ -97,16 +100,6 @@ export fun App(): Node {
             <li>A variable of the program, tested against null, then emptied by a function before it is used.</li>
             <li>A variable of the program that is read before its own line has run.</li>
             <li>A field read by a method that <code>init</code> calls before setting that field.</li>
-        </ul>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM and typed IL: <code>T?</code> and <code>{"Optional<T>"}</code> are the value or null; typed IL
-                checks <code>.value</code> with the same code.</li>
-            <li>native C: nullable locals, parameters and record fields, Void functions and the checks
-                of <code>{"Optional<T>"}</code> compile. An optional type in an exported function of <code>frog build --lib</code> is
-                refused (<Diag code="FLETC1515"/>).</li>
-            <li>web: <code>T?</code> and the null operators compile; <code>{"Optional<T>"}</code> is refused (<Diag code="FLETJS006"/>).</li>
         </ul>
     </Page>;
 }

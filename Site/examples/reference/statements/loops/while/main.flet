@@ -3,3 +3,5 @@ while (score < 5) {
     score += 2
 }
 print(score)
+while score > 0 { score -= 4 }          // the parentheses may be left out
+print(score)

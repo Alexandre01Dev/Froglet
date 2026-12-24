@@ -1,6 +1,6 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Diag, Note, Warning, Xref};
+import site.{Page, Example, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/workers", "notes/async"]}>
@@ -53,13 +53,6 @@ export fun App(): Node {
             and <code>pool together {"{"} var a = left(); var b = right() {"}"}</code> runs each statement as a task and
             binds the variables once the block ends.
         </p>
-        <Warning>
-            Reading a field of a record that <code>for await</code> took from a <code>WorkerChannel</code> fails
-            today with <Diag code="FLET3004"/> (the value prints as the record, but <code>job.id</code> is refused at
-            run time), and the worker's failure then shows as a deadlock, <Diag code="FLET2042"/>, in the thread
-            that waits for it. Take the values with <code>receive</code> in a loop, as above. A channel of Ints or
-            Strings reads well with <code>for await</code>.
-        </Warning>
 
         <h2>Start several async jobs, then wait for all</h2>
         <Example id="notes/concurrency/all"/>
@@ -92,8 +85,7 @@ export fun App(): Node {
         <Note>
             What crosses between workers, <code>move</code>, and the failures of workers nobody joins are
             in <Xref page="notes/workers">Workers</Xref>; supervisors that restart failed actors
-            in <Xref page="notes/actors">Actors</Xref>. The native C backend refuses a program that
-            spawns a worker (<Diag code="FLETC1530"/>).
+            in <Xref page="notes/actors">Actors</Xref>.
         </Note>
     </Page>;
 }

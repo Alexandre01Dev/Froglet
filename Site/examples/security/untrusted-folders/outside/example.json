@@ -1,0 +1,7 @@
+{
+    "id": "security/untrusted-folders/outside",
+    "expectCodes": [
+        "FLET1706"
+    ],
+    "expectExit": 1
+}

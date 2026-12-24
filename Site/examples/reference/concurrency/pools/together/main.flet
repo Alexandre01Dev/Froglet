@@ -1,0 +1,20 @@
+fun rainyDays(days: Int): Int {
+    var count = 0;
+    for (day in 0..days) { if (day % 3 == 0) { count += 1; } }
+    return count;
+}
+
+fun windyDays(days: Int): Int {
+    var count = 0;
+    for (day in 0..days) { if (day % 5 == 0) { count += 1; } }
+    return count;
+}
+
+fun weather(): String {
+    pool together {
+        var rain = rainyDays(3000);
+        var wind = windyDays(3000);
+    }
+    return "${rain} days of rain, ${wind} days of wind";
+}
+print(weather());

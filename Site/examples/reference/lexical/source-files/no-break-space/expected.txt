@@ -3,5 +3,6 @@ error FLET1001: Unexpected character ' '.
   |
 2 | var x = 1
   |      ^
-error: Compilation failed: 1 error
-  → frog explain FLET1001 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,0 +1,47 @@
+// from: d2ef6596
+include std.dom;
+import site.{Page, Code, Note, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/tool", "security/capabilities"]}>
+        <p>
+            Un paquet peut apporter une commande, un formateur par exemple, que vous installez pour tout votre compte.
+            Elle tournera ensuite dans tous vos projets. Cette page dit ce que frog demande avant d’en installer une, et
+            ce qui la retient quand elle tourne. Les commandes elles-mêmes sont dans <Xref page="tools/frog/tool">frog
+            tool et frog x</Xref>.
+        </p>
+        <Note>Pas encore dans <code>frog</code>.</Note>
+
+        <h2>Ce qu’un outil peut atteindre</h2>
+        <p>Le paquet le dit dans son <code>project.pad</code>. Celui-ci compte les lettres d’un fichier :</p>
+        <Code text={"project moss.flycount {\n    version = \"0.1.0\"\n    include std\n    capabilities fs, env\n    commands { flycount = main }\n    sandbox { fs = [cwd], env = [\"NO_COLOR\"] }\n}"}/>
+        <p>
+            <code>capabilities</code> dit quelle sorte de chose, et <code>sandbox</code> dit lesquelles : ici, le
+            dossier où vous appelez la commande, et une variable. frog montre les deux avant d’installer quoi que ce
+            soit, et attend votre oui. Quand l’outil cherche à atteindre autre chose, il est arrêté
+            avec <Diag code="FLET3006"/>.
+        </p>
+
+        <h2>Aucun outil n’en lance un autre</h2>
+        <p>
+            Un outil qui déclare <code>process</code> n’est pas installé, et aucune option ne le permet. Le programme
+            qu’il lancerait serait en dehors du bac à sable : <code>git</code> ou <code>sh</code> pourraient alors
+            toucher à tous les fichiers.
+        </p>
+
+        <h2>Un outil avec du code C</h2>
+        <p>
+            Le code C est en dehors du bac à sable lui aussi, et un tel outil a donc tous vos droits. frog vous le dit
+            dans une question à part, avec la liste des fichiers natifs. Vous répondez dans le terminal, ou
+            avec <code>--allow-native-tool moss.flycount</code>. La question revient quand un de ces fichiers change.
+        </p>
+
+        <h2>Où sont gardées vos réponses</h2>
+        <p>
+            Elles sont dans <code>~/.frog/tools</code>, avec l’empreinte des fichiers que vous avez acceptés. Elles ne
+            sont jamais dans le projet, où un clone pourrait apporter un oui que vous n’avez pas donné. Pour la même
+            raison, un dossier d’outils arrivé avec un clone ne sert pas : frog installe les outils de nouveau,
+            d’après <code>frog.lock</code>.
+        </p>
+    </Page>;
+}

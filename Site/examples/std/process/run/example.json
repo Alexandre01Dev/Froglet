@@ -1,5 +1,5 @@
 {
   "id": "std/process/run",
   "run": false,
-  "reason": "starts git, a program of the machine the example runs on, which a page cannot do; the output shown is a run on a machine with git"
+  "reason": "it starts echo and false, two programs of macOS and Linux, which a page cannot do"
 }

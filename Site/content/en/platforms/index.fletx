@@ -1,0 +1,66 @@
+// covers: platforms.biometrics-capability platforms.device-components platforms.device-components-platform-packs platforms.device-components~d platforms.lowering-gpu-interaction platforms.not-done-list platforms.selection platforms.targets
+include std.dom;
+import site.{Page, Example, Code, Diag, Planned, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/24-web-and-compute"]}>
+        <p>
+            The same program can run on Windows, macOS and Linux, and in a page. Where they differ, you write each version in
+            the code, and the compiler keeps the one it needs. It checks the versions for Android and iOS too, although frog
+            does not build for a phone yet.
+        </p>
+        <Example id="platforms/index/pond"/>
+        <p>
+            The line <code>platforms</code> of <code>project.pad</code> says where the program must work. The compiler checks
+            it for every platform of the line, then makes it for one. So if you take <code>{"web => \"a browser\""}</code> out,
+            the program no longer compiles, even for a Mac (<Diag code="FLET4140"/>).
+        </p>
+
+        <h2>Three questions</h2>
+        <table>
+            <thead><tr><th>Question</th><th>Answers</th><th>Decided</th><th>How to ask</th></tr></thead>
+            <tbody>
+                <tr><td>which system?</td><td><code>windows</code>, <code>macos</code>, <code>linux</code>, <code>android</code>, <code>ios</code>, <code>web</code></td><td>when it compiles</td><td><code>when platform</code></td></tr>
+                <tr><td>a native program or a page?</td><td><code>native</code>, <code>web</code></td><td>when it compiles</td><td><code>when target</code></td></tr>
+                <tr><td>which shape of device?</td><td><code>mobile</code>, <code>tablet</code>, <code>desktop</code></td><td>when it runs</td><td><code>platform.form()</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>platform.name()</code> gives the system too, when the program runs. It cannot be used to leave code out:
+            both sides of an <code>if</code> have to compile. The names and their families are
+            in <Xref page="platforms/support">platform support</Xref>.
+        </p>
+
+        <h2>Three ways to write the difference</h2>
+        <table>
+            <thead><tr><th>What differs</th><th>What to write</th></tr></thead>
+            <tbody>
+                <tr><td>a value, a few lines</td><td><Xref page="platforms/when-platform">when platform</Xref>, with a case for each platform</td></tr>
+                <tr><td>a function, a C function</td><td><Xref page="platforms/expect-actual"><code>@platform(ios)</code></Xref> before each version</td></tr>
+                <tr><td>a whole file</td><td><code>nest.web.flet</code> beside <code>nest.flet</code>, on the same page</td></tr>
+            </tbody>
+        </table>
+        <p>
+            The same three exist to tell a page from a native
+            program: <code>{"when target { native => 3, web => 1 }"}</code>, <code>@target(web)</code>, and the
+            files <code>name.native.flet</code> and <code>name.web.flet</code>. The versions that are not for this platform are
+            not in the program that you build.
+        </p>
+
+        <h2>Settings for the systems</h2>
+        <p>
+            An application also has an identifier, an icon, a reason for wanting the camera. They
+            are <Xref page="platforms/manifest">lines of <code>project.pad</code></Xref>.
+        </p>
+        <Planned>
+            <p>
+                The camera, the location, notifications, the file picker, sharing and biometrics would become components, which a
+                page uses by name. Each would bring its <code>capability</code> line, and each platform would come as a package.
+            </p>
+            <Code text={"<Camera facing=\"back\" onPhoto={save}/>"}/>
+        </Planned>
+        <p>
+            Begin with <Xref page="platforms/when-platform">when platform</Xref>, the one that you will write most often.
+        </p>
+    </Page>;
+}

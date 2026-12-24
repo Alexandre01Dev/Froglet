@@ -1,0 +1,7 @@
+{
+  "id": "std/contracts/not-bool",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1370"
+  ]
+}

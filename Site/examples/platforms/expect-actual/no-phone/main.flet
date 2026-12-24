@@ -1,0 +1,6 @@
+abstract fun ring(times: Int): String;
+
+@platform(desktop, web)
+fun ring(times: Int): String { return "ding ".repeat(times).trim(); }
+
+print("Dinner:", ring(2));

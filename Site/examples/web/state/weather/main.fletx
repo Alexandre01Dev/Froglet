@@ -1,0 +1,11 @@
+include std.dom;
+import main.{sky};
+
+export fun App(): Node {
+    state drops = 0;
+    return <main>
+        <p>Drops: {drops}. {sky(drops)}</p>
+        <button onClick={fun() { drops += 1; }}>One more drop</button>
+        <button onClick={fun() { drops = 0; }}>Dry again</button>
+    </main>;
+}

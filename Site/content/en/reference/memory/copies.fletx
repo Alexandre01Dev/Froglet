@@ -1,0 +1,144 @@
+// covers: language.copies.clone language.copies.deep-clone language.copies.clone-parameter language.copies.readonly
+include std.dom;
+import site.{Page, Example, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/memory/value-semantics"]}>
+        <p>
+            Two names can mean the same frog. Change it through one, and you see it through the other. To have a
+            second frog, ask for a copy. To lend yours to a function that must not change it,
+            write <code>readonly</code>.
+        </p>
+        <Example id="reference/memory/copies/same-frog"/>
+        <p>
+            <code>other</code> is Kero under another name, and <code>twin</code> is a frog of its own. An object, a
+            list or a map is never copied unless you ask.
+        </p>
+
+        <h2>Copy a little, or copy all</h2>
+        <p>
+            <code>clone()</code> copies the object and nothing it holds: the two frogs still share one list of
+            jumps. <code>deepClone()</code> copies what it holds too, all the way down.
+        </p>
+        <Example id="reference/memory/copies/clone-or-deep"/>
+        <table>
+            <thead><tr><th>Of</th><th><code>clone()</code> gives</th><th><code>deepClone()</code> gives</th></tr></thead>
+            <tbody>
+                <tr><td>an object</td><td>a new one of the same class, with the same values in its fields. <code>init</code> does not run.</td><td>a new one, and copies in its fields</td></tr>
+                <tr><td>a <code>List</code>, a <code>Map</code></td><td>a new one with the same things inside</td><td>a new one with copies inside</td></tr>
+                <tr><td>a struct</td><td>a copy, as <code>=</code> does</td><td>a copy, and copies in its fields</td></tr>
+                <tr><td>a record</td><td>itself, since it cannot change</td><td>itself, or a new one if it holds an object or a list</td></tr>
+                <tr><td>a value that may be null</td><td>a copy, or <code>null</code></td><td>the same</td></tr>
+            </tbody>
+        </table>
+        <p>
+            The other collections have neither, and an object that holds one has no <code>deepClone()</code>.
+        </p>
+        <Example id="reference/memory/copies/no-clone"/>
+        <p>
+            Write <code>guests.toSet()</code> there, which makes a new set.
+        </p>
+        <p>
+            When two fields hold the same list, each has its own after <code>deepClone()</code>. If Kero is his own
+            friend, the copy would never end, and the program stops 1,000 levels down.
+        </p>
+        <Example id="reference/memory/copies/cycle"/>
+        <p>
+            A class may have a <code>clone()</code> of its own, and <code>kero.clone()</code> then calls
+            it. <code>deepClone()</code> and the word <code>clone</code> below do not. Inside a
+            loop, <code>deepClone()</code> gets the warning <Diag code="FLET1625"/>, because it copies everything at
+            each turn.
+        </p>
+
+        <h2>A parameter that is a copy</h2>
+        <p>
+            Write <code>clone</code> before a parameter, and the function works on its own copy. The caller writes
+            nothing special.
+        </p>
+        <Example id="reference/memory/copies/clone-parameter"/>
+        <p>
+            Without the word, <code>longest</code> would sort the list of the caller. The copy is the one
+            that <code>clone()</code> makes, for an object, a list or a map. On a number, a text, a record or a struct
+            the word would do nothing, so it is refused:
+        </p>
+        <Example id="reference/memory/copies/clone-number"/>
+
+        <h2>A parameter that is only read</h2>
+        <p>
+            With <code>readonly</code>, the function gets your object itself and may only read it. Every line that
+            would change it, or something it holds, is refused before the program starts. While the program runs, the
+            word costs nothing.
+        </p>
+        <Example id="reference/memory/copies/readonly"/>
+        <p>
+            Delete the line with <code>add</code> and it runs. A method can be called if it only reads. The compiler
+            looks inside the method to know:
+        </p>
+        <Example id="reference/memory/copies/reading-method"/>
+        <p>
+            It is too careful in one case: a method that says <code>this.name.toUpper()</code> is taken for one that
+            changes the frog. Put the field in a <code>const</code> first, then call <code>toUpper()</code> on that.
+        </p>
+        <p>
+            If the function needs to change something, let it make its own copy
+            with <code>deepClone()</code>. <code>clone()</code> is refused, since it would share what the frog holds
+            (<Diag code="FLET1627"/>).
+        </p>
+        <Example id="reference/memory/copies/own-copy"/>
+
+        <h2>The type <code>Read</code></h2>
+        <p>
+            <code>readonly frog: Frog</code> is short for <code>frog: Read&lt;Frog&gt;</code>. The long form also
+            works for a variable, a field or a result.
+        </p>
+        <Example id="reference/memory/copies/read-type"/>
+        <p>
+            It is a promise about one name. Whoever has the frog itself can still change it, and the visitor sees the
+            change. A <code>Frog</code> can go where a <code>Read&lt;Frog&gt;</code> is asked. The other way is
+            refused (<Diag code="FLET1215"/>, <Diag code="FLET1216"/>).
+        </p>
+        <table>
+            <thead><tr><th>You read through it</th><th>You get</th></tr></thead>
+            <tbody>
+                <tr><td>a field that holds an object</td><td>a <code>Read</code> of it</td></tr>
+                <tr><td>a list, a map</td><td>a <code>ReadList</code>, a <code>ReadMap</code></td></tr>
+                <tr><td>a number, a text, a record that holds no list or object</td><td>the value itself</td></tr>
+                <tr><td>a <code>Set</code>, a <code>Deque</code></td><td>something you can print, and that has no method and no <code>for</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            To look into a set, give the class a method that does it and call that one: a method may read any field of
+            its own object.
+        </p>
+        <Warning>
+            <code>readonly</code> guards against a mistake. It does not stop code that wants to change your object:
+            there are three ways around it. A test with <code>is</code>, or an <code>as</code>, gives the frog back
+            with every right, as below. So does a parameter without a type. And a list that goes
+            through <code>Any</code> comes out as a list one can change.
+        </Warning>
+        <Example id="reference/memory/copies/hole"/>
+
+        <h2>One word at a time</h2>
+        <p>
+            A parameter takes one
+            of <code>ref</code>, <code>clone</code> and <code>readonly</code> (<Diag code="FLET1622"/>).
+        </p>
+        <table>
+            <thead><tr><th>Word</th><th>Say it when the function</th></tr></thead>
+            <tbody>
+                <tr><td>none</td><td>may change the object, and everybody should see it</td></tr>
+                <tr><td><code>readonly</code></td><td>only looks</td></tr>
+                <tr><td><code>clone</code></td><td>needs to change it for itself</td></tr>
+                <tr><td><code>ref</code></td><td>puts another value in the caller's variable (<Xref page="reference/memory/safety">Reference safety</Xref>)</td></tr>
+            </tbody>
+        </table>
+        <Note>
+            <code>readonly</code> is for an object, a list or a map. On a number it is accepted and changes nothing.
+        </Note>
+        <p>
+            Next: <Xref page="reference/memory/safety">Reference safety</Xref>, for <code>ref</code>,
+            and <Xref page="reference/memory/reference-counting">Reference counting</Xref>, for when an object goes
+            away.
+        </p>
+    </Page>;
+}

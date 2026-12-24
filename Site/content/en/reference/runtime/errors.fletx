@@ -19,20 +19,20 @@ export fun App(): Node {
         </p>
         <ul>
             <li>what was printed before stays printed, and nothing after runs: no other handler, no queued callback;</li>
-            <li>the error is written to the standard error stream as <code>error CODE: message</code>, then the place
-                where it was thrown, <code>--{">"} file:line:column</code>, with the source line and a mark under the
-                expression, then the line <code>error: Runtime error</code>;</li>
-            <li><code>frog run</code> exits with status 2 (status 1 is a compile error; 0 a run that ended).</li>
+            <li>the error is written to the standard error stream, on one line: <code>CODE: message</code>. On a web page
+                it goes to the browser's console, as <code>froglet: CODE: message</code>;</li>
+            <li>the program exits with status 2 (status 1 is a compile error of <code>frog run</code>; 0 a run that
+                ended).</li>
         </ul>
         <Example id="reference/runtime/errors/uncaught"/>
         <p>
-            The place is the expression that threw, not the calls that led to it: there is no stack trace. Before
-            the program stops, the handlers of <code>runtime.error</code> observe the error, without hiding it
+            The line does not say where the error was thrown, and there is no stack trace. In a native program, the
+            handlers of <code>runtime.error</code> observe the error before the program stops, without hiding it
             (<Xref page="reference/items/events">Events and handlers</Xref>).
         </p>
 
         <h2>The Error type</h2>
-        <Code text={"Error(message: String)                 // code FLET4000\nError(code: String, message: String)\n\nerror.code: String\nerror.message: String\nerror.filePath: String                 // the file where the error was made"}/>
+        <Code text={"Error(message: String)                 // code FLET4000\nError(code: String, message: String)\n\nerror.code: String\nerror.message: String"}/>
         <ul>
             <li>The constructor takes positional arguments only (<Diag code="FLET1294"/>). With one argument the code
                 is <code>FLET4000</code>.</li>
@@ -45,8 +45,8 @@ export fun App(): Node {
         <Planned>
             The specification describes errors as immutable values with a <code>kind</code>, a <code>context</code>,
             a <code>cause</code>, a source location and a stack, and kinds such as <code>FileError</code>, <code>FormatError</code>, <code>AssetError</code>, <code>RealtimeViolation</code> or <code>PoolExhausted</code>.
-            None of them exists: an error has its code, its message and its file, and the runtime's errors are told
-            apart by their <code>FLET</code> codes.
+            None of them exists: an error has its code and its message, and the runtime's errors are told apart by
+            their <code>FLET</code> codes.
         </Planned>
 
         <h2>Error classes</h2>
@@ -58,14 +58,13 @@ export fun App(): Node {
                 when it has none.</li>
             <li>A class that declares <code>init</code> sets <code>this.code</code> and <code>this.message</code> itself; without them
                 both are the class name.</li>
-            <li>An error keeps its class across calls, across a VM and IL boundary, and through <code>runtime.error</code>.</li>
+            <li>An error keeps its class across calls.</li>
         </ul>
         <Example id="reference/runtime/errors/error-class"/>
         <Example id="reference/runtime/errors/error-class-init"/>
         <Warning>
-            Only the first error class of a program that relies on the implicit constructor gets a working one. The
-            implicit constructor of a second one stops with <Diag code="FLET2401"/> when it is called. Give every error
-            class but one an <code>init</code>.
+            In a native program, the implicit constructor works for the first error class without an <code>init</code> only: that of another one, when it has fields, stops with <Diag code="FLET2401"/> when it is
+            called. Give each error class that has fields an <code>init</code>.
         </Warning>
         <Example id="reference/runtime/errors/second-implicit"/>
 
@@ -80,16 +79,14 @@ export fun App(): Node {
                 <tr><td><Diag code="FLET2001"/></td><td>an operator given operands of the wrong kinds, such as null</td></tr>
                 <tr><td><Diag code="FLET2002"/></td><td>a division or a remainder by zero, Int or Float</td></tr>
                 <tr><td><Diag code="FLET2003"/></td><td>an integer operation that overflows its type</td></tr>
-                <tr><td><Diag code="FLET2005"/></td><td>a value that does not fit the type written on a variable, a parameter or a result</td></tr>
-                <tr><td><Diag code="FLET2006"/></td><td>a function that returns a value of another type than its result type, or null</td></tr>
+                <tr><td><Diag code="FLET2005"/></td><td>a value that does not fit the type written on a variable or on a record's field; in a native program, also a call to a value that is not a function, and a field that an object does not have</td></tr>
                 <tr><td><Diag code="FLET2010"/></td><td><code>panic(message)</code></td></tr>
                 <tr><td><Diag code="FLET2011"/></td><td><code>assert(condition, message)</code> with a false condition</td></tr>
                 <tr><td><Diag code="FLET2012"/></td><td>an <code>as</code> cast that the value does not fit</td></tr>
-                <tr><td><Diag code="FLET2401"/></td><td>an object that cannot be created or used, such as a field of a class read through a value that has none</td></tr>
+                <tr><td><Diag code="FLET2401"/></td><td>a field read on a value that is not an object, such as a null where a class was promised</td></tr>
                 <tr><td><Diag code="FLET2501"/>, <Diag code="FLET2502"/>, <Diag code="FLET2503"/></td><td>a list index out of range, a missing map key, an index on a value that has none</td></tr>
                 <tr><td><Diag code="FLET3004"/></td><td>a member that a dynamic value does not have, and a standard function given an argument it cannot take</td></tr>
                 <tr><td><code>FLET4000</code></td><td><code>throw</code> of a value that is not an Error, and <code>Error(message)</code></td></tr>
-                <tr><td><Diag code="FLET4008"/>, <Diag code="FLET4010"/></td><td>an entry function that is missing, or called with the wrong number of arguments</td></tr>
             </tbody>
         </table>
         <Example id="reference/runtime/errors/runtime-codes"/>
@@ -106,11 +103,8 @@ export fun App(): Node {
 
         <h2>Errors no handler catches</h2>
         <ul>
-            <li>An exhausted instruction budget (<Diag code="FLET5001"/>) stops the entry point and is caught by
-                no <code>catch</code> (<Xref page="reference/runtime/budgets">Instruction and memory budgets</Xref>).</li>
-            <li>On the VM, a recursion without end is stopped by the budget alone: the VM keeps its frames on the
-                heap and has no depth limit, so without a budget it grows until memory runs out. Under typed IL it
-                ends the process with the .NET runtime's "Stack overflow", which no handler sees.</li>
+            <li>A recursion without end uses up the stack: the system ends the program, without a message and without
+                a code.</li>
             <li>A Future that failed and that nothing awaited, nor observed with <code>then</code>, fails the run
                 with <Diag code="FLET2032"/> once the queue is empty, even if it was kept in a variable
                 or <code>detach</code>ed. An error thrown in a <code>then</code> callback stops the run like any uncaught
@@ -120,27 +114,20 @@ export fun App(): Node {
         </ul>
         <Example id="reference/runtime/errors/unobserved-future"/>
 
+        <h2>In a C library</h2>
+        <p>
+            A library made by <code>frog build --lib</code> returns an error to its host as a status, with a code and a
+            message (<Xref page="ffi/c-abi">The C ABI of a Froglet library</Xref>).
+        </p>
+
         <h2>Cleanup</h2>
         <p>
             <code>finally</code>, <code>defer</code> and <code>using</code> run when an error leaves their scope,
             before it goes on (<Xref page="reference/statements/try">try</Xref>, <Xref page="reference/statements/using">using</Xref>). The
             statement <code>using</code> takes a value whose class implements the built-in
-            interface <code>Disposable</code>, a parameterless <code>dispose()</code> (<Diag code="FLET1243"/> otherwise). Entering a <code>try</code> allocates nothing. The
+            interface <code>Disposable</code>, a parameterless <code>dispose()</code> (<Diag code="FLET1243"/> otherwise). The
             word <code>free</code> is kept for a future API over native memory, and is read as a word inside
             an <code>extern</code> block only.
         </p>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM: everything on this page.</li>
-            <li>typed IL: the same codes; the messages of the runtime's errors may differ, and an uncaught error is
-                written <code>error: Runtime error</code> then <code>{"<generated-il>"}:1:1 CODE: message</code>,
-                without the source line. Exit status 2.</li>
-            <li>native C: errors, error classes and the runtime's codes as on the VM; <code>FLET5001</code> under a
-                fuel build is not catchable either. A library returns an error to its host as a status with a code
-                and a message (<Xref page="ffi/c-abi">The C ABI of a Froglet library</Xref>).</li>
-            <li>web: <code>throw</code>, <code>panic</code> and <code>assert</code> stop the program; <code>try</code> is
-                refused (<Diag code="FLETJS002"/>).</li>
-        </ul>
     </Page>;
 }

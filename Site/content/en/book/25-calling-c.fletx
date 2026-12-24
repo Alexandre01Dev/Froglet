@@ -10,10 +10,8 @@ export fun App(): Node {
             again: say what you want to ask, and call.
         </Lead>
         <Warning>
-            A web page has no C library, so it cannot run these programs. Their outputs were recorded with the older
-            frog, written in C#. Today's frog calls C on macOS. On Windows it refuses, and on Linux nobody has tried
-            yet. It takes texts, <code>Bool</code> and most numbers across, and does not build a program that sends a
-            record (<Diag code="CCMEL04"/>).
+            A web page has no C library, so it cannot run these programs. The outputs shown are those of <code>frog
+            run</code>, on a Mac.
         </Warning>
 
         <h2>Ask the next pond</h2>
@@ -34,8 +32,9 @@ export fun App(): Node {
             in <Xref page="ffi/types">types across the boundary</Xref>.
         </p>
         <Margin kind="cpp">
-            No header is read. You declare the functions you need, one by one. For a large library, the frog written in
-            C# writes the declarations from a header, with <Xref page="ffi/bind">frog bind</Xref>.
+            <code>extern</code> reads no header. You declare the functions you need, one by one. For a large
+            library, <Xref page="ffi/bind">frog bind</Xref> will write the declarations from the header. It is not
+            in <code>frog</code> yet.
         </Margin>
 
         <h2>Say who may come in</h2>
@@ -50,21 +49,19 @@ export fun App(): Node {
             machine.
         </p>
         <p>
-            Every system has <code>c</code> and <code>m</code>. For any other library, put its file in the folder of
-            your project and say where it is:
+            Every system has <code>c</code> and <code>m</code>. Another library, tally for example, takes a line of its
+            own, <code>native tally</code>. frog finds it when it is installed in the system. If it is not, put its file
+            beside your program: <code>libtally.dylib</code> on a Mac, <code>libtally.so</code> on
+            Linux, <code>tally.dll</code> on Windows.
         </p>
-        <Code text={"native tally { osx-arm64 = \"native/libtally.dylib\" }"}/>
         <p>
-            Today's frog takes it from there and from nowhere else. The one written in C# also looks among the libraries
-            of the system. A package that calls C must say so too, as the <Xref page="book/26-capabilities">next
-            chapter</Xref> shows.
+            A package that calls C must say so too, as the <Xref page="book/26-capabilities">next chapter</Xref> shows.
         </p>
 
         <h2>A name that nobody knows</h2>
         <p>
-            The library has no function called <code>sqaure</code>. This output is from the frog written in C#, which
-            looks for the function at the first call, so the program starts and stops when it gets there. Today's frog
-            says it earlier, when it builds the program, with the same error code.
+            The library has no function called <code>sqaure</code>. frog looks for a function at the first call, so the
+            program starts, and stops when it gets there.
         </p>
         <Example id="book/25-calling-c/missing-symbol"/>
         <p>

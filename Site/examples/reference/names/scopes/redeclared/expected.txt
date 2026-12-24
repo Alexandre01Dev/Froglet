@@ -9,5 +9,6 @@ error FLET1209: Parameter 'a' is already declared.
   |
 3 | fun pair(a: Int, a: Int) { }
   |                  ^
-error: Compilation failed: 2 errors
-  → frog explain FLET1201 shows why, with an example and its fix.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

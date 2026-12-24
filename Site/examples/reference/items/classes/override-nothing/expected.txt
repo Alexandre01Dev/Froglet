@@ -3,5 +3,6 @@ error FLET1430: Method 'Derived.length' is marked override but no inherited meth
   |
 5 |     override fun length(): Int { return 2 }
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

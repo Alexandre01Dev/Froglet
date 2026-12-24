@@ -13,6 +13,8 @@ export fun App(): Node {
             Every page is rendered on the server and works without script.
         </p>
 
+        <Note>frogpkg is not published yet, and <code>frog</code> does not speak to a registry yet.</Note>
+
         <h2>Home and search</h2>
         <ul>
             <li><code>/</code> shows a search box (a name, a keyword or a description, at most 200 characters), the
@@ -63,7 +65,7 @@ export fun App(): Node {
             <code>?tab=code</code> lists the files of the published archive, the very bytes <code>frog install</code> checks,
             with their sizes, and shows one: <code>?file=</code> and the exact entry name, the first <code>.flet</code> at
             the root by default. Text files are shown with line numbers (<code>.flet .fleti
-            .fletproj .pad .md .txt .json .toml .yml .yaml .lock .c .h .rs .cs .js .css .html .svg</code>,
+            .pad .md .txt .json .toml .yml .yaml .lock .c .h .rs .cs .js .css .html .svg</code>,
             and <code>LICENSE</code>, <code>README</code>, <code>NOTICE</code>), Froglet coloured by the compiler's
             lexer, cut after 256 KiB; other files are listed and not shown. Nothing in a file is ever run or
             rendered as a page.

@@ -21,5 +21,6 @@ error FLET1255: This match arm is unreachable after a type pattern that matches 
   |
 6 | print(match (thing) { Entity a => 1, Enemy b => 2, _ => 0 })   // Enemy is caught above
   |                                                    ^^^^^^
-error: Compilation failed: 4 errors
-  → frog explain FLET1470 shows why, with an example and its fix.
+
+error: Compilation failed: 4 error(s)
+help: Froglet's rules in one page: frog brief

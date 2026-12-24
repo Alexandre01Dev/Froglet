@@ -1,0 +1,10 @@
+include std.platform as platform;
+
+const system = when platform {
+    windows => "Windows"
+    apple => "a Mac, an iPhone or an iPad"
+    linux, android => "Linux or Android"
+    web => "a browser"
+};
+print("This copy was made for ${system}.");
+print("It runs on", platform.name(), "and its shape is", platform.form());

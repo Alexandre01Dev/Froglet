@@ -91,6 +91,8 @@ const everyLanguage = settings.languages.every((language) => languages.includes(
 
 const version = spawnSync(frog, ["--version"], { encoding: "utf8" });
 if (version.status !== 0) stop(`${frog} does not answer --version: name a frog with --frog.\n${version.error?.message ?? version.stderr}`);
+/** The number beside the name, in the top bar: what this frog says of itself, so it is never out of date. */
+settings.version = /\d+\.\d+\.\d+/.exec(version.stdout)?.[0] ?? stop(`${frog} --version gives no number: ${version.stdout.trim()}`);
 // The frog written in Froglet runs an example as a native program, its only engine: --check needs what frog doctor asks for.
 const selfHosted = version.stdout.includes("selfhost");
 if (check && selfHosted) {

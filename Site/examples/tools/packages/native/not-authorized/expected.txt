@@ -3,5 +3,5 @@ error FLET1851: Native library 'm' is not authorized by project.pad; add the lin
   |
 1 | extern "m" fun cos(x: Float): Float;
   |        ^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)

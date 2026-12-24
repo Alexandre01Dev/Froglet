@@ -1,0 +1,85 @@
+// covers: dew.engine.rules dew.engine.project-block dew.engine.page-limits
+include std.dom;
+import site.{Page, Example, Code, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["shaders/targets"]}>
+        <p>
+            A game engine that already exists has its habits. It sends the normals first, or keeps its textures from place 10
+            on. Your shaders can follow it without a change: you write its places once, in a file, and the project names that
+            file. If you draw in a page, or with code of your own, you do not need this.
+        </p>
+        <p>
+            Without rules, frog gives these places:
+        </p>
+        <Example id="shaders/engine-rules/places"/>
+
+        <h2>The places of your engine</h2>
+        <p>
+            Write them in a <code>.dew</code> file of their own, <code>rules.dew</code>:
+        </p>
+        <Code text={"engine frog {\n    attribute normal at 0\n    parameters at 3\n    textures from 10\n    alpha = straight\n}"}/>
+        <p>
+            Then name the file and the engine in <code>project.pad</code>:
+        </p>
+        <Code text={"project pond {\n    include std\n    startup = \"main.flet\"\n    dew { engine = rules.frog }\n}"}/>
+        <p>
+            All the shaders of the project now follow. Here is what changes in the text of <code>Moss</code> for Vulkan:
+        </p>
+        <table>
+            <thead><tr><th>Without rules</th><th>With <code>rules.frog</code></th></tr></thead>
+            <tbody>
+                <tr><td><code>location = 1 … dewVertexNormal</code></td><td><code>location = 0 … dewVertexNormal</code></td></tr>
+                <tr><td><code>location = 0 … dewVertexPosition</code></td><td><code>location = 1 … dewVertexPosition</code></td></tr>
+                <tr><td><code>binding = 0 … uniform Dew</code></td><td><code>binding = 3 … uniform Dew</code></td></tr>
+                <tr><td><code>binding = 1 … picture</code></td><td><code>binding = 10 … picture</code></td></tr>
+                <tr><td><code>dewColor = vec4(surface.color.rgb * surface.color.a, surface.color.a)</code></td><td><code>dewColor = surface.color</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            To see it on a shader without the project, use <code>frog dew moss.dew Moss --target vulkan --engine rules.frog</code>.
+        </p>
+
+        <h2>What a rule can say</h2>
+        <table>
+            <thead><tr><th>Rule</th><th>What it places</th><th>Without it</th><th>From, to</th></tr></thead>
+            <tbody>
+                <tr><td><code>attribute normal at 0</code></td><td>a value of each point: <code>position</code>, <code>normal</code>, <code>uv</code>, or the name that a shader gives</td><td>0, 1, 2, then 3 and up</td><td>0 to 15</td></tr>
+                <tr><td><code>parameters at 3</code></td><td>the block with all the parameters</td><td>0</td><td>0 to 1,000</td></tr>
+                <tr><td><code>textures from 10</code></td><td>the first texture. The others follow</td><td>1</td><td>0 to 1,000</td></tr>
+                <tr><td><code>alpha = straight</code></td><td>nothing: red, green and blue leave without being multiplied by the alpha</td><td><code>multiplied</code></td><td></td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>An attribute whose place is taken goes to the next free one. That is why <code>position</code> went to 1.</li>
+            <li>Textures keep 18 places, from 1 to 18 without a rule, and the parameters cannot stand among
+                them (<Diag code="FLET1380"/>). To move the parameters to 3, move the textures too.</li>
+            <li>Give each attribute a place of its own. A name that no shader has goes unnoticed.</li>
+            <li>A file may hold several engines, and a project follows one. A mistake in one of them stops the whole file.</li>
+        </ul>
+
+        <h2>The targets of the project</h2>
+        <p>
+            The same block says for which <Xref page="shaders/targets">targets</Xref> the shaders must fit. Put one setting on each
+            line:
+        </p>
+        <Code text={"dew {\n    targets = [vulkan, metal, d3d12]\n    engine = rules.frog\n}"}/>
+        <p>
+            Without <code>targets</code>, a shader has to fit in all six. The list changes nothing in what the program carries. A
+            name that is not a target is an error in <code>project.pad</code> (<Diag code="FLET1756"/>): <code>'vulcan' is not a target of a shader: web, opengl, vulkan, metal, d3d11, d3d12.</code> When
+            the file or the engine is not found, the error is on the shader (<Diag code="FLET1381"/>).
+        </p>
+        <p>
+            The other lines of the file are in <Xref page="tools/manifest/directives">the settings of project.pad</Xref>.
+        </p>
+
+        <h2>And in a page?</h2>
+        <p>
+            A page never follows an engine: its shaders keep the places of the first example.
+        </p>
+        <Warning>
+            If the project has a page, put <code>web</code> in <code>targets</code>. Without it, frog holds the page's shaders to the
+            limits of the targets that you name, which are wider, and the browser may refuse one of them.
+        </Warning>
+    </Page>;
+}

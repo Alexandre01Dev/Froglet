@@ -1,0 +1,7 @@
+{
+    "id": "platforms/expect-actual/no-phone",
+    "expectCodes": [
+        "FLET4122"
+    ],
+    "expectExit": 1
+}

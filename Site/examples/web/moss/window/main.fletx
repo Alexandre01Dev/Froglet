@@ -1,0 +1,9 @@
+include std.dom;
+include "sky.moss" as s;
+import main.{hint};
+
+export fun App(): Node {
+    return <main>
+        <p class={s.sky}>{hint()}</p>
+    </main>;
+}

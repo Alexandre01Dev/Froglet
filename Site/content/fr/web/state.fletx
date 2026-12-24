@@ -1,0 +1,189 @@
+// from: 43aa5eca
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Diag, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["web/index"]}>
+        <p>
+            Un <Term id="state">état</Term>, « state » en anglais, est une valeur que l’écran surveille. Vous le changez
+            comme une variable, et chaque endroit qui le montre est réécrit. Le reste de la page ne bouge pas.
+        </p>
+        <Example id="web/state/weather"/>
+        <p>
+            Deux endroits lisent <code>drops</code> : le nombre de gouttes, et ce que Moss en pense. <code>sky</code> est
+            une fonction ordinaire, et l’écran suit l’état à travers elle. Dans l’autre fichier, faites qu’il pleuve à verse
+            dès la deuxième goutte.
+        </p>
+        <p>
+            La fonction <code>App</code> s’exécute une seule fois. Ensuite, seules les accolades qui lisent un état sont
+            recalculées. Un état déclaré dans une fonction appartient à ce morceau de l’écran. Un état déclaré en haut du
+            fichier est partagé par toutes ses fonctions.
+        </p>
+
+        <h2>Une valeur qui vient des autres</h2>
+        <p>
+            Le prix dépend du nombre de mouches, et le bouton dépend du prix. Dites-le une fois pour toutes,
+            avec <code>derived</code>.
+        </p>
+        <Example id="web/state/basket"/>
+        <p>
+            Une valeur dérivée est calculée quand quelque chose la lit, puis gardée jusqu’à ce qu’un état qu’elle a lu
+            change. Vous ne lui donnez jamais de valeur vous-même (<Diag code="FLET1932"/>). Donnez 40 pièces à Lily, dans
+            la condition et dans le texte.
+        </p>
+
+        <h2>Agir après un changement</h2>
+        <p>
+            Un <Term id="effect">effet</Term> s’exécute une fois au début, puis après chaque changement de ce qu’il a lu.
+            Celui-ci écrit dans la console, que vous voyez sous le code.
+        </p>
+        <Example id="web/state/listen"/>
+        <p>
+            Les changements sont appliqués ensemble, un instant après le clic. Quand un clic ajoute 1 trois fois de suite,
+            la page est réécrite une fois et l’effet s’exécute une fois. La variable, elle, a tout de suite sa nouvelle
+            valeur. Redonner à un état la valeur qu’il a déjà compte aussi comme un changement.
+        </p>
+        <p>
+            Un effet qui change un état qu’il lit se relance lui-même. Au bout de 1 000 tours, il est arrêté
+            avec <Diag code="FLET3308"/>. Prenez plutôt un <code>derived</code>.
+        </p>
+
+        <h2>Ce qui suit un état, et ce qui est rempli une seule fois</h2>
+        <p>
+            Ce bocal est un objet qui change de l’intérieur. L’écran ne peut pas le voir, et la première ligne reste à 0.
+        </p>
+        <Example id="web/state/filled-once"/>
+        <p>
+            La deuxième ligne est juste, parce que le clic donne aussi le nouveau nombre à un état. La liste complète :
+        </p>
+        <table>
+            <thead><tr><th>Suit l’état</th><th>Rempli une seule fois</th></tr></thead>
+            <tbody>
+                <tr>
+                    <td><code>{"{drops}"}</code>, un <code>derived</code>, un champ d’un store</td>
+                    <td>une <code>var</code> ordinaire, même quand un clic la change</td>
+                </tr>
+                <tr>
+                    <td>une fonction appelée par son nom, <code>{"{sky(drops)}"}</code>, ou gardée dans une variable</td>
+                    <td>une méthode, <code>{"{jar.count()}"}</code>, ou une fonction gardée dans un record</td>
+                </tr>
+                <tr>
+                    <td>un <code>if</code>, un <code>for</code>, un <code>match</code></td>
+                    <td>une liste modifiée sur place, <code>{"flies.add(\"Zip\")"}</code> : donnez à l’état une nouvelle liste</td>
+                </tr>
+                <tr>
+                    <td>les attributs : <code>class</code>, <code>value</code>, <code>checked</code>, <code>disabled</code>, <code>hidden</code>, <code>title</code>, <code>href</code>, <code>aria-*</code>, <code>data-*</code></td>
+                    <td>l’attribut <code>{"style={…}"}</code></td>
+                </tr>
+            </tbody>
+        </table>
+        <p>
+            Pour un style qui bouge, gardez l’élément dans une <code>const</code> et laissez un effet le régler :
+        </p>
+        <Example id="web/state/bar"/>
+        <p>
+            Quand il n’y a que quelques apparences possibles, une classe est plus simple :
+            voyez <Xref page="web/moss">MOSS</Xref>.
+        </p>
+
+        <h2>Ce qu’un changement refait</h2>
+        <p>
+            Sautez une fois, écrivez un mot dans le champ, puis sautez encore. Le mot a disparu.
+        </p>
+        <Example id="web/state/lost-word"/>
+        <p>
+            Ce qui se trouve entre deux accolades est refait en entier quand un état qu’il lit change. Ici,
+            le <code>if</code> lit <code>jumps</code> : chaque saut fait donc un nouveau champ, vide, alors que la condition
+            est toujours vraie. Pour garder le champ, laissez-le dans la page et cachez-le :
+        </p>
+        <Code text={"<input hidden={jumps == 0} placeholder=\"Name this jump\"/>"}/>
+        <p>
+            Si <code>hidden</code> ne convient pas, faites lire au <code>if</code> un état qui ne change qu’une fois.
+            Un <code>derived</code> n’aide pas : il compte comme changé à chaque saut, même quand sa valeur est la même.
+        </p>
+        <Code text={"state shown = false;\neffect { if (!shown && jumps > 0) { shown = true; } }\n…\n{if (shown) <input placeholder=\"Name this jump\"/>}"}/>
+        <p>
+            Ou bien faites l’élément une seule fois, avec <code>{"const field: Element = <input/>;"}</code>, et
+            montrez <code>{"{if (jumps > 0) field}"}</code>. Il garde son texte, mais perd le focus à chaque saut.
+        </p>
+        <p>
+            Un <Xref page="web/components">composant</Xref> dont un argument lit un état est refait de la même façon.
+        </p>
+
+        <h2>Les listes</h2>
+        <p>
+            Donnez à l’état une nouvelle liste, <code>{"frogs = frogs.filter(f -> f != name).toList();"}</code>, et l’écran
+            suit. <code>key</code> dit à quoi on reconnaît chaque élément :
+        </p>
+        <Code text={"{for (frog in frogs) key(frog.id) <li>{frog.name} <input/></li>}"}/>
+        <p>
+            Avec une clé, un élément qui n’a pas changé garde ses balises et ce qu’on y a écrit, même s’il change de place.
+            Un élément dont la valeur a changé est refait. Sans clé, c’est la place dans la liste qui compte. Si deux
+            éléments ont la même clé, la nouvelle liste n’est pas montrée (<Diag code="FLET3305"/>). Il y a une liste à
+            essayer dans <Xref page="book/24-web-and-compute">le cours</Xref>.
+        </p>
+
+        <h2>Partager des valeurs entre fichiers</h2>
+        <p>
+            Un <Term id="store">store</Term> est un fichier à part. Chaque ligne donne un nom, un type et une première
+            valeur. N’importe quel écran peut l’inclure, et tous voient les mêmes valeurs.
+        </p>
+        <Example id="web/state/shared-pond"/>
+        <p>
+            <code>pond.flies()</code> lit. <code>{"pond.setFlies(…)"}</code> écrit, et ne fait rien quand la valeur est la
+            même. Quand une liste a été modifiée sur place, <code>pond.touchGuests()</code> prévient les écrans. Enlevez
+            cette ligne, et les nouveaux invités restent invisibles.
+        </p>
+        <Note>
+            Un fichier importé par un autre peut aussi avoir un <code>state</code> tout en haut, mais
+            ni <code>derived</code> ni <code>effect</code> (<Diag code="FLET1307"/>). Mettez ceux-là dans une de ses
+            fonctions.
+        </Note>
+
+        <h2>Voir le changement tout de suite</h2>
+        <p>
+            Juste après <code>asking = true</code>, le champ est encore caché, et un champ caché ne peut pas prendre le
+            focus. <code>flush()</code>, de <Xref page="std/ui">std.ui</Xref>, applique les changements sans attendre.
+        </p>
+        <Example id="web/state/focus"/>
+        <p>
+            Enlevez <code>flush();</code> : le champ apparaît, mais il faut cliquer dedans avant d’écrire.
+        </p>
+
+        <h2>Quand un effet échoue</h2>
+        <Warning>
+            Une erreur dans un effet, ou entre accolades, arrête aussi ceux qui attendaient leur tour derrière. Ils ne
+            s’exécutent plus jamais, et leur partie de la page reste comme elle était.
+        </Warning>
+        <p>
+            Attrapez donc dans l’effet ce qui peut échouer, et écrivez le message vous-même. Un bloc de ce site montre
+            l’erreur sous le code, mais dans une page que frog construit, la console dit
+            seulement <code>[object Object]</code>.
+        </p>
+        <Code text={"effect {\n    try { save(name); } catch (error: Error) { console.log(error.message); }\n}"}/>
+
+        <h2>Ce que frog refuse</h2>
+        <p>
+            Ce programme est faux exprès, et c’est l’erreur la plus courante.
+        </p>
+        <Example id="web/state/arrow"/>
+        <p>
+            Un état se change dans une instruction à part. Écrivez <code>{"() -> { jumps += 1; }"}</code>, et le programme
+            marche.
+        </p>
+        <table>
+            <thead><tr><th>Code</th><th>Ce qui s’est passé</th><th>Réparation</th></tr></thead>
+            <tbody>
+                <tr><td><Diag code="FLET1933"/></td><td>un état est changé à l’intérieur d’une expression</td><td>un bloc entre accolades, comme ci-dessus</td></tr>
+                <tr><td><Diag code="FLET1931"/></td><td>un paramètre ou une variable prend le nom d’un état</td><td>renommez l’un des deux</td></tr>
+                <tr><td><Diag code="FLET1932"/></td><td>on donne une valeur à un <code>derived</code></td><td>changez l’état dont il vient</td></tr>
+                <tr><td><Diag code="FLET1934"/></td><td>un état a un type et pas de première valeur. <code>state jumps;</code> tout court donne <Diag code="FLET1214"/></td><td><code>state jumps = 0;</code></td></tr>
+                <tr><td><Diag code="FLET1231"/></td><td>un état est prêté avec <code>ref</code></td><td>rendez la nouvelle valeur, puis donnez-la à l’état</td></tr>
+                <tr><td><Diag code="FLET1922"/></td><td><code>var jumps = 0;</code> est montrée entre accolades. Le message réclame un type</td><td>si un clic la change, écrivez <code>state</code> à la place de <code>var</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            À lire ensuite : <Xref page="web/components">Composants</Xref>.
+        </p>
+    </Page>;
+}

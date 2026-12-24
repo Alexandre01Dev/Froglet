@@ -1,4 +1,4 @@
-// from: 2ad723d7
+// from: a9798ab3
 include std.dom;
 import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
 
@@ -70,7 +70,7 @@ export fun App(): Node {
         <p>
             Un enum peut prendre un <code>T</code>, lui aussi. Vous en avez déjà croisé un,
             le <code>{"Result<Int, String>"}</code> du <Xref page="book/17-errors">chapitre sur les erreurs</Xref>. Les classes
-            et leurs méthodes ne le peuvent pas aujourd’hui. Toutes les règles sont à la page sur
+            et leurs méthodes ne le peuvent pas. Toutes les règles sont à la page sur
             les <Xref page="reference/types/generics">génériques</Xref>.
         </p>
 
@@ -87,7 +87,7 @@ export fun App(): Node {
             commun est de nager : c’est à vous de l’écrire.
         </p>
         <Margin kind="careful">
-            Un <Xref page="book/07-structs">struct</Xref> peut aussi être un <code>Swimmer</code>. Mais aujourd’hui, quand on le
+            Un <Xref page="book/07-structs">struct</Xref> peut aussi être un <code>Swimmer</code>. Mais quand on le
             passe en tant que <code>Swimmer</code>, il n’est pas copié : une méthode qui le modifie modifie le vôtre. Passez une
             copie si vous voulez le garder tel quel.
         </Margin>
@@ -138,7 +138,7 @@ export fun App(): Node {
             quels types frog sait distinguer.
         </p>
         <Margin kind="careful">
-            Quand frog ne connaît pas le type d’une valeur, le choix se fait pendant que le programme tourne. Aujourd’hui, une
+            Quand frog ne connaît pas le type d’une valeur, le choix se fait pendant que le programme tourne. Une
             valeur qui ne convient à aucune des fonctions va quand même à l’une d’elles, sans erreur :
             avec <code>Any x = true;</code>, <code>tell(x)</code> répond <code>a frog called true</code>.
         </Margin>

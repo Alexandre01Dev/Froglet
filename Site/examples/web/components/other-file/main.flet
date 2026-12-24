@@ -1,0 +1,4 @@
+// The sign of a badge. The screen is in main.fletx, the badge in parts.fletx.
+export fun star(): String {
+    return "★";
+}

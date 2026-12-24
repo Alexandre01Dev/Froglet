@@ -9,5 +9,5 @@ error FLET1409: Value method 'Price.toString' must have signature toString(): St
   |
 4 |     fun toString(currency: String): String { return currency; }
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 2 errors
-  → frog explain FLET1444 shows why, with an example and its fix.
+
+error: Compilation failed: 2 error(s)

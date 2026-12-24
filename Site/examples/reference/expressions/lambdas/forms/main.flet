@@ -1,9 +1,11 @@
-var inc = fun(x: Int): Int => x + 1           // an expression body
-var square = fun(x: Int): Int {               // a block body
-    var y = x * x
-    return y
+const inc = (x: Int) -> x + 1                 // parameters, an arrow, an expression
+const add = (a, b) -> a + b                   // without types: checked when it runs
+const square = (x: Int) -> {                  // a block: its last line is the value
+    const y = x * x
+    y
 }
-var add = fun(a, b) => a + b                  // untyped parameters: checked when it runs
-var nothing = fun() { }                       // returns null
-print(inc(41), square(4), add(1, 2), add("frog", "let"), "${nothing()}")
-print((fun(v: Int): Int => v * 10)(3))        // called where it is written
+const half = fun(x: Int): Int -> x / 2        // with the type of the result
+const name = fun(): String { return "frog" }  // a plain block returns with return
+const nothing = () -> { }                     // gives null
+print(inc(41), add(1, 2), add("frog", "let"), square(4), half(9), name(), "${nothing()}")
+print(((v: Int) -> v * 10)(3))                // called where it is written

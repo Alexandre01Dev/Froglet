@@ -3,5 +3,6 @@ error FLET1268: Postfix '?' requires a Result<T, E> operand, but found 'String?'
   |
 3 |     var n = maybe?
   |             ^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

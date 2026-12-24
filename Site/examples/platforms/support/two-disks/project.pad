@@ -1,0 +1,5 @@
+project songbook {
+    include std
+    platforms desktop, web
+    capability fs-read "songs"
+}

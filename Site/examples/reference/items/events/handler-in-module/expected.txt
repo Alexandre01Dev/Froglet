@@ -3,5 +3,6 @@ error FLET1307: Event declarations are only allowed in the entry module.
   |
 2 | on ping() { print("in lib") }
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1307 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

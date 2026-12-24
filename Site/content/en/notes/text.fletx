@@ -7,7 +7,7 @@ export fun App(): Node {
         <p>
             Recipes for the text a program reads and writes: splitting, counting, converting, aligning. A Froglet
             String is immutable UTF-16 text whose members are listed in <Xref page="std/core">std core</Xref>.
-            It has no <code>split</code>, no indexing and no number parsing yet, so the recipes build them
+            It has no <code>split</code> and no number parsing yet, so the recipes build them
             from <code>indexOf</code> and <code>substring</code>, whose second argument is a count of characters, not
             an end.
         </p>
@@ -70,8 +70,8 @@ export fun App(): Node {
         <p>
             Braces inside a String are ordinary characters; only <code>{"\${"}</code> starts an interpolation. Each
             value replaces every occurrence of its place, and a place without a value stays visible, which makes a
-            missing value easy to notice. Text that will go into HTML is escaped first,
-            with <code>escapeHtml</code> of <Xref page="std/http">http</Xref>.
+            missing value easy to notice. Text that will go into HTML must be escaped first:
+            replace <code>&amp;</code>, then <code>&lt;</code>, <code>&gt;</code> and the double quote.
         </p>
 
         <h2>Find every occurrence, whatever the case</h2>

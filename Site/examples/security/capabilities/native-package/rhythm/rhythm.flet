@@ -1,0 +1,5 @@
+extern "c" fun abs(value: Int32): Int32;
+
+export fun beat(times: Int): String {
+    return "ribbit ".repeat(Int(abs(times))).trim();
+}

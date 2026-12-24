@@ -1,0 +1,4 @@
+project inn {
+    include std
+    languages { dlg = "dialogue.fgram" }
+}

@@ -1,0 +1,13 @@
+include std.json as json;
+
+const text = "{ \"id\": 7, \"items\": [" +
+    "{ \"name\": \"fly\", \"price\": \"two\" }] }";
+
+record Item { name: String, price: Float }
+record Order { id: Int, items: List<Item> }
+
+try {
+    print(json.decode<Order>(text));
+} catch (error: Error) {
+    print("${error.code}: ${error.message}");
+}

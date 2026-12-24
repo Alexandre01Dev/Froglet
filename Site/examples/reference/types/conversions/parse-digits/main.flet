@@ -1,4 +1,4 @@
-// There is no parsing function yet: read the digits one by one.
+// Reads the digits one by one; null when a character is not a digit.
 fun parseInt(text: String): Int? {
     if (text.length == 0) { return null }
     var value = 0

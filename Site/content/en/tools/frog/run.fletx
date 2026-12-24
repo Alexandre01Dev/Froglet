@@ -1,7 +1,7 @@
 // covers: toolchain-cli.run toolchain-cli.frog-run toolchain-cli.run-tiers backends.run-tiers toolchain-cli.run-events
 // covers: toolchain-cli.run-serving
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Term, Xref};
+import site.{Page, Example, Code, Note, Term, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/overview"]}>
@@ -11,171 +11,97 @@ export fun App(): Node {
         </p>
 
         <h2>Synopsis</h2>
-        <Code text={"frog run [file.flet] [--vm | --il | --native [--tracy [--tracy-wait]]] [--entry <function>]\n         [--invoke <event> [--arg <value>]…]… [--port <n>] [--max-instructions <n>]\n         [install options]"}/>
+        <Code text={"frog run [file.flet | folder] [--entry <function>] [--release] [--cc <compiler>] [--clang]\n         [--allow-capability <c>]… [-- <argument>…]"}/>
 
         <h2>What it runs</h2>
         <ul>
-            <li>With a file: that file. It must end in <code>.flet</code>. The project that holds it, if any, gives
+            <li>With a file: that file. The project that holds it, if any, gives
                 its packages and settings, wherever <code>frog run</code> is started from; a file outside any project
                 runs with the standard library alone.</li>
+            <li>With a folder: the project in it.</li>
             <li>Without a file: the project of the current folder (or a folder above it), from the file its
                 manifest's <code>startup</code> names, else its <code>main.flet</code>.</li>
         </ul>
         <p>
             In a project whose packages are not installed, or whose <code>frog.lock</code> no longer matches the
             manifest, <code>frog run</code> installs them first, with the rules
-            of <Xref page="tools/frog/packages">frog install</Xref> (a young version waits, a new capability is asked
-            about), and takes the same options. Warnings are printed before the program starts; errors stop it from
-            starting at all.
+            of <Xref page="tools/frog/packages">frog install</Xref>: a capability that nobody granted is refused, and <code>--allow-capability</code> grants
+            it. A compile error stops the program from starting at all.
         </p>
-        <Code text={"frog run\nerror: Failed\n  Nothing to run here: no file given and no Froglet project in this folder.\n  → Run a file directly (frog run hello.flet), or create a project: frog init"}/>
+        <Code text={"frog run\nerror: no file given and no project.pad found in '~/empty'."}/>
         <p>
             The manifest's <code>startup</code> applies only when <code>frog run</code> picked the file from it. It
-            can name a file (<code>startup = "game.flet"</code>), a function to call after the top-level code
-            (<code>{"startup { file = \"s.flet\", function = main }"}</code>), or an event to dispatch (<code>event =
-            app.ready</code>). <Xref page="reference/runtime/startup">Program startup</Xref> gives the order in which
+            can name a file (<code>startup = "game.flet"</code>), or a file and a function to call after the top-level code
+            (<code>{"startup { file = \"s.flet\", function = main }"}</code>). <Xref page="reference/runtime/startup">Program startup</Xref> gives the order in which
             a program's parts run.
+        </p>
+        <p>
+            In a project with a <code>site</code> folder there is no program to start: <code>frog run</code> builds the pages, as <Xref page="tools/frog/build-web">frog
+            build</Xref> does, and names the one to open in a browser. It serves nothing.
         </p>
 
         <h2>Options</h2>
         <table>
             <thead><tr><th>Option</th><th>What it does</th><th>Default</th></tr></thead>
             <tbody>
-                <tr><td><code>--vm</code></td><td>runs on the bytecode virtual machine, which runs every Froglet program</td><td>yes</td></tr>
-                <tr><td><code>--il</code></td><td>compiles to .NET IL, optimised by the .NET JIT</td><td></td></tr>
-                <tr><td><code>--native</code></td><td>compiles the whole program to C, builds it with a C compiler, caches the program and runs it (<code>--ccmel</code> is a hidden alias)</td><td></td></tr>
-                <tr><td><code>--tracy</code>, <code>--tracy-wait</code></td><td>the native build instrumented for the Tracy profiler (<Xref page="tools/frog/trace">frog diagnose</Xref>); <code>--tracy-wait</code> keeps the program alive at its end until a viewer has read everything</td><td></td></tr>
-                <tr><td><code>--entry function</code></td><td>calls this function, which takes no parameter, after the top-level code, and prints its result unless it is null</td><td>the manifest's <code>startup … function</code></td></tr>
-                <tr><td><code>--invoke event</code></td><td>dispatches an event after the top-level code and the entry, in command-line order; repeatable</td><td></td></tr>
-                <tr><td><code>--arg value</code></td><td>an argument of the <code>--invoke</code> before it: <code>null</code>, <code>true</code> or <code>false</code>, an integer, a float, else a String</td><td></td></tr>
-                <tr><td><code>--port n</code></td><td>the port of every HTTP server the program starts, 0 to 65535; 0 picks a free one</td><td>the program's own</td></tr>
-                <tr><td><code>--max-instructions n</code></td><td>caps the VM at n instructions; a positive integer, VM only</td><td>no cap</td></tr>
-                <tr><td><code>--cc path</code></td><td>the C compiler of <code>--native</code></td><td><code>FROGLET_CC</code>, <code>CC</code>, clang, gcc, cc</td></tr>
+                <tr><td><code>--entry function</code></td><td>calls this function, which takes no parameter, after the top-level code</td><td>the manifest's <code>startup … function</code></td></tr>
+                <tr><td><code>--release</code></td><td>every optimization, as <code>frog build</code> does: slower to build, faster to run</td><td>a quick build</td></tr>
+                <tr><td><code>--cc compiler</code></td><td>the clang to use</td><td><code>FROGLET_CC</code>, <code>CC</code>, then clang</td></tr>
+                <tr><td><code>--clang</code></td><td>on Windows x86-64, where frog makes the program itself, has clang make it</td><td></td></tr>
+                <tr><td><code>--allow-capability c</code></td><td>lets the packages installed first have this <Xref page="security/capabilities">capability</Xref></td><td></td></tr>
+                <tr><td><code>--verbose</code></td><td>says what was compiled and what was used again</td><td></td></tr>
+                <tr><td><code>-- argument…</code></td><td>the program's own arguments: <code>cli.args()</code> of <Xref page="std/cli">std.cli</Xref></td><td></td></tr>
             </tbody>
         </table>
-        <p>
-            Usage errors exit with 64: two tiers at
-            once, <code>--max-instructions</code> with <code>--il</code> or <code>--native</code> (they have no
-            budget), <code>--invoke</code> with <code>--native</code> (the C backend runs one function),
-            an <code>--arg</code> before any <code>--invoke</code>, a port out of
-            range, <code>--tracy</code> with <code>--vm</code> or <code>--il</code>. The install options apply to the
-            install before the
-            run: <code>--allow-new</code>, <code>--allow-capability</code>, <code>--allow-signer-change</code>, the
-            compilers <code>--cxx</code> and <code>--cargo</code>, and <code>--from-source</code>, <code>--prebuilt</code>, <code>--allow-network-build</code>; the
-            capabilities a package may use are explained in <Xref page="security/capabilities">Capabilities</Xref>.
-        </p>
 
-        <h2>An entry function and events</h2>
+        <h2>An entry function</h2>
         <p>
-            This program declares two events and a function, and its top-level code prints one line:
+            This program declares a function, and its top-level code prints one line:
         </p>
-        <Example id="tools/frog/run/events"/>
+        <Example id="tools/frog/run/entry"/>
         <p>
-            <code>--entry</code> calls the function after the top-level code and prints what it returns, on every
-            tier, so that the tiers can be compared. <code>--invoke</code> dispatches events, each with the arguments
-            that follow it:
+            <code>--entry</code> calls the function after the top-level code. When it returns an Int, that number is the
+            program's <Term id="exit-code">exit code</Term>; any other result is dropped. A function called <code>main</code> is like the
+            others: it runs only when <code>--entry</code> or the manifest names it.
         </p>
-        <Code text={"frog run main.flet --entry answer\ntop-level code runs first\n42\n\nfrog run main.flet --invoke tick --arg 0.5 --invoke quit\ntop-level code runs first\ntick 0.5\nbye\n\nfrog run main.flet --il --entry answer\ntop-level code runs first\n42"}/>
+        <Code text={"$ frog run main.flet --entry answer\ntop-level code runs first\n$ echo $?\n42"}/>
         <p>
-            Dispatching stops at the first handler that fails. An argument of the wrong type is a runtime error, and
-            so is an entry function that does not exist:
+            A function that does not exist, or that takes a parameter, is refused before the program starts:
         </p>
-        <Code text={"frog run main.flet --invoke tick --arg hello\ntop-level code runs first\nerror FLET2005: Parameter 'dt' expects 'Float', but received 'String'.\n   --> main.flet:10:1\n   |\n10 | on tick(dt) {\n   | ^^^^^^^^^^^^^\nerror: Runtime error\n\nfrog run main.flet --entry nope\ntop-level code runs first\nerror FLET4008: Froglet function 'nope' was not found.\n  --> main.flet:1:1\n  |\n1 | event tick(dt: Float)\n  | ^\nerror: Runtime error"}/>
+        <Code text={"frog run main.flet --entry nope\nerror FLET4008: there is no function 'nope' to start from: --entry or project.pad's 'startup' names it, and this program does not declare it."}/>
 
-        <h2>The tiers</h2>
+        <h2>A native program, built and kept</h2>
         <p>
-            A <Term id="tier">tier</Term> is a way of running the same program. The VM is the default and runs
-            everything; the other two are faster and take less. Nothing runs half on one tier and half on
-            another: <Xref page="backends/index">Backends</Xref> and <Xref page="book/appendix-c-tiers">Appendix C</Xref> say
-            what each one takes.
-        </p>
-        <ul>
-            <li><strong>VM</strong> (<code>--vm</code>): the bytecode virtual machine. It is the only tier that
-                honours <code>--max-instructions</code>.</li>
-            <li><strong>IL</strong> (<code>--il</code>): the program compiled to .NET IL and optimised by the JIT. It
-                covers typed code; a construct it cannot compile is refused with a <code>FLETIL</code> code, given
-                as <code>Detail:</code>.</li>
-            <li><strong>Native</strong> (<code>--native</code>): the whole program compiled to C with its runtime,
-                CCMEL, built with the C compiler and cached in <code>~/.frog/cache/native/</code>, so that the second
-                run starts at once. It runs the top-level code, then the entry function: the
-                one <code>--entry</code> or the manifest names, else a <code>main</code> without parameters that the
-                file declares. That function must take no parameter, and only nothing, an integer, a float or a Bool
-                can
-                be printed as its result. A Froglet error ends the program with the VM's report and exit code 2;
-                the native program has no source positions yet, so the report suggests <code>frog run --vm</code> to
-                see the line. <Xref page="backends/native">The native backend</Xref> has the details.</li>
-        </ul>
-        <p>
-            When a tier refuses a program, <code>frog</code> says why in plain words: for the native tier, the
-            backend's code and message (such as <code>FLETC1513</code>), the function and line where it stopped,
-            and <code>frog explain</code> with that code. On a terminal it then asks <code>Run it on the VM instead?
-            [Y/n]</code>, yes by default; elsewhere it prints the command and exits with 1:
-        </p>
-        <Code text={"error: The IL tier cannot compile this program yet\n  The IL tier covers typed code; a program it refuses runs unchanged on the VM.\n  Detail: …\n  → The VM runs every Froglet program: frog run main.flet --vm"}/>
-        <p>
-            The native tier finds its compiler in this
-            order: <code>--cc</code>, then <code>FROGLET_CC</code>, then <code>CC</code>, then the first of clang, gcc
-            and cc on the PATH. A compiler named by <code>--cc</code> or <code>FROGLET_CC</code> that does not exist
-            is an error, never a silent fallback. Without any:
-        </p>
-        <Code text={"frog run main.flet --native\nerror: No C compiler found\n  The native backend builds the program with clang, gcc or cc (--cc,\n  FROGLET_CC or CC choose one).\n  On Windows: install LLVM (clang).\n  → The VM runs every Froglet program: frog run main.flet --vm"}/>
-        <p>
-            That run was made on a machine without a C compiler, which is why this page shows no native
-            output. <Xref page="backends/c-compilers">C compilers</Xref> lists the compilers that work and how to
-            install them. <code>FROGLET_MIMALLOC=1</code> builds the native program on the mimalloc allocator instead
-            of the C library's (<Xref page="perf/memory">memory in practice</Xref>).
+            <code>frog run</code> makes a <Xref page="backends/native">native program</Xref> and starts it. It keeps the
+            result in <code>~/.frog/cache/</code>: while nothing has changed, the next run starts the same program at
+            once, and after an edit only the changed parts are compiled again. Several parts compile at the same time, as many as
+            the processors and the free memory allow; <code>FROG_JOBS</code> sets the number.
         </p>
         <p>
-            A native build is cut into parts that are compiled in parallel and kept, so after an edit only the changed
-            parts compile. The frog written in Froglet compiles as many at once as the processors and the free memory
-            allow; <code>FROG_JOBS</code> sets the number. In the frog written in C# the variable
-            is <code>FROGLET_NATIVE_JOBS</code>, one part per core by default, and <code>--native --dev</code> builds
-            faster, for slower code.
+            It needs clang, except on Windows x86-64: <code>--cc</code>, then <code>FROGLET_CC</code>, then <code>CC</code>, then
+            the clang of the PATH. Without one, frog says how to install it and exits with 1:
         </p>
-
-        <h2>Instruction budgets</h2>
+        <Code text={"error: No C compiler found: frog run, frog test and frog build compile your program with clang, and `clang` is not on PATH (frog check and frog build --bytecode need none). Install it, then run `frog doctor`:\n  Linux:   sudo apt install clang   (Fedora: sudo dnf install clang)\n  macOS:   xcode-select --install\n  Windows: winget install LLVM.LLVM, and the Visual Studio Build Tools (C++ workload) for the linker and headers"}/>
         <p>
-            <code>frog run</code> has no instruction cap: Ctrl+C stops a loop that never ends. (Programs embedded in
-            an application get a budget of one million instructions by default, meant for game scripts, which would
-            stop ordinary programs.) <code>--max-instructions</code> sets one on the VM. This site runs its examples
-            with a budget of ten million, so this one stops:
+            <Xref page="backends/c-compilers">C compilers</Xref> has the details.
         </p>
-        <Example id="tools/frog/run/runaway"/>
-        <p>
-            An exhausted budget is a runtime error, <code>FLET5001</code>, with exit code
-            2. <Xref page="reference/runtime/budgets">Budgets</Xref> has the rules.
-        </p>
-
-        <h2>Programs that serve HTTP</h2>
-        <p>
-            A program that starts an HTTP server (<code>include http;</code>) keeps running after its top-level
-            code: <code>frog run</code> runs the event loop on the program's one thread, the sockets post each request
-            to it, and each request is logged. Ctrl+C or SIGTERM stops every server cleanly (<code>Stopping the
-            server…</code>, <code>Server stopped.</code>) and the program ends normally, never in the middle of a
-            response. <code>--port</code> imposes the port of every server whatever the program asks for; 0 picks a
-            free one. The web template of <Xref page="tools/frog/new">frog new</Xref> serves on port 8080,
-            and <Xref page="std/http">std.http</Xref> documents the module.
-        </p>
-        <Code text={"frog run server.flet --port 0"}/>
+        <Note>
+            Nothing counts the instructions of a program: Ctrl+C stops a loop that never ends.
+        </Note>
 
         <h2>Exit codes</h2>
         <table>
             <thead><tr><th>Code</th><th>When</th></tr></thead>
             <tbody>
-                <tr><td>0</td><td>the program ran to its end (or its servers were stopped)</td></tr>
-                <tr><td>1</td><td>it does not compile; the file or the project is missing; a tier refused it and there was no terminal to ask; the native build failed; an install failed</td></tr>
-                <tr><td>2</td><td>a runtime error on any tier, an exhausted budget included</td></tr>
-                <tr><td>64</td><td>a wrong command line</td></tr>
-                <tr><td>other</td><td>a native program's own exit code, passed through</td></tr>
+                <tr><td>0</td><td>the program ran to its end</td></tr>
+                <tr><td>1</td><td>it does not compile; the file or the project is missing; there is no clang; an install failed</td></tr>
+                <tr><td>2</td><td>an error that nothing caught, while the program ran</td></tr>
+                <tr><td>64</td><td>an unknown option, or an option without its value</td></tr>
+                <tr><td>other</td><td>the program's own exit code, passed through</td></tr>
             </tbody>
         </table>
-        <Note>
-            <code>frog run</code> passes no command-line arguments to the program, and the program has no keyboard
-            input yet: a value it needs goes in the source, in an event's <code>--arg</code>, or in a file.
-        </Note>
-        <Warning>
-            The deprecated <code>froglet</code> command forwards to <code>frog run</code> with the same options
-            (<Xref page="tools/frog/overview">frog overview</Xref>).
-        </Warning>
+        <p>
+            Next: <Xref page="tools/frog/build">frog build</Xref>, for a program to give to somebody.
+        </p>
     </Page>;
 }

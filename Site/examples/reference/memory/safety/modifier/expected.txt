@@ -15,5 +15,6 @@ error FLET1233: The 'ref' modifier is only valid for a ref function argument.
   |
 6 | print(1 + ref score)
   |           ^^^
-error: Compilation failed: 3 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 3 error(s)
+help: Froglet's rules in one page: frog brief

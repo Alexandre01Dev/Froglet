@@ -56,7 +56,8 @@ export fun App(): Node {
 
         <h2>Arithmetic</h2>
         <p>
-            <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code> and <code>%</code> take two numbers; <code>+</code> also joins two Strings. The prefix <code>-</code> negates a number and the
+            <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code> and <code>%</code> take two numbers; <code>+</code> also joins two Strings, and <code>"-" * 3</code> repeats
+            one, as <code>"-".repeat(3)</code> does. The prefix <code>-</code> negates a number and the
             prefix <code>+</code> leaves it as it is.
         </p>
         <ul>
@@ -69,8 +70,10 @@ export fun App(): Node {
             <li>Int arithmetic is checked: a result outside the 64-bit range stops the program
                 with <Diag code="FLET2003"/>. It never wraps.</li>
             <li>A zero divisor for <code>/</code> or <code>%</code> stops the program with <Diag code="FLET2002"/>, for
-                Floats as for Ints: no operation produces an infinity or NaN.</li>
-            <li>Operands of known types that do not fit are <Diag code="FLET1224"/>: a String and a number, two Strings
+                Floats as for Ints. A Float result too large to hold is an infinity.</li>
+            <li>To repeat a String, write it first; the count is a literal or a variable declared <code>Int</code>.
+                After <code>var n = 3</code>, <code>"-" * n</code> stops the program (<Diag code="FLET2001"/>), and <code>"-".repeat(n)</code> works.</li>
+            <li>Operands of known types that do not fit are <Diag code="FLET1224"/>: a number added to a String, two Strings
                 with <code>-</code>. Untyped operands are checked when the line runs: <Diag code="FLET2001"/>. Join a
                 value to a String with interpolation or <code>str</code>.</li>
         </ul>
@@ -83,15 +86,18 @@ export fun App(): Node {
         <h2>Comparison</h2>
         <p>
             <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code> and <code>&gt;=</code> compare two numbers, an
-            Int and a Float by value, and give a Bool. They do not compare Strings (<Diag code="FLET1224"/>, or <Diag code="FLET2001"/> for untyped values); compare Strings with their methods
-            (<Xref page="reference/types/text">String and Char</Xref>).
+            Int and a Float by value, and give a Bool. On Strings they
+            are <Diag code="FLET1224"/> (<Xref page="reference/types/text">String and Char</Xref>). Untyped values are
+            looked at when the line runs: two numbers compare, and so do two Strings, by UTF-16 code unit; anything
+            else is <Diag code="FLET2001"/>.
         </p>
 
         <h2>Equality</h2>
         <p>
-            <code>==</code> and <code>!=</code> take any two values and never fail. Values of different types are
+            <code>==</code> and <code>!=</code> take any two values and never stop a program. Values of different types are
             unequal (<code>3 == "3"</code> is false), except numbers, compared by value
-            (<code>1 == 1.0</code> is true).
+            (<code>1 == 1.0</code> is true). Only values with a unit are strict: <code>1s == 1</code> does not compile
+            (<Xref page="reference/types/units">Units and newtypes</Xref>).
         </p>
         <table>
             <thead><tr><th>Values</th><th>Equal when</th></tr></thead>
@@ -113,9 +119,8 @@ export fun App(): Node {
         <ul>
             <li><code>&amp;&amp;</code> and <code>||</code> evaluate their right operand only when the left one does
                 not decide the result. <code>!</code> negates.</li>
-            <li>The result is always a Bool. The operands are tested for truth: <code>false</code>, <code>null</code>, <code>0</code>, <code>0.0</code>, <code>""</code>, an empty List and an empty Map are false, every other
-                value is true. Strict code requires Bool operands
-                (<Xref page="reference/types/bool">Bool</Xref>).</li>
+            <li>The result is always a Bool. The operands are tested for truth: <code>false</code>, <code>null</code>, <code>0</code>, <code>0.0</code>, <code>""</code> and an empty collection are false, every other
+                value is true (<Xref page="reference/types/bool">Bool</Xref>).</li>
             <li>A test on the left narrows the right operand: after <code>s != null &amp;&amp;</code> and <code>s == null ||</code>, <code>s</code> is not null; after <code>x is T &amp;&amp;</code>,
                 it is a <code>T</code> (<Xref page="reference/expressions/casts">Casts and is</Xref>).</li>
         </ul>
@@ -158,14 +163,5 @@ export fun App(): Node {
         </ul>
         <Example id="reference/expressions/operators/no-ternary"/>
         <Example id="reference/expressions/operators/range-outside-for"/>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM and typed IL give the same results for every example on this page; typed IL words the message
-                of <Diag code="FLET2002"/> differently. The native C runtime checks overflow and zero divisors as the VM
-                does, with the same codes.</li>
-            <li>web: the operators compile to JavaScript; the sized numbers (<code>Int32</code> and the others) are
-                refused (<Diag code="FLETJS003"/>).</li>
-        </ul>
     </Page>;
 }

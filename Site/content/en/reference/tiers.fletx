@@ -1,127 +1,64 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+import site.{Page, Example, Xref, Diag, Term};
 
 export fun App(): Node {
     return <Page needs={["reference/notation"]}>
         <p>
-            One Froglet program runs on several tiers. The VM is the reference: every program the compiler accepts
-            runs there. The other tiers compile a part of the language, and refuse the rest with a code of their own
-            family before the program runs, never halfway through it. This page gathers what each tier supports and
-            refuses; each page of the Reference ends with the limits of its own forms, and the backends are described
-            in <Xref page="backends/matrix">Support matrix</Xref>.
+            A <Term id="tier">tier</Term>, also called a backend, is one way to run a Froglet program. The rules of the
+            language and their codes are the same for all of them. A tier can lack something, and a few programs do not
+            get the same answer everywhere: both are listed below. Which part of the language and of the library each
+            tier has is in <Xref page="backends/matrix">Support matrix</Xref>; how to choose one is
+            in <Xref page="backends/index">Backends</Xref>.
         </p>
         <table>
-            <thead><tr><th>Tier</th><th>Run by</th><th>A refusal</th><th>Codes</th></tr></thead>
+            <thead><tr><th>Tier</th><th>Made by</th><th>When the program uses what it lacks</th></tr></thead>
             <tbody>
-                <tr><td>VM</td><td><code>frog run</code></td><td>none: the reference behaviour</td><td>FLET</td></tr>
-                <tr><td>typed IL</td><td><code>frog run --il</code>; a host's choice</td><td><code>frog run --il</code> stops and offers the VM; a host keeps the module on the VM</td><td><Xref page="reference/diagnostics/il">FLETIL</Xref></td></tr>
-                <tr><td>native C</td><td><code>frog run --native</code>, <code>frog build --lib</code></td><td>the whole program is refused when it is built</td><td><Xref page="reference/diagnostics/native">FLETC</Xref></td></tr>
-                <tr><td>web</td><td><code>frog build --target web</code></td><td>the whole module is refused when it is built</td><td><Xref page="reference/diagnostics/web">FLETJS</Xref></td></tr>
-                <tr><td>WebAssembly</td><td>no backend of its own</td><td>those of native C</td><td>FLETC</td></tr>
+                <tr><td><Xref page="backends/native">native program</Xref></td><td><code>frog run</code>, <code>frog build</code></td><td>it is built, and stops with <Diag code="FLET3001"/> if it gets there</td></tr>
+                <tr><td><Xref page="ffi/c-library">library</Xref></td><td><code>frog build --lib</code></td><td>as a native program; an exported function whose types cannot cross to C is refused (<Diag code="FLETC1515"/>)</td></tr>
+                <tr><td><Xref page="backends/js">web page</Xref></td><td><code>frog build --target web</code></td><td>a module that a page cannot have, such as <code>std.fs</code>, is refused (<Diag code="FLET1725"/>); for a function, frog warns, and the program stops with <Diag code="FLET3301"/> if it gets there</td></tr>
+                <tr><td><Xref page="backends/vm">bytecode</Xref></td><td><code>frog build --bytecode</code></td><td>FletVm, the virtual machine that runs it, refuses to open the program (<Diag code="FLETVM02"/>)</td></tr>
             </tbody>
         </table>
+
+        <h2>What is the same</h2>
         <ul>
-            <li>The front end is shared: parsing, names, types, the checker's rules and their FLET codes are the same for
-                every tier. A tier adds refusals; it never accepts a program the checker refused.</li>
-            <li>An accepted program gives the same output and the same run-time codes on every tier that compiles it.
-                The messages may differ: typed IL writes <code>error: Runtime error</code>, then <code>{"<generated-il>:1:1 CODE: message"}</code>.
-                The exceptions are listed below.</li>
-            <li>Every tier compares two Ints exactly, beyond 2<sup>53</sup> too.</li>
-            <li>The VM charges an instruction budget when one is given; the other tiers have their own (<Xref page="reference/runtime/budgets">Budgets</Xref>).</li>
+            <li>Arithmetic: an Int is exact to its 64 bits, two Ints compare exactly beyond 2<sup>53</sup>, an overflow
+                is <Diag code="FLET2003"/> and a division by zero <Diag code="FLET2002"/>.</li>
+            <li>Text: numbers, records and collections are written the same way.</li>
+            <li>The order in which a Map, a Set or a sorted collection is walked.</li>
+            <li>Copies of structs, sharing of objects, and what a closure keeps.</li>
         </ul>
-        <Note>
-            The page's runner runs the VM and typed IL. The native and web examples are shown with the output
-            of <code>frog run --native</code> (clang) and of <code>frog build --target web</code> run with Node.js.
-        </Note>
         <Example id="reference/tiers/same-result"/>
-        <Example id="reference/tiers/same-result-il"/>
-        <Example id="reference/tiers/compare-vm"/>
-        <Example id="reference/tiers/compare-il"/>
 
-        <h2>What each tier supports</h2>
-        <p>
-            A cell says what the tier does with a program that uses the row's form; yes means as on the VM.
-        </p>
+        <h2>What differs</h2>
         <table>
-            <thead><tr><th>Form</th><th>VM</th><th>typed IL</th><th>native C</th><th>web</th><th>Rules</th></tr></thead>
+            <thead><tr><th>The program</th><th>Native program</th><th>Web page</th><th>To get one answer</th></tr></thead>
             <tbody>
-                <tr><td>Int, Float, arithmetic, overflow <Diag code="FLET2003"/></td><td>yes</td><td>yes</td><td>yes</td><td>yes: an Int is a number or a BigInt</td><td><Xref page="reference/types/numbers">Numeric types</Xref></td></tr>
-                <tr><td>sized numbers (<code>Int32</code> and the others)</td><td>checked at contracts</td><td>computed at their width</td><td>stored at their width</td><td><Diag code="FLETJS003"/></td><td><Xref page="reference/types/numbers">Numeric types</Xref></td></tr>
-                <tr><td>String, interpolation, units</td><td>yes</td><td>yes</td><td>yes</td><td>yes; <code>Length</code> refused</td><td><Xref page="reference/types/text">Text</Xref></td></tr>
-                <tr><td>List and Map: literals, indexing, iteration</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td><Xref page="reference/expressions/collections">Collections</Xref></td></tr>
-                <tr><td>slices</td><td>yes</td><td>yes</td><td>yes</td><td><Diag code="FLETJS002"/></td><td><Xref page="reference/expressions/collections">Collections</Xref></td></tr>
-                <tr><td>Set, Deque, PriorityQueue, sorted and persistent collections</td><td>yes</td><td>yes</td><td>keys Int or String only (<Diag code="FLETC1513"/>)</td><td><Diag code="FLETJS002"/></td><td><Xref page="reference/types/collections">Collections</Xref></td></tr>
-                <tr><td>records, enums, <code>with</code>, <code>match</code></td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td><Xref page="reference/items/records">Records</Xref></td></tr>
-                <tr><td>classes, interfaces, <code>using</code></td><td>yes</td><td>yes</td><td>yes, with limits (<Diag code="FLETC1502"/>)</td><td><Diag code="FLETJS002"/></td><td><Xref page="reference/items/classes">Classes</Xref></td></tr>
-                <tr><td>structs</td><td>yes</td><td>yes</td><td>with limits (<Diag code="FLETC1501"/>, <Diag code="FLETC1502"/>)</td><td><Diag code="FLETJS002"/></td><td><Xref page="reference/items/structs">Structs</Xref></td></tr>
-                <tr><td>functions, lambdas, closures</td><td>yes</td><td>yes; a capturing entry point runs on the VM</td><td>yes</td><td>yes</td><td><Xref page="reference/expressions/lambdas">Anonymous functions</Xref></td></tr>
-                <tr><td>generic functions and records</td><td>yes</td><td>yes</td><td>where it has a layout (<Diag code="FLETC1510"/>)</td><td>yes</td><td><Xref page="reference/types/generics">Generics</Xref></td></tr>
-                <tr><td><code>ref</code> parameters and aliases</td><td>yes</td><td>yes</td><td>not to a global (<Diag code="FLETC1511"/>)</td><td>yes</td><td><Xref page="reference/memory/safety">Reference safety</Xref></td></tr>
-                <tr><td><code>try</code>, <code>catch</code>, <code>finally</code>, error classes</td><td>yes</td><td>yes</td><td>yes</td><td><Diag code="FLETJS002"/>; an uncaught throw stops the program</td><td><Xref page="reference/statements/try">try</Xref></td></tr>
-                <tr><td>Result and <code>?</code></td><td>yes</td><td>yes</td><td>yes</td><td>refused in a signature (<Diag code="FLETJS006"/>)</td><td><Xref page="reference/types/optional-result">Optional and Result</Xref></td></tr>
-                <tr><td>source events, <code>emit</code></td><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td><Xref page="reference/items/events">Events</Xref></td></tr>
-                <tr><td>a member of a value typed <code>Any</code></td><td>yes</td><td>yes</td><td>yes</td><td><Diag code="FLETJS007"/></td><td><Xref page="reference/types/any">Any</Xref></td></tr>
-                <tr><td><code>async</code>, <code>await</code>, Futures, std.sync, std.actors</td><td>yes</td><td>stays on the VM (<Diag code="FLETIL1407"/>)</td><td><Diag code="FLETC1502"/>, <Diag code="FLETC1503"/></td><td><Diag code="FLETJS010"/></td><td><Xref page="reference/concurrency/async">async</Xref></td></tr>
-                <tr><td>workers and channels</td><td>yes</td><td><code>Worker.spawn</code> fails at run time (<Diag code="FLET2028"/>)</td><td><Diag code="FLETC1530"/></td><td><Diag code="FLETJS001"/></td><td><Xref page="reference/concurrency/workers">Workers</Xref></td></tr>
-                <tr><td><code>extern</code> functions</td><td>yes</td><td>yes</td><td>yes</td><td><Diag code="FLETJS002"/></td><td><Xref page="reference/items/extern">extern</Xref></td></tr>
-                <tr><td>instruction budget</td><td><code>--max-instructions</code></td><td>a host's mode</td><td>with <code>-DFROGLET_FUEL</code></td><td>none</td><td><Xref page="reference/runtime/budgets">Budgets</Xref></td></tr>
+                <tr><td>gives a function an <Xref page="reference/types/any">Any</Xref> of the wrong type, or returns one</td><td>goes on with the value as it is</td><td><Diag code="FLET2005"/>, <Diag code="FLET2006"/></td><td>put it in a typed variable first (below)</td></tr>
+                <tr><td>gives an Int too large to a parameter such as <code>UInt8</code></td><td>goes on with the Int</td><td><Diag code="FLET2005"/></td><td>the same</td></tr>
+                <tr><td>gives an Int to a <code>Float</code> parameter, returns one as a <code>Float</code>, or writes one as the default of a <code>Float</code> field</td><td>it stays an Int: <code>x / 2</code> is 1 for 3</td><td>it becomes a Float: 1.5</td><td>write <code>3.0</code>, or <code>Float(n)</code></td></tr>
+                <tr><td>reaches the end of a function that promises a result, or returns <code>null</code> where <Xref page="reference/types/inference">the inferred result</Xref> is an <code>Int</code></td><td>goes on with <code>null</code></td><td><Diag code="FLET2006"/></td><td>return on every path, or write <code>Int?</code></td></tr>
+                <tr><td>calls a value that is not a function, or with the wrong count of arguments</td><td><Diag code="FLET2005"/></td><td><Diag code="FLET2028"/>, <Diag code="FLET2029"/></td><td>give the value a <Xref page="reference/types/functions">function type</Xref></td></tr>
+                <tr><td>prints an object whose class has no <code>toString</code></td><td><Diag code="FLET9032"/></td><td><code>&lt;Plain #1&gt;</code></td><td>write <code>toString</code></td></tr>
+                <tr><td>shows a text of more than 16 370 characters</td><td>all of it</td><td>cut there</td><td>join texts with <code>+</code></td></tr>
+                <tr><td>gives <code>Int</code> or <code>Float</code> a text of digits held in an <code>Any</code></td><td>the number</td><td><Diag code="FLET3002"/></td><td><Xref page="reference/types/conversions">read the digits</Xref></td></tr>
+                <tr><td>reads <code>word[-1]</code> on a String</td><td><Diag code="FLET2501"/></td><td>the last character</td><td><code>word[word.length - 1]</code></td></tr>
+                <tr><td>compares a named function with itself, <code>jump == jump</code></td><td>false</td><td>true</td><td>compare a variable that holds it</td></tr>
+                <tr><td>ends on an error that nothing catches, and has a handler for <code>runtime.error</code></td><td>the handler runs first</td><td>it does not run</td><td>catch the error with <Xref page="reference/statements/try">try</Xref></td></tr>
             </tbody>
         </table>
-
-        <h2>typed IL</h2>
-        <ul>
-            <li>Typed code becomes .NET IL: numbers and Bools unboxed, records as .NET structs, each variable with one
-                IL type. Code it cannot type is refused with a FLETIL code: <code>frog run --il</code> stops
-                and offers the VM; a host runs that module on the VM, the others on IL.</li>
-            <li>Typed IL computes a sized number at its own width: a sum of two Int32 values that leaves the range
-                fails with <Diag code="FLET2003"/>, where the VM gives the Int and fails only at an Int32 contract.</li>
-            <li>A global whose value changes type has no IL type (<Diag code="FLETIL1304"/>); async code and the modules
-                that use std.sync, std.actors or std.streams stay on the VM (<Diag code="FLETIL1407"/>).</li>
-            <li><code>Worker.spawn</code> is not refused when the program compiles: called from typed IL it fails
-                with <Diag code="FLET2028"/>. A worker's own function may run on typed IL (<Xref page="reference/concurrency/workers">Workers</Xref>).</li>
-            <li>Unbounded recursion ends the process with a .NET stack overflow, without a FLET code (<Xref page="reference/runtime/budgets">Budgets</Xref>).</li>
-        </ul>
-        <Example id="reference/tiers/sized-vm"/>
-        <Example id="reference/tiers/sized-il"/>
-        <Example id="reference/tiers/il-refuses"/>
-
-        <h2>native C</h2>
-        <ul>
-            <li>The program becomes C compiled by clang, gcc or cc (<code>--cc</code>, <code>FROGLET_CC</code> or <code>CC</code> chooses).
-                Without a compiler <code>frog run --native</code> stops and offers the VM.</li>
-            <li>A value is a 16-byte tagged union; objects, records and closures are counted, with a cycle
-                collector (<Xref page="reference/memory/reference-counting">Reference counting</Xref>).</li>
-            <li>Refused: async code (<Diag code="FLETC1502"/>, <Diag code="FLETC1503"/>), a program that spawns a worker or
-                makes a channel (<Diag code="FLETC1530"/>), values it has no layout for, among them some generic
-                functions (<Diag code="FLETC1510"/>).</li>
-        </ul>
-        <Example id="reference/tiers/native-numbers"/>
-        <Example id="reference/tiers/native-generic"/>
-        <Example id="reference/tiers/native-ref-global"/>
-
-        <h2>web</h2>
-        <ul>
-            <li>The module becomes plain JavaScript, with no WebAssembly. An Int is a JavaScript number while it is a
-                safe integer and a BigInt beyond, so arithmetic stays exact and an overflow past 64 bits
-                is <Diag code="FLET2003"/>; a Float whose type is known only at run time is boxed, so 2 and 2.0 stay apart.
-                The details are in <Xref page="backends/js">JavaScript</Xref>.</li>
-            <li>Refused: the sized numbers (<Diag code="FLETJS003"/>); try, classes, structs, extern, Set and the
-                other collections but List and Map, slices (<Diag code="FLETJS002"/>); async code (<Diag code="FLETJS010"/>);
-                a host function with no JavaScript implementation, <code>Worker</code> among them (<Diag code="FLETJS001"/>);
-                a member read on a value of unknown type (<Diag code="FLETJS007"/>).</li>
-            <li>No instruction budget; <code>throw</code>, <code>panic</code> and <code>assert</code> stop the program.</li>
-        </ul>
-        <Example id="reference/tiers/web-numbers"/>
-        <Example id="reference/tiers/web-sized"/>
-        <Example id="reference/tiers/web-class"/>
-        <Example id="reference/tiers/web-result"/>
-        <Example id="reference/tiers/web-unknown-member"/>
-
-        <h2>WebAssembly</h2>
         <p>
-            There is no WebAssembly backend: the route is the native C output compiled to <code>wasm32</code>, with the
-            limits of native C. Where it stands is in <Xref page="backends/wasm">WebAssembly</Xref>.
+            A typed variable is checked everywhere, so it is the place to check a value that comes from outside:
+        </p>
+        <Example id="reference/tiers/typed-first"/>
+
+        <h2>FletVm is stricter</h2>
+        <p>
+            In FletVm, a value of the wrong type stops at the parameter or the result that it reaches, as in a page.
+            Two forms that the others accept are refused when the bytecode is made: <code>word[0]</code> on a String
+            (<Diag code="FLET2503"/>), and a lambda without the types of its parameters, given to a function that expects
+            a typed one (<Diag code="FLET2005"/>). <code>frog check --bytecode</code> finds both, and rewrites the line for you.
         </p>
     </Page>;
 }

@@ -1,0 +1,7 @@
+project frogcam {
+    include std
+    platforms desktop, mobile, phone, web
+    capability camera "Photograph the frogs of your pond."
+    app { id = "org.example.frogcam", orientation = [sideways] }
+    ios { min-oss = "26.0" }
+}

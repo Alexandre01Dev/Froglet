@@ -1,5 +1,5 @@
 include std.process as process;
 
-var code = process.run("git", ["--version"])
-print("git exited with", code)
-print("a failing command:", process.run("git", ["no-such-command"]))
+var code = process.run("echo", ["a frog", "and a fly"])
+print("echo ended with", code)
+print("a command that fails:", process.run("false"))

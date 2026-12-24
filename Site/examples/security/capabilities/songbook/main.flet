@@ -1,0 +1,5 @@
+include std.fs as fs;
+
+fs.createFolder("songs");
+fs.writeText("songs/moss.txt", "Croak, croak, the moon is up.");
+print(fs.readText("songs/moss.txt"));

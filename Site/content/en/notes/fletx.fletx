@@ -1,6 +1,6 @@
 // covers: examples.fletx.examples
 include std.dom;
-import site.{Page, Example, Diag, Code, Note, Warning, Xref};
+import site.{Page, Example, Diag, Code, Note, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/dom"]}>
@@ -61,19 +61,14 @@ export fun App(): Node {
             or it does not compile.
         </p>
 
-        <Warning>
-            The web build does not take everything the virtual machine runs yet: list slices
-            and <code>try</code> are refused with <code>FLETJS002</code>. The click above copies the list with a loop
-            for that reason.
-        </Warning>
         <p>
-            The fourth repository example, <code>styles</code>, gives its elements MOSS styles; it is on the
-            page MOSS styles. The rules of components, holes and events are
-            in fletx; state, derived values, effects and stores
-            in State, derived values, effects and stores.
+            The fourth repository example, <code>styles</code>, gives its elements styles written in MOSS
+            (<Xref page="web/moss">Styles with MOSS</Xref>). The rules of components, holes and events are
+            in <Xref page="web/components">Components</Xref>; those of state, derived values, effects and stores
+            in <Xref page="web/state">State</Xref>.
         </p>
         <p>
-            More: Building a user interface with fletx and MOSS in the Book; fletx, State, derived values, effects and stores and Keyed lists and forms; <Xref page="reference/expressions/markup">Markup expressions</Xref> in the Reference; <Xref page="std/ui">std.ui</Xref>.
+            More: <Xref page="book/24-web-and-compute">Froglet on the web</Xref> in the Book; <Xref page="reference/expressions/markup">Markup expressions</Xref> in the Reference; <Xref page="std/ui">std.ui</Xref>.
         </p>
     </Page>;
 }

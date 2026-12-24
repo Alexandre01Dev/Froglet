@@ -1,0 +1,163 @@
+// from: c94f4070
+// covers: std.json std.json-bounds std.json.decode std.json.encode std.json.encode~e std.json~d
+include std.dom;
+import site.{Page, Example, Code, Note, Diag, Xref};
+
+// Two files side by side where the page is wide enough for both, one under the other elsewhere. The letters are a little smaller
+// than in the other blocks, so that more pairs fit.
+fun Pair(children: List<Node>): Node {
+    return <div style="display: flex; flex-wrap: wrap; gap: 0 14px; zoom: .88">{children}</div>;
+}
+
+// A file with its name above it. Its text is copied from the program that was run.
+fun File(name: String, text: String): Node {
+    return <div style="flex: 1 1 auto; min-width: 0; max-width: 100%">
+        <p style="margin-bottom: -12px">{if (name.contains(".")) <code>{name}</code> else <strong>{name}</strong>}</p>
+        <Code text={text}/>
+    </div>;
+}
+
+export fun App(): Node {
+    return <Page needs={["std/prelude"]}>
+        <p>
+            <code>std.json</code> change un texte JSON en records, en listes et en dictionnaires, et les écrit à nouveau
+            en texte. Il peut aussi rendre le texte sous la forme d’un <code>Json</code>, une valeur que l’on parcourt
+            membre par membre. Il ne demande aucune capacité, et marche dans une page comme dans un programme natif.
+        </p>
+        <Pair>
+            <File name="Le texte JSON" text={"{\n    \"x\": 1,\n    \"y\": 2.5,\n    \"label\": null\n}"}/>
+            <File name="Le record" text={"record Point {\n    x: Int,\n    y: Float,\n    label: String?\n}"}/>
+        </Pair>
+        <Code text={"include std.json as json;\n\nPoint point = json.decode<Point>(text);   // text to record\nString again = json.encode(point);        // and back"}/>
+        <p>Si vous découvrez JSON, commencez par <Xref page="notes/json">la page qui va pas à pas</Xref>.</p>
+
+        <h2>Les fonctions</h2>
+        <table>
+            <thead><tr><th>Fonction</th><th>Donne</th><th>Échoue</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"decode<T>(text: String | Json): T"}</code></td><td>une valeur de type T</td><td><Diag code="FLET2010"/>, avec l’endroit de la première valeur fausse ; <Diag code="FLET3303"/> si le texte n’est pas du JSON ; <Diag code="FLET3306"/> avant que le programme tourne, pour un type qu’elle ne sait pas lire</td></tr>
+                <tr><td><code>{"encode<T>(value: T): String"}</code></td><td>la valeur en JSON, sans espaces</td><td><Diag code="FLET3306"/> avant que le programme tourne, pour un type qu’elle ne sait pas écrire ; <Diag code="FLET2010"/> au-delà de 256 niveaux</td></tr>
+                <tr><td><code>{"parse(text: String): Json"}</code></td><td>le document</td><td><Diag code="FLET3303"/> si le texte n’est pas du JSON ou dépasse une limite</td></tr>
+                <tr><td><code>{"tryParse(text: String): Json?"}</code></td><td>le document, ou null là où <code>parse</code> échouerait</td><td>jamais</td></tr>
+                <tr><td><code>{"quote(text: String): String"}</code></td><td>le texte en chaîne JSON, guillemets compris</td><td>jamais</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>include std.json;</code> sans nom donne les fonctions telles
+            quelles : <code>parse(text)</code>, <code>quote(text)</code>.
+        </p>
+        <Example id="std/json/alias-only"/>
+
+        <h2>decode</h2>
+        <Example id="std/json/decode"/>
+        <p>Le type entre chevrons est obligatoire. Il se compose de ceux-ci :</p>
+        <table>
+            <thead><tr><th>Type</th><th>Lit</th></tr></thead>
+            <tbody>
+                <tr><td><code>Int</code></td><td>un nombre entier sur 64 bits. <code>1.5</code>, <code>1e3</code> et <code>9223372036854775808</code> sont refusés</td></tr>
+                <tr><td><code>Float</code></td><td>n’importe quel nombre</td></tr>
+                <tr><td><code>Bool</code>, <code>String</code></td><td><code>true</code> et <code>false</code>, une chaîne</td></tr>
+                <tr><td><code>T?</code></td><td><code>null</code>, ou ce que lit <code>T</code>. Dans un record, le membre peut aussi manquer</td></tr>
+                <tr><td><code>{"List<T>"}</code></td><td>un tableau</td></tr>
+                <tr><td><code>{"Map<String, T>"}</code></td><td>un objet, dans l’ordre du texte. Si un nom se répète, le dernier l’emporte</td></tr>
+                <tr><td>un record</td><td>un objet, champ par champ. Les membres pour lesquels il n’a pas de champ sont ignorés</td></tr>
+                <tr><td><code>Json</code></td><td>n’importe quoi, gardé tel quel</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Le record doit être déclaré dans le même fichier, sans paramètres de type. Il peut se contenir lui-même.
+            Tout autre type est refusé avant que le programme tourne :
+        </p>
+        <Example id="std/json/decode-unsupported"/>
+        <h3>Un membre qui manque</h3>
+        <Example id="std/json/decode-missing"/>
+        <h3>Une valeur du mauvais type</h3>
+        <Example id="std/json/decode-wrong"/>
+        <p>
+            L’endroit part de <code>$</code>, le document entier. Les noms qui commencent
+            par <code>__jd</code> et <code>__jw</code> sont réservés au code que frog écrit
+            pour <code>decode</code> et <code>encode</code>.
+        </p>
+
+        <h2>encode</h2>
+        <Example id="std/json/encode-kinds"/>
+        <table>
+            <thead><tr><th>Type</th><th>Devient</th></tr></thead>
+            <tbody>
+                <tr><td><code>Int</code></td><td>ses chiffres</td></tr>
+                <tr><td><code>Float</code></td><td>le nombre le plus court qui redonne le même Float : <code>2</code>, <code>0.1</code>, <code>1E+20</code>. NaN et les infinis sont <code>null</code></td></tr>
+                <tr><td><code>Bool</code>, <code>String</code></td><td><code>true</code> ou <code>false</code>, la chaîne avec ses échappements</td></tr>
+                <tr><td><code>T?</code></td><td><code>null</code>, ou ce qu’écrit <code>T</code>. Un champ null est écrit lui aussi</td></tr>
+                <tr><td><code>{"List<T>"}</code></td><td>un tableau</td></tr>
+                <tr><td><code>{"Map<String, T>"}</code></td><td>un objet, dans l’ordre du dictionnaire</td></tr>
+                <tr><td>un record</td><td>un objet avec tous les champs, dans l’ordre de la déclaration</td></tr>
+                <tr><td><code>Json</code></td><td>la même valeur, ses nombres au chiffre près, sans les espaces</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>decode</code> redonne ce qu’<code>encode</code> a écrit, sauf NaN et les infinis. Vous pouvez omettre
+            le type pour un <code>Int</code>, un <code>Float</code>, un <code>Bool</code>, un <code>String</code>,
+            un <code>Json</code> et un record du fichier. Une liste ou un dictionnaire en a besoin :
+        </p>
+        <Example id="std/json/encode-refused"/>
+        <p>
+            Des valeurs imbriquées sur plus de 256 niveaux sont l’erreur <Diag code="FLET2010"/>. Une liste qui se
+            contient elle-même s’arrête donc là, elle aussi.
+        </p>
+
+        <h2>Parcourir un Json</h2>
+        <Example id="std/json/parse-walk"/>
+        <table>
+            <thead><tr><th>Membre</th><th>Donne</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"get(name: String): Json?"}</code></td><td>un membre d’un objet, ou null. Le dernier, si un nom se répète</td></tr>
+                <tr><td><code>{"has(name: String): Bool"}</code></td><td>si l’objet a ce membre</td></tr>
+                <tr><td><code>{"at(index: Int): Json?"}</code></td><td>un élément d’un tableau, ou null</td></tr>
+                <tr><td><code>{"keys(): List<String>"}</code></td><td>les noms d’un objet, dans l’ordre du texte, une fois chacun</td></tr>
+                <tr><td><code>{"items(): List<Json>"}</code></td><td>les éléments d’un tableau</td></tr>
+                <tr><td><code>length: Int</code></td><td>le nombre d’éléments d’un tableau, de noms d’un objet, ou d’unités UTF-16 d’une chaîne</td></tr>
+                <tr><td><code>text: String</code></td><td>le texte d’une chaîne. Un nombre, <code>true</code>, <code>false</code> ou <code>null</code> comme ils sont écrits</td></tr>
+                <tr><td><code>int: Int</code></td><td>la partie entière d’un nombre, exacte sur 64 bits, 0 au-delà</td></tr>
+                <tr><td><code>float: Float</code></td><td>le Float le plus proche du nombre, un infini s’il est trop grand</td></tr>
+                <tr><td><code>bool: Bool</code></td><td>si la valeur est <code>true</code></td></tr>
+                <tr><td><code>isNull</code>, <code>isString</code>, <code>isNumber</code>, <code>isArray</code>, <code>isObject</code></td><td>la sorte de valeur</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Sur une valeur d’une autre sorte, un membre donne quelque chose de vide : 0, <code>false</code>, un texte
+            vide, une liste vide, ou null. Quand <code>get</code> ou <code>at</code> a donné null, l’appel suivant
+            arrête le programme : écrivez <code>?.</code> là où quelque chose peut manquer, comme
+            dans <code>doc.get("lake")?.text</code>.
+        </p>
+        <Example id="std/json/kinds"/>
+        <p>
+            Un nombre est gardé sous la forme de son texte : <code>int</code> lit donc 9007199254740993 exactement,
+            alors que <code>float</code> l’arrondit.
+        </p>
+        <Example id="std/json/numbers"/>
+
+        <h2>Un texte qui n’est peut-être pas du JSON</h2>
+        <Example id="std/json/try-parse"/>
+        <p>
+            Sur un tel texte, <code>parse</code> échoue avec <Diag code="FLET3303"/>. Il suffit d’une virgule après le
+            dernier élément, ou d’un nom sans guillemets :
+        </p>
+        <Example id="std/json/parse-error"/>
+        <p>
+            <code>parse</code> prend au plus 32 Mio de texte, 256 niveaux et un million de valeurs. Il lit le texte
+            entier ou échoue. Après « Not JSON », les mots du message dépendent de l’endroit où tourne le programme :
+            comparez plutôt le code.
+        </p>
+
+        <h2>quote</h2>
+        <p>
+            <code>quote</code> écrit une seule chaîne, pour un texte que vous assemblez
+            vous-même. <code>encode</code> fait ce travail pour une valeur entière.
+        </p>
+        <Example id="std/json/quote"/>
+        <p>
+            À lire ensuite : <Xref page="notes/json-tasks">Des tâches en JSON</Xref>,
+            et <Xref page="std/fs">std.fs</Xref> pour lire le texte dans un fichier.
+        </p>
+    </Page>;
+}

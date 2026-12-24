@@ -1,0 +1,117 @@
+// covers: dew.froglet.import dew.froglet.functions dew.froglet.structs-arrays dew.froglet.not-seen dew.froglet.defaults dew.froglet.what-a-build-carries dew.froglet.limit-matrix-default dew.froglet.limit-exported-functions dew.froglet.limit-names dew.froglet.limit-shared-structs dew.froglet.limit-small-numbers
+include std.dom;
+import site.{Page, Example, Live, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page needs={["shaders/index"]}>
+        <p>
+            A program imports a shader as it imports anything else. It gets a class, and each parameter of the shader is a field.
+            Change the field, and the next picture has the new value. Try the three buttons:
+        </p>
+        <Live example="shaders/froglet/dial-live"/>
+        <Example id="shaders/froglet/dial"/>
+        <p>
+            Look at <code>main.fletx</code>: <code>water.rings += 2.0</code> is all that a button does. The card keeps its program
+            and receives new numbers. Nothing is compiled again. Add a button that slows the water down, with a
+            parameter <code>speed: Float = 4.0</code> in <code>water.dew</code>.
+        </p>
+
+        <h2>The class of a shader</h2>
+        <p>
+            <code>{"import water.{Water};"}</code> reads <code>water.dew</code>, beside the program. The class takes the parameters without a default first,
+            then the others, so give them by name.
+        </p>
+        <table>
+            <thead><tr><th>In the .dew file</th><th>In Froglet</th><th>If you leave it out</th></tr></thead>
+            <tbody>
+                <tr><td><code>time: Float</code></td><td><code>Float</code></td><td>an error: it has no default</td></tr>
+                <tr><td><code>rings: Float = 14.0</code></td><td><code>Float</code></td><td>14.0</td></tr>
+                <tr><td><code>ink: Color = #7fd6c2</code></td><td><code>Color</code>, of <code>graphic.shader</code></td><td>that color</td></tr>
+                <tr><td><code>grain: Texture</code></td><td><code>Texture?</code></td><td>null</td></tr>
+                <tr><td><code>flies: Firefly[8]</code></td><td><code>{"List<Firefly>"}</code></td><td>an empty list</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>A default is made of numbers, colors, constants and <code>+ - * /</code>. With a function in it, such
+                as <code>sqrt(2.0)</code>, the import is refused (<Diag code="FLET1382"/>).</li>
+            <li>Import the types whose parts you read. Without <code>{"import graphic.shader.{Color};"}</code>, <code>water.ink.r</code> is not
+                found (<Diag code="FLET1213"/>).</li>
+            <li>Do not give the program the name of the shader's file: <code>water.flet</code> would import itself.</li>
+            <li>A mistake in the shader is shown on its line of the <code>.dew</code> file.</li>
+        </ul>
+        <p>
+            What the card must receive is in the program of the shader. Each number has its place, in bytes:
+        </p>
+        <Example id="shaders/froglet/places"/>
+        <p>
+            <code>dewModel</code> and <code>dewCamera</code> say where the object is and where it is seen from. The code that draws gives them. Yours
+            can be the one of <Xref page="web/webgl">WebGL2 and shaders in a page</Xref>, or the <code>main.flet</code> of these
+            examples. Every member of <code>Shader</code> and <code>Program</code> is in <Xref page="std/graphic-shader">graphic.shader</Xref>.
+        </p>
+
+        <h2>The same function on both sides</h2>
+        <p>
+            The raft floats on water that only the card draws. To know how high the water is, the program calls the same
+            function as the shader:
+        </p>
+        <Live example="shaders/froglet/raft-live"/>
+        <Example id="shaders/froglet/raft"/>
+        <p>
+            <code>wave</code> is written once, in <code>sea.dew</code>. The shader uses it for each pixel, and <code>move</code> for the raft, which is an ordinary
+            element of the page. Write <code>0.15</code> in place of <code>0.06</code>: the raft follows the higher waves.
+        </p>
+        <ul>
+            <li>Froglet can call an exported <code>fun</code>, and an exported shader that gives a value.</li>
+            <li>The function must not need the card: no surface, no texture, no <code>dFdx</code>, no <code>glsl</code> and no <code>on</code>.</li>
+            <li>Froglet counts with 64 bits and the card with 32. The last digits can differ, so do not compare them exactly.</li>
+        </ul>
+
+        <h2>A list of fireflies</h2>
+        <p>
+            A <code>struct</code> of the shader is a class too, and a list has the length that you want:
+        </p>
+        <Live example="shaders/froglet/fireflies-live"/>
+        <Example id="shaders/froglet/fireflies"/>
+        <p>
+            Set <code>count</code> to 6 in <code>main.fletx</code>. The shader has room for eight: a longer list is cut there. In a shorter one, the places
+            that are left keep what they had, so give the count too, as here.
+        </p>
+
+        <h2>What stays in the .dew file</h2>
+        <Example id="shaders/froglet/not-seen"/>
+        <p>
+            The constant is exported, but for other <code>.dew</code> files only. The same goes for a shader
+            with a <Term id="slot">slot</Term>, and for a function that needs the card. To have the color in Froglet, export a function that returns it.
+        </p>
+        <p>
+            Two <code>.dew</code> files cannot take a struct from each other: put it in a third one (<Diag code="FLET1303"/>).
+        </p>
+
+        <h2>What a build carries</h2>
+        <p>
+            The program has the finished text of its shaders in it, and does not need the <code>.dew</code> files when it runs. A page has the text for
+            WebGL2. A native program has that one and the <Term id="spir-v">SPIR-V</Term> for Vulkan, Metal and Direct3D.
+        </p>
+
+        <h2>What does not work yet</h2>
+        <p>
+            These are faults of the compiler. They concern only what Froglet sees of a shader: what the card gets is right. The
+            first six give wrong numbers without a message. The others stop the import.
+        </p>
+        <table>
+            <thead><tr><th>In the .dew file</th><th>What happens in Froglet</th><th>Until then</th></tr></thead>
+            <tbody>
+                <tr><td>a number below 0.0001, such as <code>0.00003</code></td><td>it is read as 3</td><td>write <code>0.0001</code> or more in what Froglet calls</td></tr>
+                <tr><td><code>normalize</code>, <code>log</code></td><td>wrong for a vector shorter than 1, and for a number below 1</td><td>calculate it in Froglet</td></tr>
+                <tr><td><code>mat3(m)</code>, of a <code>Mat4</code></td><td>it takes the first nine numbers, which are not the right ones</td><td>write <code>mat3(m[0].xyz, m[1].xyz, m[2].xyz)</code></td></tr>
+                <tr><td><code>v[i] = x</code> in a vector, when <code>i</code> is not a constant</td><td>the first part changes, whatever <code>i</code> is</td><td>use a list in place of the vector</td></tr>
+                <tr><td>a list copied into a <code>var</code>, then changed</td><td>the first list changes too</td><td>copy it element by element</td></tr>
+                <tr><td>a matrix with a default</td><td>the default is replaced by a matrix that changes nothing</td><td>give the matrix from Froglet</td></tr>
+                <tr><td><code>Float(b)</code> or <code>Int(b)</code>, of a Bool</td><td>the import fails</td><td>write <code>if (b) 1.0 else 0.0</code></td></tr>
+                <tr><td>a struct with a default</td><td>the import fails</td><td>give no default</td></tr>
+                <tr><td>an exported function with a list of vectors or structs, or that returns a struct with an Int, a Bool or a list</td><td>the import fails</td><td>do not export it, or return Floats and vectors</td></tr>
+                <tr><td>a shader called like something of <code>graphic.shader</code>, such as <code>Program</code> or <code>Target</code>; a parameter called <code>passes</code>, <code>program</code>, <code>write</code> or like a word of Froglet, such as <code>class</code></td><td>the import fails</td><td>choose another name</td></tr>
+            </tbody>
+        </table>
+    </Page>;
+}

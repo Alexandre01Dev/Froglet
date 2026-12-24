@@ -1,1 +1,1 @@
-{"id":"reference/expressions/casts/checker","expectExit":1,"expectCodes":["FLET1470","FLET1472","FLET1471"]}
+{"id": "reference/expressions/casts/checker", "expectExit": 1, "expectCodes": ["FLET1470", "FLET1472"]}

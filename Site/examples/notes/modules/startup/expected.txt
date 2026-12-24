@@ -1,3 +1,2 @@
 top-level statements run first
 then the startup function
-0

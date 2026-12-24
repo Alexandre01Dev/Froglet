@@ -1,0 +1,11 @@
+include std.dom;
+import main.{draw};
+import swell.{Swell};
+
+const swell = Swell(time: 0.0);
+
+export fun App(): Node {
+    return draw(swell, ground: true, tick: fun(seconds: Float) {
+        swell.time = seconds;
+    });
+}

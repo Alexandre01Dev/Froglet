@@ -16,16 +16,11 @@ error FLET1103: Expected ColonToken, found EqualsToken.
 1 | record Settings { volume: Int = 5 }
   |                               ^
 
-error FLET1103: Expected IdentifierToken, found EqualsToken.
-  --> main.flet:1:31
-  |
-1 | record Settings { volume: Int = 5 }
-  |                               ^
-
 error FLET1101: Expected a record field, found EqualsToken.
   --> main.flet:1:31
   |
 1 | record Settings { volume: Int = 5 }
   |                               ^
-error: Compilation failed: 5 errors
-  → frog explain FLET1101 shows why, with an example and its fix.
+
+error: Compilation failed: 4 error(s)
+help: Froglet's rules in one page: frog brief

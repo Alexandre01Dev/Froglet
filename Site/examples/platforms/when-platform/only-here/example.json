@@ -1,0 +1,8 @@
+{
+    "id": "platforms/when-platform/only-here",
+    "expectCodes": [
+        "FLET1215",
+        "FLET1299"
+    ],
+    "expectExit": 1
+}

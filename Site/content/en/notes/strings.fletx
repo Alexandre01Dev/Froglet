@@ -1,6 +1,6 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Xref};
+import site.{Page, Example, Diag, Xref};
 
 export fun App(): Node {
     return <Page needs={["notes/primitives"]}>
@@ -34,9 +34,8 @@ export fun App(): Node {
         </p>
         <Example id="notes/strings/concatenation-runtime-oops"/>
         <p>
-            The operator <code>+</code> never turns a number into text. Here the compiler lets the line through,
-            and the program stops when it reaches it; with a typed <code>Int count</code> the same mistake is
-            refused before the program runs.
+            The operator <code>+</code> never turns a number into text: the compiler refuses the line
+            with <Diag code="FLET1224"/> and writes the interpolated text to use instead.
         </p>
 
         <h2>Searching</h2>
@@ -69,7 +68,7 @@ export fun App(): Node {
         <h2>Formatting</h2>
         <Example id="notes/strings/formatting"/>
         <p>
-            There is no format function or padding method: build the text yourself. Strings have no indexing, no
+            There is no format function or padding method: build the text yourself. Strings have no
             ordering with <code>{"<"}</code> and no split either, so a loop over the text uses the methods above.
         </p>
 

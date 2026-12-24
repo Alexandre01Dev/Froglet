@@ -1,0 +1,6 @@
+fun onAnotherCore(work: worker fun(Int): Int): Int {
+    return Worker.spawn(work, 20).joinBlocking();
+}
+
+const extra = 5;
+print(onAnotherCore(fun(cm: Int): Int { return cm + extra; }));

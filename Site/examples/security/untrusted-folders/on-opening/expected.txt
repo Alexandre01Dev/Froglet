@@ -1,0 +1,8 @@
+error FLET1501: Unknown setting 'on-open' in the project block (Docs/MANIFEST.md lists every setting).
+  --> project.pad:3:5
+  |
+3 |     on-open "rm -rf nest"
+  |     ^^^^^^^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

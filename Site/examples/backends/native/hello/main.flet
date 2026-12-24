@@ -1,0 +1,9 @@
+include std.cli as cli;
+
+var frogs = cli.args();
+if (frogs.length == 0) {
+    frogs = ["Kero", "Lily"];
+}
+for (frog in frogs) {
+    print("${frog} jumps in.");
+}

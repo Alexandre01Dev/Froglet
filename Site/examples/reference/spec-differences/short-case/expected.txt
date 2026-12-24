@@ -1,0 +1,7 @@
+error FLET1253: Contextual enum member '.Rain' requires a known expected enum type.
+  --> main.flet:4:20
+  |
+4 | Weather tomorrow = .Rain(12);
+  |                    ^^^^^
+
+error: Compilation failed: 1 error(s)

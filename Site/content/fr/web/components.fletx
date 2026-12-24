@@ -1,0 +1,126 @@
+// from: f233c288
+include std.dom;
+import site.{Page, Example, Code, Diag, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["web/state"]}>
+        <p>
+            Trois grenouilles, et chacune a droit à la même ligne dans la page. Écrivez cette ligne une seule fois, dans une
+            fonction qui rend un <code>Node</code>, et servez-vous de la fonction comme d’une balise. On l’appelle alors
+            un <Term id="component">composant</Term>.
+        </p>
+        <Example id="web/components/frogs"/>
+        <p>
+            Ce que vous écrivez dans la balise, ce sont les arguments, avec leur nom. Un texte va entre guillemets, tout le
+            reste entre accolades. Un attribut sans valeur vaut <code>true</code> : Moss dort. Ce paramètre a une valeur par
+            défaut, et les deux autres grenouilles s’en passent. Ajoutez une quatrième grenouille, endormie ou non.
+        </p>
+        <p>
+            Le nom commence par une majuscule. Avec une minuscule, frog cherche un élément HTML de ce nom et n’en trouve pas
+            (<Diag code="FLET1913"/>).
+        </p>
+
+        <h2>Les arguments sont vérifiés</h2>
+        <p>
+            Ce programme est faux exprès, deux fois.
+        </p>
+        <Example id="web/components/missing"/>
+        <p>
+            La première grenouille n’a pas de nom, et personne n’a dit qu’une grenouille avait une couleur. Donnez le nom,
+            puis enlevez la couleur, ou ajoutez un paramètre pour elle. Une valeur d’un autre type, <code>cm="far"</code>,
+            est refusée aussi (<Diag code="FLET1216"/>).
+        </p>
+        <p>
+            La valeur par défaut d’un paramètre est une constante : un nombre, un texte, <code>null</code>. Une fonction
+            n’est pas acceptée (<Diag code="FLET1295"/>).
+        </p>
+
+        <h2>Un contenu, et ce que fait un bouton</h2>
+        <p>
+            Un panneau ne sait pas ce qu’on mettra dedans. Ce que vous écrivez entre ses deux balises arrive dans le
+            paramètre <code>children</code>, et le panneau le montre où il veut. Ce que fait son bouton est une fonction,
+            donnée comme n’importe quel autre argument.
+        </p>
+        <Example id="web/components/panel"/>
+        <p>
+            Le panneau dit seulement que quelqu’un veut le fermer. C’est l’écran qui décide de la suite. À la place de « You
+            have read it. », mettez un bouton qui rouvre le panneau.
+        </p>
+        <p>
+            Ici, un panneau sans contenu donne <Diag code="FLET1293"/>. Pour l’accepter, permettez
+            à <code>children</code> d’être <code>null</code>, et montrez alors une liste vide :
+        </p>
+        <Code text={"fun Panel(title: String, children: List<Node>? = null): Node {\n    return <section><h3>{title}</h3>{children ?? List<Node>()}</section>;\n}"}/>
+
+        <h2>Chacun a sa mémoire</h2>
+        <p>
+            Un <Xref page="web/state">état</Xref> déclaré dans un composant n’est pas partagé : chaque balise a le sien.
+            Quand Kero saute, le nombre de Lily ne bouge pas.
+        </p>
+        <Example id="web/components/counters"/>
+
+        <h2>Un argument qui change</h2>
+        <p>
+            Faites sauter les deux grenouilles, puis appuyez sur <strong>More rain</strong>. Kero est revenu à 0.
+        </p>
+        <Example id="web/components/kept"/>
+        <p>
+            Dans <code>{"<Frog rain={rain}/>"}</code>, l’argument lit un état. Quand il pleut davantage, la ligne entière
+            est refaite, avec un nouveau <code>jumps</code>. <code>CalmFrog</code> reçoit une fonction qui donne la pluie.
+            Sa ligne est faite une seule fois, et seuls les mots sur la pluie sont réécrits. Faites de même pour tout
+            composant qui retient quelque chose, ou qui contient un champ.
+        </p>
+        <p>
+            Le contenu écrit entre deux balises n’a pas ce
+            problème : <code>{"<Panel title=\"Sky\"><p>{rain}</p></Panel>"}</code> réécrit le nombre et laisse le panneau
+            tranquille.
+        </p>
+
+        <h2>Un morceau de dessin</h2>
+        <p>
+            Un composant peut aussi rendre un morceau de SVG, comme un <code>{"<g>"}</code> ou un <code>{"<circle>"}</code>,
+            pour un dessin qui se trouve ailleurs.
+        </p>
+        <Example id="web/components/pads"/>
+
+        <h2>Dans un fichier à part</h2>
+        <p>
+            Exportez le composant, et importez-le comme n’importe quelle fonction.
+        </p>
+        <Example id="web/components/other-file"/>
+        <p>
+            <code>{"<Badge/>"}</code> vient de l’<code>import</code>, <code>{"<parts.Badge/>"}</code> vient de
+            l’<code>include</code>. Un seul des deux suffit. N’ayez pas à la fois un <code>parts.flet</code> et
+            un <code>parts.fletx</code> : frog prend le premier et ne lit jamais l’autre.
+        </p>
+
+        <h2>Une autre forme sur un téléphone</h2>
+        <p>
+            Sur un grand écran, une liste convient. Sur un téléphone, les mêmes lieux tiennent mieux dans un menu qui
+            s’ouvre. Mettez cette forme-là dans un second fichier, <code>Menu.mobile.fletx</code>.
+        </p>
+        <Example id="web/components/by-device"/>
+        <p>
+            <code>main.fletx</code> dit toujours <code>{"<Menu/>"}</code>. La page que frog construit contient les deux
+            formes, et montre celle de l’appareil où elle s’ouvre. Le bloc ci-dessus, lui, montre toujours la liste. Les
+            autres fins de nom possibles sont <code>.tablet.fletx</code> et <code>.desktop.fletx</code>. Toutes les formes
+            ont les mêmes paramètres et rendent le même type, sinon frog les refuse (<Diag code="FLET1935"/>).
+        </p>
+        <p>
+            Quand seules les tailles et les couleurs changent, <Xref page="web/moss">un style</Xref> suffit.
+        </p>
+
+        <h2>App, l’écran lui-même</h2>
+        <p>
+            Pour faire la page, frog cherche un composant nommé <code>App</code>. Il doit être exporté
+            (<Diag code="FLET1936"/>, que <code>frog fix</code> répare). Ne lui donnez pas de paramètre : personne ne le
+            remplirait, et même une valeur par défaut ne servirait pas. Un
+            fichier <code>.fletx</code> sans <code>App</code> est un fichier de composants, et n’a pas de page.
+        </p>
+        <p>
+            À lire ensuite : <Xref page="web/moss">Des styles avec MOSS</Xref>,
+            ou <Xref page="reference/expressions/markup">toutes les règles du balisage</Xref>. Un morceau de HTML écrit par
+            quelqu’un d’autre peut aussi devenir un composant : <Xref page="web/include-html">Inclure une page HTML</Xref>.
+        </p>
+    </Page>;
+}

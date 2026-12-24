@@ -1,0 +1,6 @@
+include std.json as json;
+
+for (text in ["{\"jumps\": 3}", "{oops}", ""]) {
+    Json? doc = json.tryParse(text);
+    print(if (doc == null) "not JSON" else "jumps: ${doc.get("jumps")?.int}");
+}

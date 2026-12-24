@@ -1,75 +1,63 @@
 // covers:
 include std.dom;
-import site.{Page, Example, Code, Note, Xref};
+import site.{Page, Diag, Xref};
 
 export fun App(): Node {
     return <Page needs={["book/appendix-b-operators"]}>
         <p>
-            One Froglet program can run in five ways, called tiers. They share the compiler and its checks, the
-            standard library's meaning and the error codes; they differ in speed, in where they run, and in how much
-            of the language they take yet. A tier that cannot take a program refuses it when compiling, with a code,
-            and never runs it differently.
+            You write a program once, and frog can make four things of it. The language and the checks are the same for
+            all four. Where one of them cannot take something yet, frog says so with a code.
         </p>
 
-        <h2>The five tiers</h2>
+        <h2>The four</h2>
         <table>
-            <thead><tr><th>Tier</th><th>How</th><th>Needs</th><th>For</th></tr></thead>
+            <thead><tr><th></th><th>Command</th><th>What you get</th><th>A C compiler</th></tr></thead>
             <tbody>
-                <tr><td>Virtual machine</td><td><code>frog run</code> (or <code>--vm</code>)</td><td>nothing</td><td>every program; debugging; a budget of instructions</td></tr>
-                <tr><td>Typed IL</td><td><code>frog run --il</code></td><td>.NET with dynamic code (a desktop)</td><td>speed: compiled to .NET IL, then by the JIT</td></tr>
-                <tr><td>Native C</td><td><code>frog run --native</code>, <code>frog build --lib</code></td><td>a C compiler: clang, gcc or cc</td><td>speed, and C libraries for other languages</td></tr>
-                <tr><td>JavaScript</td><td><code>frog build --target web</code></td><td>a browser</td><td>pages and modules for the web</td></tr>
-                <tr><td>WebAssembly</td><td>the playground</td><td>a browser</td><td>running the compiler and the VM themselves in a page</td></tr>
+                <tr><td>A native program</td><td><code>frog run</code>, <code>frog build</code></td><td>one file of machine code; <code>frog run</code> also starts it</td><td>clang; not needed on Windows with an x86-64 processor</td></tr>
+                <tr><td>A library</td><td><code>frog build --lib</code></td><td>a C library and its header, for a program in another language</td><td>clang</td></tr>
+                <tr><td>A web page</td><td><code>frog build --target web</code></td><td>a folder with the page and its scripts</td><td>not needed</td></tr>
+                <tr><td>Bytecode</td><td><code>frog build --bytecode</code></td><td>a <code>.fletbc</code> file, for FletVm</td><td>not needed</td></tr>
             </tbody>
         </table>
+        <p>
+            A native program and a library are made for the system that builds them. A page and a bytecode file are the same
+            everywhere.
+        </p>
 
         <h2>What each one takes</h2>
         <table>
-            <thead><tr><th></th><th>VM</th><th>IL</th><th>Native C</th><th>JavaScript</th><th>WebAssembly</th></tr></thead>
+            <thead><tr><th></th><th>Native program</th><th>Web page</th><th>FletVm</th></tr></thead>
             <tbody>
-                <tr><td>Typed and untyped code, classes, records, enums, try/catch</td><td>yes</td><td>yes</td><td>yes, but some untyped collections need a type (<code>FLETC1513</code>)</td><td>no classes, structs or try (<code>FLETJS002</code>)</td><td>yes</td></tr>
-                <tr><td>Sized numbers (<code>Int32</code>, <code>Float32</code>…)</td><td>yes</td><td>yes</td><td>yes</td><td>no (<code>FLETJS003</code>)</td><td>yes</td></tr>
-                <tr><td>Async functions and futures</td><td>yes</td><td>yes</td><td>no (<code>FLETC1502</code>, <code>FLETC1503</code>)</td><td>no (<code>FLETJS002</code>)</td><td>yes</td></tr>
-                <tr><td>Workers and channels</td><td>yes</td><td>no: a module that spawns a worker stays on the VM (<code>FLETIL1407</code>); a worker's typed function may run on IL</td><td>no (<code>FLETC1530</code>)</td><td>no (<code>FLETJS001</code>)</td><td>one thread: the runtime in the page is single-threaded</td></tr>
-                <tr><td><code>extern</code> (C libraries)</td><td>yes</td><td>yes</td><td>yes, linked</td><td>no (<code>FLETJS002</code>)</td><td>no</td></tr>
-                <tr><td>Instruction budget</td><td><code>--max-instructions</code></td><td>no</td><td>no</td><td>no</td><td>yes, and a time limit</td></tr>
-                <tr><td>Debugger (<code>frog debug</code>)</td><td>yes</td><td>no</td><td>no</td><td>no</td><td>no</td></tr>
+                <tr><td>Functions, records, classes, enums, <code>try</code></td><td>yes</td><td>yes</td><td>yes</td></tr>
+                <tr><td><code>async</code>, <code>await</code>, <code>sleep</code></td><td>yes</td><td>yes</td><td>yes</td></tr>
+                <tr><td>Workers</td><td>yes</td><td>no, <Diag code="FLET3301"/></td><td>no, <Diag code="FLETVM02"/></td></tr>
+                <tr><td>Files and variables of the system</td><td>yes</td><td>no, <Diag code="FLET1725"/></td><td>with <code>frog debug</code></td></tr>
+                <tr><td>C libraries, with <code>extern</code></td><td>yes</td><td>no, <Diag code="CCMEL04"/></td><td>no, <Diag code="CCMEL04"/></td></tr>
+                <tr><td><code>std.dom</code>, <code>std.webgl</code></td><td>no</td><td>yes</td><td>no</td></tr>
             </tbody>
         </table>
-
-        <h2>The same answer everywhere</h2>
-        <p>A program that a tier takes prints what it prints on the VM. This one runs on typed IL:</p>
-        <Example id="book/appendix-c-tiers/on-il"/>
-        <p>A tier that does not take a program says why, and offers the VM:</p>
-        <Example id="book/appendix-c-tiers/il-refuses"/>
         <p>
-            Only the VM counts instructions. <code>--max-instructions</code> stops a program that runs too long at the
-            instruction where it was, with <code>FLET5001</code> and exit code 2; the examples of this site run under
-            a budget of ten million:
+            A library takes what a native program takes, except <code>extern</code>. The <Xref page="backends/matrix">support
+            matrix</Xref> has the rest, line by line.
         </p>
-        <Example id="book/appendix-c-tiers/budget"/>
 
-        <h2>Notes per tier</h2>
+        <h2>Which one</h2>
         <ul>
-            <li><strong>VM.</strong> Compiles to bytecode and runs it; the reference for every other tier, and the only
-                one an editor debugs.</li>
-            <li><strong>IL.</strong> Covers typed code, and more of the language with each version; a program it refuses
-                runs unchanged on the VM, so choosing IL changes the speed, never the meaning.</li>
-            <li><strong>Native C.</strong> Compiles the whole program to C with its runtime, CCMEL, builds it (cached),
-                runs the top-level code, then <code>main</code> or the <code>--entry</code> function, and prints that
-                function's result. <code>frog build --lib</code> makes a static and a shared library with a header
-                (<Xref page="book/25-calling-c">chapter 19</Xref>).</li>
-            <li><strong>JavaScript.</strong> Compiles to structured JavaScript, not to an interpreter; an <code>Int</code> beyond
-                2^53 becomes a BigInt, so arithmetic stays exact (<Xref page="book/24-web-and-compute">chapter 17</Xref>).</li>
-            <li><strong>WebAssembly.</strong> The compiler, the VM, the standard library and the language server, built
-                for .NET's <code>browser-wasm</code> and run in a Web Worker; an endless loop never freezes the
-                page. <code>readLine()</code> reads the run's input there and only there.</li>
+            <li><strong>The native program</strong> is the fastest, and the one that you use while you work.
+                See <Xref page="backends/native">Native programs</Xref>.</li>
+            <li><strong>The library</strong> is for a program that already exists, in C, Python, Rust, Go or
+                Swift: <Xref page="book/25-calling-c">chapter 25</Xref>, then <Xref page="ffi/c-library">Building a C library
+                from Froglet</Xref>.</li>
+            <li><strong>The page</strong> is for what people open with a link:
+                see <Xref page="book/24-web-and-compute">chapter 24</Xref> and <Xref page="backends/js">How a browser runs
+                Froglet</Xref>.</li>
+            <li><strong>Bytecode</strong> is the checked program, before it becomes one of the others. FletVm is the machine
+                that reads it. <code>frog debug</code> uses it to stop a program at a
+                line: <Xref page="backends/vm">Bytecode and FletVm</Xref>.</li>
         </ul>
         <p>
-            <Xref page="tools/frog/run">frog run</Xref> lists the options of each tier. <Xref page="backends/index">Backends</Xref> presents
-            them all, IL included; <Xref page="backends/vm">the VM</Xref>, <Xref page="backends/native">native
-            programs</Xref>, <Xref page="backends/js">the browser</Xref> and <Xref page="backends/wasm">WebAssembly</Xref> have
-            a page each, and the <Xref page="backends/matrix">support matrix</Xref> compares them.
+            <Xref page="backends/index">Choosing a backend</Xref> shows the four on one small program, and <Xref page="tools/frog/build">frog
+            build</Xref> has every option.
         </p>
     </Page>;
 }

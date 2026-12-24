@@ -1,4 +1,0 @@
-// frog run does not register the frog.gpu package: a host does (FrogGpu.Register).
-use frog.gpu;
-
-print("never printed");

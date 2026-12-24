@@ -49,17 +49,18 @@ export fun App(): Node {
         <Code text={"inferredDeclaration = ( \"var\" | \"const\" ) identifier \"=\" expression ;"}/>
         <ul>
             <li>A variable declared without a type keeps its initializer's type when that type is a reference kind: a
-                class, record, enum, newtype or host type, a <code>String</code>, a function type,
+                class, record, enum or newtype, a <code>String</code>, a function type,
                 a <code>List</code>, <code>Map</code> or other collection, an <code>Optional</code>, a <code>Result</code>,
                 a <code>Future</code>, a <code>Duration</code>, <code>Angle</code>, <code>Length</code> or <code>LengthUnit</code>. Its
                 members and operators are then checked when the program compiles.</li>
             <li>An initializer of a numeric type or <code>Bool</code> (a literal, a call, an operation, another
-                variable) leaves the variable dynamic: what is done with it is checked when it runs
+                variable) leaves the variable dynamic. An operator that could never work on it is refused when the
+                compiler sees it (<Diag code="FLET1224"/>); the rest is checked when it runs
                 (<Diag code="FLET2001"/>, <Diag code="FLET2005"/>), as
                 for <code>Any</code> (<Xref page="reference/types/any">Any</Xref>).</li>
             <li>An assignment to an untyped variable is not checked against the initializer's type, in either case. A
-                variable that kept a record's type and then received a String fails at its next member read
-                (<Diag code="FLET2005"/>).</li>
+                variable that kept a record's type and then received a String fails at its next member
+                read, with <Diag code="FLET2005"/> in a native program and <Diag code="FLET3000"/> in a page.</li>
             <li><code>var x = null</code> is dynamic.</li>
         </ul>
         <Example id="reference/types/inference/reference-kinds"/>
@@ -81,9 +82,9 @@ export fun App(): Node {
             <li>The result type of a function declared without one is inferred from its <code>return</code> statements,
                 ignoring those that return <code>null</code> or nothing: equal types stay, numbers promote, and
                 anything else gives <code>Any</code>.</li>
-            <li>The inferred type is checked on every return when the function runs. A function that returns an Int
-                on one path and <code>null</code> on another fails on the null (<Diag code="FLET2006"/>): write the
-                result type <code>Int?</code>.</li>
+            <li>A function that returns an Int on one path and <code>null</code> on another needs the result
+                type <code>Int?</code>. Without it, a page stops on the null (<Diag code="FLET2006"/>) and a native
+                program gives it back.</li>
             <li>A caller treats the result as dynamic: assigning it to a typed variable is checked when that line
                 runs (<Diag code="FLET2005"/>).</li>
             <li>A parameter without a type is an <code>Any?</code>.</li>
@@ -95,9 +96,10 @@ export fun App(): Node {
         <h2>Lambdas</h2>
         <p>
             A lambda's type is built from what it writes: its parameter types (<code>Any?</code> when left out)
-            and its result type. It is not inferred from the function type it is given to, so a lambda with untyped
-            parameters is not a <code>fun(Int): Int</code>, and fails that check when it gets there
-            (<Diag code="FLET2005"/>; <Xref page="reference/expressions/lambdas">Lambdas and closures</Xref>).
+            and its result type. It is not inferred from the function type it is given to: even where
+            a <code>fun(Int): Int</code> is expected, the compiler cannot check what the body does with an untyped
+            parameter. Write the types; <code>frog build --bytecode</code> requires them in a lambda given as an
+            argument (<Diag code="FLET2005"/>; <Xref page="reference/expressions/lambdas">Lambdas and closures</Xref>).
         </p>
         <Example id="reference/types/inference/lambdas"/>
 
@@ -110,15 +112,5 @@ export fun App(): Node {
             fits every <code>{"Result<T, E>"}</code> whose <code>T</code> holds the payload.
         </p>
         <Example id="reference/types/inference/results"/>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>Inference is done by the checker, so every tier sees the same types.</li>
-            <li>typed IL refuses some dynamic forms that the VM runs: a global whose value changes type
-                (<Diag code="FLETIL1304"/>), an operator on a dynamic number (<Diag code="FLETIL1309"/>), a check
-                against a typed variable it cannot keep (<Diag code="FLETIL1311"/>), a call to a function it refused
-                (<Diag code="FLETIL1314"/>). Such a program runs on the VM. The other examples above give the same
-                output on both.</li>
-        </ul>
     </Page>;
 }

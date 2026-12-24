@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>The sky over the pond</title>
+</head>
+<body>
+    <p id="sky">Moss looks at the sky.</p>
+    <button id="ask">Ask again</button>
+
+    <script type="application/froglet" src="main.flet"></script>
+    <script type="module">
+        import { call } from "./main.js";
+
+        globalThis.froglet = {
+            async send(channel, payload) {
+                if (channel !== "weather") return;
+                const answer = await fetch("/weather?at=" + encodeURIComponent(payload));
+                call("weather", await answer.text());
+            },
+        };
+    </script>
+</body>
+</html>

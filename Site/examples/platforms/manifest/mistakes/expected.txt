@@ -1,0 +1,20 @@
+error FLET4101: 'phone' is not a platform name; did you mean 'mobile'?
+  --> project.pad:3:32
+  |
+3 |     platforms desktop, mobile, phone, web
+  |                                ^^^^^
+
+error FLET4211: 'sideways' is not a value of 'app orientation', which takes some of portrait, landscape.
+  --> project.pad:5:54
+  |
+5 |     app { id = "org.example.frogcam", orientation = [sideways] }
+  |                                                      ^^^^^^^^
+
+error FLET4210: 'min-oss' is not a key of ios; did you mean 'min-os'?
+  --> project.pad:6:11
+  |
+6 |     ios { min-oss = "26.0" }
+  |           ^^^^^^^
+
+error: Compilation failed: 3 error(s)
+help: Froglet's rules in one page: frog brief

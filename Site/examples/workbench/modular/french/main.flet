@@ -1,0 +1,10 @@
+fonction meteo(pluie: Int): String {
+    si (pluie > 10) {
+        rendre "sous une feuille";
+    } sinon {
+        rendre "sur un nénuphar";
+    }
+}
+
+print(meteo(12));
+print(meteo(3));

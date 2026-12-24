@@ -1,0 +1,4 @@
+class Frog { }
+
+const jumps = [42, 18, 35];
+print(jumps.map(j => j * 2));

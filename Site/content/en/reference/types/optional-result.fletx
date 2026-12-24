@@ -73,13 +73,5 @@ export fun App(): Node {
             Helpers such as <code>or(value)</code>, <code>orNull()</code>, <code>must()</code> and <code>context(message)</code> are
             named in the specification as possible additions; none is decided.
         </Planned>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM and typed IL: Result and <code>?</code> are lowered on both, with the same output for every example
-                above.</li>
-            <li>native C: Result is emitted as a sum type, with <code>?</code>.</li>
-            <li>web: a function that takes or returns a Result is refused: the check of its type is not in the web build yet (<Diag code="FLETJS006"/>).</li>
-        </ul>
     </Page>;
 }

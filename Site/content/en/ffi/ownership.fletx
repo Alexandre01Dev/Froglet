@@ -5,10 +5,8 @@ import site.{Page, Example, Note, Warning, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["ffi/types"]}>
         <p>
-            The virtual machine, the typed IL tier and native C all invoke the same C symbol and enforce one set of
-            ownership rules: who allocates each value that crosses the boundary, who frees it, and how long a pointer
-            stays valid. Those rules are tested across all three tiers, with native runs checked under AddressSanitizer
-            and UndefinedBehaviorSanitizer so no cell or buffer is leaked.
+            Who allocates each value that crosses the boundary, who frees it, and how long a pointer
+            stays valid: this page has the rules.
         </p>
 
         <h2>The short rule</h2>
@@ -54,14 +52,14 @@ export fun App(): Node {
                 <tr>
                     <td><code>{"List<T>"}</code> argument</td>
                     <td><code>T *</code>, <code>size_t</code></td>
-                    <td>Froglet's storage</td>
+                    <td>Froglet</td>
                     <td>never by the library</td>
                     <td>the call</td>
                 </tr>
                 <tr>
                     <td><code>{"ref xs: List<T>"}</code> argument</td>
                     <td><code>T *</code> (no count)</td>
-                    <td>Froglet's storage</td>
+                    <td>Froglet</td>
                     <td>never by the library</td>
                     <td>the call</td>
                 </tr>
@@ -120,7 +118,7 @@ export fun App(): Node {
         <h2>Borrowed strings and temporary copies</h2>
         <p>
             When you pass a <code>String</code> to C, Froglet encodes a NUL-terminated UTF-8 copy for the call and frees
-            it before returning (natively, even on an error path). When C returns a borrowed <code>const char *</code>,
+            it before returning, even when the call fails. When C returns a borrowed <code>const char *</code>,
             Froglet decodes it into a new Froglet <code>String</code> immediately, so the library may reuse or overwrite
             its internal buffer on the very next call.
         </p>

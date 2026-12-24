@@ -14,8 +14,8 @@ export fun App(): Node {
         </p>
         <p>
             <code>Worker</code> and <code>WorkerChannel</code> are built in, as <code>Future</code> is (a type of the
-            program with the same name takes precedence). <code>Affinity</code>, <code>Band</code> and <code>bands</code> come from the module <code>std.workers</code>, Froglet source served
-            with <code>std</code>. <code>cpuCount()</code> is a global (<Xref page="std/prelude">the prelude</Xref>).
+            program with the same name takes precedence). <code>Affinity</code>, <code>Band</code> and <code>bands</code> come from the
+            module <code>std.workers</code>. <code>cpuCount()</code> is a global (<Xref page="std/prelude">the prelude</Xref>).
         </p>
         <Code text={"import std.workers.{ Affinity, Band, bands }"}/>
         <Note>
@@ -29,29 +29,28 @@ export fun App(): Node {
             <tbody>
                 <tr><td><code>{"Worker.spawn(entry, arguments…, affinity: Affinity.Any): Worker<R>"}</code></td><td>starts a thread running <em>entry</em> with the arguments; R is what <em>entry</em> returns</td></tr>
                 <tr><td><code>{"join(): Future<R>"}</code></td><td>completes with the result, or fails with the worker's error, same code and message</td></tr>
-                <tr><td><code>joinBlocking(): R</code></td><td>blocks this thread until the worker ends, for code without a scheduler (typed IL)</td></tr>
+                <tr><td><code>joinBlocking(): R</code></td><td>blocks this thread until the worker ends, for code without a scheduler</td></tr>
                 <tr><td><code>isRunning(): Bool</code></td><td>whether the function still runs</td></tr>
                 <tr><td><code>placement(): String</code></td><td>what the affinity became on this system</td></tr>
-                <tr><td><code>tier(): String</code></td><td><code>virtual machine</code> or <code>typed IL</code>: where the function ran</td></tr>
+                <tr><td><code>tier(): String</code></td><td>where the function ran: <code>native</code></td></tr>
             </tbody>
         </table>
         <Example id="std/workers/spawn-join"/>
         <p>
             The entry is a function declared at module scope, or a lambda written in the call, so that the compiler can
             see what it captures and which statics it reaches; anything else is <code>FLET1981</code>. The arguments
-            are checked against its parameters (<code>FLET1205</code>, <code>FLET1216</code>). A worker runs under
-            the instruction budget of the entry point that spawned it, counted apart.
+            are checked against its parameters (<code>FLET1205</code>, <code>FLET1216</code>).
         </p>
         <Example id="std/workers/entry-not-declared"/>
         <p>
-            A mutable value crosses only with <code>move</code>: the worker then owns the very object, without a copy,
-            and the sender's variable holds nothing until it is assigned again.
+            A mutable value crosses only with <code>move</code>: the worker then owns it, and the sender's variable holds
+            nothing until it is assigned again.
         </p>
         <Example id="std/workers/move"/>
         <Example id="std/workers/not-moved"/>
         <Example id="std/workers/use-after-move"/>
         <p>
-            The result comes back without a copy, since the worker's heap is gone once it ends. A function, a Future,
+            The result needs no <code>move</code>: the worker has ended and holds nothing any more. A function, a Future,
             a reference or a native object cannot come back (<code>FLET1991</code> when the declared return type says
             so, <code>FLET2040</code> at run time). A mutable result belongs to the first runtime that joins
             (<code>FLET2044</code> for another); a worker cannot join itself (<code>FLET2045</code>). An error thrown
@@ -64,7 +63,8 @@ export fun App(): Node {
             An entry point returns once every worker it spawned has ended, joined or not, so no thread outlives the
             run. A worker that failed while nothing joined it fails the run with <code>FLET2041</code>. When every
             runtime of the program waits, with nothing runnable, no timer and no message in flight, the run fails
-            with <code>FLET2042</code> instead of hanging.
+            with <code>FLET2042</code> instead of hanging. A thread stopped
+            in <code>receiveBlocking</code> or <code>joinBlocking</code> is not seen: there, the program hangs.
         </p>
 
         <h2>WorkerChannel</h2>
@@ -100,28 +100,25 @@ export fun App(): Node {
         <h2>Affinity</h2>
         <p>
             <code>enum Affinity {"{"} Any, Performance, Efficiency, Core(Int) {"}"}</code> says where a worker's thread
-            should run. The system honours the tiers as it can, and <code>worker.placement()</code> says what was
+            should run. The system honours it as it can, and <code>worker.placement()</code> says what was
             applied. A core that does not exist is refused before any thread starts.
         </p>
         <table>
             <thead><tr><th></th><th>macOS</th><th>Linux</th><th>Windows</th></tr></thead>
             <tbody>
-                <tr><td><code>Performance</code></td><td>a thread with QoS user-interactive</td><td>the performance cores sysfs lists, else unchanged</td><td>power throttling off</td></tr>
-                <tr><td><code>Efficiency</code></td><td>a thread with QoS background</td><td>the efficiency cores sysfs lists, else nice 10</td><td>EcoQoS</td></tr>
+                <tr><td><code>Performance</code></td><td>any core</td><td>the performance cores sysfs lists, else unchanged</td><td>power throttling off</td></tr>
+                <tr><td><code>Efficiency</code></td><td>any core</td><td>the efficiency cores sysfs lists, else nice 10</td><td>EcoQoS</td></tr>
                 <tr><td><code>Core(n)</code></td><td>refused with <code>WorkerAffinity</code></td><td><code>sched_setaffinity</code></td><td><code>SetThreadAffinityMask</code></td></tr>
             </tbody>
         </table>
         <Example id="std/workers/affinity"/>
 
-        <h2>Tiers and limits</h2>
-        <p>
-            The parent runs on the virtual machine. A host chooses where workers' functions run
-            with <code>FletHostBuilder.RunWorkersOn</code>: the worker's own virtual machine, the default, or typed IL
-            whenever the function lowers there (typed, no capture, no await, no static read). Under a test clock each
-            worker has a test clock of its own, starting at its parent's time. The native C backend refuses a program
-            that spawns a worker or makes a channel (<code>FLETC1530</code>). Not done yet: spawning from typed IL or
-            native code, cancelling a worker, <code>own</code> on fields and parameters, thread-per-core servers.
-            How the speed scales with the number of workers is measured in <Xref page="perf/benchmarks">benchmarks</Xref>.
-        </p>
+        <h2>Limits</h2>
+        <ul>
+            <li>A page has no threads: <code>Worker.spawn</code> stops there with <code>FLET3301</code>. <code>bands</code> works.</li>
+            <li>A library made by <code>frog build --lib</code> has no workers: it builds, and <code>Worker.spawn</code> fails there with <code>FLET3001</code>.</li>
+            <li>A Deque, a PriorityQueue, a SortedSet, a SortedMap or a SlotMap does not cross yet (<code>FLET2043</code>).</li>
+            <li>Not done yet: cancelling a worker, <code>own</code> on fields and parameters, thread-per-core servers.</li>
+        </ul>
     </Page>;
 }

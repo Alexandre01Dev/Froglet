@@ -1,0 +1,3 @@
+import limits.{LIMIT, fits};
+
+print(LIMIT, fits(12))

@@ -10,7 +10,7 @@ export fun App(): Node {
             in <Xref page="reference/concurrency/async">async functions and futures</Xref>; a tour is
             in <Xref page="book/22-async">Async</Xref>.
         </p>
-        <Code text={"awaitExpr    = 'await' ( awaitExpr | postfixNoTry ) { \"?\" | call | \".\" IDENT | \"[\" expression \"]\" } ;\npostfixNoTry = primary { call | \".\" IDENT | \"?.\" IDENT | \"[\" expression \"]\" | slice } ;   (* stops before a ? *)\nforAwait     = \"for\" 'await' \"(\" IDENT \"in\" expression \")\" block ;"}/>
+        <Code text={"awaitExpr    = 'await' ( awaitExpr | postfixNoTry ) { \"?\" | call | \".\" IDENT | \"[\" expression \"]\" } ;\npostfixNoTry = primary { call | \".\" IDENT | \"?.\" IDENT | \"[\" expression \"]\" | slice } ;   (* stops before a ? *)\nforAwait     = \"for\" 'await' ( \"(\" IDENT \"in\" expression \")\" | IDENT \"in\" expression ) block ;"}/>
 
         <h2>Rules</h2>
         <ul>
@@ -42,7 +42,6 @@ export fun App(): Node {
                 <tr><td>a constructor</td><td><Diag code="FLET1966"/></td></tr>
                 <tr><td>a trailing child block</td><td><Diag code="FLET1963"/></td></tr>
                 <tr><td>an event handler not declared <code>async</code></td><td><Diag code="FLET1965"/></td></tr>
-                <tr><td>a real-time handler</td><td><Diag code="FLET1967"/></td></tr>
             </tbody>
         </table>
         <Example id="reference/expressions/await/where-not"/>
@@ -50,7 +49,7 @@ export fun App(): Node {
         <h2>A Future nobody awaits</h2>
         <p>
             An expression statement or a <code>defer</code> whose value is a Future is <Diag code="FLET1961"/>: a warning
-            in gradual code, an error in strict code. Await it, call <code>then</code> or <code>detach</code> on it,
+            in gradual code, which <code>frog check --warnings</code> prints, and an error in strict code. Await it, call <code>then</code> or <code>detach</code> on it,
             or keep it in a variable.
         </p>
         <Example id="reference/expressions/await/ignored"/>
@@ -66,18 +65,9 @@ export fun App(): Node {
 
         <h2>Order across an await</h2>
         <p>
-            The compiler rewrites an async body before it makes bytecode, and every construct keeps its meaning
-            across an <code>await</code>: operands evaluated before it are kept, <code>&amp;&amp;</code>, <code>||</code>, <code>??</code>, <code>if</code> and <code>match</code> await only in the branch they
+            Every construct keeps its meaning across an <code>await</code>: operands evaluated before it are kept, <code>&amp;&amp;</code>, <code>||</code>, <code>??</code>, <code>if</code> and <code>match</code> await only in the branch they
             take, loops keep their <code>break</code> and <code>continue</code>, and <code>finally</code>, <code>defer</code> and <code>using</code> run after the awaits of their scope. A variable declared in
             a <code>try</code> that awaits is not visible after the <code>try</code>.
         </p>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM: everything on this page.</li>
-            <li>typed IL: a module that creates or awaits a Future stays on the VM (<Diag code="FLETIL1407"/>).</li>
-            <li>native C: refused (<Diag code="FLETC1502"/>, <Diag code="FLETC1503"/>).</li>
-            <li>web: refused (<Diag code="FLETJS002"/>).</li>
-        </ul>
     </Page>;
 }

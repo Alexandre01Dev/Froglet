@@ -1,0 +1,149 @@
+// from: 349f3772
+include std.dom;
+import site.{Page, Example, Live, Xref, Diag, Term};
+
+export fun App(): Node {
+    return <Page needs={["shaders/index"]}>
+        <p>
+            Écrivez l’eau une fois, une goutte de pluie une fois, et reprenez-les dans tous les shaders qui en ont besoin. Un
+            shader employé dans un autre s’appelle un <Term id="piece">morceau</Term>. frog réunit les morceaux en un seul
+            programme pour la carte.
+        </p>
+        <Live example="shaders/composing/rain-live"/>
+        <Example id="shaders/composing/rain"/>
+        <p>
+            Ouvrez <code>rain.dew</code>. <code>Water()</code> peint toute l’image. Chaque <code>Drop</code> lit
+            ensuite <code>color</code>, c’est-à-dire ce que le morceau d’avant a laissé, et y ajoute son anneau. Ajoutez une
+            troisième goutte, ou déplacez <code>Water()</code> à la dernière ligne : l’eau recouvre la pluie.
+        </p>
+        <ul>
+            <li>Un morceau se place dans le corps d’un shader, en dehors de <code>{"vertex { }"}</code> et
+                de <code>{"pixel { }"}</code>. Ses parenthèses s’écrivent toujours, même vides.</li>
+            <li>Ses arguments se donnent dans l’ordre, par leur nom, ou les deux. On peut laisser de côté ceux qui ont une valeur
+                par défaut. Une valeur qui manque ou un nom qui n’existe pas donne <Diag code="FLET1383"/>.</li>
+            <li>Quand un morceau déplace les points, le suivant les voit déplacés.</li>
+            <li>Un shader qui a un type après ses paramètres, comme <code>Noise</code>, s’emploie dans un calcul et jamais comme
+                morceau. Pour les autres, c’est l’inverse (<Diag code="FLET1387"/>).</li>
+            <li>Un shader ne peut pas se servir de lui-même, même en passant par un autre : <code>A uses itself: A &gt; B &gt; A.</code> (<Diag code="FLET1386"/>)</li>
+            <li>Il y a au plus 32 niveaux de morceaux les uns dans les autres, et 1 024 morceaux en tout (<Diag code="FLET1388"/>).</li>
+        </ul>
+
+        <h2>La moitié d’un morceau</h2>
+        <p>
+            Trois mots, écrits à côté des arguments du morceau, disent ce qu’on en garde.
+        </p>
+        <Live example="shaders/composing/morning-live"/>
+        <Example id="shaders/composing/morning"/>
+        <p>
+            Dans <code>morning.dew</code>, la brume se pose là où le bruit est fort (<code>mask</code>), sans jamais tout
+            couvrir (<code>opacity</code>), et le soleil ajoute sa lumière (<code>blend: screen</code>). Changez le 0.9, ou
+            enlevez <code>mask</code>.
+        </p>
+        <table>
+            <thead><tr><th>Mot</th><th>Prend</th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>opacity</code></td><td>un Float</td><td>0 ne garde rien du morceau, 1 le garde en entier</td></tr>
+                <tr><td><code>mask</code></td><td>un Float</td><td>la même chose, en général avec une valeur différente à chaque pixel. Si vous donnez les deux, ils sont multipliés</td></tr>
+                <tr><td><code>blend</code></td><td>l’un des quatre mots ci-dessous</td><td>comment les deux couleurs se mélangent</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Dans le tableau suivant, <code>a</code> est la couleur avant le morceau, <code>b</code> la couleur après lui,
+            et <code>k</code> vaut <code>opacity</code> fois <code>mask</code>.
+        </p>
+        <table>
+            <thead><tr><th>blend</th><th>La couleur</th><th>Bon pour</th></tr></thead>
+            <tbody>
+                <tr><td><code>normal</code>, si vous n’écrivez rien</td><td><code>mix(a, b, k)</code>, l’alpha aussi</td><td>la brume, la peinture</td></tr>
+                <tr><td><code>add</code></td><td><code>a + b * k</code></td><td>le feu, les étincelles</td></tr>
+                <tr><td><code>multiply</code></td><td><code>a * mix(1, b, k)</code></td><td>une ombre, un vitrail</td></tr>
+                <tr><td><code>screen</code></td><td><code>a + b * k * (1 - a)</code></td><td>une lumière qui ne sature jamais</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Quel que soit le mot choisi, les autres valeurs que le morceau donne aux pixels, comme <code>normal</code> ou <code>glow</code>,
+            sont mélangées selon <code>k</code>. Les points sont déplacés en entier : <code>opacity</code> ne compte pas pour
+            eux. Un <Xref page="shaders/effects">effet</Xref> ne prend aucun de ces trois mots.
+        </p>
+
+        <h2>Laisser une place à remplir</h2>
+        <p>
+            Un paramètre de type <code>shader</code> est un <Term id="slot">emplacement</Term>, « slot » en anglais. Celui qui
+            utilise le shader y met des morceaux, entre accolades. <code>Shore</code> sait poser deux décors côte à côte, et ne
+            connaît ni l’eau ni le sable.
+        </p>
+        <Live example="shaders/composing/shore-live"/>
+        <Example id="shaders/composing/shore"/>
+        <p>
+            Dans <code>shore.dew</code>, échangez <code>Water()</code> et <code>Sand()</code>. Il y a deux façons de se servir de
+            ce que contient un emplacement :
+        </p>
+        <table>
+            <thead><tr><th>Écrivez</th><th>Ce qui se passe</th></tr></thead>
+            <tbody>
+                <tr><td><code>left.color</code></td><td>L’emplacement travaille sur une copie de la surface, et vous lisez une partie du résultat. Ce que fait l’un, l’autre ne le voit pas</td></tr>
+                <tr><td><code>left()</code></td><td>L’emplacement travaille ici même, comme n’importe quel morceau, et change la surface du shader</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Chaque emplacement doit être rempli, une seule fois. <code>{"left { }"}</code> n’y met rien. Si vous en oubliez un,
+            frog le nomme :
+        </p>
+        <Example id="shaders/composing/forgotten"/>
+        <ul>
+            <li>S’il n’y a qu’un emplacement, on peut se passer de son nom : <code>{"Frame(width: 2.0) { Water() }"}</code>.</li>
+            <li>À l’étape des sommets, vous pouvez lire <code>position</code>, <code>normal</code>, <code>uv</code> et <code>pointSize</code> d’un
+                emplacement. À l’étape des pixels, ce sont <code>color</code>, <code>alpha</code>, <code>normal</code>, <code>uv</code>, <code>roughness</code>, <code>metalness</code> et <code>glow</code>.</li>
+            <li>Si un emplacement déplace les points et que le shader ne lit jamais sa <code>position</code>, le mouvement est
+                perdu. frog vous en avertit (<Diag code="FLET1389"/>).</li>
+            <li><code>opacity</code>, <code>blend</code> et <code>mask</code> ne s’écrivent pas sur un emplacement. Mettez-les sur
+                les morceaux qu’il contient.</li>
+            <li>Un shader qui a un emplacement n’est pas un programme complet, et Froglet ne le voit pas. Exportez un shader qui
+                le remplit.</li>
+        </ul>
+
+        <h2>Plusieurs fois, ou seulement parfois</h2>
+        <p>
+            <code>for</code> répète un morceau et <code>if</code> en choisit un. Ici, cinq anneaux se suivent :
+        </p>
+        <Live example="shaders/composing/rings-live"/>
+        <Example id="shaders/composing/rings"/>
+        <p>
+            Donnez une autre valeur à <code>RINGS</code> dans <code>rings.dew</code>. frog écrit les tours l’un après l’autre. Il
+            doit donc connaître les deux bouts du <code>for</code>, et il écrit au plus 64 tours (<Diag code="FLET1385"/>).
+        </p>
+        <p>
+            Quand les constantes du fichier suffisent à décider d’un <code>if</code>, comme dans <code>if RINGS &gt; 3</code>, un
+            seul côté reste dans le programme. Quand c’est un paramètre qui décide, les deux y sont et la carte choisit.
+        </p>
+
+        <h2>Une valeur pour plusieurs morceaux</h2>
+        <p>
+            <code>const</code> dans le corps donne un nom à une valeur, comme <code>tide</code> dans le rivage plus haut. Elle est
+            calculée à la ligne où elle est écrite, sur la surface telle que les morceaux du dessus l’ont laissée.
+        </p>
+        <p>
+            <code>texture</code> nomme un fichier d’image. frog ne l’ouvre pas. Il donne le nom, la place et le chemin au
+            programme qui dessine, et ce programme charge le fichier :
+        </p>
+        <Example id="shaders/composing/texture"/>
+
+        <h2>Ce que la carte reçoit</h2>
+        <p>
+            Voici deux gouttes sur l’eau, et le texte de leur étape des pixels :
+        </p>
+        <Example id="shaders/composing/text"/>
+        <ul>
+            <li>Vos noms sont gardés, et un commentaire donne le fichier et la ligne de chaque morceau.</li>
+            <li>Un morceau employé une seule fois est écrit sur place. Employé deux fois, il devient une fonction. C’est aussi le
+                cas de celui qui contient un <code>return</code> ou un bloc <code>glsl</code>.</li>
+            <li>Une valeur peut recevoir un numéro, comme <code>far_2</code>, pour que deux morceaux ne mélangent jamais les leurs.
+                Si GLSL se réserve son nom, elle reçoit un tiret bas : <code>half_</code>.</li>
+            <li>Une constante, une fonction ou un paramètre que rien ne lit n’est pas écrit.</li>
+        </ul>
+        <p>
+            <code>frog dew drops.dew Drops</code> affiche les deux étapes (<Xref page="tools/frog/dew">frog dew</Xref>). Pour
+            changer ce texte, changez le fichier <code>.dew</code>.
+        </p>
+    </Page>;
+}

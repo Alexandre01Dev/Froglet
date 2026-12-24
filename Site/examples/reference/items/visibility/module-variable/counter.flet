@@ -1,5 +1,0 @@
-export var count = 0
-
-export fun bump(): Int {
-    return 1
-}

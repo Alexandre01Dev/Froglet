@@ -1,0 +1,22 @@
+import noise.{Noise}
+
+shader Water() {
+    pixel { color = mix(#0b3c49, #3fa796, uv.y) }
+}
+
+shader Mist() {
+    pixel { color = #eef4f0 }
+}
+
+shader Sun() {
+    pixel {
+        const far = distance(uv, vec2(0.85, 0.0))
+        color = #ff9d3c * (1.0 - smoothstep(0.0, 0.7, far))
+    }
+}
+
+export shader Morning(time: Float) {
+    Water()
+    Mist(opacity: 0.9, mask: Noise(uv + vec2(time * 0.05, 0.0), scale: 5.0))
+    Sun(blend: screen)
+}

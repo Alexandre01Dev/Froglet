@@ -1,0 +1,10 @@
+import std.contracts.* with syntax;
+
+fun share(flies: Int, frogs: Int): Int
+    requires frogs > 0
+{
+    return flies / frogs;
+}
+
+print(share(12, 4));
+print(share(12, 0));

@@ -3,5 +3,6 @@ error FLET1857: Extern function 'cos' names a release function with 'free', whic
   |
 1 | extern "m" fun cos(x: Float): Float free "free"
   |                                     ^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

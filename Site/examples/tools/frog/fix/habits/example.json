@@ -1,0 +1,7 @@
+{
+    "id": "tools/frog/fix/habits",
+    "expectCodes": [
+        "FLET1103"
+    ],
+    "expectExit": 1
+}

@@ -1,0 +1,4 @@
+// The words of the form. The screen itself is in main.fletx.
+export fun question(): String {
+    return "What is its name?";
+}

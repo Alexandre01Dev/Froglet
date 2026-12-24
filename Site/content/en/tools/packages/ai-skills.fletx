@@ -1,0 +1,124 @@
+// covers: packages.ai-skills packages.ai-skills.project packages.ai-skills.codes
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/packages/overview"]}>
+        <p>
+            An AI agent that uses a library guesses the names of its functions, and often guesses wrong. A skill is a page of
+            Markdown, shipped with the package, that tells the agent which function to call for what. It is also a text
+            written by a stranger and read by a program that can run commands on your computer. So every skill is off until
+            you have read it and accepted it:
+        </p>
+        <Code text={"frog ai list\nAI skills\n  acme.json 1.4.0\n    streaming (hand-written) off\n      Parse large JSON files with acme.json's streaming reader instead of loading them whole.\n…"}/>
+        <Note>
+            <code>frog ai show</code> and <code>frog ai enable</code>, which read a skill and accept it, are
+            not in <code>frog</code> yet, nor is <code>frog publish</code>. Until then every new skill stays off.
+        </Note>
+
+        <h2>In your project</h2>
+        <table>
+            <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+            <tbody>
+                <tr><td><code>frog ai list</code></td><td>the skills of the installed packages, and which are on</td></tr>
+                <tr><td><code>frog ai show acme.json</code></td><td>their text, with invisible characters made visible, and what the checks found</td></tr>
+                <tr><td><code>frog ai enable acme.json/streaming</code></td><td>accepts the text exactly as it was shown</td></tr>
+                <tr><td><code>frog ai export</code></td><td>writes the accepted skills where your agents look. <code>--check</code> writes nothing and fails when a file is out of date</td></tr>
+                <tr><td><code>frog ai disable acme.json</code></td><td>takes the acceptance back and removes the exported files</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>frog.lock</code> keeps the fingerprint (SHA-256) of the text you accepted. When an update changes that
+            text, <code>frog ai list</code> says <code>changed: needs review</code>, and the next export removes the skill.
+        </p>
+        <p>
+            <code>frog ai export --to claude,cursor</code> chooses the
+            agents: <code>agents</code>, <code>claude</code>, <code>agents-md</code>, <code>cursor</code>, <code>copilot</code>.
+            Without <code>--to</code>, frog takes those of the last time. Around the text, frog writes its own warning to
+            the agent: this comes from a third party, use it for this package only, and ask the user before anything else.
+        </p>
+        <Warning>
+            The checks look for known tricks, and an agent may follow a sentence that none of them caught. Read a skill
+            before you accept it, as you would read a script before you run it.
+        </Warning>
+
+        <h2>Write one for your package</h2>
+        <p>
+            When you publish a library that has documentation comments, frog makes a first skill from
+            them, <code>ai-skills/generated/api.md</code>. For more, add a file such
+            as <code>ai-skills/streaming.md</code>. An agent reads its header to decide whether it needs the rest:
+        </p>
+        <Code text={"---\nname: streaming\ndescription: Parse large JSON files with acme.json's streaming reader instead of loading them whole.\napplies-to: **/*.flet\n---\n\n# Streaming large files\n\nUse `json.reader(path)` and call `next()` until it returns `null`."}/>
+        <table>
+            <thead><tr><th>What</th><th>Limit</th></tr></thead>
+            <tbody>
+                <tr><td>skills in a package</td><td>16, of 32 KiB each, 128 KiB in all</td></tr>
+                <tr><td><code>name</code></td><td>48 characters: small letters, digits and <code>-</code>, the same as the file's</td></tr>
+                <tr><td><code>description</code></td><td>one sentence, 200 characters</td></tr>
+                <tr><td><code>applies-to</code></td><td>16 patterns separated by commas. It may be left out</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Write plain Markdown, and give each block of code its language. A block <code>frog</code> may only
+            have <code>frog check</code>, <code>test</code>, <code>run</code>, <code>build</code>, <code>doc</code>, <code>fmt</code> or
+            a command of the package with <code>frog x</code>.
+        </p>
+
+        <h2>The checks</h2>
+        <p>
+            They run when a package is published, and again before a skill is accepted. These codes refuse the skill:
+        </p>
+        <table>
+            <thead><tr><th>Code</th><th>What was found</th></tr></thead>
+            <tbody>
+                <tr><td><code>FAI001</code></td><td>the file is not plain UTF-8 text</td></tr>
+                <tr><td><code>FAI002</code></td><td>a file in <code>ai-skills/</code> that is not a skill</td></tr>
+                <tr><td><code>FAI003</code></td><td>too many skills, or too long</td></tr>
+                <tr><td><code>FAI004</code></td><td>a header that is missing or wrong</td></tr>
+                <tr><td><code>FAI005</code></td><td>characters that a reader does not see</td></tr>
+                <tr><td><code>FAI006</code></td><td>Markdown that hides text or sends it away: HTML, images, footnotes, links without words</td></tr>
+                <tr><td><code>FAI007</code></td><td>a layout that hides text: lines over 400 characters, tabs, code blocks left open</td></tr>
+                <tr><td><code>FAI008</code></td><td>a code block without a known language, or a <code>frog</code> command that is not allowed</td></tr>
+                <tr><td><code>FAI009</code></td><td>an address such as <code>javascript:</code> or <code>file:</code>, an IP address, or an address with a part to fill in</td></tr>
+                <tr><td><code>FAI010</code></td><td>an imitation of the warning that frog writes around a skill</td></tr>
+                <tr><td><code>FAI011</code></td><td>downloading code and running it, or turning confirmations off</td></tr>
+                <tr><td><code>FAI012</code></td><td>reading or sending passwords and keys</td></tr>
+                <tr><td><code>FAI030</code>, <code>FAI031</code></td><td>a generated skill that does not match the documentation, or that an unknown program made</td></tr>
+            </tbody>
+        </table>
+        <p>These may be honest. The skill is published with the remark beside it, and the reader decides:</p>
+        <table>
+            <thead><tr><th>Code</th><th>What was found</th></tr></thead>
+            <tbody>
+                <tr><td><code>FAI020</code></td><td>the text wants to replace the agent's instructions</td></tr>
+                <tr><td><code>FAI021</code></td><td>it asks to hide something from the user</td></tr>
+                <tr><td><code>FAI022</code></td><td>it runs a program or changes the dependencies of the project</td></tr>
+                <tr><td><code>FAI023</code></td><td>it speaks of a place outside the project, or of the settings of Git, the terminal or an agent</td></tr>
+                <tr><td><code>FAI024</code></td><td>it sends data to another server</td></tr>
+                <tr><td><code>FAI025</code></td><td>it claims to speak for somebody else</td></tr>
+                <tr><td><code>FAI026</code></td><td>a long run of hexadecimal digits</td></tr>
+                <tr><td><code>FAI027</code></td><td>a link that leaves the package's own repository and the registry</td></tr>
+                <tr><td><code>FAI028</code></td><td>a word that mixes alphabets, such as Latin and Cyrillic</td></tr>
+                <tr><td><code>FAI029</code></td><td>it speaks of secrets. Often normal: how to give the package its key</td></tr>
+            </tbody>
+        </table>
+        <p>
+            On <Xref page="tools/frogpkg/overview">frogpkg</Xref>, readers can report a skill. Three reports from three
+            people hold it back until an administrator has looked at it.
+        </p>
+
+        <h2>A tool that serves an agent</h2>
+        <p>
+            A <Xref page="tools/frog/tool">tool of the project</Xref> can have skills too, under the
+            name <code>tool:acme.pond</code>. It can also answer an agent directly, through MCP, and says so in a
+            file <code>ai-mcp.json</code> at the root of its package:
+        </p>
+        <Code text={"{\n  \"server\": \"pond\",\n  \"command\": \"pond\",\n  \"args\": [\"mcp\"],\n  \"use\": [\"`pond impact <symbol>` before changing a declaration\"]\n}"}/>
+        <p>
+            <code>frog ai skills</code> then adds the tool to the project's <code>.mcp.json</code>, and the lines
+            of <code>use</code> (two at most) to its <code>AGENTS.md</code>. A <code>.mcp.json</code> that you edited is not
+            changed: frog prints what to add. What an agent needs for Froglet itself is
+            in <Xref page="tools/for-ai-agents">frog for AI agents</Xref>.
+        </p>
+    </Page>;
+}

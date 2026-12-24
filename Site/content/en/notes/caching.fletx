@@ -12,6 +12,11 @@ export fun App(): Node {
             collections they belong to in <Xref page="perf/paged-collections">Paged collections</Xref>, with what
             they guarantee after a crash or a damaged file.
         </p>
+        <Note>
+            <code>frog install</code> does not take packages from a registry yet
+            (<Xref page="tools/frog/packages">packages</Xref>). The last two programs were run with a copy of theirs in
+            folders.
+        </Note>
 
         <h2>Keep the most recently used entries</h2>
         <Example id="notes/caching/lru"/>
@@ -47,8 +52,7 @@ export fun App(): Node {
             the files written longest ago leave; at <code>open</code> and <code>close</code>, files older
             than <code>maxAgeSeconds</code> leave too, and <code>close</code> returns how many went. <code>get</code> copies a file into the list it is given and returns its size, or -1 for a file that is not there. The
             storage's <code>clock</code> is set by hand here, so that the ages are those of the example; a real folder
-            uses the system's clock. Like the paged collections, the program needs the packages installed, and was run
-            with <code>frog run</code>.
+            uses the system's clock.
         </p>
 
         <h2>An append-only log, read back by time</h2>

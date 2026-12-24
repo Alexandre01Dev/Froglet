@@ -1,0 +1,9 @@
+include std.dom;
+import main.{draw};
+import uv.{Values};
+
+const values = Values(time: 0.0);
+
+export fun App(): Node {
+    return draw(values, fun(seconds: Float) { values.time = seconds; });
+}

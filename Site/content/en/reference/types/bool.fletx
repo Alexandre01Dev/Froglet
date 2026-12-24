@@ -63,11 +63,5 @@ export fun App(): Node {
                 (<Xref page="reference/types/overview">The type system</Xref>).</li>
         </ul>
         <Example id="reference/types/bool/assert-needs-bool"/>
-
-        <h2>Tiers</h2>
-        <p>
-            The VM, typed IL, native C and the web build share the table above: native C tests a dynamic value
-            through one function that follows the VM's rule, -0.0 and NaN included.
-        </p>
     </Page>;
 }

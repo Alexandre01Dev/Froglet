@@ -1,0 +1,10 @@
+import csharp "System.Text.StringBuilder"
+import csharp "System.Text.RegularExpressions.Regex"
+import csharp "System.IO.Path" as path
+
+StringBuilder text = StringBuilder("a frog");
+text.Append(" says ").Append("hello");
+print(text);
+
+print(Regex("[a-z]+").Replace("12 frogs", "x"));
+print(path.Combine("pond", "notes.txt"));

@@ -1,0 +1,7 @@
+{
+  "id": "std/parallel/untyped",
+  "expectExit": 1,
+  "expectCodes": [
+    "FLET1213"
+  ]
+}

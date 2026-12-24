@@ -1,0 +1,3 @@
+List<Int> none = [];
+print(none.sum(), none.count(), none.all(cm -> cm > 5));
+print(none.max() ?? -1);

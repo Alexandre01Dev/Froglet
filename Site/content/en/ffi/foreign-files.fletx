@@ -1,69 +1,446 @@
 // covers: ffi.foreign-files ffi.foreign-files-c ffi.foreign-files-rust ffi.foreign-files-python ffi.foreign-files-java ffi.foreign-files-csharp
 // covers: ffi.foreign-built-library ffi.foreign-doc ffi.foreign-consent
 include std.dom;
-import site.{Page, Code, Note, Warning, Xref, Diag};
+import site.{Page, Example, Code, Note, Diag, Xref};
+
+// Two files side by side where the page is wide enough for both, one under the other elsewhere. The letters are a little smaller
+// than in the other blocks, so that more pairs fit.
+fun Pair(children: List<Node>): Node {
+    return <div style="display: flex; flex-wrap: wrap; gap: 0 14px; zoom: .88">{children}</div>;
+}
+
+// A file with its name above it. Its text is copied from the program that was run.
+fun File(name: String, text: String): Node {
+    return <div style="flex: 1 1 auto; min-width: 0; max-width: 100%">
+        <p style="margin-bottom: -12px"><code>{name}</code></p>
+        <Code text={text}/>
+    </div>;
+}
 
 export fun App(): Node {
     return <Page>
         <p>
-            Put a C, C++, Rust, Python, Java or C# file beside a Froglet program, say which language it is in, and call what it holds. No function is declared and no binding is generated: frog reads the file, checks your calls against it, has it compiled with your program, and keeps the result until something changes.
+            Put a file written in Python, Java, Rust, C#, C or C++ beside your program, say which language it is in, and
+            call what it holds. You declare no function and generate no binding.
         </p>
-        <Code text={"// physics.h, beside main.flet, with physics.c\n\n/// Where a falling thing is.\nVec2 step(Vec2 at, Vec2 *speed, double dt);"}/>
-        <Code text={"using interop.c;\n\nimport physics.{step, Vec2}\n\nvar speed = Vec2(x: 3.0, y: 0.0);\nprint(step(Vec2(x: 0.0, y: 100.0), ref speed, 1.0));"}/>
-        <p>The command is <code>frog run main.flet</code>, as for any program. The editor knows the file too: completion, types, the comments of the other language, go to definition, and errors at their place.</p>
+        <Pair>
+            <File name="wheel.py" text={"from math import pi\n\n\ndef turn(radius: float) -> float:\n    \"\"\"How far a wheel rolls in one turn.\"\"\"\n    return 2 * pi * radius"}/>
+            <File name="main.flet" text={"using interop.python;\n\nimport wheel.{turn}\n\nprint(turn(0.3));"}/>
+        </Pair>
+        <Code text={"$ frog run main.flet\n1.8849555921538759"}/>
+        <p>
+            <code>using interop.python;</code> shows whoever opens the program that a part of it is in Python. If you
+            forget it, <code>frog run</code> stops with the error <code>FLET1399</code>,
+            and <code>frog check</code> writes the line for you.
+        </p>
+        <p>
+            frog reads <code>wheel.py</code> and checks your calls against it. Write <code>turn("0.3")</code>, and the
+            program is refused before it starts: "Argument for parameter 'radius' expects 'Float', but received
+            'String'" (<Diag code="FLET1216"/>). Your editor shows the Python function's comment when you point
+            at <code>turn</code>.
+        </p>
 
-        <h2>Saying which language</h2>
-        <p>Who opens a Froglet file sees at once that it is not all Froglet. The languages are <code>c</code> (C++ behind a header too), <code>rust</code>, <code>python</code>, <code>java</code> and <code>csharp</code>.</p>
-        <ul>
-            <li><code>using interop.c;</code> above the imports of a file, for that file alone.</li>
-            <li><code>using interop.c</code> in <code>project.pad</code>, for the whole project.</li>
-            <li><code>{"import physics.{step} using interop.c;"}</code> on the line.</li>
-        </ul>
-        <p>Without any of them, <Diag code="FLET1399"/> gives the line to write, and <code>frog check</code> writes it. An import that names its language, <code>{"import python \"math\""}</code>, needs no more.</p>
+        <h2>And the other way</h2>
+        <p>The same function, written in Froglet. One command makes a Python package of the file.</p>
+        <Pair>
+            <File name="wheel.flet" text={"import std.math.{PI}\n\n/// How far a wheel rolls in one turn.\nexport fun turn(radius: Float): Float {\n    return 2.0 * PI * radius;\n}"}/>
+            <File name="main.py" text={"from wheel import turn\n\nprint(f\"One turn: {turn(0.3):.2f} m\")"}/>
+        </Pair>
+        <Code text={"$ frog build --lib --for python wheel.flet\n$ PYTHONPATH=build/python python3 main.py\nOne turn: 1.88 m"}/>
+        <Note>
+            A web page cannot run the programs of this page. They need Froglet on your machine, and the tools of the
+            other language. Froglet cannot be installed yet. The release will come on GitHub.
+        </Note>
 
-        <h2>Naming the file</h2>
+        <h2>Every language</h2>
+        <table>
+            <thead><tr><th>Language</th><th>Froglet calls it</th><th>It calls Froglet, after <code>frog build --lib</code></th></tr></thead>
+            <tbody>
+                <tr><td><Xref page="ffi/python">Python</Xref></td><td>a <code>.py</code> file, a module of Python, a package of PyPI. Python 3.9 or later</td><td><code>--for python</code>: a package, for Python 3.10 or later</td></tr>
+                <tr><td><Xref page="ffi/java">Java</Xref></td><td>a <code>.java</code> file, a class of the JDK, a library of Maven Central. A JDK, 8 or later</td><td><code>--for java</code>: a jar, for Java 8 or later</td></tr>
+                <tr><td><Xref page="ffi/foreign-files#kotlin">Kotlin</Xref></td><td>no: frog does not read a <code>.kt</code> file</td><td>the jar made for Java</td></tr>
+                <tr><td><Xref page="ffi/rust">Rust</Xref></td><td>a <code>.rs</code> file, a Cargo folder, a crate of crates.io</td><td><code>--for rust</code>: a crate, for Rust 1.85 or later</td></tr>
+                <tr><td><Xref page="ffi/foreign-files#c">C</Xref></td><td>a <code>.c</code> file, a header with its source, a library that is installed</td><td>no option: a header and a library</td></tr>
+                <tr><td><Xref page="ffi/foreign-files#c-2">C++</Xref></td><td>a <code>.cpp</code> file behind a header in C</td><td><code>--for cpp</code>: a header, for C++17 or later</td></tr>
+                <tr><td><Xref page="ffi/dotnet">C#</Xref></td><td>a <code>.cs</code> file, a type of .NET, a package of NuGet. The .NET SDK, 10 or later</td><td><code>--for csharp</code>: a .NET 10 project</td></tr>
+                <tr><td><Xref page="ffi/foreign-files#go">Go</Xref></td><td>a library that Go makes, with its header</td><td><code>--for go</code>: a module, for Go 1.18 or later</td></tr>
+                <tr><td><Xref page="ffi/foreign-files#swift">Swift</Xref></td><td>a library that Swift 6.3 or later makes, with its header</td><td><code>--for swift</code>: a package, for Swift 5.9 or later (6.2 on Linux)</td></tr>
+                <tr><td><Xref page="ffi/foreign-files#zig-and-nim">Zig</Xref></td><td>a library that Zig makes, with a header you write</td><td><code>--for zig</code>: a package, for Zig 0.15.1 or later (tried with 0.17 only)</td></tr>
+                <tr><td><Xref page="ffi/foreign-files#zig-and-nim">Nim</Xref></td><td>a library that Nim makes, with a header you write</td><td><code>--for nim</code>: a nimble package, for Nim 2.0 or later</td></tr>
+                <tr><td><Xref page="ffi/foreign-files#javascript-and-typescript">JavaScript, TypeScript</Xref></td><td>no: start the script as a program</td><td><code>--for javascript</code>: an npm package with its types, for Node 18 or later</td></tr>
+                <tr><td><Xref page="ffi/foreign-files#ruby-php-and-lua">Ruby</Xref></td><td>no: the same</td><td><code>--for ruby</code>: a gem, for Ruby 2.6 or later</td></tr>
+                <tr><td><Xref page="ffi/foreign-files#ruby-php-and-lua">PHP</Xref></td><td>no: the same</td><td><code>--for php</code>: a Composer package, for PHP 8.1 or later</td></tr>
+                <tr><td><Xref page="ffi/foreign-files#ruby-php-and-lua">Lua</Xref></td><td>no: the same</td><td><code>--for lua</code>: a module, for Lua 5.1 to 5.5 and LuaJIT</td></tr>
+                <tr><td>Dart</td><td>no: the same</td><td><code>--for dart</code>: a package, for Dart 3.10 or later</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Any other language that can make a C library, or call one, goes through
+            C. <code>--for python,rust</code> makes two packages at once, <code>--for all</code> makes them all.
+        </p>
+        <p>
+            Below is the same wheel in the other languages (not yet in Dart). Where Froglet calls, the program prints
+            1.8849555921538759. Where it is called, the program uses the <code>wheel.flet</code> above and prints the
+            same line as <code>main.py</code>. On a system in French, Java, Kotlin and C# write <code>1,88</code>.
+        </p>
+
+        <h2>Java</h2>
+        <p><strong>Froglet calls Java</strong></p>
+        <Pair>
+            <File name="Wheel.java" text={"public class Wheel {\n    /** How far a wheel rolls in one turn. */\n    public static double turn(double radius) {\n        return 2 * Math.PI * radius;\n    }\n}"}/>
+            <File name="main.flet" text={"using interop.java;\n\nimport Wheel.{turn}\n\nprint(turn(0.3));"}/>
+        </Pair>
+        <p>
+            A Java file has the name of its class, so the import has a capital too.
+            For <code>{"import wheel.{turn}"}</code>, frog answers: "The file is <code>Wheel.java</code>: import Wheel,
+            with the same capitals" (<Diag code="FLET1302"/>).
+        </p>
+        <p><strong>Java calls Froglet</strong></p>
+        <File name="Main.java" text={"import static wheel.Wheel.turn;\n\nvoid main() {\n    IO.println(\"One turn: %.2f m\".formatted(turn(0.3)));\n}"}/>
+        <Code text={"$ frog build --lib --for java wheel.flet\n$ java -cp build/java/wheel.jar Main.java"}/>
+        <p>
+            This way of writing <code>main</code>, and <code>IO.println</code>, need Java 25. The jar itself serves Java
+            8 and later.
+        </p>
+        <h3>Kotlin</h3>
+        <p>Kotlin uses the same jar.</p>
+        <File name="Main.kt" text={"import wheel.Wheel.turn\n\nfun main() {\n    println(\"One turn: %.2f m\".format(turn(0.3)))\n}"}/>
+        <Code text={"$ frog build --lib --for kotlin wheel.flet\n$ kotlinc -cp build/java/wheel.jar Main.kt -include-runtime -d main.jar\n$ java -cp build/java/wheel.jar:main.jar MainKt"}/>
+
+        <h2>Rust</h2>
+        <p><strong>Froglet calls Rust</strong></p>
+        <Pair>
+            <File name="wheel.rs" text={"use std::f64::consts::PI;\n\n/// How far a wheel rolls in one turn.\npub fn turn(radius: f64) -> f64 {\n    2.0 * PI * radius\n}"}/>
+            <File name="main.flet" text={"using interop.rust;\n\nimport wheel.{turn}\n\nprint(turn(0.3));"}/>
+        </Pair>
+        <p><strong>Rust calls Froglet</strong></p>
+        <Pair>
+            <File name="src/main.rs" text={"fn main() -> Result<(), wheel::Error> {\n    println!(\"One turn: {:.2} m\", wheel::turn(0.3)?);\n    Ok(())\n}"}/>
+            <File name="Cargo.toml" text={"[package]\nname = \"ride\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nwheel = { path = \"build/rust/wheel\" }"}/>
+        </Pair>
+        <Code text={"$ frog build --lib --for rust wheel.flet\n$ cargo run --quiet"}/>
+
+        <h2>C</h2>
+        <p><strong>Froglet calls C</strong></p>
+        <Pair>
+            <File name="wheel.c" text={"#include <math.h>\n\n/** How far a wheel rolls in one turn. */\ndouble turn(double radius) {\n    return 2 * M_PI * radius;\n}"}/>
+            <File name="main.flet" text={"using interop.c;\n\nimport wheel.{turn}\n\nprint(turn(0.3));"}/>
+        </Pair>
+        <p><strong>C calls Froglet</strong></p>
+        <File name="main.c" text={"#include <stdio.h>\n#include \"wheel.h\"\n\nint main(void) {\n    wheel_runtime *froglet;\n    double meters;\n    wheel_runtime_create(&froglet);\n    wheel_turn(froglet, 0.3, &meters);\n    printf(\"One turn: %.2f m\\n\", meters);\n}"}/>
+        <Code text={"$ frog build --lib wheel.flet\n$ cc main.c -Ibuild build/libwheel.a -o main && ./main"}/>
+        <p>
+            In the other languages, the package hides two things that C sees: Froglet's runtime has to be created first,
+            and a result comes back through a pointer. They are explained in <Xref page="ffi/c-library">Building a C
+            library from Froglet</Xref>.
+        </p>
+        <h3>A header and its source</h3>
+        <p>
+            A larger program has a header. frog reads it, and compiles the <code>.c</code> file of the same name, beside
+            it or in <code>src/</code>.
+        </p>
+        <Example id="ffi/foreign-files/physics"/>
+        <p>Froglet reads this in a header:</p>
         <ul>
-            <li><code>{"import physics.{step, Vec2}"}</code> brings the names you list.</li>
-            <li><code>include physics;</code> brings every name; <code>include physics as p;</code> puts them behind yours: <code>p.step(...)</code>.</li>
-            <li><code>{"include \"csrc/physics.h\" as p;"}</code> names the file by its path, as an HTML or a CSS file is.</li>
-            <li><code>{"import c \"sqlite3.h\" as sqlite"}</code> names a library that is installed on the machine, by its header. The same form with <code>python</code>, <code>java</code>, <code>csharp</code> or <code>rust</code> names what that language finds by itself: a module, a class, a type, a crate, such as those that <Xref page="ffi/foreign-packages">frog add</Xref> brings.</li>
+            <li>A pointer and its length (<code>const double *values, int count</code>) are one list. The length comes
+                right after the pointer or right before it, and is known by its name
+                (<code>count</code>, <code>n</code>, <code>len</code>, <code>size</code>). A length of another name goes
+                in brackets: <code>int total, double values[total]</code>. When C may change the elements, your list has
+                the changes after the call.</li>
+            <li>Pointers side by side share the length that follows
+                them. <code>dot(const double *a, const double *b, int n)</code> takes two lists of the same length, and
+                refuses others (<Diag code="FLET2005"/>).</li>
+            <li>A pointer alone (<code>Vec2 *speed</code>) is one value that C writes: pass it with <code>ref</code>. A
+                function that writes several values without saying how many is left out.</li>
+            <li>C may read what you give it, a text, a list or a struct, until the call returns. To keep it longer, it
+                has to make a copy.</li>
+            <li>A pointer that a function gives back may be NULL, so its type ends with <code>?</code>.
+                Write <code>_Nonnull</code> in the header when it never is. An object that a function takes is never
+                null, unless the header says <code>_Nullable</code>.</li>
+            <li>A function pointer takes a Froglet function, and its <code>void *user</code> disappears. C may call it
+                until the call ends. It may keep it for as long as the program runs when the name of the C function has
+                a word that says so, such
+                as <code>on</code>, <code>set</code>, <code>add</code> or <code>register</code>.</li>
+            <li>A <code>struct</code> known only by its pointer is a class. C does not say who frees what, so frog frees
+                nothing by itself: write <code>using</code>, as with the bag of words below, or
+                call <code>dispose()</code>.</li>
+            <li>A <code>char *</code> is copied into a String. frog frees the original only when the header
+                (<code>__attribute__((malloc))</code>) or the source shows that it is yours. Otherwise it leaks, as it
+                does in C.</li>
         </ul>
-        <p>When <code>physics.h</code> and <code>physics.rs</code> both exist, frog takes the one whose language the file announces, or asks: <code>{"import physics.{step} using interop.rust;"}</code>.</p>
+        <p>
+            Functions with <code>...</code>, unions and macros with parameters are left out. A library that is installed
+            on the machine is imported by its header: <code>import c "sqlite3.h" as sqlite</code>. So is what C brings
+            itself: <code>import c "math.h" as math</code>. When the library does not have the name of its header, one
+            line of <code>project.pad</code> gives it, <code>native pcre2-8</code>.
+        </p>
+
+        <h2>C++</h2>
+        <p><strong>Froglet calls C++</strong></p>
+        <p>
+            Froglet reads a header in C, and the <code>.cpp</code> file beside it is ordinary C++. The language to
+            announce is <code>c</code>.
+        </p>
+        <Pair>
+            <File name="wheel.h" text={"/** How far a wheel rolls in one turn. */\ndouble turn(double radius);"}/>
+            <File name="wheel.cpp" text={"#include <cmath>\nextern \"C\" {\n#include \"wheel.h\"\n}\n\ndouble turn(double radius) {\n    return 2 * M_PI * radius;\n}"}/>
+            <File name="main.flet" text={"using interop.c;\n\nimport wheel.{turn}\n\nprint(turn(0.3));"}/>
+        </Pair>
+        <p><strong>C++ calls Froglet</strong></p>
+        <File name="main.cpp" text={"#include \"wheel.hpp\"\n#include <cstdio>\n\nint main() {\n    std::printf(\"One turn: %.2f m\\n\", wheel::turn(0.3));\n}"}/>
+        <Code text={"$ frog build --lib --for cpp wheel.flet\n$ c++ -std=c++17 -Ibuild/cpp/include main.cpp \\\n    build/cpp/lib/libwheel.a -o main && ./main"}/>
+        <h3>Objects and exceptions</h3>
+        <p>
+            Here C++ keeps a bag of words, which Froglet holds as an object. An exception of C++ arrives as
+            an <code>Error</code>, whose code is the exception's type.
+        </p>
+        <Example id="ffi/foreign-files/bag"/>
+
+        <h2>C#</h2>
+        <p><strong>Froglet calls C#</strong></p>
+        <Pair>
+            <File name="Wheel.cs" text={"public static class Wheel\n{\n    /// <summary>How far a wheel rolls in one turn.</summary>\n    public static double Turn(double radius) => 2 * Math.PI * radius;\n}"}/>
+            <File name="main.flet" text={"using interop.csharp;\n\nimport Wheel.{Turn}\n\nprint(Turn(0.3));"}/>
+        </Pair>
+        <p>
+            The class that has the file's name is the module, and only what is <code>public</code> is there. Names stay
+            those of C#: <code>Turn</code> keeps its capital.
+        </p>
+        <p><strong>C# calls Froglet</strong></p>
+        <File name="ride/Program.cs" text={"using static Wheel.WheelLibrary;\n\nConsole.WriteLine(\$\"One turn: {Turn(0.3):F2} m\");"}/>
+        <Code text={"$ frog build --lib --for csharp wheel.flet\n$ dotnet run --project ride"}/>
+        <p>
+            <code>ride/Ride.csproj</code> has
+            a <code>ProjectReference</code> to <code>../build/csharp/Wheel/Wheel.csproj</code>. The project has a folder
+            of its own because C# takes every <code>.cs</code> file under a project, and would take the package's too.
+        </p>
+
+        <h2>Go</h2>
+        <p><strong>Froglet calls Go</strong></p>
+        <p>
+            frog does not compile Go. Go makes a C library of its file, and writes the header that Froglet imports. The
+            language to announce is therefore <code>c</code>. On Linux the library is <code>libwheel.so</code>.
+        </p>
+        <Pair>
+            <File name="wheel.go" text={"package main\n\nimport (\"C\"; \"math\")\n\n// How far a wheel rolls in one turn.\n//export turn\nfunc turn(radius float64) float64 { return 2 * math.Pi * radius }\nfunc main() {}"}/>
+            <File name="main.flet" text={"using interop.c;\n\nimport libwheel.{turn}\n\nprint(turn(0.3));"}/>
+        </Pair>
+        <Code text={"$ go build -buildmode=c-shared -o libwheel.dylib wheel.go\n$ frog run main.flet"}/>
+        <p><strong>Go calls Froglet</strong></p>
+        <Pair>
+            <File name="main.go" text={"package main\n\nimport (\n\t\"fmt\"\n\n\t\"example.com/wheel\"\n)\n\nfunc main() {\n\tmeters, _ := wheel.Turn(0.3)\n\tfmt.Printf(\"One turn: %.2f m\\n\", meters)\n}"}/>
+            <File name="go.mod" text={"module ride\n\ngo 1.18\n\nrequire example.com/wheel v0.0.0\n\nreplace example.com/wheel => ./build/go/wheel"}/>
+        </Pair>
+        <Code text={"$ frog build --lib --for go wheel.flet\n$ go run ."}/>
+
+        <h2>Swift</h2>
+        <p><strong>Froglet calls Swift</strong></p>
+        <p>Swift makes a C library too, from version 6.3: <code>@c</code> before a function offers it to C.</p>
+        <Pair>
+            <File name="wheel.swift" text={"/// How far a wheel rolls in one turn.\n@c public func turn(_ radius: Double) -> Double {\n    2 * .pi * radius\n}"}/>
+            <File name="main.flet" text={"using interop.c;\n\nimport libwheel.{turn}\n\nprint(turn(0.3));"}/>
+        </Pair>
+        <Code text={"$ swiftc -parse-as-library -emit-library \\\n    -emit-clang-header-path libwheel.h wheel.swift -o libwheel.dylib\n$ frog run main.flet"}/>
+        <p><strong>Swift calls Froglet</strong></p>
+        <File name="Sources/Ride/main.swift" text={"import Wheel\n\nlet meters = try turn(radius: 0.3)\nprint(\"One turn: \\((meters * 100).rounded() / 100) m\")"}/>
+        <Code text={"$ frog build --lib --for swift wheel.flet\n$ swift run --quiet"}/>
+        <p>
+            In <code>Package.swift</code>, <code>{".package(path: \"build/swift/Wheel\")"}</code> goes in the
+            dependencies of the package, and <code>"Wheel"</code> in those of the target.
+        </p>
+
+        <h2>Zig and Nim</h2>
+        <p><strong>Froglet calls Zig or Nim</strong></p>
+        <p>
+            Each makes a C library, and you write the header, <code>libwheel.h</code>. The header
+            and <code>main.flet</code> are the same for both.
+        </p>
+        <Pair>
+            <File name="wheel.zig" text={"/// The distance of one turn of a wheel.\nexport fn turn(radius: f64) f64 {\n    return 2 * 3.141592653589793 * radius;\n}"}/>
+            <File name="wheel.nim" text={"proc turn(radius: cdouble): cdouble {.exportc, dynlib, cdecl.} =\n  ## The distance of one turn of a wheel.\n  2 * 3.141592653589793 * radius"}/>
+            <File name="libwheel.h" text={"/** The distance of one turn of a wheel. */\ndouble turn(double radius);"}/>
+            <File name="main.flet" text={"using interop.c;\n\nimport libwheel.{turn}\n\nprint(turn(0.3));"}/>
+        </Pair>
+        <Code text={"$ zig build-lib -dynamic -O ReleaseSafe wheel.zig     # Zig\n$ nim c --app:lib -d:release wheel.nim                # Nim\n$ frog run main.flet"}/>
+        <p><strong>Zig calls Froglet</strong></p>
+        <File name="src/main.zig" text={"const std = @import(\"std\");\nconst wheel = @import(\"wheel\");\n\npub fn main() !void {\n    std.debug.print(\"One turn: {d:.2} m\\n\", .{try wheel.turn(0.3)});\n}"}/>
+        <p>In <code>build.zig</code>, this gives the package to the program, called <code>ride</code> here:</p>
+        <Code text={"const wheel = b.dependency(\"wheel\", .{\n    .target = target,\n    .optimize = optimize,\n});\nride.root_module.addImport(\"wheel\", wheel.module(\"wheel\"));"}/>
+        <Code text={"$ frog build --lib --for zig wheel.flet\n$ zig fetch --save build/zig/wheel\n$ zig build run"}/>
+        <p><strong>Nim calls Froglet</strong></p>
+        <File name="main.nim" text={"import wheel\nimport std/strformat\n\necho &\"One turn: {turn(0.3):.2f} m\""}/>
+        <Code text={"$ frog build --lib --for nim wheel.flet\n$ nim c -r --path:build/nim/wheel/src main.nim"}/>
+
+        <h2>JavaScript and TypeScript</h2>
+        <p><strong>They call Froglet</strong></p>
+        <Pair>
+            <File name="main.mjs" text={"import { turn } from \"wheel\";\n\nconsole.log(`One turn: \${turn(0.3).toFixed(2)} m`);"}/>
+            <File name="main.mts" text={"import { turn } from \"wheel\";\n\nconst distance: number = turn(0.3);\nconsole.log(`One turn: \${distance.toFixed(2)} m`);"}/>
+        </Pair>
+        <Code text={"$ frog build --lib --for javascript wheel.flet\n$ npm install ./build/javascript/wheel\n$ node main.mjs"}/>
+        <p>
+            The package has its types, and Node 23.6 or later runs <code>main.mts</code> as it is.
+            An <code>Int</code> has 64 bits and a <code>number</code> holds 53 of them: one that does not fit is
+            a <code>RangeError</code>. Write <code>Int64</code> in the Froglet file to get a <code>bigint</code>.
+        </p>
+
+        <h2>Ruby, PHP and Lua</h2>
+        <p><strong>They call Froglet</strong></p>
+        <Pair>
+            <File name="main.rb" text={"require \"wheel\"\n\nputs \"One turn: #{Wheel.turn(0.3).round(2)} m\""}/>
+            <File name="main.php" text={"<?php\nrequire \"build/php/wheel/autoload.php\";\n\nuse function Wheel\\turn;\n\nprintf(\"One turn: %.2f m\\n\", turn(0.3));"}/>
+            <File name="main.lua" text={"local wheel = require(\"wheel\")\n\nprint((\"One turn: %.2f m\"):format(wheel.turn(0.3)))"}/>
+        </Pair>
+        <Code text={"$ frog build --lib --for ruby,php,lua wheel.flet\n$ ruby -Ibuild/ruby/wheel/lib main.rb\n$ php main.php\n$ LUA_CPATH=\"build/lua/?.so\" lua main.lua"}/>
+        <p>
+            PHP needs its FFI extension. A web server keeps it from the pages until <code>php.ini</code> loads the
+            package, with <code>opcache.preload</code>.
+        </p>
+        <p>
+            None of these three makes a library that a Froglet program could load, and neither do JavaScript and Dart.
+            Start the script as a program, and speak JSON with it.
+        </p>
+
+        <h2>Another program, with JSON between them</h2>
+        <p>
+            This works with every language, and with a program you did not write. Froglet
+            starts <code>score.mjs</code> with <Xref page="std/process">std.process</Xref>, gives it a JSON text, and
+            reads the JSON text it prints.
+        </p>
+        <File name="score.mjs" text={"// What this program is given, and what it answers, are JSON texts.\nconst { player, jumps } = JSON.parse(process.argv[2]);\nconst best = Math.max(...jumps);\n\nconsole.log(JSON.stringify({ player, best, last: jumps.at(-1) }));"}/>
+        <File name="main.flet" text={"include std.json as json;\ninclude std.process as process;\n\nrecord Game { player: String, jumps: List<Int> }\nrecord Score { player: String, best: Int, last: Int }\n\nconst game = Game(player: \"Kero\", jumps: [120, 145, 90]);\nconst answer = process.output(\"node\", [\"score.mjs\", json.encode(game)]);\nconst score = json.decode<Score>(answer);\nprint(\"\${score.player}: best \${score.best} cm, last \${score.last} cm\");"}/>
+        <Code text={"$ frog run main.flet\nKero: best 145 cm, last 90 cm"}/>
+        <table>
+            <thead><tr><th>What goes</th><th>What comes back</th></tr></thead>
+            <tbody><tr><td><code>{"{\"player\":\"Kero\",\"jumps\":[120,145,90]}"}</code></td><td><code>{"{\"player\":\"Kero\",\"best\":145,\"last\":90}"}</code></td></tr></tbody>
+        </table>
+        <p>
+            If the script leaves out <code>best</code>, <code>json.decode</code> answers "$.best is missing (expected an
+            Int)". The page on <Xref page="notes/json">JSON</Xref> shows the other cases.
+        </p>
+        <p>
+            The text goes as an argument, for <code>output</code> has no way to write to the program's input. For a long
+            text, write a file and give its name. Froglet waits until the program ends, with no time limit. A program
+            that fails, or prints more than 64 MiB, is the error <Diag code="FLET3005"/>. A project
+            adds <code>capability process</code> to its <code>project.pad</code>.
+        </p>
+        <p>
+            In the other direction, a Froglet program prints <code>json.encode(score)</code>, and whoever started it
+            reads the text.
+        </p>
+
+        <h2>Name the file</h2>
+        <table>
+            <thead><tr><th>You write</th><th>You get</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"import physics.{step, Vec2}"}</code></td><td>the names you list</td></tr>
+                <tr><td><code>include physics;</code></td><td>every name: <code>step(…)</code></td></tr>
+                <tr><td><code>include physics as p;</code></td><td>every name, behind yours: <code>p.step(…)</code></td></tr>
+                <tr><td><code>include "csrc/physics.h" as p;</code></td><td>the same, for a file named by its path</td></tr>
+                <tr><td><code>import python "statistics" as stats</code></td><td>what is not a file of yours, by the name its language gives it</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>{"import physics.{step}"}</code> looks for <code>physics.flet</code>, then <code>physics.dew</code>,
+            then a file of another language. A <code>-</code> in the name of a file is
+            written <code>_</code>: <code>my-words.rs</code> is the module <code>my_words</code>. In a
+            terminal, <code>frog doc physics.h</code> prints all that a file offers, as Froglet sees it.
+        </p>
+        <p>
+            The language is <code>c</code> (for C++
+            too), <code>rust</code>, <code>python</code>, <code>java</code> or <code>csharp</code>. There are three
+            places to announce it:
+        </p>
+        <table>
+            <thead><tr><th>You write</th><th>It holds for</th></tr></thead>
+            <tbody>
+                <tr><td><code>using interop.c;</code> above the imports</td><td>this file</td></tr>
+                <tr><td><code>using interop.c</code> in <code>project.pad</code></td><td>the whole project</td></tr>
+                <tr><td><code>{"import physics.{step} using interop.c;"}</code></td><td>this line. It also chooses, when <code>physics.h</code> and <code>physics.rs</code> are both there</td></tr>
+            </tbody>
+        </table>
+        <p><code>import python "statistics"</code> names its language already, and needs none of them.</p>
 
         <h2>What crosses</h2>
-        <ul>
-            <li><strong>Numbers, Bool and String</strong> as you expect. A number that does not fit the other side's type is an error, never a wrong number.</li>
-            <li><strong>List, Set and Map</strong> are copied: an array and its length in C, a <code>Vec</code> in Rust, a <code>list</code> in Python, a <code>List</code> in Java and C#.</li>
-            <li><strong>A record</strong> is a C struct, a Rust struct, a Python dataclass, a Java or a C# record.</li>
-            <li><strong>An object</strong> of the other side is an instance of a class, with its methods. <code>dispose()</code>, or <code>using</code>, lets it go at once.</li>
-            <li><strong>A function</strong> of your program can be given to the other side, which may call it back.</li>
-            <li><strong>An exception, a panic, an <code>Err</code></strong> is an Error you can catch, or a <code>Result</code>.</li>
-        </ul>
-        <p>What cannot cross is left out of the module, and the line that uses it says why. To see all that a file offers, and what it does not, type <code>frog doc physics.h</code> in a terminal.</p>
+        <table>
+            <thead><tr><th>Froglet</th><th>C</th><th>Rust</th><th>Python</th><th>Java</th><th>C#</th></tr></thead>
+            <tbody>
+                <tr><td><code>Int</code>, <code>Float</code>, <code>Bool</code></td><td>numbers, <code>bool</code></td><td>numbers, <code>bool</code></td><td><code>int</code>, <code>float</code>, <code>bool</code></td><td>primitives, their boxes</td><td>numbers, <code>bool</code></td></tr>
+                <tr><td><code>String</code></td><td><code>char *</code></td><td><code>String</code>, <code>&amp;str</code></td><td><code>str</code></td><td><code>String</code>, <code>char</code></td><td><code>string</code>, <code>char</code></td></tr>
+                <tr><td><code>T?</code></td><td>a pointer that may be NULL</td><td><code>{"Option<T>"}</code></td><td><code>T | None</code></td><td><code>@Nullable</code>, <code>Optional</code></td><td><code>T?</code></td></tr>
+                <tr><td><code>List</code>, <code>Set</code>, <code>Map</code></td><td>a pointer and its length, for a list</td><td><code>Vec</code>, slices, <code>HashSet</code>, <code>HashMap</code></td><td><code>list</code>, <code>set</code>, <code>dict</code></td><td>arrays, <code>List</code>, <code>Set</code>, <code>Map</code></td><td>arrays, <code>List</code>, <code>HashSet</code>, <code>Dictionary</code></td></tr>
+                <tr><td>a record</td><td>a struct</td><td>a struct of <code>pub</code> fields, without methods</td><td>a dataclass</td><td>a <code>record</code></td><td>a <code>record</code></td></tr>
+                <tr><td>an enum</td><td>constants</td><td>an enum, with its values</td><td>an <code>Enum</code></td><td>an enum</td><td>an enum</td></tr>
+                <tr><td>a class</td><td>a struct behind a pointer</td><td>a struct with methods</td><td>a class</td><td>a class</td><td>a class</td></tr>
+                <tr><td>a function</td><td>a function pointer</td><td><code>impl Fn</code>, <code>{"Box<dyn Fn>"}</code></td><td>a callable</td><td>a lambda</td><td>a delegate</td></tr>
+                <tr><td>an <code>Error</code></td><td></td><td>a <code>Result</code>, a panic</td><td>an exception</td><td>an exception</td><td>an exception</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Numbers, texts, lists and records are copied. An object of a class stays where it was made, and the other
+            side holds it. To call its methods, import its type along with the function that gives
+            it. <code>frog check</code> adds the type when it is missing. A number that does not fit the other type is
+            an error (<Diag code="FLET2005"/>). A Froglet function that you give may be called only on the thread that
+            gave it.
+        </p>
 
-        <h2>Each language</h2>
-        <ul>
-            <li><strong>C:</strong> the <code>.c</code> file of a header is found and compiled. C does not say who frees what, so frog never frees an object on its own: call the library's own function, or <code>dispose()</code>.</li>
-            <li><strong>C++:</strong> give it a header in C; an exception that leaves one of its functions is an Error.</li>
-            <li><strong>Rust:</strong> a <code>.rs</code> file alone, or a Cargo package in a folder. Rust's rule of borrowing is checked while the program runs.</li>
-            <li><strong>Python:</strong> frog reads the annotations and the docstrings. An object without a type is an <code>Any</code> whose methods, items and operators are found by name when the program runs, which is how numpy is used.</li>
-            <li><strong>Java:</strong> through the Java of the machine in a native program, or in the program's own jar with <code>--target jvm</code>.</li>
-            <li><strong>C#:</strong> compiled with the .NET SDK, and hosted in the program.</li>
-            <li><strong>Go, Zig, Nim, Swift</strong> and any language that makes a C library: put the library and its header beside the program.</li>
-        </ul>
-        <p>Each needs its language's own tools when the program is built. Reading the file needs none: <code>frog check</code> and the editor start no compiler and run nothing of the project.</p>
+        <h2>What cannot cross</h2>
+        <p>
+            It is left out of the module, and the line that asks for it says why (<code>FLET1391</code>). For a C
+            function <code>log_all</code> with <code>...</code>, the message ends with: "it takes <code>...</code>:
+            write a C function with the parameters you need, and call that."
+        </p>
+        <p>
+            The repair is the same everywhere: in the other language, write a small function that takes what Froglet
+            has, and call that one.
+        </p>
+
+        <h2>Packages of other languages</h2>
+        <p>
+            What is on crates.io, PyPI, Maven Central or NuGet is one command
+            away. <code>frog add rust regex</code> adds the crate to your project, and the program imports it by its
+            name.
+        </p>
+        <Example id="ffi/foreign-files/packages"/>
+        <p>
+            <code>project.pad</code> says which versions you accept, and <code>frog.lock</code> pins the exact one, with
+            the hash of what it holds. <code>frog search</code> finds a package, <code>frog doc rust:regex</code> shows
+            what it offers. Only the package commands
+            (<code>search</code>, <code>add</code>, <code>install</code>, <code>update</code>, <code>remove</code>) use
+            the network. When a package is missing, a build stops and tells you to
+            type <code>frog install</code> (<Diag code="FLET1733"/>).
+        </p>
 
         <h2>What a project allows</h2>
-        <p>A file of your own project needs no permission. <code>forbid ffi</code> in <code>project.pad</code> refuses them all, a project with a <code>capabilities</code> line has to list <code>ffi</code>, and an installed package that brings one must have been granted it. <code>frog audit</code> lists every foreign file a program uses.</p>
+        <p>
+            You put the file there, so it needs no
+            permission. <code>forbid ffi</code> in <code>project.pad</code> refuses them all, and a project with
+            a <code>capabilities</code> line lists <code>ffi</code> in it. An installed package that brings such a file
+            declares <code>capabilities ffi</code>, which you grant when you add it. <code>frog audit</code> lists every
+            foreign file that a program uses.
+        </p>
+        <p>
+            Code of another language runs with your rights, and Froglet's checks stop at its door: a C function can
+            still write anywhere in memory. Opening the folder in an editor or typing <code>frog check</code> starts
+            nothing of it. <code>frog build</code>, <code>run</code> and <code>test</code> start the compilers.
+        </p>
 
-        <h2>Limits</h2>
-        <Warning>
-            <ul>
-                <li>A page for the web runs none of this, and a bytecode file cannot carry it.</li>
-                <li>An object of the other side stays in the thread that made it: a worker cannot be given one.</li>
-                <li>A Froglet function is called back on the thread that gave it, and on no other.</li>
-            </ul>
-        </Warning>
-        <p>To declare a library's functions by hand instead, with your own names and rules, see <Xref page="ffi/extern-blocks">extern blocks</Xref>. For the other direction, see <Xref page="ffi/packages-for">a library for other languages</Xref>.</p>
+        <h2>Where it runs</h2>
+        <ul>
+            <li>In a native program: <code>frog run</code>, <code>frog build</code>, <code>frog test</code>. A web page
+                refuses the import (<code>FLET1395</code>), and a bytecode file cannot hold it. A program built for
+                Java's machine takes Java files, and no others.</li>
+            <li>The code of C, C++ and Rust is inside the program. A program or a library that calls Python, Java or C#
+                looks for that language's runtime at its first call, on the machine where it runs.</li>
+            <li>An object of the other language stays with the worker that made it.</li>
+            <li>These programs were run on a Mac with an Apple processor. Linux was not tried. On Windows, Python and C#
+                do not work yet, and the rest was not tried.</li>
+        </ul>
+        <p>
+            Read next: <Xref page="ffi/python">Froglet and Python</Xref>, <Xref page="ffi/java">Froglet and
+            Java</Xref>, <Xref page="ffi/rust">Froglet and Rust</Xref> or <Xref page="ffi/dotnet">Froglet and C#</Xref>.
+            To declare C functions one by one, without a header, see <Xref page="ffi/extern-blocks">extern
+            blocks</Xref>.
+        </p>
     </Page>;
 }

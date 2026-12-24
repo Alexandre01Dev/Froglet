@@ -3,5 +3,6 @@ error FLET1228: A ref alias can only be declared inside a function or event.
   |
 2 | ref var alias = total
   | ^^^^^^^^^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

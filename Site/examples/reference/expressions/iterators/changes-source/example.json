@@ -1,0 +1,7 @@
+{
+  "id": "reference/expressions/iterators/changes-source",
+  "expectExit": 2,
+  "expectCodes": [
+    "FLET2504"
+  ]
+}

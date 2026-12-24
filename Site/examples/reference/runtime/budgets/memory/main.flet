@@ -4,6 +4,6 @@ for (i in 0..10000) {
     names.add("frog " + str(i))
 }
 print(names.length)
-print(memory.bytes() > 0)            // .NET's managed heap on the VM
-print(memory.collect())              // asks .NET to collect: 0 on the VM
-print(memory.underPressure())        // no quota on the VM
+print(memory.bytes() > 0)            // a page does not measure: it prints false
+print(memory.collect())              // no cycle to free here
+print(memory.underPressure())        // there is no quota

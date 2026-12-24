@@ -1,7 +1,2 @@
 1
-error FLET2006: Function 'find' expects return type 'Int', but returned 'Null'.
-  --> main.flet:3:5
-  |
-3 |     return null
-  |     ^^^^^^^^^^^
-error: Runtime error
+FLET2006: Function 'find' expects return type 'Int', but returned 'Null'.

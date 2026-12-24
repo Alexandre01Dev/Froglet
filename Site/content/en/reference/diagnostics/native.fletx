@@ -1,7 +1,7 @@
 // Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.jsonl or diagnostics-pages.jsonl, never this page.
 // covers: backends.native-c-lib-codes backends.native-c-refusal-codes ffi.c-abi-left-out-and-refusals toolchain-cli.diagnostics.c
 include std.dom;
-import site.{Page, Xref};
+import site.{Diag, Page, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/diagnostics/reading"]}>
@@ -13,7 +13,7 @@ export fun App(): Node {
             <details><summary>{"6 more messages with this code"}</summary><ul><li><code>{"… is a 'ref' parameter; C passes values, so export a function that returns the new value instead."}</code></li><li><code>{"… has no declared type, and a C signature needs one: write '…: Int', or the type it takes."}</code></li><li><code>{"… is '…': a Result needs an Ok type to return."}</code></li><li><code>{"… is generic: a C symbol has one signature. Export a function for each type instead."}</code></li><li><code>{"… is async: its result is a Future, which no C caller can await. Export a function that does the work synchronously."}</code></li><li><code>{"… was not found in the compiled module."}</code></li></ul></details>
             <p>{"A function exported from a library has a type that C does not have: one that may be null, a "}<code>{"struct"}</code>{", a function, "}<code>{"Any"}</code>{", an "}<code>{"async"}</code>{" or a generic function."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Export a function whose types cross, and call the other one from it. The message says what to write for this type; "}<Xref page="ffi/c-abi">{"the types that cross"}</Xref>{" are listed with their C names."}</p>
-            <p>{"See "}<Xref page="reference/types/nullable">{"Nullable types"}</Xref>{", "}<Xref page="ffi/c-abi">{"The C ABI of a Froglet library"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/tiers">{"Behaviour per tier"}</Xref>{", "}<Xref page="reference/types/nullable">{"Nullable types"}</Xref>{"."}</p>
         </section>
         <section id="FLETC1516">
             <h3><code>{"FLETC1516"}</code></h3>
@@ -36,7 +36,15 @@ export fun App(): Node {
             <details><summary>{"2 more messages with this code"}</summary><ul><li><code>{"The … '…' (line …) is not in the C library: …."}</code></li><li><code>{"The field '…' (line …) is not in the C library: it has no declared type, and its getter needs one. Write its type: var count: Int = 0."}</code></li></ul></details>
             <p>{"A warning of "}<code>{"frog build --lib"}</code>{": something that the file exports was left out of the library, because C could not use it. The message says what and why."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Export a function that does the same work with types that C has, or take "}<code>{"export"}</code>{" away."}</p>
-            <p>{"See "}<Xref page="reference/items/structs">{"Structs"}</Xref>{", "}<Xref page="ffi/c-abi">{"The C ABI of a Froglet library"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/structs">{"Structs"}</Xref>{", "}<Xref page="reference/items/visibility">{"Visibility and export"}</Xref>{"."}</p>
+        </section>
+        <h2>{"What a native program does not have"}</h2>
+        <section id="FLETC1502">
+            <h3><code>{"FLETC1502"}</code> <small>{"warning"}</small></h3>
+            <p><code>{"A native program has no …: it stops when it comes to this."}</code></p>
+            <p>{"The program uses something that native programs do not have, a function of "}<code>{"std.dom"}</code>{" for example. This is a warning when it is built: the program runs, and stops with "}<Diag code="FLET3001"/>{" if it comes to that line."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"For a page, build with "}<code>{"frog build --target web"}</code>{". Anywhere else, do without what the message names."}</p>
+            <p>{"See "}<Xref page="reference/memory/safety">{"Reference safety"}</Xref>{", "}<Xref page="reference/memory/value-semantics">{"Value and reference semantics"}</Xref>{"."}</p>
         </section>
         <h2>{"While a native program runs"}</h2>
         <section id="FLETC1510">
@@ -44,27 +52,28 @@ export fun App(): Node {
             <ul><li><code>{"The native runtime cannot index this value dynamically yet."}</code></li><li><code>{"The native runtime cannot store this value into a typed collection reached as Any yet."}</code></li><li><code>{"The native runtime cannot write this value by index dynamically yet."}</code></li><li><code>{"The native runtime cannot iterate this value dynamically yet."}</code></li></ul>
             <p>{"While a native program runs, a collection held as "}<code>{"Any"}</code>{" is read, written or gone through, and native programs do not do this yet for that kind of collection."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Give the variable its real type, "}<code>{"Deque<Int>"}</code>{" in place of "}<code>{"Any"}</code>{"."}</p>
-            <p>{"See "}<Xref page="reference/tiers">{"Behaviour per tier"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/types/any">{"Any and dynamic values"}</Xref>{", "}<Xref page="reference/types/functions">{"Function types"}</Xref>{"."}</p>
         </section>
-        <h2>{"What today's frog cannot build"}</h2>
+        <h2>{"What frog cannot build"}</h2>
         <section id="CCMEL04">
             <h3><code>{"CCMEL04"}</code></h3>
-            <p><code>{"the module declares … extern function(s) ('…'): an extern binds a native library of the machine it was compiled on, so it cannot travel in a bytecode file."}</code></p>
-            <p>{"The program declares a function of a C library with "}<code>{"extern"}</code>{", and today's frog cannot build such a program: "}<code>{"frog check"}</code>{" accepts it, "}<code>{"frog run"}</code>{" and "}<code>{"frog build"}</code>{" stop here. "}<Xref page="ffi/index">{"Calling C"}</Xref>{" says what is planned."}</p>
-            <p><strong>{"Fix."}</strong>{" "}{"Do the work in a small C program, and start it with "}<code>{"std.process"}</code>{"; or call your Froglet functions from C, with "}<code>{"frog build --lib"}</code>{"."}</p>
-            <p>{"See "}<Xref page="book/25-calling-c">{"Calling C"}</Xref>{"."}</p>
+            <ul><li><code>{"the module declares … extern function(s) ('…'): an extern binds a native library of the machine it was compiled on, so it cannot travel in a bytecode file."}</code></li><li><code>{"… holds no native code: '…' is a function of the native library '…' (extern), which only a native program calls (frog build, frog run)."}</code></li><li><code>{"extern function '…': its parameter '…' crosses as '…', …"}</code></li><li><code>{"extern function '…' returns '…', …"}</code></li></ul>
+            <details><summary>{"1 more messages with this code"}</summary><ul><li><code>{"this program calls native libraries with extern, …"}</code></li></ul></details>
+            <p>{"The program calls a function that comes from a library, with "}<code>{"extern"}</code>{", and what is being built cannot carry the call. A bytecode file, a web page and a C library carry none. A native program carries the functions of C libraries, not those of Java, Kotlin or Swift. It also refuses one whose types cannot cross yet: the message lists the types that can."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Build a native program, with "}<code>{"frog run"}</code>{" or "}<code>{"frog build"}</code>{". When a type is refused, pass something that crosses, such as the numbers of a record one by one: see "}<Xref page="ffi/types">{"the types that cross"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/items/extern">{"extern blocks"}</Xref>{", "}<Xref page="web/build">{"Building for the web"}</Xref>{"."}</p>
         </section>
         <section id="FLETSH01">
             <h3><code>{"FLETSH01"}</code></h3>
             <p><code>{"This declaration needs an installed extension handler."}</code></p>
-            <p>{"The file uses a declaration that belongs to an extension package, and this frog has nothing to translate it."}</p>
-            <p><strong>{"Fix."}</strong>{" "}{"Remove the declaration, or look for a version of the package made for this frog."}</p>
+            <p>{"The file uses a declaration that belongs to an extension package, and nothing translates it."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Remove the declaration, or look for a newer version of the package."}</p>
         </section>
         <section id="FLETSH04">
             <h3><code>{"FLETSH04"}</code></h3>
-            <ul><li><code>{"The host registers … source module provider(s), which run C# code; the self-hosted compiler cannot tell whether one handles '…' files, nor run it."}</code></li><li><code>{"The host registers … generated module provider(s), which run C# code; the self-hosted compiler cannot tell whether '…' is one, nor run it."}</code></li><li><code>{"The mapped module cannot be lowered by the standalone grammar interpreter."}</code></li></ul>
-            <p>{"The file is written in a language that the project defines with a grammar, and today's frog cannot translate this grammar: only a part of what grammars can say works."}</p>
-            <p><strong>{"Fix."}</strong>{" "}{"Keep to the simple forms: a list of rules, each one translated into calls. "}<Xref page="workbench/index">{"Your own syntax"}</Xref>{" says which ones work."}</p>
+            <p><code>{"The mapped module cannot be lowered by the standalone grammar interpreter."}</code></p>
+            <p>{"The file is written in a language that the project defines with a grammar, and frog could not translate the file with this grammar."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Start from a grammar that works, with a few rules that each become one call, and add to it step by step. "}<Xref page="workbench/index">{"Your own syntax"}</Xref>{" shows one."}</p>
         </section>
         <h2>{"Faults of frog"}</h2>
         <table>

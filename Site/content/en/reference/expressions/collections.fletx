@@ -23,8 +23,6 @@ export fun App(): Node {
             <li>At the start of a statement <code>{"{"}</code> opens a block: a map literal there needs parentheses
                 (<Xref page="reference/expressions/overview">Expressions</Xref>).</li>
             <li>An element cannot be a <code>ref</code> (<Diag code="FLET1211"/>).</li>
-            <li>A literal allocates, so it may not appear in a real-time callback
-                (<Xref page="reference/runtime/realtime">Real-time rules</Xref>).</li>
         </ul>
         <Example id="reference/expressions/collections/literals"/>
         <Example id="reference/expressions/collections/no-ref-element"/>
@@ -34,12 +32,12 @@ export fun App(): Node {
             <li>A List literal whose elements have one type is a List of that type: <code>[1, 2]</code> is
                 a <code>{"List<Int>"}</code>. Numbers of different types promote (<code>[1, 2.5]</code> is
                 a <code>{"List<Float>"}</code>); other mixes give a <code>{"List<Any>"}</code>.</li>
-            <li>A typed List refuses an element of another type, statically (<Diag code="FLET1226"/>) and when the program
-                runs.</li>
-            <li><code>[]</code> is a <code>{"List<Any>"}</code>. A declaration gives it its type
-                (<code>{"List<String> names = []"}</code>), but an argument does not: passing <code>[]</code> where
-                a <code>{"List<Int>"}</code> is expected is <Diag code="FLET1216"/>. Declare a typed variable first.</li>
-            <li>A Map literal's keys and values follow the same rules; <code>{"Map<K, V>"}</code> checks both.</li>
+            <li>A typed List refuses an element of another type (<Diag code="FLET1226"/>). An element that is
+                an <code>Any</code> is not checked.</li>
+            <li><code>[]</code> takes its type from the place it is given to: a declaration
+                (<code>{"List<String> names = []"}</code>) or a parameter. Anywhere else it is
+                a <code>{"List<Any>"}</code>.</li>
+            <li>A Map literal's keys and values follow the same rules.</li>
         </ul>
         <Example id="reference/expressions/collections/element-types"/>
         <Example id="reference/expressions/collections/element-types-wrong"/>
@@ -54,8 +52,9 @@ export fun App(): Node {
             <li>An index is also a place to assign: <code>list[i] = v</code> replaces an element (the index must
                 exist), <code>map[key] = v</code> adds or replaces the key, and the compound
                 operators read and write it (<Xref page="reference/expressions/operators">Operators</Xref>).</li>
-            <li>A String has no index or slice: <code>word[1]</code> compiles and stops the program
-                with <Diag code="FLET2503"/>. Use its methods, such as <code>substring(start, count)</code> (<Xref page="reference/types/text">String and Char</Xref>).</li>
+            <li>A String is not a collection: take its characters with its methods, such
+                as <code>substring(start, count)</code> (<Xref page="reference/types/text">String and Char</Xref>). A slice of a String is <Diag code="FLET2503"/>, and so
+                is <code>word[1]</code> with <code>frog build --bytecode</code>.</li>
             <li>A <code>ReadList</code> or <code>ReadMap</code> view is read the same way and refuses writes
                 (<Diag code="FLET1289"/>).</li>
         </ul>
@@ -80,19 +79,9 @@ export fun App(): Node {
             <li>The result is a new <code>{"List<T>"}</code> its caller owns: <code>list[:]</code> is a copy,
                 and <code>view[:]</code> the way to get a mutable List from a <code>ReadList</code>. A copy is also how
                 a List is handed to a worker (<Xref page="reference/concurrency/workers">Workers</Xref>).</li>
-            <li>A slice allocates, so a real-time callback may not take one.</li>
-            <li>Only Lists and their views have slices; a String or a Map is <Diag code="FLET2503"/> when the line runs.</li>
+            <li>Only Lists and their views have slices; a String or a Map is <Diag code="FLET2503"/>.</li>
         </ul>
         <Example id="reference/expressions/collections/slices"/>
         <Example id="reference/expressions/collections/slice-zero-step"/>
-
-        <h2>Tiers</h2>
-        <ul>
-            <li>VM and typed IL share one implementation of slices.</li>
-            <li>native C: List and Map literals, indexing and slices compile; a slice that is only read is a view
-                into the List instead of a copy.</li>
-            <li>web: List and Map literals and indexing compile; slices are refused
-                (<Diag code="FLETJS002"/>).</li>
-        </ul>
     </Page>;
 }

@@ -1,0 +1,4 @@
+include std.math as math;
+
+Int lilyPads = Int(math.ceil(35 / 12.0));
+print(lilyPads);

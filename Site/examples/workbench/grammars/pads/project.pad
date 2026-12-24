@@ -1,0 +1,4 @@
+project swamp {
+    include std
+    languages { pads = "pads.fgram" }
+}

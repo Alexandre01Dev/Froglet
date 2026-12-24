@@ -3,5 +3,6 @@ error FLET1411: Field 'pin' is private to class 'Account'.
   |
 4 | print(Account().pin)
   |       ^^^^^^^^^^^^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

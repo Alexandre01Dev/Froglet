@@ -1,0 +1,8 @@
+error FLET1706: Package path '../other/froglet-package.json' must be a project-relative path without '.' or '..' segments.
+  --> main.flet:1:1
+  |
+1 | print("Nice to meet you.");
+  | ^
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

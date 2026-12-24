@@ -1,0 +1,13 @@
+// Asks the page for the weather, and shows what it answers.
+// The page's own script, in index.html, talks to the server.
+include std.dom;
+
+export fun weather(news: String) {
+    document.getElementById("sky").textContent = news;
+}
+
+export fun start() {
+    document.getElementById("ask").addEventListener("click", fun() {
+        send("weather", "the big leaf");
+    });
+}
