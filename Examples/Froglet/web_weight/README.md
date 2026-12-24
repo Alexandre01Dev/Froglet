@@ -13,6 +13,47 @@ The two pages here are the measured set's smallest: `counter/` (a bounded counte
 the person types). `measure/` holds the scratch tools that measured the cuts before they were written into the page
 writer; they read modules and runtimes as files and are cross-checks, not part of the build.
 
+## The bench: weight, behaviour, speed
+
+Four commands compare two frogs, or two forms of the same pages. `<frog>` is a native frog, or the command line as
+JavaScript that `Site/design/page-compiler/build.sh` writes (much quicker to rebuild after a change of the page
+writer). Every one takes a work folder and writes nowhere else.
+
+```bash
+cd Examples/Froglet/web_weight
+node bench.mjs <frog> <work>                              # what a browser loads for each program: JavaScript, machine, CSS, HTML
+node bench.mjs <frog> <work> app=<folder>:<input> --page-compiler --against <weights.json of an earlier run>
+node check/check.mjs <frog> <work>                        # is anything lost? 55 programs, about ten seconds
+node check/check.mjs <frog> <work> --keep-all
+node speed.mjs before=<frog> after=<other frog> --work <work>     # the start, three loops, one click among 200 rows, by turns
+```
+
+**The check** builds the programs of `check/cases.mjs`, runs each page in the small DOM of
+`Tests/Froglet.Js.Tests/Web/dom`, and compares every line with `check/expected/<name>.txt`: results, codes and texts
+of errors, warnings of the build, functions called by their name, async, collections, events. A line may also be that
+of `<name>.parity.txt` (the frog of the branch `claude/parite-frog-33e3df` names the parameter in FLET2005) or `apart.native.txt` (what
+`frog run` says where a page and a native program do not agree). `--write` keeps what the pages do now as expected.
+
+`check/losses.mjs` checks the check: it takes 35 things out of a page, one at a time, and says which the programs
+notice (30; the other five change nothing that a program can see, and the file says why). `check/coverage.mjs` says
+which operations and library functions of the machine the programs run.
+
+**The speed** is told in instructions carried out, which are the same whatever else the Mac is doing, beside the
+processor's time and the clock's.
+
+`lab/` holds the prototypes that said what each idea would gain before it is written in Froglet. They rewrite pages
+that are already built, and the check and the speed run on the result:
+
+```bash
+node <repository>/Site/design/page-compiler/runtime.mjs <repository>/Froglet.Js/Web/froglet-lib.js \
+    <repository>/Tools/FrogCliSelfHost/web/froglet-vm.js <work>/runtime.mjs                        # the machine, whole
+node --expose-internals lab/apply.mjs <work>/runtime.mjs <work of the check> <out>                 # the same pages as JavaScript
+node check/check.mjs - <out> --run-only
+node lab/where.mjs <built folder>                 # where the bytes of a module go, and what it loses without each part
+node lab/dense.mjs <built folder>                 # what a denser bytecode would weigh
+node lab/names.mjs <built folder> <out>           # short names for styles and templates
+```
+
 ## Commands
 
 Bash, as run on the agents machine (Linux). `<frog>` is a native frog of this tree (`selfcompile.sh`'s `frog-next`):

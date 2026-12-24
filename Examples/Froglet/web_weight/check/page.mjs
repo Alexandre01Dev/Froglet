@@ -10,6 +10,7 @@
 //   {"click": "#id"}  {"input": "#id", "text": "typed"}     an event; a field's value, then an input event
 //   {"text": "#id"}  {"count": "li"}  {"style": "#id", "property": "opacity"}  {"visible": "#id"}     what an element holds
 // and
+//   {"each": "button", "with": "click", "init": {…}}        an event to every element that matches, one after the other
 //   {"call": "name", "with": [...]}        a function of the module, by its name (a build with --keep-all)
 // A step {"message": …} is said to be left out: a page of this frog has no way in for a message of its host.
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -117,6 +118,12 @@ const take = async (step) => {
     const where = step.event ? step.target : step.click ?? step.input ?? step.text ?? step.style ?? step.visible, target = where ? find(where) : null;
     if (where && !target) { out.push(`${where}: none`); return; }
     if (step.event) reported(() => target.dispatchEvent(new Event(step.event, { bubbles: true, ...(step.init ?? {}) })));
+    else if (step.each) for (let k = 0; k < 1000; k++) { // the same event to every element that is there when its turn comes
+        const element = doc.querySelectorAll(step.each)[k];
+        if (!element) break;
+        reported(() => element.dispatchEvent(new Event(step.with ?? "click", { bubbles: true, ...(step.init ?? {}) })));
+        await advance(0);
+    }
     else if (step.click) reported(() => target.dispatchEvent(new Event("click", { bubbles: true })));
     else if (step.input) { target.value = step.text; reported(() => target.dispatchEvent(new Event("input", { bubbles: true }))); }
     else if (step.text) out.push(`${where}: ${target.textContent}`);

@@ -1,0 +1,31 @@
+// Speed, a screen: a list of 200 rows kept by their key. speed.mjs clicks "fill", then a row, then "turn", then "none".
+include std.dom;
+
+record Row { id: Int, label: String, size: Int }
+
+fun made(count: Int): List<Row> {
+    List<Row> all = [];
+    for (i in 0..count) { all.add(Row(id: i, label: "row ${i}", size: i * 7 % 50)); }
+    return all;
+}
+
+fun RowView(row: Row, chosen: Bool, pick: fun(Int): Void): Node {
+    return <li id={"row-${row.id}"} class={if (chosen) "chosen" else "plain"} aria-selected={chosen} onClick={fun(e: Event) { pick(row.id); }}>
+        <b>{row.label}</b> <span title={"size ${row.size}"}>{row.size}</span>
+    </li>;
+}
+
+export fun App(): Node {
+    List<Row> start = [];
+    state rows = start;
+    state chosen = -1;
+    derived said = "${rows.length} rows, ${chosen}";
+    fun pick(id: Int): Void { chosen = id; }
+    return <main>
+        <button id="fill" type="button" onClick={fun(e: Event) { rows = made(200); }}>fill</button>
+        <button id="turn" type="button" onClick={fun(e: Event) { rows = rows[::-1]; }}>turn</button>
+        <button id="none" type="button" onClick={fun(e: Event) { rows = []; }}>none</button>
+        <p id="said">{said}</p>
+        <ul id="rows">{for (row in rows) key(row.id) <RowView row={row} chosen={chosen == row.id} pick={pick}/>}</ul>
+    </main>;
+}
