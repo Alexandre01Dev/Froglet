@@ -47,9 +47,30 @@
  * ------------------------------------------------------------------------------------------------------ */
 
 /*
- * A string's header; its code units follow it in the same block. 24 bytes, so the units of a wide string
- * are aligned and a short string fits one of the pool's classes.
+ * The units FletCCompiler writes hold literals whose header points to units declared apart, so theirs has a pointer, and
+ * so has that of an older frog's programs. A program whose cells are short (FROGLET_SHORT_CELLS, froglet-rt.h) makes every
+ * string at run time, its units right after the header: sixteen bytes are enough, and most strings are as short as what
+ * the other header takes more.
  */
+#if defined(FROGLET_SHORT_CELLS)
+#define FROGLET_SHORT_TEXT 1
+#else
+#define FROGLET_SHORT_TEXT 0
+#endif
+
+#if FROGLET_SHORT_TEXT
+typedef struct FrogletString {
+    /* As below. */
+    int32_t references;
+    uint32_t hash;
+    int32_t length;
+    uint32_t wide : 1;
+    uint32_t on_stack : 1;
+    /* What the units have room for, sixteen bytes each, one at least: that many can always be read. */
+    uint32_t blocks : 30;
+} FrogletString;
+#else
+/* A string's header; its code units follow it in the same block, unless it is a literal or a view of one. */
 typedef struct FrogletString {
     /* First, at offset zero, as in every cell. */
     int32_t references;
@@ -74,6 +95,7 @@ typedef struct FrogletString {
     uint8_t static_units;
     uint8_t spare;
 } FrogletString;
+#endif
 
 /*
  * A literal's count. It starts here and only ever moves by balanced retains and releases, so it cannot
@@ -97,30 +119,96 @@ static inline FrogletValue froglet_from_text(FrogletString *text) {
     return value;
 }
 
-/* The units of a narrow string. Computed from the cell's own address, so a literal declared as a header
- * followed by an array reaches its array the same way a heap string reaches its tail. */
+/* Where a string's units are. */
+static inline void *froglet_text_units(const FrogletString *text) {
+#if FROGLET_SHORT_TEXT
+    return (char *)(uintptr_t)text + sizeof(FrogletString);
+#else
+    return text->units;
+#endif
+}
+
+/* The units of a narrow string, and of a wide one. */
 static inline uint8_t *froglet_text_bytes(const FrogletString *text) {
-    return (uint8_t *)text->units;
+    return (uint8_t *)froglet_text_units(text);
 }
 
 static inline uint16_t *froglet_text_wide_units(const FrogletString *text) {
-    return (uint16_t *)text->units;
+    return (uint16_t *)froglet_text_units(text);
+}
+
+/* How many units there is room for, in the string's form. */
+static inline int64_t froglet_text_capacity(const FrogletString *text) {
+#if FROGLET_SHORT_TEXT
+    return ((int64_t)text->blocks * 16) >> text->wide;
+#else
+    return text->capacity;
+#endif
+}
+
+/* The header of a new string whose units have `bytes` bytes after it, a length of zero. */
+static inline void froglet_text_begin(FrogletString *text, int32_t references, size_t bytes, int wide, int on_stack) {
+    text->references = references;
+    text->hash = 0;
+    text->length = 0;
+#if FROGLET_SHORT_TEXT
+    text->blocks = (uint32_t)(bytes / 16) & 0x3FFFFFFFu;
+#else
+    text->units = (char *)text + sizeof(FrogletString);
+    text->capacity = (int32_t)(bytes >> wide);
+    text->static_units = 0;
+    text->spare = 0;
+#endif
+    text->wide = (uint8_t)wide & 1u;
+    text->on_stack = (uint8_t)on_stack & 1u;
 }
 
 static inline uint16_t froglet_text_unit(const FrogletString *text, int64_t index) {
     return text->wide ? froglet_text_wide_units(text)[index] : froglet_text_bytes(text)[index];
 }
 
-/* The block a string of this capacity and form occupies, a multiple of eight like every pooled cell. */
+/* The block a string of this capacity and form occupies: a multiple of eight like every pooled cell, or of the
+ * sixteen the allocator's own blocks are. */
 static inline size_t froglet_text_block_size(int64_t capacity, int wide) {
+#if FROGLET_SHORT_TEXT
+    size_t bytes = (size_t)capacity << wide;
+    return sizeof(FrogletString) + (((bytes == 0 ? 1 : bytes) + 15u) & ~(size_t)15u);
+#else
     return (sizeof(FrogletString) + ((size_t)capacity << wide) + 7u) & ~(size_t)7u;
+#endif
 }
 
+/* The block `text` is. */
+static inline size_t froglet_text_block_of(const FrogletString *text) {
+#if FROGLET_SHORT_TEXT
+    return sizeof(FrogletString) + (size_t)text->blocks * 16;
+#else
+    return froglet_text_block_size(text->capacity, text->wide);
+#endif
+}
+
+/* The units a new string made from a number has room for beyond its own: what comes next is often appended to it.
+ * FletLlvm gives such a string room in the frame, and one that has none is there to be kept. */
+#define FROGLET_TEXT_SPARE (FROGLET_SHORT_TEXT ? 0 : 8)
+
+/* A string that is static data: its header, then `UNITS`, sixteen bytes of them after it. */
+#if FROGLET_SHORT_TEXT
+#define FROGLET_STATIC_TEXT(LENGTH, UNITS) { FROGLET_TEXT_IMMORTAL, 0, LENGTH, 0, 0, 1 }
+#else
+#define FROGLET_STATIC_TEXT(LENGTH, UNITS) { FROGLET_TEXT_IMMORTAL, 0, LENGTH, UNITS, 16, 0, 0, 1, 0 }
+#endif
+
 /* The empty string. Static, so every operation that yields "" yields it without allocating. */
-/* The empty string's units are eight bytes nothing reads, so no access to them is through a null pointer. */
-FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE uint8_t froglet_empty_units[8];
+/* The empty string's units are sixteen bytes nothing reads, so no access to them is through a null pointer. */
+#if FROGLET_SHORT_TEXT
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE struct { FrogletString header; uint8_t units[16]; } froglet_empty_cell
+    FROGLET_UNIT_STATE_INIT({ FROGLET_STATIC_TEXT(0, froglet_empty_cell.units), { 0 } });
+#define froglet_empty_text froglet_empty_cell.header
+#else
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE uint8_t froglet_empty_units[16];
 FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE FrogletString froglet_empty_text
-    FROGLET_UNIT_STATE_INIT({ FROGLET_TEXT_IMMORTAL, 0, 0, froglet_empty_units, 8, 0, 0, 1, 0 });
+    FROGLET_UNIT_STATE_INIT(FROGLET_STATIC_TEXT(0, froglet_empty_units));
+#endif
 
 static inline FrogletValue froglet_text_empty(void) {
     froglet_empty_text.references++;
@@ -129,7 +217,7 @@ static inline FrogletValue froglet_text_empty(void) {
 
 /*
  * A new string with room for `capacity` units of the given form, a count of one and a length of zero. The
- * block is rounded up to the next eight bytes and the capacity grows to fill it, so the slack a short string
+ * block is rounded up (froglet_text_block_size) and the capacity grows to fill it, so the slack a short string
  * gets for free is there for an in-place append. Small blocks come from the cell pool.
  */
 static inline FrogletString *froglet_text_allocate(int64_t capacity, int wide, FrogletStatus *status) {
@@ -156,15 +244,7 @@ static inline FrogletString *froglet_text_allocate(int64_t capacity, int wide, F
     }
     FROGLET_ON_LIVE();
     FROGLET_ON_BORN(text, "String");
-    text->references = 1;
-    text->hash = 0;
-    text->length = 0;
-    text->units = (char *)text + sizeof(FrogletString);
-    text->capacity = (int32_t)((size - sizeof(FrogletString)) >> wide);
-    text->wide = (uint8_t)wide;
-    text->on_stack = 0;
-    text->static_units = 0;
-    text->spare = 0;
+    froglet_text_begin(text, 1, size - sizeof(FrogletString), wide, 0);
     return text;
 }
 
@@ -175,7 +255,7 @@ static inline FrogletString *froglet_text_allocate(int64_t capacity, int wide, F
  * fit goes to the heap as usual; both are released the same way, and releasing one here does nothing, since
  * its count starts at FROGLET_TEXT_IMMORTAL like a literal's.
  */
-#define FROGLET_TEXT_BUFFER_BYTES 72
+#define FROGLET_TEXT_BUFFER_BYTES (FROGLET_SHORT_TEXT ? 96 : 72)
 
 typedef struct FrogletTextBuffer {
     FrogletString header;
@@ -190,15 +270,7 @@ static inline FrogletString *froglet_text_allocate_in(int64_t capacity, int wide
         FrogletStatus *status) {
     if (into != NULL && capacity >= 0 && ((size_t)capacity << wide) <= FROGLET_TEXT_BUFFER_BYTES) {
         FrogletString *text = &into->header;
-        text->references = FROGLET_TEXT_IMMORTAL;
-        text->hash = 0;
-        text->length = 0;
-        text->units = into->units;
-        text->capacity = FROGLET_TEXT_BUFFER_BYTES >> wide;
-        text->wide = (uint8_t)wide;
-        text->on_stack = 1;
-        text->static_units = 0;
-        text->spare = 0;
+        froglet_text_begin(text, FROGLET_TEXT_IMMORTAL, FROGLET_TEXT_BUFFER_BYTES, wide, 1);
         return text;
     }
     return froglet_text_allocate(capacity, wide, status);
@@ -208,7 +280,7 @@ static inline FrogletString *froglet_text_allocate_in(int64_t capacity, int wide
 FROGLET_MAYBE_UNUSED static void froglet_release_text(FrogletString *text) {
     FROGLET_ON_DEAD();
     FROGLET_ON_DIED(text);
-    size_t size = froglet_text_block_size(text->capacity, text->wide);
+    size_t size = froglet_text_block_of(text);
     int32_t pool_class = froglet_pool_class(size);
     if (pool_class < FROGLET_POOL_CLASSES && froglet_pool_depth[pool_class] < froglet_pool_capacity) {
         FrogletRecord *cell = (FrogletRecord *)(void *)text;
@@ -237,30 +309,69 @@ static inline void froglet_text_canonicalise(FrogletString *text) {
     uint8_t *bytes = froglet_text_bytes(text);
     for (int64_t index = 0; index < text->length; index++)
         bytes[index] = (uint8_t)units[index];
+#if !FROGLET_SHORT_TEXT
     text->capacity *= 2;
+#endif
     text->wide = 0;
 }
 
 /*
  * memcpy for the short copies strings are mostly made of. A variable-length memcpy is a library call, and on
- * the text kernel those calls were a sixth of the time; eight bytes at a time, with the last word allowed to
- * overlap the one before, is a few loads and stores.
+ * the text kernel those calls were a sixth of the time; sixteen, eight or four bytes at a time, the last ones
+ * overlapping those before, are a few loads and stores and no loop for most.
  */
 static inline void froglet_copy_bytes(void *target, const void *source, size_t count) {
     unsigned char *to = (unsigned char *)target;
     const unsigned char *from = (const unsigned char *)source;
-    if (count >= 8 && count <= 64) {
-        for (size_t offset = 0; offset + 8 <= count; offset += 8)
-            memcpy(to + offset, from + offset, 8);
+    if (count >= 16) {
+        if (count > 64) {
+            memcpy(to, from, count);
+            return;
+        }
+        for (size_t offset = 0; offset + 16 < count; offset += 16)
+            memcpy(to + offset, from + offset, 16);
+        memcpy(to + count - 16, from + count - 16, 16);
+    } else if (count >= 8) {
+        memcpy(to, from, 8);
         memcpy(to + count - 8, from + count - 8, 8);
-        return;
+    } else if (count >= 4) {
+        memcpy(to, from, 4);
+        memcpy(to + count - 4, from + count - 4, 4);
+    } else if (count > 0) {
+        /* One, two or three: the first, the middle and the last. */
+        to[0] = from[0];
+        to[count >> 1] = from[count >> 1];
+        to[count - 1] = from[count - 1];
     }
-    if (count < 8) {
-        for (size_t offset = 0; offset < count; offset++)
-            to[offset] = from[offset];
-        return;
+}
+
+/* Whether `count` bytes are the same, as froglet_copy_bytes copies them: what is compared is mostly short too. */
+static inline bool froglet_same_bytes(const void *left, const void *right, size_t count) {
+    const unsigned char *a = (const unsigned char *)left;
+    const unsigned char *b = (const unsigned char *)right;
+    if (count >= 8) {
+        uint64_t x, y;
+        if (count > 32)
+            return memcmp(a, b, count) == 0;
+        for (size_t offset = 0; offset + 8 < count; offset += 8) {
+            memcpy(&x, a + offset, 8);
+            memcpy(&y, b + offset, 8);
+            if (x != y)
+                return false;
+        }
+        memcpy(&x, a + count - 8, 8);
+        memcpy(&y, b + count - 8, 8);
+        return x == y;
     }
-    memcpy(to, from, count);
+    if (count >= 4) {
+        uint32_t x, y, z, t;
+        memcpy(&x, a, 4);
+        memcpy(&y, b, 4);
+        memcpy(&z, a + count - 4, 4);
+        memcpy(&t, b + count - 4, 4);
+        return ((x ^ y) | (z ^ t)) == 0;
+    }
+    return count == 0 || ((a[0] ^ b[0]) | (a[count >> 1] ^ b[count >> 1]) | (a[count - 1] ^ b[count - 1])) == 0;
 }
 
 /* Copies `count` units of `source` from `from` into `target` at `at`, widening when the target is wide. */
@@ -286,6 +397,7 @@ static inline FrogletValue froglet_text_range(const FrogletString *source, int64
         FrogletTextBuffer *into, FrogletStatus *status) {
     if (count == 0)
         return froglet_text_empty();
+#if !FROGLET_SHORT_TEXT
     /*
      * A range of a literal's units, for a string that stays in its frame, is a view of them: the literal is
      * never written or freed, so its units are good for as long as the view needs. Only a canonical one — a
@@ -310,6 +422,7 @@ static inline FrogletValue froglet_text_range(const FrogletString *source, int64
             return froglet_from_text(view);
         }
     }
+#endif
     FrogletString *text = froglet_text_allocate_in(count, source->wide, into, status);
     if (text == NULL)
         return froglet_null();
@@ -370,8 +483,7 @@ static inline FrogletValue froglet_text_from_i64(int64_t value, FrogletTextBuffe
     char buffer[24];
     int start = froglet_format_i64(value, buffer);
     int64_t length = 24 - start;
-    /* Room for a few more units, since a string made from a number is usually appended to next. */
-    FrogletString *text = froglet_text_allocate_in(length + 8, 0, into, status);
+    FrogletString *text = froglet_text_allocate_in(length + FROGLET_TEXT_SPARE, 0, into, status);
     if (text == NULL)
         return froglet_null();
     memcpy(froglet_text_bytes(text), buffer + start, (size_t)length);
@@ -379,10 +491,10 @@ static inline FrogletValue froglet_text_from_i64(int64_t value, FrogletTextBuffe
     return froglet_from_text(text);
 }
 
-FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE struct { FrogletString header; uint8_t units[8]; } froglet_true_text
-    FROGLET_UNIT_STATE_INIT({ { FROGLET_TEXT_IMMORTAL, 0, 4, froglet_true_text.units, 8, 0, 0, 1, 0 }, { 't', 'r', 'u', 'e', 0, 0, 0, 0 } });
-FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE struct { FrogletString header; uint8_t units[8]; } froglet_false_text
-    FROGLET_UNIT_STATE_INIT({ { FROGLET_TEXT_IMMORTAL, 0, 5, froglet_false_text.units, 8, 0, 0, 1, 0 }, { 'f', 'a', 'l', 's', 'e', 0, 0, 0 } });
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE struct { FrogletString header; uint8_t units[16]; } froglet_true_text
+    FROGLET_UNIT_STATE_INIT({ FROGLET_STATIC_TEXT(4, froglet_true_text.units), { 't', 'r', 'u', 'e' } });
+FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE struct { FrogletString header; uint8_t units[16]; } froglet_false_text
+    FROGLET_UNIT_STATE_INIT({ FROGLET_STATIC_TEXT(5, froglet_false_text.units), { 'f', 'a', 'l', 's', 'e' } });
 
 /*
  * A Float's display string, as .NET's double.ToString("G", CultureInfo.InvariantCulture) writes it — which is
@@ -398,7 +510,8 @@ FROGLET_MAYBE_UNUSED FROGLET_UNIT_STATE struct { FrogletString header; uint8_t u
  * depends on the C library's own conversions, which are not correctly rounded everywhere (msvcrt's strtod,
  * under MinGW, reads some 16-digit decimals back as the wrong double). At a power of two the gap below is half
  * the gap above, which the margins carry. A test compares this with .NET on every power of two and tens of
- * thousands of random doubles.
+ * thousands of random doubles. Values of ordinary sizes need no more than 128 bits
+ * (froglet_shortest_digits_near), which takes a small part of the time.
  *
  * The layout is .NET's FormatGeneral with 17 significant digits, the most a double needs: fixed notation
  * unless the first digit would stand more than 17 places before the point or more than three after it, scientific ("1E+15", "1.5E-05") otherwise, with a signed exponent of at
@@ -500,9 +613,81 @@ static inline void froglet_decimal_subtract(FrogletDecimalNumber *left, const Fr
         left->size--;
 }
 
+/* 10^power, for a power from 0 to 38. */
+static inline unsigned __int128 froglet_power_of_ten(int power) {
+    static const uint64_t powers[20] = { 1u, 10u, 100u, 1000u, 10000u, 100000u, 1000000u, 10000000u, 100000000u,
+        1000000000u, UINT64_C(10000000000), UINT64_C(100000000000), UINT64_C(1000000000000), UINT64_C(10000000000000),
+        UINT64_C(100000000000000), UINT64_C(1000000000000000), UINT64_C(10000000000000000), UINT64_C(100000000000000000),
+        UINT64_C(1000000000000000000), UINT64_C(10000000000000000000) };
+    return power < 20 ? powers[power] : (unsigned __int128)powers[19] * powers[power - 19];
+}
+
 /*
- * The shortest digits of a finite, positive double: writes them into `digits` (at most 17) and returns their
- * count; `*exponent` is the power of ten of the first digit (value = d.ddd × 10^exponent).
+ * The digits of froglet_shortest_digits by the same rule, for mantissa × 2^binary from 10^-5 to below 2^53: times
+ * the power of ten that gives it seventeen digits before the point, four times that value and its half-gaps are
+ * whole numbers of 2^-shift that fit in 128 bits. Of the decimals that read back as the value, one of seventeen
+ * digits always does; then as many digits are dropped as still leave one, the nearest below or above. 0 when the
+ * value is not in that range.
+ */
+static inline int froglet_shortest_digits_near(uint64_t mantissa, int binary, bool narrower_below, char digits[20],
+        int *exponent) {
+    const uint64_t most = UINT64_C(100000000000000000);
+    int bits = 64 - __builtin_clzll(mantissa);
+    if (binary >= 0 || binary + bits < -15)
+        return 0;
+    /* The power of ten of the value's highest bit, which is that of its first digit or one less. */
+    int power = 16 - (((binary + bits - 1) * 1233) >> 12);
+    if (power > 21)
+        return 0;
+    int shift = 2 - binary;
+    unsigned __int128 one = froglet_power_of_ten(power);
+    unsigned __int128 scaled = one * (mantissa * 4);
+    if ((uint64_t)(scaled >> shift) >= most) {
+        power--;
+        one = froglet_power_of_ten(power);
+        scaled = one * (mantissa * 4);
+    }
+    const unsigned __int128 below_point = ((unsigned __int128)1 << shift) - 1;
+    uint64_t whole = (uint64_t)(scaled >> shift);
+    unsigned __int128 rest = scaled & below_point;
+    unsigned __int128 gap_above = one * 2, gap_below = narrower_below ? one : one * 2;
+    uint64_t above = (uint64_t)(gap_above >> shift), below = (uint64_t)(gap_below >> shift);
+    unsigned __int128 above_rest = gap_above & below_point, below_rest = gap_below & below_point;
+    bool even = (mantissa & 1) == 0;
+    uint64_t kept = whole, dropped = 0, unit = 1, best = 0;
+    int zeros = -1;
+    for (int count = 0; count <= 17; count++) {
+        /* The value is `dropped` and `rest` above the decimal kept, `more` and `more_rest` under the next. */
+        uint64_t more = unit - dropped;
+        unsigned __int128 more_rest = 0;
+        if (rest != 0) {
+            more--;
+            more_rest = below_point + 1 - rest;
+        }
+        bool low = dropped < below || (dropped == below && (rest < below_rest || (even && rest == below_rest)));
+        bool high = more < above || (more == above && (more_rest < above_rest || (even && more_rest == above_rest)));
+        if (!low && !high)
+            break;
+        /* Both read back: the closer one; on a tie, the even digit. */
+        bool up = !low || (high && (dropped > more || (dropped == more && (rest > more_rest || (rest == more_rest && (kept & 1) != 0)))));
+        best = kept + up;
+        zeros = count;
+        dropped += kept % 10 * unit;
+        kept /= 10;
+        unit *= 10;
+    }
+    if (zeros < 0)
+        return 0;
+    char decimal[24];
+    int start = froglet_format_i64((int64_t)best, decimal);
+    memcpy(digits, decimal + start, (size_t)(24 - start));
+    *exponent = 23 - start + zeros - power;
+    return 24 - start;
+}
+
+/*
+ * The shortest digits of a finite, positive double: writes them into `digits` (at most 18, the last ones perhaps
+ * zeros) and returns their count; `*exponent` is the power of ten of the first digit (value = d.ddd × 10^exponent).
  */
 static inline int froglet_shortest_digits(double magnitude, char digits[20], int *exponent) {
     uint64_t bits;
@@ -519,6 +704,9 @@ static inline int froglet_shortest_digits(double magnitude, char digits[20], int
     /* value = mantissa × 2^binary = r / s; the gaps to the neighbours are 2·m_plus / s and 2·m_minus / s. */
     bool even = (mantissa & 1) == 0;
     bool narrower_below = mantissa == (UINT64_C(1) << 52) && biased > 1;
+    int near = froglet_shortest_digits_near(mantissa, binary, narrower_below, digits, exponent);
+    if (near > 0)
+        return near;
     FrogletDecimalNumber r, s, m_plus, m_minus;
     froglet_decimal_set(&r, mantissa);
     if (binary >= 0) {
@@ -791,9 +979,10 @@ static inline FrogletValue froglet_text_join(const FrogletList *list, FrogletVal
  * when it has to move at all, so a string appended to in a loop moves a logarithmic number of times.
  */
 static inline FrogletString *froglet_text_grow(FrogletString *text, int64_t needed, FrogletStatus *status) {
-    if (needed <= text->capacity)
+    int64_t capacity = froglet_text_capacity(text);
+    if (needed <= capacity)
         return text;
-    int64_t grown = (int64_t)text->capacity * 2;
+    int64_t grown = capacity * 2;
     if (grown < needed)
         grown = needed;
     if (grown < 16)
@@ -856,8 +1045,7 @@ static inline FrogletValue froglet_text_concat_i64(FrogletValue left, int64_t va
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet string would exceed the longest string.");
         return froglet_null();
     }
-    /* Room for a few more units: a string built from a number is usually appended to next. */
-    FrogletString *text = froglet_text_allocate_in(length + 8, a->wide, into, status);
+    FrogletString *text = froglet_text_allocate_in(length + FROGLET_TEXT_SPARE, a->wide, into, status);
     if (text == NULL)
         return froglet_null();
     froglet_text_copy(text, 0, a, 0, a->length);
@@ -917,26 +1105,7 @@ static inline bool froglet_text_cells_equal(const FrogletString *a, const Frogle
         return false;
     if (a->hash != 0 && b->hash != 0 && a->hash != b->hash)
         return false;
-    size_t size = (size_t)a->length << a->wide;
-    const uint8_t *left = froglet_text_bytes(a);
-    const uint8_t *right = froglet_text_bytes(b);
-    /* Short strings, which keys mostly are, compared word by word inline rather than through memcmp. */
-    if (size <= 32) {
-        size_t offset = 0;
-        for (; offset + 8 <= size; offset += 8) {
-            uint64_t x, y;
-            memcpy(&x, left + offset, 8);
-            memcpy(&y, right + offset, 8);
-            if (x != y)
-                return false;
-        }
-        for (; offset < size; offset++) {
-            if (left[offset] != right[offset])
-                return false;
-        }
-        return true;
-    }
-    return memcmp(left, right, size) == 0;
+    return froglet_same_bytes(froglet_text_bytes(a), froglet_text_bytes(b), (size_t)a->length << a->wide);
 }
 
 static inline bool froglet_text_equal(FrogletValue left, FrogletValue right) {
@@ -962,24 +1131,27 @@ static inline uint32_t froglet_text_hash(FrogletString *text) {
     if (text->hash != 0)
         return text->hash;
     const uint8_t *bytes = froglet_text_bytes(text);
-    size_t remaining = (size_t)text->length << text->wide;
-    uint64_t hash = 0x9E3779B97F4A7C15ull ^ (uint64_t)remaining;
-    while (remaining >= 8) {
-        uint64_t word;
-        memcpy(&word, bytes, 8);
-        hash = (hash ^ word) * 0xbf58476d1ce4e5b9ull;
-        hash ^= hash >> 31;
-        bytes += 8;
-        remaining -= 8;
+    size_t size = (size_t)text->length << text->wide;
+    uint64_t hash = 0x9E3779B97F4A7C15ull ^ (uint64_t)size;
+    uint64_t word = 0;
+    if (size >= 8) {
+        for (size_t offset = 0; offset + 8 < size; offset += 8) {
+            memcpy(&word, bytes + offset, 8);
+            hash = (hash ^ word) * 0xbf58476d1ce4e5b9ull;
+            hash ^= hash >> 31;
+        }
+        memcpy(&word, bytes + size - 8, 8);
+    } else if (size >= 4) {
+        /* The first four bytes and the last four, some of which may be the same ones: the size is in the hash. */
+        uint32_t last;
+        memcpy(&word, bytes, 4);
+        memcpy(&last, bytes + size - 4, 4);
+        word |= (uint64_t)last << 32;
+    } else if (size > 0) {
+        word = (uint64_t)bytes[0] | (uint64_t)bytes[size >> 1] << 8 | (uint64_t)bytes[size - 1] << 16;
     }
-    if (remaining > 0) {
-        /* Assembled byte by byte: a memcpy of a variable length is a library call. */
-        uint64_t word = 0;
-        for (size_t index = 0; index < remaining; index++)
-            word |= (uint64_t)bytes[index] << (index * 8);
-        hash = (hash ^ word) * 0x94d049bb133111ebull;
-        hash ^= hash >> 29;
-    }
+    hash = (hash ^ word) * 0x94d049bb133111ebull;
+    hash ^= hash >> 29;
     text->hash = froglet_hash_finish(hash);
     return text->hash;
 }
@@ -991,20 +1163,10 @@ static inline uint32_t froglet_text_hash(FrogletString *text) {
 /* Whether `count` units of `a` from `at` equal `count` units of `b` from `from`, across forms. */
 static inline bool froglet_text_region_equal(const FrogletString *a, int64_t at, const FrogletString *b,
         int64_t from, int64_t count) {
-    if (!a->wide && !b->wide) {
-        const uint8_t *left = froglet_text_bytes(a) + at;
-        const uint8_t *right = froglet_text_bytes(b) + from;
-        if (count > 16)
-            return memcmp(left, right, (size_t)count) == 0;
-        for (int64_t index = 0; index < count; index++) {
-            if (left[index] != right[index])
-                return false;
-        }
-        return true;
-    }
-    if (a->wide && b->wide) {
-        return memcmp(froglet_text_wide_units(a) + at, froglet_text_wide_units(b) + from,
-            (size_t)count * sizeof(uint16_t)) == 0;
+    if (a->wide == b->wide) {
+        size_t shift = a->wide;
+        return froglet_same_bytes(froglet_text_bytes(a) + ((size_t)at << shift),
+            froglet_text_bytes(b) + ((size_t)from << shift), (size_t)count << shift);
     }
     for (int64_t index = 0; index < count; index++) {
         if (froglet_text_unit(a, at + index) != froglet_text_unit(b, from + index))
@@ -1035,6 +1197,14 @@ static inline int64_t froglet_find_byte(const uint8_t *bytes, int64_t from, int6
             return from + (__builtin_ctzll(found) >> 3);
         from += 8;
     }
+    if (from < end && end >= 8) {
+        /* The last eight, those before `from` left out; the test is exact here, which leaving some out asks for. */
+        uint64_t word;
+        memcpy(&word, bytes + end - 8, sizeof word);
+        word ^= pattern;
+        uint64_t found = ~(((word & ~(ones << 7)) + ~(ones << 7)) | word | ~(ones << 7)) >> (8 * (from - (end - 8)));
+        return found != 0 ? from + (__builtin_ctzll(found) >> 3) : -1;
+    }
 #endif
     for (; from < end; from++) {
         if (bytes[from] == byte)
@@ -1056,6 +1226,8 @@ static inline int64_t froglet_text_find(const FrogletString *haystack, const Fro
     if (needle->wide && !haystack->wide)
         return -1;
     int64_t last = haystack->length - needle->length;
+    if (needle->length == 1 && !haystack->wide)
+        return froglet_find_byte(froglet_text_bytes(haystack), from, haystack->length, froglet_text_bytes(needle)[0]);
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
     /*
      * The common case — a short needle in a one-byte string — eight bytes at a time: every position holding
@@ -1073,7 +1245,7 @@ static inline int64_t froglet_text_find(const FrogletString *haystack, const Fro
          * are all rounded up to them, and a view knows how many of its literal's follow it. */
         uint64_t mask = count == 8 ? ~(uint64_t)0 : (((uint64_t)1 << (count * 8)) - 1);
         uint64_t wanted = 0;
-        if (needle->capacity >= 8) {
+        if (froglet_text_capacity(needle) >= 8) {
             memcpy(&wanted, search, sizeof wanted);
         } else {
             for (int64_t index = 0; index < count; index++)
@@ -1306,15 +1478,30 @@ static inline bool froglet_is_white_space(uint16_t unit) {
         unit == 0x202Fu || unit == 0x205Fu || unit == 0x3000u;
 }
 
+/* The same of a unit of one byte: the space, the five control characters from the tab on, U+0085 and U+00A0. */
+static inline bool froglet_is_white_byte(uint8_t unit) {
+    if (unit <= 0x20u)
+        return ((UINT64_C(0x100003E00) >> unit) & 1) != 0;
+    return unit == 0x85u || unit == 0xA0u;
+}
+
 /* string.Trim(): the string itself when there is nothing to trim. */
 static inline FrogletValue froglet_text_trim(FrogletValue value, FrogletTextBuffer *into, FrogletStatus *status) {
     FrogletString *text = froglet_as_text(value);
     int64_t start = 0;
     int64_t end = text->length;
-    while (start < end && froglet_is_white_space(froglet_text_unit(text, start)))
-        start++;
-    while (end > start && froglet_is_white_space(froglet_text_unit(text, end - 1)))
-        end--;
+    if (!text->wide) {
+        const uint8_t *bytes = froglet_text_bytes(text);
+        while (start < end && froglet_is_white_byte(bytes[start]))
+            start++;
+        while (end > start && froglet_is_white_byte(bytes[end - 1]))
+            end--;
+    } else {
+        while (start < end && froglet_is_white_space(froglet_text_wide_units(text)[start]))
+            start++;
+        while (end > start && froglet_is_white_space(froglet_text_wide_units(text)[end - 1]))
+            end--;
+    }
     if (start == 0 && end == text->length)
         return froglet_text_share(value, into, status);
     return froglet_text_range(text, start, end - start, into, status);
@@ -3125,7 +3312,7 @@ static inline FrogletValue froglet_text_display_record(const FrogletRecordDef *d
 static inline FrogletValue froglet_text_from_f64(double value, FrogletStatus *status) {
     char buffer[32];
     int length = froglet_format_f64(value, buffer);
-    FrogletString *text = froglet_text_allocate(length + 8, 0, status);
+    FrogletString *text = froglet_text_allocate(length + FROGLET_TEXT_SPARE, 0, status);
     if (text == NULL)
         return froglet_null();
     memcpy(froglet_text_bytes(text), buffer, (size_t)length);

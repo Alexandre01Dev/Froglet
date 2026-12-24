@@ -231,6 +231,9 @@ int64_t fletllvm_text_trim(uint64_t text, FrogletTextBuffer *into, FrogletStatus
 int64_t fletllvm_text_cased(uint64_t text, int32_t upper, FrogletTextBuffer *into, FrogletStatus *status);
 int64_t fletllvm_text_replaced(uint64_t text, uint64_t search, uint64_t replacement, FrogletTextBuffer *into, FrogletStatus *status);
 int64_t fletllvm_text_at(uint64_t text, int64_t at, FrogletStatus *status);
+int64_t fletllvm_text_padded(uint64_t text, int64_t width, uint64_t fill, int32_t at_start, FrogletStatus *status);
+int64_t fletllvm_text_repeated(uint64_t text, int64_t count, FrogletStatus *status);
+int64_t fletllvm_text_fixed(double value, int64_t digits, FrogletStatus *status);
 int64_t fletllvm_text_of_int(int64_t value, FrogletTextBuffer *into, FrogletStatus *status);
 int64_t fletllvm_int_of_real(double value, FrogletStatus *status);
 /* Where the map keeps the key's value, of a key that runs none of the program's code; for get, a null when it has no

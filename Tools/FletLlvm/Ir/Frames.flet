@@ -22,7 +22,10 @@ export fun factsOf(module: Module, ends: List<Int>, entries: List<Int>): Facts {
     for (ip in frames.stays) {
         // 4 more for the struct a call gives, a copy, a list or a slice, a String.
         Int op = module.ops[ip];
-        facts.flags[ip] = if (op == 36 || op == 60) 1 else facts.flags[ip] % 4 + 4;
+        facts.flags[ip] = if (op == 36 || op == 60) 1 else if (op == 17) 4 else facts.flags[ip] % 4 + 4;
+    }
+    for (ip in frames.grown) {
+        facts.flags[ip] = 6;
     }
     for (ip in frames.uncounted) {
         facts.flags[ip] = frames.uncounted[ip];
@@ -53,6 +56,10 @@ class Frames {
     /// The CreateObject and MakeClosure instructions whose value stays in the frame, the copies of a struct (CopyValue) and
     /// the calls that give one field by field (Kinds.structResults).
     var stays: Map<Int, Bool> = {};
+    /// The Adds of a String that stays to another that does and that nothing else has: written after it, where it is.
+    var grown: Map<Int, Bool> = {};
+    /// What the left operand of each Add of the function's Strings can be (noting).
+    var lefts: Map<Int, List<Int>> = {};
     /// The captured locals whose cells do: "function.local".
     var cells: Map<String, Bool> = {};
     /// The StoreLocal instructions of the locals that have no count to keep: 1, they only ever hold what stays, or what the
@@ -100,8 +107,8 @@ class Frames {
     /// plain local, which lets go of what the local held when it keeps a count.
     var leaders: List<Bool> = [];
     var changes: List<Int> = [];
-    /// Whether each source is on the operand stack where the instruction that makes it runs again; what is on it where a
-    /// captured variable is made anew.
+    /// Whether each source is on the operand stack where the instruction that makes it runs again; what is on it where one
+    /// makes something, or a captured variable anew.
     var above: List<Bool> = [];
     var stackAt: Map<Int, List<Int>> = {};
     /// The locals each source may be in; for each local, the instructions that load it and those that make it anew.
@@ -682,6 +689,9 @@ class Frames {
             }
             List<Int> right = this.pop();
             List<Int> left = this.pop();
+            if (this.noting) {
+                this.lefts[ip] = left;
+            }
             if (this.showsByMethod && how % 2 == 0) {
                 this.leave(left);
             }
@@ -1376,7 +1386,7 @@ class Frames {
                 }
             }
         }
-        if (this.module.ops[ip] == 65) {
+        if (made != null || this.module.ops[ip] == 65) {
             List<Int> all = [];
             for (sources in this.stack) {
                 for (s in sources) {
@@ -1559,6 +1569,7 @@ class Frames {
                 this.stays[ip] = true;
             }
         }
+        this.settleGrown();
         // A function value stays with the variables it captures of this function, whose cells stay when every one that has
         // them does.
         var changed = true;
@@ -1590,6 +1601,45 @@ class Frames {
             }
         }
         this.settleLocals();
+    }
+
+    /// Which Adds write what they add in the place of their left operand (grown): one made just for that, which no local
+    /// ever holds and which is nowhere else on the operand stack. The result is then in the place of another instruction,
+    /// which must not run again while it can still be read, nor read it itself.
+    fun settleGrown() {
+        Map<Int, Int> places = {};
+        for (i in 0..this.made.length) {
+            Int ip = this.made[i];
+            List<Int>? left = this.lefts.get(ip);
+            if (left == null || !this.stays.containsKey(ip)) {
+                continue;
+            }
+            List<Int> sources = left as List<Int>;
+            if (sources.length != 2 || !sources.contains(-3)) {
+                continue;
+            }
+            Int from = if (sources[0] == -3) sources[1] else sources[0];
+            if (from < this.parameters || !this.isText(from) || this.holders[from].length > 0) {
+                continue;
+            }
+            var times = 0;
+            for (s in this.stackAt.get(ip) ?? this.lent) {
+                if (s == from) {
+                    times += 1;
+                }
+            }
+            if (times != 1) {
+                continue;
+            }
+            Int maker = this.made[from - this.parameters];
+            Int place = places.get(maker) ?? maker;
+            if (maker >= ip || !this.stays.containsKey(maker) || this.stillHeld(this.parameters + i, place) ||
+                    (this.stackAt.get(place) ?? this.lent).contains(this.parameters + i)) {
+                continue;
+            }
+            this.grown[ip] = true;
+            places[ip] = place;
+        }
     }
 
     /// Whether a slice, the source `s`, can be read in the list it is of: nothing changes a list, or lets go of one, while

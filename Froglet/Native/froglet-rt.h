@@ -4238,6 +4238,25 @@ static inline FrogletValue froglet_std_clamp_value(FrogletValue value, FrogletVa
     return froglet_from_f64(froglet_std_clamp_f64(v, lo, hi, status));
 }
 
+/* n / 10^digits with all its digits, for an n below 2^63 and at most 20 digits; returns the length. */
+static inline int froglet_format_fixed(uint64_t n, int digits, bool negative, char out[400]) {
+    char decimal[24];
+    int length = 0;
+    int start = froglet_format_i64((int64_t)n, decimal);
+    while (24 - start < digits + 1)
+        decimal[--start] = '0';
+    if (negative)
+        out[length++] = '-';
+    froglet_copy_bytes(out + length, decimal + start, (size_t)(24 - digits - start));
+    length += 24 - digits - start;
+    if (digits > 0) {
+        out[length++] = '.';
+        froglet_copy_bytes(out + length, decimal + 24 - digits, (size_t)digits);
+        length += digits;
+    }
+    return length;
+}
+
 /* x.toFixed(digits) as JavaScript writes it below 1e21: n, the integer closest to |x| * 10^digits computed exactly
    (the larger on a tie), with "-" when x < 0 (so -0 gives "0.00" and -0.001 "-0.00"); from 1e21 up the exact integer
    digits, where JavaScript would switch to its exponent form; NaN and the infinities by name. Digits outside 0..20
@@ -4259,10 +4278,12 @@ static inline FrogletValue froglet_text_to_fixed(double value, int64_t digits, F
         memcpy(out, value < 0 ? "-Infinity" : "Infinity", (size_t)length);
     } else {
         int f = (int)digits;
-        int exponent;
-        double fraction = frexp(fabs(value), &exponent);
-        uint64_t m = (uint64_t)ldexp(fraction, 53);
-        int e = exponent - 53;
+        uint64_t bits;
+        memcpy(&bits, &value, sizeof bits);
+        int biased = (int)(bits >> 52) & 0x7ff;
+        /* A subnormal's m is below 2^52, and its n is 0 whatever the digits. */
+        uint64_t m = (bits & ((UINT64_C(1) << 52) - 1)) | (uint64_t)(biased != 0) << 52;
+        int e = (biased != 0 ? biased : 1) - 1075;
         unsigned char decimal[400]; /* n's digits, least significant first */
         int count = 0;
         if (m == 0) {
@@ -4285,18 +4306,18 @@ static inline FrogletValue froglet_text_to_fixed(double value, int64_t digits, F
             count += f;
         } else {
             int k = -e;
-            unsigned __int128 scaled = m;
-            for (int at = 0; at < f; at++)
-                scaled *= 10;
+            unsigned __int128 scaled = froglet_power_of_ten(f) * m;
             unsigned __int128 n = k > 120 ? 0 : (scaled + ((unsigned __int128)1 << (k - 1))) >> k;
-            do {
-                decimal[count++] = (unsigned char)(n % 10);
-                n /= 10;
-            } while (n != 0);
+            if (n >> 63 == 0) {
+                length = froglet_format_fixed((uint64_t)n, f, value < 0, out);
+            } else {
+                for (; n != 0; n /= 10)
+                    decimal[count++] = (unsigned char)(n % 10);
+            }
         }
-        while (count < f + 1)
+        while (length == 0 && count < f + 1)
             decimal[count++] = 0;
-        if (value < 0)
+        if (value < 0 && length == 0)
             out[length++] = '-';
         for (int at = count - 1; at >= 0; at--) {
             out[length++] = (char)('0' + decimal[at]);
@@ -4304,10 +4325,10 @@ static inline FrogletValue froglet_text_to_fixed(double value, int64_t digits, F
                 out[length++] = '.';
         }
     }
-    FrogletString *text = froglet_text_allocate(length + 8, 0, status);
+    FrogletString *text = froglet_text_allocate(length + FROGLET_TEXT_SPARE, 0, status);
     if (text == NULL)
         return froglet_null();
-    memcpy(froglet_text_bytes(text), out, (size_t)length);
+    froglet_copy_bytes(froglet_text_bytes(text), out, (size_t)length);
     text->length = length;
     return froglet_from_text(text);
 }

@@ -582,8 +582,8 @@ static FrogletValue fletllvm_json_parse(const FletLlvmJsonCall *call, FrogletVal
     reader.values = 0;
     reader.out_of_memory = false;
     reader.error = 0;
-    bool read = text->wide ? fletllvm_json_read_units(&reader, text->units, true, text->length)
-        : fletllvm_json_read_units(&reader, text->units, false, text->length);
+    bool read = text->wide ? fletllvm_json_read_units(&reader, froglet_text_units(text), true, text->length)
+        : fletllvm_json_read_units(&reader, froglet_text_units(text), false, text->length);
     FrogletValue result = froglet_null();
     if (!read) {
         if (!quiet)
