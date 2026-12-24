@@ -28,3 +28,4 @@ workers/spawn-join	The program prints which engine runs it: native here, the vir
 processes/steps	The program starts `frog`: the C# frog finds it beside itself, a native program in PATH only, as documented
 Undefined function '(fory|codec)\.	The C# frog's answer is that of `frog examples check`, which has no std.fory and no std.codec; its `frog check` refuses the program with the new one's code
 TargetAxisTests/005	A file that says `target jvm`, which no page can be built from
+FrogletJava/java-import	A number that does not fit Java's `int` is an error, never cut (Docs/froglet/java.md); the C# frog's Java back end narrows it

@@ -1,8 +1,8 @@
 candidate.flet:1:40 FLET1101 Expected ';' or a line break between statements. A block's '}' does not end the statement: put the next statement on its own line, or write ';' after the '}'.
   write: fun a(): Int { if (true) { return 1; }; return 2; }
 candidate.flet:2:14 FLET1102 Expected an expression, found ';'.
-candidate.flet:2:15 FLET1103 Expected CloseParenthesisToken, found NewLineToken.
-candidate.flet:3:11 FLET1103 Expected CloseParenthesisToken, found IdentifierToken.
+candidate.flet:2:15 FLET1103 Expected ')', found a line break.
+candidate.flet:3:11 FLET1103 Expected ')', found a name.
 candidate.flet:3:11 FLET1101 Expected ';' or a line break between statements.
 candidate.flet:3:12 FLET1101 Expected ';' or a line break between statements.
 candidate.flet:3:12 FLET1102 Expected an expression, found ')'.
