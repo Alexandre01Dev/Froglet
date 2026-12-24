@@ -2466,6 +2466,9 @@ FROGLET_MAYBE_UNUSED static FrogletChampNode *froglet_champ_remove_in_place(cons
         /* The key was not there: the same node comes back with a count of its own, which this caller does not take. */
         if (result == node)
             node->references--;
+        /* A copy that failed took nothing out. */
+        if (result == NULL)
+            *removed = false;
         return result;
     }
     int32_t found = -1;
@@ -2524,8 +2527,15 @@ FROGLET_MAYBE_UNUSED static FrogletValue froglet_champ_remove_reuse(FrogletValue
     bool removed = false;
     FrogletChampNode *root = froglet_champ_remove_in_place(definition, map->root, key,
         froglet_champ_hash(definition, key), 0, &removed, status);
-    if (root == NULL)
+    if (root == NULL && !removed)
         return froglet_null();
+    if (root == NULL) {
+        /* No memory to move a child's last entry up, after the key was taken out in place: the map is one shorter. */
+        map->count--;
+        froglet_mem_free(map->flattened);
+        map->flattened = NULL;
+        return froglet_null();
+    }
     if (root != map->root) {
         FrogletChampNode *old = map->root;
         map->root = root;
