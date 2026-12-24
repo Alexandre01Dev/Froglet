@@ -429,8 +429,16 @@ static char *fletllvm_display(FrogletValue value) {
 }
 
 /* The virtual machine's failure for a missing key (FletVirtualMachine.TryGetIndex): FLET2502, "<kind> does not contain
- * key '<the key's display>'." */
-static void fletllvm_fail_missing_key(FrogletStatus *status, const char *kind, const FrogletValue *key) {
+ * key '<the key's display>'." `shown` is that display, or null. */
+FROGLET_SMALL static void fletllvm_fail_missing_text(FrogletStatus *status, const char *kind, FrogletValue shown) {
+    if (froglet_failed(status))
+        return;
+    char *text = shown.kind == FROGLET_STRING ? froglet_text_to_cstr(froglet_as_text(shown)) : NULL;
+    fletllvm_fail_saying(status, FROGLET_MAP_MISSING_KEY, "%s does not contain key '%s'.", kind, text != NULL ? text : "?");
+    free(text);
+}
+
+FROGLET_SMALL static void fletllvm_fail_missing_key(FrogletStatus *status, const char *kind, const FrogletValue *key) {
     if (froglet_failed(status))
         return;
     char *text = fletllvm_display(*key);
@@ -2210,6 +2218,15 @@ int64_t fletllvm_text_of_int(int64_t value, FrogletTextBuffer *into, FrogletStat
     return (int64_t)froglet_text_from_i64(value, into, status).payload.bits;
 }
 
+int64_t fletllvm_text_of_real(double value, FrogletStatus *status) {
+    return (int64_t)froglet_text_from_f64(value, status).payload.bits;
+}
+
+int64_t fletllvm_text_of_bool(int64_t value, FrogletStatus *status) {
+    (void)status;
+    return (int64_t)froglet_text_from_bool(value != 0).payload.bits;
+}
+
 static const FrogletValue fletllvm_no_value = { { 0 }, FROGLET_NULL, 0 };
 
 /* The place of a key's value in a map that holds values of any kind; what fletllvm_map_at gives, borrowed. */
@@ -3789,7 +3806,12 @@ static inline double fletllvm_picked(double a, double b, bool maximum) {
 double fletllvm_math_min(double a, double b) { return fletllvm_picked(a, b, false); }
 double fletllvm_math_max(double a, double b) { return fletllvm_picked(a, b, true); }
 
-void fletllvm_fail_clamp(FrogletStatus *status, int64_t low, int64_t high) {
+/* A slice of null. */
+FROGLET_SMALL void fletllvm_fail_slice(FrogletStatus *status) {
+    fletllvm_fail_kind(status, &fletllvm_no_value, "does not support slicing.");
+}
+
+FROGLET_SMALL void fletllvm_fail_clamp(FrogletStatus *status, int64_t low, int64_t high) {
     fletllvm_fail_saying(status, "FLET3002", "clamp requires minimum <= maximum, neither of them NaN, but received %lld and %lld.", (long long)low, (long long)high);
 }
 
@@ -4269,6 +4291,44 @@ void fletllvm_list_item(const FrogletValue *container, const FrogletValue *index
         fletllvm_list_get(container, index, out, status);
 }
 
+/* Where the emitted code finds no element: these always fail, as reading or writing it does. */
+
+/* `list` (or null) has no element `index`, wanted to be written when `writes`. */
+FROGLET_SMALL void fletllvm_fail_element(uint64_t list, uint64_t tag, int64_t index, int32_t writes, FrogletStatus *status) {
+    FrogletValue container = fletllvm_value_of_words(list, tag), at = froglet_from_i64(index), none = froglet_null();
+    if (writes)
+        fletllvm_list_set(&container, &at, &none, status);
+    else
+        fletllvm_list_get(&container, &at, &none, status);
+}
+
+/* The same of a loop that began when `list` was at `version`. */
+FROGLET_SMALL void fletllvm_fail_item(uint64_t list, uint64_t tag, int64_t index, int64_t version, FrogletStatus *status) {
+    FrogletValue container = fletllvm_value_of_words(list, tag), at = froglet_from_i64(index), then = froglet_from_i64(version), none = froglet_null();
+    fletllvm_list_item(&container, &at, &then, &none, status);
+}
+
+/* A collection other than a List and a Map has nothing at `key`. */
+FROGLET_SMALL void fletllvm_fail_place(uint64_t collection, uint64_t tag, uint64_t key, uint64_t key_tag, FrogletStatus *status) {
+    FrogletValue container = fletllvm_value_of_words(collection, tag), at = fletllvm_value_of_words(key, key_tag), none = froglet_null();
+    fletllvm_get_index(&container, &at, &none, status);
+}
+
+/* A Map has no such key; of a key that is a String, an Int or a Bool (plain), without what displays any value. */
+FROGLET_SMALL void fletllvm_fail_key(uint64_t key, uint64_t tag, FrogletStatus *status) {
+    FrogletValue missing = fletllvm_value_of_words(key, tag);
+    fletllvm_fail_missing_key(status, "Map", &missing);
+}
+
+FROGLET_SMALL void fletllvm_fail_key_plain(uint64_t key, uint64_t tag, FrogletStatus *status) {
+    const uint8_t kind = (uint8_t)tag;
+    FrogletStatus showing = FROGLET_OK;
+    FrogletValue text = kind == FROGLET_STRING ? froglet_retain(fletllvm_value_of_words(key, tag))
+        : kind == FROGLET_INTEGER ? froglet_text_from_i64((int64_t)key, NULL, &showing) : froglet_text_from_bool(key != 0);
+    fletllvm_fail_missing_text(status, "Map", text);
+    froglet_release(&text);
+}
+
 void fletllvm_check_range_step(const FrogletValue *step, FrogletStatus *status) {
     if (step->kind != FROGLET_INTEGER || froglet_as_i64(*step) == 0)
         froglet_fail(status, "FLET2505", "A range step cannot be zero.");
@@ -4334,6 +4394,9 @@ int64_t fletllvm_int_of_real(double d, FrogletStatus *status) {
 
 #ifdef FLETLLVM_PAGE
 #include "fletllvm-dom.h"
+#define FLETLLVM_IS_PAGE 1
+#else
+#define FLETLLVM_IS_PAGE 0
 #endif
 
 FROGLET_SMALL static void fletllvm_no_native(const char *name, FrogletStatus *status) {
@@ -4845,6 +4908,30 @@ void fletllvm_call_native(FletLlvmModule *mod, int32_t native_idx,
     }
 #define X(NAME, TEXT) FLETLLVM_NATIVE(NAME, TEXT, FLETLLVM_N_##NAME)
 FLETLLVM_NATIVE_NAMES(X)
+#undef X
+
+/* print of what the program knows to be Strings, Ints and Bools (plain), and Floats too (numbers): a program that prints nothing
+ * else does not hold what displays any value. */
+static inline __attribute__((always_inline)) void fletllvm_print_known(const FrogletValue *args, int32_t argc, FrogletValue *out, bool numbers) {
+    for (int32_t i = 0; i < argc; i++) {
+        if (i > 0) froglet_print_space();
+        if (args[i].kind == FROGLET_STRING) froglet_print_whole_text(args[i]);
+        else if (args[i].kind == FROGLET_INTEGER) froglet_print_i64(froglet_as_i64(args[i]));
+        else if (args[i].kind == FROGLET_BOOL) froglet_print_bool(froglet_as_bool(args[i]));
+        else if (numbers && args[i].kind == FROGLET_FLOAT) froglet_print_f64(froglet_as_f64(args[i]));
+        else froglet_family_missing();
+    }
+    froglet_print_end();
+    fflush(stdout);
+    froglet_move(out, froglet_null());
+}
+#define X(NAME, NUMBERS) \
+    void fletllvm_native_std_print_##NAME(FletLlvmModule *mod, int32_t native_idx, const FrogletValue *args, int32_t argc, \
+        FrogletValue *out, FrogletStatus *status) { \
+        if (FLETLLVM_IS_PAGE) fletllvm_native_std_print(mod, native_idx, args, argc, out, status); \
+        else fletllvm_print_known(args, argc, out, NUMBERS); \
+    }
+X(plain, false) X(numbers, true)
 #undef X
 #define X(NAME) FLETLLVM_NATIVE(math_##NAME, "nativemath." #NAME, FLETLLVM_N_OTHER)
 X(sqrt) X(sin) X(cos) X(tan) X(atan2) X(exp) X(log) X(log10) X(pow) X(hypot) X(abs) X(floor) X(ceil) X(round) X(isNaN) X(isFinite)

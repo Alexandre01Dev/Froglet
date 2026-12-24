@@ -456,6 +456,8 @@ static void known(Sym *y) {
         {"fletllvm_unreached", MAKES, true},
         {"fletllvm_dropped", BIT(M_COUNT) | BIT(M_FREED), true},
         {"fletllvm_drop", BIT(M_COUNT) | BIT(M_FREED), true},
+        {"fletllvm_dropped_text", BIT(M_COUNT) | BIT(M_FREED), true},
+        {"fletllvm_drop_text", BIT(M_COUNT) | BIT(M_FREED), true},
         {"fletllvm_keep", BIT(M_COUNT), true},
         {"fletllvm_val_release", RESULT | BIT(M_COUNT) | BIT(M_FREED), false},
         {"fletllvm_same_text", 0, false},
