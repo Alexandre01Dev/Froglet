@@ -36,6 +36,33 @@ static inline FletLlvmUnitText *fletllvm_unit_cell(uint8_t unit) {
     return cell;
 }
 
+/* Whether the `count` units at `units`, sixteen at most, are those of a constant: its first eight in `low`, the others in `high`. */
+static inline FROGLET_ALWAYS_INLINE bool fletllvm_units_are(const uint8_t *units, uint64_t low, uint64_t high, int64_t count) {
+    const uint64_t wanted[2] = { low, high };
+    return froglet_same_bytes(units, wanted, (size_t)count);
+}
+
+/* text == constant, for one whose units, all below 128, the code has: no more is read than the text's own. */
+bool fletllvm_text_is(uint64_t text, uint64_t low, uint64_t high, int64_t count) {
+    const FrogletString *a = fletllvm_text_cell(text);
+    return a->length == count && !a->wide && fletllvm_units_are(froglet_text_bytes(a), low, high, count);
+}
+
+/* startsWith and endsWith of one, `part` being the constant itself for a text of two bytes a unit. */
+bool fletllvm_text_has_start_units(uint64_t text, uint64_t low, uint64_t high, int64_t count, uint64_t part) {
+    const FrogletString *a = fletllvm_text_cell(text);
+    if (FROGLET_UNLIKELY(a->wide))
+        return fletllvm_text_has_start(text, part);
+    return a->length >= count && fletllvm_units_are(froglet_text_bytes(a), low, high, count);
+}
+
+bool fletllvm_text_has_end_units(uint64_t text, uint64_t low, uint64_t high, int64_t count, uint64_t part) {
+    const FrogletString *a = fletllvm_text_cell(text);
+    if (FROGLET_UNLIKELY(a->wide))
+        return fletllvm_text_has_end(text, part);
+    return a->length >= count && fletllvm_units_are(froglet_text_bytes(a) + (a->length - count), low, high, count);
+}
+
 void fletllvm_fail_unit(FrogletStatus *status);
 int64_t fletllvm_text_part_any(uint64_t text, int64_t from, int64_t count, FrogletTextBuffer *into, FrogletStatus *status);
 int64_t fletllvm_text_at_any(uint64_t text, int64_t at, FrogletStatus *status);

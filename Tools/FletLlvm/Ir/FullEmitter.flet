@@ -65,6 +65,34 @@ fun encodeLlvmCString(bytes: List<UInt8>): String {
     return parts.join("");
 }
 
+/// The units of a String constant, sixteen at most and all below 128, as the functions of the runtime that know them take them
+/// (fletllvm_text_is): the first eight in one number, the others in a second, then how many there are. "" for any other.
+fun shortUnits(text: String): String {
+    if (text.length > 16) {
+        return "";
+    }
+    var low = 0;
+    var high = 0;
+    List<UInt8> units = toUtf8(text);
+    if (units.length != text.length) {
+        return "";
+    }
+    var i = units.length - 1;
+    while (i >= 0) {
+        Int unit = units[i];
+        if (unit > 127) {
+            return "";
+        }
+        if (i < 8) {
+            low = low * 256 + unit;
+        } else {
+            high = high * 256 + unit;
+        }
+        i -= 1;
+    }
+    return "i64 ${low}, i64 ${high}, i64 ${units.length}";
+}
+
 fun regionEnd(module: Module, start: Int): Int {
     var end = module.ops.length;
     for (f in module.functions) {
@@ -799,6 +827,8 @@ class FullWriter {
     var asides: Int = 0;
     // Whether what is read may be null all the same, for the check of its fact (opened).
     var lacking: Bool = false;
+    // The units of each short String constant the function reads (shortUnits), by the value that has its cell.
+    var shortTexts: Map<String, String> = {};
     // The local whose value the last instruction used up, which the next one stores (joinTexts), or none's number.
     var moved: Int = 999999999;
     // What the body needs in its entry block: the slots lent to calls, the places of crossing values, %tmp, a catch's.
@@ -2222,6 +2252,8 @@ class FullWriter {
         this.cold = noTexts();
         Map<String, String> noFailures = {};
         this.failures = noFailures;
+        Map<String, String> noShortTexts = {};
+        this.shortTexts = noShortTexts;
         this.temp = 0;
         this.labelCounter = 0;
         this.base = start;
@@ -3075,7 +3107,12 @@ class FullWriter {
         String wide = this.op("sext i32 ${number} to i64");
         String p = this.op("getelementptr inbounds %FrogletValue, ptr ${consts}, i64 ${wide}");
         if (c.kind == 5) {
-            return this.entry(2, 6, this.op("load i64, ptr ${p}, !invariant.load !2"), "6");
+            String bits = this.op("load i64, ptr ${p}, !invariant.load !2");
+            String units = shortUnits(c.text);
+            if (units != "") {
+                this.shortTexts[bits] = units;
+            }
+            return this.entry(2, 6, bits, "6");
         }
         return this.fromMemory(p, 0, 47, 2);
     }
@@ -3624,6 +3661,16 @@ class FullWriter {
         return a.parts != null && b.parts != null && a.kind % 32 == b.kind % 32 && a.type == b.type;
     }
 
+    /// Whether two Strings are equal, as an i1: against a short constant, its length and its units are in the code.
+    fun sameText(a: VEntry, b: VEntry): String {
+        String? units = this.shortTexts.get(a.bits);
+        String? others = this.shortTexts.get(b.bits);
+        if (units == null && others == null) {
+            return this.op("call i1 @fl_same_text(i64 ${a.bits}, i64 ${b.bits})");
+        }
+        return this.op("call i1 @fletllvm_text_is(i64 ${if (units == null) a.bits else b.bits}, ${units ?? others})");
+    }
+
     /// Whether `a` and `b` are equal, as the runtime has it, as an i1.
     fun sameValue(a: VEntry, b: VEntry): String {
         if (a.kind == 32 || b.kind == 32) {
@@ -3662,7 +3709,7 @@ class FullWriter {
             return this.sameFloats(this.numberOf(a), this.numberOf(b));
         }
         if (a.kind == 6 && b.kind == 6) {
-            return this.op("call i1 @fl_same_text(i64 ${a.bits}, i64 ${b.bits})");
+            return this.sameText(a, b);
         }
         if (a.kind == 6 || b.kind == 6) {
             // A String is only equal to a String.
@@ -3676,7 +3723,7 @@ class FullWriter {
             String join = this.freshLabel("join");
             this.line("br i1 ${isText}, label %${texts}, label %${join}");
             this.label(texts);
-            String same = this.op("call i1 @fl_same_text(i64 ${a.bits}, i64 ${b.bits})");
+            String same = this.sameText(a, b);
             String textsEnd = this.freshLabel("textsend");
             this.line("br label %${textsEnd}");
             this.label(textsEnd);
@@ -5401,7 +5448,8 @@ class FullWriter {
             if (test == "" || argc != 1) {
                 return false;
             }
-            String bit = this.op("call i1 @fletllvm_text_${test}(${words}, i64 ${a.bits})");
+            String? units = if (test == "has") null else this.shortTexts.get(a.bits);
+            String bit = this.op(if (units == null) "call i1 @fletllvm_text_${test}(${words}, i64 ${a.bits})" else "call i1 @fletllvm_text_${test}_units(${words}, ${units}, i64 ${a.bits})");
             this.finish(2, this.boolEntry(bit));
             return true;
         }
@@ -6764,6 +6812,9 @@ fun emitRuntimeDecls(out: List<String>) {
     for (name in ["has", "has_start", "has_end"]) {
         out.add("declare i1 @fletllvm_text_${name}(i64, i64)");
     }
+    out.add("declare i1 @fletllvm_text_is(i64, i64, i64, i64)");
+    out.add("declare i1 @fletllvm_text_has_start_units(i64, i64, i64, i64, i64)");
+    out.add("declare i1 @fletllvm_text_has_end_units(i64, i64, i64, i64, i64)");
     out.add("declare i64 @fletllvm_text_find(i64, i64, i64)");
     out.add("declare i64 @fletllvm_text_part(i64, i64, i64, ptr, ptr)");
     out.add("declare i64 @fletllvm_text_rest(i64, i64, ptr, ptr)");
@@ -8098,7 +8149,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 7", "${this.unitName(i)} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 8", "${this.unitName(i)} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");
@@ -8213,8 +8264,8 @@ export class FullUnits {
                     Constant type = this.module.constants[op1];
                     code.add("${op} ${a} ${b} t${typeTestKind(type)} ${type.text.endsWith("?")}${this.testText(table, op1)}");
                 } else if (op == 0 && this.module.constants[op1].kind == 5) {
-                    // LoadConstant of a String, read in place (FullWriter.constant).
-                    code.add("${op} ${a} s");
+                    // LoadConstant of a String, read in place; the units of a short one are in the code (FullWriter.constant).
+                    code.add("${op} ${a} s ${shortUnits(this.module.constants[op1].text)}");
                 } else if (op == 0 && scalarConstant(this.module.constants[op1]) != "") {
                     // LoadConstant of a scalar: its value is in the code (FullWriter.constant).
                     code.add("${op} ${scalarConstant(this.module.constants[op1])}");
