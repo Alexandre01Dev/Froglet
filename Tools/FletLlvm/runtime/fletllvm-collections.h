@@ -218,14 +218,10 @@ _Static_assert(offsetof(FrogletDeque, version) == 4 && offsetof(FrogletDeque, co
 
 static inline FrogletDeque *fletllvm_deque_of(uint64_t cell) { return (FrogletDeque *)(uintptr_t)cell; }
 
-/* A capacity read by an instruction of its own. It lies between two numbers that change with each push and each pop, and one
- * load of it and its neighbour waits for the store that has just written the neighbour (twice the time, on Apple's cores). */
-static inline int64_t fletllvm_alone(const int64_t *capacity) { return *(const volatile int64_t *)capacity; }
-
 /* Room for one more at an end, whose place the caller writes. */
 void *fletllvm_deque_push(uint64_t cell, int32_t form, int32_t back, FrogletStatus *status) {
     FrogletDeque *deque = fletllvm_deque_of(cell);
-    int64_t capacity = fletllvm_alone(&deque->capacity);
+    int64_t capacity = deque->capacity;
     if (!FROGLET_LIKELY(deque->count < capacity)) {
         fletllvm_deque_room(cell, status);
         if (froglet_failed(status))
@@ -249,7 +245,7 @@ void *fletllvm_deque_pop(uint64_t cell, int32_t form, int32_t back, FrogletStatu
         return NULL;
     }
     size_t size = form == 0 ? sizeof(FrogletValue) : 8;
-    int64_t capacity = fletllvm_alone(&deque->capacity);
+    int64_t capacity = deque->capacity;
     deque->count--;
     int64_t at = back ? (deque->head + deque->count) & (capacity - 1) : deque->head;
     if (!back)
@@ -261,7 +257,7 @@ void *fletllvm_deque_pop(uint64_t cell, int32_t form, int32_t back, FrogletStatu
 /* The place of the element at a position from the front, within bounds. */
 void *fletllvm_deque_at(uint64_t cell, int32_t form, int64_t position) {
     const FrogletDeque *deque = fletllvm_deque_of(cell);
-    return deque->items + (size_t)((deque->head + position) & (fletllvm_alone(&deque->capacity) - 1)) * (form == 0 ? sizeof(FrogletValue) : 8);
+    return deque->items + (size_t)((deque->head + position) & (deque->capacity - 1)) * (form == 0 ? sizeof(FrogletValue) : 8);
 }
 
 /* ── PersistentList and SlotMap ── where an element lies ──────────────────────────────────────────────────────────── */
@@ -330,7 +326,7 @@ _Static_assert(sizeof(FrogletQueueHead) == 16 && offsetof(FletLlvmQueued, sequen
 void fletllvm_queue_push(uint64_t cell, int32_t form, uint64_t bits, uint64_t tag, double priority, FrogletStatus *status) {
     FrogletPriorityQueue *queue = (FrogletPriorityQueue *)(uintptr_t)cell;
     int64_t index = queue->count;
-    if (form == 0 || isnan(priority) || index == fletllvm_alone(&queue->capacity)) {
+    if (form == 0 || isnan(priority) || index == queue->capacity) {
         fletllvm_queue_push_any(cell, form, bits, tag, priority, status);
         return;
     }

@@ -87,10 +87,11 @@ typedef struct FrogletDeque {
     const FrogletListDef *definition;
     int64_t count;
     /* Zero before the first push, a power of two after it. */
-    int64_t capacity;
+    int32_t capacity;
+    uint8_t collector;
+    /* Not in one word with the capacity, which took a quarter more time: each push reads one after a pop has written the other. */
     int64_t head;
     char *items;
-    uint8_t collector;
 } FrogletDeque;
 
 static inline FrogletDeque *froglet_as_deque(FrogletValue value) { return (FrogletDeque *)value.payload.reference; }
@@ -115,30 +116,31 @@ static inline char *froglet_deque_at(const FrogletDeque *deque, const FrogletLis
     return deque->items + (size_t)((deque->head + position) & (deque->capacity - 1)) * definition->element_size;
 }
 
-/* Doubles the buffer, the elements moved to the front of the new one in order. */
+/* Doubles a full buffer, where it is if the system can: of the elements only the shorter part of a ring that goes round
+ * the end moves, to where the new half continues it. */
 FROGLET_MAYBE_UNUSED static bool froglet_deque_grow(FrogletDeque *deque, const FrogletListDef *definition,
         FrogletStatus *status) {
-    int64_t grown = deque->capacity == 0 ? 4 : deque->capacity * 2;
+    int64_t grown = deque->capacity == 0 ? 4 : (int64_t)deque->capacity * 2;
     size_t element = definition->element_size;
     if (grown > (int64_t)(SIZE_MAX / 2 / (element == 0 ? 1 : element)) || grown > INT32_MAX) {
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet deque could not grow.");
         return false;
     }
-    char *items = (char *)froglet_mem_alloc((size_t)grown * element);
+    char *items = (char *)froglet_mem_realloc(deque->items, (size_t)grown * element);
     if (items == NULL) {
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet deque could not grow.");
         return false;
     }
     FROGLET_ON_ALLOCATE((size_t)grown * element);
-    if (deque->count > 0) {
-        int64_t first = deque->capacity - deque->head < deque->count ? deque->capacity - deque->head : deque->count;
-        memcpy(items, deque->items + (size_t)deque->head * element, (size_t)first * element);
-        memcpy(items + (size_t)first * element, deque->items, (size_t)(deque->count - first) * element);
+    int64_t round = deque->head, before = deque->capacity - deque->head;
+    if (round <= before) {
+        memcpy(items + (size_t)deque->capacity * element, items, (size_t)round * element);
+    } else {
+        memcpy(items + (size_t)(grown - before) * element, items + (size_t)deque->head * element, (size_t)before * element);
+        deque->head = grown - before;
     }
-    froglet_mem_free(deque->items);
     deque->items = items;
-    deque->capacity = grown;
-    deque->head = 0;
+    deque->capacity = (int32_t)grown;
     return true;
 }
 
@@ -245,10 +247,9 @@ typedef struct FrogletQueueHead {
 
 typedef struct FrogletPriorityQueue {
     int32_t references;
-    int32_t reserved;
+    int32_t capacity;
     const FrogletQueueDef *definition;
     int64_t count;
-    int64_t capacity;
     int64_t next_sequence;
     char *entries;
     uint8_t collector;
@@ -263,7 +264,6 @@ static inline FrogletValue froglet_queue_new(const FrogletQueueDef *definition, 
     if (queue == NULL)
         return froglet_null();
     queue->references = 1;
-    queue->reserved = 0;
     queue->definition = definition;
     queue->count = 0;
     queue->capacity = 0;
@@ -300,7 +300,7 @@ static inline bool froglet_queue_priority_ok(double priority, FrogletStatus *sta
 
 FROGLET_MAYBE_UNUSED static bool froglet_queue_grow(FrogletPriorityQueue *queue, const FrogletQueueDef *definition,
         FrogletStatus *status) {
-    int64_t grown = queue->capacity == 0 ? 4 : queue->capacity * 2;
+    int64_t grown = queue->capacity == 0 ? 4 : (int64_t)queue->capacity * 2;
     if (grown > (int64_t)(SIZE_MAX / 2 / definition->entry_size) || grown > INT32_MAX) {
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet priority queue could not grow.");
         return false;
@@ -312,7 +312,7 @@ FROGLET_MAYBE_UNUSED static bool froglet_queue_grow(FrogletPriorityQueue *queue,
     }
     FROGLET_ON_ALLOCATE((size_t)grown * definition->entry_size);
     queue->entries = entries;
-    queue->capacity = grown;
+    queue->capacity = (int32_t)grown;
     return true;
 }
 
