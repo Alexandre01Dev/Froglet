@@ -23,13 +23,13 @@ back with 7
 8
 2 are free, and 2 still
 60300
-error FLET1391: `histogram` (thing.h:79) cannot be used from Froglet: C writes in `out`, and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer.
+error FLET1391: `histogram` (thing.h:79) cannot be used from Froglet: C writes in `out`, and `n` is not how many values it takes: write a C function that is given the length of `out`, right after it.
   --> <dir>/refused.flet:3:15
   |
 3 | import thing.{histogram, swap, sum_range, drain, item_consume, multiply, first_word}
   |               ^^^^^^^^^
 
-error FLET1391: `swap` (thing.h:80) cannot be used from Froglet: C writes in `it`, and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer.
+error FLET1391: `swap` (thing.h:80) cannot be used from Froglet: C writes in `it`, and `i` is not how many values it takes: write a C function that is given the length of `it`, right after it.
   --> <dir>/refused.flet:3:26
   |
 3 | import thing.{histogram, swap, sum_range, drain, item_consume, multiply, first_word}

@@ -1,4 +1,7 @@
 #include "loops.h"
+#include <ctype.h>
+#include <stdio.h>
+#include <string.h>
 
 int same_sum(const int *values, int count) {
     int sum = 0;
@@ -65,6 +68,36 @@ uint32_t by_blocks(const uint8_t *data, size_t len) {
 }
 static int two_of(const uint8_t *first, const uint8_t *last) { return *first * 256 + *last; }
 int ends_of(const uint8_t *data, size_t len) { return two_of(data, data + len - 1); }
+/* `value` is what is looked for, not how many `values` there are. */
+int index_of(const int *values, int count, int value) {
+    for (int i = 0; i < count; i++)
+        if (values[i] == value) return i;
+    return -1;
+}
+void fill(int *values, int count, int value) {
+    for (int i = 0; i < count; i++) values[i] = value;
+}
+float across(const Spot *spots, int count) {
+    float sum = 0;
+    for (const Spot *spot = spots; spot < &spots[count]; spot++) sum += spot->x;
+    return sum;
+}
+float area(const Spot *spots, int count) {
+    float sum = 0;
+    for (int i = 0, last = count - 1; i < count; last = i++) sum += spots[last].x * spots[i].y - spots[i].x * spots[last].y;
+    return sum / 2;
+}
+void turned(int *values, int count) {
+    for (int i = 0; i < count / 2; i++) {
+        int kept = values[i];
+        values[i] = values[count - 1 - i];
+        values[count - 1 - i] = kept;
+    }
+}
+void remove_at(int *values, int count, int at) {
+    memmove(values + at, values + at + 1, (count - at - 1) * sizeof(int));
+    values[count - 1] = 0;
+}
 
 float corners(const float *vertices, int count) {
     float sum = 0;
@@ -138,4 +171,39 @@ void sort_of(const int *values, int count, int *seen) {
 }
 void squeeze(const uint8_t *source, uint8_t *dest, int inputSize) {
     for (int i = 0; i < inputSize; i++) dest[i] = source[i];
+}
+void upper(const uint8_t *src, uint8_t *dst, size_t len) {
+    size_t i;
+    for (i = 0; i < len; i++) dst[i] = (uint8_t)toupper(src[i]);
+    dst[i] = 0;
+}
+void frame(uint8_t *out, const uint8_t *data, size_t len) {
+    out[0] = 0x7e;
+    memcpy(out + 1, data, len);
+}
+void concat(const float *left, const float *right, float *out, int n) {
+    memcpy(out, left, n * sizeof(float));
+    memcpy(out + n, right, n * sizeof(float));
+}
+void insert_first(int *values, int count, int value) {
+    for (int i = count; i > 0; i--) values[i] = values[i - 1];
+    values[0] = value;
+}
+void insert_at(int *values, int count, int at, int value) {
+    memmove(values + at + 1, values + at, (count - at) * sizeof(int));
+    values[at] = value;
+}
+int hex_two(const uint8_t *data, uint8_t *out, size_t len) {
+    int made = 0;
+    for (size_t i = 0; i < len; i++) made += snprintf((char *)out + made, 3, "%02x", data[i]);
+    return made;
+}
+void gain(float *samples, int count, int channels, float by) {
+    count *= channels;
+    for (int i = 0; i < count; i++) samples[i] *= by;
+}
+void louder(float *samples, int count, int channels, float by) {
+    int total = count;
+    total *= channels;
+    for (int i = 0; i < total; i++) samples[i] *= by;
 }

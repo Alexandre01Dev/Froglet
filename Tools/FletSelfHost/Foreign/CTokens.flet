@@ -31,6 +31,16 @@ export fun smallWords(name: String): List<String> {
     return words;
 }
 
+/// Whether a number of this name counts bytes, whatever is beside it: `nbytes`, `byte_length`.
+export fun isByteCountName(name: String): Bool {
+    for (word in smallWords(name)) {
+        if (["byte", "bytes", "nbyte", "nbytes"].contains(word)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 export enum CTokenKind { End, Name, Number, Text, Char, Symbol, Directive }
 
 export class CToken {

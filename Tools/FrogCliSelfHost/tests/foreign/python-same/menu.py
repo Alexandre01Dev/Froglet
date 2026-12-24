@@ -1,5 +1,5 @@
 # -*- coding: latin-1 -*-
-"""Un café, "?" \ compris."""
+"""Un café, "?" \\ compris."""
 
 MENU = "café"
 

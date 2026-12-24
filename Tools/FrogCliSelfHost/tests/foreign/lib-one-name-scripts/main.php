@@ -15,4 +15,4 @@ foreach ([fn () => Twice\small(1e300), fn () => Twice\smalls([1.0, 1e300]), fn (
         echo 'PHP ', $e::class, ': ', $e->getMessage(), "\n";
     }
 }
-echo 'PHP ', Twice\mixed(new Twice\RgbColor2(1, 2))->red, ' ', (new Twice\IOBox())->size(), ' ', Twice\larger(new Twice\IoBox2())->twice(), "\n";
+echo 'PHP ', Twice\mixed(new Twice\RgbColor(1, 2))->red, ' ', (new Twice\IOBox2())->size(), ' ', Twice\larger(new Twice\IoBox())->twice(), "\n";

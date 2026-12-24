@@ -11,9 +11,16 @@ item_add(made("a name in a list of items"));
 word_add(made("a word in a table"));
 word_add_here(made("a word in the same table"));
 word_add_by(made("one more word in the table"));
+task_add(made("the title of a task"));
+once(made("a title given once"));
+leaf_add(made("the label of a leaf"));
+table_load(made("a name in a loaded table"));
+Names names = names_grown(made("the first of two names"), made("the second of two names")) ?? throw Error("no names");
 stir();
 print("${reader_text(reader)} | ${reader_text(opened)}");
 print("${item_name(0)} | ${word_at(0)} | ${word_at(1)} | ${word_at(2)}");
+print("${kept_at(0)} | ${kept_at(1)} | ${kept_at(2)} | ${kept_at(3)}");
+print("${names_at(names, 0)} | ${names_at(names, 1)}");
 print("${words_of("one two  three")} ${packed_sum([1, 2, 3])} ${upper_count("One Two", 0)} ${upper_count("One Two", 1)}");
 
 for (k in 0..300) {

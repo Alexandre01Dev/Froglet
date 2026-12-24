@@ -1,7 +1,7 @@
 // Which of the numbers that a C function is given do not say how many values a pointer of it leads to, as its body shows: `i < size * size`,
 // `values[count]`, two values for each, `sum(values, count * 3)`, or a count of larger things. Froglet gives the length of a list for such a number, so a
 // wrong yes has C read or write past its end; a wrong no asks for a number more.
-import Foreign.CTokens.{CToken, CTokenKind, wholeNumber};
+import Foreign.CTokens.{CToken, CTokenKind, isByteCountName, smallWords, wholeNumber};
 import Foreign.CReader.{CType, CKind, CParameter, CRecord};
 import Foreign.COwnership.{closeOf, openOf};
 import Foreign.CStatements.{CStatements, argumentsOf};
@@ -90,13 +90,29 @@ export class CExtents {
             return;
         }
         for (k in body.start..body.end) {
+            if (this.numbers.contains(this.text(k)) && this.isAt(this.text(k), k) && this.isMadeMore(k)) {
+                this.miscount(this.text(k));
+            }
             if (!this.names.contains(this.text(k)) || !this.isAt(this.text(k), k)) {
                 continue;
             }
-            if (this.text(k + 1) == "[") {
+            String after = this.text(k + 1);
+            if (after == "[" && this.text(k - 1) == "&" && body.isUnary(k - 1)) {
+                // &values[count], as values + count
+                this.notePlace(k, k + 2, this.close(k + 1));
+            } else if (after == "[") {
                 this.noteIndex(k);
-            } else if (["(", ","].contains(this.text(k - 1)) && [",", ")"].contains(this.text(k + 1))) {
+            } else if (after == "+" && !["+", "="].contains(this.text(k + 2))) {
+                this.notePlace(k, k + 2, body.edgeFrom(k + 1, 1, [")", ",", ";", "?", ":", "<", ">", "<=", ">=", "==", "!=", "&&", "||"]) + 1);
+            } else if (["(", ","].contains(this.text(k - 1)) && [",", ")"].contains(after)) {
                 this.notePassed(k);
+                if (this.isMovedBefore(this.text(k), k)) {
+                    this.noteWhole(k, k, k);
+                }
+            }
+            Bool isWritten = this.text(k - 1) == "*" && body.isUnary(k - 1) && after == "=";
+            if ((isWritten || after == "[") && this.isNotText()) {
+                this.noteAfter(this.text(k), k, false);
             }
             if (this.advanceAt(this.text(k), k) > 0) {
                 this.noteSteps(this.text(k), k);
@@ -126,12 +142,13 @@ export class CExtents {
                 return;
             }
             // What is taken away, or a part of it, stays within: values[count - 1], bits[i >> 3].
-            isOther = isOther || text == "-" || text == "/" || text == ">>";
+            isOther = isOther || ["-", "/", ">>", "?", "==", "!=", "<", ">"].contains(text);
             if (this.isAt(text, at) && !["sizeof", "int", "size_t", "unsigned", "long"].contains(text)) {
                 used.add(at);
             }
         }
         if (isOther) {
+            this.noteFromEnd(k, close);
             return;
         }
         for (at in used) {
@@ -143,11 +160,15 @@ export class CExtents {
             // out[i << 1], out[2 * i], out[i + i]
             Bool isScaled = this.text(at + 1) == "<<" || this.text(at + 1) == "*" || (this.text(at - 1) == "*" && !body.isUnary(at - 1)) ||
                 used.any(fun(other: Int): Bool => other != at && this.text(other) == name) || (this.text(at + 1) == ")" && ["<<", "*"].contains(this.text(at + 2)));
-            this.noteBounds(name, isScaled || this.others.contains(this.text(k)));
+            this.noteBounds(name, isScaled || this.others.contains(this.text(k)), k);
+            if (used.length == 1 && this.isNotText()) {
+                this.noteAfter(name, k, true);
+            }
             // sums[i + 1]
             Int more = if (this.text(at + 1) == "+" && at + 3 == close) this.valueAt(at + 2) else 0;
-            if (more > 0 && !(leadsTo(this.own.type).isChar && leadsTo(this.own.type).isConst)) {
+            if (more > 0 && this.isNotText()) {
                 this.noteOffset(name, more, k);
+                this.noteDown(name, more, k);
             }
         }
         if (used.length == 1 && this.locals.containsKey(this.text(used[0]))) {
@@ -186,8 +207,8 @@ export class CExtents {
     }
 
     /// The place `name` of a value goes up to a number that the body is given: `i < count` counts, but not when `isMore`, `out[i << 1]`, which takes more or larger ones;
-    /// and neither `i <= count` nor `i < count * 3` do, nor `for (i = count; i >= 0; i--)`.
-    fun noteBounds(name: String, isMore: Bool) {
+    /// and neither `i <= count` nor `i < count * 3` do, nor `for (i = count; i >= 0; i--)`. `at`: where the value is taken.
+    fun noteBounds(name: String, isMore: Bool, at: Int) {
         CStatements body = this.body;
         for (k in body.start..body.end) {
             if (!this.isAt(name, k)) {
@@ -195,17 +216,218 @@ export class CExtents {
             }
             if (["<", "<=", "!="].contains(this.text(k + 1))) {
                 this.noteBound(k + 2, body.edgeFrom(k + 1, 1, [";", ")", "&&", "||", "?", ","]) + 1, this.text(k + 1) == "<=" || isMore, 0);
-            } else if (this.text(k + 1) == "=" && [";", ","].contains(this.text(k + 3)) && this.numbers.contains(this.text(k + 2)) && this.endsAtZero(name, k)) {
+            } else if (this.text(k + 1) == "=" && [";", ","].contains(this.text(k + 3)) && this.numbers.contains(this.text(k + 2)) && this.startsPast(name, k, at)) {
                 this.miscount(this.text(k + 2));
             }
         }
     }
 
-    /// Whether `for (name = count; name >= 0; name--)` starts at `k`, whose first turn takes values[count].
-    fun endsAtZero(name: String, k: Int): Bool {
+    /// Whether `for (name = count; name > first; name--)` starts at `k`, whose first turn takes values[count] at `used`.
+    fun startsPast(name: String, k: Int, used: Int): Bool {
         Int close = this.body.edgeFrom(k, 1, [")"]) + 1;
+        var isDown = false;
         for (at in k + 4..close) {
-            if (this.isAt(name, at) && this.text(at + 1) == ">=" && this.text(at + 2) == "0") {
+            isDown = isDown || (this.isAt(name, at) && [">=", ">"].contains(this.text(at + 1)));
+        }
+        if (!isDown || used < close || used > this.body.endOfStatement(this.body.statementAt(k))) {
+            return false;
+        }
+        for (at in close..used) {
+            if (this.loweredAt(name, at) != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// Whether the number at `k` is made more than it was: `count *= channels`, `count++`, `count = count * 2`.
+    fun isMadeMore(k: Int): Bool {
+        String after = this.text(k + 1);
+        if (["*", "+", "<<"].contains(after) && this.text(k + 2) == "=") {
+            return true;
+        }
+        if ((after == "+" && this.text(k + 2) == "+") || (this.text(k - 1) == "+" && this.text(k - 2) == "+")) {
+            return true;
+        }
+        if (after != "=") {
+            return false;
+        }
+        var isUsed = false;
+        var isMore = false;
+        for (at in k + 2..this.body.edgeFrom(k + 1, 1, [";", ",", ")"]) + 1) {
+            String text = this.text(at);
+            if (["-", "/", "%", ">>", "?"].contains(text)) {
+                return false;
+            }
+            isUsed = isUsed || this.isAt(this.text(k), at);
+            isMore = isMore || ["+", "<<"].contains(text) || (text == "*" && !this.body.isUnary(at));
+        }
+        return isUsed && isMore;
+    }
+
+    /// Whether the parameter is not a text that is only read, whose end C finds by itself.
+    fun isNotText(): Bool {
+        return !leadsTo(this.own.type).isChar || !leadsTo(this.own.type).isConst;
+    }
+
+    // ── Past the end ──
+
+    /// Whether the loop at `loop` goes on until `name` is `number`, `i < number`; not `i < number - 1`, nor by more than one at a time.
+    fun fillsTo(loop: Int, name: String, number: String, isIndex: Bool): Bool {
+        if (this.stepOf(loop, number, if (isIndex) name else "") != 1) {
+            return false;
+        }
+        List<Int> parts = this.partsOfLoop(loop);
+        for (k in parts[0] + 1..parts[1]) {
+            if (this.isAt(number, k) && (this.text(k + 1) == "-" && this.text(k + 2) != "-")) {
+                return false;
+            }
+        }
+        return isIndex || this.advanceIn(name, parts[2], parts[3]) + this.advanceIn(name, parts[0], parts[1]) == 1;
+    }
+
+    /// `name`, the pointer or the place of a value, is used at `k` after a loop that took as many values as a number says: `dst[i] = 0;`, `*dst = 0;`.
+    fun noteAfter(name: String, k: Int, isIndex: Bool) {
+        for (loop in this.body.start..k) {
+            if (!["for", "while"].contains(this.text(loop)) || this.body.tokens[loop].kind != CTokenKind.Name || this.text(loop + 1) != "(" || this.isEndOfDo(loop)) {
+                continue;
+            }
+            Int stop = this.body.endOfStatement(loop);
+            if (stop >= k || this.isSetIn(name, stop, k)) {
+                continue;
+            }
+            for (number in this.numbers) {
+                if (this.fillsTo(loop, name, number, isIndex) && !this.isComparedIn(name, number, stop, k)) {
+                    this.miscount(number);
+                }
+            }
+        }
+    }
+
+    /// Whether the `while` at `at` is the end of a `do`.
+    fun isEndOfDo(at: Int): Bool {
+        return this.text(at) == "while" && this.text(this.close(at + 1) + 1) == ";" && this.text(at - 1) == "}";
+    }
+
+    /// Whether `name` and `number` are compared from `from` to `to`: `if (i < count) values[i] = 0;`.
+    fun isComparedIn(name: String, number: String, from: Int, to: Int): Bool {
+        for (k in from..to) {
+            Bool isPair = (this.isAt(name, k) && this.isAt(number, k + 2)) || (this.isAt(number, k) && this.isAt(name, k + 2));
+            if (isPair && ["<", ">", "<=", ">=", "==", "!="].contains(this.text(k + 1))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// `values + 1`, `values + n` or `&values[n]`, at `k`, whose place is from `from` to `to`.
+    fun notePlace(k: Int, from: Int, to: Int) {
+        if (to - from == 1 && this.text(from) == "0") {
+            return;
+        }
+        this.noteWhole(k, from, to);
+        // n += snprintf(out + n, 3, "%02x", data[i]);
+        if (to - from == 1 && this.locals.containsKey(this.text(from)) && this.isAt(this.text(from), from)) {
+            this.noteSteps(this.text(from), k);
+        }
+    }
+
+    /// What is given at `k` is past the first value, `memcpy(out + 1, data, length)`, by what is from `from` to `to`: the numbers beside it are not the length, unless
+    /// less is given, `length - 1`, or was taken before.
+    fun noteWhole(k: Int, from: Int, to: Int) {
+        CStatements body = this.body;
+        Int open = body.openAround(k - 1);
+        while (open >= body.start && this.text(open) == "(" && !body.isCall(open)) {
+            open = body.openAround(open - 1);
+        }
+        if (open < 0 || this.text(open) != "(" || !body.isCall(open) || this.text(open - 1).endsWith("printf")) {
+            return;
+        }
+        List<Int> starts = argumentsOf(body.tokens, open, body.end);
+        for (place in 0..starts.length - 1) {
+            Int stop = starts[place + 1] - 1;
+            if ((k >= starts[place] && k < stop) || this.leadsIn(starts[place], stop)) {
+                continue;
+            }
+            if (from < to && this.isSumSeen(from, to, starts[place], stop)) {
+                continue;
+            }
+            var isLess = false;
+            for (at in starts[place]..stop) {
+                isLess = isLess || ["-", "/", "%", ">>", "?", "("].contains(this.text(at)) && !(this.text(at) == "(" && this.text(at - 1) == "sizeof");
+            }
+            for (at in starts[place]..stop) {
+                if (!isLess && this.numbers.contains(this.text(at)) && this.isAt(this.text(at), at) && !this.isLowered(this.text(at), k)) {
+                    this.miscount(this.text(at));
+                }
+            }
+        }
+    }
+
+    /// `memmove(values + at + 1, values + at, (count - at) * sizeof(int))`: where it starts, from `from` to `to`, and how many it takes, from `first` to `last`, make `count + 1`.
+    /// Whether both are read, and leave one number alone.
+    fun isSumSeen(from: Int, to: Int, first: Int, last: Int): Bool {
+        Map<String, Int> terms = {};
+        if (!this.addTerms(terms, from, to)) {
+            return false;
+        }
+        var start = first;
+        var stop = last;
+        if (this.text(first) == "(" && this.text(this.close(first) + 1) == "*" && this.isSizeAt(this.close(first) + 2)) {
+            start = first + 1;
+            stop = this.close(first);
+        }
+        for (at in start..stop) {
+            if (this.text(at) == "*" && this.isSizeAt(at + 1) && start == first) {
+                stop = at;
+                break;
+            }
+        }
+        if (!this.addTerms(terms, start, stop)) {
+            return false;
+        }
+        var alone = "";
+        for (name in terms) {
+            if (name == "" || terms[name] == 0) {
+                continue;
+            }
+            if (terms[name] != 1 || alone != "" || !this.numbers.contains(name)) {
+                return false;
+            }
+            alone = name;
+        }
+        if (alone != "" && (terms.get("") ?? 0) > 0 && !this.isLowered(alone, from)) {
+            this.miscount(alone);
+        }
+        return alone != "";
+    }
+
+    /// Adds `count - at - 1`, from `from` to `to`, to the terms of a sum: how many times each name, and the numbers for "". Whether it is one.
+    fun addTerms(terms: Map<String, Int>, from: Int, to: Int): Bool {
+        var sign = 1;
+        for (k in from..to) {
+            String text = this.text(k);
+            if ((k - from) % 2 == 1) {
+                if (text != "+" && text != "-") {
+                    return false;
+                }
+                sign = if (text == "+") 1 else -1;
+                continue;
+            }
+            Bool isNumber = this.body.tokens[k].kind == CTokenKind.Number;
+            if (!isNumber && this.body.tokens[k].kind != CTokenKind.Name) {
+                return false;
+            }
+            String name = if (isNumber) "" else text;
+            terms[name] = (terms.get(name) ?? 0) + sign * (if (isNumber) wholeNumber(text) ?? 0 else 1);
+        }
+        return (to - from) % 2 == 1;
+    }
+
+    /// Whether the pointer `name` has gone on before `k`, outside of a loop: `*out++ = 1; memcpy(out, data, length);`.
+    fun isMovedBefore(name: String, k: Int): Bool {
+        for (at in this.body.start..k) {
+            if (this.advanceAt(name, at) > 0 && this.body.loopsAround(at).length == 0 && !this.isSetIn(name, at + 1, k)) {
                 return true;
             }
         }
@@ -239,6 +461,32 @@ export class CExtents {
         }
     }
 
+    /// `items[name + more] = items[name]`, at `k`, in `for (name = count - 1; name >= first; name--)`: it starts past the last one.
+    fun noteDown(name: String, more: Int, k: Int) {
+        for (at in this.body.start..k) {
+            Bool isStart = this.isAt(name, at) && this.text(at + 1) == "=" && this.numbers.contains(this.text(at + 2)) && this.text(at + 3) == "-" && this.text(at + 5) == ";";
+            if (isStart && this.valueAt(at + 4) > 0 && this.valueAt(at + 4) <= more && this.startsPast(name, at, k)) {
+                this.miscount(this.text(at + 2));
+            }
+        }
+    }
+
+    /// `values[count - i]`, whose brackets open after `k`, in `for (i = 0; …)`: the first is past the last one.
+    fun noteFromEnd(k: Int, close: Int) {
+        String name = this.text(k + 4);
+        if (close != k + 5 || this.text(k + 3) != "-" || !this.numbers.contains(this.text(k + 2)) || !this.isAt(name, k + 4)) {
+            return;
+        }
+        for (loop in this.body.loopsAround(k)) {
+            List<Int> parts = this.partsOfLoop(loop);
+            for (at in parts[0]..parts[1]) {
+                if (this.isAt(name, at) && this.text(at + 1) == "=" && this.text(at + 2) == "0" && this.text(at + 3) == ";") {
+                    this.miscount(this.text(k + 2));
+                }
+            }
+        }
+    }
+
     // ── A bound ──
 
     /// The bound from `from` to `to`: which of the numbers it takes more of than there are. `isMore`: when it is one of them alone, too.
@@ -254,9 +502,26 @@ export class CExtents {
                 return;
             }
             // int total = width * height; i < total
-            Int made = if (depth < 3) this.onlyValueOf(name) else -1;
+            if (depth > 2 || !this.locals.containsKey(name)) {
+                return;
+            }
+            var made = -1;
+            var isRaised = isMore;
+            for (k in body.start..body.end) {
+                if (!this.isAt(name, k)) {
+                    continue;
+                }
+                if (["*", "<<"].contains(this.text(k + 1)) && this.text(k + 2) == "=") {
+                    // int total = count; total *= channels;
+                    isRaised = true;
+                } else if (this.isChanged(k) || (this.text(k + 1) == "=" && made >= 0)) {
+                    return;
+                } else if (this.text(k + 1) == "=") {
+                    made = k + 2;
+                }
+            }
             if (made >= 0) {
-                this.noteBound(made, body.edgeFrom(made - 1, 1, [";", ","]) + 1, isMore, depth + 1);
+                this.noteBound(made, body.edgeFrom(made - 1, 1, [";", ",", ")"]) + 1, isRaised, depth + 1);
             }
             return;
         }
@@ -277,11 +542,24 @@ export class CExtents {
             for (other in k + 1..bare[1]) {
                 isTwice = isTwice || (this.isAt(name, other) && this.text(k + 1) == "*");
             }
-            Bool isPart = !isBytes && this.text(k + 1) == "/" && (this.valueAt(k + 2) > 1 || this.isSizeAt(k + 2));
+            Bool isPart = !isBytes && this.text(k + 1) == "/" && this.isOfBytes(name, k + 2, shape);
             if (isTwice || isPart || (!isLess && this.isRaised(k))) {
                 this.miscount(name);
             }
         }
+    }
+
+    /// Whether the number `name`, divided by what is at `at`, counts the bytes of values of this shape, `size / 4` for integers, and not the values, `count / 2`. Of a number
+    /// that says so by its name, `nbytes`, Froglet gives the bytes of the list: that one is wrong when more values are taken than they make.
+    fun isOfBytes(name: String, at: Int, shape: String): Bool {
+        List<Int> sizes = [2, 4, 8];
+        Int by = this.valueAt(at);
+        Bool isSize = this.isSizeAt(at) || sizes.any(fun(size: Int): Bool => ["${size}", "f${size}"].contains(shape) && by == size);
+        if (this.parameters.any(fun(parameter: CParameter): Bool => parameter.inBody == name && isByteCountName(parameter.name))) {
+            return !isSize && !sizes.any(fun(size: Int): Bool => ["${size}", "f${size}"].contains(shape) && by > size);
+        }
+        List<String> words = smallWords(name);
+        return isSize && (this.isSizeAt(at) || words.length == 0 || !["count", "cnt", "n", "num", "nitems", "items", "elements"].contains(words[words.length - 1]));
     }
 
     /// Whether more than the number at `k` is taken: `count * 3`, `count + 1`, `count << 2`; `count * sizeof(int)` is as many.
@@ -379,7 +657,7 @@ export class CExtents {
         return if (at < this.body.end && this.body.tokens[at].kind == CTokenKind.Number) wholeNumber(this.text(at)) ?? 0 else 0;
     }
 
-    /// How much further the variable `name` is after what is at `k`: 1 for `name++`, 4 for `name += 4` and `name = name + 4`; 0 for none, or when it is not a number.
+    /// How much further the variable `name` is after what is at `k`: 1 for `name++`, 4 for `name += 4` and `name = name + 4`, no end to it for `name += step`; or 0.
     fun advanceAt(name: String, k: Int): Int {
         if (!this.isAt(name, k)) {
             return 0;
@@ -389,10 +667,15 @@ export class CExtents {
             return 1;
         }
         Bool isEnd = [";", ",", ")"].contains(this.text(k + 4));
-        if (after == "+" && this.text(k + 2) == "=" && isEnd) {
-            return this.valueAt(k + 3);
+        if (after == "+" && this.text(k + 2) == "=") {
+            Int value = if (isEnd) this.valueAt(k + 3) else 0;
+            return if (value > 0) value else boundless;
         }
-        return if (after == "=" && this.text(k + 2) == name && this.text(k + 3) == "+" && [";", ",", ")"].contains(this.text(k + 5))) this.valueAt(k + 4) else 0;
+        if (after != "=" || this.text(k + 2) != name || this.text(k + 3) != "+") {
+            return 0;
+        }
+        Int value = if ([";", ",", ")"].contains(this.text(k + 5))) this.valueAt(k + 4) else 0;
+        return if (value > 0) value else boundless;
     }
 
     /// How much less the number `name` is after what is at `k`: 1 for `name--`, 4 for `name -= 4`, -1 when it is not a number.
@@ -556,6 +839,11 @@ export class CExtents {
                 Int step = if (place == "" || going == place) this.advanceOfTurn(going, loop) else 0;
                 return if (step >= boundless) 0 else step;
             }
+            // while (length > i)
+            if (isNumber && [">", ">=", "!="].contains(this.text(k + 1)) && body.tokens[k + 2].kind == CTokenKind.Name && [";", ")", "&&", "||"].contains(this.text(k + 3))) {
+                Int step = if (place == "" || this.text(k + 2) == place) this.advanceOfTurn(this.text(k + 2), loop) else 0;
+                return if (step >= boundless) 0 else step;
+            }
             if (isNumber && place == "") {
                 var least = 0;
                 for (at in parts[0]..parts[1] + 1) {
@@ -565,6 +853,14 @@ export class CExtents {
                     least = this.lowestOf(least, this.loweredAt(number, at));
                 }
                 return if (least < 0) 0 else least;
+            }
+        }
+        // for (;;) { if (i >= count) break; … }
+        for (k in parts[2]..parts[3]) {
+            Bool isTest = this.text(k) == "if" && this.text(k + 1) == "(" && [">=", "=="].contains(this.text(k + 3)) && this.isAt(number, k + 4) && this.text(k + 5) == ")";
+            if (isTest && (this.text(k + 6) == "break" || (this.text(k + 6) == "{" && this.text(k + 7) == "break")) && (place == "" || this.text(k + 2) == place)) {
+                Int step = this.advanceOfTurn(this.text(k + 2), loop);
+                return if (step >= boundless) 0 else step;
             }
         }
         return 0;
@@ -581,7 +877,7 @@ export class CExtents {
         if (made < 0) {
             return false;
         }
-        Int stop = this.body.edgeFrom(made - 1, 1, [";", ","]) + 1;
+        Int stop = this.body.edgeFrom(made - 1, 1, [";", ",", ")"]) + 1;
         return stop - made == 3 && this.text(made + 1) == "+" && (this.text(made + 2) == number || this.text(made) == number);
     }
 
@@ -608,7 +904,7 @@ export class CExtents {
                 Int step = this.stepOf(loop, number, "");
                 // What C reads a block at a time, for (at = 0; at + 64 <= length; at += 64) another loop takes them, is believed.
                 Bool isBlock = step > 1 && taken >= boundless && leadsTo(this.own.type).isConst;
-                if (step > 0 && taken > step && !isBlock && !this.isPlaceIn(name, number, loop)) {
+                if (step > 0 && !this.isPlaceIn(name, number, loop) && ((taken > step && !isBlock) || (taken > 0 && step == 1 && this.goesOnOutside(name, number, loop)))) {
                     this.miscount(number);
                 }
             }
@@ -616,6 +912,30 @@ export class CExtents {
                 return;
             }
         }
+    }
+
+    /// Whether `name` goes on outside of the loop at `loop` too, which takes a value for each of `number` from the first: `out[k++] = 1; for (i = 0; i < number; i++) out[k++] = data[i];`.
+    fun goesOnOutside(name: String, number: String, loop: Int): Bool {
+        CStatements body = this.body;
+        List<Int> parts = this.partsOfLoop(loop);
+        if (this.text(loop) == "for" && !(this.text(parts[0] + 1) == ";" || (this.text(body.edgeFrom(parts[0], 1, [";", ","])) == "0"))) {
+            return false;
+        }
+        Int stop = body.endOfStatement(loop);
+        for (k in body.start..body.end) {
+            if (k < loop || k > stop) {
+                if (this.isAt(number, k) && (this.loweredAt(number, k) != 0 || this.text(k + 1) == "=")) {
+                    return false;
+                }
+            }
+        }
+        for (k in body.start..body.end) {
+            Bool isOutside = (k < loop && !this.isSetIn(name, k + 1, loop)) || (k > stop && !this.isSetIn(name, stop, k));
+            if (isOutside && this.advanceAt(name, k) > 0 && body.loopsAround(k).length == 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// Whether `name` is what the loop at `loop` compares with `number`, `name < number`, or an inner loop does.

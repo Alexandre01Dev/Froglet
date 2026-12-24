@@ -300,8 +300,8 @@ export fun fillsNew(tokens: List<CToken>, start: Int, end: Int, name: String, kn
     return fills;
 }
 
-/// Whether the variable `name` takes a new block somewhere in the body, `copy = malloc(n);`, `text = strdup(text);`: to free it is to free that one, for a body
-/// that does so only when it made it.
+/// Whether the variable `name` takes a new block between `start` and `end`, `copy = malloc(n);`: to free it after that is to free that one, for a body that does so only
+/// when it made it.
 export fun takesNew(tokens: List<CToken>, start: Int, end: Int, name: String): Bool {
     for (k in start + 1..end - 2) {
         if (tokens[k].text != name || tokens[k].kind != CTokenKind.Name || tokens[k + 1].text != "=" || [".", "->"].contains(tokens[k - 1].text)) {

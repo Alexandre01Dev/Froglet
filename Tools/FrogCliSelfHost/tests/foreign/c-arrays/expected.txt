@@ -9,7 +9,7 @@ Point(2, 1)
 FLET2005 'corners' takes a list of 4 elements, and was given 1.
 7
 30
-error FLET1391: `every` (points.h:24) cannot be used from Froglet: C writes in `points`, and nothing says how many values: say it in the header, `double x[count]`, or write a C function whose count comes right after the pointer.
+error FLET1391: `every` (points.h:24) cannot be used from Froglet: C writes in `points`, and `stride` is not how many values it takes: write a C function that is given the length of `points`, right after it.
   --> <dir>/refused.flet:3:31
   |
 3 | import points.{Point, length, every}

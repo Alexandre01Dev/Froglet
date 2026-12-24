@@ -10,4 +10,4 @@ puts "Ruby #{Twice.max_height} #{Twice.max_height2} #{Twice.usage(1, 2)} #{Twice
 rescue RangeError => e
   puts "Ruby #{e.class}: #{e.message}"
 end
-puts "Ruby #{Twice.mixed(Twice::RgbColor2.new(red: 1, blue: 2)).red} #{Twice::IOBox.new.size} #{Twice.larger(Twice::IoBox2.new).twice}"
+puts "Ruby #{Twice.mixed(Twice::RgbColor.new(red: 1, blue: 2)).red} #{Twice::IOBox2.new.size} #{Twice.larger(Twice::IoBox.new).twice}"

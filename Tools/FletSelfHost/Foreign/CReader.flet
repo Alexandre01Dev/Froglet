@@ -224,6 +224,8 @@ export class CParameter {
     var factors: Set<String>;
     /// The numbers of the body that are not how many there are: `i < size * size`, `values[count]`, two values for each.
     var miscounted: Set<String>;
+    /// The functions of which more has to be known to say what is kept: the body that has this parameter is read again after theirs (CFollower.isMovedOn).
+    var asks: Set<String>;
     /// What the body frees of it, by itself or by a function that it gives it to: "", itself, and its fields.
     var lets: Set<String>;
     /// Of a number: it counts bytes, `size / sizeof(int)`.
@@ -243,6 +245,7 @@ export class CParameter {
         this.freedOf = Set<String>();
         this.factors = Set<String>();
         this.miscounted = Set<String>();
+        this.asks = Set<String>();
         this.lets = Set<String>();
         this.givenBack = Set<String>();
     }

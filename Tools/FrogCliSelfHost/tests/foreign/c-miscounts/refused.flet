@@ -1,6 +1,7 @@
 using interop.c;
 
-import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze}
+import loops.{grid_clear, rows_clear, both, quoted, bits_of, sums_of, twice, sort_of, squeeze, upper, frame, concat}
+import loops.{insert_first, insert_at, hex_two, gain, louder}
 
 List<Int> room = [0, 0, 0, 0];
 grid_clear(room);
@@ -8,3 +9,9 @@ rows_clear(room);
 quoted([34, 34], room);
 sums_of([1, 2, 3, 4], room);
 squeeze([1, 2], room);
+upper([97], room);
+frame(room, [1, 2, 3]);
+concat([1.0], [2.0], [0.0, 0.0]);
+insert_first(room, 1);
+insert_at(room, 0, 1);
+hex_two([1], room);

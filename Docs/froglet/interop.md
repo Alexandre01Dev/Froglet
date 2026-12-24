@@ -133,7 +133,7 @@ need, and call that.
   many values it has: `trace(const double *m, int n)` is `trace(m: List<Float>, n: Int32)`. `bins[letter]++` shows that `int *bins` is several values, and
   `while (first != last)` that `last` is where the values of `first` end: these two are left out, with the reason. `points[2 * i]`, `bits[i / 8]` and
   `size / sizeof(int)` show that the number beside the list is not its length: you give both, `path_length(points: List<Float>, count: Int32)`. So do a loop up to
-  `size * size`, `values[count]`, two values written for each one read, and `memset(items, 0, count * sizeof(int))` for a `void *items`. And `*out = 3`,
+  `size * size`, `values[count]`, a zero put after the last one, `dst[length] = 0`, a copy that starts farther, `memcpy(out + 1, data, length)`, two values written for each one read, and `memset(items, 0, count * sizeof(int))` for a `void *items`. And `*out = 3`,
   the only thing that is done with `out`, that it is one value, `ref`.
 - **A block that only C can make.** `free((size_t *)block - 2)` and `text[-1]` reach what comes before the memory that they are given, as the strings of sds have their
   length there. What Froglet gives has nothing there: such a function is left out, with the reason.

@@ -1,2 +1,2 @@
 run taken/main.flet
-run twice/main.flet
+$ "$frog" run twice/main.flet 2>&1 | grep -A3 FLET

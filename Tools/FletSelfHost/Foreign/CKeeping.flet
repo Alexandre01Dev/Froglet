@@ -384,7 +384,7 @@ class CFollower extends CStatements {
             for (k in this.start..this.end) {
                 if (this.text(k) == this.text(from) && this.text(k + 1) == "=" && ![".", "->"].contains(this.text(k - 1))) {
                     start = k + 2;
-                    end = this.edgeFrom(k + 1, 1, [";", ","]) + 1;
+                    end = this.edgeFrom(k + 1, 1, [";", ",", ")"]) + 1;
                 }
             }
         }
@@ -431,7 +431,7 @@ class CFollower extends CStatements {
             }
             for (k in this.start..this.end - 1) {
                 if (this.text(k) == name && this.text(k + 1) == "=" && ![".", "->"].contains(this.text(k - 1))) {
-                    for (made in k + 2..this.edgeFrom(k + 1, 1, [";", ","]) + 1) {
+                    for (made in k + 2..this.edgeFrom(k + 1, 1, [";", ",", ")"]) + 1) {
                         if (this.tokens[made].kind == CTokenKind.Name) {
                             pending.add(made);
                         }
@@ -860,7 +860,7 @@ class CFollower extends CStatements {
     /// Whether the argument from `start` to `stop` is a variable that takes a block of the body too: `if (made) free(copy);`.
     fun isNewToo(start: Int, stop: Int): Bool {
         List<Int> bare = this.bare(start, stop);
-        return bare[1] == bare[0] + 1 && takesNew(this.tokens, this.start, this.end, this.text(bare[0]));
+        return bare[1] == bare[0] + 1 && takesNew(this.tokens, this.start, start, this.text(bare[0]));
     }
 
     /// Whether to free a value of this type is to free memory of the caller's: not when it is an address that only C made.
@@ -1021,7 +1021,7 @@ class CFollower extends CStatements {
         if (!isAllocation(this.tokens, pastCasts(this.tokens, at, this.end), this.end, Set<String>())) {
             return false;
         }
-        return this.isCovered(at, this.placesOfFree(name, ""), true, true);
+        return !this.isMovedOn(name, "", at) && this.isCovered(at, this.placesOfFree(name, ""), true, true);
     }
 
     /// Where the body frees the block that `name` leads to, or the one that its field `field` does: `free(list.items)`, `list_free(&list)`.
@@ -1032,7 +1032,9 @@ class CFollower extends CStatements {
                 continue;
             }
             List<Set<String>> lets = this.bodies.letsOf(this.unit, k);
-            if (lets.length == 0) {
+            CFunction? called = if ([".", "->"].contains(this.text(k - 1))) null else this.bodies.find(this.unit, this.text(k));
+            // A push that frees a full list has made another.
+            if (lets.length == 0 || (called != null && (!saysEnding(called.name) || (field != "" && this.bodies.fills(this.unit, called.name, field))))) {
                 continue;
             }
             List<Int> starts = argumentsOf(this.tokens, k + 1, this.end);
@@ -1054,7 +1056,58 @@ class CFollower extends CStatements {
 
     /// Whether the body has freed, on every way out after `at`, the block that the field `field` of its variable `own` leads to: what was put there is gone.
     fun isLetGo(own: String, field: String, at: Int): Bool {
-        return this.isCovered(at, this.placesOfFree(own, field), false, false);
+        return !this.isMovedOn(own, field, at) && this.isCovered(at, this.placesOfFree(own, field), false, false);
+    }
+
+    /// Whether the block that the field `field` of the variable `own` leads to, or `own` itself for "", may be somewhere else too when it is freed, or another block be there:
+    /// `table->items = list.items; list.items = NULL;`, `*made = list;`, `task_link(task);`.
+    fun isMovedOn(own: String, field: String, at: Int): Bool {
+        for (k in this.start..this.end) {
+            if (this.text(k) != own || this.tokens[k].kind != CTokenKind.Name || [".", "->"].contains(this.text(k - 1))) {
+                continue;
+            }
+            Bool isField = [".", "->"].contains(this.text(k + 1));
+            if (isField && this.text(k + 2) != field) {
+                continue;
+            }
+            Int last = if (isField) k + 2 else k;
+            String after = this.text(last + 1);
+            if (after == "=") {
+                // What is there was put before.
+                if (k > at) {
+                    return true;
+                }
+                continue;
+            }
+            if (![";", ",", ")"].contains(after)) {
+                continue;
+            }
+            var before = k - 1;
+            while (["*", "&", "("].contains(this.text(before)) && !(this.text(before) == "(" && (this.isCall(before) || isKeyword(this.text(before - 1)))) ||
+                (this.text(before) == ")" && this.startsType(openOf(this.tokens, before, this.start) + 1))) {
+                before = if (this.text(before) == ")") openOf(this.tokens, before, this.start) - 1 else before - 1;
+            }
+            if (this.text(before) == "=" || this.text(before) == "return") {
+                return true;
+            }
+            Int open = if (["(", ","].contains(this.text(before))) this.openAround(before) else -1;
+            if (open < 0 || !this.isCall(open) || saysEnding(this.text(open - 1))) {
+                continue;
+            }
+            CFunction? called = if ([".", "->"].contains(this.text(open - 2))) null else this.bodies.find(this.unit, this.text(open - 1));
+            List<Int> starts = argumentsOf(this.tokens, open, this.end);
+            for (place in 0..starts.length - 1) {
+                if (called == null || k < starts[place] || k >= starts[place + 1] || place >= called.type.parameters.length) {
+                    continue;
+                }
+                CParameter there = called.type.parameters[place];
+                this.own.asks.add(called.name);
+                if (there.keptOf.contains("") || (!isField && field != "" && (there.keptOf.contains(field) || there.keptOf.contains("*")))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /// `now` is stored, at `at`, where the field `field` of the variable `own` of the body leads: that may stay, unless the body frees it.
@@ -1132,6 +1185,11 @@ class CFollower extends CStatements {
                 }
                 at = test - 1;
             } else if (header == "do") {
+                for (k in open..place) {
+                    if (["break", "continue"].contains(this.text(k))) {
+                        return false;
+                    }
+                }
                 at = open - 1;
             } else if (!isPlain) {
                 return false;
@@ -1405,7 +1463,8 @@ class CFollower extends CStatements {
             for (field in now.fields) {
                 given.fields.add(field);
             }
-            given.isLocal = given.isLocal && own != "";
+            // A block that the body made may stay, `task_link(task)`; a variable of the body is worth nothing after it.
+            given.isLocal = given.isLocal && own != "" && !(this.locals.get(own) ?? false);
             List<Int> named = this.bare(starts[place], starts[place + 1] - 1);
             given.isEnded = given.isEnded && (this.ends(own, open) || (plain == "" && own != "" && this.ends(this.text(named[0]), open)));
             // It leads to several values, for all that this body shows.
@@ -1445,6 +1504,8 @@ class CUnit {
     /// The names of types that are pointers: `typedef const char **Slots;`.
     var pointerNames: Set<String>;
     var functions: Map<String, CFunction> = {};
+    /// Whether a function of the file puts a block in a field, `list_free.items` (CBodies.fills).
+    var filled: Map<String, Bool> = {};
     /// The variables of the file, each with the place of its type.
     var variables: Map<String, Int> = {};
     /// The variables of the file that it frees, `free(title)`; and the fields that the program frees, `name` of `free(item->name)`, with the names of the records that
@@ -1633,7 +1694,7 @@ class CUnit {
             return roots;
         }
         roots.add(CRoot(name, part));
-        if (depth < 3 && !takesNew(this.tokens, function.bodyStart, function.bodyEnd, name) && !function.type.parameters.any(fun(parameter: CParameter): Bool => parameter.inBody == name)) {
+        if (depth < 3 && !takesNew(this.tokens, function.bodyStart, from, name) && !function.type.parameters.any(fun(parameter: CParameter): Bool => parameter.inBody == name)) {
             for (k in function.bodyStart..function.bodyEnd - 1) {
                 if (this.tokens[k].text == name && this.tokens[k + 1].text == "=" && ![".", "->"].contains(this.tokens[k - 1].text)) {
                     var stop = k + 2;
@@ -1766,9 +1827,12 @@ export class CBodies {
     /// The fields that the program frees, for all of its files (CUnit.freedFields, CUnit.freedIn).
     var freedFields: Set<String>;
     var freedIn: Map<String, Set<String>> = {};
+    /// The functions that were just seen to keep more (CParameter.asks).
+    var keepers: Set<String>;
 
     init() {
         this.freedFields = Set<String>();
+        this.keepers = Set<String>();
     }
 
     fun add(declared: CDeclarations, tokens: List<CToken>) {
@@ -1785,6 +1849,59 @@ export class CBodies {
     fun find(unit: CUnit, name: String): CFunction? {
         CFunction? own = unit.functions.get(name);
         return if (own != null && hasBody(own)) own else this.shared.get(name);
+    }
+
+    /// Whether the function that `name` is in `unit`, or one that it calls, puts another block where a field `field` leads: `list->items = items;`.
+    fun fills(unit: CUnit, name: String, field: String): Bool {
+        CFunction? function = this.find(unit, name);
+        CUnit? home = if (function == null) null else this.unitOf(function);
+        if (function == null || home == null) {
+            return true;
+        }
+        String key = "${name}.${field}";
+        Bool? known = home.filled.get(key);
+        if (known != null) {
+            return known;
+        }
+        var isFilled = false;
+        Set<String> seen = Set<String>();
+        List<CFunction> reached = [function];
+        var next = 0;
+        while (next < reached.length && !isFilled) {
+            CFunction one = reached[next];
+            next += 1;
+            CUnit? file = this.unitOf(one);
+            if (file == null) {
+                continue;
+            }
+            List<CToken> tokens = file.tokens;
+            for (k in one.bodyStart..one.bodyEnd - 2) {
+                if (tokens[k].kind != CTokenKind.Name) {
+                    continue;
+                }
+                Bool isField = [".", "->"].contains(tokens[k - 1].text);
+                isFilled = isFilled || (isField && tokens[k].text == field && tokens[k + 1].text == "=" && !isNull(tokens[pastCasts(tokens, k + 2, one.bodyEnd)]));
+                if (!isField && tokens[k + 1].text == "(" && !seen.contains(tokens[k].text)) {
+                    seen.add(tokens[k].text);
+                    CFunction? called = this.find(file, tokens[k].text);
+                    if (called != null) {
+                        reached.add(called);
+                    }
+                }
+            }
+        }
+        home.filled[key] = isFilled;
+        return isFilled;
+    }
+
+    /// The file whose body `function` is.
+    fun unitOf(function: CFunction): CUnit? {
+        for (unit in this.units) {
+            if (unit.functions.get(function.name) == function) {
+                return unit;
+            }
+        }
+        return null;
     }
 
     /// What the function called at `at` in `unit` frees of each of its arguments (CParameter.lets), an empty list when it was not read.
@@ -1886,7 +2003,7 @@ export class CBodies {
             for (name in this.takeAll()) {
                 changed.add(name);
             }
-            if (changed.length == 0) {
+            if (changed.length == 0 && this.keepers.length == 0) {
                 break;
             }
             changed = this.follow(changed);
@@ -1939,6 +2056,8 @@ export class CBodies {
     /// Follows the parameters of every body, or of those that call one of `callees`. The functions of which more is known, that a caller has to see.
     fun follow(callees: Set<String>?): Set<String> {
         Set<String> changed = Set<String>();
+        Set<String> keepers = this.keepers;
+        this.keepers = Set<String>();
         for (unit in this.units) {
             for (function in unit.declared.functions) {
                 if (!hasBody(function) || unit.declared.system[function.file]) {
@@ -1947,15 +2066,20 @@ export class CBodies {
                 function.isRead = true;
                 function.isLook = looksOnly(unit.tokens, function);
                 for (parameter in function.type.parameters) {
-                    Bool isAsked = callees == null || parameter.givenTo.any(fun(given: CGiven): Bool => (callees as Set<String>).contains(given.name));
+                    Bool isAsked = callees == null || parameter.givenTo.any(fun(given: CGiven): Bool => (callees as Set<String>).contains(given.name)) ||
+                        partsOf(parameter.asks).any(fun(name: String): Bool => keepers.contains(name));
                     if (parameter.inBody == "" || !carries(parameter.type) || !isAsked) {
                         continue;
                     }
                     CFollower follower = CFollower(this, unit, function, parameter);
                     follower.followName(parameter.inBody, parameter.type);
                     follower.noteMiscounts();
+                    Int kept = parameter.keptOf.length;
                     if (take(parameter, follower)) {
                         changed.add(function.name);
+                    }
+                    if (parameter.keptOf.length > kept) {
+                        this.keepers.add(function.name);
                     }
                 }
             }
@@ -1974,9 +2098,13 @@ export class CBodies {
                     for (parameter in function.type.parameters) {
                         for (given in parameter.givenTo) {
                             Int seen = parameter.leftIn.length + parameter.leavesIn.length;
+                            Int kept = parameter.keptOf.length;
                             again = this.takeFrom(parameter, given, this.find(unit, given.name)) || again;
                             if (parameter.leftIn.length + parameter.leavesIn.length > seen) {
                                 changed.add(function.name);
+                            }
+                            if (parameter.keptOf.length > kept) {
+                                this.keepers.add(function.name);
                             }
                         }
                     }

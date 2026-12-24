@@ -287,7 +287,11 @@ fun isCountOf(count: String, pointer: String, beside: Bool): Bool {
         List<String> words = smallWords(count);
         for (k in 0..words.length) {
             String word = words[k];
-            words[k] = if (counts.contains(word)) "" else if (word.startsWith("n")) word.substring(1) else word;
+            if (!counts.contains(word) && !(word.startsWith("n") && word.length > 1)) {
+                // `value` is one of the `values`, not how many.
+                continue;
+            }
+            words[k] = if (counts.contains(word)) "" else word.substring(1);
             if (words.join("") == one) {
                 return true;
             }

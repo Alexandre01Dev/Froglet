@@ -5,7 +5,7 @@
 // The rules are `frog bind`'s (FROGLET_SPEC.md §14.6.8), and more: a struct crosses by pointer too, a struct may hold
 // structs, texts and arrays, and a function pointer takes a Froglet function.
 import Foreign.CReader.{cName, integerText, widthNamed, functionTypeText, CDeclarations, CFunction, CType, CKind, CParameter, CRecord, CField, CEnum, CEnumerator, CConstant, CVariable, CTypedef, CUnread};
-import Foreign.CTokens.{CMacro, smallWords, wordsOf};
+import Foreign.CTokens.{CMacro, isByteCountName, smallWords, wordsOf};
 import Foreign.CCounts.{CCounts, CRole, countsOf, isContent, isCountName, isLengthBeside, isOutName, isTextLength, lengthAtMost, lengthBeside, lengthExactly, lengthOfNothing, seemsMany};
 import Foreign.CKeeping.{keptNowhere, keptPerhaps, keptStored};
 import Foreign.ForeignUnit.{ForeignLibrary, ForeignPart};
@@ -36,15 +36,6 @@ fun typeNameOf(name: String): String {
         made = made + "Handle";
     }
     return made;
-}
-
-fun isByteCountName(name: String): Bool {
-    for (word in smallWords(name)) {
-        if (["byte", "bytes", "nbyte", "nbytes"].contains(word)) {
-            return true;
-        }
-    }
-    return false;
 }
 
 /// Whether the name `function` says that it lets a `record` go: `free`, `destroy`, `close`..., followed by nothing but the record's own words. Not
@@ -1048,7 +1039,7 @@ class CPlanner {
         }
         Bool isRecord = target.kind == CKind.Record && (counted >= 0 || !this.isHeld(target.tagged as CRecord));
         // Several, as the header says or as C has it: bytes, and numbers that are only read.
-        Bool isMany = counted >= 0 || parameter.isArray || (target.isScalar() && (target.isConst || isBytes));
+        Bool isMany = counted >= 0 || parameter.isArray || (target.isScalar() && (target.isConst || isBytes)) || (target.kind == CKind.Record && target.isConst && parameter.isIndexed);
         if (isMany && (target.isScalar() || target.kind == CKind.Void || isRecord)) {
             return this.planList(at, place, made, name, parameter, before, after, given);
         }

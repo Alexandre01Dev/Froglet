@@ -117,6 +117,87 @@ int words_of(const char *text) {
     return count;
 }
 
+typedef struct Task { const char *said; struct Task *next; } Task;
+static Task *first_task;
+static void task_link(Task *task) { task->next = first_task; first_task = task; }
+int task_add(const char *task_name) {
+    int code = -1;
+    Task *task = malloc(sizeof *task);
+    if (!task) return -1;
+    task->said = task_name;
+    if (task_name[0] == '!') goto out;
+    task_link(task);
+    task = NULL;
+    code = 0;
+out:
+    free(task);
+    return code;
+}
+struct few { const char **items; int count; };
+static const char **live, **loaded;
+static int commit(struct few *few) { live = few->items; return 0; }
+int once(const char *task_name) {
+    struct few few = {0};
+    few.items = malloc(4 * sizeof *few.items);
+    few.items[0] = task_name;
+    do {
+        if (commit(&few) == 0) break;
+        free(few.items);
+    } while (0);
+    return 0;
+}
+/* A count of who holds it: the last to let go frees it. */
+typedef struct Leaf { int refs; const char *said; struct Leaf *next; } Leaf;
+static Leaf *leaves;
+static void leaf_link(Leaf *leaf) { leaf->refs++; leaf->next = leaves; leaves = leaf; }
+static void leaf_release(Leaf *leaf) { if (leaf && --leaf->refs == 0) free(leaf); }
+void leaf_add(const char *leaf_name) {
+    Leaf *leaf = calloc(1, sizeof *leaf);
+    if (!leaf) return;
+    leaf->refs = 1;
+    leaf->said = leaf_name;
+    leaf_link(leaf);
+    leaf_release(leaf);
+}
+int table_load(const char *name) {
+    struct few all = {0};
+    int code = -1;
+    all.items = calloc(16, sizeof(char *));
+    if (!all.items) goto done;
+    all.items[0] = name;
+    loaded = all.items;
+    all.items = NULL;
+    code = 0;
+done:
+    free(all.items);
+    return code;
+}
+const char *kept_at(int at) {
+    return at == 0 ? first_task->said : at == 1 ? live[0] : at == 2 ? leaves->said : loaded[0];
+}
+struct Names { const char **items; int count, room; };
+static void names_grow(Names *names) {
+    int room = names->room ? names->room * 2 : 1;
+    const char **items = malloc(room * sizeof *items);
+    for (int i = 0; i < names->count; i++) items[i] = names->items[i];
+    free(names->items);
+    names->items = items;
+    names->room = room;
+}
+static void names_push(Names *names, const char *text) {
+    if (names->count == names->room) names_grow(names);
+    names->items[names->count++] = text;
+}
+Names *names_grown(const char *first, const char *second) {
+    Names names = {0};
+    names_push(&names, first);
+    names_push(&names, second);
+    Names *made = malloc(sizeof *made);
+    *made = names;
+    return made;
+}
+const char *names_at(const Names *names, int at) { return names->items[at]; }
+
 typedef struct State { int *next; int left; } State;
 typedef struct Stream { int *next; int left; State *state; void *(*take)(size_t); void (*zfree)(void *, void *); } Stream;
 static void give_back(void *user, void *block) { (void)user; free(block); }
@@ -150,12 +231,12 @@ int packed_sum(int *values, int count) {
     return sum;
 }
 
-int upper_count(char *text, int isCopied) {
-    char *copy = text;
+int upper_count(const char *text, int mode) {
+    char *copy = (char *)text;
     int count = 0;
-    if (isCopied) copy = strdup(text);
+    if (mode) copy = strdup(text);
     for (char *at = copy; *at; at++) count += isupper((unsigned char)*at) != 0;
-    if (isCopied) free(copy);
+    if (mode) free(copy);
     return count;
 }
 

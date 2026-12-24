@@ -17,13 +17,22 @@ int word_add(const char *text);
 int word_add_here(const char *text);
 int word_add_by(const char *text);
 const char *word_at(int at);
+/* What holds the text is given to what keeps it, and the same variable is let go on the way out. */
+int task_add(const char *task_name);
+int once(const char *task_name);
+void leaf_add(const char *leaf_name);
+int table_load(const char *name);
+const char *kept_at(int at);
+typedef struct Names Names;
+Names *names_grown(const char *first, const char *second);
+const char *names_at(const Names *names, int at);
 /* The same, but what is behind the field is freed before the end. */
 int words_of(const char *text);
 /* What a state that is let go kept of the values is gone with it, as in miniz: neither is copied. */
 int packed_sum(int *values, int count);
 
 /* It frees a copy when it made one, never what it was given. */
-int upper_count(char *text, int isCopied);
+int upper_count(const char *text, int mode);
 
 /* What C gives and keeps, beside a function that frees texts. */
 char *text_upper(const char *text);
