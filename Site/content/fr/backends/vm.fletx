@@ -1,4 +1,4 @@
-// from: 7b086159
+// from: c8ea0fc9
 include std.dom;
 import site.{Page, Example, Code, Note, Xref, Diag, Term};
 
@@ -79,7 +79,7 @@ export fun App(): Node {
             FletVm est plus lente qu’un programme natif, parce qu’elle lit chaque étape avant de faire le travail.
         </p>
         <p>
-            À lire ensuite : <Xref page="internals/06-bytecode-vm">Le bytecode et la VM</Xref>, avec toutes les étapes et le
+            À lire ensuite : <Xref page="internals/06-bytecode-vm">Le bytecode, étape par étape</Xref>, avec toutes les étapes et le
             format du fichier, ou <Xref page="tools/frog/debug">frog debug</Xref>.
         </p>
     </Page>;

@@ -19,12 +19,86 @@ export fun App(): Node {
 
         <section class="part" id="project">
             <div class="part-text">
-                <h2>Find your way in code you do not know</h2>
-                <p>Here is an inn for frogs, in five files. Click a function: tadpoles come from the ones that call it, then swim to the ones it calls.</p>
-                <p>In your own project, Tadpole starts from one function. It can also show the ones that call it, or the whole project at once.</p>
-                <div id="about" aria-live="polite"></div>
+                <h2>The whole project, seen from above</h2>
+                <p>Touch a function: a stone falls there, and its ripples go out to everything a change can reach. The answers come from <code>pond</code>, the tool of Froglet that follows the links of a project. It says the same to you in a terminal and to an AI agent.</p>
+                <div data-noscript="">The pond needs JavaScript.</div>
             </div>
-            <div id="map"></div>
+            <div id="pond"></div>
+            <div data-pond-words="" hidden=""
+                 data-title-evening="An evening at the inn"
+                 data-title-ring="Rings the bell of the front desk"
+                 data-title-welcome="Welcomes a frog"
+                 data-title-bill="Says what a frog owes"
+                 data-title-give-key="Hands over the key of a leaf"
+                 data-title-take-key="Takes a key back in the morning"
+                 data-title-keep="Writes a line in the ledger"
+                 data-title-total="Adds up the ledger"
+                 data-title-greeting="The first words, by day or by night"
+                 data-title-thanks="The last words"
+                 data-title-warmth="How warm the bath is"
+                 data-title-leaf-for="Chooses a leaf for the night"
+                 data-title-price="The price of the nights"
+                 data-title-discount="A third less when it rains"
+                 data-title-hunt="Catches flies"
+                 data-title-tonight="What is on the menu tonight"
+                 data-title-take="Takes jars from the pantry"
+                 data-title-left="The jars that are left"
+                 data-title-serve="Serves supper to a frog"
+                 data-title-puddles="The puddles on the path"
+                 data-title-light-up="Lights the lanterns"
+                 data-title-count="How many are needed"
+                 data-title-clouds="Counts the clouds"
+                 data-title-rains="Tells whether it rains tonight"
+                 data-title-is-dark="Tells whether it is dark"
+                 data-views="Three views"
+                 data-view-inn="The inn"
+                 data-view-agent="An agent at work"
+                 data-view-compiler="Froglet’s compiler"
+                 data-tells-inn="An inn for frogs, in eighteen files. Every leaf is a file, every line is a call."
+                 data-tells-agent="An AI agent is asked for a small change. It has read nothing of the inn yet."
+                 data-tells-compiler="Froglet’s compiler is written in Froglet: here are its [files] files, without the tests, [lines] lines. Touch one and follow its imports."
+                 data-lost="The map of the compiler did not arrive. Check your connection, then try again."
+                 data-map="The files and the functions of the inn"
+                 data-ask-impact="What does a change reach?"
+                 data-ask-uses="Who calls it?"
+                 data-ask-calls="What does it call?"
+                 data-asks-pond="Three questions for pond"
+                 data-answer="What pond answers"
+                 data-terminal="In a terminal"
+                 data-agent="For an agent"
+                 data-and="and"
+                 data-said-impact="Nothing calls [name]: a change stops there.|Changing [name] can reach one other place in the code, in [file].|Changing [name] can reach [n] places in the code, in [files]."
+                 data-said-files="|one file|[n] files"
+                 data-said-tests="|One test to run again: [tests].|Two tests to run again: [tests]."
+                 data-said-uses="Nobody calls [name].|Only one place calls [name].|[n] places in the code call [name]."
+                 data-said-calls="[name] calls no function of the project.|[name] calls one function of the project.|[name] calls [n] functions of the project."
+                 data-said-host="And [host], which comes with Froglet."
+                 data-open="Open it as nodes"
+                 data-inn="The inn"
+                 data-wish-inn="The whole inn is here. Click a call to go into its function."
+                 data-errand="When it rains, the nights are half price."
+                 data-asks="price when it rains"
+                 data-step-find="It looks for what is already there"
+                 data-step-impact="It checks what a change would reach"
+                 data-step-open="It opens one file and changes two lines"
+                 data-step-test="It runs the test that matters"
+                 data-half="Half price when it rains"
+                 data-received="What the agent receives"
+                 data-has-read="What the agent has read"
+                 data-whole-inn="The whole inn"
+                 data-bytes="[n] bytes"
+                 data-small="The inn is so small that reading all of it would be almost as quick. Look at [Froglet’s compiler]."
+                 data-lake-map="The files of the compiler, folder by folder"
+                 data-lake-pick="Choose a file"
+                 data-lake-root="the folder of the project"
+                 data-lake-lines="|[n] line, in [folder]|[n] lines, in [folder]"
+                 data-lake-ask-uses="Who imports it?"
+                 data-lake-ask-calls="What does it import?"
+                 data-lake-said-impact="No file imports [name]: a change stops there.|Changing [name] can reach one other file, [file].|Changing [name] can reach [n] files out of [of]."
+                 data-lake-said-uses="No file imports [name].|Only one file imports [name].|[n] files import [name]."
+                 data-lake-said-calls="[name] imports no file.|[name] imports only one file.|[name] imports [n] files."
+                 data-lake-this-answer="This answer, for an agent"
+                 data-lake-whole="The [files] files"></div>
         </section>
 
         <section class="part" id="careful">
@@ -52,7 +126,7 @@ export fun App(): Node {
                 <div><dt>With an AI agent <code>pond mcp</code></dt><dd>The agent can ask who calls a function, or what a change would touch. With <code>--allow-edits</code>, it also reads the graph and tries changes on it.</dd></div>
                 <div><dt>In your editor</dt><dd>VS Code and the JetBrains IDEs show the graph of the function under the cursor, beside the code. There the graph is read only: a click on a box goes to its line.</dd></div>
             </dl>
-            <Note>Neither Froglet nor Tadpole is released yet: nothing here can be installed today. The boxes of this page are a small Tadpole drawn for it, with the real compiler of Froglet behind. Their lists of values exist only here: in Tadpole, you write the value.</Note>
+            <Note>Neither Froglet nor Tadpole is released yet: nothing here can be installed today. The boxes of this page are a small Tadpole drawn for it, with the real compiler of Froglet behind. Their lists of values exist only here: in Tadpole, you write the value. The answers of <code>pond</code> are worked out in the page, by its own rules.</Note>
         </section>
 
         <section class="part" id="further">
@@ -66,7 +140,6 @@ export fun App(): Node {
             data-say-program="The program" data-say-function="The function" data-say-other-functions="Another function" data-say-board="The program as nodes" data-say-code="The program as code, which you can change" data-say-prints="It prints" data-say-run="Run" data-say-stop="Stop" data-say-undo="Undo" data-say-redo="Redo" data-say-add="Add a box" data-say-tidy="Tidy up" data-say-search="Find a box to add" data-say-nothing="No box has this name" data-say-flow="The way it runs" data-say-file="In this file" data-say-library="In the library" data-say-variable="Values" data-say-wires="Join it to"
             data-say-open="Open [name]" data-say-shut="Close [name]" data-say-rename="Another name" data-say-remove="Remove this box" data-say-pin-in="[name], a value comes in" data-say-pin-out="[name], a value goes out" data-say-pin-run-in="The run comes in" data-say-pin-run-out="[name], the run goes on"
             data-say-changed="Line [line] changed, nothing else." data-say-changed-lines="Lines [line] to [last] changed, nothing else." data-say-changed-apart="Lines [line] and [last] changed, nothing else." data-say-added="Line [line] is new, the others did not move." data-say-added-lines="Lines [line] to [last] are new, the others did not move." data-say-moved="The line moved, nothing else." data-say-removed="The line is gone, the others did not move." data-say-undone="Back to the program as it was." data-say-waits="The boxes wait for the end of your line." data-say-none="There is no box yet. Add one, or write a line." data-say-refused="Nothing was written" data-say-taken="[name] already exists." data-say-anyway="Write it anyway" data-say-leave="Leave it" data-say-line="Line [line]:" data-say-not-run="It does not run while a line is wrong." data-say-stopped="Stopped: it would go on for ever." data-say-comes="The compiler is on its way." data-say-no-compiler="The compiler could not come. Check your connection, then try again." data-say-silent="Nothing this time." data-say-suggestions="What you can write here"
-            data-say-map="The functions of the inn, file by file" data-say-called-by="Called by" data-say-calls-these="It calls" data-say-calls-nothing="It calls no other function." data-say-the-program="the program"
             data-say-asked="Mint must not eat more than five flies." data-say-proposes="The agent would write" data-say-keep="Write it in the file" data-say-not-this="Write nothing" data-say-kept="Written in the file: [count] lines, and the others did not move." data-say-left="Nothing was written." data-say-again="See it again"></div>
     </div>;
 }

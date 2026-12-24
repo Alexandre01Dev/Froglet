@@ -2,7 +2,7 @@
 // covers: perf.auto.hot-reload perf.auto.declared-types perf.auto.float-store perf.auto.call-promotion
 // covers: perf.auto.fallback perf.auto.simd perf.auto.llvm perf.auto.il-frozen perf.auto.verbose
 include std.dom;
-import site.{Page, Lead, Margin, Code, Warning, Planned, Xref, Diag};
+import site.{Page, Lead, Margin, Code, Warning, Planned, Xref, Diag, Term};
 
 export fun App(): Node {
     return <Page needs={["book/appendix-c-tiers"]}>
@@ -108,7 +108,7 @@ export fun App(): Node {
 
         <h2>In the background: the native tier</h2>
         <p>
-            The native tier (<code>Host/NativeTier.flet</code>) builds one C library per module and loads it while
+            The native <Term id="tier">tier</Term> (<code>Host/NativeTier.flet</code>) builds one C library per module and loads it while
             the program runs. There is no call counter: when a module loads, every function that may leave the
             machine is a candidate at once.
         </p>

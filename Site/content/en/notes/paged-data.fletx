@@ -9,8 +9,7 @@ export fun App(): Node {
             newest or most used part in memory, under a ceiling in bytes, and the rest in a storage: a folder of
             files, or memory in tests and in the browser. They are packages of the Froglet repository, written in
             plain Froglet: <code>paged_list</code>, <code>paged_queue</code> and <code>paged_map</code>, on
-            top of <code>append_log</code> and <code>block_storage</code>. <Xref page="perf/paged-collections">Paged
-            collections</Xref> describes the family, which one to choose, how the bytes are laid out and what each
+            top of <code>append_log</code> and <code>block_storage</code>. <Xref page="perf/paged-collections">Collections kept on disk</Xref> describes the family, which one to choose, how the bytes are laid out and what each
             guarantees.
         </p>
         <Note>

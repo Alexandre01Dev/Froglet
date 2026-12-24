@@ -150,8 +150,17 @@ export class Lake extends Pool {
             pen.quadraticCurveTo(mx, my, from.x * u * u + 2 * cx * u * t + to.x * t * t, from.y * u * u + 2 * cy * u * t + to.y * t * t);
             pen.stroke();
         }
-        // The leaf where the stone fell stays over the lines that leave it.
-        const { stone } = answer;
-        if (now >= answer.begin) { pen.fillStyle = `rgb(${INK})`; pen.fill(stone.shape); }
+        // The leaf where the stone fell stays over the lines that leave it: dark when it is small, with a dark edge when it is large.
+        const { stone } = answer, large = stone.half > (small ? 11 : 16);
+        if (now < answer.begin) return;
+        pen.fillStyle = `rgb(${large ? stone.fill : INK})`;
+        pen.fill(stone.shape);
+        if (!large) return;
+        pen.strokeStyle = `rgb(${stone.rim})`;
+        pen.lineWidth = (.7 + stone.half / 70) * (small ? .8 : 1);
+        if (stone.veins) pen.stroke(stone.veins);
+        pen.strokeStyle = `rgb(${INK})`;
+        pen.lineWidth = small ? 2 : 2.8;
+        pen.stroke(stone.shape);
     }
 }

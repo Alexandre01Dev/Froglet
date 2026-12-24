@@ -650,8 +650,8 @@ export fun App(): Node {
         <h2 id="letter-T">T</h2>
         <section id="target">
             <h3>{"target"}</h3>
-            <p>{"What a program is built for: "}<code>{"native"}</code>{" or "}<code>{"web"}</code>{"."}</p>
-            <p>Explained in <Xref page="shaders/targets">{"Targets, exceptions, GLSL and limits"}</Xref>.</p>
+            <p>{"What a program is built for: a native program, a library, a web page or bytecode. For a shader, the language that one graphics system reads."}</p>
+            <p>Explained in <Xref page="reference/notation">{"Notation"}</Xref>; also used in <Xref page="reference/tiers">{"What changes from one target to another"}</Xref>, <Xref page="shaders/targets">{"Targets, exceptions, GLSL and limits"}</Xref>.</p>
         </section>
         <section id="terminal">
             <h3>{"terminal"}</h3>
@@ -670,8 +670,8 @@ export fun App(): Node {
         </section>
         <section id="tier">
             <h3>{"tier"}</h3>
-            <p>{"Another word for backend: one of the ways a Froglet program can run, each with its own limits."}</p>
-            <p>Explained in <Xref page="reference/tiers">{"Behaviour per tier"}</Xref>.</p>
+            <p>{"In FletVm, one of the forms in which a function runs, from the simplest, read step by step, to machine code."}</p>
+            <p>Explained in <Xref page="perf/automatic">{"How Froglet speeds up your code"}</Xref>.</p>
         </section>
         <section id="token">
             <h3>{"token"}</h3>

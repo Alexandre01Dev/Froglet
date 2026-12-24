@@ -23,7 +23,7 @@ const late = await Promise.race([letters.then(() => false), wait(1500).then(() =
 const stage = new Stage(place("stage"), say);
 if (late) letters.then(() => { forgetWidths(); stage.render({ animate: false }); });
 const later = (id, file, f) => near(place(id)?.closest("section"), () => import(`./${file}.js`).then((module) => f(module, place(id))).catch((problem) => console.error(problem)));
-later("map", "map", ({ Pond }, element) => new Pond(element, place("about"), say));
+later("pond", "project/project", ({ Project }, element) => new Project(element.closest("section"), { stage }));
 later("letters", "letters", ({ Letters }, element) => new Letters(element, say));
 later("proposal", "trial", ({ Trial }, element) => new Trial(element, say));
 // The frog stands on the wire of the examples, and leads each run.

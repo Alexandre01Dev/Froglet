@@ -85,11 +85,11 @@ export fun App(): Node {
         <Code text={"frog build --target android --print-native-files .\n  <uses-permission android:name=\"android.permission.ACCESS_COARSE_LOCATION\" />\n  <uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\" />"}/>
 
         <p>
-            Every rule of <code>when platform</code>, <code>@platform</code>, <code>expect</code> and <code>actual</code>, with their diagnostics, is in <Xref page="reference/platforms">Platform conditions</Xref>;
+            Every rule of <code>when platform</code> and <code>@platform</code>, with the codes of their mistakes, is in <Xref page="reference/platforms">Platform conditions</Xref>;
             the platform names and families in <Xref page="platforms/manifest">The platforms line and platform settings</Xref>.
         </p>
         <p>
-            More: <Xref page="platforms/index">Platforms</Xref>, <Xref page="platforms/when-platform">when platform</Xref> and <Xref page="platforms/expect-actual">expect, actual and @platform</Xref>; <Xref page="reference/platforms">Platform conditions: expect, actual, when platform</Xref> in the Reference; <Xref page="platforms/mobile">Android and iOS</Xref>; <Xref page="std/permissions">std.permissions</Xref>.
+            More: <Xref page="platforms/index">Platforms</Xref>, <Xref page="platforms/when-platform">when platform</Xref> and <Xref page="platforms/expect-actual">@platform</Xref>; <Xref page="platforms/mobile">Android and iOS</Xref>; <Xref page="std/permissions">std.permissions</Xref>.
         </p>
     </Page>;
 }

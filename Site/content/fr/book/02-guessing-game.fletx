@@ -1,4 +1,4 @@
-// from: 40f1aab0
+// from: 1ecb11f9
 include std.dom;
 import site.{Page, Lead, Example, Margin, Note, Recap, Exercise, Diag, Xref, Term};
 
@@ -90,17 +90,15 @@ export fun App(): Node {
             Le <Xref page="book/03-values">chapitre suivant</Xref> en dit plus sur les types.
         </p>
         <Note>
-            <strong>Pour jouer vous-même.</strong> Sur votre ordinateur, <Xref page="std/planned">std.cli</Xref> a une fonction
-            qui lit une ligne tapée dans le terminal. Cette page ne peut pas se servir du clavier de cette façon. Et Froglet
-            n’a pas encore de fonction qui change le texte <code>"50"</code> en
-            nombre : <Xref page="reference/types/conversions">Conversions</Xref> montre comment en écrire une.
+            <strong>Pour jouer vous-même.</strong> Sur votre ordinateur, <Xref page="std/cli">std.cli</Xref> lit une ligne tapée
+            dans le terminal, et sa page montre comment changer le texte <code>"50"</code> en nombre. Les blocs de cette
+            page ne peuvent pas se servir du clavier de cette façon.
         </Note>
 
         <h2>Un numéro secret sorti d’un calcul</h2>
         <p>
-            Jusqu’ici, vous savez où est Moss. Froglet n’a pas encore de fonction qui tire un nombre au hasard. Le programme
-            fabrique donc les siens : il prend un nombre, le multiplie, lui ajoute quelque chose, et garde ce qui reste après
-            une division.
+            Jusqu’ici, vous savez où est Moss. Ce programme calcule lui-même le numéro secret : il prend un nombre, le
+            multiplie, lui ajoute quelque chose, et garde ce qui reste après une division.
         </p>
         <Example id="book/02-guessing-game/secret"/>
         <p>
@@ -110,7 +108,8 @@ export fun App(): Node {
         </p>
         <p>
             Relancez : les trois numéros sont les mêmes, parce que le programme repart du
-            même <code>seed</code>. Changez <code>2026</code>, et Moss se cache ailleurs.
+            même <code>seed</code>. Changez <code>2026</code>, et Moss se cache ailleurs. Pour vos propres jeux, le
+            paquet <Xref page="canon/math">canon.math</Xref> a des dés qui marchent de la même façon.
         </p>
         <Margin kind="careful">
             Quand on connaît <code>seed</code>, on peut calculer tous les numéros qui suivent. Cela suffit pour un jeu, mais

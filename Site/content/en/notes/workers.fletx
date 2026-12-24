@@ -84,7 +84,7 @@ export fun App(): Node {
             The rules of what crosses and of <code>move</code> are
             in <Xref page="reference/concurrency/workers">Workers</Xref>, and the whole API
             in <Xref page="std/workers">std workers</Xref>. The repository's programs <code>workers/noise.flet</code> and <code>workers/move.flet</code> are shown on the page <Xref page="notes/actors">Actors</Xref>. The memory package's governor
-            attached to a worker is in <Xref page="perf/frog-memory">frog-memory</Xref>.
+            attached to a worker is in <Xref page="perf/frog-memory">A memory budget</Xref>.
         </p>
         <p>
             More: <Xref page="book/23-workers-and-actors">Workers, actors and threads</Xref> in the Book; <Xref page="std/workers">Workers</Xref> in std; <Xref page="reference/concurrency/workers">Workers</Xref> in the Reference; <Xref page="notes/concurrency">Do work in parallel</Xref>.

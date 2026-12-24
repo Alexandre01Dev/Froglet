@@ -17,8 +17,7 @@ export fun App(): Node {
         <p>
             Les mots de cette page restent inactifs tant que vous ne les demandez
             pas. <code>import std.contracts.* with syntax;</code> les active dans un fichier. Pour tout un projet,
-            écrivez <code>syntax = [contracts]</code> dans <code>project.pad</code> (<Xref page="reference/library-syntax">Activer
-            et désactiver une syntaxe</Xref>).
+            écrivez <code>syntax = [contracts]</code> dans <code>project.pad</code> (<Xref page="reference/library-syntax">Activer et refuser des mots</Xref>).
         </p>
 
         <h2>Avant et après</h2>
