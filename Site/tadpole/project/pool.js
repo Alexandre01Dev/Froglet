@@ -72,9 +72,17 @@ export class Pool {
             play(h("circle", { r: (2.2 + (i % 3) * .7) * size, class: "splash" }), [{ transform: `translate(${x}px, ${y}px)`, opacity: 0 }, { transform: `translate(${x + wide * .16}px, ${y - high * .5}px)`, opacity: 1, offset: .1, easing: "ease-out" }, { transform: `translate(${x + wide * .62}px, ${y - high}px)`, opacity: 1, offset: .46, easing: "ease-in" }, { transform: `translate(${x + wide}px, ${y + 14 * size}px)`, opacity: 0 }], { delay: lands, duration: 560 });
         }
     }
+    /** Does f when the stone meets the water: with the rings, or by the clock when nobody is looking at them. */
+    lands(at, f) {
+        const once = () => { clearTimeout(this.falling); this.landing = null; f(); };
+        if (at === 0) { once(); return; }
+        this.landing = { at, once };
+        this.falling = setTimeout(once, at + 40);
+    }
     /** Nothing moves any more: what was falling or spreading is gone. */
     stop() {
         clearTimeout(this.falling);
+        this.landing = null;
         for (const one of this.element.getAnimations({ subtree: true })) if (one.id === "pond") one.cancel();
         Object.assign(this, { waves: [], rest: null, end: 0 });
     }
@@ -86,6 +94,7 @@ export class Pool {
         this.runs = true;
         const step = () => {
             const now = performance.now() - this.started;
+            if (this.landing && now >= this.landing.at) this.landing.once();
             this.paint(now);
             if (this.seen && now < this.end) { requestAnimationFrame(step); return; }
             this.runs = false;

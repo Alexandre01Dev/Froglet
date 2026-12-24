@@ -22,6 +22,12 @@ function wordsOf(element) {
     return words;
 }
 
+// Its style comes with it: nobody waits for it at the top of the page.
+await new Promise((done) => {
+    const link = h("link", { rel: "stylesheet", href: new URL("style.css", import.meta.url), onload: done, onerror: done });
+    document.head.append(link);
+});
+
 export class Project {
     /** `stage` is the one at the top of the page, where a function can be opened as nodes. */
     constructor(section, { stage = null } = {}) {
@@ -34,7 +40,7 @@ export class Project {
         const answers = this.answers = new Answers({ pond, scene: water, say, id: "outside/sky.flet#rains", titles: say.title, beside: open && h("button", { type: "button", class: "show-me", onclick: () => open(files, answers.id) }, say.open) });
         this.views = {
             inn: { tells: say.tellsInn, map, parts: answers.parts, comes: () => answers.comes() },
-            agent: () => { const agent = new Agent({ pond, files, water, say, oncompiler: () => { this.see("compiler"); this.wire.element.scrollIntoView({ block: "center" }); } }); return { tells: say.tellsAgent, map, parts: agent.parts, comes: () => agent.comes(), leaves: () => agent.stop() }; },
+            agent: () => { const agent = new Agent({ pond, files, water, say, oncompiler: () => { this.see("compiler"); this.wire.choices.get("compiler").focus({ preventScroll: true }); this.wire.element.scrollIntoView({ block: "center" }); } }); return { tells: say.tellsAgent, map, parts: agent.parts, comes: () => agent.comes(), leaves: () => agent.stop() }; },
             compiler: () => this.compiler(),
         };
         section.querySelector("#pond").replaceWith(h("div", { class: "seen-views" }, this.wire.element, this.tells), this.all);
@@ -71,7 +77,9 @@ export class Project {
         Object.assign(this, { open: name });
         this.all.dataset.view = name;
         this.tells.textContent = tells;
-        this.all.replaceChildren(map, ...parts);
+        // The same pond stays where it is: somebody may have the focus on one of its functions.
+        const [first, ...others] = this.all.children;
+        if (first === map) { for (const one of others) one.remove(); this.all.append(...parts); } else this.all.replaceChildren(map, ...parts);
     }
     /** Froglet's compiler: its leaves, and the same three questions, about files. */
     async compiler() {

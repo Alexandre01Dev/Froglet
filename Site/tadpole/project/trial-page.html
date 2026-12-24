@@ -8,7 +8,6 @@ const language = new URLSearchParams(location.search).get("lang") === "en" ? "en
 document.querySelector("base").href = `/${language}/`;
 document.documentElement.lang = language;
 for (const link of page.querySelectorAll('link[rel="stylesheet"]')) { const own = document.createElement("link"); own.rel = "stylesheet"; own.href = link.getAttribute("href").includes("tadpole-") ? "/tadpole-trial/style.css" : link.getAttribute("href"); document.head.append(own); }
-const mine = document.createElement("link"); mine.rel = "stylesheet"; mine.href = "/tadpole-trial/project/style.css"; document.head.append(mine);
 const place = page.querySelector("script[data-froglet]"), data = document.createElement("script"); for (const { name, value } of place.attributes) if (name.startsWith("data-")) data.setAttribute(name, value); document.head.append(data);
 const all = page.querySelector(".tadpole"), section = all.querySelector("#project"), words = await (await fetch(`/tadpole-trial/project/words-${language}.html`)).text();
 section.outerHTML = words;

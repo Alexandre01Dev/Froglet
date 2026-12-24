@@ -233,3 +233,9 @@ export const prints = [
     "Ding!", "Good evening, Lily", "Here is the key of leaf 7", "The bath is at 24 degrees", "Lily eats 7 flies in honey", "Lily pays 4 flies", "Sleep well, Lily",
     "Ding!", "Good evening, Mint", "Here is the key of leaf 7", "The bath is at 24 degrees", "Mint eats 7 flies", "Mint pays 2 flies", "Sleep well, Mint",
 ];
+
+/** The errand of the agent: nights at half price when it rains. The file it opens, the function it changes there, the test it
+ *  runs, and what frog prints for that test, without the times. */
+export const ERRAND = { file: "rooms/prices.flet", id: "rooms/prices.flet#discount", test: "prices_test.flet", passes: ["ok    prices_test.flet › testNights", "1 test passed"] };
+/** Its change: the price, and the line above it that says what the price is. */
+export const change = (text, say) => text.replace(say.title.discount, say.half).replace("return flies - flies / 3", "return flies / 2");

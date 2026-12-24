@@ -93,8 +93,8 @@ export fun App(): Node {
         <Code text={"$ frog build line.flet\n$ FROGLET_MEMORY_QUOTA=2M ./build/line\nFLET9030 A Froglet list could not grow.\nthe pond is full"}/>
         <p>
             Do not count on this <code>catch</code>. It works when one large request fails, as the growth of a list
-            does. When thousands of small objects have filled the memory, no room is left to make the error, and the
-            program stops at once with <Diag code="FLET9030"/>. The other settings are
+            does. When thousands of small objects have filled the memory, there may be no room left to make the error, and
+            the program then stops at once with <Diag code="FLET9030"/>. The other settings are
             in <Xref page="tools/frog/env#read-by-the-programs-frog-builds">Environment variables</Xref>.
         </p>
 
