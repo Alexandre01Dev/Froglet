@@ -8,18 +8,19 @@
 #   names     an Int of the top-level code that a Float takes, and names of types and cases that are not ASCII
 #   memory    persistent maps, slot maps and sorted maps made and dropped again and again: the program holds no more
 #   knots     cycles of three cells and more made and dropped: the program holds no more for a longer run
-#   field-places, list-places, constructor-fields, persistent-cycles   the programs of those names in
-#             Tools/FletLlvm/probes: fields of every width, read by all that goes through a cell, lists of every kind of
-#             element, what a constructor does with the fields of its object, cycles through persistent collections
-#   caught-again  what a bare throw and the end of a finally throw again: the handler's own error (Ir/Handlers.flet), where
-#             the machine throws the one caught last, whichever handler that was
-#   cycles-at-random   a graph of every kind of cell changed and collected at random, against a model made of numbers; then
-#             with a collection at each candidate
+#   every program of Tools/FletLlvm/probes, among them:
+#     field-places, list-places, lists-in-tables, collection-layouts   values of every kind and width in fields and collections
+#     persistent-maps, slot-maps, ordered-members, wrong-kinds         the members of each collection
+#     naturals, still-loops, tries-in-loops, taken-values              what the emitter leaves out where it can prove it
+#     texts-in-place, long-texts, lengths                              Strings
+#     caught-again   what a bare throw and the end of a finally throw again: the handler's own error (Ir/Handlers.flet),
+#                    where the machine throws the one caught last, whichever handler that was
+#     cycles-at-random   a graph of every kind of cell changed and collected at random, against a model made of numbers;
+#                    a second time with a collection at each candidate
 #   deep      collections nested in one another 300,000 times and dropped
 #   left      errors caught in handlers left early, and failures that were awaited: the program holds no more
 #   workers   400 workers started and joined one after the other: the whole program takes no more than for 40
 #   made-again   constructor-fields again and again: the program holds no more
-# The members of each collection: Tools/FletLlvm/probes (persistent-maps, slot-maps, ordered-members, wrong-kinds).
 #
 #   Tools/FrogCliSelfHost/tests/NativeValues.sh <frog> <work folder>
 #
@@ -32,9 +33,12 @@ mkdir -p "$work/home"
 work=$(cd "$work" && pwd)
 export HOME="$work/home" USERPROFILE="$work/home" FROG_REPO_ROOT="$root" FROG_JOBS="${FROG_JOBS:-2}"
 failed=0
-check() { # <program> <what it holds> <expected text>
+start() { # <program>
+    "$frog" run "$work/$1.flet" > "$work/$1.actual" 2> "$work/$1.errors"
+}
+judge() { # <program> <what it holds> <expected text>
     local actual
-    actual=$("$frog" run "$work/$1.flet" 2> "$work/$1.errors")
+    actual=$(cat "$work/$1.actual")
     if [ "$actual" = "$3" ]; then
         echo "ok   $2"
     else
@@ -43,6 +47,10 @@ check() { # <program> <what it holds> <expected text>
         grep -v FLET1961 "$work/$1.errors" | head -5
         failed=1
     fi
+}
+check() { # <program> <what it holds> <expected text>
+    start "$1"
+    judge "$@"
 }
 
 cat > "$work/names.flet" <<'END'
@@ -347,9 +355,19 @@ if (many >= few * 2) { print("at most", few, "then", many); }
 END
 check knots "what the program holds while it makes cycles and never asks for them to be collected" "true"
 
-for probe in field-places list-places lists-in-tables collection-layouts collections-crossing constructor-fields persistent-cycles caught-again known-variant persistent-floats; do
+# Every program of Tools/FletLlvm/probes, four at a time.
+running=0
+for expected in "$root"/Tools/FletLlvm/probes/*.expected; do
+    probe=$(basename "$expected" .expected)
     cp "$root/Tools/FletLlvm/probes/$probe.flet" "$work/$probe.flet"
-    check "$probe" "Tools/FletLlvm/probes/$probe.flet" "$(cat "$root/Tools/FletLlvm/probes/$probe.expected")"
+    start "$probe" &
+    running=$((running + 1))
+    [ $((running % 4)) = 0 ] && wait
+done
+wait
+for expected in "$root"/Tools/FletLlvm/probes/*.expected; do
+    probe=$(basename "$expected" .expected)
+    judge "$probe" "Tools/FletLlvm/probes/$probe.flet" "$(cat "$expected")"
 done
 
 {
@@ -372,9 +390,7 @@ END
 check made-again "what the program holds once those objects are gone" "$(cat "$root/Tools/FletLlvm/probes/constructor-fields.expected")
 true"
 
-cp "$root/Tools/FletLlvm/probes/cycles-at-random.flet" "$work/cycles-at-random.flet"
-check cycles-at-random "Tools/FletLlvm/probes/cycles-at-random.flet" "true"
-FROGLET_GC_THRESHOLD=1 check cycles-at-random "the same, a collection at each candidate" "true"
+FROGLET_GC_THRESHOLD=1 check cycles-at-random "Tools/FletLlvm/probes/cycles-at-random.flet, a collection at each candidate" "true"
 
 cat > "$work/deep.flet" <<'END'
 include std.memory as memory;
