@@ -872,7 +872,7 @@ static bool fletllvm_queue_method(const FrogletValue *receiver, const char *m, c
 
 /* A new, empty collection: `kind_tag` is its kind's number in the bytecode (17 a Set to 24 a SlotMap, 7 a Map), `form` how
  * it holds what it holds; 0 when nothing is known of it. */
-void fletllvm_create_typed(int32_t kind_tag, int32_t form, FrogletValue *out, FrogletStatus *status) {
+static inline __attribute__((always_inline)) void fletllvm_create_known(int32_t kind_tag, int32_t form, FrogletValue *out, FrogletStatus *status) {
     int32_t key = FLETLLVM_KEY(form), value = FLETLLVM_VALUE(form);
     switch (kind_tag) {
     case 7: froglet_move(out, fletllvm_new_map(&fletllvm_tables[form], status)); break;
@@ -888,6 +888,17 @@ void fletllvm_create_typed(int32_t kind_tag, int32_t form, FrogletValue *out, Fr
     }
 }
 
+void fletllvm_create_typed(int32_t kind_tag, int32_t form, FrogletValue *out, FrogletStatus *status) {
+    fletllvm_create_known(kind_tag, form, out, status);
+}
+
+/* One function for each kind, which the code calls (FullWriter.creator): a program that names no other of these holds nothing of the
+ * other kinds. */
+#define FLETLLVM_CREATE(KIND) \
+    void fletllvm_create_kind_##KIND(int32_t form, FrogletValue *out, FrogletStatus *status) { fletllvm_create_known(KIND, form, out, status); }
+FLETLLVM_CREATE(7) FLETLLVM_CREATE(17) FLETLLVM_CREATE(18) FLETLLVM_CREATE(19) FLETLLVM_CREATE(20) FLETLLVM_CREATE(21) FLETLLVM_CREATE(22)
+FLETLLVM_CREATE(23) FLETLLVM_CREATE(24)
+
 void fletllvm_create_collection(int32_t kind_tag, FrogletValue *out, FrogletStatus *status) {
     fletllvm_create_typed(kind_tag, 0, out, status);
 }
@@ -897,7 +908,8 @@ static void fletllvm_fail_source(FrogletStatus *status, const char *kind, const 
 }
 
 /* A collection built from a source, `PersistentList<T>(list)` or `PersistentMap<K, V>(map)`, of the form `form`. */
-void fletllvm_create_typed_from(int32_t kind_tag, int32_t form, const FrogletValue *source, FrogletValue *out, FrogletStatus *status) {
+static inline __attribute__((always_inline)) void fletllvm_create_known_from(int32_t kind_tag, int32_t form, const FrogletValue *source,
+        FrogletValue *out, FrogletStatus *status) {
     if (kind_tag == 20) {
         if (source->kind == FROGLET_PERSISTENT_LIST) {
             froglet_assign(out, *source);
@@ -940,7 +952,7 @@ void fletllvm_create_typed_from(int32_t kind_tag, int32_t form, const FrogletVal
         }
         FrogletMap *map = froglet_as_map(*source);
         FrogletValue made = froglet_null();
-        fletllvm_create_typed(21, form, &made, status);
+        fletllvm_create_kind_21(form, &made, status);
         for (int64_t i = 0; i < map->count && !froglet_failed(status); i++) {
             int64_t slot = froglet_map_iteration_slot(map, i);
             FrogletValue pair[2] = { fletllvm_map_key(map, slot), fletllvm_map_value(map, slot) };
@@ -956,6 +968,18 @@ void fletllvm_create_typed_from(int32_t kind_tag, int32_t form, const FrogletVal
     froglet_fail(status, "FLET9032", "Collection bytecode names a kind or a source count that no collection accepts.");
 }
 
+void fletllvm_create_typed_from(int32_t kind_tag, int32_t form, const FrogletValue *source, FrogletValue *out, FrogletStatus *status) {
+    fletllvm_create_known_from(kind_tag, form, source, out, status);
+}
+
+void fletllvm_create_kind_20_from(int32_t form, const FrogletValue *source, FrogletValue *out, FrogletStatus *status) {
+    fletllvm_create_known_from(20, form, source, out, status);
+}
+
+void fletllvm_create_kind_21_from(int32_t form, const FrogletValue *source, FrogletValue *out, FrogletStatus *status) {
+    fletllvm_create_known_from(21, form, source, out, status);
+}
+
 void fletllvm_create_collection_from(int32_t kind_tag, const FrogletValue *source, FrogletValue *out, FrogletStatus *status) {
     fletllvm_create_typed_from(kind_tag, 0, source, out, status);
 }
@@ -963,7 +987,7 @@ void fletllvm_create_collection_from(int32_t kind_tag, const FrogletValue *sourc
 /* ── Going through one ───────────────────────────────────────────────────────────────────────────────────────────── */
 
 /* How many a loop over the collection goes through, and its version; false when it is not one. */
-static bool fletllvm_iterable(const FrogletValue *container, int64_t *count, int64_t *version) {
+static inline __attribute__((always_inline)) bool fletllvm_iterable_known(const FrogletValue *container, int64_t *count, int64_t *version) {
     *version = 0;
     switch (container->kind) {
     case FROGLET_LIST: *count = froglet_as_list(*container)->count; *version = froglet_as_list(*container)->version; return true;
@@ -981,6 +1005,11 @@ static bool fletllvm_iterable(const FrogletValue *container, int64_t *count, int
     case FROGLET_STRING: *count = froglet_as_text(*container)->length; return true;
     default: return false;
     }
+}
+
+static bool fletllvm_iterable(const FrogletValue *container, int64_t *count, int64_t *version) {
+    return FROGLET_IS_FAMILY_KIND(container->kind) ? fletllvm_family_of(container->kind)->iterable(container, count, version)
+        : fletllvm_iterable_known(container, count, version);
 }
 
 /* The count when the version is still the one the loop started with; -1 after a failure. */
@@ -1012,11 +1041,13 @@ void fletllvm_iter_count(const FrogletValue *container, const FrogletValue *vers
 }
 
 /* The element, or a map's key, at a position. */
-void fletllvm_iter_item(const FrogletValue *container, const FrogletValue *index, const FrogletValue *version, FrogletValue *out, FrogletStatus *status) {
+static inline __attribute__((always_inline)) void fletllvm_item_known(const FrogletValue *container, const FrogletValue *index,
+        const FrogletValue *version, FrogletValue *out, FrogletStatus *status) {
+    const uint8_t kind = container->kind;
     int64_t count = fletllvm_iterated(container, version, status), at = froglet_as_i64(*index);
     if (count < 0)
         return;
-    if (container->kind == FROGLET_LIST || container->kind == FROGLET_STRING) {
+    if (kind == FROGLET_LIST || kind == FROGLET_STRING) {
         fletllvm_get_index(container, index, out, status);
         return;
     }
@@ -1024,7 +1055,7 @@ void fletllvm_iter_item(const FrogletValue *container, const FrogletValue *index
         froglet_fail(status, "FLET9022", "Collection bytecode contains an invalid iteration index.");
         return;
     }
-    switch (container->kind) {
+    switch (kind) {
     case FROGLET_MAP:
     case FROGLET_SET: {
         FrogletMap *map = froglet_as_map(*container);
@@ -1053,16 +1084,28 @@ void fletllvm_iter_item(const FrogletValue *container, const FrogletValue *index
             froglet_move(out, fletllvm_part(map->definition->key_kind, entry + map->definition->key_offset));
         return;
     }
-    default: {
+    case FROGLET_SORTED_SET:
+    case FROGLET_SORTED_MAP: {
         FrogletSortedTree *tree = froglet_as_sorted(*container);
         froglet_move(out, fletllvm_part(tree->definition->key_kind, froglet_sorted_key_at(tree, tree->definition, at)));
+        return;
     }
+    default: fletllvm_fail_kind(status, container, "is not iterable.");
     }
 }
 
+void fletllvm_iter_item(const FrogletValue *container, const FrogletValue *index, const FrogletValue *version, FrogletValue *out, FrogletStatus *status) {
+    if (FROGLET_IS_FAMILY_KIND(container->kind))
+        fletllvm_family_of(container->kind)->item(container, index, version, out, status);
+    else
+        fletllvm_item_known(container, index, version, out, status);
+}
+
 /* A map's value at a position. */
-void fletllvm_iter_value(const FrogletValue *container, const FrogletValue *index, const FrogletValue *version, FrogletValue *out, FrogletStatus *status) {
-    if (container->kind != FROGLET_MAP && container->kind != FROGLET_SORTED_MAP && container->kind != FROGLET_PERSISTENT_MAP) {
+static inline __attribute__((always_inline)) void fletllvm_value_known(const FrogletValue *container, const FrogletValue *index,
+        const FrogletValue *version, FrogletValue *out, FrogletStatus *status) {
+    const uint8_t kind = container->kind;
+    if (kind != FROGLET_MAP && kind != FROGLET_SORTED_MAP && kind != FROGLET_PERSISTENT_MAP) {
         fletllvm_fail_kind(status, container, "has no values to iterate: for (key, value in \xE2\x80\xA6) takes a Map, SortedMap or PersistentMap.");
         return;
     }
@@ -1073,10 +1116,10 @@ void fletllvm_iter_value(const FrogletValue *container, const FrogletValue *inde
         froglet_fail(status, "FLET9022", "Collection bytecode contains an invalid iteration index.");
         return;
     }
-    if (container->kind == FROGLET_MAP) {
+    if (kind == FROGLET_MAP) {
         FrogletMap *map = froglet_as_map(*container);
         froglet_move(out, fletllvm_map_value(map, froglet_map_iteration_slot(map, at)));
-    } else if (container->kind == FROGLET_SORTED_MAP) {
+    } else if (kind == FROGLET_SORTED_MAP) {
         FrogletSortedTree *tree = froglet_as_sorted(*container);
         froglet_move(out, fletllvm_part(tree->definition->value_kind, froglet_sorted_value_at(tree, tree->definition, at)));
     } else {
@@ -1085,4 +1128,11 @@ void fletllvm_iter_value(const FrogletValue *container, const FrogletValue *inde
         if (entry != NULL)
             froglet_move(out, fletllvm_part(map->definition->value_kind, entry + map->definition->value_offset));
     }
+}
+
+void fletllvm_iter_value(const FrogletValue *container, const FrogletValue *index, const FrogletValue *version, FrogletValue *out, FrogletStatus *status) {
+    if (FROGLET_IS_FAMILY_KIND(container->kind))
+        fletllvm_family_of(container->kind)->value(container, index, version, out, status);
+    else
+        fletllvm_value_known(container, index, version, out, status);
 }
