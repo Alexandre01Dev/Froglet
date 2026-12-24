@@ -923,11 +923,20 @@ typedef struct FletHeld {
     const char *note;
 } FletHeld;
 
+/* That object's end can call the program, also while an Error of the program is on its way and lets go of what it passes: what the
+ * program throws and catches there is not to take that Error's place, whose texts it holds. */
 static void flet_let_go(FletHeld *held) {
     void *address = held->address;
     held->address = NULL;
-    if (address != NULL && held->release != NULL)
-        held->release(address);
+    if (address == NULL || held->release == NULL)
+        return;
+    bool failed = flet_running != NULL && flet_failed(flet_running);
+    FletLlvmThrown before = fletllvm_take_thrown();
+    held->release(address);
+    if (!failed && flet_running != NULL && flet_failed(flet_running))
+        fletllvm_drop_thrown(before);
+    else
+        fletllvm_put_thrown_back(before);
 }
 
 /* The last use of the cell is gone. */

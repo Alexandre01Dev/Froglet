@@ -1,0 +1,56 @@
+// An Error of the program lets go of an object of Python, whose end calls the program, which throws and catches another: the
+// first arrives whole all the same.
+using interop.python;
+import held.{held}
+
+var told = 0;
+
+fun inner(k: Int): Void {
+    told += 1;
+    try {
+        throw Error("INNER${k}", "the inner error, number ${k}, of the program");
+    } catch (e: Error) {
+        told += e.message.length;
+    }
+}
+
+fun outer(k: Int): Int {
+    Any here = held(fun(): Void { inner(k); });
+    if (k >= 0) {
+        throw Error("OUTER${k}", "the outer error, number ${k}, of the program");
+    }
+    return "${here}".length;
+}
+
+for (k in 0..4) {
+    try {
+        print(outer(k));
+    } catch (e: Error) {
+        List<String> fill = [];
+        for (j in 0..20) { fill.add("OUTER${j} filling the outer error, number"); }
+        print("${e.code}: ${e.message}");
+    }
+}
+
+class Wrong extends Error {
+    Int at;
+    init(at: Int) { this.code = "WRONG"; this.message = "wrong at ${at}, the class's own"; this.at = at; }
+}
+
+fun wrong(k: Int): Int {
+    Any here = held(fun(): Void { inner(k); });
+    if (k >= 0) { throw Wrong(k); }
+    return "${here}".length;
+}
+for (k in 0..3) {
+    try { print(wrong(k)); } catch (e: Wrong) { print("${e.at}: ${e.message}"); }
+}
+
+fun divided(k: Int): Int {
+    Any here = held(fun(): Void { inner(k); });
+    List<Int> none = [];
+    return none[k] + "${here}".length;
+}
+
+try { print(divided(3)); } catch (e: Error) { print("${e.code}: ${e.message}"); }
+print(told > 0);

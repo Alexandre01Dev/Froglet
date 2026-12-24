@@ -6,5 +6,7 @@ FLET2502 16412 true
 FLET2502 Map does not contain key '-7'.
 FLET2502 16412
 one <a> 2 <b> three
-one | NONAME
-<a> | NONAME
+one 
+| NONAME
+<a> 
+| NONAME
