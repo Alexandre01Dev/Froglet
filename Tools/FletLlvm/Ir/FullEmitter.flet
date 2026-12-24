@@ -1683,6 +1683,13 @@ class FullWriter {
         this.line("store i64 ${bits}, ptr ${p}${note}");
     }
 
+    /// What follows the parameters of a function of the program: no error unwinds through it, and only Windows wants to know how one
+    /// would (Facts.unwinds). A library's keep their tables: it can go anywhere.
+    fun quiet(): String {
+        Facts? facts = this.facts;
+        return if (facts == null || (facts as Facts).unwinds) "" else "nounwind ";
+    }
+
     /// With FL_CHECK, the program tests that a value of tag `tag` is of fact `kind`.
     fun checkFact(tag: String, kind: Int) {
         if (this.checks() && kind != 47) {
@@ -2623,9 +2630,9 @@ class FullWriter {
             // A body of thousands of lines stays one function: for a constant argument that picks one way of a long `match`,
             // clang writes all of it at every call before it takes the rest away.
             String apart = if (code.length + this.cold.length > 4000) "noinline " else "";
-            this.out.add("define ${if (this.staysInFile(funcId)) "internal " else ""}${resultType(this.resultWords())} @${directSymbolOf(fnName)}(ptr %mod, ${if (runsFor) "ptr %env, " else ""}${statusParameter()}${this.parameterNames(shape, paramCount)}) ${apart}{");
+            this.out.add("define ${if (this.staysInFile(funcId)) "internal " else ""}${resultType(this.resultWords())} @${directSymbolOf(fnName)}(ptr %mod, ${if (runsFor) "ptr %env, " else ""}${statusParameter()}${this.parameterNames(shape, paramCount)}) ${this.quiet()}${apart}{");
         } else {
-            this.out.add("define void @${fnName}(ptr %mod, ptr %env, ptr %args, i32 %argc, ptr %ret, ${statusParameter()}) {");
+            this.out.add("define void @${fnName}(ptr %mod, ptr %env, ptr %args, i32 %argc, ptr %ret, ${statusParameter()}) ${this.quiet()}{");
         }
         this.out.add("entry:");
         this.emitEntryBlock(cells, paramCount);
@@ -3102,7 +3109,7 @@ class FullWriter {
     /// ptr %status)`, which the module's tables, closures and methods call): its arguments read where the caller put
     /// them, borrowed as the caller holds them, its direct entry called, the result set in %ret unless it failed.
     fun emitCommonEntry(fnName: String, paramCount: Int) {
-        this.out.add("define void @${fnName}(ptr %mod, ptr %env, ptr %args, i32 %argc, ptr %ret, ${statusParameter()}) {");
+        this.out.add("define void @${fnName}(ptr %mod, ptr %env, ptr %args, i32 %argc, ptr %ret, ${statusParameter()}) ${this.quiet()}{");
         this.out.add("entry:");
         List<String> args = [];
         for (p in 0..paramCount) {
@@ -8119,8 +8126,8 @@ fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, s
 /// Emits the entire module as one standalone LLVM IR (.ll) translation unit supporting all 82 opcodes. A `library` is
 /// called by code that is not in the module: nothing is taken for granted of its values. With `check`, each value whose
 /// kind is taken for granted is checked when it is loaded (fletllvm_check_fact). `collector`: the program's own threshold
-/// of the cycle collector, in candidates; 0: the runtime's.
-export fun emitFullModule(module: Module, entryFuncName: String? = null, library: Bool = false, check: Bool = false, collector: Int = 0): String {
+/// of the cycle collector, in candidates; 0: the runtime's. `unwinds`: each function keeps the table that says how to unwind it.
+export fun emitFullModule(module: Module, entryFuncName: String? = null, library: Bool = false, check: Bool = false, collector: Int = 0, unwinds: Bool = false): String {
     keepCaught(module);
     StringPool pool = StringPool();
     FullWriter w = FullWriter(module, pool);
@@ -8128,6 +8135,7 @@ export fun emitFullModule(module: Module, entryFuncName: String? = null, library
     if (facts != null) {
         (facts as Facts).check = check;
         (facts as Facts).collectorThreshold = collector;
+        (facts as Facts).unwinds = unwinds;
         for (f in module.functions) {
             (facts as Facts).inside.add(true);
         }
@@ -8671,6 +8679,11 @@ export class FullUnits {
     /// The program's own threshold of the cycle collector, in candidates, in place of the runtime's.
     fun collectorThreshold(candidates: Int) {
         this.facts.collectorThreshold = candidates;
+    }
+
+    /// Each function keeps the table that says how to unwind it (Facts.unwinds).
+    fun keepUnwinding() {
+        this.facts.unwinds = true;
     }
 
     fun functionUnits(): Int {

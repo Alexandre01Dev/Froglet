@@ -4227,6 +4227,8 @@ export class Facts {
     var check: Bool = false;
     // The program's own threshold of the cycle collector, in candidates; 0: the runtime's.
     var collectorThreshold: Int = 0;
+    // Whether a table says how to unwind each function, which Windows reads to walk a thread's stack.
+    var unwinds: Bool = false;
 }
 
 /// What a whole program does: `module`, whose functions' codes end at `ends`, entered by its top-level code, then
