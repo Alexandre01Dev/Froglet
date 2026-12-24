@@ -4434,7 +4434,7 @@ FROGLET_SMALL void fletllvm_fail_key(uint64_t key, uint64_t tag, FrogletStatus *
 FROGLET_SMALL void fletllvm_fail_key_plain(uint64_t key, uint64_t tag, FrogletStatus *status) {
     const uint8_t kind = (uint8_t)tag;
     FrogletStatus showing = FROGLET_OK;
-    FrogletValue text = kind == FROGLET_STRING ? froglet_retain(fletllvm_value_of_words(key, tag))
+    FrogletValue text = kind == FROGLET_STRING ? froglet_text_display(fletllvm_value_of_words(key, tag), &showing)
         : kind == FROGLET_INTEGER ? froglet_text_from_i64((int64_t)key, NULL, &showing) : froglet_text_from_bool(key != 0);
     fletllvm_fail_missing_text(status, "Map", text);
     froglet_release(&text);
@@ -4546,8 +4546,12 @@ static inline __attribute__((always_inline)) void fletllvm_native(FletLlvmModule
                 continue;
             }
             FrogletValue disp = froglet_text_display_value(args[i], status);
-            if (!froglet_failed(status))
-                froglet_print_whole_text(disp);
+            if (froglet_failed(status)) {
+                /* A toString that failed: what comes before is written, and nothing after. */
+                froglet_release(&disp);
+                return;
+            }
+            froglet_print_whole_text(disp);
             froglet_release(&disp);
         }
         froglet_print_end();

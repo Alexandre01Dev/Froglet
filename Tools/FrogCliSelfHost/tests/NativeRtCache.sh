@@ -5,7 +5,8 @@
 #   bash Tools/FrogCliSelfHost/tests/NativeRtCache.sh <native frog> <work folder>
 #
 # <work folder> is made if missing; it holds the object cache (USERPROFILE of the builds), a copy of the runtime
-# folders whose froglet-rt.c has one more function (froglet_stale_runtime_marker), another copy with one header
+# folders whose froglet-rt.c has one more function (froglet_stale_runtime_marker, which writes its name on stderr before
+# the program starts: the link leaves out what nothing calls, and a program names none of its own), another copy with one header
 # changed by a comment, and the programs built. The repository's runtime is the one beside this script.
 # 1. A build from the marked copy fills the cache: its program has the marker (the copy is really used).
 # 2. A build from the repository's runtime, with that cache: its program has no marker and runs.
@@ -38,7 +39,7 @@ copy_runtime() { # <folder>: the two runtime folders of the repository
     cp "$root"/Tools/FletLlvm/runtime/*.[ch] "$1/Tools/FletLlvm/runtime/"
 }
 copy_runtime "$work/marked"
-printf '\nFROGLET_RT_API int froglet_stale_runtime_marker(void) { return 7; }\n' >> "$work/marked/Froglet/Native/froglet-rt.c"
+printf '\nFROGLET_RT_API __attribute__((constructor)) void froglet_stale_runtime_marker(void) { fputs("froglet_stale_runtime_marker\\n", stderr); }\n' >> "$work/marked/Froglet/Native/froglet-rt.c"
 copy_runtime "$work/header"
 printf '\n/* a comment that changes nothing but the text */\n' >> "$work/header/Froglet/Native/froglet-rt-text.h"
 printf 'print("runtime cache ok");\n' > "$work/prog.flet"
@@ -57,15 +58,13 @@ check() { # <label> <ok 0|1> <detail>
 build() { # <runtime root> <exe> [entry]: the verbose output in $work/<exe>.log
     (cd "$work" && "$frog" build --native --verbose --runtime "$1" -o "$work/$2" "${3:-prog.flet}") > "$work/$2.log" 2>&1
 }
-nmtool=$(command -v nm || command -v llvm-nm || echo nm)
-marker() { # <program>: how many marker symbols it links
+marker() { # <program>: whether it links the marker
     case "$(uname -s)" in
     MINGW* | MSYS* | CYGWIN*)
-        # A Windows program keeps no symbol table: the runtime object its link (of prog.flet) named instead.
-        # Its symbols' names are text in the object; no nm comes with Windows.
+        # The runtime object that its link (of prog.flet) named, where the names are text.
         obj=$(grep -oh 'froglet-rt-[0-9a-f]*\.o' "$cache"/work_prog-*/fletobj.link 2>/dev/null | head -1)
         LC_ALL=C grep -ac froglet_stale_runtime_marker "$cache/${obj:-none}"; true ;;
-    *) "$nmtool" "$work/$1" 2>/dev/null | grep -c froglet_stale_runtime_marker; true ;;
+    *) "$work/$1" 2>&1 >/dev/null | grep -c froglet_stale_runtime_marker; true ;;
     esac
 }
 # Every runtime object of the cache (named after their sources, flags and clang: one pair a runtime variant).
@@ -79,7 +78,7 @@ check "a build from the marked runtime copy has the marker" $? "exit $code: $(ta
 build "$root" current
 code=$?
 [ "$code" = 0 ] && [ "$(marker current)" = 0 ]
-check "with that cache, a build from the repository's runtime does not link the marked objects" $? "exit $code, marker symbols: $(marker current): $(tail -3 "$work/current.log")"
+check "with that cache, a build from the repository's runtime does not link the marked objects" $? "exit $code, markers: $(marker current): $(tail -3 "$work/current.log")"
 out=$("$work/current" 2>&1)
 [ "$out" = "runtime cache ok" ]
 check "the program built from the repository's runtime runs" $? "$out"
