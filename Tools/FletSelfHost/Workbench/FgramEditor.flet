@@ -6,7 +6,8 @@
 // a reading of its own that refuses nothing: words, texts, patterns and signs, cut into blocks and into the lines of each (a
 // token, a rule, a template). What is wrong stays the reader's to say (`faultsOf`).
 import Workbench.Catalog.{GrammarFile};
-import Workbench.FgramReader.{FgramProblem, FgramReading, readFgram};
+import Workbench.FgramAssembler.{readFgram};
+import Workbench.FgramReader.{FgramProblem, FgramReading};
 import Workbench.TextTools.{isAsciiLetter, isNameCode, isPlainName, isWhiteSpace, splitAt, trimmed};
 import Host.Chars.{codeUnitsOf};
 import Host.StringBuilder.{StringBuilder};

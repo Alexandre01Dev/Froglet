@@ -17,7 +17,6 @@ import Cli.LspLanguageFiles.{KeptLanguages, LanguageSeen, isReadByFroglet, langu
 import Cli.LspLowered.{LoweredSource};
 import Workbench.Catalog.{GrammarFile};
 import Workbench.Declaration.{LanguageDeclaration};
-import Workbench.Engine.{lowerDocument};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.WorkbenchLexer.{LexedDocument, WorkbenchLexer, WorkbenchToken, WorkbenchTokenKind};
 import Workbench.WorkbenchParser.{CstElement, CstNode};
@@ -350,7 +349,7 @@ export class LspWorkspace {
             if (language.grammarPath != "") {
                 this.grammars[language.grammarPath] = declaration;
             }
-            LoweredDocument document = lowerDocument(declaration, source);
+            LoweredDocument document = language.lower(declaration, source);
             file.document = document;
             file.module = loweredModule(document, path, language.isInstalled);
         }

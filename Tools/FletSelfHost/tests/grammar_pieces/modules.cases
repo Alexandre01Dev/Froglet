@@ -1,0 +1,248 @@
+%%% case operations that are functions of a module
+%%% file lang/grammar.fgram
+language robot { start = File runtime = "robot.flet" }
+include "pieces/moves.fgram"
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords "go" "say" "by" "all" "stop"
+    token NUMBER = /[0-9]+/
+    token NAME = /[a-z]+/
+    token TEXT = /'[^']*'/
+}
+rules {
+    File = steps:(Go / Say / All / Stop)* EOF
+    Go = "go" far:NUMBER ("by" by:NUMBER)? note:TEXT?
+    Say = "say" what:TEXT
+    All = "all" each:NUMBER*
+    Stop = "stop"
+}
+lower {
+    File = core.module(steps)
+    Go = moves.go(far, by, "{unquote(note)}")
+    Say = moves.say("{unquote(what)}")
+    All = core.print(moves.sum(moves.stop, each))
+    Stop = moves.end
+}
+%%% file lang/pieces/moves.fgram
+operations moves {
+    go(far: Expression, by: Expression?, note: Text?): Statements = from "../robot.flet"
+    say(what: Text): Statements = from "../more/robot.flet"
+    stop: Expression = from "../robot.flet"
+    end = from "../more_robot.flet"
+    sum(first: Expression, rest: Expression*): Expression = from "tools.calc"
+}
+%%% file lang/robot.flet
+export fun go(far: Int) { }
+export fun stop(): Int { return 1; }
+%%% file lang/more/robot.flet
+export fun say(what: String) { }
+%%% file lang/more_robot.flet
+export fun ended() { } export fun end() { }
+%%% file lang/pieces/tools.calc
+%%% grammar lang/grammar.fgram
+%%% input
+go 1 go 2 by 3 go 4 'a"$b' go 5 by 6 'c' say 'x' all all 7 8 stop
+%%% lowered
+__from____robot.go(1);
+__from____robot.go(2, by: 3);
+__from____robot.go(4, note: "a\"\$b");
+__from____robot.go(5, by: 6, note: "c");
+__from____more_robot.say("x");
+print(__from____pieces_tools_calc.sum(__from____robot.stop(), []));
+print(__from____pieces_tools_calc.sum(__from____robot.stop(), [7, 8]));
+__from____more_robot_3.end()
+include "../robot.flet" as __from____robot;
+include "../more/robot.flet" as __from____more_robot;
+include "../pieces/tools.calc" as __from____pieces_tools_calc;
+include "../more_robot.flet" as __from____more_robot_3;
+
+%%% case functions of modules that are not there, or take what a function does not
+%%% file lang/grammar.fgram
+language robot { start = File }
+tokens { token NAME = /[a-z]+/ }
+rules { File = name:NAME EOF }
+operations own {
+    a = from "gone.flet"
+    b = from "/robot.flet"
+    c = from "../../robot.flet"
+    d(steps: Statements, type: Type?, names: Text*, part: Element, fine: Name*) = from "grammar.fgram"
+    e = from "a\\b.flet"
+    g = from "robot.flet"
+    f = from
+}
+lower { File = own.a }
+%%% file lang/robot.flet
+export fun going(): String { return go + "gg"; }
+%%% grammar lang/grammar.fgram
+%%% problems
+8:7: a function takes an Expression, a Name or a Text, or a list of the first two: 'steps: Statements' is none of these
+8:26: a function takes an Expression, a Name or a Text, or a list of the first two: 'type: Type?' is none of these
+8:39: a function takes an Expression, a Name or a Text, or a list of the first two: 'names: Text*' is none of these
+8:53: a function takes an Expression, a Name or a Text, or a list of the first two: 'part: Element' is none of these
+11:13: a quoted text is expected here
+5:14: the file "gone.flet" does not exist
+6:14: "/robot.flet" is not the path of a module, written with / from the folder of this file
+7:14: "../../robot.flet" is outside the folder of the project, or of the language
+9:14: "a\b.flet" is not the path of a module, written with / from the folder of this file
+10:14: the file "robot.flet" exports no function 'g'
+%%% case a program in a folder of its own calls the modules of its language
+%%% file project.pad
+project programs {
+    include std
+    languages {
+        robot = "lang/robot.fgram"
+        calc = "lang/calc.fgram"
+    }
+}
+%%% file lang/robot.fgram
+language robot { start = File runtime = "more/tools.flet" }
+include "moves.fgram"
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords "go" "twice" "old"
+    token NUMBER = /[0-9]+/
+    token NAME = /[a-z]+/
+}
+rules {
+    File = steps:(Go / Twice / Old)* EOF
+    Go = "go" far:(NUMBER / NAME) by:NUMBER?
+    Twice = "twice" value:(NUMBER / NAME)
+    Old = "old" value:NUMBER
+}
+lower {
+    File = core.module("include \"{runtime}\" as __old;", steps)
+    Go = core.print(moves.go(far, by))
+    Twice = core.print(moves.twice(value))
+    NAME = core.text("{text}")
+    Old = "print(__old.go({value}));"
+}
+%%% file lang/moves.fgram
+operations moves {
+    go(far: Expression, by: Expression?): Expression = from "more/tools.flet"
+    twice(value: Expression): Expression = from "more/twice.calc"
+}
+%%% file lang/calc.fgram
+language calc { start = File }
+tokens {
+    skip SPACE = / +/
+    token NAME = /[a-z]+/
+}
+rules { File = name:NAME value:NAME EOF }
+lower { File = core.export(core.function(name, core.parameter(value, core.Int), core.Int, core.return(core.add(value, value)))) }
+%%% file lang/more/twice.calc
+twice x
+%%% file lang/more/tools.flet
+export fun go(far: Int, by: Int = 1): Int { return far * by; }
+%%% file programs/first/main.robot
+go 1 go 2 3 twice 4 old 5
+%%% program
+programs/first/main.robot
+%%% case a program beside its project calls the modules of its language
+%%% file project.pad
+project programs {
+    include std
+    languages {
+        robot = "lang/robot.fgram"
+        calc = "lang/calc.fgram"
+    }
+}
+%%% file lang/robot.fgram
+language robot { start = File runtime = "more/tools.flet" }
+include "moves.fgram"
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords "go" "twice" "old"
+    token NUMBER = /[0-9]+/
+    token NAME = /[a-z]+/
+}
+rules {
+    File = steps:(Go / Twice / Old)* EOF
+    Go = "go" far:(NUMBER / NAME) by:NUMBER?
+    Twice = "twice" value:(NUMBER / NAME)
+    Old = "old" value:NUMBER
+}
+lower {
+    File = core.module("include \"{runtime}\" as __old;", steps)
+    Go = core.print(moves.go(far, by))
+    Twice = core.print(moves.twice(value))
+    NAME = core.text("{text}")
+    Old = "print(__old.go({value}));"
+}
+%%% file lang/moves.fgram
+operations moves {
+    go(far: Expression, by: Expression?): Expression = from "more/tools.flet"
+    twice(value: Expression): Expression = from "more/twice.calc"
+}
+%%% file lang/calc.fgram
+language calc { start = File }
+tokens {
+    skip SPACE = / +/
+    token NAME = /[a-z]+/
+}
+rules { File = name:NAME value:NAME EOF }
+lower { File = core.export(core.function(name, core.parameter(value, core.Int), core.Int, core.return(core.add(value, value)))) }
+%%% file lang/more/twice.calc
+twice x
+%%% file lang/more/tools.flet
+export fun go(far: Int, by: Int = 1): Int { return far * by; }
+%%% file main.robot
+go 1 go 2 3 twice 4 old 5
+%%% program
+main.robot
+%%% case arguments are checked where the user wrote them
+%%% file project.pad
+project programs {
+    include std
+    languages {
+        robot = "lang/robot.fgram"
+        calc = "lang/calc.fgram"
+    }
+}
+%%% file lang/robot.fgram
+language robot { start = File runtime = "more/tools.flet" }
+include "moves.fgram"
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords "go" "twice" "old"
+    token NUMBER = /[0-9]+/
+    token NAME = /[a-z]+/
+}
+rules {
+    File = steps:(Go / Twice / Old)* EOF
+    Go = "go" far:(NUMBER / NAME) by:NUMBER?
+    Twice = "twice" value:(NUMBER / NAME)
+    Old = "old" value:NUMBER
+}
+lower {
+    File = core.module("include \"{runtime}\" as __old;", steps)
+    Go = core.print(moves.go(far, by))
+    Twice = core.print(moves.twice(value))
+    NAME = core.text("{text}")
+    Old = "print(__old.go({value}));"
+}
+%%% file lang/moves.fgram
+operations moves {
+    go(far: Expression, by: Expression?): Expression = from "more/tools.flet"
+    twice(value: Expression): Expression = from "more/twice.calc"
+}
+%%% file lang/calc.fgram
+language calc { start = File }
+tokens {
+    skip SPACE = / +/
+    token NAME = /[a-z]+/
+}
+rules { File = name:NAME value:NAME EOF }
+lower { File = core.export(core.function(name, core.parameter(value, core.Int), core.Int, core.return(core.add(value, value)))) }
+%%% file lang/more/twice.calc
+twice x
+%%% file lang/more/tools.flet
+export fun go(far: Int, by: Int = 1): Int { return far * by; }
+%%% file programs/first/main.robot
+go 1
+go one 3
+twice 4 twice two
+%%% program
+programs/first/main.robot
+%%% refused
+refused: FLET1216 2:4 Argument for parameter 'far' expects 'Int', but received 'String'.
+refused: FLET1216 3:15 Argument for parameter 'x' expects 'Int', but received 'String'.

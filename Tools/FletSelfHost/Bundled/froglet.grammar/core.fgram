@@ -1,0 +1,441 @@
+// What the kernel of Froglet does, as operations that the templates of any language cite: `While = core.loop(test, steps)`.
+// The only place that holds their Froglet text. An expression is written between parentheses, so that it may stand anywhere.
+operations core {
+
+    // ---------------------------------------------------------------- the file
+
+    /// The whole file: what it declares and does, in order.
+    module(items: Statements): Statements = "{items}"
+
+    /// Several statements in place of one.
+    statements(items: Statements): Statements = "{items}"
+
+    /// Statements with their own variables.
+    block(body: Statements): Statements = """
+        {
+        {body}
+        }
+    """
+
+    /// An expression as a statement: a call whose value is not used.
+    evaluate(value: Expression): Statements = "{value};"
+
+    /// Makes a file of the project, or a library, available under a name. The path is a text: `"tools.flet"`.
+    include(path: Text, name: Name): Statements = "include \"{escape(path)}\" as {name};"
+
+    /// Makes a library that comes with Froglet available under a name: `math` for `std.math`.
+    library(path: Name, name: Name): Statements = "include {path} as {name};"
+
+    /// Takes names out of a module: `import Tools.Shapes.{area, perimeter}`.
+    import(module: Name, names: Name*): Statements = "import {module}.{{names}};"
+
+    /// Lets the other files of the program use what is declared.
+    export(declaration: Statements): Statements = "export {declaration}"
+
+    // ---------------------------------------------------------------- functions
+
+    /// A function, with what it returns when it says it.
+    function(name: Name, parameters: Element*, result: Type?, body: Statements): Statements = """
+        fun {name}({parameters}){result before ": "} {
+        {body}
+        }
+    """
+
+    /// A function that other work goes on beside: it gives a Future, which `core.await` waits for.
+    asyncFunction(name: Name, parameters: Element*, result: Type?, body: Statements): Statements = """
+        async fun {name}({parameters}){result before ": "} {
+        {body}
+        }
+    """
+
+    /// A parameter, with its type, and the value it has when it is not given.
+    parameter(name: Name, type: Type?, value: Expression?): Element = """{name}{type before ": "}{value before " = "}"""
+
+    /// Ends the function, with its value.
+    return(value: Expression?): Statements = """return{value before " "};"""
+
+    /// A function without a name that gives a value.
+    lambda(parameters: Element*, result: Type?, value: Expression): Expression = """(fun({parameters}){result before ": "} => {value})"""
+
+    /// A function without a name, with statements.
+    closure(parameters: Element*, result: Type?, body: Statements): Expression = """
+        (fun({parameters}){result before ": "} {
+        {body}
+        })
+    """
+
+    /// Calls a function.
+    call(function: Expression, arguments: Expression*): Expression = "{function}({arguments})"
+
+    /// An argument that says which parameter it is for.
+    named(name: Name, value: Expression): Expression = "{name}: {value}"
+
+    /// Waits for a Future, and gives its value.
+    await(value: Expression): Expression = "(await {value})"
+
+    // ---------------------------------------------------------------- variables
+
+    /// Declares a variable; its type, or its value that gives it, may be left out, not both.
+    variable(name: Name, type: Type?, value: Expression?): Statements = """var {name}{type before ": "}{value before " = "};"""
+
+    /// Declares a name whose value does not change.
+    constant(name: Name, type: Type?, value: Expression): Statements = """const {name}{type before ": "} = {value};"""
+
+    /// Gives a value to a variable, a member or a place of a list.
+    assign(target: Expression, value: Expression): Statements = "{target} = {value};"
+
+    /// Adds to a variable, a member or a place of a list.
+    addTo(target: Expression, value: Expression): Statements = "{target} += {value};"
+
+    /// Subtracts from one.
+    subtractFrom(target: Expression, value: Expression): Statements = "{target} -= {value};"
+
+    /// Multiplies one.
+    multiplyBy(target: Expression, value: Expression): Statements = "{target} *= {value};"
+
+    /// Divides one.
+    divideBy(target: Expression, value: Expression): Statements = "{target} /= {value};"
+
+    // ---------------------------------------------------------------- branches and loops
+
+    /// Does `then` when the test is true, else `other`.
+    branch(test: Expression, then: Statements, other: Statements?): Statements = """
+        if ({test}) {
+        {then}
+        }{other before " else {\n" after "\n}"}
+    """
+
+    /// The value of `then` when the test is true, else that of `other`.
+    choose(test: Expression, then: Expression, other: Expression): Expression = "(if ({test}) {then} else {other})"
+
+    /// Repeats as long as the test is true.
+    loop(test: Expression, body: Statements): Statements = """
+        while ({test}) {
+        {body}
+        }
+    """
+
+    /// Repeats for each item of a list, a set, or a range, or each key of a map.
+    forEach(name: Name, items: Expression, body: Statements): Statements = """
+        for ({name} in {items}) {
+        {body}
+        }
+    """
+
+    /// Repeats for each entry of a map.
+    forEntry(key: Name, value: Name, items: Expression, body: Statements): Statements = """
+        for ({key}, {value} in {items}) {
+        {body}
+        }
+    """
+
+    /// Repeats for each whole number from `start`, `end` left out, by steps of one or of `step`.
+    forRange(name: Name, start: Expression, end: Expression, step: Expression?, body: Statements): Statements = """
+        for ({name} in {start}..{end}{step before " step "}) {
+        {body}
+        }
+    """
+
+    /// Leaves the loop.
+    breakLoop: Statements = "break;"
+
+    /// Goes on with the next turn of the loop.
+    continueLoop: Statements = "continue;"
+
+    // ---------------------------------------------------------------- match
+
+    /// Does what the first arm that fits says.
+    match(value: Expression, arms: Element*): Statements = """
+        match ({value}) {
+        {each arms sep ",\n"}
+        }
+    """
+
+    /// The value of the first arm that fits. The arms are made by `core.armValue`.
+    matchValue(value: Expression, arms: Element*): Expression = """
+        (match ({value}) {
+        {each arms sep ",\n"}
+        })
+    """
+
+    /// An arm of `core.match`: what the value must be, and what is done then.
+    arm(pattern: Element, body: Statements): Element = """
+        {pattern} => {
+        {body}
+        }
+    """
+
+    /// An arm of `core.matchValue`.
+    armValue(pattern: Element, value: Expression): Element = "{pattern} => {value}"
+
+    /// Any value: the last arm.
+    anyPattern: Element = "_"
+
+    /// A number, a text, true, false or null, given as it is written: `"{text}"`.
+    valuePattern(value: Text): Element = "{value}"
+
+    /// A text.
+    textPattern(value: Text): Element = "\"{escape(value)}\""
+
+    /// A variant of an enum, and a pattern for each value it holds. A `core.Result` has two, `Ok` and `Err`, of no enum named.
+    variantPattern(enum: Name?, variant: Name, values: Element*): Element = """{enum after "."}{variant}{each values sep ", " before "(" after ")"}"""
+
+    /// A value of a type, under a name that has that type in the arm.
+    typePattern(type: Type, name: Name): Element = "{type} {name}"
+
+    /// Inside a variant: whatever stands there, under a name.
+    namePattern(name: Name): Element = "{name}"
+
+    // ---------------------------------------------------------------- errors
+
+    /// Stops what is going on with an error, until a `core.tryCatch` around it.
+    throw(error: Expression): Statements = "throw {error};"
+
+    /// An error of a kind (`"Input"`), with its message.
+    error(kind: Expression, message: Expression): Expression = "Error({kind}, {message})"
+
+    /// Does `body`; when an error stops it, does `handler`, where `name` is the error. `last` is done in any case.
+    tryCatch(body: Statements, name: Name, handler: Statements, last: Statements?): Statements = """
+        try {
+        {body}
+        } catch ({name}) {
+        {handler}
+        }{last before " finally {\n" after "\n}"}
+    """
+
+    /// Does `body`, then `last` even when an error stops it.
+    tryFinally(body: Statements, last: Statements): Statements = """
+        try {
+        {body}
+        } finally {
+        {last}
+        }
+    """
+
+    /// Calls a function when the block ends, whatever ends it.
+    defer(value: Expression): Statements = "defer {value};"
+
+    /// The result of a function that gives a `core.Result`, when it has its value.
+    succeed(value: Expression): Expression = "Ok({value})"
+
+    /// The same, when it has an error instead.
+    fail(error: Expression): Expression = "Err({error})"
+
+    /// The value of a `core.Result`, or the end of the function with its error, which its own result must be able to be.
+    propagate(value: Expression): Expression = "{value}?"
+
+    // ---------------------------------------------------------------- numbers, texts and their operators
+
+    /// A number, as it is written.
+    number(value: Text): Expression = "{value}"
+
+    /// A text, from what stands between its quotes. For a token that holds its quotes, give `"{unquote(token)}"`.
+    text(value: Text): Expression = "\"{escape(value)}\""
+
+    /// Texts and other values one after the other, as one text.
+    join(values: Expression*): Expression = """(""{each values sep " + " before " + "})"""
+
+    /// Any value as a text.
+    textOf(value: Expression): Expression = "str({value})"
+
+    true: Expression = "true"
+    false: Expression = "false"
+
+    /// No value: what a nullable type accepts beside its own.
+    null: Expression = "null"
+
+    add(left: Expression, right: Expression): Expression = "({left} + {right})"
+    subtract(left: Expression, right: Expression): Expression = "({left} - {right})"
+    multiply(left: Expression, right: Expression): Expression = "({left} * {right})"
+
+    /// Between two whole numbers, the whole part of the division.
+    divide(left: Expression, right: Expression): Expression = "({left} / {right})"
+    remainder(left: Expression, right: Expression): Expression = "({left} % {right})"
+    negate(value: Expression): Expression = "(-{value})"
+
+    equal(left: Expression, right: Expression): Expression = "({left} == {right})"
+    different(left: Expression, right: Expression): Expression = "({left} != {right})"
+    less(left: Expression, right: Expression): Expression = "({left} < {right})"
+    lessOrEqual(left: Expression, right: Expression): Expression = "({left} <= {right})"
+    greater(left: Expression, right: Expression): Expression = "({left} > {right})"
+    greaterOrEqual(left: Expression, right: Expression): Expression = "({left} >= {right})"
+
+    /// Both; `right` is not looked at when `left` is false.
+    and(left: Expression, right: Expression): Expression = "({left} && {right})"
+
+    /// One or the other; `right` is not looked at when `left` is true.
+    or(left: Expression, right: Expression): Expression = "({left} || {right})"
+    not(value: Expression): Expression = "(!{value})"
+
+    /// `value`, or `other` when it is null.
+    orElse(value: Expression, other: Expression): Expression = "({value} ?? {other})"
+
+    /// Writes a value and a line break.
+    print(value: Expression): Statements = "print({value});"
+
+    // ---------------------------------------------------------------- lists, maps, members
+
+    /// A list of its items. An empty one says of what: `core.emptyList(core.Int)`.
+    list(items: Expression*): Expression = "[{items}]"
+    emptyList(of: Type): Expression = "List<{of}>()"
+
+    /// A map of its entries.
+    map(entries: Element*): Expression = "({{entries}})"
+    entry(key: Expression, value: Expression): Element = "({key}): {value}"
+    emptyMap(key: Type, value: Type): Expression = "Map<{key}, {value}>()"
+
+    /// The item of a list at a place, from 0, or that of a map for a key.
+    index(object: Expression, at: Expression): Expression = "{object}[{at}]"
+
+    /// The items from `start`, `end` left out.
+    slice(object: Expression, start: Expression?, end: Expression?): Expression = "{object}[{start}:{end}]"
+
+    /// A field, or a method, of a value.
+    member(object: Expression, name: Name): Expression = "{object}.{name}"
+
+    /// The same, null when the value is null.
+    memberOrNull(object: Expression, name: Name): Expression = "{object}?.{name}"
+
+    /// Calls a method of a value.
+    callMethod(object: Expression, name: Name, arguments: Expression*): Expression = "{object}.{name}({arguments})"
+
+    // ---------------------------------------------------------------- types a program declares
+
+    /// A record: fields that are read by name, and equal when their values are.
+    record(name: Name, fields: Element*): Statements = """
+        record {name} {
+        {each fields sep "\n"}
+        }
+    """
+
+    /// A field of a record.
+    field(name: Name, type: Type): Element = "{name}: {type}"
+
+    /// A copy of a record with other values: `core.fieldValue` gives each.
+    copyWith(value: Expression, fields: Element*): Expression = "({value} with { {fields} })"
+    fieldValue(name: Name, value: Expression): Element = "{name}: {value}"
+
+    /// An enum: a value of it is one of its variants.
+    enum(name: Name, variants: Element*): Statements = """
+        enum {name} {
+        {each variants sep ",\n"}
+        }
+    """
+
+    /// A variant, with the types of the values it holds.
+    variant(name: Name, values: Type*): Element = """{name}{each values sep ", " before "(" after ")"}"""
+
+    /// A value of an enum.
+    makeVariant(enum: Name, variant: Name, values: Expression*): Expression = """{enum}.{variant}{each values sep ", " before "(" after ")"}"""
+
+    /// A class, with the one it starts from, the interfaces it answers to, its fields and its methods.
+    class(name: Name, base: Type?, interfaces: Type*, members: Statements): Statements = """
+        class {name}{base before " extends "}{each interfaces sep ", " before " : "} {
+        {members}
+        }
+    """
+
+    /// A class that only others start from.
+    abstractClass(name: Name, base: Type?, interfaces: Type*, members: Statements): Statements = """
+        abstract class {name}{base before " extends "}{each interfaces sep ", " before " : "} {
+        {members}
+        }
+    """
+
+    /// A variable of each object of a class.
+    property(name: Name, type: Type, value: Expression?): Statements = """var {name}: {type}{value before " = "};"""
+
+    /// What is done when an object is made.
+    constructor(parameters: Element*, body: Statements): Statements = """
+        init({parameters}) {
+        {body}
+        }
+    """
+
+    /// A function of each object of a class; `core.self` is the object.
+    method(name: Name, parameters: Element*, result: Type?, body: Statements): Statements = """
+        fun {name}({parameters}){result before ": "} {
+        {body}
+        }
+    """
+
+    /// A method that takes the place of the base's.
+    overrideMethod(name: Name, parameters: Element*, result: Type?, body: Statements): Statements = """
+        override fun {name}({parameters}){result before ": "} {
+        {body}
+        }
+    """
+
+    /// A method that the class itself has, and not its objects.
+    staticMethod(name: Name, parameters: Element*, result: Type?, body: Statements): Statements = """
+        static fun {name}({parameters}){result before ": "} {
+        {body}
+        }
+    """
+
+    /// A method that the classes starting from this one must have.
+    abstractMethod(name: Name, parameters: Element*, result: Type?): Statements = """abstract fun {name}({parameters}){result before ": "};"""
+
+    /// The object, in its methods.
+    self: Expression = "this"
+
+    /// In a constructor, makes the base's part of the object.
+    makeBase(arguments: Expression*): Statements = "super({arguments});"
+
+    /// The base's method, where a class has its own.
+    callBase(name: Name, arguments: Expression*): Expression = "super.{name}({arguments})"
+
+    /// Makes an object of a class; or a record, each of its values being a `core.named`.
+    new(type: Type, arguments: Expression*): Expression = "{type}({arguments})"
+
+    /// An interface: the methods that a class says it has.
+    interface(name: Name, methods: Statements): Statements = """
+        interface {name} {
+        {methods}
+        }
+    """
+
+    /// A method of an interface.
+    signature(name: Name, parameters: Element*, result: Type?): Statements = """fun {name}({parameters}){result before ": "};"""
+
+    // ---------------------------------------------------------------- types
+
+    Int: Type = "Int"
+    Float: Type = "Float"
+    String: Type = "String"
+    Bool: Type = "Bool"
+
+    /// Any value: nothing is known of it until `core.isType` or `core.asType`.
+    Any: Type = "Any"
+
+    /// What a function that gives nothing returns.
+    Void: Type = "Void"
+
+    List(of: Type): Type = "List<{of}>"
+    Map(key: Type, value: Type): Type = "Map<{key}, {value}>"
+    Set(of: Type): Type = "Set<{of}>"
+
+    /// What `core.await` waits for.
+    Future(of: Type): Type = "Future<{of}>"
+
+    /// A value, or an error in its place: what `core.succeed` and `core.fail` make.
+    Result(of: Type, error: Type): Type = "Result<{of}, {error}>"
+
+    /// The type, or null.
+    nullable(of: Type): Type = "{of}?"
+
+    /// The type of a function.
+    Function(parameters: Type*, result: Type): Type = "fun({parameters}): {result}"
+
+    /// A type that the program declares.
+    typeNamed(name: Name): Type = "{name}"
+
+    /// Whether a value is of a type.
+    isType(value: Expression, type: Type): Expression = "({value} is {type})"
+
+    /// A value as one of a type, or an error.
+    asType(value: Expression, type: Type): Expression = "({value} as {type})"
+
+    /// A value as one of a type, or null.
+    asTypeOrNull(value: Expression, type: Type): Expression = "({value} as? {type})"
+}

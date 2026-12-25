@@ -16,7 +16,8 @@ import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
 import Workbench.FgramEditor.{FgramBlock, FgramColour, FgramFault, FgramFroglet, FgramSplice, FgramHover, FgramIndex, FgramItem, FgramKind, FgramMark, FgramName, FgramOffer, FgramOffers, FgramToken, faultsOf, fgramColours, fgramCompletion, fgramDefinitions, fgramFolds, fgramHover, fgramNameProblem, fgramReferences, fgramRenamed, fgramRenames, readIndex, templatesOf};
 import Workbench.Declaration.{LanguageDeclaration};
-import Workbench.FgramReader.{FgramReading, readFgram};
+import Workbench.FgramAssembler.{readFgram};
+import Workbench.FgramReader.{FgramReading};
 import Workbench.TemplateCheck.{TemplateFault, templateFaults};
 import Workbench.WorkbenchLexer.{WorkbenchCodes};
 

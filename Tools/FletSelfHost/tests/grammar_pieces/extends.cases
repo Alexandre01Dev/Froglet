@@ -1,0 +1,201 @@
+%%% case a language over another
+%%% file grammar.fgram
+language more { version = "2.0" }
+extends "base/calc.fgram" without "print.fgram" { "let" = "set"   Name = Word }
+tokens {
+    token HEX = /[0-9][0-9a-f]*/
+    token NUMBER = /[0-9][0-9_]*/
+}
+rules {
+    Step /= Show
+    Show = "?" value:Value
+    Value = HEX / NUMBER / Word
+}
+lower {
+    Let = "[{name} {value}]"
+    HEX = "h{text}"
+    NUMBER = "n{text}"
+}
+%%% file base/calc.fgram
+language calc {
+    forms = module, embedded
+    start = File
+    layout = source
+}
+include "print.fgram"
+tokens {
+    skip ws = /[ \n]+/
+    keywords "let" "?"
+    token NUMBER = /[0-9]+/
+    token ID = /[a-z]+/
+}
+rules {
+    File = Step* EOF
+    Step /= Ask
+    Ask = "?" "?" Name
+    Step = Let
+    Let = "let" name:Name value:Value
+    Value /= "let"
+    Value = NUMBER
+    Name = ID
+}
+lower {
+    Let = "let"
+    Name = "<{Name.x}{Value.y}>"
+}
+%%% file base/print.fgram
+rules { Step /= Missing }
+%%% input
+set a 1 ??b
+  ?12
+set c 1f  ?1_0
+%%% lowered
+[<> h1] ??<>
+  ?h12
+[<> h1f]  ?n1_0
+%%% case the base's template goes with the base's rule name
+%%% file grammar.fgram
+language more { layout = tokens }
+extends "calc.fgram"
+%%% file calc.fgram
+language calc { start = File layout = source }
+tokens {
+    skip ws = / +/
+    token ID = /[a-z]+/
+}
+rules { File = ID* EOF }
+lower { ID = "{text}!" }
+%%% input
+a  b
+%%% lowered
+a!b!
+%%% case a base that extends another
+%%% file grammar.fgram
+language three { }
+extends "two.fgram" { "b" = "bb" }
+rules { Item /= "c" }
+tokens { keywords "c" }
+%%% file two.fgram
+language two { }
+extends "one.fgram"
+rules { Item /= "b" }
+tokens { keywords "b" }
+lower { a = "A" }
+%%% file one.fgram
+language one { start = File }
+tokens { keywords "a" }
+rules { File = Item+ EOF   Item = "a" }
+%%% input
+cbba
+%%% lowered
+cbA
+%%% case a piece read by the grammar and by its base is read once
+%%% file grammar.fgram
+language more { }
+extends "calc.fgram"
+include "word.fgram"
+rules { Item /= Word }
+%%% file calc.fgram
+language calc { start = File }
+include "word.fgram"
+rules { File = items:Item+ EOF   Item = Word "!" }
+tokens { keywords "!" }
+%%% file word.fgram
+tokens { token WORD = /[a-z]+/ }
+rules { Word = WORD }
+lower { Word = "({Word.x})" WORD = "{text}" }
+%%% input
+a
+%%% lowered
+()
+%%% case a base whose runtime is in its own folder
+%%% file languages/grammar.fgram
+language more { }
+extends "../shared/base.fgram"
+%%% grammar languages/grammar.fgram
+%%% file shared/base.fgram
+language base {
+    start = File
+    runtime = "run/base.flet"
+}
+tokens { token ID = /[a-z]+/ }
+rules { File = ID EOF }
+lower { File = "include \"{runtime}\" as rt;" }
+%%% file shared/run/base.flet
+print("base");
+%%% input
+a
+%%% lowered
+include "../../shared/run/base.flet" as rt;
+%%% case where extends stands
+%%% file grammar.fgram
+language more { start = File }
+tokens { token ID = /[a-z]+/ }
+extends "calc.fgram"
+extends "calc.fgram"
+%%% file calc.fgram
+language calc { start = File }
+%%% problems
+3:1: extends comes before every other block than language
+4:1: a grammar extends one other at most
+%%% spans
+extends
+extends
+%%% case a base that is not there
+%%% file grammar.fgram
+language more { }
+extends "calc.fgram"
+%%% problems
+2:9: the file "calc.fgram" does not exist, and frog ships no piece of that name
+%%% case no start rule anywhere
+%%% file grammar.fgram
+language more { }
+extends "calc.fgram"
+%%% file calc.fgram
+tokens { token ID = /[a-z]+/ }
+%%% problems
+2:9: the language names its start rule (start = Rule): what it extends has none
+%%% case no start rule and no base
+%%% file grammar.fgram
+language more { }
+tokens { token ID = /[a-z]+/ }
+%%% problems
+1:10: the language names its start rule (start = Rule)
+%%% case what the base needs
+%%% file grammar.fgram
+language more { start = File }
+extends "calc.fgram"
+%%% file calc.fgram
+needs Value
+tokens { token ID = /[a-z]+/ }
+rules { File = ID Value EOF }
+%%% problems
+2:9: calc.fgram needs 'Value': declare it, or bind it with extends "calc.fgram" { Value = … }
+%%% case a piece does not extend
+%%% file grammar.fgram
+language more { start = File }
+include "piece.fgram"
+%%% file piece.fgram
+extends "calc.fgram"
+%%% file calc.fgram
+tokens { token ID = /[a-z]+/ }
+%%% problems
+piece.fgram:1:9: a piece does not extend another file, only a grammar does
+%%% case a replacement that the base does not have
+%%% file grammar.fgram
+language more { start = File }
+extends "calc.fgram" without "none.fgram" { "fi" = "if" }
+%%% file calc.fgram
+tokens { token ID = /[a-z]+/ }
+rules { File = ID EOF }
+%%% problems
+2:45: calc.fgram has no word "fi" to replace
+2:30: nothing that calc.fgram reads includes "none.fgram"
+%%% case files that extend each other
+%%% file grammar.fgram
+language more { start = File }
+extends "calc.fgram"
+%%% file calc.fgram
+extends "grammar.fgram"
+%%% problems
+calc.fgram:1:9: these files include each other: grammar.fgram -> calc.fgram -> grammar.fgram

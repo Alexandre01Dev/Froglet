@@ -1,0 +1,470 @@
+// The operations that a template cites in place of Froglet text, `While = core.loop(test, steps)`: where they are looked
+// for, the checks of a call, and the template it stands for. Not a port of a C# file.
+import Workbench.Declaration.{GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LabeledExpression, Template, TemplatePart, TextPart, SplicePart, EachPart, JoinPart, OperationCall, OperationArgument, OperationParameter, OperationDeclaration};
+import Workbench.FgramSource.{FgramSource};
+import Workbench.WorkbenchBinder.{WorkbenchBinder};
+import Workbench.WorkbenchLowerer.{WorkbenchLowerer};
+
+/// How many things a label holds in a node: at least `least`, and more than one when `isMany`.
+class LabelCount {
+    var least: Int = 0;
+    var isMany: Bool = false;
+
+    init(least: Int, isMany: Bool) {
+        this.least = least;
+        this.isMany = isMany;
+    }
+}
+
+/// Where a call stands: in the lowering of a rule or a token, or in the body of an operation.
+export class CallPlace {
+    /// `lower While: `.
+    var shown: String = "";
+    var source: FgramSource;
+    var line: Int = 0;
+    /// What a path may name: `no label of 'While', no rule, nor …`.
+    var wanted: String = "";
+    var labels: Map<String, LabelCount> = {};
+    /// The parameters, in an operation.
+    var parameters: List<OperationParameter>? = null;
+
+    init(shown: String, source: FgramSource, line: Int) {
+        this.shown = shown;
+        this.source = source;
+        this.line = line;
+    }
+
+    /// The labels of a rule.
+    fun countLabels(body: GrammarExpression) {
+        this.labels = CallPlace.countsOf(body);
+    }
+
+    static fun countsOf(expression: GrammarExpression): Map<String, LabelCount> {
+        Map<String, LabelCount> counts = {};
+        if (expression is LabeledExpression labeled) {
+            counts = CallPlace.countsOf(labeled.item);
+            LabelCount own = LabelCount(1, false);
+            GrammarExpression item = labeled.item;
+            if (item is RepeatExpression repetition) {
+                own = LabelCount(repetition.minimum, repetition.unbounded);
+            }
+            counts[labeled.label] = own;
+        } else if (expression is SequenceExpression sequence) {
+            for (item in sequence.items) {
+                Map<String, LabelCount> below = CallPlace.countsOf(item);
+                for (name in below) {
+                    LabelCount? known = counts.get(name);
+                    counts[name] = if (known == null) below[name] else LabelCount(max(known.least, below[name].least), true);
+                }
+            }
+        } else if (expression is ChoiceExpression choice) {
+            // What an alternative does not hold may be missing.
+            Map<String, Int> holding = {};
+            for (alternative in choice.alternatives) {
+                Map<String, LabelCount> below = CallPlace.countsOf(alternative);
+                for (name in below) {
+                    LabelCount known = counts.get(name) ?? below[name];
+                    counts[name] = LabelCount(min(known.least, below[name].least), known.isMany || below[name].isMany);
+                    holding[name] = (holding.get(name) ?? 0) + 1;
+                }
+            }
+            for (name in holding) {
+                if (holding[name] < choice.alternatives.length) {
+                    counts[name] = LabelCount(0, counts[name].isMany);
+                }
+            }
+        } else if (expression is RepeatExpression repetition) {
+            Map<String, LabelCount> below = CallPlace.countsOf(repetition.item);
+            for (name in below) {
+                counts[name] = LabelCount(min(repetition.minimum, below[name].least), repetition.unbounded || below[name].isMany);
+            }
+        } else if (expression is CutExpression rest) {
+            return CallPlace.countsOf(rest.item);
+        }
+        return counts;
+    }
+}
+
+/// What a parameter is given: a path of the node being lowered, or parts already made.
+class GivenArgument {
+    var path: List<String>? = null;
+    var parts: List<TemplatePart> = [];
+}
+
+/// The operations a language may cite. One place answers for each name, wherever the operation comes from.
+export class Operations {
+    static var maximumParts: Int = 16384;
+
+    var byName: Map<String, OperationDeclaration> = {};
+    var libraries: Set<String>;
+    /// Says what is wrong: the file, the line of the declaration it is in, the message, the place.
+    var report: fun(FgramSource, Int, String, Int): Void;
+    /// Whether a path that starts with no label names something, and what is wrong with the template of an argument.
+    var isKnownPath: fun(List<String>): Bool;
+    var checkQuoted: fun(Template, CallPlace): Void;
+    /// The operations whose body is being followed, and those that were.
+    var following: List<String> = [];
+    var followed: Set<String>;
+    /// Of the template being made: how many parts it has, how many bodies were written in it.
+    var partCount: Int = 0;
+    var bodyCount: Int = 0;
+
+    init(report: fun(FgramSource, Int, String, Int): Void, isKnownPath: fun(List<String>): Bool, checkQuoted: fun(Template, CallPlace): Void) {
+        this.report = report;
+        this.isKnownPath = isKnownPath;
+        this.checkQuoted = checkQuoted;
+        this.libraries = Set<String>();
+        this.followed = Set<String>();
+        this.libraries.add("core");
+    }
+
+    fun add(operation: OperationDeclaration) {
+        this.byName[operation.fullName()] = operation;
+        this.libraries.add(operation.library);
+    }
+
+    /// The operation of that name, null when there is none.
+    fun find(library: String, name: String): OperationDeclaration? {
+        return this.byName.get(library + "." + name);
+    }
+
+    /// `core.Int`, where no label or parameter is named `core`.
+    fun callOf(argument: OperationArgument, place: CallPlace): OperationCall? {
+        if (argument.call != null || argument.path.length != 2 || !this.libraries.contains(argument.path[0]) || place.labels.containsKey(argument.path[0])) {
+            return argument.call;
+        }
+        return OperationCall(argument.path[0], argument.path[1], argument.at);
+    }
+
+    // ---------------------------------------------------------------- checks
+
+    /// The body of an operation names its parameters, and cites no operation that comes back to it.
+    fun checkOperation(operation: OperationDeclaration) {
+        String name = operation.fullName();
+        if (this.followed.contains(name)) {
+            return;
+        }
+        Int again = this.following.indexOf(name);
+        FgramSource source = operation.source;
+        if (again >= 0) {
+            List<String> cycle = this.following[again:];
+            cycle.add(name);
+            this.report(source, source.lineOf(operation.at), "these operations are made of each other: " + cycle.join(" -> "), operation.at);
+            return;
+        }
+        this.following.add(name);
+        CallPlace place = CallPlace("operation " + name + ": ", source, source.lineOf(operation.at));
+        place.parameters = operation.parameters;
+        for (parameter in operation.parameters) {
+            place.labels[parameter.name] = LabelCount(if (parameter.isOptional || parameter.isList()) 0 else 1, parameter.isList());
+        }
+        OperationCall? call = operation.body.call;
+        if (call == null) {
+            this.checkQuoted(operation.body, place);
+        } else {
+            this.checkCall(call, place, operation.result);
+        }
+        this.following.pop();
+        this.followed.add(name);
+    }
+
+    /// `wanted` is the kind that the call is asked for, "" for any.
+    fun checkCall(call: OperationCall, place: CallPlace, wanted: String) {
+        OperationDeclaration? operation = this.find(call.library, call.name);
+        if (operation == null) {
+            if (!this.libraries.contains(call.library)) {
+                this.problemAt(place, call.at, "no operations are named '" + call.library + "': a piece declares them with operations " + call.library + " { … }");
+                return;
+            }
+            List<String> names = [];
+            for (name in this.byName) {
+                if (this.byName[name].library == call.library) {
+                    names.add(this.byName[name].name);
+                }
+            }
+            String? closest = WorkbenchBinder.closestName(call.name, names);
+            this.problemAt(place, call.at, call.library + " has no operation '" + call.name + "'" + (if (closest == null) "" else "; did you mean '" + closest + "'?"));
+            return;
+        }
+        if (place.parameters != null) {
+            this.checkOperation(operation);
+        }
+        if (!Operations.fits(operation.result, wanted)) {
+            this.problemAt(place, call.at, call.fullName() + " gives " + Operations.withArticle(operation.result) + ", not " + Operations.withArticle(wanted));
+        }
+        List<List<OperationArgument>>? given = this.argumentsOf(call, operation, place);
+        if (given == null) {
+            return;
+        }
+        for (index in 0..operation.parameters.length) {
+            for (argument in given[index]) {
+                this.checkArgument(argument, operation, operation.parameters[index], place);
+            }
+        }
+    }
+
+    static fun fits(result: String, wanted: String): Bool {
+        return result == "" || wanted == "" || result == wanted || (result == "Name" && (wanted == "Expression" || wanted == "Type"));
+    }
+
+    static fun withArticle(kind: String): String {
+        return if (kind == "Statements") kind else if (kind == "Expression" || kind == "Element") "an " + kind else "a " + kind;
+    }
+
+    fun problemAt(place: CallPlace, at: Int, message: String) {
+        this.report(place.source, place.line, place.shown + message, at);
+    }
+
+    /// The arguments of each parameter, in the order they are declared; null once a problem says why they do not go together.
+    fun argumentsOf(call: OperationCall, operation: OperationDeclaration, place: CallPlace?): List<List<OperationArgument>>? {
+        List<List<OperationArgument>> given = [];
+        for (parameter in operation.parameters) {
+            given.add(List<OperationArgument>());
+        }
+        var problem = "";
+        var at = call.at;
+        var next = 0;
+        var isNamed = false;
+        for (argument in call.arguments) {
+            var index = -1;
+            String? name = argument.name;
+            if (name != null) {
+                isNamed = true;
+                for (number in 0..operation.parameters.length) {
+                    index = if (operation.parameters[number].name == name) number else index;
+                }
+            } else if (next < operation.parameters.length) {
+                index = next;
+                // The last parameter takes all that is left when it is a list.
+                next += if (next + 1 == operation.parameters.length && operation.parameters[next].isList()) 0 else 1;
+            }
+            if (problem != "") {
+                continue;
+            }
+            if (name == null && isNamed) {
+                problem = "an argument without a name comes before those with one";
+            } else if (index < 0) {
+                problem = if (name != null) "it has no parameter '" + name + "'" else if (operation.parameters.length == 0) "it takes no argument" else "it takes ${operation.parameters.length} argument" + (if (operation.parameters.length > 1) "s" else "");
+            } else if (given[index].length > 0 && !operation.parameters[index].isList()) {
+                problem = "'" + operation.parameters[index].name + "' is given twice";
+            } else {
+                given[index].add(argument);
+            }
+            at = if (problem != "") argument.at else at;
+        }
+        for (index in 0..operation.parameters.length) {
+            OperationParameter parameter = operation.parameters[index];
+            if (problem == "" && given[index].length == 0 && !parameter.isOptional && !parameter.isMany) {
+                problem = "'" + parameter.name + "' is not given";
+            }
+        }
+        if (problem == "") {
+            return given;
+        }
+        if (place != null) {
+            this.problemAt(place, at, operation.signature() + ": " + problem);
+        }
+        return null;
+    }
+
+    fun checkArgument(argument: OperationArgument, operation: OperationDeclaration, parameter: OperationParameter, place: CallPlace) {
+        OperationCall? call = this.callOf(argument, place);
+        if (call != null) {
+            this.checkCall(call, place, parameter.kind);
+            return;
+        }
+        Template? template = argument.template;
+        if (template != null) {
+            this.checkQuoted(template, place);
+            return;
+        }
+        String shown = argument.path.join(".");
+        LabelCount? count = place.labels.get(argument.path[0]);
+        if (place.parameters != null) {
+            if (count == null || argument.path.length > 1) {
+                this.problemAt(place, argument.at, "'" + shown + "' is not a parameter");
+                return;
+            }
+        } else if (count == null && !this.isKnownPath(argument.path)) {
+            this.problemAt(place, argument.at, "'" + shown + "' names " + place.wanted);
+            return;
+        }
+        if (count == null || argument.path.length > 1) {
+            return;
+        }
+        if (count.least == 0 && !parameter.isOptional && !parameter.isList()) {
+            this.problemAt(place, argument.at, operation.signature() + ": '" + shown + "' may be missing, and '" + parameter.name + "' may not");
+        } else if (count.isMany && !parameter.isList()) {
+            this.problemAt(place, argument.at, operation.signature() + ": '" + shown + "' may be several, and '" + parameter.name + "' is one");
+        }
+    }
+
+    // ---------------------------------------------------------------- what a call stands for
+
+    /// The template of a lowering that cites an operation, once it is checked.
+    fun expand(template: Template, place: CallPlace): Template {
+        OperationCall? call = template.call;
+        if (call == null) {
+            return template;
+        }
+        this.partCount = 0;
+        this.bodyCount = 0;
+        Template made = Template(template.owner, this.partsOf(call, place, null));
+        made.source = template.source;
+        made.at = template.at;
+        made.bodyAt = template.bodyAt;
+        if (this.partCount > Operations.maximumParts) {
+            this.problemAt(place, call.at, call.fullName() + ": the operations it is made of write more than ${Operations.maximumParts} parts");
+        }
+        return made;
+    }
+
+    /// `around`: what the parameters are given, in the body of an operation.
+    fun partsOf(call: OperationCall, place: CallPlace, around: Map<String, List<GivenArgument>>?): List<TemplatePart> {
+        OperationDeclaration? operation = this.find(call.library, call.name);
+        List<List<OperationArgument>>? arguments = if (operation == null) null else this.argumentsOf(call, operation, null);
+        if (operation == null || arguments == null || this.partCount > Operations.maximumParts) {
+            return List<TemplatePart>();
+        }
+        Map<String, List<GivenArgument>> given = {};
+        Map<String, OperationParameter> parameters = {};
+        for (index in 0..operation.parameters.length) {
+            OperationParameter parameter = operation.parameters[index];
+            List<GivenArgument> values = [];
+            for (argument in arguments[index]) {
+                for (value in this.valuesOf(argument, place, around)) {
+                    values.add(value);
+                }
+            }
+            given[parameter.name] = values;
+            parameters[parameter.name] = parameter;
+        }
+        List<TemplatePart> parts = [];
+        OperationCall? inner = operation.body.call;
+        if (inner != null) {
+            CallPlace own = CallPlace(place.shown, place.source, place.line);
+            own.parameters = operation.parameters;
+            for (parameter in operation.parameters) {
+                own.labels[parameter.name] = LabelCount(0, true);
+            }
+            parts = this.partsOf(inner, own, given);
+        } else {
+            this.bodyCount += 1;
+            parts = this.written(operation, operation.body.parts, parameters, given, if (this.bodyCount == 1) "" else "_${this.bodyCount}", place, call);
+        }
+        this.partCount += parts.length;
+        return parts;
+    }
+
+    fun valuesOf(argument: OperationArgument, place: CallPlace, around: Map<String, List<GivenArgument>>?): List<GivenArgument> {
+        OperationCall? call = this.callOf(argument, place);
+        GivenArgument value = GivenArgument();
+        Template? template = argument.template;
+        if (call != null) {
+            value.parts = this.partsOf(call, place, around);
+        } else if (template != null) {
+            value.parts = if (around == null) template.parts else this.filled(template.parts, place.parameters ?? List<OperationParameter>(), around, place);
+        } else if (around != null) {
+            return around[argument.path[0]];
+        } else {
+            value.path = argument.path;
+        }
+        return [value];
+    }
+
+    /// The parts of a quoted argument, in the body of an operation.
+    fun filled(parts: List<TemplatePart>, declared: List<OperationParameter>, given: Map<String, List<GivenArgument>>, place: CallPlace): List<TemplatePart> {
+        Map<String, OperationParameter> parameters = {};
+        for (parameter in declared) {
+            parameters[parameter.name] = parameter;
+        }
+        this.bodyCount += 1;
+        return this.written(null, parts, parameters, given, "_${this.bodyCount}", place, null);
+    }
+
+    /// The parts of a body, its parameters replaced by what they are given; `mark` ends the names it makes with `{local.x}`.
+    fun written(operation: OperationDeclaration?, parts: List<TemplatePart>, parameters: Map<String, OperationParameter>, given: Map<String, List<GivenArgument>>, mark: String, place: CallPlace, call: OperationCall?): List<TemplatePart> {
+        List<TemplatePart> made = [];
+        for (part in parts) {
+            List<TemplatePart> own = [part];
+            if (part is SplicePart splice) {
+                OperationParameter? parameter = parameters.get(splice.path[0]);
+                if (parameter != null) {
+                    List<GivenArgument> values = given[parameter.name];
+                    if (splice.transforms.length > 0) {
+                        own = this.transformed(values, splice.transforms, parameter, operation, place, call);
+                    } else if (splice.type == null) {
+                        own = Operations.joined(values, if (parameter.isList()) parameter.separator() else "", null);
+                    } else {
+                        JoinPart checked = JoinPart([Operations.joined(values, "", null)], "", "", "", null);
+                        checked.type = splice.type;
+                        own = Operations.only(checked);
+                    }
+                } else if (splice.path.length == 2 && splice.path[0] == "local" && mark != "") {
+                    own = Operations.only(SplicePart(["local", splice.path[1] + mark], splice.transforms, splice.type));
+                }
+            } else if (part is EachPart each) {
+                if (parameters.containsKey(each.path[0])) {
+                    own = Operations.joined(given[each.path[0]], each.separator, each.empty);
+                }
+            } else if (part is JoinPart join) {
+                List<List<TemplatePart>> groups = [];
+                for (group in join.groups) {
+                    groups.add(this.written(operation, group, parameters, given, mark, place, call));
+                }
+                own = Operations.only(JoinPart(groups, join.separator, join.before, join.after, join.empty));
+            }
+            for (one in own) {
+                made.add(one);
+            }
+        }
+        return made;
+    }
+
+    static fun only(part: TemplatePart): List<TemplatePart> {
+        return [part];
+    }
+
+    static fun joined(values: List<GivenArgument>, separator: String, empty: String?): List<TemplatePart> {
+        if (values.length == 0) {
+            return if (empty == null || empty == "") List<TemplatePart>() else Operations.only(TextPart(empty));
+        }
+        List<String>? path = values[0].path;
+        if (values.length == 1 && path != null) {
+            return if (separator == "" && empty == null) Operations.only(SplicePart(path, List<String>(), null)) else Operations.only(EachPart(path, separator, empty));
+        }
+        if (values.length == 1 && empty == null) {
+            return values[0].parts;
+        }
+        List<List<TemplatePart>> groups = [];
+        for (value in values) {
+            List<String>? own = value.path;
+            groups.add(if (own == null) value.parts else Operations.only(EachPart(own, separator, null)));
+        }
+        return Operations.only(JoinPart(groups, separator, "", "", empty));
+    }
+
+    /// `{escape(value)}` in a body: of a path, when it is lowered; of a quoted text, now.
+    fun transformed(values: List<GivenArgument>, transforms: List<String>, parameter: OperationParameter, operation: OperationDeclaration?, place: CallPlace, call: OperationCall?): List<TemplatePart> {
+        List<TemplatePart> made = [];
+        for (value in values) {
+            List<String>? path = value.path;
+            List<TemplatePart> parts = if (path == null) value.parts else Operations.only(SplicePart(path, List<String>(), null));
+            for (part in parts) {
+                if (part is TextPart text) {
+                    made.add(TextPart(WorkbenchLowerer.transformed(text.text, transforms)));
+                } else if (part is SplicePart splice) {
+                    List<String> all = splice.transforms[:];
+                    for (transform in transforms) {
+                        all.add(transform);
+                    }
+                    made.add(SplicePart(splice.path, all, null));
+                } else if (call != null && operation != null) {
+                    this.problemAt(place, call.at, operation.signature() + ": '" + parameter.name + "' is a text: give it a token, or a quoted text");
+                    return made;
+                }
+            }
+        }
+        return made;
+    }
+}

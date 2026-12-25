@@ -14,6 +14,7 @@ import ProjectSystem.FletModularity.{FletModularity};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Workbench.Catalog.{GrammarFile, WorkbenchLanguageEntry, dataLanguages, loadGrammar, localGrammar};
 import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.Engine.{includingFolder, lowerDocument};
 import Workbench.FgramReader.{FgramProblem};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Text.SourceText.{SourceText};
@@ -70,6 +71,12 @@ export class LanguageSeen {
         this.grammar = grammar;
         this.grammarPath = grammarPath;
         this.isInstalled = isInstalled;
+    }
+
+    /// A text of the language, lowered as the compiler lowers it: what a project's own language writes stands in the folder of
+    /// the file, what an installed one writes in the language's.
+    fun lower(declaration: LanguageDeclaration, source: SourceText): LoweredDocument {
+        return lowerDocument(declaration, source, null, if (this.isInstalled) null else includingFolder(source));
     }
 }
 

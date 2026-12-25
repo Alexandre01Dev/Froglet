@@ -1,0 +1,385 @@
+// Tables of operators (`operators Sum over Atom { … }`): what the files of a grammar add to one, put in its place, and the
+// rules that a table makes. Not a port of a C# file. Workbench/WorkbenchParser.flet reads a text with them.
+import Workbench.Declaration.{RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, OperatorIndex, Template};
+import Workbench.FgramReader.{FgramOperators, FgramOperator, FgramLevel, FgramName};
+import Workbench.FgramSource.{FgramSource};
+
+/// A list has no insertion of its own.
+fun insertAt<T>(list: List<T>, index: Int, value: T) {
+    list.add(value);
+    var at = list.length - 1;
+    while (at > index) {
+        list[at] = list[at - 1];
+        at -= 1;
+    }
+    list[index] = value;
+}
+
+/// The word or the rule that an operator starts with.
+export fun firstLeaf(expression: GrammarExpression): GrammarExpression {
+    if (expression is SequenceExpression sequence) {
+        for (item in sequence.items) {
+            if (!(item is LookaheadExpression)) {
+                return firstLeaf(item);
+            }
+        }
+        return firstLeaf(sequence.items[0]);
+    }
+    if (expression is ChoiceExpression choice) {
+        return firstLeaf(choice.alternatives[0]);
+    }
+    if (expression is LabeledExpression labeled) {
+        return firstLeaf(labeled.item);
+    }
+    if (expression is RepeatExpression repetition) {
+        return firstLeaf(repetition.item);
+    }
+    if (expression is LookaheadExpression lookahead) {
+        return firstLeaf(lookahead.item);
+    }
+    return expression;
+}
+
+/// `"+"`, `prefix "-"`, `IsType`: an operator in a message, and in the name of its nodes.
+export fun operatorName(operator_: FgramOperator): String {
+    GrammarExpression leaf = firstLeaf(operator_.form);
+    var name = "";
+    if (leaf is LiteralExpression literal) {
+        name = "\"" + literal.text + "\"";
+    } else if (leaf is ReferenceExpression reference) {
+        name = reference.name;
+    }
+    return (if (operator_.fixity == OperatorFixity.Prefix) "prefix " else "") + name;
+}
+
+fun isInfix(fixity: OperatorFixity): Bool {
+    return fixity == OperatorFixity.Left || fixity == OperatorFixity.Right || fixity == OperatorFixity.Alone;
+}
+
+/// The operands that a template names.
+export fun operandLabels(fixity: OperatorFixity): List<String> {
+    return if (isInfix(fixity)) ["left", "right"] else ["value"];
+}
+
+/// Two operators that are one word each, read at the same place: only the first would ever be read.
+fun isSameOperator(one: FgramOperator, other: FgramOperator): Bool {
+    return one.form is LiteralExpression && other.form is LiteralExpression && operatorName(one) == operatorName(other);
+}
+
+/// Operators read at the same time, in a table being put together.
+export class OperatorLevel {
+    var operators: List<FgramOperator> = [];
+    /// The layer each comes from: 0 for the grammar that all the others extend.
+    var layers: List<Int> = [];
+}
+
+/// A table being put together: its levels, the loosest first. `report` takes a problem and its place, `twice` what is
+/// declared twice, the second place and the file of the first.
+export class OperatorTable {
+    var declared: FgramOperators;
+    var levels: List<OperatorLevel> = [];
+    var report: fun(FgramSource, Int, String): Void;
+    var twice: fun(String, FgramSource, Int, FgramSource): Void;
+
+    init(declared: FgramOperators, report: fun(FgramSource, Int, String): Void, twice: fun(String, FgramSource, Int, FgramSource): Void) {
+        this.declared = declared;
+        this.report = report;
+        this.twice = twice;
+        for (level in declared.levels) {
+            OperatorLevel made = OperatorLevel();
+            this.levels.add(made);
+            this.addTo(made, level.operators, 0);
+        }
+    }
+
+    /// Puts what others add to the table in its place: `layers`, those of the grammar that all the others extend first.
+    fun addLayers(layers: List<List<FgramOperators>>) {
+        List<FgramLevel> waiting = [];
+        for (layer in 0..layers.length) {
+            for (added in layers[layer]) {
+                for (level in added.levels) {
+                    waiting.add(level);
+                }
+            }
+            // An operator may be placed beside one that a file read later adds.
+            var isAnyPlaced = true;
+            while (isAnyPlaced) {
+                List<FgramLevel> later = [];
+                for (level in waiting) {
+                    if (!this.placeLevel(level, layer)) {
+                        later.add(level);
+                    }
+                }
+                isAnyPlaced = later.length < waiting.length;
+                waiting = later;
+            }
+        }
+        for (level in waiting) {
+            FgramName? anchor = level.anchor;
+            if (anchor != null) {
+                this.report(level.source, anchor.at, "operators " + this.declared.names[0].text + " has no operator " + (if (level.isWord) "\"" + anchor.text + "\"" else anchor.text) + " to place this one by");
+            }
+        }
+    }
+
+    fun placeLevel(added: FgramLevel, layer: Int): Bool {
+        OperatorLevel made = OperatorLevel();
+        if (added.place == "tightest") {
+            this.levels.add(made);
+        } else if (added.place == "loosest") {
+            insertAt(this.levels, 0, made);
+        } else {
+            Int found = this.levelWith(added);
+            if (found < 0) {
+                return false;
+            }
+            if (added.place == "like") {
+                made = this.levels[found];
+            } else {
+                insertAt(this.levels, if (added.place == "tighter") found + 1 else found, made);
+            }
+        }
+        this.addTo(made, added.operators, layer);
+        return true;
+    }
+
+    /// The level of the operator that `added` names, by the word it reads or, when an include replaced it, by its piece's own.
+    fun levelWith(added: FgramLevel): Int {
+        FgramName? anchor = added.anchor;
+        if (anchor == null) {
+            return -1;
+        }
+        List<OperatorFixity> fixities = [OperatorFixity.Left, OperatorFixity.Suffix, OperatorFixity.Prefix];
+        OperatorFixity? wanted = added.anchorFixity;
+        if (wanted != null) {
+            fixities = [wanted];
+        }
+        for (isOwnWord in [false, true]) {
+            for (fixity in fixities) {
+                for (index in 0..this.levels.length) {
+                    for (operator_ in this.levels[index].operators) {
+                        Bool fits = operator_.fixity == fixity || (wanted == null && isInfix(operator_.fixity) && isInfix(fixity));
+                        if (fits && OperatorTable.startsWith(operator_, anchor.text, added.isWord, isOwnWord)) {
+                            return index;
+                        }
+                    }
+                }
+            }
+        }
+        return -1;
+    }
+
+    static fun startsWith(operator_: FgramOperator, text: String, isWord: Bool, isOwnWord: Bool): Bool {
+        GrammarExpression leaf = firstLeaf(operator_.form);
+        if (leaf is LiteralExpression literal) {
+            return isWord && (if (isOwnWord) literal.written == text else literal.text == text);
+        }
+        if (leaf is ReferenceExpression reference) {
+            return !isWord && reference.name == text;
+        }
+        return false;
+    }
+
+    /// Those added to a level are tried before those it has. One of a grammar replaces the same of what it extends.
+    fun addTo(level: OperatorLevel, added: List<FgramOperator>, layer: Int) {
+        for (index in 0..added.length) {
+            FgramOperator operator_ = added[index];
+            for (other in this.levels) {
+                var place = other.operators.length - 1;
+                while (place >= 0) {
+                    FgramOperator earlier = other.operators[place];
+                    if (isSameOperator(operator_, earlier)) {
+                        if (other.layers[place] < layer) {
+                            other.operators.removeAt(place);
+                            other.layers.removeAt(place);
+                        } else {
+                            this.twice("the operator " + operatorName(operator_) + " is declared", operator_.source, operator_.at, earlier.source);
+                        }
+                    }
+                    place -= 1;
+                }
+            }
+            for (other in level.operators) {
+                if (isInfix(other.fixity) && isInfix(operator_.fixity) && other.fixity != operator_.fixity) {
+                    this.report(operator_.source, operator_.at, "the operators of a level all go the same way: " + operatorName(operator_) + " and " + operatorName(other) + " do not");
+                    break;
+                }
+            }
+            insertAt(level.operators, index, operator_);
+            insertAt(level.layers, index, layer);
+        }
+    }
+}
+
+/// The rules of a table: one for each of its names, whose body is the table, and one for each operator, which says what its
+/// node holds. `templates` receives how each operator is lowered, by the name of its node.
+export fun operatorRules(declared: FgramOperators, levels: List<OperatorLevel>, templates: Map<String, Template>): List<RuleDeclaration> {
+    List<RuleDeclaration> rules = [];
+    List<OperatorDeclaration> operators = [];
+    Set<String> names = Set<String>();
+    String table = declared.names[0].text;
+    for (index in 0..levels.length) {
+        for (operator_ in levels[index].operators) {
+            String plain = table + " " + operatorName(operator_);
+            var name = plain;
+            var number = 1;
+            while (names.contains(name)) {
+                number += 1;
+                name = plain + " ${number}";
+            }
+            names.add(name);
+            operators.add(OperatorDeclaration(name, operator_.fixity, index, operator_.form));
+            List<GrammarExpression> items = [];
+            if (isInfix(operator_.fixity) || operator_.fixity == OperatorFixity.Suffix) {
+                items.add(LabeledExpression(if (isInfix(operator_.fixity)) "left" else "value", ReferenceExpression(declared.operands[0].text)));
+            }
+            items.add(operator_.form);
+            if (operator_.fixity != OperatorFixity.Suffix) {
+                items.add(LabeledExpression(if (isInfix(operator_.fixity)) "right" else "value", ReferenceExpression(declared.operands[0].text)));
+            }
+            RuleDeclaration rule = RuleDeclaration(name, SequenceExpression(items), operator_.annotations, operator_.line);
+            rule.source = operator_.source;
+            rule.at = operator_.at;
+            // The operand is the table's to check.
+            rule.parts = [RuleDeclaration(name, operator_.form, operator_.annotations, operator_.line)];
+            rule.parts[0].source = operator_.source;
+            rule.parts[0].at = operator_.at;
+            rules.add(rule);
+            Template? template = operator_.template;
+            if (template != null) {
+                Template own = Template(name, template.parts);
+                own.call = template.call;
+                own.source = template.source;
+                own.at = template.at;
+                own.bodyAt = template.bodyAt;
+                templates[name] = own;
+            }
+        }
+    }
+    for (index in 0..declared.names.length) {
+        ReferenceExpression operand = ReferenceExpression(declared.operands[index].text);
+        operand.at = declared.operands[index].at;
+        FgramName name = declared.names[index];
+        RuleDeclaration rule = RuleDeclaration(name.text, OperatorsExpression(name.text, operand, operators), [], declared.source.lineOf(name.at));
+        rule.source = declared.source;
+        rule.at = name.at;
+        rule.shown = declared.shown[index];
+        rules.add(rule);
+    }
+    return rules;
+}
+
+// ---------------------------------------------------------------- what an operator may start with
+
+/// The tokens that an expression may start with.
+class Firsts {
+    var rules: Map<String, RuleDeclaration>;
+    var texts: Set<String>;
+    var names: Set<String>;
+    /// Whether each rule seen can match nothing.
+    var seen: Map<String, Bool> = {};
+
+    init(rules: Map<String, RuleDeclaration>) {
+        this.rules = rules;
+        this.texts = Set<String>();
+        this.names = Set<String>();
+    }
+
+    /// Adds those of an expression; whether it can match nothing.
+    fun addFrom(expression: GrammarExpression): Bool {
+        if (expression is LiteralExpression literal) {
+            this.texts.add(literal.text);
+            return false;
+        }
+        if (expression is ReferenceExpression reference) {
+            RuleDeclaration? rule = this.rules.get(reference.name);
+            if (rule == null) {
+                this.names.add(reference.name);
+                return false;
+            }
+            Bool? known = this.seen.get(reference.name);
+            if (known != null) {
+                return known;
+            }
+            this.seen[reference.name] = false;
+            Bool isNullable = this.addFrom(rule.body);
+            this.seen[reference.name] = isNullable;
+            return isNullable;
+        }
+        if (expression is SequenceExpression sequence) {
+            for (item in sequence.items) {
+                if (!this.addFrom(item)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (expression is ChoiceExpression choice) {
+            var isNullable = false;
+            for (alternative in choice.alternatives) {
+                isNullable = this.addFrom(alternative) || isNullable;
+            }
+            return isNullable;
+        }
+        if (expression is RepeatExpression repetition) {
+            return this.addFrom(repetition.item) || repetition.minimum == 0;
+        }
+        if (expression is LabeledExpression labeled) {
+            return this.addFrom(labeled.item);
+        }
+        if (expression is CutExpression rest) {
+            return this.addFrom(rest.item);
+        }
+        if (expression is OperatorsExpression table) {
+            for (operator_ in table.operators) {
+                if (operator_.fixity == OperatorFixity.Prefix) {
+                    this.addFrom(operator_.form);
+                }
+            }
+            return this.addFrom(table.operand);
+        }
+        return expression is LookaheadExpression;
+    }
+}
+
+/// Fills in which operators of a table each token may start.
+export fun indexOperators(table: OperatorsExpression, rules: Map<String, RuleDeclaration>) {
+    for (operator_ in table.operators) {
+        Firsts firsts = Firsts(rules);
+        firsts.addFrom(operator_.form);
+        OperatorIndex known = if (operator_.fixity == OperatorFixity.Prefix) table.prefixes else table.following;
+        for (text in firsts.texts) {
+            addOperator(known.byText, text, operator_);
+            known.expected["'" + text + "'"] = operator_.level;
+        }
+        for (name in firsts.names) {
+            addOperator(known.byName, name, operator_);
+            known.expected[name] = operator_.level;
+        }
+    }
+}
+
+/// The tightest first, then as written.
+fun addOperator(index: Map<String, List<OperatorDeclaration>>, key: String, added: OperatorDeclaration) {
+    List<OperatorDeclaration>? known = index.get(key);
+    if (known == null) {
+        index[key] = [added];
+        return;
+    }
+    var at = 0;
+    while (at < known.length && known[at].level >= added.level) {
+        at += 1;
+    }
+    insertAt(known, at, added);
+}
+
+/// Two lists of an index as one.
+export fun mergedOperators(one: List<OperatorDeclaration>, other: List<OperatorDeclaration>): List<OperatorDeclaration> {
+    Map<String, List<OperatorDeclaration>> all = {"": one[:]};
+    for (operator_ in other) {
+        if (!one.contains(operator_)) {
+            addOperator(all, "", operator_);
+        }
+    }
+    return all[""];
+}

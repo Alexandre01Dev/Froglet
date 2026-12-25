@@ -17,7 +17,7 @@ import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
 import Workbench.Catalog.{WorkbenchLanguageEntry, GrammarFile, findLanguages, loadGrammar, localGrammar};
 import Workbench.Declaration.{LanguageDeclaration};
-import Workbench.Engine.{lowerDocument};
+import Workbench.Engine.{lowerDocument, includingFolder};
 import Workbench.FgramReader.{FgramProblem};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchCodes};
@@ -106,7 +106,10 @@ export fun runLower(args: CliArguments, file: String): Int {
     GrammarFile read = grammar as GrammarFile;
     LanguageDeclaration? language = read.language;
     if (language == null) {
-        for (problem in read.problems) { cli.eprint("error ${WorkbenchCodes.declaration}: ${problem.message}\n  --> ${id}:${problem.line}:${problem.column}"); }
+        for (problem in read.problems) {
+            String place = if (problem.file == "") id else problem.file;
+            cli.eprint("error ${WorkbenchCodes.declaration}: ${problem.message}\n  --> ${place}:${problem.line}:${problem.column}");
+        }
         if (read.problems.length == 0) { cli.eprint("error ${WorkbenchCodes.declaration}: ${read.problem}"); }
         cli.eprint("error: The declaration of the '${id}' language is refused");
         return 1;
@@ -124,7 +127,7 @@ export fun runLower(args: CliArguments, file: String): Int {
         return 1;
     }
     SourceText source = SourceText.fromCodes((text as FileText).text, (text as FileText).codes, path);
-    LoweredDocument lowered = lowerDocument(declared, source);
+    LoweredDocument lowered = lowerDocument(declared, source, null, if (own == null) null else includingFolder(source));
     if (!lowered.isClean()) {
         List<Diagnostic> shown = [];
         for (problem in lowered.diagnostics) { shown.add(Diagnostic(problem.code, problem.message, path, problem.span, source.getPosition(problem.span.start))); }

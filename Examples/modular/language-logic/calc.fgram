@@ -1,0 +1,23 @@
+// A language of formulas: each one is a function.
+language calc { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "define" "of" "gives" "*" "+"
+    token ID = /[a-z]+/ as variable
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = items:Define+ EOF
+    Define = "define" name:ID "of" input:Input "gives" value:Sum
+    Input = name:ID
+    Value = ID / NUMBER
+}
+operators Sum over Value {
+    left "+" = core.add(left, right)
+    left "*" = core.multiply(left, right)
+}
+lower {
+    File = core.module(items)
+    Define = core.export(core.function(name, input, core.Int, core.return(value)))
+    Input = core.parameter(name, core.Int)
+}

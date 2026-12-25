@@ -1,0 +1,531 @@
+// The checks of Froglet.Workbench/FgramReader.cs, on what a grammar and the files it reads declare together
+// (Workbench/FgramAssembler.flet).
+import Workbench.Declaration.{LanguageDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, SplicePart, EachPart, JoinPart, OperationCall, OperationParameter, OperationDeclaration};
+import Workbench.FgramReader.{FgramProblem, FgramLimits, FgramOperators, RecoverLine, problemIn};
+import Workbench.FgramSource.{FgramSource};
+import Workbench.Operations.{Operations, CallPlace};
+import Workbench.Pattern.{Pattern};
+import Host.Chars.{codeUnitsOf};
+import Host.Files.{readAllText};
+import Host.FileSystem.{fileExists};
+
+/// What a grammar declares, its own file and those it reads put together.
+export class FgramParts {
+    var modes: Map<String, List<TokenDeclaration>> = {};
+    var rules: Map<String, RuleDeclaration> = {};
+    /// The rules of the `open` lines.
+    var opened: Set<String>;
+    /// `Rule /= …`, by rule, in the order they are read.
+    var additions: Map<String, List<RuleDeclaration>> = {};
+    var recovers: Map<String, RecoverLine> = {};
+    /// The tables of operators, each by its names.
+    var tables: Map<String, FgramOperators> = {};
+    /// `operators Name /= …`: those of the grammar that all the others extend first, the grammar's own last.
+    var tableLayers: List<List<FgramOperators>> = [];
+    var lowerings: Map<String, Template> = {};
+    /// By full name, `minic.load`.
+    var operations: Map<String, OperationDeclaration> = {};
+    var start: String = "";
+    var startAt: Int = 0;
+    var runtime: String? = null;
+    var runtimePath: String? = null;
+    var embedded: Bool = false;
+    var moduleForm: Bool = false;
+    /// `source` or `tokens`; "" when it is not given.
+    var layout: String = "";
+    /// The words that are names where no rule asks for them, by mode.
+    var asked: Map<String, List<TokenDeclaration>> = {};
+    /// LanguageDeclaration.words.
+    var words: List<String>;
+
+    init() {
+        this.words = [""];
+        this.opened = Set<String>();
+        this.tableLayers.add(List<FgramOperators>());
+    }
+
+    /// The place of a word in `words`, where it is added once; 0 for none.
+    fun wordNumber(word: String?): Int {
+        if (word == null) {
+            return 0;
+        }
+        Int known = this.words.indexOf(word);
+        if (known < 0) {
+            this.words.add(word);
+        }
+        return if (known < 0) this.words.length - 1 else known;
+    }
+}
+
+/// Refuses what a declaration may not hold: left recursion, a repetition of something that can match nothing, a name
+/// nothing declares.
+export class FgramChecks {
+    var parts: FgramParts;
+    var rules: Map<String, RuleDeclaration>;
+    var grammar: FgramSource;
+    var problems: List<FgramProblem>;
+    var nullableRules: Set<String>? = null;
+    var operations: Operations;
+
+    init(parts: FgramParts, grammar: FgramSource, problems: List<FgramProblem>) {
+        this.parts = parts;
+        this.rules = parts.rules;
+        this.grammar = grammar;
+        this.problems = problems;
+        this.operations = Operations(
+            fun(source: FgramSource, line: Int, message: String, at: Int): Void { this.problemOnLine(source, line, message, at); },
+            fun(path: List<String>): Bool => this.isKnownPath(path),
+            fun(template: Template, place: CallPlace): Void { this.checkQuoted(template, place); });
+        for (name in parts.operations) {
+            this.operations.add(parts.operations[name]);
+        }
+    }
+
+    /// A problem of a whole line, about the text written at `at`; `source` is null for the grammar's own file.
+    fun problemOnLine(source: FgramSource?, line: Int, message: String, at: Int) {
+        if (this.problems.length < FgramLimits.maximumProblems) {
+            this.problems.add(problemIn(source ?? this.grammar, line, 1, message, at));
+        }
+    }
+
+    fun checkDeclaration() {
+        FgramParts parts = this.parts;
+        if (!parts.modes.containsKey(LanguageDeclaration.defaultMode)) {
+            this.problemOnLine(null, 1, "the file declares no tokens block", 0);
+        }
+        for (mode in parts.modes) {
+            for (token in parts.modes[mode]) {
+                String target = token.target ?? "";
+                if (token.action != ModeAction.Push) {
+                    continue;
+                }
+                FgramSource source = token.source ?? this.grammar;
+                if (!parts.modes.containsKey(target)) {
+                    this.problemOnLine(source, source.lineOf(token.at), "push " + target + ": no mode is named '" + target + "'", token.at);
+                    continue;
+                }
+                String? until = token.until;
+                TokenDeclaration? closing = null;
+                for (other in parts.modes[target]) {
+                    closing = if (until != null && closing == null && other.literal == until) other else closing;
+                }
+                if (until != null && (closing == null || closing.skip || closing.action != ModeAction.NoChange)) {
+                    this.problemOnLine(source, source.lineOf(token.at), "push " + target + " until \"" + until + "\": " + (if (closing == null) "the mode reads no token \"" + until + "\"" else "that token is skipped, or changes the mode by itself"), token.at);
+                }
+            }
+        }
+        for (mode in parts.asked) {
+            for (word in parts.asked[mode]) {
+                this.checkWord(word, mode);
+            }
+        }
+        String? runtimePath = parts.runtimePath;
+        // A folder exists too, but is no file to include.
+        if (runtimePath != null && (!fileExists(runtimePath) || readAllText(runtimePath) == null)) {
+            this.problemOnLine(null, 1, "the runtime '" + (parts.runtime ?? "") + "' does not exist in the language's folder", 0);
+        }
+        if (!this.rules.containsKey(parts.start)) {
+            this.problemOnLine(null, 1, "the start rule '" + parts.start + "' is not declared", parts.startAt);
+        }
+
+        Set<String> tokenNames = Set<String>();
+        Set<String> literals = Set<String>();
+        Set<String> frogletTokens = Set<String>();
+        for (mode in parts.modes) {
+            for (token in parts.modes[mode]) {
+                tokenNames.add(token.name);
+                String? literal = token.literal;
+                if (literal != null) {
+                    literals.add(literal);
+                }
+                if (token.action == ModeAction.PushFroglet) {
+                    frogletTokens.add(token.target ?? "");
+                }
+            }
+        }
+        for (mode in parts.asked) {
+            for (word in parts.asked[mode]) {
+                literals.add(word.name);
+            }
+        }
+        for (name in this.rules) {
+            this.checkRule(this.rules[name], tokenNames, literals, frogletTokens);
+        }
+        for (rule in parts.recovers) {
+            RecoverLine recover = parts.recovers[rule];
+            if (!this.rules.containsKey(rule)) {
+                this.problemOnLine(recover.source, recover.line, "recover " + rule + ": no rule is named '" + rule + "'", recover.at);
+            }
+            if (!tokenNames.contains(recover.until) && !literals.contains(recover.until)) {
+                this.problemOnLine(recover.source, recover.line, "recover " + rule + " until " + recover.until + ": no token is named or reads '" + recover.until + "'", recover.at);
+            }
+        }
+        for (owner in parts.lowerings) {
+            this.checkTemplate(parts.lowerings[owner], tokenNames);
+        }
+        for (name in parts.operations) {
+            // Those of frog are checked by its tests.
+            if (!parts.operations[name].source.isShipped) {
+                this.operations.checkOperation(parts.operations[name]);
+            }
+        }
+        this.checkLeftRecursion();
+    }
+
+    /// Whether a path that starts with no label names something.
+    fun isKnownPath(path: List<String>): Bool {
+        String first = path[0];
+        return this.rules.containsKey(first) || first == "runtime" || first == "text" || (first == "file" && path.length == 2 && path[1] == "name");
+    }
+
+    /// Writes each operation that a template cites as the parts it stands for.
+    fun expandTemplates() {
+        Map<String, Template> lowerings = {};
+        for (owner in this.parts.lowerings) {
+            Template template = this.parts.lowerings[owner];
+            lowerings[owner] = if (template.call == null) template else this.operations.expand(template, this.placeOf(template));
+        }
+        this.parts.lowerings = lowerings;
+    }
+
+    fun placeOf(template: Template): CallPlace {
+        FgramSource source = template.source ?? this.grammar;
+        CallPlace place = CallPlace("lower " + template.owner + ": ", source, source.lineOf(template.at));
+        place.wanted = "no label of '" + template.owner + "', no rule, nor file.name, runtime or text";
+        RuleDeclaration? rule = this.rules.get(template.owner);
+        if (rule != null) {
+            place.countLabels(rule.body);
+        }
+        return place;
+    }
+
+    /// A word that is a name elsewhere is read by the token of names.
+    fun checkWord(word: TokenDeclaration, mode: String) {
+        List<Int> codes = codeUnitsOf(word.name);
+        TokenDeclaration? reads = null;
+        for (token in this.parts.modes[mode]) {
+            Pattern? pattern = token.pattern;
+            if (token.literal == word.name) {
+                return;
+            }
+            if (reads == null && pattern != null && pattern.matchLength(codes, 0) == codes.length) {
+                reads = token;
+            }
+        }
+        if (reads == null || reads.skip) {
+            FgramSource source = word.source ?? this.grammar;
+            this.problemOnLine(source, source.lineOf(word.at), "words \"" + word.name + "\": " + (if (reads == null) "no token of the mode " + mode + " reads it as a name" else "'" + reads.name + "' skips it") + "; keywords reads a word everywhere", word.at);
+        }
+    }
+
+    fun checkRule(rule: RuleDeclaration, tokenNames: Set<String>, literals: Set<String>, frogletTokens: Set<String>) {
+        String place = "in rule '" + rule.name + "': ";
+        for (part in rule.writtenParts()) {
+            List<GrammarExpression> all = [];
+            FgramChecks.collectExpressions(part.body, all);
+            for (expression in all) {
+                if (expression is ReferenceExpression reference) {
+                    String name = reference.name;
+                    if (name != "EOF" && !this.rules.containsKey(name) && !tokenNames.contains(name) && !frogletTokens.contains(name)) {
+                        this.problemOnLine(part.source, part.line, place + "'" + name + "' is neither a rule nor a token", reference.at);
+                    }
+                } else if (expression is LiteralExpression literal) {
+                    if (!literals.contains(literal.text)) {
+                        this.problemOnLine(part.source, part.line, place + "no token reads \"" + literal.text + "\"", literal.at);
+                    }
+                } else if (expression is OperatorsExpression table) {
+                    this.checkTable(table);
+                } else if (expression is RepeatExpression repetition) {
+                    if (repetition.unbounded && this.isNullable(repetition.item)) {
+                        this.problemOnLine(part.source, part.line, place + "a repetition of something that can match nothing would never end", part.at);
+                    }
+                }
+            }
+        }
+        Set<String> labels = if (rule.annotations.length == 0) Set<String>() else FgramChecks.labelsOf(rule.body);
+        for (annotation in rule.annotations) {
+            String? label = null;
+            String? detail = null;
+            if (annotation is DefineAnnotation define) {
+                label = define.label;
+            } else if (annotation is RefAnnotation reference) {
+                label = reference.label;
+            } else if (annotation is NodeAnnotation node) {
+                label = node.outline;
+                detail = node.detail;
+            }
+            if (label != null && !labels.contains(label)) {
+                this.problemOnLine(rule.source, rule.line, place + "no element is labelled '" + label + "'", rule.at);
+            }
+            if (detail != null && !labels.contains(detail)) {
+                this.problemOnLine(rule.source, rule.line, place + "no element is labelled '" + detail + "'", rule.at);
+            }
+        }
+    }
+
+    fun checkTable(table: OperatorsExpression) {
+        for (operator_ in table.operators) {
+            RuleDeclaration rule = this.rules[operator_.name];
+            if (this.isNullable(operator_.form)) {
+                this.problemOnLine(rule.source, rule.line, "in rule '" + rule.name + "': an operator that can match nothing would never end", rule.at);
+            }
+            Set<String> labels = FgramChecks.labelsOf(operator_.form);
+            for (name in ["left", "right", "value"]) {
+                if (labels.contains(name)) {
+                    this.problemOnLine(rule.source, rule.line, "in rule '" + rule.name + "': '" + name + "' names an operand, not a part of the operator", rule.at);
+                }
+            }
+        }
+    }
+
+    fun checkTemplate(template: Template, tokenNames: Set<String>) {
+        String owner = template.owner;
+        FgramSource source = template.source ?? this.grammar;
+        Int line = source.lineOf(template.at);
+        if (!this.rules.containsKey(owner) && !tokenNames.contains(owner)) {
+            this.problemOnLine(source, line, "lower " + owner + ": no rule or token is named '" + owner + "'", template.at);
+            return;
+        }
+        OperationCall? call = template.call;
+        if (call != null) {
+            this.operations.checkCall(call, this.placeOf(template), "");
+            return;
+        }
+        RuleDeclaration? ownerRule = this.rules.get(owner);
+        Set<String> labels = if (ownerRule != null) FgramChecks.labelsOf(ownerRule.body) else Set<String>();
+        String wanted = "no label of '" + owner + "', no rule, nor file.name, runtime or text";
+        this.checkParts(template, "lower " + owner + ": ", wanted, source, line, fun(path: List<String>): Bool => labels.contains(path[0]) || this.isKnownPath(path));
+    }
+
+    /// The paths of a quoted template name something: `isKnown` says it.
+    fun checkParts(template: Template, place: String, wanted: String, source: FgramSource, line: Int, isKnown: fun(List<String>): Bool) {
+        // The number of the splice, from 0.
+        var splice = -1;
+        for (written in template.parts) {
+            var part = written;
+            if (written is JoinPart join) {
+                part = join.groups[0][0];
+            }
+            List<String> path = [];
+            var isSplice = false;
+            if (part is SplicePart one) {
+                path = one.path;
+                isSplice = true;
+            } else if (part is EachPart each) {
+                path = each.path;
+            } else {
+                continue;
+            }
+            splice += 1;
+            Bool known = (isSplice && path.length == 2 && path[0] == "local") || isKnown(path);
+            if (!known) {
+                this.problemOnLine(source, line, place + "'" + path.join(".") + "' names " + wanted, source.spliceAt(template.bodyAt, splice));
+            }
+            if (known && path[0] == "runtime" && this.parts.runtime == null) {
+                this.problemOnLine(source, line, place + "{runtime} needs runtime = \"…\" in the language block", source.spliceAt(template.bodyAt, splice));
+            }
+        }
+    }
+
+    /// A quoted text in a call, or the body of an operation.
+    fun checkQuoted(template: Template, place: CallPlace) {
+        List<OperationParameter>? parameters = place.parameters;
+        this.checkParts(template, place.shown, if (parameters == null) place.wanted else "no parameter", place.source, place.line,
+            fun(path: List<String>): Bool => if (place.labels.containsKey(path[0])) parameters == null || path.length == 1 else parameters == null && this.isKnownPath(path));
+    }
+
+    fun checkLeftRecursion() {
+        Map<String, List<String>> leftmost = {};
+        List<String> names = [];
+        for (name in this.rules) {
+            names.add(name);
+            List<String> found = [];
+            this.collectLeftmost(this.rules[name].body, found);
+            found.sort();
+            leftmost[name] = found;
+        }
+        names.sort();
+        Set<String> done = Set<String>();
+        List<String> stack = [];
+        for (name in names) {
+            if (this.findCycle(name, leftmost, done, stack)) {
+                return;
+            }
+        }
+    }
+
+    fun findCycle(rule: String, leftmost: Map<String, List<String>>, done: Set<String>, stack: List<String>): Bool {
+        Int index = stack.indexOf(rule);
+        if (index >= 0) {
+            List<String> cycle = stack[index:];
+            cycle.add(rule);
+            RuleDeclaration first = this.rules[rule];
+            this.problemOnLine(first.source, first.line, "left recursion: " + cycle.join(" -> ") + " (use * or an operator table)", first.at);
+            return true;
+        }
+        if (done.contains(rule)) {
+            return false;
+        }
+        done.add(rule);
+        stack.add(rule);
+        for (called in leftmost[rule]) {
+            if (this.findCycle(called, leftmost, done, stack)) {
+                return true;
+            }
+        }
+        stack.pop();
+        return false;
+    }
+
+    /// The rules an expression may call before it consumes a token, each once.
+    fun collectLeftmost(expression: GrammarExpression, found: List<String>) {
+        if (expression is SequenceExpression sequence) {
+            for (item in sequence.items) {
+                this.collectLeftmost(item, found);
+                if (!this.isNullable(item)) {
+                    break;
+                }
+            }
+        } else if (expression is ChoiceExpression choice) {
+            for (alternative in choice.alternatives) {
+                this.collectLeftmost(alternative, found);
+            }
+        } else if (expression is RepeatExpression repetition) {
+            this.collectLeftmost(repetition.item, found);
+        } else if (expression is LookaheadExpression lookahead) {
+            this.collectLeftmost(lookahead.item, found);
+        } else if (expression is LabeledExpression labeled) {
+            this.collectLeftmost(labeled.item, found);
+        } else if (expression is CutExpression rest) {
+            this.collectLeftmost(rest.item, found);
+        } else if (expression is OperatorsExpression table) {
+            this.collectLeftmost(table.operand, found);
+            for (operator_ in table.operators) {
+                if (operator_.fixity == OperatorFixity.Prefix || this.isNullable(table.operand)) {
+                    this.collectLeftmost(operator_.form, found);
+                }
+            }
+        } else if (expression is ReferenceExpression reference) {
+            if (this.rules.containsKey(reference.name) && !found.contains(reference.name)) {
+                found.add(reference.name);
+            }
+        }
+    }
+
+    /// Whether an expression can match without consuming a token, with the rules that can (a fixpoint).
+    fun isNullable(expression: GrammarExpression): Bool {
+        Set<String>? known = this.nullableRules;
+        if (known != null) {
+            return FgramChecks.nullableGiven(expression, known);
+        }
+        // A rule is nullable when its body is, given the rules already known to be: grow the set until it stops.
+        Set<String> nullable = Set<String>();
+        var grew = true;
+        while (grew) {
+            grew = false;
+            for (name in this.rules) {
+                if (!nullable.contains(name) && FgramChecks.nullableGiven(this.rules[name].body, nullable)) {
+                    nullable.add(name);
+                    grew = true;
+                }
+            }
+        }
+        this.nullableRules = nullable;
+        return FgramChecks.nullableGiven(expression, nullable);
+    }
+
+    static fun nullableGiven(expression: GrammarExpression, nullableRules: Set<String>): Bool {
+        if (expression is SequenceExpression sequence) {
+            for (item in sequence.items) {
+                if (!FgramChecks.nullableGiven(item, nullableRules)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (expression is ChoiceExpression choice) {
+            for (alternative in choice.alternatives) {
+                if (FgramChecks.nullableGiven(alternative, nullableRules)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (expression is RepeatExpression repetition) {
+            return repetition.minimum == 0 || FgramChecks.nullableGiven(repetition.item, nullableRules);
+        }
+        if (expression is LookaheadExpression) {
+            return true;
+        }
+        if (expression is LabeledExpression labeled) {
+            return FgramChecks.nullableGiven(labeled.item, nullableRules);
+        }
+        if (expression is CutExpression rest) {
+            return FgramChecks.nullableGiven(rest.item, nullableRules);
+        }
+        if (expression is ReferenceExpression reference) {
+            return nullableRules.contains(reference.name);
+        }
+        if (expression is OperatorsExpression table) {
+            return FgramChecks.nullableGiven(table.operand, nullableRules);
+        }
+        return false;
+    }
+
+    /// The expression and everything in it, parents first; what a list repeats, once.
+    static fun collectExpressions(expression: GrammarExpression, all: List<GrammarExpression>) {
+        all.add(expression);
+        if (expression is SequenceExpression sequence) {
+            for (item in sequence.items) {
+                FgramChecks.collectExpressions(item, all);
+            }
+        } else if (expression is ChoiceExpression choice) {
+            for (alternative in choice.alternatives) {
+                FgramChecks.collectExpressions(alternative, all);
+            }
+        } else if (expression is RepeatExpression repetition) {
+            GrammarExpression item = repetition.item;
+            if (item is SequenceExpression sequence) {
+                if (repetition.isList) {
+                    item = sequence.items[0];
+                }
+            }
+            FgramChecks.collectExpressions(item, all);
+        } else if (expression is LookaheadExpression lookahead) {
+            FgramChecks.collectExpressions(lookahead.item, all);
+        } else if (expression is LabeledExpression labeled) {
+            FgramChecks.collectExpressions(labeled.item, all);
+        } else if (expression is CutExpression rest) {
+            FgramChecks.collectExpressions(rest.item, all);
+        } else if (expression is OperatorsExpression table) {
+            FgramChecks.collectExpressions(table.operand, all);
+        }
+    }
+
+    static fun labelsOf(expression: GrammarExpression): Set<String> {
+        Set<String> labels = Set<String>();
+        FgramChecks.collectLabels(expression, labels);
+        return labels;
+    }
+
+    static fun collectLabels(expression: GrammarExpression, labels: Set<String>) {
+        if (expression is LabeledExpression labeled) {
+            labels.add(labeled.label);
+            FgramChecks.collectLabels(labeled.item, labels);
+        } else if (expression is SequenceExpression sequence) {
+            for (item in sequence.items) {
+                FgramChecks.collectLabels(item, labels);
+            }
+        } else if (expression is ChoiceExpression choice) {
+            for (alternative in choice.alternatives) {
+                FgramChecks.collectLabels(alternative, labels);
+            }
+        } else if (expression is RepeatExpression repetition) {
+            FgramChecks.collectLabels(repetition.item, labels);
+        } else if (expression is LookaheadExpression lookahead) {
+            FgramChecks.collectLabels(lookahead.item, labels);
+        } else if (expression is CutExpression rest) {
+            FgramChecks.collectLabels(rest.item, labels);
+        }
+    }
+}

@@ -25,7 +25,6 @@ import Text.FletSourceMap.{FletSourceMap};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Workbench.Declaration.{LanguageDeclaration, SplicePart, Template, TemplatePart, TextPart, TokenDeclaration};
-import Workbench.Engine.{lowerDocument};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.WorkbenchBinder.{WorkbenchDefinition};
 import Workbench.WorkbenchEditor.{WorkbenchColour, WorkbenchCompletion, WorkbenchFold, WorkbenchRename, WorkbenchSymbol, annotatesNodes, coloursOf, completionsAt, definitionAt, expectedAt, foldsOf, nameHover, newNameProblem, placesNaming, readsAs, referenceAt, referredKinds, renameNamed, symbolsOf, tokenIndexAt};
@@ -466,7 +465,7 @@ fun probe(file: LanguageFile, offset: Int, expected: List<ExpectedTerminal>, wor
         String? word = probeWord(document.language, terminal.terminal);
         for (ending in if (word == null) List<String>() else endings) {
             String written = text.substring(0, typed.start) + (word ?? "") + ending + text.substring(typed.end());
-            LoweredDocument lowered = lowerDocument(document.language, SourceText.from(written, file.path));
+            LoweredDocument lowered = file.language.lower(document.language, SourceText.from(written, file.path));
             workspace.asked.add(lowered);
             ParsedFile? module = loweredModule(lowered, file.path, file.language.isInstalled);
             LoweredSource? places = module?.lowered;
@@ -494,7 +493,7 @@ fun holeTyped(file: LanguageFile, offset: Int, workspace: LspWorkspace): Probed?
         String closers = missingClosers(text.substring(opened, offset - opened));
         String until = document.language.tokensByName.get(openerAt(document, opened))?.until ?? "";
         for (ending in [closers, closers + until]) {
-            LoweredDocument lowered = lowerDocument(document.language, SourceText.from(typed + ending + text.substring(offset), file.path));
+            LoweredDocument lowered = file.language.lower(document.language, SourceText.from(typed + ending + text.substring(offset), file.path));
             workspace.asked.add(lowered);
             ParsedFile? module = loweredModule(lowered, file.path, file.language.isInstalled);
             List<Int> at = module?.lowered?.generatedAt(offset) ?? List<Int>();

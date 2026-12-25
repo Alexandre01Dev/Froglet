@@ -1,0 +1,12 @@
+// The pieces of grammar shipped with frog, as texts. This one holds none, so that the sources compile without
+// Tools/FrogCliSelfHost/assemble.sh, which writes the module from Bundled/froglet.grammar/ in its place.
+
+/// The text of the piece `name` (`flet-if.fgram`), or null.
+export fun shippedPiece(name: String): String? {
+    return null;
+}
+
+/// The names of the pieces, sorted.
+export fun shippedPieceNames(): List<String> {
+    return List<String>();
+}

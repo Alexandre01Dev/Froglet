@@ -6,15 +6,15 @@ import Workbench.WorkbenchBinder.{WorkbenchBinder, WorkbenchBinding};
 import Workbench.WorkbenchLowerer.{WorkbenchLowerer, LoweredText};
 import Workbench.LoweredDocument.{LoweredDocument, withoutBrackets};
 import Workbench.DataLowering.{lowerData, outputCapFor};
-import Workbench.TextTools.{relativeInclude};
 import Extensions.FletFreshNames.{FletFreshNames};
 import Text.SourceText.{SourceText};
 import Text.FletSourceMap.{FletSourceMap};
-import Host.FileSystem.{getFileNameWithoutExtension};
+import Host.FileSystem.{combine, getDirectoryName, getFileNameWithoutExtension, getFullPath};
 
 /// Lowers a source file of a declared language: lexing, parsing, binding, lowering. Pure: the same declaration and
-/// text give the same document. `names` is the module's allocator of fresh names, when it has one already.
-export fun lowerDocument(language: LanguageDeclaration, source: SourceText, names: FletFreshNames? = null): LoweredDocument {
+/// text give the same document. `names` is the module's allocator of fresh names, when it has one already. `folder` is the
+/// one that the lowered text is compiled in; null for the folder of `generatedPath`.
+export fun lowerDocument(language: LanguageDeclaration, source: SourceText, names: FletFreshNames? = null, folder: String? = null): LoweredDocument {
     LoweredDocument document = LoweredDocument(language, source);
     String? format = language.dataFormat;
     if (format != null) {
@@ -33,18 +33,18 @@ export fun lowerDocument(language: LanguageDeclaration, source: SourceText, name
     document.definitions = binding.definitions;
     document.references = binding.references;
 
-    String? runtimePath = language.runtimePath;
-    String? runtimeInclude = null;
-    if (runtimePath != null) {
-        runtimeInclude = "../" + relativeInclude(language.folder, runtimePath);
-    }
     String fileName = getFileNameWithoutExtension(withoutBrackets(source.filePath));
     // The cap is spent as the lowering writes, so a runaway template stops early instead of filling memory.
-    WorkbenchLowerer lowerer = WorkbenchLowerer(language, lexed.tokens, document.diagnostics, fileName, runtimeInclude, outputCapFor(source.length()), names ?? FletFreshNames(source));
+    WorkbenchLowerer lowerer = WorkbenchLowerer(language, lexed, source, document.diagnostics, fileName, folder ?? combine(language.folder, ".lowered"), outputCapFor(source.length()), names ?? FletFreshNames(source));
     LoweredText? lowered = lowerer.lowerRoot(root);
     if (lowered != null) {
         document.froglet = lowered.text;
         document.map = FletSourceMap(document.generatedPath, source, lowered.segments);
     }
     return document;
+}
+
+/// The folder of a file, where the Froglet written for it is compiled when it stands in its place.
+export fun includingFolder(source: SourceText): String {
+    return getDirectoryName(getFullPath(source.filePath)) ?? "";
 }

@@ -3,7 +3,10 @@
 // - C# records become classes with positional constructors (GAPS.md §4). Expression and Annotation are
 //   GrammarExpression and GrammarAnnotation, ModeAction.None is NoChange.
 // - A token's Regex is a Pattern (Workbench/Pattern.flet). A literal token keeps its code units beside its text.
+// - Not in the C#: what a grammar cut into pieces needs (Workbench/FgramAssembler.flet), where each declaration is written
+//   (`source`, `at`) and the word a piece has for a token that an include reads with another one (`written`).
 import Workbench.Pattern.{Pattern};
+import Workbench.FgramSource.{FgramSource};
 import Host.Chars.{codeUnitsOf};
 
 /// A language read from its .fgram file: tokens and modes, rules with their binding and node annotations, recovery
@@ -20,6 +23,14 @@ export class LanguageDeclaration {
     var version: String = "0.0.0";
     /// The rule a whole file must match.
     var start: String = "";
+    /// `layout = source`: what has no template is written as it was, with the text between its tokens.
+    var keepsLayout: Bool = false;
+    /// The words written in place of others, from 1; the first is empty.
+    var words: List<String> = [];
+    /// The words of the `words` lines, which are names where no rule asks for them, each with its semantic-token type.
+    var asked: Map<String, String> = {};
+    /// What a message says of the tokens that have a `named`: by name, and by text between single quotes.
+    var shownTokens: Map<String, String> = {};
     /// The folder of the declaration (its language.json and .fgram).
     var folder: String = "";
     /// The absolute path of the Froglet runtime module the templates include, if any.
@@ -28,6 +39,8 @@ export class LanguageDeclaration {
     var extensions: List<String> = [];
     var modes: Map<String, ModeDeclaration> = {};
     var rules: Map<String, RuleDeclaration> = {};
+    /// The operators of every table, by the name of their nodes.
+    var operators: Map<String, OperatorDeclaration> = {};
     /// `recover Rule until TOKEN`, by rule name.
     var recovers: Map<String, String> = {};
     /// The lowering templates, by rule or token name.
@@ -42,6 +55,29 @@ export class LanguageDeclaration {
         this.folder = folder;
         this.extensions = extensions;
         this.literalTexts = Set<String>();
+    }
+
+    /// The closing token of the first recoverable rule a repetition's body may start with.
+    fun recoveryFor(body: GrammarExpression): String? {
+        if (body is ReferenceExpression reference) {
+            return this.recovers.get(reference.name);
+        }
+        if (body is LabeledExpression labeled) {
+            return this.recoveryFor(labeled.item);
+        }
+        if (body is ChoiceExpression choice) {
+            for (alternative in choice.alternatives) {
+                String? until = this.recoveryFor(alternative);
+                if (until != null) {
+                    return until;
+                }
+            }
+            return null;
+        }
+        if (body is SequenceExpression sequence) {
+            return this.recoveryFor(sequence.items[0]);
+        }
+        return null;
     }
 }
 
@@ -69,13 +105,26 @@ export class TokenDeclaration {
     var isKeyword: Bool = false;
     /// The semantic-token type (`as keyword`).
     var semanticType: String? = null;
+    /// `named "a type"`: what a message says it expects, in place of the token's name or text.
+    var shown: String? = null;
     /// Optional editor completion vocabulary for this token. Does not affect matching or lowering.
     var completionLanguage: String? = null;
     var action: ModeAction;
     /// The mode pushed (Push) or the Froglet entry (PushFroglet).
     var target: String? = null;
-    /// For PushFroglet: the text that closes the Froglet at nesting depth zero.
+    /// For PushFroglet: the text that closes the Froglet at nesting depth zero. For Push: the token that ends the mode.
     var until: String? = null;
+    /// For Push: what `until` answers inside the mode, `{` for `}`; null for nothing.
+    var opening: String? = null;
+    /// The /pattern/ as written.
+    var patternText: String = "";
+    /// `not before /[…]/`: the character that may not follow it.
+    var notBefore: Pattern? = null;
+    var notBeforeText: String = "";
+    /// The piece's own word when an include reads another one: `if` for a token read as `when`.
+    var written: String? = null;
+    var source: FgramSource? = null;
+    var at: Int = 0;
 
     init(name: String, literal: String?, pattern: Pattern?) {
         this.name = name;
@@ -88,18 +137,39 @@ export class TokenDeclaration {
     }
 }
 
-/// A rule: its PEG expression and its annotations.
+/// A rule: its PEG expression and its annotations. One that several files make (`Rule /= …`) has its `parts`, the
+/// declarations as written, in the order they are tried.
 export class RuleDeclaration {
     var name: String = "";
     var body: GrammarExpression;
     var annotations: List<GrammarAnnotation> = [];
     var line: Int = 0;
+    /// `Rule named "a type" = …`: what a message says it expects where nothing of the rule was read.
+    var shown: String? = null;
+    /// `Rule /= …`: alternatives added to the rule.
+    var adds: Bool = false;
+    var parts: List<RuleDeclaration> = [];
+    var source: FgramSource? = null;
+    var at: Int = 0;
 
     init(name: String, body: GrammarExpression, annotations: List<GrammarAnnotation>, line: Int) {
         this.name = name;
         this.body = body;
         this.annotations = annotations;
         this.line = line;
+    }
+
+    fun writtenParts(): List<RuleDeclaration> {
+        return if (this.parts.length == 0) [this] else this.parts;
+    }
+
+    fun withBody(body: GrammarExpression): RuleDeclaration {
+        RuleDeclaration made = RuleDeclaration(this.name, body, this.annotations, this.line);
+        made.parts = this.writtenParts();
+        made.shown = this.shown;
+        made.source = this.source;
+        made.at = this.at;
+        return made;
     }
 }
 
@@ -128,11 +198,24 @@ export class RepeatExpression extends GrammarExpression {
     var item: GrammarExpression;
     var minimum: Int = 0;
     var unbounded: Bool = false;
+    /// The end of a list, `A % ","` being `A ("," A)*`: what stands after the separator is what stands before the repetition.
+    var isList: Bool = false;
+    /// For a repetition that recovers and that nothing sure stands after in its rule: what may follow it, to know its end.
+    var after: List<GrammarExpression>? = null;
 
     init(item: GrammarExpression, minimum: Int, unbounded: Bool) {
         this.item = item;
         this.minimum = minimum;
         this.unbounded = unbounded;
+    }
+}
+
+/// What follows a `^`, the last item of its sequence: when it fails, no other alternative is tried.
+export class CutExpression extends GrammarExpression {
+    var item: GrammarExpression;
+
+    init(item: GrammarExpression) {
+        this.item = item;
     }
 }
 
@@ -150,6 +233,7 @@ export class LookaheadExpression extends GrammarExpression {
 export class LabeledExpression extends GrammarExpression {
     var label: String = "";
     var item: GrammarExpression;
+    var at: Int = 0;
 
     init(label: String, item: GrammarExpression) {
         this.label = label;
@@ -160,6 +244,10 @@ export class LabeledExpression extends GrammarExpression {
 /// A rule, a token by name, `froglet.expression` and the like, or `EOF`.
 export class ReferenceExpression extends GrammarExpression {
     var name: String = "";
+    var at: Int = 0;
+    /// As a literal's.
+    var written: String? = null;
+    var word: Int = 0;
 
     init(name: String) {
         this.name = name;
@@ -169,10 +257,63 @@ export class ReferenceExpression extends GrammarExpression {
 /// A quoted literal: any token whose text is this text.
 export class LiteralExpression extends GrammarExpression {
     var text: String = "";
+    var at: Int = 0;
+    /// What the lowering writes for the token read here when an include changed words, and its place in the language's
+    /// `words`; null and 0: the token as it is.
+    var written: String? = null;
+    var word: Int = 0;
 
     init(text: String) {
         this.text = text;
     }
+}
+
+/// How an operator stands: between two operands (Left: `a - b - c` is `(a - b) - c`; Right: `a ^ b ^ c` is `a ^ (b ^ c)`;
+/// Alone: it does not follow itself), before one, or after one.
+export enum OperatorFixity { Left, Right, Alone, Prefix, Suffix }
+
+/// An operator of a table. The node of `a + b` is named `Sum "+"` and holds its operands, labelled `left` and `right`, or
+/// `value` for a prefix and a suffix, with what `form` read between them.
+export class OperatorDeclaration {
+    var name: String = "";
+    var fixity: OperatorFixity;
+    /// From 0, the level read last (`||`), up to the one read first.
+    var level: Int = 0;
+    var form: GrammarExpression;
+
+    init(name: String, fixity: OperatorFixity, level: Int, form: GrammarExpression) {
+        this.name = name;
+        this.fixity = fixity;
+        this.level = level;
+        this.form = form;
+    }
+}
+
+/// The body of a rule that `operators Sum over Atom { … }` makes.
+export class OperatorsExpression extends GrammarExpression {
+    /// The rule's.
+    var name: String = "";
+    var operand: GrammarExpression;
+    /// The loosest first.
+    var operators: List<OperatorDeclaration> = [];
+    var prefixes: OperatorIndex;
+    var following: OperatorIndex;
+
+    init(name: String, operand: GrammarExpression, operators: List<OperatorDeclaration>) {
+        this.name = name;
+        this.operand = operand;
+        this.operators = operators;
+        this.prefixes = OperatorIndex();
+        this.following = OperatorIndex();
+    }
+}
+
+/// Which operators may start with a token, the tightest first: by the token's text and by its name.
+export class OperatorIndex {
+    var byText: Map<String, List<OperatorDeclaration>> = {};
+    var byName: Map<String, List<OperatorDeclaration>> = {};
+    /// For a message: what they start with (`'+'`, `NAME`), and the tightest level of those that do.
+    var expected: Map<String, Int> = {};
 }
 
 /// An annotation after a rule.
@@ -235,6 +376,12 @@ export class NodeAnnotation extends GrammarAnnotation {
 export class Template {
     var owner: String = "";
     var parts: List<TemplatePart> = [];
+    var source: FgramSource? = null;
+    /// Where its owner, and its quoted text, are written.
+    var at: Int = 0;
+    var bodyAt: Int = 0;
+    /// Written in place of a quoted text: `core.loop(test, steps)`. The parts are then what it stands for.
+    var call: OperationCall? = null;
 
     init(owner: String, parts: List<TemplatePart>) {
         this.owner = owner;
@@ -277,5 +424,134 @@ export class EachPart extends TemplatePart {
         this.path = path;
         this.separator = separator;
         this.empty = empty;
+    }
+}
+
+/// `{path before "…" after "…" or "…"}`, `{each path sep "…" before "…" after "…" or "…"}`, and what an operation makes of
+/// several arguments: the groups that write something, `separator` between them, `before` and `after` around them all, or
+/// `empty` when none does.
+export class JoinPart extends TemplatePart {
+    var groups: List<List<TemplatePart>> = [];
+    var separator: String = "";
+    var before: String = "";
+    var after: String = "";
+    var empty: String? = null;
+    /// The Froglet type that the whole is checked to be of.
+    var type: String? = null;
+
+    init(groups: List<List<TemplatePart>>, separator: String, before: String, after: String, empty: String?) {
+        this.groups = groups;
+        this.separator = separator;
+        this.before = before;
+        this.after = after;
+        this.empty = empty;
+    }
+}
+
+/// `from "robot.flet"`: the name that the module has in the lowered file, which includes it once.
+export class ModulePart extends TemplatePart {
+    /// As written, from the folder of the file that names it.
+    var written: String = "";
+    var at: Int = 0;
+    /// Its full path, known once the grammar is read.
+    var path: String = "";
+
+    init(written: String, at: Int) {
+        this.written = written;
+        this.at = at;
+    }
+}
+
+/// `core.loop(test, steps)`.
+export class OperationCall {
+    var library: String = "";
+    var name: String = "";
+    var arguments: List<OperationArgument> = [];
+    var at: Int = 0;
+
+    init(library: String, name: String, at: Int) {
+        this.library = library;
+        this.name = name;
+        this.at = at;
+    }
+
+    fun fullName(): String {
+        return this.library + "." + this.name;
+    }
+}
+
+/// An argument: a path (`test`, `Rule.label`, or an operation without parentheses, `core.Int`), a call, or a quoted
+/// template; `name` when it says which parameter it is for (`other: steps`).
+export class OperationArgument {
+    var name: String? = null;
+    var path: List<String> = [];
+    var call: OperationCall? = null;
+    var template: Template? = null;
+    var at: Int = 0;
+
+    init(at: Int) {
+        this.at = at;
+    }
+}
+
+/// `body: Statements`, `other: Statements?`, `items: Expression*`.
+export class OperationParameter {
+    var name: String = "";
+    /// Expression, Statements, Type, Name, Text or Element.
+    var kind: String = "";
+    var isOptional: Bool = false;
+    var isMany: Bool = false;
+    var at: Int = 0;
+
+    init(name: String, kind: String, at: Int) {
+        this.name = name;
+        this.kind = kind;
+        this.at = at;
+    }
+
+    /// Whether it takes any number of things, and what stands between them where it is written `{name}`.
+    fun isList(): Bool {
+        return this.isMany || this.kind == "Statements";
+    }
+
+    fun separator(): String {
+        return if (this.kind == "Statements") "\n" else ", ";
+    }
+
+    fun shown(): String {
+        return this.name + ": " + this.kind + (if (this.isOptional) "?" else if (this.isMany) "*" else "");
+    }
+}
+
+/// An operation of a library: what a template cites, whatever says what it does.
+export class OperationDeclaration {
+    var library: String = "";
+    var name: String = "";
+    var parameters: List<OperationParameter> = [];
+    /// The kind of what it writes, "" when it does not say.
+    var result: String = "";
+    var body: Template;
+    var source: FgramSource;
+    var at: Int = 0;
+
+    init(library: String, name: String, body: Template, source: FgramSource, at: Int) {
+        this.library = library;
+        this.name = name;
+        this.body = body;
+        this.source = source;
+        this.at = at;
+    }
+
+    fun fullName(): String {
+        return this.library + "." + this.name;
+    }
+
+    /// `core.loop(test: Expression, body: Statements)`.
+    fun signature(): String {
+        List<String> shown = [];
+        for (parameter in this.parameters) {
+            shown.add(parameter.shown());
+        }
+        return this.fullName() + (if (shown.length == 0) "" else "(" + shown.join(", ") + ")");
     }
 }

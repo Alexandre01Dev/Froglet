@@ -72,16 +72,23 @@ language <id> { … }      required, once
 tokens { … }             required, once: the default lexer mode
 mode <name> { … }        any number: other lexer modes
 rules { … }              required: the grammar
+operators <Name> …       any number: a table of operators, read as the rule Name (§3.9)
 lower { … }              the lowering templates
+operations <name> { … }  any number: operations that templates cite (§3.10)
+include "<file>" …       any number: a piece of grammar, read here (§3.6)
+extends "<file>" …       optional, once, right after language: the grammar this one changes (§3.8)
 ```
 
-`layout { … }` and `checks { … }` are reserved: the reader refuses them with "not implemented by this version".
+`layout { … }` and `checks { … }`, and the key `kernel` of the `language` block, are reserved: the reader refuses them
+with "not implemented by this version".
 Any other block or key is refused. Every problem is reported with its line and column, all at once (code
 `FLW1000` in a source file that uses the language).
 
 Caps: 256 tokens, 256 rules, 64 modes, 256 characters per pattern; in a rule, groups, labels and lookaheads nest at
 most 64 deep and an element takes at most 2 suffixes (`A*?`); an annotation takes at most 16 arguments. A refused
-declaration lists at most 100 problems. A file far larger than 512 KiB is refused before it is read.
+declaration lists at most 100 problems. A file far larger than 512 KiB is refused before it is read. These caps are per
+file; a grammar and the files it reads hold together at most 2,048 tokens, 2,048 rules, 256 files and 4 MiB, 32 includes
+deep.
 
 ### 3.1 `language`
 
@@ -92,6 +99,7 @@ language dialogue {
     forms   = module           optional: only module is implemented (embedded is refused)
     start   = Script           required: the start rule
     runtime = "runtime/dialogue.flet"   optional: a .flet file inside the language's folder
+    layout  = source           optional, default tokens: what has no template keeps its text (§3.7)
 }
 ```
 
@@ -103,9 +111,10 @@ in a template is the include path of that file.
 In `tokens { … }` and `mode <name> { … }`, one declaration per line:
 
 ```text
-skip  <NAME> = <pattern> [as <type>]
-token <NAME> = <pattern> [as <type>] [push <mode> | pop | push froglet.<entry> until "<c>"]
-keywords "<word>" "<word>" … [as <type>]
+skip  <NAME> = <pattern> [not before /[…]/] [as <type>]
+token <NAME> = <pattern> [not before /[…]/] [as <type>] [push <mode> [until "<text>"] | pop | push froglet.<entry> until "<c>"] [named "<words>"]
+keywords "<word>" "<word>" … [as <type>] [named "<words>"]
+words "<word>" "<word>" … [as <type>] [named "<words>"]
 ```
 
 - `<NAME>` starts with a letter; rule names start with an upper-case letter. By convention tokens are all
@@ -115,13 +124,25 @@ keywords "<word>" "<word>" … [as <type>]
   (backreferences, lookarounds, atomic groups) is refused. A literal is not empty.
 - At each position the lexer tries the current mode's declarations and takes the **longest** match. On a tie a
   literal (a keyword or a `"…"` token) wins over a pattern; between two of the same kind, the first declared.
+- `keywords` reserves its words: no token of names reads them any more. `words "match" "async"` does not: `match` is the word
+  where a rule asks for `"match"`, and a name where it asks for `NAME`, so `match match { }` can be read. The editor colours
+  it as what it was read as. Such a word is read by the token of names, which has to accept it whole; when another piece
+  reserves it with `keywords`, it is reserved. An include replaces it like any other word.
+- `not before /[…]/` looks at the one character after the match, without reading it: with
+  `token UNIT = /[0-9]+(px|%)/ not before /[\p{L}\p{Nd}_(]/`, `10%` is a unit and `10%3` starts with a number.
 - `skip` tokens (white space, comments) are dropped from the grammar but kept for colouring and for hover's
   "comment above". A skipped token cannot change the mode.
 - `as <type>` is the LSP semantic token type used to colour it (`keyword`, `type`, `variable`, `string`,
   `comment`, `operator`, `regexp`, `number`, `function`, …: the standard LSP 3.17 types).
+- `named "a type"` is what a message says it expects in place of the token's name or word: `token T_INT =
+  "Int" as type named "a type"` gives `expected a type`, once for all the tokens that say the same.
 - `push <mode>` enters a declared mode after the token, `pop` returns to the previous one. Modes nest 64 levels
   at most: a push past that is a lexical error (`FLW1001`), the lexer stays in the mode it is in and ignores the
   pop that answers the refused push, and the rest of the file is still read.
+- `push <mode> until "<text>"` enters a mode that ends at a token of its own: `token HOLE = "${" push default until "}"` reads
+  the language inside a text, up to the hole's `}`. With `}`, `)` or `]`, the tokens that open the same bracket (`{`, or a
+  quoted text that ends with it) are counted, and only the one left over ends the mode: `{` and `}` stay plain tokens, which
+  other rules and other pieces use. The token that ends the mode is read by the grammar like any other.
 - `push froglet.<entry> until "<c>"` hands the text after the token to Froglet's own lexer until the character
   `<c>` at nesting depth zero (brackets and strings counted). `<entry>` is what that text is: `expression`,
   `type`, `parameters`, `statements` or `block`. The Froglet text becomes one token whose content the lowering
@@ -148,6 +169,7 @@ A rule is a parsing expression (PEG), parsed with memoisation (packrat):
 | `A B` | sequence |
 | `A / B` | ordered choice: the first that matches |
 | `A*` `A+` `A?` | zero or more, one or more, optional (greedy) |
+| `A % S` | a list: one A or more, S between them, as `A (S A)*`; `args:Argument % ","` labels each argument |
 | `(…)` | group |
 | `&A` `!A` | lookahead: A must / must not match here; consumes nothing |
 | `"text"` | a token whose text is exactly this (a keyword or a literal token) |
@@ -155,6 +177,10 @@ A rule is a parsing expression (PEG), parsed with memoisation (packrat):
 | `Rule` | another rule |
 | `froglet.<entry>` | the Froglet token a `push froglet.<entry>` produced |
 | `label:A` | names what A matched, for annotations and templates |
+| `A ^ B` | a cut: after A, the form is chosen, and B must follow |
+
+A list may be empty in an optional group, and a last separator is read after it: `"(" (args:Argument % Comma Comma?)? ")"`,
+with `Comma = NEWLINE* "," NEWLINE*`. `Cell % "," % ";"` is a list of lists.
 
 Refused: left recursion (direct or indirect), a repetition of something that can match nothing, a name that no
 token or rule declares, a rule declared twice. Whether something can match nothing is decided over all the rules
@@ -164,11 +190,30 @@ the parser matching more than 2048 expressions at once, is a syntax error.
 When the text does not match, the error is reported where the parse got farthest, with the tokens expected there
 (`FLW1002`).
 
+`Newtype = "type" name:NAME "=" ^ of:NAME`: once what stands before the `^` has matched, `type id = 3` is a wrong `Newtype`,
+and not a text to try otherwise. When what follows the `^` in its sequence fails, the other alternatives are not tried:
+those of the rule, and those of the rules that tried it. It stops there:
+
+- at a repetition or an optional part (`A*`, `A+`, `A?`) that holds it, in its rule or around it: it ends as it does when its
+  content does not match, and what stands after it is tried. So a wrong statement ends the list of statements, and the
+  error is the one found inside the statement;
+- at a lookahead (`&A`, `!A`): it only says whether A matches;
+- at the end of its own sequence: `("type" ^ NAME) "="` cuts nothing after the `)`.
+
+The error is the one found after the `^`, even when an alternative tried before went further. One `^` in a sequence, with
+something on each side of it.
+
+`Value named "a value" = NUMBER / "(" Sum ")"`: where nothing of a `Value` can be read, the message says `expected a value`
+and not all that a value may start with. Past its first token, the message is about what is missing inside. A table of
+operators takes a name too: `operators Sum named "a sum" over Value { … }`.
+
 `recover Rule until TOKEN`: inside a repetition, when an item that starts with `Rule` fails, the parser reports the
 error, skips to `TOKEN` (included) and goes on with the next item, so one bad line does not hide the rest of the
 file. Without a `recover` line the first error ends the parse. A recovery is reported only when its error node is
 part of the final tree: a recovery tried inside an alternative that failed later says nothing about the file. A
-labelled repetition (`lines:Line*`) recovers as an unlabelled one does.
+labelled repetition (`lines:Line*`) recovers as an unlabelled one does. The items are over when what stands after them
+in the rule is there; when they end their rule, as in `Room = "room" name:NAME NEWLINE lines:Line*`, when what may follow
+the rule is: another `Room`, or the end of the file.
 
 ### 3.4 Annotations
 
@@ -206,8 +251,9 @@ Splices, between braces:
 | `{label:pascal}` `{label:camel}` | the text of the first token under `label`, its first letter upper-cased (`pascal`) or lower-cased (`camel`); the rest is unchanged |
 | `{label: Type}` | the lowering of `label`, checked to be of the Froglet type `Type` (a type error points at that text in the source) |
 | `{each path sep "…" or "…"}` | every element `path` matched, lowered, joined by the separator; the `or` text when there are none |
+| `{path before "…" after "…" or "…"}` | the same with a text before it and one after it when it wrote something, else the `or` text; each of the three may be left out, and they go after an `each` too |
 | `{text}` | in a token's template: the token's text |
-| `{escape(x)}` `{unescape(x)}` | `escape`: the text as the inside of a Froglet string literal (it can never become code or interpolation); `unescape`: backslash escapes decoded |
+| `{escape(x)}` `{unescape(x)}` | `escape`: the text as the inside of a Froglet string literal (it can never become code or interpolation); `unescape`: backslash escapes decoded; `{unquote(x)}`: the text between its quotes, its escapes decoded |
 | `{file.name}` | the source file's name without its extension (`tavern` for `tavern.dlg`) |
 | `{runtime}` | the include path of the language's runtime |
 
@@ -227,6 +273,205 @@ A lowering is bounded, and stops with `FLW1201` (and no module) when it goes pas
   every level of a nested structure, doubles its work at each level);
 - a template that splices a node it is inside of (`Item = "{File}"` where the `File` holds the `Item`) would lower
   itself forever: it is reported at once, naming the template and the rule it splices.
+
+### 3.6 Pieces: `include`, `needs`, `/=`
+
+A piece is a `.fgram` file without a `language` block, read only through another grammar. Several languages may read the
+same one, each with its own words.
+
+```text
+// flet-if.fgram
+needs Condition, Block
+
+tokens { keywords "if" "else" as keyword }
+rules {
+    Statement /= If
+    If = "if" test:Condition then:Block other:Else?
+    Else = "else" then:(If / Block)
+}
+```
+
+```text
+include "flet-if.fgram"
+include "flet-if.fgram" { Condition = Calc   Block = Body   "if" = "when"   "else" = "otherwise" }
+include "statements.fgram" without "flet-while.fgram", "flet-for.fgram"
+```
+
+- `needs A, B` names the rules or tokens that the grammar must declare. A missing one is a problem at the include of the
+  grammar.
+- `Rule /= A / B` adds alternatives to a rule that another file may declare. They are tried before those of the rule's own
+  `=`, in the order they are read: a general fallback stays last. With no `=` anywhere, the additions are the rule.
+  Annotations go with the `=`.
+- `open Suffix`, in `rules`, says that other files add to `Suffix`: until one does, the rule is there and matches nothing, so
+  `Value = NAME Suffix*` is read alone. Several files may say it, and a `Suffix = …` closes it. These are the places where a
+  language is made to be extended.
+- The path is relative to the including file, written with `/`, and stays inside the project's folder (the language's own
+  folder for a language with a manifest). When no such file exists, a plain file name is that of a piece shipped with
+  frog (`Tools/FletSelfHost/Bundled/froglet.grammar/`); a shipped piece includes only shipped ones.
+- Between braces, `Name = Name` replaces the name of a rule or a token, and `"word" = "word"` the text that a token
+  reads, in that file and in all it includes. Labels are not replaced. A word replaced this way is written, where no
+  template says otherwise, as the piece's own: `when` lowers to `if`. It is no name of the author's, so `FLW1103` does
+  not look at it. The `until` character of a `push froglet.<entry>` follows the word too. The name of a token made by
+  `keywords` is its word, and changes with it: one piece may be read twice, as two forms with their own words.
+- `without` leaves out includes found below, by path or file name.
+- A replaced name, a word or a `without` that serves for nothing is a problem.
+- The same file with the same replacements is read once, whatever the ways to it. Files that include each other are a
+  problem that lists them.
+- Several files may declare one mode: its tokens follow the reading order. A token declared alike by two files is one
+  token; declared differently, it is a problem, and so is a rule or a template that two files declare.
+- When two files give two names to one text (`OPEN = "("`, `LEFT = "("`), a rule may use either name. This is refused when
+  the two tokens do not do the same (`push`, `pop`, a template).
+
+A problem found in an included file says so: `flet-if.fgram:3:5: …`. A grammar is read again when one of its files changes.
+
+### 3.7 `layout = source`
+
+By default (`layout = tokens`) a node with no template is its tokens, one after the other. With `layout = source` it is
+written as it was, with what stood between its tokens: spaces, line breaks, comments. A file whose grammar has no
+template and no replaced word is then lowered to itself, to the character, and every part of it is mapped as written.
+This is for a language that is Froglet with other words or a few more forms: `if` + condition + block needs no template.
+
+- A template still writes what it says; the text between tokens is kept inside what has none.
+- A comment is Froglet's to read again. One that Froglet cannot read gets a template on its skipped token:
+  `lower { comment = "// {text}" }`.
+- A replaced word is set apart by a space where it would join its neighbour.
+- A word of the grammar (a literal token) is not checked as a name (`FLW1103`); a name still is.
+
+### 3.8 `extends`
+
+```text
+language mylang { }
+extends "froglet.fgram" without "flet-while.fgram" { "if" = "when" }
+```
+
+A grammar may start from another one, whole language or piece, and say only what differs. `without` and the braces are
+those of an include. The base's `start`, `forms`, `runtime` and `layout` are kept unless the file's own `language` block
+gives them.
+
+- What the file declares, or a piece that it includes, replaces what the base declares under the same name: a token, a
+  template, a rule with `=` (the alternatives that the base adds to that rule go too).
+- `Rule /= …` adds in front of the base's alternatives.
+- The file's own tokens win over the base's when both read the same length.
+
+There is one `extends` at most, before every other block than `language`. A base may extend another grammar; a piece may not.
+
+### 3.9 Tables of operators
+
+A rule may not start with itself, so `10 - 3 - 2` cannot be written as a rule that nests to the left. A table can, and it
+gives each operator its priority:
+
+```text
+operators Expression over Atom {
+    right  "?" then:Expression ":"
+    prefix "not" = "!{value}"
+    none   "==" = "{left} == {right}" / "!=" = "{left} != {right}"
+    left   "+" NEWLINE* = "({left} + {right})" / "-" NEWLINE* = "({left} - {right})"
+    left   "*" = "({left} * {right})" / suffix "as" type:Type = "({value} as {type})"
+    prefix "-" = "(-{value})"
+    right  "^" = "power({left}, {right})"
+}
+```
+
+- `Expression` is then a rule like another; `Atom`, a rule or a token, is what stands between the operators. The first line
+  is read last (`1 + 2 == 3` is `(1 + 2) == 3`), the last one first.
+- `left`: `a - b - c` is `(a - b) - c`. `right`: `a ^ b ^ c` is `a ^ (b ^ c)`. `none`: `a == b == c` is refused, by that name.
+  `prefix` stands before its operand, `suffix` after it. A word goes for the operators after it too, up to the next one.
+- A `/` stands between two operators of a line; they have the same priority, and go the same way. Two that start alike
+  (`"is" "not" Type`, `"is" Type`) are tried in the order they are written.
+- An operator is any expression of a rule (§3.3), labels included, that starts with something. What it reads is no operand.
+- A prefix may stand wherever an operand does. It takes all that binds tighter than its own line: with `prefix "throw"` on the
+  first line, `a ?? throw b || c` is `a ?? (throw (b || c))`.
+- After `=`, the template of the operator: `{left}` and `{right}`, or `{value}` for a prefix and a suffix, are its operands,
+  beside its own labels. Without a template it is written as a node without one is. Annotations go before the `=`.
+- Each operator read is one node, from its first operand to its last. An expression of any length is read in one pass.
+- One table may be read over two operands: `operators Expression over Atom, Header over HeaderAtom { … }`, for a language
+  where `if ready { … }` cannot take a brace for its condition.
+
+**Adding to a table**, from the same file or from a piece, says where:
+
+```text
+operators Expression /= {
+    like "=="         suffix "is" type:Type name:Name?
+    tighter than "*"  right "**"
+    looser than "?"   left "|>"
+    tightest          prefix "~"
+    loosest           prefix "throw"
+}
+```
+
+The operator is named by the word it starts with, or by its rule (`tighter than Cast`), `prefix "-"` when the word is also
+an infix. Those of `like` are tried before those already there. Of two lines placed beside the same operator, the one read last
+is the closer. A grammar that `extends` another replaces an operator of one word by declaring it again, and the whole table with
+`operators Expression over …`.
+
+### 3.10 Operations
+
+A template may cite an operation in place of Froglet text, so that a grammar holds words and shapes only:
+
+```text
+lower {
+    While = core.loop(test, steps)
+    If    = core.branch(test, then, other)
+    Let   = core.variable(name, value: value)
+    TEXT  = core.text("{unquote(text)}")
+}
+operators Sum over Atom {
+    left "+" = core.add(left, right) / "-" = core.subtract(left, right)
+}
+```
+
+`core` is what the kernel of Froglet does: functions, variables, branches, loops, `match`, records, enums, classes, errors,
+`async`, types. A grammar cites it without including anything. Each operation, with its parameters and what it does, is a
+line of `Tools/FletSelfHost/Bundled/froglet.grammar/core.fgram`; `core.function(name: Name, parameters: Element*, result:
+Type?, body: Statements)` reads so:
+
+- a parameter has a kind: `Expression`, `Statements`, `Type`, `Name`, `Text` (the text itself, as `escape` makes it safe) or
+  `Element` (a part that only another operation takes: a parameter, a field, an arm of a `match`);
+- one with `?` may be left out, or be given a label that matched nothing; one with `*` takes any number of things. `Statements`
+  takes any number of them too;
+- an argument is a label or a path (`test`, `Rule.label`), a quoted template (`"{unquote(text)}"`), a number, or another
+  operation (`core.nullable(core.Int)`; without parentheses when it takes nothing). It goes to the parameter at its place, or
+  to the one it names, `value: total`; those come last. What is left goes to the last parameter, when that one is a list.
+
+A call is checked when the grammar is read: the name of the operation, how many arguments it has, their kinds, the labels
+they name, and whether a label that may be missing, or be several, is given to a parameter that takes exactly one.
+
+A piece declares operations of its own, which the grammars that read it cite, and the other operations too:
+
+```text
+operations robot {
+    /// Goes forward.
+    go(far: Expression, note: Text?): Statements = """robot.go({far}{note before ", \"" after "\""});"""
+    back(far: Expression): Statements = robot.go(core.negate(far))
+}
+```
+
+- In the text of an operation, a path names a parameter. `{body}` writes all of a list: a line each for `Statements`, commas
+  between the others; `{each body sep "…"}` writes something else between them.
+- The kind after the `)` is what the operation makes; it may be left out, and nothing is then checked about it.
+- `{local.i}` is another name each time the operation is cited.
+- `core` cannot be added to, nor changed. Operations that are made of each other are refused.
+
+What Froglet, or another language of the project, already does is called with `from`:
+
+```text
+operations robot {
+    raise(base: Expression, exponent: Expression): Expression = from "runtime/robot.flet"
+    say(what: Text, times: Expression?): Statements = from "runtime/robot.flet"
+    double(value: Expression): Expression = from "runtime/double.calc"
+}
+```
+
+- The operation is a call to the function of the same name that the module exports. The path goes from the folder of the file
+  that holds the line, and stays inside the project, or the folder of an installed language. The include is written once in
+  each lowered file, as `include "…" as __from_…`, wherever that file is.
+- The arguments are checked by the types of the function, and what is wrong is shown on the text the user wrote.
+- A parameter is an `Expression`, a `Name`, or a `Text`, which arrives as a String; `Expression*` arrives as a List. From the first one with
+  `?`, the arguments are passed by name, so the names must be those of the function; one that is not there is not passed, and
+  the function gives it a default value.
+- What a platform cannot run is refused as in any program: a module that includes C has no web page.
+
+`Examples/modular/language-logic/` is a language whose operations are written in Froglet, in C and in another language.
 
 ## 4. Using a language from Froglet
 

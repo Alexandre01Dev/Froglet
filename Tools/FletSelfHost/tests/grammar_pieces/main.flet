@@ -1,0 +1,433 @@
+// Runs the cases of grammar_pieces.sh. PIECES_CASES holds the case files, WORKBENCH_CASES the recorded cases of
+// workbench.sh, PIECES_ROOT the repository, PIECES_WORK an empty folder where the files of each case are written.
+import Workbench.Catalog.{localGrammar, GrammarFile};
+import Workbench.Declaration.{LanguageDeclaration, OperationDeclaration};
+import Workbench.Engine.{lowerDocument};
+import Workbench.FgramAssembler.{readFgram};
+import Workbench.FgramReader.{FgramReading, FgramProblem, FgramBlock, FgramFile, FgramOperations, readFgramFile};
+import Workbench.ShippedPieces.{shippedPiece};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.FgramSource.{FgramSource};
+import Workbench.TextTools.{splitAt};
+import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchToken};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+import Text.FletSourceMap.{FletSourceMap, FletSourceMapSegment};
+import Host.Files.{readAllText, writeAllText, createFolder, FileText};
+import CompileDriver.{compileSource, CompiledSource};
+import Dump.ModuleDump.{writeModuleDump};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Cli.AnalysisSession.{defaultHost};
+import Host.FileSystem.{getDirectoryName, getExtension};
+include std.env as env;
+
+class Report {
+    var passed: Int = 0;
+    var failed: Int = 0;
+
+    fun check(name: String, expected: String, got: String) {
+        if (expected == got) {
+            this.passed += 1;
+            return;
+        }
+        this.failed += 1;
+        print("FAIL " + name);
+        print("  expected " + shortened(expected));
+        print("  got      " + shortened(got));
+    }
+}
+
+fun shortened(text: String): String {
+    return (if (text.length > 700) text.substring(0, 700) + "…" else text).replace("\n", "\\n").replace("\r", "\\r");
+}
+
+fun readFile(path: String): String {
+    FileText? file = readAllText(path);
+    if (file == null) {
+        print("cannot read " + path);
+        return "";
+    }
+    return file.text;
+}
+
+fun writeFile(path: String, text: String) {
+    createFolder(getDirectoryName(path) ?? "");
+    if (!writeAllText(path, text)) {
+        print("cannot write " + path);
+    }
+}
+
+/// One case: its sections by name, a file's being `file <path>`.
+class TestCase {
+    var name: String = "";
+    var sections: Map<String, String> = {};
+}
+
+/// A file of cases: `%%% case <name>`, then sections, each up to the next `%%% ` line. A section's value may stand on its line.
+fun readCases(text: String): List<TestCase> {
+    List<TestCase> cases = [];
+    var current = TestCase();
+    var section = "";
+    List<String> lines = [];
+    List<String> all = splitAt(text, 10);
+    all[all.length - 1] = "%%% end";
+    for (line in all) {
+        if (!line.startsWith("%%% ")) {
+            lines.add(line);
+            continue;
+        }
+        if (section != "") {
+            current.sections[section] = lines.join("\n");
+        }
+        lines = lines[0:0];
+        section = line.substring(4);
+        if (section.startsWith("case ")) {
+            current = TestCase();
+            current.name = section.substring(5);
+            cases.add(current);
+            section = "";
+        } else if (section.indexOf(" ") > 0 && !section.startsWith("file ")) {
+            Int space = section.indexOf(" ");
+            current.sections[section.substring(0, space)] = section.substring(space + 1);
+            section = "";
+        }
+    }
+    return cases;
+}
+
+fun shownDiagnostics(document: LoweredDocument): String {
+    List<String> lines = [];
+    for (item in document.diagnostics) {
+        TextPosition place = document.source.getPosition(item.span.start);
+        lines.add(item.code + " ${place.line}:${place.column} " + item.message);
+    }
+    return lines.join("\n");
+}
+
+fun shownMap(document: LoweredDocument): String {
+    FletSourceMap? map = document.map;
+    if (map == null) {
+        return "no map";
+    }
+    List<String> lines = [];
+    for (segment in map.segments) {
+        lines.add("${segment.generated.start}+${segment.generated.length} ${segment.source.start}+${segment.source.length}" + (if (segment.verbatim) " =" else ""));
+    }
+    return lines.join("\n");
+}
+
+/// The exact text each problem is about.
+fun shownSpans(problems: List<FgramProblem>): String {
+    List<String> lines = [];
+    for (problem in problems) {
+        FgramSource? source = problem.source;
+        lines.add((if (problem.file == "") "" else problem.file + ": ") + (if (source == null) "" else source.text.substring(problem.start, problem.length)));
+    }
+    return lines.join("\n");
+}
+
+/// A case has the files of a grammar, `grammar.fgram` first, and an input with what it lowers to (`lowered`, `map`), its
+/// `colours`, or what is refused (`problems`; `spans`, the text each problem of the grammar is about). With a `program`, one of
+/// the files, that file is compiled as `frog check` does: `refused` is what is wrong with it.
+fun runCase(one: TestCase, folder: String, report: Report) {
+    if (one.sections.containsKey("call")) {
+        runOperation(one, folder, report);
+        return;
+    }
+    for (section in one.sections) {
+        if (section.startsWith("file ")) {
+            writeFile(folder + "/" + section.substring(5), one.sections[section]);
+        }
+    }
+    String? program = one.sections.get("program");
+    if (program != null) {
+        String path = folder + "/" + program;
+        String made = compiled(readAllText(path)?.text ?? "", path);
+        report.check(one.name, one.sections.get("refused") ?? "it compiles", if (made.startsWith("refused: ")) made else "it compiles");
+        return;
+    }
+    GrammarFile grammar = localGrammar(folder + "/" + (one.sections.get("root") ?? "."), one.sections.get("grammar") ?? "grammar.fgram", [".x"]);
+    LanguageDeclaration? language = grammar.language;
+    String expected = one.sections.get("problems") ?? "no problem";
+    if (language == null) {
+        List<String> lines = [];
+        for (problem in grammar.problems) {
+            lines.add(problem.toString());
+        }
+        report.check(one.name, expected, if (lines.length == 0) grammar.problem else lines.join("\n"));
+        String? spans = one.sections.get("spans");
+        if (spans != null) {
+            report.check(one.name + ", spans", spans, shownSpans(grammar.problems));
+        }
+        return;
+    }
+    LoweredDocument document = lowerDocument(language, SourceText.from(one.sections.get("input") ?? "", folder + "/input.x"));
+    String? colours = one.sections.get("colours");
+    if (colours != null) {
+        List<String> shown = [];
+        for (token in document.tokens) {
+            if (token.text != "") {
+                shown.add(token.text + " " + (token.semanticType ?? "none"));
+            }
+        }
+        report.check(one.name + ", colours", colours, shown.join(", "));
+    }
+    if (!document.isClean() || one.sections.containsKey("problems")) {
+        report.check(one.name, expected, if (document.isClean()) "no problem" else shownDiagnostics(document));
+        return;
+    }
+    report.check(one.name, one.sections.get("lowered") ?? "", document.froglet ?? "");
+    String? map = one.sections.get("map");
+    if (map != null) {
+        report.check(one.name + ", map", map, shownMap(document));
+    }
+}
+
+/// What a program compiles to, without the places in its text; or what is wrong with it.
+fun compiled(text: String, path: String): String {
+    CompiledSource made = compileSource(SourceText.from(text, path), defaultHost());
+    List<String> lines = [];
+    for (diagnostic in made.diagnostics) {
+        if (str(diagnostic.severity) != "Error") {
+            continue;
+        }
+        lines.add("refused: ${diagnostic.code} ${diagnostic.position.line}:${diagnostic.position.column} ${diagnostic.message}");
+    }
+    if (lines.length > 0) {
+        return lines.join("\n");
+    }
+    for (line in splitAt(writeModuleDump(made.module, made.diagnostics), 10)) {
+        if (line.startsWith("debug ")) {
+            break;
+        }
+        if (line.startsWith("i ")) {
+            lines.add(splitAt(line, 32)[0:4].join(" "));
+        } else if (!line.startsWith("source ")) {
+            lines.add(line);
+        }
+    }
+    return lines.join("\n");
+}
+
+/// An operation of core: `call` is a template that cites it, `same` the Froglet program that it must be, instruction for
+/// instruction; `with` a file beside them.
+fun runOperation(one: TestCase, folder: String, report: Report) {
+    writeFile(folder + "/grammar.fgram", "language operation { start = File }\ntokens { token WORD = /[a-z]+/ }\nrules { File = WORD EOF }\nlower { File = " + one.sections["call"] + " }\n");
+    String? beside = one.sections.get("beside");
+    if (beside != null) {
+        writeFile(folder + "/tools.flet", beside);
+    }
+    GrammarFile grammar = localGrammar(folder, "grammar.fgram", [".x"]);
+    LanguageDeclaration? language = grammar.language;
+    if (language == null) {
+        report.check(one.name, "a language", grammar.problem);
+        return;
+    }
+    LoweredDocument document = lowerDocument(language, SourceText.from("x", folder + "/input.x"));
+    String own = compiled(document.froglet ?? "", folder + "/main.flet");
+    String wanted = compiled(one.sections["same"], folder + "/main.flet");
+    String shown = one.name + ": " + (document.froglet ?? shownDiagnostics(document));
+    report.check(shown, if (wanted.startsWith("refused")) "a program that compiles" else wanted, if (wanted.startsWith("refused")) wanted else own);
+}
+
+/// Every operation of core is in a case.
+fun checkCore(text: String, report: Report) {
+    Set<String> cited = Set<String>();
+    for (part in splitAt(text.replace("core.", "\n@"), 10)) {
+        if (part.startsWith("@")) {
+            var name = part.substring(1);
+            for (end in ["(", ",", ")", " "]) {
+                Int at = name.indexOf(end);
+                name = if (at >= 0) name.substring(0, at) else name;
+            }
+            cited.add(name);
+        }
+    }
+    List<String> left = [];
+    for (block in readFgramFile(shippedPiece("core.fgram") ?? "", "core.fgram", true).blocks) {
+        if (block is FgramOperations declared) {
+            for (operation in declared.operations) {
+                if (!cited.contains(operation.name)) {
+                    left.add(operation.name);
+                }
+            }
+        }
+    }
+    report.check("operations of core without a case", "", left.join(" "));
+}
+
+/// The recorded cases of the C# engine, each grammar but its language block being a piece that the grammar includes.
+fun runThroughInclude(text: String, root: String, work: String, report: Report) {
+    var number = 0;
+    for (one in readCases(text)) {
+        String? lowered = one.sections.get("lowered");
+        String? grammarFile = one.sections.get("grammar-file");
+        String grammar = if (grammarFile == null) one.sections.get("grammar") ?? "" else readFile(root + "/" + grammarFile);
+        if (lowered == null || grammar == "" || grammar.contains("<<") || (one.sections.get("input") ?? "").contains("<<")) {
+            continue;
+        }
+        Int start = if (grammar.startsWith("language ")) 0 else grammar.indexOf("\nlanguage ") + 1;
+        Int end = start + grammar.substring(start).indexOf("\n}") + 2;
+        number += 1;
+        String folder = work + "/through/${number}";
+        writeFile(folder + "/piece.fgram", grammar.substring(0, start) + grammar.substring(end));
+        String host = grammar.substring(start, end - start) + "\ninclude \"piece.fgram\"\n";
+        String? inputFile = one.sections.get("input-file");
+        String path = root + "/" + (inputFile ?? "Editors/in.x");
+        String own = if (grammarFile == null) root + "/Editors" else getDirectoryName(root + "/" + grammarFile) ?? "";
+        FgramReading reading = readFgram(host, folder + "/grammar.fgram", own, [getExtension(path)], folder);
+        LanguageDeclaration? language = reading.declaration;
+        if (language == null) {
+            report.check("through an include, " + one.name, "a language", reading.message());
+            continue;
+        }
+        LoweredDocument document = lowerDocument(language, SourceText.from(if (inputFile == null) one.sections["input"] else readFile(path), path));
+        report.check("through an include, " + one.name, lowered, if (document.isClean()) document.froglet ?? "" else shownDiagnostics(document));
+        report.check("through an include, " + one.name + ", map", one.sections.get("map") ?? shownMap(document), shownMap(document));
+    }
+}
+
+fun loweredBy(folder: String, grammar: String, input: String): String {
+    GrammarFile file = localGrammar(folder, grammar, [".x"]);
+    LanguageDeclaration? language = file.language;
+    if (language == null) {
+        return file.problem;
+    }
+    LoweredDocument document = lowerDocument(language, SourceText.from(input, folder + "/input.x"));
+    return if (document.isClean()) document.froglet ?? "" else shownDiagnostics(document);
+}
+
+/// A grammar is read again when one of its files changes, appears or goes; the same piece serves two languages.
+fun checkCaches(work: String, report: Report) {
+    String folder = work + "/caches";
+    String head = " { start = File }\ntokens {\n    skip ws = /[ \\n]+/\n    token ID = /[a-z]+/\n}\ninclude \"say.fgram\"";
+    writeFile(folder + "/one.fgram", "language one" + head + "\nrules { File = steps:Say+ EOF }\n");
+    writeFile(folder + "/two.fgram", "language two" + head + " { \"say\" = \"tell\" Say = Tell }\nrules { File = steps:Tell+ EOF }\n");
+    String piece = "tokens { keywords \"say\" }\nrules { Say = \"say\" name:ID }\nlower { Say = \"print({name});\" }\n";
+    report.check("a piece that is not there", folder + "/one.fgram: 6:9: the file \"say.fgram\" does not exist, and frog ships no piece of that name", loweredBy(folder, "one.fgram", "say a"));
+    writeFile(folder + "/say.fgram", piece);
+    report.check("a piece that appears", "print(a);", loweredBy(folder, "one.fgram", "say a"));
+    report.check("the same piece in another language", "print(a);print(b);", loweredBy(folder, "two.fgram", "tell a tell b"));
+    writeFile(folder + "/say.fgram", piece.replace("print(", "show("));
+    report.check("a piece that changes", "show(a);", loweredBy(folder, "one.fgram", "say a"));
+    report.check("a piece that changes, for the other language", "show(a);", loweredBy(folder, "two.fgram", "tell a"));
+    LanguageDeclaration? first = localGrammar(folder, "one.fgram", [".x"]).language;
+    report.check("a grammar whose files did not change is not read again", "same", if (first == localGrammar(folder, "one.fgram", [".x"]).language) "same" else "read again");
+}
+
+/// Holes in texts in holes, up to the 64 modes there may be, and past them.
+fun checkDeepHoles(work: String, report: Report) {
+    writeFile(work + "/holes/holes.fgram", "language holes { start = Text layout = source }\ntokens { token QUOTE = \"'\" push text }\nmode text {\n    token OPEN = \"<\" push default until \">\"\n    token END = \"'\" pop\n}\nmode more { keywords \">\" }\nrules { Text = QUOTE (OPEN Text \">\")? END }\n".replace("tokens { token QUOTE", "tokens {\n    keywords \">\"\n    token QUOTE").replace("push text }", "push text\n}"));
+    LanguageDeclaration? language = localGrammar(work + "/holes", "holes.fgram", [".x"]).language;
+    if (language == null) {
+        report.check("holes", "a language", localGrammar(work + "/holes", "holes.fgram", [".x"]).problem);
+        return;
+    }
+    for (depth in [31, 32, 40]) {
+        List<String> parts = [];
+        for (number in 0..depth) {
+            parts.add("'<");
+        }
+        parts.add("''");
+        for (number in 0..depth) {
+            parts.add(">'");
+        }
+        String text = parts.join("");
+        LoweredDocument lowered = lowerDocument(language, SourceText.from(text, work + "/holes/in.x"));
+        String shown = if (lowered.isClean()) lowered.froglet ?? "" else splitAt(shownDiagnostics(lowered), 10)[0];
+        report.check("${depth} holes in holes", if (depth < 32) text else "FLW1001 1:64 modes nest deeper than 64", shown);
+    }
+}
+
+/// 5,000 operators in one expression, on one side and on the other, with and without templates.
+fun checkLongChains(work: String, report: Report) {
+    String folder = work + "/chains";
+    String head = "tokens {\n    skip ws = /[ \\n]+/\n    token N = /[0-9]+/\n    keywords \"+\" \"^\" \"!\"\n}\nrules { File = Sum EOF }\n";
+    writeFile(folder + "/kept.fgram", "language kept { start = File layout = source }\n" + head + "operators Sum over N { left \"+\" / suffix \"!\" right \"^\" }\n");
+    writeFile(folder + "/made.fgram", "language made { start = File }\n" + head + "operators Sum over N { left \"+\" = \"({left}+{right})\" / suffix \"!\" = \"f({value})\" right \"^\" = \"({left}^{right})\" }\n");
+    for (operator_ in [" + ", "! + ", " ^ "]) {
+        List<String> numbers = [];
+        for (index in 0..5001) {
+            numbers.add("${index % 10}");
+        }
+        String text = numbers.join(operator_);
+        for (name in ["kept", "made"]) {
+            LanguageDeclaration? language = localGrammar(folder, name + ".fgram", [".x"]).language;
+            if (language == null) {
+                report.check("a long chain", "a language", name);
+                return;
+            }
+            LoweredDocument lowered = lowerDocument(language, SourceText.from(text, folder + "/long.x"));
+            String shown = lowered.froglet ?? shownDiagnostics(lowered);
+            if (name == "kept") {
+                report.check("5,000 of" + operator_ + "in a kept layout", text, shown);
+            } else {
+                String start = if (operator_ == " ^ ") "(0^(1^(2^(3^" else if (operator_ == " + ") "((((((((" else "(f((f((f((";
+                String end = if (operator_ == " ^ ") "))))))))" else if (operator_ == " + ") "+8)+9)+0)" else "+9))+0)";
+                report.check("5,000 of" + operator_ + "with a template", start + " … " + end, shown.substring(0, start.length) + " … " + shown.substring(shown.length - end.length, end.length));
+            }
+        }
+    }
+}
+
+/// Files that each include the next one twice are read once each, and what is wrong is said once.
+fun checkManyWays(work: String, report: Report) {
+    String folder = work + "/ways";
+    writeFile(folder + "/ways.fgram", "language ways { start = File }\ninclude \"p0.fgram\"\nrules { File = \"x\" EOF }\n");
+    for (number in 0..20) {
+        writeFile(folder + "/p${number}.fgram", "include \"p${number + 1}.fgram\"\ninclude \"p${number + 1}.fgram\"\n");
+    }
+    writeFile(folder + "/p20.fgram", "needs Missing\ntokens { keywords \"x\" }\n");
+    GrammarFile refused = localGrammar(folder, "ways.fgram", [".x"]);
+    report.check("files reached by a million ways", "2:9: p20.fgram needs 'Missing': declare it, or bind it with include \"p0.fgram\" { Missing = … }", refused.problems.map(fun(problem: FgramProblem): String => problem.toString()).join("\n"));
+}
+
+/// With `layout = source` and no template, documents of every kind of line end and character come back as they are.
+fun checkKeptLayout(work: String, report: Report) {
+    String folder = work + "/layout";
+    writeFile(folder + "/words.fgram", "language words {\n    start = File\n    layout = source\n}\ntokens {\n    skip ws = /[ \\t\\r\\n]+/\n    skip comment = /\\/\\/[^\\n]*/ as comment\n    keywords \"(\" \")\" \",\"\n" +
+        "    token WORD = /[\\w]+/\n    token TEXT = /'[^']*'/\n}\nrules {\n    File = Item* EOF\n    Item = Group / WORD / TEXT\n    Group = \"(\" (Item (\",\" Item)*)? \")\" Mark?\n    Mark = &Item\n}\n");
+    List<String> documents = ["", " ", "a", "\r\n", "a\r\n\r\n  b // c\r\n(d ,e)\r\n", "// only a comment", "é 'ü — 😀 (' ( 'ß' , 日本 )\n\n\n", "(a)(b)( )\t(c,(d , e))  \n// é 😀", "\n\na\n\n"];
+    GrammarFile grammar = localGrammar(folder, "words.fgram", [".x"]);
+    LanguageDeclaration? language = grammar.language;
+    if (language == null) {
+        report.check("a kept layout", "a language", grammar.problem);
+        return;
+    }
+    for (document in documents) {
+        LoweredDocument lowered = lowerDocument(language, SourceText.from(document, folder + "/input.x"));
+        Int length = SourceText.from(document, "x").length();
+        report.check("a kept layout gives back " + shortened(document), document, if (lowered.isClean()) lowered.froglet ?? "" else shownDiagnostics(lowered));
+        report.check("its map, " + shortened(document), if (length == 0) "" else "0+${length} 0+${length} =", shownMap(lowered));
+    }
+}
+
+fun main(): Int {
+    String folder = env.get("PIECES_CASES") ?? "";
+    String recorded = env.get("WORKBENCH_CASES") ?? "";
+    String root = env.get("PIECES_ROOT") ?? "";
+    String work = env.get("PIECES_WORK") ?? "";
+    String only = env.get("PIECES_ONLY") ?? "";
+    Report report = Report();
+    var number = 0;
+    for (file in ["pieces", "layout", "extends", "operators", "cut", "tokens", "lists", "words", "recover", "open", "core", "operations", "named", "modules"]) {
+        for (one in readCases(readFile(folder + "/" + file + ".cases"))) {
+            number += 1;
+            if (one.name.startsWith(only)) {
+                runCase(one, work + "/${number}", report);
+            }
+        }
+    }
+    if (only == "") {
+        checkCore(readFile(folder + "/core.cases"), report);
+        checkCaches(work, report);
+        checkKeptLayout(work, report);
+        checkManyWays(work, report);
+        checkLongChains(work, report);
+        checkDeepHoles(work, report);
+        runThroughInclude(readFile(recorded + "/lowering.cases"), root, work, report);
+    }
+    print("${report.passed} passed, ${report.failed} failed");
+    return if (report.failed == 0) 0 else 1;
+}

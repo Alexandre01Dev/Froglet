@@ -1,0 +1,5 @@
+// What the robot can do, from Froglet: programs/main.robot calls the same two functions.
+include "runtime/robot.flet" as robot;
+include "runtime/double.calc" as formulas;
+
+print(robot.raise(3, 4) + formulas.double(5));
