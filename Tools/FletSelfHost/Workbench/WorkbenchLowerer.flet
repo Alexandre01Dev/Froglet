@@ -3,7 +3,7 @@
 // without a template keeps the text between its tokens, and the words that an include changed.
 import Workbench.Declaration.{LanguageDeclaration, TokenDeclaration, Template, TemplatePart, TextPart, SplicePart, EachPart};
 import Workbench.WorkbenchLexer.{LexedDocument, WorkbenchToken, WorkbenchTokenKind, WorkbenchDiagnostic, WorkbenchCodes};
-import Workbench.WorkbenchParser.{CstElement, CstNode};
+import Workbench.WorkbenchParser.{CstElement, WrittenElement, CstNode};
 import Workbench.TextTools.{isAsciiLetter, isNameCode};
 import Extensions.FletFreshNames.{FletFreshNames};
 import Text.TextSpan.{TextSpan};
@@ -39,6 +39,8 @@ export class WorkbenchLowerer {
     var tokens: List<WorkbenchToken>;
     var diagnostics: List<WorkbenchDiagnostic>;
     var names: FletFreshNames;
+    /// The language's `layout = source`.
+    var keepsLayout: Bool = false;
     /// The file's text.
     var text: String = "";
     var codes: List<Int>;
@@ -67,7 +69,8 @@ export class WorkbenchLowerer {
         this.tokens = lexed.tokens;
         this.text = source.toString();
         this.codes = source.codeUnits();
-        if (language.keepsLayout) {
+        this.keepsLayout = language.keepsLayout;
+        if (this.keepsLayout) {
             this.writtenTrivia = lexed.trivia.filter(fun(token: WorkbenchToken): Bool => language.lowerings.containsKey(token.name));
         }
         this.diagnostics = diagnostics;
@@ -89,7 +92,7 @@ export class WorkbenchLowerer {
     /// Null when the lowering ran away (FLW1201 is reported).
     fun lowerRoot(root: CstNode): LoweredText? {
         try {
-            if (this.language.keepsLayout && !this.language.lowerings.containsKey(root.rule)) {
+            if (this.keepsLayout && !this.language.lowerings.containsKey(root.rule)) {
                 this.writeBetween(0, root.span.start, root);
                 this.lowerNode(root);
                 this.writeBetween(root.span.end(), this.codes.length, root);
@@ -152,7 +155,7 @@ export class WorkbenchLowerer {
         Template? template = this.language.lowerings.get(node.rule);
         if (template != null) {
             this.renderTemplate(template, node, null);
-        } else if (this.language.keepsLayout) {
+        } else if (this.keepsLayout) {
             this.lowerInPlace(node);
         } else {
             for (child in node.children) {
@@ -215,7 +218,7 @@ export class WorkbenchLowerer {
     /// What a splice names. In a kept layout, a Froglet hole at its end is written without what ended its line.
     fun lowerSpliced(element: CstElement, node: CstNode) {
         this.lowerElement(element, node);
-        if (!this.language.keepsLayout) {
+        if (!this.keepsLayout) {
             return;
         }
         var last = element;
@@ -246,7 +249,7 @@ export class WorkbenchLowerer {
         WorkbenchToken token = this.tokens[element.tokenIndex];
         if (token.kind == WorkbenchTokenKind.Froglet) {
             this.writeVerbatim(token.text, token.span.start);
-            if (!this.language.keepsLayout) {
+            if (!this.keepsLayout) {
                 this.endHoleLine(token);
             }
             return;
@@ -256,13 +259,14 @@ export class WorkbenchLowerer {
             this.renderTemplate(template, context, token);
             return;
         }
-        String? word = element.written ?? token.written;
-        if (word != null && word != token.text) {
-            // The grammar's word, not a name of the author's.
-            this.writeWord(word, token.span);
-            return;
+        if (element is WrittenElement changed) {
+            if (changed.written != token.text) {
+                // The grammar's word, not a name of the author's.
+                this.writeWord(changed.written, token.span);
+                return;
+            }
         }
-        if (!this.language.keepsLayout || this.language.tokensByName[token.name].literal == null) {
+        if (!this.keepsLayout || this.language.tokensByName[token.name].literal == null) {
             this.checkName(token);
         }
         this.writeVerbatim(token.text, token.span.start);
@@ -271,11 +275,11 @@ export class WorkbenchLowerer {
     /// A word written in place of the author's. In a kept layout, `?x` read as `if` is `if x`: the two must not join.
     fun writeWord(word: String, span: TextSpan) {
         List<Int> codes = codeUnitsOf(word);
-        if (this.language.keepsLayout && span.start > 0 && WorkbenchLowerer.wouldJoin(this.codes[span.start - 1], codes[0])) {
+        if (this.keepsLayout && span.start > 0 && WorkbenchLowerer.wouldJoin(this.codes[span.start - 1], codes[0])) {
             this.writeGlue(" ", span);
         }
         this.writeGlue(word, span);
-        if (this.language.keepsLayout && span.end() < this.codes.length && WorkbenchLowerer.wouldJoin(codes[codes.length - 1], this.codes[span.end()])) {
+        if (this.keepsLayout && span.end() < this.codes.length && WorkbenchLowerer.wouldJoin(codes[codes.length - 1], this.codes[span.end()])) {
             this.writeGlue(" ", span);
         }
     }
@@ -542,7 +546,7 @@ export class WorkbenchLowerer {
 
     fun writeVerbatim(text: String, sourceStart: Int) {
         this.spendOutput(text.length);
-        if (this.language.keepsLayout && this.segments.length > 0) {
+        if (this.keepsLayout && this.segments.length > 0) {
             FletSourceMapSegment last = this.segments[this.segments.length - 1];
             if (last.verbatim && last.source.end() == sourceStart) {
                 last.generated = TextSpan(last.generated.start, last.generated.length + text.length);

@@ -557,3 +557,197 @@ rules {
 language mini { start = File kernel = "mini.flet" }
 %%% problems
 1:30: the kernel key is not implemented by this version of the workbench
+%%% case one piece as two forms, each with its words
+%%% file grammar.fgram
+language mini { start = File layout = source }
+include "if.fgram" { "if" = "when" If = When }
+include "if.fgram" { "if" = "si" "else" = "sinon" }
+tokens {
+    skip ws = /[ \r\n]+/
+    skip comment = /\/\/[^\n]*/ as comment
+    token ID = /[a-zà-ÿ]+/
+    keywords "{" "}" "(" ")" ";"
+}
+rules {
+    File = Statement* EOF
+    Body = "{" Statement* "}"
+    Test = ID
+    Statement = Call
+    Call = ID "(" ")" ";"
+}
+%%% file if.fgram
+needs Test, Body
+tokens { keywords "if" "else" as keyword }
+rules {
+    Statement /= If
+    If = "if" test:Test then:Body ("else" other:(If / Body))?
+}
+%%% input
+when a { b(); } else { c(); } si a { } sinon si b { c(); }
+%%% lowered
+if a { b(); } else { c(); } if a { } else if b { c(); }
+%%% case two words that change places
+%%% file grammar.fgram
+language mini { start = File layout = source }
+include "if.fgram" { "if" = "else" "else" = "if" }
+tokens {
+    skip ws = /[ \r\n]+/
+    skip comment = /\/\/[^\n]*/ as comment
+    token ID = /[a-zà-ÿ]+/
+    keywords "{" "}" "(" ")" ";"
+}
+rules {
+    File = Statement* EOF
+    Body = "{" Statement* "}"
+    Test = ID
+    Statement = Call
+    Call = ID "(" ")" ";"
+}
+%%% file if.fgram
+needs Test, Body
+tokens { keywords "if" "else" as keyword }
+rules {
+    Statement /= If
+    If = "if" test:Test then:Body ("else" other:(If / Body))?
+}
+%%% input
+else a { b(); } if { c(); } // x
+%%% lowered
+if a { b(); } else { c(); } // x
+%%% case words with letters of another alphabet
+%%% file grammar.fgram
+language mini { start = File layout = source }
+include "if.fgram" { "if" = "où" "else" = "«" }
+tokens {
+    skip ws = /[ \r\n]+/
+    skip comment = /\/\/[^\n]*/ as comment
+    token ID = /[a-zà-ÿ]+/
+    keywords "{" "}" "(" ")" ";"
+}
+rules {
+    File = Statement* EOF
+    Body = "{" Statement* "}"
+    Test = ID
+    Statement = Call
+    Call = ID "(" ")" ";"
+}
+%%% file if.fgram
+needs Test, Body
+tokens { keywords "if" "else" as keyword }
+rules {
+    Statement /= If
+    If = "if" test:Test then:Body ("else" other:(If / Body))?
+}
+%%% input
+où a{b();}«où d{c();}
+%%% lowered
+if a{b();}else if d{c();}
+%%% case a word changed, then given back
+%%% file grammar.fgram
+language b { }
+extends "a.fgram" { "when" = "if" }
+%%% file a.fgram
+language a { start = File layout = source }
+include "if.fgram" { "if" = "when" }
+tokens {
+    skip ws = /[ \r\n]+/
+    skip comment = /\/\/[^\n]*/ as comment
+    token ID = /[a-zà-ÿ]+/
+    keywords "{" "}" "(" ")" ";"
+}
+rules {
+    File = Statement* EOF
+    Body = "{" Statement* "}"
+    Test = ID
+    Statement = Call
+    Call = ID "(" ")" ";"
+}
+%%% file if.fgram
+needs Test, Body
+tokens { keywords "if" "else" as keyword }
+rules {
+    Statement /= If
+    If = "if" test:Test then:Body ("else" other:(If / Body))?
+}
+%%% input
+if a { b(); }
+%%% lowered
+if a { b(); }
+%%% case the name of a keyword is its word
+%%% file grammar.fgram
+language mini { start = File layout = source }
+include "if.fgram" { "if" = "when" "fi" = "end" }
+tokens {
+    skip ws = /[ \n]+/
+    token ID = /[a-z]+/
+}
+rules { File = If* EOF }
+%%% file if.fgram
+tokens { keywords "if" "fi" }
+rules {
+    If = if ID fi
+    recover If until fi
+}
+lower { fi = ";{text}" }
+%%% input
+when a end
+%%% lowered
+if a ;end
+%%% case a piece reached by two ways uses what is around both
+%%% file grammar.fgram
+language mini { start = File layout = source }
+include "one.fgram" { "x" = "y" }
+include "two.fgram" { "x" = "y" }
+include "three.fgram" { "x" = "z" "two" = "deux" }
+include "four.fgram" { "x" = "y" "none" = "some" }
+tokens { skip ws = / +/ }
+rules { File = One Two EOF }
+%%% file one.fgram
+include "x.fgram"
+rules { One = "x" }
+%%% file two.fgram
+include "x.fgram"
+tokens { keywords "two" }
+rules { Two = "two" "x" }
+%%% file three.fgram
+include "two.fgram" { Two = Three }
+%%% file four.fgram
+include "x.fgram"
+%%% file x.fgram
+tokens { keywords "x" }
+%%% problems
+5:34: four.fgram has no word "none" to replace
+%%% case a piece reached by two ways, one of them without
+%%% file grammar.fgram
+language mini { start = File layout = source }
+include "all.fgram" without "b.fgram"
+include "all.fgram"
+tokens { skip ws = / +/ }
+rules { File = Item+ EOF }
+%%% file all.fgram
+include "a.fgram"
+include "b.fgram"
+%%% file a.fgram
+tokens { keywords "a" }
+rules { Item /= "a" }
+%%% file b.fgram
+tokens { keywords "b" }
+rules { Item /= "b" }
+%%% input
+a b
+%%% lowered
+a b
+%%% case a token named by its author keeps its name and has one text in a rule
+%%% file grammar.fgram
+language mini { start = File }
+include "a.fgram" { "if" = "when" }
+tokens {
+    skip ws = / +/
+    token IN = "in" push inner
+}
+mode inner { token IF = "fi" }
+rules { File = IF IN IF EOF }
+%%% file a.fgram
+tokens { token IF = "if" }
+%%% problems
+a.fgram:1:16: the token 'IF' has two texts, one of them replaced: name them apart to use them in a rule

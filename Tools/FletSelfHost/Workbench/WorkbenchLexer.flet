@@ -20,8 +20,6 @@ export class WorkbenchToken {
     var span: TextSpan;
     var text: String = "";
     var semanticType: String? = null;
-    /// The word the lowering writes for it when an include changed it (TokenDeclaration.written).
-    var written: String? = null;
 
     init(name: String, kind: WorkbenchTokenKind, span: TextSpan, text: String, semanticType: String?) {
         this.name = name;
@@ -119,7 +117,6 @@ export class WorkbenchLexer {
 
             TextSpan span = TextSpan(position, this.bestLength);
             WorkbenchToken token = WorkbenchToken(best.name, WorkbenchTokenKind.Declared, span, this.text.substring(position, this.bestLength), best.semanticType);
-            token.written = best.written;
             position += this.bestLength;
             if (best.skip) {
                 if (best.semanticType != null || (this.language.keepsLayout && this.language.lowerings.containsKey(best.name))) {

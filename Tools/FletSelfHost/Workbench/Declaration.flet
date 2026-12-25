@@ -83,7 +83,7 @@ export class TokenDeclaration {
     var until: String? = null;
     /// The /pattern/ as written.
     var patternText: String = "";
-    /// What the lowering writes for it when that is not its text: the piece's own word, `if` for a token read as `when`.
+    /// The piece's own word when an include reads another one: `if` for a token read as `when`.
     var written: String? = null;
     var source: FgramSource? = null;
     var at: Int = 0;

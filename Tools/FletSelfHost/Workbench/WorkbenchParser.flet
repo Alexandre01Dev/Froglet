@@ -15,8 +15,6 @@ export class CstElement {
     var node: CstNode? = null;
     /// The token's index, -1 for a node.
     var tokenIndex: Int = 0;
-    /// The word the lowering writes for this token (LiteralExpression.written).
-    var written: String? = null;
 
     init(label: String?, node: CstNode?, tokenIndex: Int) {
         this.label = label;
@@ -26,6 +24,16 @@ export class CstElement {
 
     fun isToken(): Bool {
         return this.node == null;
+    }
+}
+
+/// A token that an include reads with another word: the lowering writes the piece's own (LiteralExpression.written).
+export class WrittenElement extends CstElement {
+    var written: String = "";
+
+    init(label: String?, tokenIndex: Int, written: String) {
+        super(label, null, tokenIndex);
+        this.written = written;
     }
 }
 
@@ -236,7 +244,9 @@ export class WorkbenchParser {
     fun evaluateCore(expression: GrammarExpression, position: Int, output: List<CstElement>, label: String?): Int {
         if (expression is ReferenceExpression reference) {
             if (!this.language.rules.containsKey(reference.name)) {
-                return this.matchTerminal(position, reference.name, false, output, label, reference.written);
+                Int end = this.matchTerminal(position, reference.name, false, output, label);
+                String? word = reference.written;
+                return if (word == null) end else WorkbenchParser.markWritten(output, position, end, word);
             }
             RuleMatch match = this.matchRule(reference.name, position);
             if (match.end >= 0) {
@@ -245,7 +255,9 @@ export class WorkbenchParser {
             return match.end;
         }
         if (expression is LiteralExpression literal) {
-            return this.matchTerminal(position, literal.text, true, output, label, literal.written);
+            Int end = this.matchTerminal(position, literal.text, true, output, label);
+            String? word = literal.written;
+            return if (word == null) end else WorkbenchParser.markWritten(output, position, end, word);
         }
         if (expression is SequenceExpression sequence) {
             return this.matchSequence(sequence, position, output, label);
@@ -306,7 +318,15 @@ export class WorkbenchParser {
         return current;
     }
 
-    fun matchTerminal(position: Int, terminal: String, isLiteral: Bool, output: List<CstElement>, label: String?, written: String?): Int {
+    /// The token just matched is one that the lowering writes as `written`.
+    static fun markWritten(output: List<CstElement>, position: Int, end: Int, written: String): Int {
+        if (end > position) {
+            output[output.length - 1] = WrittenElement(output[output.length - 1].label, position, written);
+        }
+        return end;
+    }
+
+    fun matchTerminal(position: Int, terminal: String, isLiteral: Bool, output: List<CstElement>, label: String?): Int {
         if (position >= this.tokens.length) {
             return -1;
         }
@@ -333,9 +353,7 @@ export class WorkbenchParser {
         if (atEnd) {
             return position;
         }
-        CstElement element = CstElement(label, null, position);
-        element.written = written;
-        output.add(element);
+        output.add(CstElement(label, null, position));
         return position + 1;
     }
 

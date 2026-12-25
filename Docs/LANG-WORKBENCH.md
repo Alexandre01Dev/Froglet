@@ -268,7 +268,8 @@ include "statements.fgram" without "flet-while.fgram", "flet-for.fgram"
 - Between braces, `Name = Name` replaces the name of a rule or a token, and `"word" = "word"` the text that a token
   reads, in that file and in all it includes. Labels are not replaced. A word replaced this way is written, where no
   template says otherwise, as the piece's own: `when` lowers to `if`. It is no name of the author's, so `FLW1103` does
-  not look at it. The `until` character of a `push froglet.<entry>` follows the word too.
+  not look at it. The `until` character of a `push froglet.<entry>` follows the word too. The name of a token made by
+  `keywords` is its word, and changes with it: one piece may be read twice, as two forms with their own words.
 - `without` leaves out includes found below, by path or file name.
 - A replaced name, a word or a `without` that serves for nothing is a problem.
 - The same file with the same replacements is read once, whatever the ways to it. Files that include each other are a

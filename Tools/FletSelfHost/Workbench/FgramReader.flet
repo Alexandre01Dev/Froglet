@@ -200,9 +200,30 @@ export class FgramFile {
     var needs: List<FgramName> = [];
     var blocks: List<FgramBlock> = [];
     var problems: List<FgramProblem> = [];
+    var keywords: Set<String>? = null;
 
     init(source: FgramSource) {
         this.source = source;
+    }
+
+    /// Whether a `keywords` line of this file makes a token of that name.
+    fun hasKeyword(name: String): Bool {
+        Set<String>? known = this.keywords;
+        if (known != null) {
+            return known.contains(name);
+        }
+        Set<String> found = Set<String>();
+        for (block in this.blocks) {
+            if (block is FgramTokens tokens) {
+                for (token in tokens.tokens) {
+                    if (token.isKeyword) {
+                        found.add(token.name);
+                    }
+                }
+            }
+        }
+        this.keywords = found;
+        return found.contains(name);
     }
 }
 

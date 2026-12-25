@@ -216,6 +216,18 @@ fun checkCaches(work: String, report: Report) {
     report.check("a grammar whose files did not change is not read again", "same", if (first == localGrammar(folder, "one.fgram", [".x"]).language) "same" else "read again");
 }
 
+/// Files that each include the next one twice are read once each, and what is wrong is said once.
+fun checkManyWays(work: String, report: Report) {
+    String folder = work + "/ways";
+    writeFile(folder + "/ways.fgram", "language ways { start = File }\ninclude \"p0.fgram\"\nrules { File = \"x\" EOF }\n");
+    for (number in 0..20) {
+        writeFile(folder + "/p${number}.fgram", "include \"p${number + 1}.fgram\"\ninclude \"p${number + 1}.fgram\"\n");
+    }
+    writeFile(folder + "/p20.fgram", "needs Missing\ntokens { keywords \"x\" }\n");
+    GrammarFile refused = localGrammar(folder, "ways.fgram", [".x"]);
+    report.check("files reached by a million ways", "2:9: p20.fgram needs 'Missing': declare it, or bind it with include \"p0.fgram\" { Missing = … }", refused.problems.map(fun(problem: FgramProblem): String => problem.toString()).join("\n"));
+}
+
 /// With `layout = source` and no template, documents of every kind of line end and character come back as they are.
 fun checkKeptLayout(work: String, report: Report) {
     String folder = work + "/layout";
@@ -255,6 +267,7 @@ fun main(): Int {
     if (only == "") {
         checkCaches(work, report);
         checkKeptLayout(work, report);
+        checkManyWays(work, report);
         runThroughInclude(readFile(recorded + "/lowering.cases"), root, work, report);
     }
     print("${report.passed} passed, ${report.failed} failed");
