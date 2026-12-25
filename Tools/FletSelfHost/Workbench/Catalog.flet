@@ -77,6 +77,11 @@ class CachedGrammar {
                 return false;
             }
         }
+        for (path in reading.missing) {
+            if (fileExists(path)) {
+                return false;
+            }
+        }
         return true;
     }
 }

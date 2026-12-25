@@ -1,0 +1,8 @@
+project logic {
+    include std
+    using interop.c
+    languages {
+        robot = "robot.fgram"
+        calc = "calc.fgram"
+    }
+}

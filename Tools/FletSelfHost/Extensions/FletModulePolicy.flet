@@ -21,7 +21,7 @@ import Lexing.Lexer.{Lexer};
 import ProjectSystem.FletModularity.{FletModularity, isModulePath, extensionOf};
 import Workbench.Catalog.{GrammarFile, localGrammar};
 import Workbench.Declaration.{LanguageDeclaration};
-import Workbench.Engine.{lowerDocument};
+import Workbench.Engine.{lowerDocument, includingFolder};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchCodes};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings, FletSyntaxSetting};
@@ -265,7 +265,7 @@ export class FletModulePolicy {
                 return null;
             }
         }
-        LoweredDocument result = lowerDocument(language, source);
+        LoweredDocument result = lowerDocument(language, source, null, includingFolder(source));
         for (problem in result.diagnostics) { errors.report(problem.code, problem.message, source, problem.span); }
         FletSourceMap? map = result.map;
         if (!result.isClean()) { return null; }

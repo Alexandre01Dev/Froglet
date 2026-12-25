@@ -448,6 +448,20 @@ export class JoinPart extends TemplatePart {
     }
 }
 
+/// `from "robot.flet"`: the name that the module has in the lowered file, which includes it once.
+export class ModulePart extends TemplatePart {
+    /// As written, from the folder of the file that names it.
+    var written: String = "";
+    var at: Int = 0;
+    /// Its full path, known once the grammar is read.
+    var path: String = "";
+
+    init(written: String, at: Int) {
+        this.written = written;
+        this.at = at;
+    }
+}
+
 /// `core.loop(test, steps)`.
 export class OperationCall {
     var library: String = "";

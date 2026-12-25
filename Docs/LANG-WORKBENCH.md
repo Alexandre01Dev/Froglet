@@ -134,7 +134,7 @@ words "<word>" "<word>" … [as <type>] [named "<words>"]
   "comment above". A skipped token cannot change the mode.
 - `as <type>` is the LSP semantic token type used to colour it (`keyword`, `type`, `variable`, `string`,
   `comment`, `operator`, `regexp`, `number`, `function`, …: the standard LSP 3.17 types).
-- `named "a type"`, last on the line, is what a message says it expects in place of the token's name or word: `token T_INT =
+- `named "a type"` is what a message says it expects in place of the token's name or word: `token T_INT =
   "Int" as type named "a type"` gives `expected a type`, once for all the tokens that say the same.
 - `push <mode>` enters a declared mode after the token, `pop` returns to the previous one. Modes nest 64 levels
   at most: a push past that is a lexical error (`FLW1001`), the lexer stays in the mode it is in and ignores the
@@ -451,6 +451,27 @@ operations robot {
 - The kind after the `)` is what the operation makes; it may be left out, and nothing is then checked about it.
 - `{local.i}` is another name each time the operation is cited.
 - `core` cannot be added to, nor changed. Operations that are made of each other are refused.
+
+What Froglet, or another language of the project, already does is called with `from`:
+
+```text
+operations robot {
+    raise(base: Expression, exponent: Expression): Expression = from "runtime/robot.flet"
+    say(what: Text, times: Expression?): Statements = from "runtime/robot.flet"
+    double(value: Expression): Expression = from "runtime/double.calc"
+}
+```
+
+- The operation is a call to the function of the same name that the module exports. The path goes from the folder of the file
+  that holds the line, and stays inside the project, or the folder of an installed language. The include is written once in
+  each lowered file, as `include "…" as __from_…`, wherever that file is.
+- The arguments are checked by the types of the function, and what is wrong is shown on the text the user wrote.
+- A parameter is an `Expression`, a `Name`, or a `Text`, which arrives as a String; `Expression*` arrives as a List. From the first one with
+  `?`, the arguments are passed by name, so the names must be those of the function; one that is not there is not passed, and
+  the function gives it a default value.
+- What a platform cannot run is refused as in any program: a module that includes C has no web page.
+
+`Examples/modular/language-logic/` is a language whose operations are written in Froglet, in C and in another language.
 
 ## 4. Using a language from Froglet
 

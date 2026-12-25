@@ -128,7 +128,8 @@ fun shownSpans(problems: List<FgramProblem>): String {
 }
 
 /// A case has the files of a grammar, `grammar.fgram` first, and an input with what it lowers to (`lowered`, `map`), its
-/// `colours`, or what is refused (`problems`; `spans`, the text each problem of the grammar is about).
+/// `colours`, or what is refused (`problems`; `spans`, the text each problem of the grammar is about). With a `program`, one of
+/// the files, that file is compiled as `frog check` does: `refused` is what is wrong with it.
 fun runCase(one: TestCase, folder: String, report: Report) {
     if (one.sections.containsKey("call")) {
         runOperation(one, folder, report);
@@ -138,6 +139,13 @@ fun runCase(one: TestCase, folder: String, report: Report) {
         if (section.startsWith("file ")) {
             writeFile(folder + "/" + section.substring(5), one.sections[section]);
         }
+    }
+    String? program = one.sections.get("program");
+    if (program != null) {
+        String path = folder + "/" + program;
+        String made = compiled(readAllText(path)?.text ?? "", path);
+        report.check(one.name, one.sections.get("refused") ?? "it compiles", if (made.startsWith("refused: ")) made else "it compiles");
+        return;
     }
     GrammarFile grammar = localGrammar(folder + "/" + (one.sections.get("root") ?? "."), one.sections.get("grammar") ?? "grammar.fgram", [".x"]);
     LanguageDeclaration? language = grammar.language;
@@ -403,7 +411,7 @@ fun main(): Int {
     String only = env.get("PIECES_ONLY") ?? "";
     Report report = Report();
     var number = 0;
-    for (file in ["pieces", "layout", "extends", "operators", "cut", "tokens", "lists", "words", "recover", "open", "core", "operations", "named"]) {
+    for (file in ["pieces", "layout", "extends", "operators", "cut", "tokens", "lists", "words", "recover", "open", "core", "operations", "named", "modules"]) {
         for (one in readCases(readFile(folder + "/" + file + ".cases"))) {
             number += 1;
             if (one.name.startsWith(only)) {

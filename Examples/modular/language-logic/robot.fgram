@@ -1,0 +1,26 @@
+// What a robot does is written in Froglet, in C and in another language of the project: this file only says its words.
+language robot { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "show" "raise" "twice"
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = steps:Show+ EOF
+    Show = "show" value:(Raise / Twice)
+    Raise = "raise" base:NUMBER exponent:NUMBER
+    Twice = "twice" value:NUMBER
+}
+operations robot {
+    /// `base` times itself, `exponent` times: runtime/robot.flet, which asks C for it.
+    raise(base: Expression, exponent: Expression): Expression = from "runtime/robot.flet"
+
+    /// Two times `value`: a formula of runtime/double.calc.
+    double(value: Expression): Expression = from "runtime/double.calc"
+}
+lower {
+    File = core.module(steps)
+    Show = core.print(value)
+    Raise = robot.raise(base, exponent)
+    Twice = robot.double(value)
+}

@@ -1,0 +1,3 @@
+include "power.h" as c;
+
+export fun raise(base: Int, exponent: Int): Int { return c.power(base, exponent); }

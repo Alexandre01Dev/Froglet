@@ -6,7 +6,7 @@
 // - Left out: FgramSourceIndex, the exact ranges a visual editor reads.
 // - The few regular expressions the C# reads names and splices with are written out (GAPS.md §37).
 // - Not in the C#: `include`, `needs`, `extends` and `Rule /= …`.
-import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorFixity, GrammarAnnotation, ScopeAnnotation, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, TemplatePart, TextPart, SplicePart, EachPart, JoinPart, OperationCall, OperationArgument, OperationParameter, OperationDeclaration};
+import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorFixity, GrammarAnnotation, ScopeAnnotation, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, TemplatePart, TextPart, SplicePart, EachPart, JoinPart, ModulePart, OperationCall, OperationArgument, OperationParameter, OperationDeclaration};
 import Workbench.Pattern.{readPattern, PatternReading, Pattern};
 import Workbench.FgramSource.{FgramSource};
 import Workbench.TextTools.{isWhiteSpace, isAsciiLetter, isNameCode, isPlainName, trimmed, replaceLineEndings, splitAt};
@@ -55,6 +55,8 @@ export class FgramReading {
     var files: List<FgramFile> = [];
     /// Every file looked for, by full path, and its text, null for one that is not there.
     var texts: Map<String, String?> = {};
+    /// The modules it names that were not there: once they are, the grammar is read again.
+    var missing: List<String> = [];
 
     init(path: String, declaration: LanguageDeclaration?, problems: List<FgramProblem>) {
         this.path = path;
@@ -1059,10 +1061,72 @@ class FgramReader {
         String result = if (this.takeCode(58)) this.readKind() else "";
         this.expectCode(61);
         this.skipSpace();
-        OperationDeclaration operation = OperationDeclaration(library, name, this.readTemplate(library + "." + name, at), this.source, at);
+        Bool isElsewhere = this.takeWord("from");
+        Template body = if (isElsewhere) this.readModuleCall(name, library, at, parameters, result) else this.readTemplate(library + "." + name, at);
+        OperationDeclaration operation = OperationDeclaration(library, name, body, this.source, at);
         operation.parameters = parameters;
         operation.result = result;
         return operation;
+    }
+
+    /// `raise(base: Expression, exponent: Expression) = from "robot.flet"`: a call to the function of that name. From the
+    /// first parameter that may be left out, the arguments are written with their names.
+    fun readModuleCall(name: String, library: String, at: Int, parameters: List<OperationParameter>, result: String): Template {
+        this.skipInlineSpace();
+        Int pathAt = this.position;
+        String path = this.quotedString();
+        List<List<TemplatePart>> values = [];
+        var isNamed = false;
+        for (parameter in parameters) {
+            if (!["Expression", "Name", "Text"].contains(parameter.kind) || (parameter.kind == "Text" && parameter.isMany)) {
+                this.problemAt(parameter.at, "a function takes an Expression, a Name or a Text, or a list of the first two: '" + parameter.shown() + "' is none of these");
+            }
+            var before = if (isNamed || parameter.isOptional) parameter.name + ": " else "";
+            isNamed = isNamed || parameter.isOptional;
+            var after = "";
+            List<TemplatePart> value = [];
+            if (parameter.kind == "Text") {
+                before = before + "\"";
+                after = "\"";
+                value.add(SplicePart([parameter.name], ["escape"], null));
+            } else if (parameter.isMany) {
+                before = before + "[";
+                after = "]";
+                value.add(EachPart([parameter.name], ", ", null));
+            } else {
+                value.add(SplicePart([parameter.name], List<String>(), null));
+            }
+            List<TemplatePart> argument = [];
+            if (parameter.isOptional) {
+                argument.add(JoinPart([value], "", before, after, null));
+            } else {
+                argument.add(TextPart(before));
+                argument.add(value[0]);
+                argument.add(TextPart(after));
+            }
+            values.add(argument);
+        }
+        List<TemplatePart> parts = [];
+        parts.add(ModulePart(path, pathAt));
+        parts.add(TextPart("." + name + "("));
+        if (isNamed) {
+            parts.add(JoinPart(values, ", ", "", "", null));
+        } else {
+            for (index in 0..values.length) {
+                if (index > 0) {
+                    parts.add(TextPart(", "));
+                }
+                for (part in values[index]) {
+                    parts.add(part);
+                }
+            }
+        }
+        parts.add(TextPart(if (result == "Statements") ");" else ")"));
+        Template body = Template(library + "." + name, parts);
+        body.source = this.source;
+        body.at = at;
+        body.bodyAt = pathAt;
+        return body;
     }
 
     fun readParameter(): OperationParameter {

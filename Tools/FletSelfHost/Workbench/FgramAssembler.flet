@@ -1,16 +1,16 @@
 // A grammar and the .fgram files it reads, put together: `include` with its replaced names and words, `without`,
 // `Rule /= …`, `extends`. Not a port of a C# file; `readFgram` has the name and the answers of FgramReader.cs's Read.
-import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, GrammarAnnotation, Template, TemplatePart, SplicePart, EachPart, JoinPart, OperationCall, OperationArgument, OperationDeclaration};
+import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, GrammarAnnotation, Template, TemplatePart, SplicePart, EachPart, JoinPart, ModulePart, OperationCall, OperationArgument, OperationDeclaration};
 import Workbench.FgramChecks.{FgramChecks, FgramParts};
 import Workbench.FgramReader.{FgramReading, FgramProblem, FgramLimits, FgramFile, FgramName, FgramLanguage, FgramBlock, FgramTokens, FgramRules, FgramLower, FgramInclude, FgramBinding, FgramOperators, FgramLevel, FgramOperator, RecoverLine, FgramOperations, problemIn, readFgramFile};
 import Workbench.FgramSource.{FgramSource};
 import Workbench.Operators.{OperatorTable, operatorRules, operandLabels, indexOperators};
 import Workbench.Recovery.{Following};
 import Workbench.ShippedPieces.{shippedPiece};
-import Workbench.TextTools.{relativeInclude, splitAt};
+import Workbench.TextTools.{relativeInclude, splitAt, holdsName};
 import Host.Chars.{codeUnitsOf, utf8Bytes};
 import Host.Files.{readAllText, FileText};
-import Host.FileSystem.{combine, getFullPath, getDirectoryName, getFileName};
+import Host.FileSystem.{combine, getFullPath, getDirectoryName, getFileName, fileExists};
 
 /// Reads a grammar, with the files it includes and extends, into a LanguageDeclaration, and refuses what a declaration
 /// may not hold: an unknown block or key, a pattern that would need backtracking, left recursion, a repetition of
@@ -338,12 +338,8 @@ class FgramAssembler {
             this.problemAt(source, line.path.at, "\"" + path + "\" is not the path of a .fgram file, written with / from the folder of this one");
             return null;
         }
-        if (!this.isRootFull) {
-            this.root = getFullPath(this.root);
-            this.isRootFull = true;
-        }
         String full = getFullPath(combine(getDirectoryName(source.path) ?? "", path));
-        if (splitAt(relativeInclude(this.root, full), 47)[0] == "..") {
+        if (this.isOutside(full)) {
             this.problemAt(source, line.path.at, "\"" + path + "\" is outside the folder of the project, or of the language");
             return null;
         }
@@ -506,10 +502,48 @@ class FgramAssembler {
             OperationDeclaration? other = parts.operations.get(operation.fullName());
             if (other == null) {
                 parts.operations[operation.fullName()] = operation;
+                for (part in operation.body.parts) {
+                    if (part is ModulePart module) {
+                        this.findModule(module, operation);
+                    }
+                }
             } else if (other != operation) {
                 this.declaredTwice("the operation '" + operation.fullName() + "' is declared", operation.source, operation.at, other.source);
             }
         }
+    }
+
+    /// The file of `from "robot.flet"`.
+    fun findModule(module: ModulePart, operation: OperationDeclaration) {
+        FgramSource source = operation.source;
+        String path = module.written;
+        if (path == "" || path.startsWith("/") || path.contains("\\") || path.contains(":")) {
+            this.problemAt(source, module.at, "\"" + path + "\" is not the path of a module, written with / from the folder of this file");
+            return;
+        }
+        String full = getFullPath(combine(getDirectoryName(source.path) ?? "", path));
+        if (this.isOutside(full)) {
+            this.problemAt(source, module.at, "\"" + path + "\" is outside the folder of the project, or of the language");
+        } else if (!fileExists(full)) {
+            this.reading.missing.add(full);
+            this.problemAt(source, module.at, "the file \"" + path + "\" does not exist");
+        } else if (path.endsWith(".flet")) {
+            String text = readAllText(full)?.text ?? "";
+            if (!holdsName(text, operation.name)) {
+                // It is read again once the function is there.
+                this.reading.texts[full] = text;
+                this.problemAt(source, module.at, "the file \"" + path + "\" exports no function '" + operation.name + "'");
+            }
+        }
+        module.path = full;
+    }
+
+    fun isOutside(path: String): Bool {
+        if (!this.isRootFull) {
+            this.root = getFullPath(this.root);
+            this.isRootFull = true;
+        }
+        return splitAt(relativeInclude(this.root, path), 47)[0] == "..";
     }
 
     /// Those of core, which a grammar cites without including them.

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# The languages of Examples/modular/ whose programs run (Docs/LANG-WORKBENCH.md §3.10): what each program prints, natively.
+#
+#   FROG=<a built frog> bash Tools/FletSelfHost/tests/language_examples.sh
+#
+# FROG is the frog itself, with no argument.
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+examples=$(cd "$here/../../../Examples/modular" && pwd)
+frog=${FROG:?set FROG to a frog}
+passed=0; failed=0
+check() { # <name> <expected> <got>
+    if [ "$2" = "$3" ]; then passed=$((passed + 1)); echo "ok   $1"
+    else failed=$((failed + 1)); echo "FAIL $1"; diff <(echo "$2") <(echo "$3") | head -20; fi
+}
+# Operations that are functions of a Froglet module, which calls C, and of a module in another language of the project.
+check "language-logic, a program in the language" "$(printf '1024\n42')" "$($frog run "$examples/language-logic/programs/main.robot" 2>&1)"
+check "language-logic, the same functions from Froglet" 91 "$($frog run "$examples/language-logic/main.flet" 2>&1)"
+echo "$passed passed, $failed failed"
+[ "$failed" -eq 0 ]

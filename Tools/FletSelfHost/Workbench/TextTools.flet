@@ -21,6 +21,27 @@ export fun isNameCode(code: Int): Bool {
     return isAsciiLetter(code) || (code >= 48 && code <= 57) || code == 95;
 }
 
+/// Whether `word`, a name, stands in `text` with nothing of a longer name around it.
+export fun holdsName(text: String, word: String): Bool {
+    var rest = text;
+    var before = 32;
+    while (true) {
+        Int at = rest.indexOf(word);
+        if (at < 0) {
+            return false;
+        }
+        List<Int> codes = codeUnitsOf(rest.substring(0, at));
+        before = if (codes.length == 0) before else codes[codes.length - 1];
+        rest = rest.substring(at + word.length, rest.length - at - word.length);
+        List<Int> after = codeUnitsOf(if (rest.length > 1) rest.substring(0, 1) else rest);
+        if (!isNameCode(before) && (after.length == 0 || !isNameCode(after[0]))) {
+            return true;
+        }
+        before = 95;
+    }
+    return false;
+}
+
 /// `^[A-Za-z_][A-Za-z0-9_]*$`.
 export fun isPlainName(text: String): Bool {
     List<Int> codes = codeUnitsOf(text);

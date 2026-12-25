@@ -1,10 +1,10 @@
 // Port of Froglet.Workbench/WorkbenchLowerer.cs. The private exception Stopped is an Error thrown once the diagnostic
 // is reported (`stopped`), and the pair C#'s Lower answers is a LoweredText. Not in the C#: `layout = source`, where a node
 // without a template keeps the text between its tokens, and the words that an include changed.
-import Workbench.Declaration.{LanguageDeclaration, TokenDeclaration, Template, TemplatePart, TextPart, SplicePart, EachPart, JoinPart, OperatorDeclaration, OperatorFixity};
+import Workbench.Declaration.{LanguageDeclaration, TokenDeclaration, Template, TemplatePart, TextPart, SplicePart, EachPart, JoinPart, ModulePart, OperatorDeclaration, OperatorFixity};
 import Workbench.WorkbenchLexer.{LexedDocument, WorkbenchToken, WorkbenchTokenKind, WorkbenchDiagnostic, WorkbenchCodes};
 import Workbench.WorkbenchParser.{CstElement, CstNode};
-import Workbench.TextTools.{isAsciiLetter, isNameCode};
+import Workbench.TextTools.{isAsciiLetter, isNameCode, isPlainName, relativeInclude};
 import Extensions.FletFreshNames.{FletFreshNames};
 import Text.TextSpan.{TextSpan};
 import Text.SourceText.{SourceText};
@@ -48,7 +48,10 @@ export class WorkbenchLowerer {
     /// Of a kept layout: the skipped tokens that a template writes.
     var writtenTrivia: List<WorkbenchToken> = [];
     var fileName: String = "";
-    var runtimeInclude: String = "";
+    /// The folder that the lowered file is compiled in: what it includes is written from there.
+    var folder: String = "";
+    /// The modules that the operations it cites call, by full path: the name each has here.
+    var modules: Map<String, String> = {};
     var checkedTypes: List<String> = [];
     var checkedNames: Set<Int>;
     /// The names found good, by text.
@@ -65,7 +68,7 @@ export class WorkbenchLowerer {
     var stepsLeft: Int = 0;
     var stopped: Bool = false;
 
-    init(language: LanguageDeclaration, lexed: LexedDocument, source: SourceText, diagnostics: List<WorkbenchDiagnostic>, fileName: String, runtimeInclude: String?, outputCap: Int, names: FletFreshNames) {
+    init(language: LanguageDeclaration, lexed: LexedDocument, source: SourceText, diagnostics: List<WorkbenchDiagnostic>, fileName: String, folder: String, outputCap: Int, names: FletFreshNames) {
         this.language = language;
         this.tokens = lexed.tokens;
         this.text = source.toString();
@@ -78,7 +81,7 @@ export class WorkbenchLowerer {
         this.diagnostics = diagnostics;
         this.names = names;
         this.fileName = fileName;
-        this.runtimeInclude = runtimeInclude ?? "";
+        this.folder = folder;
         this.outputCap = outputCap;
         this.outputLeft = outputCap;
         Int wanted = WorkbenchLowerer.stepsPerToken * this.tokens.length;
@@ -109,6 +112,12 @@ export class WorkbenchLowerer {
                 for (type in this.checkedTypes) {
                     this.writeGlue("fun " + WorkbenchLowerer.checkPrefix + type + "(value: " + type + "): " + type + " { return value; }\n", root.span);
                 }
+            }
+            if (this.modules.length > 0) {
+                this.writeGlue("\n", root.span);
+            }
+            for (path in this.modules) {
+                this.writeGlue("include \"" + relativeInclude(this.folder, path) + "\" as " + this.modules[path] + ";\n", root.span);
             }
         } catch (error) {
             if (!this.stopped) {
@@ -412,8 +421,32 @@ export class WorkbenchLowerer {
                 this.renderEach(each, node);
             } else if (part is JoinPart join) {
                 this.renderJoin(join, template, node, token);
+            } else if (part is ModulePart module) {
+                this.writeGlue(this.moduleName(module.path), anchor);
             }
         }
+    }
+
+    /// `__from_runtime_robot` for `runtime/robot.flet`.
+    fun moduleName(path: String): String {
+        String? known = this.modules.get(path);
+        if (known != null) {
+            return known;
+        }
+        String include_ = relativeInclude(this.folder, path);
+        String base = if (include_.endsWith(".flet")) include_.substring(0, include_.length - 5) else include_;
+        var made = "__from_";
+        for (at in 0..base.length) {
+            String letter = base.substring(at, 1);
+            made = made + (if (isPlainName("_" + letter)) letter else "_");
+        }
+        for (other in this.modules) {
+            if (this.modules[other] == made) {
+                made = made + "_${this.modules.length}";
+            }
+        }
+        this.modules[path] = made;
+        return made;
     }
 
     fun renderJoin(join: JoinPart, template: Template, node: CstNode, token: WorkbenchToken?) {
@@ -452,7 +485,8 @@ export class WorkbenchLowerer {
             return;
         }
         if (path.length == 1 && path[0] == "runtime") {
-            this.writeGlue(this.runtimeInclude, anchor);
+            String? runtime = this.language.runtimePath;
+            this.writeGlue(if (runtime == null) "" else relativeInclude(this.folder, runtime), anchor);
             return;
         }
         if (path.length == 2 && path[0] == "file" && path[1] == "name") {
