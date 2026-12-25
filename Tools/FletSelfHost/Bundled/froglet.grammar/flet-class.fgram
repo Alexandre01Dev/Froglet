@@ -14,6 +14,6 @@ rules {
             "{" Separators? (members:ClassMember (Separators / &"}"))* "}"
     ClassMember = Function / Constructor / Field
     Field = (FieldModifier+ ("var" / "const")? / "var" / "const") Declarator / TypedDeclarator
-    FieldModifier = "private" / "readonly" / "static"
+    FieldModifier = "private" !"private" / "readonly" !"readonly" / "static" !"static"
     Constructor = "init" name:Name? Parameters FunctionClause* Separators? body:Block
 }

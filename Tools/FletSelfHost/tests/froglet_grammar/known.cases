@@ -16,6 +16,10 @@ var a = "${f(b,
 if (f() { g() }) { }
 ==== A FLET1103: await and two values (no cut yet: `await` is read again as a function)
 await (a, b)
+==== A FLET1108: a field modifier twice, not side by side (the same)
+class A {
+    readonly private readonly var x: Int = 1
+}
 ==== A FLET1101: a modifier twice, not side by side (once at most, in any order, is not said)
 fun f(ref readonly ref a: Int) { }
 ==== A FLET1101: a trailing comma in the type of a variable written first

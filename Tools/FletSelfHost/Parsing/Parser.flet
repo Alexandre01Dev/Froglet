@@ -2027,23 +2027,32 @@ export class Parser {
         SyntaxToken? readonlyKeyword = null;
         SyntaxToken? staticKeyword = null;
         while (true) {
-            // `??=` as in C#: a repeated modifier is not consumed again.
             if (this.cur.kind == SyntaxKind.PrivateKeyword) {
-                privateKeyword ??= this.nextToken();
+                privateKeyword = this.parseFieldModifier(privateKeyword);
                 continue;
             }
             if (this.cur.kind == SyntaxKind.ReadonlyKeyword) {
-                readonlyKeyword ??= this.nextToken();
+                readonlyKeyword = this.parseFieldModifier(readonlyKeyword);
                 continue;
             }
             if (this.cur.kind == SyntaxKind.StaticKeyword) {
-                staticKeyword ??= this.nextToken();
+                staticKeyword = this.parseFieldModifier(staticKeyword);
                 continue;
             }
             break;
         }
 
         return this.parseVariableDeclarator(privateKeyword: privateKeyword, readonlyKeyword: readonlyKeyword, staticKeyword: staticKeyword);
+    }
+
+    /// The modifier at the current token, always read: `before` is the same one written earlier, when there is one.
+    fun parseFieldModifier(before: SyntaxToken?): SyntaxToken {
+        SyntaxToken modifier = this.nextToken();
+        if (before == null) {
+            return modifier;
+        }
+        this.diagnostics.report("FLET1108", "A field can have '${modifier.text}' only once.", this.source, modifier.span());
+        return before;
     }
 
     fun isTypeFirstVariableDeclarationStart(): Bool {
@@ -2482,6 +2491,7 @@ export class Parser {
                 List<NamedArgumentSyntax> updates = [];
                 this.skipSeparators();
                 while (!(this.cur.kind == SyntaxKind.CloseBraceToken || this.cur.kind == SyntaxKind.EndOfFileToken)) {
+                    Int start = this.position;
                     SyntaxToken field = this.matchToken(SyntaxKind.IdentifierToken);
                     SyntaxToken colon = this.matchToken(SyntaxKind.ColonToken);
                     updates.add(NamedArgumentSyntax(field, colon, this.parseExpression()));

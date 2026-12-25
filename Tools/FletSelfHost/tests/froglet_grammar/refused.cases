@@ -157,3 +157,7 @@ column() { match (a) { 1 => 2 } }
 fun f() { }
 ==== await and a sign
 await a = 1
+==== a field modifier twice
+class A {
+    private private var x: Int = 1
+}
