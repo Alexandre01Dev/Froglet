@@ -1,0 +1,160 @@
+// The tokens of a text as numbers, read with the automata of its grammar. A text that WorkbenchLexer.flet would say
+// something about is left to it.
+import Workbench.CompiledGrammar.{CompiledGrammar};
+import Workbench.TokenAutomaton.{TokenAutomaton};
+import Workbench.Declaration.{TokenDeclaration, ModeDeclaration};
+import Workbench.WorkbenchLexer.{WorkbenchLexer, WorkbenchToken, WorkbenchDiagnostic};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+/// The tokens of a text, the end of the file being the last: what each is (CompiledGrammar's kinds) and where it stands.
+export class FastTokens {
+    /// One more than there are tokens: what stands after the end is the end.
+    var kinds: List<Int> = [];
+    var starts: List<Int> = [];
+    var ends: List<Int> = [];
+    /// The skipped tokens that something reads, three numbers each: the kind, the start, the end.
+    var trivia: List<Int> = [];
+
+    fun count(): Int {
+        return this.starts.length;
+    }
+}
+
+/// Null when the text holds something that no token reads, Froglet that is not closed, or modes that nest too deep.
+export fun lexFast(grammar: CompiledGrammar, source: SourceText): FastTokens? {
+    FastTokens lexed = FastTokens();
+    List<Int> kinds = lexed.kinds;
+    List<Int> starts = lexed.starts;
+    List<Int> ends = lexed.ends;
+    List<Int> codes = source.codeUnits();
+    List<Int> actions = grammar.actions;
+    Int size = codes.length;
+    var mode = grammar.defaultMode;
+    var automaton = grammar.modes[mode];
+    var next = automaton.next;
+    var accepts = automaton.accepts;
+    // The row of what counts brackets in the mode, -1 in one that does not end at a token of its own; how many are open.
+    var brackets = -1;
+    var open = 0;
+    // The modes around this one, with their brackets and how many are open.
+    List<Int> around = [];
+    WorkbenchLexer? slow = null;
+    var at = 0;
+    while (at < size) {
+        var row = 128;
+        var end = at;
+        while (end < size) {
+            Int code = codes[end];
+            var to = if (code < 128) next[row + code] else automaton.after(row, code);
+            if (to <= 0) {
+                if (to < 0) {
+                    break;
+                }
+                to = automaton.step(row, code);
+                if (to < 0) {
+                    break;
+                }
+            }
+            row = to;
+            end += 1;
+        }
+        var kind = accepts[row / 128];
+        if (kind <= 0) {
+            if (kind == 0) {
+                kind = automaton.lastToken(codes, at);
+                end = automaton.lastEnd;
+            } else {
+                if (slow == null) {
+                    slow = WorkbenchLexer(grammar.language, source, List<WorkbenchDiagnostic>());
+                }
+                kind = readApart(slow as WorkbenchLexer, automaton, at);
+                end = at + (slow as WorkbenchLexer).bestLength;
+            }
+            if (kind == 0 || automaton.isFull) {
+                return null;
+            }
+        }
+        Int action = actions[kind];
+        if (action == 1) {
+            at = end;
+            continue;
+        }
+        if (action == 2) {
+            lexed.trivia.add(kind);
+            lexed.trivia.add(at);
+            lexed.trivia.add(end);
+            at = end;
+            continue;
+        }
+        kinds.add(kind);
+        starts.add(at);
+        ends.add(end);
+        at = end;
+        if (action == 0) {
+            if (brackets < 0) {
+                continue;
+            }
+            Int effect = grammar.bracketRows[brackets + kind];
+            if (effect == 2) {
+                open += 1;
+            }
+            if (effect != 1) {
+                continue;
+            }
+            if (open > 0) {
+                open -= 1;
+                continue;
+            }
+        }
+        if (action == 3) {
+            if (around.length >= 3 * (WorkbenchLexer.maximumModeDepth - 1)) {
+                return null;
+            }
+            around.add(mode);
+            around.add(brackets);
+            around.add(open);
+            mode = grammar.targets[kind];
+            brackets = grammar.brackets[kind];
+            open = 0;
+        } else if (action == 5) {
+            if (slow == null) {
+                slow = WorkbenchLexer(grammar.language, source, List<WorkbenchDiagnostic>());
+            }
+            List<WorkbenchToken> read = [];
+            at = (slow as WorkbenchLexer).readFroglet(grammar.kindTokens[kind] as TokenDeclaration, at, read);
+            if ((slow as WorkbenchLexer).diagnostics.length > 0) {
+                return null;
+            }
+            kinds.add(grammar.targets[kind]);
+            starts.add(read[0].span.start);
+            ends.add(read[0].span.end());
+            continue;
+        } else if (around.length > 0) {
+            open = around.pop();
+            brackets = around.pop();
+            mode = around.pop();
+        }
+        automaton = grammar.modes[mode];
+        next = automaton.next;
+        accepts = automaton.accepts;
+    }
+    kinds.add(0);
+    kinds.add(0);
+    starts.add(size);
+    ends.add(size);
+    return lexed;
+}
+
+/// The kind of the token at a place where the tokens must be read one by one, 0 when there is none.
+fun readApart(lexer: WorkbenchLexer, automaton: TokenAutomaton, at: Int): Int {
+    TokenDeclaration? token = lexer.longestToken(automaton.mode, at);
+    if (token == null) {
+        return 0;
+    }
+    Int index = automaton.mode.tokens.indexOf(token);
+    if (automaton.wordKinds[index].length == 0) {
+        return automaton.kinds[index];
+    }
+    return automaton.wordKinds[index].get(lexer.text.substring(at, lexer.bestLength)) ?? automaton.kinds[index];
+}

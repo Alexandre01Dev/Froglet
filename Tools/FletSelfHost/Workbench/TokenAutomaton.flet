@@ -1,0 +1,217 @@
+// How the tokens of a lexer mode are read in one pass over the characters, whatever their number: every token of the mode
+// is followed at once, and what is left of each after a character is a state, kept with what each character leads to. The
+// states are made as texts need them. Same answers as WorkbenchLexer.longestToken, which reads the tokens one by one.
+import Workbench.Declaration.{ModeDeclaration, TokenDeclaration};
+import Workbench.Pattern.{Pattern, MatchNode, MatchKind, MatchNodes};
+import Workbench.PatternSyntax.{CodeSet};
+import Host.Chars.{codeUnitsOf};
+
+/// What is left of a token, or of a word that a rule may ask for, once the characters that lead to a state are read.
+class AutomatonItem {
+    /// The token's place in the mode; -1 - its place in the words for a word, which reads nothing by itself.
+    var token: Int = 0;
+    /// Of a pattern; null for a text, of which `offset` characters are read.
+    var node: MatchNode? = null;
+    var offset: Int = 0;
+
+    init(token: Int, node: MatchNode?, offset: Int) {
+        this.token = token;
+        this.node = node;
+        this.offset = offset;
+    }
+}
+
+/// The tokens of a mode as one automaton. A state is the place of its row in `next`, 128 numbers long: for each character
+/// below 128 the state after it, -1 for none, 0 when it is not known yet.
+export class TokenAutomaton {
+    static var maximumStates: Int = 8192;
+
+    var mode: ModeDeclaration;
+    var next: List<Int> = [];
+    /// By state: the kind of the token that ends there, 0 for none, -1 when the tokens must be read one by one.
+    var accepts: List<Int> = [];
+    /// The kinds of each token, and of a token whose text is a word.
+    var kinds: List<Int> = [];
+    var wordKinds: List<Map<String, Int>> = [];
+    var words: List<String> = [];
+    var wordCodes: List<List<Int>> = [];
+    /// The tokens whose pattern looks at what stands around it: they are never followed here.
+    var apart: List<Pattern> = [];
+    var states: List<List<AutomatonItem>> = [];
+    var stateByKey: Map<String, Int> = {};
+    /// By state and character, for those from 128 on.
+    var otherNext: Map<Int, Int> = {};
+    /// More states than a grammar should need: its texts are read the slow way.
+    var isFull: Bool = false;
+    var lastEnd: Int = 0;
+
+    init(mode: ModeDeclaration, kinds: List<Int>, wordKinds: List<Map<String, Int>>) {
+        this.mode = mode;
+        this.kinds = kinds;
+        this.wordKinds = wordKinds;
+        Set<String> known = Set<String>();
+        List<AutomatonItem> first = [];
+        for (index in 0..mode.tokens.length) {
+            Pattern? pattern = mode.tokens[index].pattern;
+            if (pattern == null) {
+                first.add(AutomatonItem(index, null, 0));
+            } else if (pattern.root.anchored || !pattern.onlyAtStart) {
+                this.apart.add(pattern);
+            } else {
+                first.add(AutomatonItem(index, pattern.root, 0));
+            }
+            for (word in wordKinds[index]) {
+                if (!known.contains(word)) {
+                    known.add(word);
+                    this.words.add(word);
+                    this.wordCodes.add(codeUnitsOf(word));
+                }
+            }
+        }
+        for (index in 0..this.words.length) {
+            first.add(AutomatonItem(-1 - index, null, 0));
+        }
+        // The first row is no state: 0 stands for one that is not known.
+        this.next.resize(128, -1);
+        this.accepts.add(0);
+        this.states.add(List<AutomatonItem>());
+        this.addState(first, 0);
+    }
+
+    fun addState(items: List<AutomatonItem>, accept: Int): Int {
+        Int row = this.next.length;
+        this.next.resize(row + 128, 0);
+        this.accepts.add(accept);
+        this.states.add(items);
+        this.isFull = this.isFull || this.states.length > TokenAutomaton.maximumStates;
+        return row;
+    }
+
+    /// The state after a character from 128 on.
+    fun after(row: Int, code: Int): Int {
+        Int? known = this.otherNext.get(row * 512 + code);
+        return known ?? this.step(row, code);
+    }
+
+    /// Works out the state after a character, -1 for none.
+    fun step(row: Int, code: Int): Int {
+        Int state = row / 128;
+        List<AutomatonItem> left = [];
+        List<String> key = [];
+        var isAnyToken = false;
+        var literal = -1;
+        var read = -1;
+        String? word = null;
+        // Past a token that something may forbid, or before one that is not followed here.
+        var isApart = this.accepts[state] < 0;
+        for (item in this.states[state]) {
+            MatchNode? node = item.node;
+            if (node != null) {
+                Pattern pattern = this.mode.tokens[item.token].pattern as Pattern;
+                MatchNode rest = pattern.nodes.derived(pattern.nodes.pruned(node, 0, 0), code, 0, 0);
+                if (rest == pattern.nodes.nothingNode) {
+                    continue;
+                }
+                isAnyToken = true;
+                left.add(AutomatonItem(item.token, rest, 0));
+                key.add("${item.token}:${rest.number}");
+                if (rest.emptiness == 2) {
+                    if (this.mode.tokens[item.token].notBefore != null) {
+                        isApart = true;
+                    } else if (read < 0) {
+                        read = item.token;
+                    }
+                }
+                continue;
+            }
+            List<Int> codes = if (item.token < 0) this.wordCodes[-1 - item.token] else this.mode.tokens[item.token].literalCodes;
+            if (item.offset >= codes.length || codes[item.offset] != code) {
+                continue;
+            }
+            isAnyToken = isAnyToken || item.token >= 0;
+            left.add(AutomatonItem(item.token, null, item.offset + 1));
+            key.add("${item.token}+${item.offset + 1}");
+            if (item.offset + 1 == codes.length) {
+                if (item.token < 0) {
+                    word = this.words[-1 - item.token];
+                } else if (this.mode.tokens[item.token].notBefore != null) {
+                    isApart = true;
+                } else if (literal < 0) {
+                    literal = item.token;
+                }
+            }
+        }
+        if (state == 1) {
+            for (pattern in this.apart) {
+                if (!pattern.onlyAtStart || TokenAutomaton.mayStart(pattern.root, code)) {
+                    isApart = true;
+                    isAnyToken = true;
+                }
+            }
+        }
+        var made = -1;
+        if (isAnyToken) {
+            if (isApart) {
+                key.add("!");
+            }
+            String name = key.join(" ");
+            Int? known = this.stateByKey.get(name);
+            if (known != null) {
+                made = known;
+            } else {
+                var accept = 0;
+                if (isApart) {
+                    accept = -1;
+                } else if (literal >= 0) {
+                    accept = this.kinds[literal];
+                } else if (read >= 0) {
+                    accept = if (word == null) this.kinds[read] else this.wordKinds[read].get(word) ?? this.kinds[read];
+                }
+                made = this.addState(left, accept);
+                this.stateByKey[name] = made;
+            }
+        }
+        if (code < 128) {
+            this.next[row + code] = made;
+        } else {
+            this.otherNext[row * 512 + code] = made;
+        }
+        return made;
+    }
+
+    /// Whether a match of `node` may start with a character, wherever its anchors hold.
+    static fun mayStart(node: MatchNode, code: Int): Bool {
+        if (node.kind == MatchKind.Set) {
+            return (node.codeSet as CodeSet).holds(code);
+        }
+        if (node.kind == MatchKind.Loop) {
+            return TokenAutomaton.mayStart(node.leftNode(), code);
+        }
+        if (node.kind == MatchKind.Alternate) {
+            return TokenAutomaton.mayStart(node.leftNode(), code) || TokenAutomaton.mayStart(node.rightNode(), code);
+        }
+        if (node.kind == MatchKind.Concat) {
+            return TokenAutomaton.mayStart(node.leftNode(), code) || (node.leftNode().emptiness > 0 && TokenAutomaton.mayStart(node.rightNode(), code));
+        }
+        return false;
+    }
+
+    /// The longest token from `start` on, for a text whose last state ends none: its kind, 0 when there is none, and in
+    /// `lastEnd` where it ends.
+    fun lastToken(codes: List<Int>, start: Int): Int {
+        var row = 128;
+        var kind = 0;
+        for (at in start..codes.length) {
+            Int code = codes[at];
+            row = if (code < 128) this.next[row + code] else this.after(row, code);
+            if (row <= 0) {
+                break;
+            }
+            if (this.accepts[row / 128] > 0) {
+                kind = this.accepts[row / 128];
+                this.lastEnd = at + 1;
+            }
+        }
+        return kind;
+    }
+}
