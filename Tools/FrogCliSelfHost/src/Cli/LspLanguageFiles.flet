@@ -2,6 +2,7 @@
 // extension that the project gives a grammar (`languages { nu = "nu.fgram" }` in project.pad), or that a language installed
 // claims (a language.json with its .fgram). A grammar is read as it is saved, never as an editor holds it: half written, it
 // would refuse every open file of its language at each key.
+import Cli.Languages.{InstalledLanguages};
 import Cli.LspLowered.{LoweredSource};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Foreign.ForeignModel.{foreignLanguageOf};
@@ -14,6 +15,18 @@ import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.FgramReader.{FgramProblem};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Text.SourceText.{SourceText};
+
+/// The languages installed, found once for each project: reading what each says of itself takes longer than an answer.
+export class KeptLanguages extends LanguageFinder {
+    var byProject: Map<String, List<WorkbenchLanguageEntry>> = {};
+
+    fun languagesSeenFrom(projectRoot: String?): List<WorkbenchLanguageEntry> {
+        String root = projectRoot ?? "";
+        List<WorkbenchLanguageEntry> found = this.byProject.get(root) ?? InstalledLanguages().languagesSeenFrom(projectRoot);
+        this.byProject[root] = found;
+        return found;
+    }
+}
 
 /// The language of a file, and the grammar that says it.
 export class LanguageSeen {
@@ -38,7 +51,7 @@ export fun isGrammar(path: String): Bool {
 
 /// The language that a file named `path` is of, or null: Froglet's own, those Froglet calls, a page and a sheet are not of
 /// one, unless the project says so.
-export fun languageSeen(path: String, host: FletHost?): LanguageSeen? {
+export fun languageSeen(path: String, host: FletHost?, finder: LanguageFinder): LanguageSeen? {
     String extension = getExtension(path).toLower();
     if (["", ".flet", ".fletx", ".fleti", ".pad", ".fgram"].contains(extension)) {
         return null;
@@ -53,7 +66,7 @@ export fun languageSeen(path: String, host: FletHost?): LanguageSeen? {
     if ([".html", ".htm", ".css", ".moss", ".dew"].contains(extension) || foreignLanguageOf(path) != null || host?.languageOf(path) != null) {
         return null;
     }
-    for (entry in host?.languageFinder?.languagesSeenFrom(settings.projectDirectory) ?? List<WorkbenchLanguageEntry>()) {
+    for (entry in finder.languagesSeenFrom(settings.projectDirectory)) {
         for (one in entry.extensions) {
             if (one.toLower() == extension) {
                 return LanguageSeen(entry.id, loadGrammar(entry), entry.grammarPath, true);
@@ -64,7 +77,7 @@ export fun languageSeen(path: String, host: FletHost?): LanguageSeen? {
 }
 
 /// The languages that the files of the project of `path` may be of: their ids, and the extensions of each, without the dot.
-export fun languagesFor(path: String, host: FletHost?): Map<String, List<String>> {
+export fun languagesFor(path: String, finder: LanguageFinder): Map<String, List<String>> {
     Map<String, List<String>> found = {};
     FletSyntaxSettings settings = FletSyntaxSettings.discover(path, DiagnosticBag());
     for (extension in settings.modularity.languages) {
@@ -74,7 +87,7 @@ export fun languagesFor(path: String, host: FletHost?): Map<String, List<String>
         known.add(extension.substring(1));
         found[id] = known;
     }
-    for (entry in host?.languageFinder?.languagesSeenFrom(settings.projectDirectory) ?? List<WorkbenchLanguageEntry>()) {
+    for (entry in finder.languagesSeenFrom(settings.projectDirectory)) {
         List<String> known = found.get(entry.id) ?? List<String>();
         for (extension in entry.extensions) {
             if (![".html", ".htm", ".css", ".moss"].contains(extension.toLower())) {

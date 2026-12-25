@@ -1549,6 +1549,8 @@ def check_grammars(c, frog, work):
             ("prices.till", "extra: Int", 1, "sum", "already"), ("inn.tale", "room hall", 6, "cellar", "already"), ("main.flet", "InnRoom", 1, "Rooms", "made from 'inn' in inn.tale"), ("prices.till", "define twice", 1, "x", "nothing")]:
         r = program.rename(name, needle, new_name, 0, delta)
         c.check("rename in %s of %s to %s is refused" % (name, needle, new_name), isinstance(r, str) and reason in r, r)
+        for one, text in (("main.flet", SHOP), ("prices.till", PRICES), ("inn.tale", INN)) if not isinstance(r, str) else ():
+            program.edit(one, text)
     for name, needle, delta, new_name, wanted in [
             ("prices.till", "twice(article", 1, "double", {"prices.till": 2}), ("main.flet", "prices.total", 8, "price", {"prices.till": 1, "main.flet": 1}), ("prices.till", "article.count", 9, "amount", {"prices.till": 2, "main.flet": 2}),
             ("inn.tale", "inn(guest", 1, "tavern", {"inn.tale": 1, "main.flet": 2}), ("inn.tale", "door hall", 6, "lobby", {"inn.tale": 2, "main.flet": 1}), ("inn.tale", "coins > 2", 1, "gold", {"inn.tale": 2})]:
@@ -1596,6 +1598,10 @@ def check_grammars(c, frog, work):
     program.write("project.pad", pad % "")
     d = program.errors("inn.tale", program.tell("project.pad", 2))
     c.check("and no longer named: no diagnostic is left", d == [], d)
+    program.write(".froglet/languages/tale/tale.fgram", TALE_FGRAM)
+    program.write(".froglet/languages/tale/language.json", '{"schemaVersion": 1, "id": "tale", "kind": "language", "match": {"extensions": [".tale"]}, "analyzer": "workbench", "workbench": {"grammar": "tale.fgram"}}')
+    d = program.errors("inn.tale", program.tell(".froglet/languages/tale/language.json", 1))
+    c.check("a language added to the project's own folder of languages: the file is checked", d == ["FLET1202"], d)
     program.client.stop()
 
     # A language installed with frog, which no project names.
@@ -1608,9 +1614,10 @@ def check_grammars(c, frog, work):
     c.check("definition and references through its file", p == [[("tavern.dlg", 5, "intro")], [("tavern.dlg", 7, "bar"), ("tavern.dlg", 11, "bar")]], p)
     h = program.hover("tavern.dlg", "{gold}", 0, 1)
     c.check("hover in a hole of its texts", "parameter gold: Int" in h, h)
-    r = program.rename("tavern.dlg", "tavern(name", "inn", 0, 1)
+    r = program.rename("main.flet", "tavern.Tavern", "Inn", 0, 8)
     d = [program.errors_now(name) for name in ("tavern.dlg", "main.flet")]
-    c.check("rename of its file's name, which makes two in Froglet", r == {"tavern.dlg": 1, "main.flet": 2} and d == [[], []] and "tavern.Inn(" in program.texts["main.flet"], (r, d, program.texts["main.flet"]))
+    c.check("rename from Froglet of a name made of a word: the word in its own case, and the other name made of it", r == {"tavern.dlg": 1, "main.flet": 2} and d == [[], []] and "tavern.Inn(" in program.texts["main.flet"] and "tavern.InnScene.intro" in program.texts["main.flet"]
+            and "dialogue inn(name" in program.texts["tavern.dlg"], (r, d, program.texts["main.flet"]))
     program.client.stop()
 
 

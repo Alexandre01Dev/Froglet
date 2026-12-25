@@ -442,7 +442,7 @@ fun closersOf(tokens: List<WorkbenchToken>, before: Int): String {
 
 /// The file with a word in place of what is typed at `offset`, lowered, for each token that a word can be there; the first that
 /// reads. While a call is being written its bracket is not closed yet: it is, for the time of the question.
-fun probe(file: LanguageFile, offset: Int, expected: List<ExpectedTerminal>): Probed? {
+fun probe(file: LanguageFile, offset: Int, expected: List<ExpectedTerminal>, workspace: LspWorkspace): Probed? {
     LoweredDocument? document = file.document;
     if (document == null) {
         return null;
@@ -467,6 +467,7 @@ fun probe(file: LanguageFile, offset: Int, expected: List<ExpectedTerminal>): Pr
         for (ending in if (word == null) List<String>() else endings) {
             String written = text.substring(0, typed.start) + (word ?? "") + ending + text.substring(typed.end());
             LoweredDocument lowered = lowerDocument(document.language, SourceText.from(written, file.path));
+            workspace.asked.add(lowered);
             ParsedFile? module = loweredModule(lowered, file.path, file.language.isInstalled);
             LoweredSource? places = module?.lowered;
             if (module != null && places != null && places.placesOf(typed.start).length > 0) {
@@ -479,7 +480,7 @@ fun probe(file: LanguageFile, offset: Int, expected: List<ExpectedTerminal>): Pr
 
 /// Froglet being typed in a hole, `{max(a, }`: a bracket is open, so the file does not read. It is read with that hole closed;
 /// failing that, its last text that did read is taken, with what the hole holds now.
-fun holeTyped(file: LanguageFile, offset: Int): Probed? {
+fun holeTyped(file: LanguageFile, offset: Int, workspace: LspWorkspace): Probed? {
     LoweredDocument? document = file.document;
     var opened = -1;
     for (problem in document?.diagnostics ?? List<WorkbenchDiagnostic>()) {
@@ -494,6 +495,7 @@ fun holeTyped(file: LanguageFile, offset: Int): Probed? {
         String until = document.language.tokensByName.get(openerAt(document, opened))?.until ?? "";
         for (ending in [closers, closers + until]) {
             LoweredDocument lowered = lowerDocument(document.language, SourceText.from(typed + ending + text.substring(offset), file.path));
+            workspace.asked.add(lowered);
             ParsedFile? module = loweredModule(lowered, file.path, file.language.isInstalled);
             List<Int> at = module?.lowered?.generatedAt(offset) ?? List<Int>();
             if (module != null && at.length > 0 && module.lowered?.holeAt(offset) != null) {
@@ -587,7 +589,7 @@ export fun languageCompletion(file: LanguageFile, offset: Int, workspace: LspWor
     if (document == null) {
         return found.json();
     }
-    Probed? typed = holeTyped(file, offset);
+    Probed? typed = holeTyped(file, offset, workspace);
     if (typed != null) {
         return completionJson(typed.module, typed.start, workspace, asked);
     }
@@ -605,7 +607,7 @@ export fun languageCompletion(file: LanguageFile, offset: Int, workspace: LspWor
             words.add(terminal);
         }
     }
-    Probed? probed = if (words.length == 0) null else probe(file, offset, words);
+    Probed? probed = if (words.length == 0) null else probe(file, offset, words, workspace);
     ParsedFile? inside = probed?.module ?? module;
     if (words.length > 0 && inside != null) {
         List<String> names = [];
@@ -698,11 +700,15 @@ export fun languageSignature(file: LanguageFile, offset: Int, workspace: LspWork
             return found;
         }
     }
-    Probed? typed = holeTyped(file, offset);
+    Probed? typed = holeTyped(file, offset, workspace);
     if (typed != null) {
         return signatureHelpJson(typed.module, typed.start, workspace);
     }
-    Probed? probed = probe(file, offset, expectedAt(document, offset));
+    if (file.isCurrent() && closersOf(document.tokens, offset) == "") {
+        // It reads, and no bracket is open there.
+        return null;
+    }
+    Probed? probed = probe(file, offset, expectedAt(document, offset), workspace);
     if (probed == null) {
         return null;
     }

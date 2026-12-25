@@ -22,8 +22,7 @@ import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import Cli.Json.{JsonValue};
 import Cli.LspJson.{member, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
 import Cli.LspDocuments.{rangeJson, offsetIn};
-import Cli.LspSymbols.{Declaration, DeclarationKind, ModuleUse, overloadsOf, flatten, inScopeAt, pathTo, identifierAt};
-import Cli.LspLanguageFiles.{languagesFor};
+import Cli.LspSymbols.{Declaration, DeclarationKind, ModuleUse, overloadsOf, flatten, inScopeAt, pathTo, identifierAt, containsOffset};
 import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, isTypeKind, builtInTypes};
 import Cli.LspModules.{importFoldersOf, moduleNamed, modulesNamedBy, modulesSeenBy};
 import Cli.LspOverloads.{overloadFor, parameterName};
@@ -521,11 +520,8 @@ fun filesInString(file: ParsedFile, workspace: LspWorkspace, found: Completions,
                 extensions.add(extension);
             }
         }
-        Map<String, List<String>> own = languagesFor(file.path, workspace.host);
-        for (id in own) {
-            for (extension in own[id]) {
-                extensions.add("." + extension);
-            }
+        for (ending in workspace.endingsFrom(getDirectoryName(file.path) ?? "")) {
+            extensions.add(ending);
         }
         filesUnder(file, found, extensions, before.substring(9));
         return;
@@ -749,13 +745,17 @@ fun snippets(): List<List<String>> {
     ];
 }
 
+/// A variable is not there yet in its own value.
+fun isInOwnValue(d: Declaration, offset: Int): Bool {
+    TextSpan? value = if (offset > d.nameSpan.end()) d.value?.span() else null;
+    return value != null && value.start <= offset && offset <= value.end();
+}
+
 /// The names a value can be written with at `offset`; `typed`: what is written of one.
 fun valuesInScope(file: ParsedFile, offset: Int, workspace: LspWorkspace, found: Completions, statementStart: Bool, typed: String) {
     // Locals and parameters first, then the file's own names.
     for (d in inScopeAt(file.declarations, offset)) {
-        // A variable is not there yet in its own value.
-        TextSpan? value = d.value?.span();
-        if (d.kind == DeclarationKind.Constructor || (value != null && value.start <= offset && offset <= value.end() && offset > d.nameSpan.end())) {
+        if (d.kind == DeclarationKind.Constructor || (containsOffset(d.fullSpan, offset) && isInOwnValue(d, offset))) {
             continue;
         }
         MemberItem? named = if (d.kind == DeclarationKind.Import) classBehind(file, d.name, workspace) else null;

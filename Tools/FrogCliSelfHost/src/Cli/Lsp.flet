@@ -320,7 +320,12 @@ export class LspServer {
         if (isGrammar(found.path)) {
             return this.answerGrammar(method, params, found);
         }
-        LanguageFile? written = this.workspace.languageFile(found.path);
+        LanguageFile? written = null;
+        if (this.workspace.languageOf(found.path) != null) {
+            JsonValue? place = member(params, "position");
+            written = if (method != "textDocument/completion") this.workspace.languageFile(found.path) else
+                this.workspace.languageDraft(found.path, offsetIn(found.source, intMember(place, "line") ?? 0, intMember(place, "character") ?? 0));
+        }
         if (written != null) {
             return this.answerLanguage(method, params, found, written);
         }
@@ -569,7 +574,7 @@ export class LspServer {
                 this.markStale(doc);
             }
         }
-        if (endsWithIgnoreCase(path, ".pad")) {
+        if (endsWithIgnoreCase(path, ".pad") || endsWithIgnoreCase(path, ".lock") || getFileName(path) == "language.json") {
             this.languagesChanged();
         }
     }
@@ -577,9 +582,11 @@ export class LspServer {
     /// A project may name other languages: the open files that are of one now are checked, and those that are of none any more have
     /// no diagnostics.
     fun languagesChanged() {
-        this.workspace.startTurn();
+        this.workspace.forgetLanguages();
+        List<LspDocument> open = [];
         for (uri in this.documents) {
             LspDocument doc = this.documents[uri];
+            open.add(doc);
             if (isFrogletSource(doc.path) || isGrammar(doc.path)) {
                 continue;
             }
@@ -592,7 +599,7 @@ export class LspServer {
                 this.notify("textDocument/publishDiagnostics", jsonObject([stringField("uri", doc.uri), intField("version", doc.version), jsonField("diagnostics", "[]")]));
             }
         }
-        this.followLanguages();
+        this.followLanguages(open);
     }
 
     /// The colours of the files of a language, which the editor asks for only when a file changes.
@@ -818,12 +825,14 @@ export class LspServer {
                 this.registerFiles();
             } else if (method == "textDocument/didOpen") {
                 this.didOpen(params);
-                this.followLanguages();
+                LspDocument? opened = this.document(params);
+                if (opened != null) {
+                    this.followLanguages([opened]);
+                }
             } else if (method == "textDocument/didChange") {
                 this.didChange(params);
             } else if (method == "textDocument/didSave") {
                 this.didSave(params);
-                this.followLanguages();
             } else if (method == "textDocument/didClose") {
                 this.didClose(params);
             } else if (method == "workspace/didChangeConfiguration") {
@@ -917,33 +926,25 @@ export class LspServer {
             }
         }
         for (root in this.roots) {
-            this.endingsOf(combine(root, "project.pad"), others);
+            this.endingsOf(root, others);
         }
         this.follow(["flet", "fletx", "fleti", "pad", "lock", "moss"], others);
     }
 
-    /// Adds the extensions of the languages with a grammar that the project of `path` has.
-    fun endingsOf(path: String, endings: List<String>) {
-        Map<String, List<String>> languages = languagesFor(path, this.host);
-        for (id in languages) {
-            for (extension in languages[id]) {
-                if (!endings.contains(extension)) {
-                    endings.add(extension);
-                }
+    /// Adds the extensions, without their dot, of the languages with a grammar that a file of `folder` can name.
+    fun endingsOf(folder: String, endings: List<String>) {
+        for (ending in this.workspace.endingsFrom(folder)) {
+            if (!endings.contains(ending.substring(1))) {
+                endings.add(ending.substring(1));
             }
         }
     }
 
-    /// The projects of the open files may have languages that the editor was not asked the files of.
-    fun followLanguages() {
+    /// The projects of these files may have languages that the editor was not asked the files of.
+    fun followLanguages(open: List<LspDocument>) {
         List<String> endings = [];
-        List<String> projects = [];
-        for (uri in this.documents) {
-            String folder = getDirectoryName(this.documents[uri].path) ?? "";
-            if ((this.canWatch || this.canFollow) && !projects.contains(folder)) {
-                projects.add(folder);
-                this.endingsOf(this.documents[uri].path, endings);
-            }
+        for (doc in if (this.canWatch || this.canFollow) open else List<LspDocument>()) {
+            this.endingsOf(getDirectoryName(doc.path) ?? "", endings);
         }
         List<String> more = [];
         for (ending in endings) {
@@ -967,7 +968,11 @@ export class LspServer {
         }
         List<String> registrations = [];
         if (this.canWatch) {
-            registrations.add(registration("workspace/didChangeWatchedFiles", jsonField("watchers", jsonArray([jsonObject([stringField("globPattern", patternOf(watched))])])), this.nextRequestId));
+            List<String> watchers = [jsonObject([stringField("globPattern", patternOf(watched))])];
+            if (own.length > 0) {
+                watchers.add(jsonObject([stringField("globPattern", "**/language.json")]));
+            }
+            registrations.add(registration("workspace/didChangeWatchedFiles", jsonField("watchers", jsonArray(watchers)), this.nextRequestId));
         }
         if (this.canFollow) {
             String selector = jsonField("documentSelector", jsonArray([jsonObject([stringField("scheme", "file"), stringField("pattern", patternOf(others))])]));
@@ -993,7 +998,7 @@ export class LspServer {
         }
         Map<String, List<String>> known = {};
         for (place in places) {
-            Map<String, List<String>> languages = languagesFor(place, this.host);
+            Map<String, List<String>> languages = languagesFor(place, this.workspace.finder);
             for (id in languages) {
                 List<String> extensions = known.get(id) ?? List<String>();
                 for (extension in languages[id]) {
@@ -1142,6 +1147,9 @@ export class LspServer {
         }
         // Not every editor tells of the files that change on the disk: at a save, what the checks saw is looked at again.
         this.workspace.forgetProjectFiles();
+        if (!this.canWatch) {
+            this.languagesChanged();
+        }
         for (uri in this.documents) {
             LspDocument one = this.documents[uri];
             if (one.isStale || !stillObserved(one.observed)) {

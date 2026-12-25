@@ -108,7 +108,7 @@ In a `.fgram`:
 
 The files of a language use its grammar as it was last saved: saving it checks again those that are open, and the programs that
 include one. A grammar that is refused shows its error in them, and their names stay known by the last that was not. A language
-that `project.pad` starts to name is served in the files already open.
+that `project.pad` starts to name, or whose `language.json` comes or changes, is served in the files already open.
 
 When a file has a mistake above the caret, completion there depends on the grammar: with `recover` the lines above are left as
 they are, without it nothing below the mistake is known. The template check reads Froglet's syntax only: a wrong type in a template
@@ -133,8 +133,8 @@ they last read until the file is saved, so the program does not fill with errors
 At the start it asks two things (`client/registerCapability`), if the editor can do them:
 
 - to watch `.flet`, `.fletx`, `.fleti`, `.pad`, `.lock`, `.moss`, `.html`, `.css`, `.dew` and the files of every language that frog
-  reads (`.h`, `.c`, `.rs`, `.py`, `.java`, `.cs`), `.fgram`, and the extensions of the languages with a grammar, once their project is
-  seen;
+  reads (`.h`, `.c`, `.rs`, `.py`, `.java`, `.cs`), `.fgram`, `language.json`, and the extensions of the languages with a grammar, once
+  their project is seen;
 - to send it the text of those that are open and are not Froglet. It answers nothing about them: clangd, rust-analyzer and the
   others go on serving them.
 

@@ -13,12 +13,14 @@ import Foreign.ForeignUnit.{ForeignUnit, ForeignUnitSource};
 import Foreign.ForeignFiles.{foreignLibraryFiles};
 import Foreign.CPreprocessor.{CPlatform};
 import Cli.LspForeign.{stillObserved};
-import Cli.LspLanguageFiles.{LanguageSeen, languageSeen, languagesFor};
+import Cli.LspLanguageFiles.{KeptLanguages, LanguageSeen, languageSeen, languagesFor};
 import Cli.LspLowered.{LoweredSource};
 import Workbench.Catalog.{GrammarFile};
 import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.Engine.{lowerDocument};
 import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.WorkbenchLexer.{LexedDocument, WorkbenchLexer, WorkbenchToken, WorkbenchTokenKind};
+import Workbench.WorkbenchParser.{CstElement, CstNode};
 import Hosting.SourceLanguage.{SourceLanguage, LanguageModule};
 import Cli.ForeignTools.{foreignMachine};
 import Dew.DewModule.{dewLoadModule, DewModuleResult};
@@ -36,7 +38,7 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, ExpressionSyntax, StatementSyntax, BlockStatementSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, EnumDeclarationSyntax, FunctionDeclarationSyntax, VariableDeclarationSyntax, ParameterSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, CallExpressionSyntax, LiteralExpressionSyntax, ListExpressionSyntax, MapExpressionSyntax, InterpolatedStringExpressionSyntax, MatchArmSyntax, MatchExpressionSyntax, MatchStatementSyntax, TypePatternSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, TypeReferenceSyntax, CastExpressionSyntax, ParenthesizedExpressionSyntax};
 import Compilation.Semantics.FletNarrowingAnalysis.{FletNarrowingAnalysis, FletNarrowingFact, FletLostNarrowing};
-import Hosting.FletHost.{FletHost, NativeFunctionDescriptor, NativeMemberDescriptor, FletNativeParameterInfo, FletNativeFunctionInterface, FletNativeMemberInterface};
+import Hosting.FletHost.{FletHost, LanguageFinder, NativeFunctionDescriptor, NativeMemberDescriptor, FletNativeParameterInfo, FletNativeFunctionInterface, FletNativeMemberInterface};
 import Cli.LspSymbols.{ModuleUse, moduleUsesOf, declarationText, documentationAt, isValueKind, Declaration, DeclarationKind, declarationsOf, flatten, declarationFor, containsOffset, pathTo, typeText, castTypeOf, classifyTokens, ClassifiedToken, tokenTypeLegend};
 import Cli.LspDocuments.{rangeJson};
 import Cli.LspJson.{jsonObject, jsonArray, jsonField, stringField, intField, lspQuote};
@@ -139,6 +141,25 @@ export class LanguageFile {
     /// Whether the module is what this very text becomes.
     fun isCurrent(): Bool {
         return this.module?.lowered?.isCurrent() ?? false;
+    }
+}
+
+/// The nodes of a document's tree know their parent, so only the collector would free them, at the price of looking at everything
+/// that is open: a document that is not used any more is taken apart.
+fun letGo(document: LoweredDocument) {
+    CstNode? root = document.root;
+    if (root != null) {
+        forgetParents(root);
+    }
+}
+
+fun forgetParents(node: CstNode) {
+    node.parent = null;
+    for (child in node.children) {
+        CstNode? below = child.node;
+        if (below != null) {
+            forgetParents(below);
+        }
     }
 }
 
@@ -252,10 +273,18 @@ export class LspWorkspace {
 
     /// The files of languages with a grammar, and, for the time of one request, the language of each folder's files of one extension.
     var languageFiles: Map<String, LanguageFile> = {};
+    /// The documents made to answer the last question.
+    var asked: List<LoweredDocument> = [];
     /// The last grammar of each file that was not refused, by its path: a mistake in a grammar shows in it, and at the top of
     /// the files of its language, whose names are still answered for.
     var grammars: Map<String, LanguageDeclaration> = {};
     var languagesSeen: Map<String, LanguageSeen?> = {};
+    var endingsByFolder: Map<String, List<String>> = {};
+    var finder: LanguageFinder;
+
+    init() {
+        this.finder = KeptLanguages();
+    }
 
     /// The language with a grammar that the file at `path` is of, or null.
     fun languageOf(path: String): LanguageSeen? {
@@ -266,9 +295,36 @@ export class LspWorkspace {
         if (this.languagesSeen.containsKey(key)) {
             return this.languagesSeen[key];
         }
-        LanguageSeen? found = languageSeen(path, this.host);
+        // A language is looked for only where the project, or this frog, has one of files so named.
+        Bool isNamed = this.endingsFrom(getDirectoryName(path) ?? "").contains(getExtension(path).toLower());
+        LanguageSeen? found = if (isNamed) languageSeen(path, this.host, this.finder) else null;
         this.languagesSeen[key] = found;
         return found;
+    }
+
+    /// The extensions of the files of languages with a grammar that a file of `folder` can name, told once until a project changes.
+    fun endingsFrom(folder: String): List<String> {
+        List<String>? known = this.endingsByFolder.get(folder);
+        if (known != null) {
+            return known;
+        }
+        List<String> endings = [];
+        Map<String, List<String>> languages = languagesFor(combine(folder, "project.pad"), this.finder);
+        for (id in languages) {
+            for (extension in languages[id]) {
+                endings.add("." + extension.toLower());
+            }
+        }
+        this.endingsByFolder[folder] = endings;
+        return endings;
+    }
+
+    /// A project changed, or what is installed for it.
+    fun forgetLanguages() {
+        this.endingsByFolder = Map<String, List<String>>();
+        this.languagesSeen = Map<String, LanguageSeen?>();
+        this.finder = KeptLanguages();
+        this.forgetProjectFiles();
     }
 
     /// The file at `path` as its language reads it, or null when it is of none, or cannot be read.
@@ -299,11 +355,50 @@ export class LspWorkspace {
             file.module = earlier;
         }
         this.languageFiles[path] = file;
+        for (old in [known?.document, earlier?.lowered?.document]) {
+            if (old != null && old != file.document && old != file.module?.lowered?.document) {
+                letGo(old);
+            }
+        }
+        return file;
+    }
+
+    /// The file as its words alone say it, for a question about what may be written at `offset`: while it is typed it mostly does not
+    /// read, and it will be read with a word put there. The names are those of when it last read. The whole file when it is known
+    /// already, or when Froglet is written there.
+    fun languageDraft(path: String, offset: Int): LanguageFile? {
+        LanguageSeen? language = this.languageOf(path);
+        SourceText? source = if (language == null) null else this.sourceOf(path);
+        LanguageFile? known = this.languageFiles.get(path);
+        LanguageDeclaration? declaration = language?.grammar?.language;
+        ParsedFile? earlier = known?.module;
+        LoweredSource? lowered = earlier?.lowered;
+        if (language == null || source == null || known == null || known.source == source || known.language.grammar != language.grammar ||
+            declaration == null || declaration.dataFormat != null || earlier == null || lowered == null) {
+            return this.languageFile(path);
+        }
+        LoweredDocument document = LoweredDocument(declaration, source);
+        LexedDocument lexed = WorkbenchLexer.lexDocument(declaration, source, document.diagnostics);
+        for (token in lexed.tokens) {
+            if (token.kind == WorkbenchTokenKind.Froglet && token.span.start - 1 <= offset && offset <= token.span.end() + 1) {
+                return this.languageFile(path);
+            }
+        }
+        document.tokens = lexed.tokens;
+        document.trivia = lexed.trivia;
+        LanguageFile file = LanguageFile(path, source, language);
+        file.document = document;
+        earlier.lowered = lowered.seenFrom(source);
+        file.module = earlier;
         return file;
     }
 
     /// A request, or a check, starts: files may have changed since the last one.
     fun startTurn() {
+        for (document in this.asked) {
+            letGo(document);
+        }
+        this.asked = List<LoweredDocument>();
         if (this.languagesSeen.length > 0) {
             this.languagesSeen = Map<String, LanguageSeen?>();
         }
@@ -547,14 +642,7 @@ export class LspWorkspace {
             return known;
         }
         List<String> found = [];
-        List<String> endings = [];
-        Map<String, List<String>> languages = languagesFor(combine(root, "project.pad"), this.host);
-        for (id in languages) {
-            for (extension in languages[id]) {
-                endings.add("." + extension);
-            }
-        }
-        collectSources(root, found, 3000, endings);
+        collectSources(root, found, 3000, this.endingsFrom(root));
         this.sourcesByRoot[root] = found;
         return found;
     }

@@ -745,12 +745,17 @@ fun isMember(d: Declaration?, holder: ParsedFile): Bool {
     return false;
 }
 
+/// Whether `d` is a variable of a function: no other file names it. Of a parameter, one may: `step(by: 2)`.
+fun isOfFunction(d: Declaration?, file: ParsedFile): Bool {
+    return d != null && d.kind == DeclarationKind.Variable && !file.declarations.contains(d) && !isMember(d, file);
+}
+
 /// Every place of `files` that names what `target`, a name of `file`, is, its declarations among them.
 export fun usesOf(file: ParsedFile, target: NameTarget, files: List<String>, workspace: LspWorkspace): List<ProjectHit> {
     List<ProjectHit> hits = [];
     String wanted = identityOf(target, file);
     Bool member = target.isUnknownMember || isMember(target.declared(), target.item?.file ?? file);
-    for (path in files) {
+    for (path in if (isOfFunction(target.local, file)) [file.path] else files) {
         ParsedFile? other = if (path == file.path) file else workspace.parseFile(path);
         if (other == null || !other.text.contains(target.name)) {
             continue;
