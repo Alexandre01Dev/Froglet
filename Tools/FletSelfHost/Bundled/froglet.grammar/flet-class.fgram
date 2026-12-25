@@ -10,10 +10,15 @@ rules {
     open FunctionClause
     Statement /= Class / Constructor
     NameExpression /= "this" / "super"
+    /// Declares a class or struct. In `class Cat extends Animal: Named`, `Animal` is the base and `Named` an interface.
     Class = "abstract"? ("class" / "struct") name:Name ("extends" base:Type)? (":" (interfaces:Type % "," ","?)?)?
             "{" Separators? (members:ClassMember % Separators Separators?)? "}"
+    /// One declaration inside a class or struct, such as a method, constructor or field.
     ClassMember = Function / Constructor / Field
+    /// Declares stored data with an optional initializer, as in `var count: Int = 0` or `Int count`.
     Field = (FieldModifier+ ("var" / "const")? / "var" / "const") Declarator / TypedDeclarator
+    /// Controls access (`private`), writes (`readonly`) or whether the field belongs to the type (`static`).
     FieldModifier = "private" !"private" / "readonly" !"readonly" / "static" !"static"
+    /// Initializes an instance. A named constructor puts its name after `init`, as in `init origin()`.
     Constructor = "init" name:Name? Parameters FunctionClause* Separators? body:Block
 }

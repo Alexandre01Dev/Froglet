@@ -6,6 +6,8 @@ tokens {
     words "with" "without" "syntax" as keyword
 }
 rules {
+    /// A name or a sequence of names separated by dots, such as `std.json`.
     LibraryPath = path:Name ("." path:Name)*
+    /// Requests or declines a library's syntax for this file, subject to the project's syntax policy.
     SyntaxChoice = ("with" / "without") "syntax"
 }

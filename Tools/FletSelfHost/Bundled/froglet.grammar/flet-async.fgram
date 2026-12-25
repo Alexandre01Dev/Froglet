@@ -8,6 +8,8 @@ rules {
     Statement /= AwaitStatement
     Primary /= AsyncLambda
     FunctionModifier /= "async" !"async"
+    /// An expression statement that begins by waiting for a future, as in `await save()`.
     AwaitStatement = &Await value:Expression
+    /// An anonymous function that returns a future even if it never waits: `async fun() => 3`.
     AsyncLambda = "async" Lambda
 }

@@ -4,8 +4,10 @@ needs Condition, Block, Separators
 tokens { keywords "if" "else" as keyword }
 rules {
     Statement /= If
+    /// Runs the block when the test succeeds. The optional alternative can test another condition or run a block.
     If = "if" test:Condition ^ Separators? then:Block (Separators? "else" Separators? other:(If / Block))?
     open ChildBody
     ChildStatement /= ChildIf
+    /// Selects which children to produce. Each branch follows the rules of the surrounding child block.
     ChildIf = "if" test:Condition ^ Separators? then:ChildBody (Separators? "else" Separators? other:(ChildIf / ChildBody))?
 }

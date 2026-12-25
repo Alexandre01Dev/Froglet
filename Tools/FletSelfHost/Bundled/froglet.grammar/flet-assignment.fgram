@@ -6,6 +6,8 @@ tokens {
 }
 rules {
     Expression /= Assignment
+    /// Stores a value (`x = 1`) or updates it (`x += 1`). Use `x ??= 0` to set a null variable.
     Assignment = target:AssignmentTarget ("=" / "+=" / "-=" / "??=" / "*=" / "/=" / "%=") value:Expression
+    /// The place to write to: a name, a member such as `point.x`, or an element such as `items[i]`.
     AssignmentTarget = Primary (Suffix &Suffix)* (Member / Index) / NameExpression
 }

@@ -7,10 +7,14 @@ tokens { keywords "{" "}" }
 rules {
     open ExpressionStatement
     Suffix /= CallWithChildren
+    /// Passes children after the arguments: `column() { text("a") }`. Keep `{` on the same line as `)`.
     CallWithChildren = Arguments children:ChildBlock
+    /// The block supplied to a call as its children. A language can provide its own block syntax here.
     ChildBlock = Block / ChildBody
+    /// A sequence of child statements in braces. Nested branches and loops use the same restrictions.
     ChildBody = "{" ^ Separators? (statements:ChildStatement % Separators Separators?)? "}"
     // A statement such as `throw e` may be an expression elsewhere, including inside an argument.
     open NonChildStatement
+    /// An expression such as `text(label)`. Froglet also accepts initialized `var` or `const` locals, `if` and `for`.
     ChildStatement = !("{" / NonChildStatement) ExpressionStatement
 }

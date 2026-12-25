@@ -4,5 +4,6 @@ needs Statement, Separators
 tokens { keywords "{" "}" }
 rules {
     Statement /= Block
+    /// Groups statements in a local scope. Names declared inside the braces stay in that block.
     Block = "{" ^ Separators? (statements:Statement % Separators Separators?)? "}"
 }

@@ -1,5 +1,7 @@
 // `// to the end of the line` and `/* until its end */`, which do not nest.
 tokens {
+    /// Skips text from `//` up to the line break, leaving the break in place.
     skip LINE_COMMENT = /\/\/[^\r\n]*/ as comment
+    /// Skips text from `/*` through the first `*/`, even across lines.
     skip BLOCK_COMMENT = /\/\*([^*]|\*+[^*\/])*\*+\// as comment
 }

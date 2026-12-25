@@ -10,7 +10,10 @@ rules {
     Statement /= EventHandler / Event / Emit
     MemberName /= "on"
     NameExpression /= "on"
+    /// Runs a block when an event arrives. Put `async` after the parameters if the handler uses `await`.
     EventHandler = "on" ^ path:Name ("." path:Name)* Parameters "async"? Separators? body:Block
+    /// Declares an event and the data it carries, as in `event Saved(path: String)`.
     Event = "event" name:Name Parameters
+    /// Sends an event with its arguments: `emit Saved("report.txt")`. A module alias can qualify the name.
     Emit = "emit" path:Name ("." path:Name)* Arguments
 }

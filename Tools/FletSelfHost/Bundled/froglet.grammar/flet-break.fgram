@@ -2,6 +2,8 @@
 tokens { keywords "break" "continue" as keyword }
 rules {
     Statement /= Break / Continue
+    /// Leaves the innermost loop immediately.
     Break = "break"
+    /// Skips the rest of the current iteration and continues with the next one.
     Continue = "continue"
 }

@@ -11,5 +11,6 @@ rules {
     open LeadingType
     Primary /= GenericCall
     HeaderPrimary /= GenericCall
+    /// Supplies type arguments before the call arguments: `Set<Int>()` or `json.decode<User>(text)`.
     GenericCall = &(Name ("." Name)* "<") (type:LeadingType / !TypeHead type:Type) "(" (arguments:Argument % "," ","?)? ")"
 }
