@@ -67,11 +67,12 @@ def read_tsv(path):
 # ---------------------------------------------------------------- the hosted frog
 
 def export_tree(root, dest):
-    """Exports Tools/FletSelfHost, FrogCliSelfHost, Ccmel and FletLlvm at the tree's HEAD; returns the commit."""
+    """Exports the hosted CLI's assembly inputs at the tree's HEAD; returns the commit."""
     commit = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], check=True, capture_output=True,
                             text=True).stdout.strip()
     data = subprocess.run(["git", "-C", root, "archive", "--format=tar", commit, "Tools/FletSelfHost",
-                           "Tools/FrogCliSelfHost", "Tools/Ccmel", "Tools/FletLlvm"], check=True,
+                           "Tools/FrogCliSelfHost", "Tools/Ccmel", "Tools/FletLlvm", "Tools/FletVm",
+                           "Tools/FletJvm", "Froglet/Native"], check=True,
                           capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(data)) as t:
         t.extractall(dest, filter="data")
@@ -89,6 +90,19 @@ def assemble(root, work):
     shutil.rmtree(src, ignore_errors=True)
     commit = export_tree(root, tree)
     t = os.path.join(tree, "Tools")
+    hosted = os.path.join(t, "FrogCliSelfHost", "tests", "hosted_sources.sh")
+    if os.path.isfile(hosted):
+        subprocess.run(["bash", hosted, src], check=True)
+    else:
+        assemble_legacy(t, src)
+    shutil.rmtree(tree, ignore_errors=True)
+    with open(stamp, "w") as f:
+        f.write(commit + "\n")
+    return src, commit
+
+
+def assemble_legacy(t, src):
+    """Replay commits that predate the shared assembly script."""
     for d in ("Ccmel", "Llvm/Bytecode", "Llvm/Ir"):
         os.makedirs(os.path.join(src, d), exist_ok=True)
     fsh = os.path.join(t, "FletSelfHost")
@@ -121,10 +135,6 @@ def assemble(root, work):
             lines.append('    capability fs "/"')
     with open(pad, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
-    shutil.rmtree(tree, ignore_errors=True)
-    with open(stamp, "w") as f:
-        f.write(commit + "\n")
-    return src, commit
 
 
 def flet_string(s):

@@ -5,7 +5,7 @@
 #
 #   FROG_HOSTED_CSFROG   the C# frog that hosts it (default: ~/worktrees/p3-lookup/Tools/FrogCli/bin/Debug/net10.0/frog)
 #   FROG_HOSTED_CACHE    where the assembled sources are kept between calls (default: /tmp/frog-hosted-<user>); they
-#                        are assembled again when a .flet file of the repository is newer than them
+#                        are assembled again when a .flet source or shipped grammar piece changes
 #
 # Each call compiles the frog's sources on the IL tier first: 80 to 110 s on the agents machine. With
 # FROG_SCREEN_FROG=<this script>, Tools/FrogletEvals/scripts/screen_grade.py builds screens with this frog (past its
@@ -17,8 +17,9 @@ cache=${FROG_HOSTED_CACHE:-/tmp/frog-hosted-$(id -un)}
 src=$cache/src
 stamp=$cache/assembled
 newest=$(find "$root/Tools/FletSelfHost" "$root/Tools/FrogCliSelfHost/src" "$root/Tools/Ccmel/src" "$root/Tools/FletLlvm" \
-    -name '*.flet' -newer "$stamp" -print -quit 2>/dev/null)
-if [ ! -f "$stamp" ] || [ -n "$newest" ]; then
+    \( -name '*.flet' -o -path '*/Bundled/froglet.grammar' -o -path '*/Bundled/froglet.grammar/*.fgram' \) \
+    -newer "$stamp" -print -quit 2>/dev/null)
+if [ ! -f "$stamp" ] || [ "$root/Tools/FrogCliSelfHost/assemble.sh" -nt "$stamp" ] || [ -n "$newest" ]; then
     mkdir -p "$cache"
     rm -rf "$src.new"
     bash "$root/Tools/FrogCliSelfHost/tests/hosted_sources.sh" "$src.new" || exit 1
