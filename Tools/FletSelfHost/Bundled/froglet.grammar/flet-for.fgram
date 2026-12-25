@@ -1,0 +1,19 @@
+// `for (x in list) { … }`, `for (key, value in map)`, `for (i in 0..10 step 2)`, `for await (x in stream)`, and all of them without
+// parentheses.
+needs Expression, HeaderExpression, Block, Name, NEWLINE, Separators
+include "flet-braces.fgram"
+
+tokens {
+    keywords "for" "in" as keyword
+    keywords "(" ")" "," ".."
+}
+mode contextual { keywords "await" "step" as keyword }
+rules {
+    Statement /= For
+    For = "for" ForHead Separators? body:Block
+    ForHead = "await"? "(" ForItems ")" / ("await" &Name)? HeaderForItems &(NEWLINE* "{")
+    ForItems = name:Name "in" (Range / items:Expression) / name:Name "," value:Name "in" items:Expression
+    Range = start:Expression ".." end:Expression ("step" step:Expression)?
+    HeaderForItems = name:Name "in" (HeaderRange / items:HeaderExpression) / name:Name "," value:Name "in" items:HeaderExpression
+    HeaderRange = start:HeaderExpression ".." end:HeaderExpression ("step" step:HeaderExpression)?
+}

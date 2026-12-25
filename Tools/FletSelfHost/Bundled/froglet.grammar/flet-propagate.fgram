@@ -1,0 +1,7 @@
+// `load()?`: gives the error, or the absence of a value, to the caller.
+tokens { keywords "?" }
+rules {
+    Suffix /= Propagation
+    HeaderSuffix /= Propagation
+    Propagation = "?"
+}

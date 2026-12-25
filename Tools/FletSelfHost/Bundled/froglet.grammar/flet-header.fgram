@@ -1,0 +1,14 @@
+// An expression that a block follows: `if ready {`, `for x in list {`. It has no brace of its own outside parentheses and
+// brackets, so the first `{` is the block's. A piece that has none adds itself to HeaderPrimary or HeaderSuffix too.
+include "flet-operators.fgram" {
+    Binary = HeaderBinary   Disjunction = HeaderDisjunction   Conjunction = HeaderConjunction   Equality = HeaderEquality
+    Comparison = HeaderComparison   Sum = HeaderSum   Product = HeaderProduct   Cast = HeaderCast   Operand = HeaderOperand
+    Unary = HeaderUnary
+}
+
+rules {
+    HeaderExpression = HeaderBinary
+    HeaderOperand = HeaderPostfix
+    HeaderPostfix = HeaderPrimary HeaderSuffix*
+    HeaderPrimary = Literal / NameExpression / Parenthesized
+}

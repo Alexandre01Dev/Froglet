@@ -1,0 +1,9 @@
+// `{ … }`, statements that see their own names.
+needs Statement, Separators
+include "flet-braces.fgram"
+
+rules {
+    Statement /= Block
+    StatementStart /= "{"
+    Block = "{" Separators? (statements:Statement (Separators / &"}"))* "}"
+}

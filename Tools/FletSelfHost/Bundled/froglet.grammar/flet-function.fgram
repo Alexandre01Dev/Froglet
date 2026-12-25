@@ -1,0 +1,12 @@
+// `fun area(width: Int, height: Int): Int { … }`, `static fun`, `abstract fun` without a body. FunctionModifier takes others.
+needs Parameters, Type, TypeParameters, Name, Block, Separators
+
+tokens {
+    keywords "fun" "static" "abstract" "override" as keyword
+    keywords ":"
+}
+rules {
+    Statement /= Function
+    Function = FunctionModifier* "fun" name:Name TypeParameters? Parameters (":" result:Type)? (Separators? body:Block)?
+    FunctionModifier = "static" / "abstract" / "override"
+}

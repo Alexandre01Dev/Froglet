@@ -1,0 +1,9 @@
+// `[1, 2, 3]`. A line may be broken anywhere between the brackets, and a last comma may stay.
+needs Expression, NEWLINE
+
+tokens { keywords "[" "]" "," }
+rules {
+    Primary /= List
+    HeaderPrimary /= List
+    List = "[" NEWLINE* (items:Expression NEWLINE* ("," NEWLINE* items:Expression NEWLINE*)* ("," NEWLINE*)?)? "]"
+}

@@ -1,0 +1,11 @@
+// `ref x`: the variable itself, not its value.
+needs Operand, Name
+
+tokens {
+    keywords "ref" as keyword
+    keywords "->" "=>" as operator
+}
+rules {
+    Operand /= Reference
+    Reference = "ref" !(Name ("->" / "=>")) target:Operand
+}

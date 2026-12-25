@@ -1,0 +1,19 @@
+// The operators, from the last read to the first: `||` `??`, `&&`, `==`, `<` `is`, `+`, `*`, `as`, then `-x` `!x`. All go from left
+// to right. A line may be broken after an operator.
+needs IsType, AsType, NEWLINE
+
+tokens {
+    keywords "||" "??" "&&" "==" "!=" "<" "<=" ">" ">=" "+" "-" "*" "/" "%" "!" as operator
+}
+rules {
+    Binary = Disjunction
+    Disjunction = Conjunction (("||" / "??") NEWLINE* Conjunction)*
+    Conjunction = Equality ("&&" NEWLINE* Equality)*
+    Equality = Comparison (("==" / "!=") NEWLINE* Comparison)*
+    Comparison = Sum (("<" / "<=" / ">" / ">=") NEWLINE* Sum / IsType)*
+    Sum = Product (("+" / "-") NEWLINE* Product)*
+    Product = Cast (("*" / "/" / "%") NEWLINE* Cast)*
+    Cast = Operand AsType*
+    Operand /= Unary
+    Unary = ("-" / "!" / "+") value:Operand
+}

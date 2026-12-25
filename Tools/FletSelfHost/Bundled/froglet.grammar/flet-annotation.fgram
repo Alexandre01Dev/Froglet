@@ -1,0 +1,21 @@
+// `@deprecated`, `@route(path: "/")`, `@allow(FLET2801, reason: "…")`, before a declaration or a member.
+needs Expression, Name
+
+tokens {
+    keywords "@" "." "(" ")" "," ":"
+    keywords "=" as operator
+}
+mode contextual { keywords "platform" "target" "allow" "symbol" as keyword }
+rules {
+    Statement /= Annotation
+    ClassMember /= Annotation
+    ModuleItem /= StackedAnnotations
+    Annotation = PlatformAnnotation / CodeAnnotation
+        / "@" !(("platform" / "target" / "allow" / "symbol") "(" !")") path:Name ("." path:Name)* AnnotationArguments?
+    // `@platform(ios) @deprecated`, on one line: only after a platform.
+    StackedAnnotations = (&PlatformAnnotation items:Annotation &"@")+ items:Annotation
+    PlatformAnnotation = "@" ("platform" / "target") "(" names:Name ("," names:Name)* ","? ")"
+    CodeAnnotation = "@" ("allow" / "symbol") "(" value:Expression ("," arguments:AnnotationArgument)* ","? ")"
+    AnnotationArguments = "(" (arguments:AnnotationArgument ("," arguments:AnnotationArgument)* ","?)? ")"
+    AnnotationArgument = name:Name (":" / "=") value:Expression
+}

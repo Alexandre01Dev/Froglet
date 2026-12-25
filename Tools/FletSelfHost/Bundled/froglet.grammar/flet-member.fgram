@@ -1,0 +1,9 @@
+// `point.x`, `point?.x`.
+needs MemberName
+
+tokens { keywords "." "?." }
+rules {
+    Suffix /= Member
+    HeaderSuffix /= Member
+    Member = ("." / "?.") name:MemberName
+}

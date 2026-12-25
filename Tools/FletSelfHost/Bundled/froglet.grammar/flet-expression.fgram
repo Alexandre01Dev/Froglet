@@ -1,0 +1,13 @@
+// What every expression is made of: a primary (`x`, `(a)`, a literal), its suffixes (`.b`, `(c)`, `[d]`), and what stands before
+// it (`-`, `await`). The other pieces add themselves to Primary, Suffix, Operand and Expression.
+needs Binary, Name
+
+tokens { keywords "(" ")" }
+rules {
+    Expression = Binary
+    Operand = Postfix
+    Postfix = Primary Suffix*
+    Primary = Literal / NameExpression / Parenthesized
+    NameExpression = Name
+    Parenthesized = "(" value:Expression ")"
+}

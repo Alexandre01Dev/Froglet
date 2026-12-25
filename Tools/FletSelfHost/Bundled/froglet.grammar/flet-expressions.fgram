@@ -1,0 +1,33 @@
+// Every expression of Froglet. A group: it only reads others. Those read first are tried first.
+include "flet-platform.fgram"
+include "flet-match.fgram"
+include "flet-lambda.fgram"
+include "flet-async.fgram"
+include "flet-if-expression.fgram"
+include "flet-generic-call.fgram"
+include "flet-short-variant.fgram"
+include "flet-list.fgram"
+include "flet-map.fgram"
+include "flet-member.fgram"
+include "flet-child-block.fgram"
+include "flet-call.fgram"
+include "flet-index.fgram"
+include "flet-propagate.fgram"
+include "flet-with.fgram"
+include "flet-reference.fgram"
+include "flet-move.fgram"
+include "flet-throw-expression.fgram"
+include "flet-operators.fgram"
+include "flet-cast.fgram"
+include "flet-assignment.fgram"
+include "flet-expression.fgram"
+include "flet-header.fgram"
+
+// The same before a block, where a brace is the block's: `for item in await load() {`.
+include "flet-await.fgram" {
+    Operand = HeaderOperand   Primary = HeaderPrimary   Suffix = HeaderSuffix
+    AwaitPostfix = HeaderAwaitPostfix   Await = HeaderAwait   AwaitedPostfix = HeaderAwaitedPostfix
+}
+include "flet-throw-expression.fgram" { Operand = HeaderOperand   Binary = HeaderBinary   ThrowExpression = HeaderThrow }
+include "flet-move.fgram" { Operand = HeaderOperand   Postfix = HeaderPostfix   Move = HeaderMove }
+include "flet-reference.fgram" { Operand = HeaderOperand   Reference = HeaderReference }

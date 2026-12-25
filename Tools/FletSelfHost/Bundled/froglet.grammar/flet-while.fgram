@@ -1,0 +1,8 @@
+// `while (ready) { … }`.
+needs Condition, Block, Separators
+
+tokens { keywords "while" as keyword }
+rules {
+    Statement /= While
+    While = "while" test:Condition Separators? body:Block
+}

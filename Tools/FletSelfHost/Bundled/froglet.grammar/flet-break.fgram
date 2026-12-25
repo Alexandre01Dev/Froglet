@@ -1,0 +1,7 @@
+// `break` and `continue`, in a loop.
+tokens { keywords "break" "continue" as keyword }
+rules {
+    Statement /= Break / Continue
+    Break = "break"
+    Continue = "continue"
+}

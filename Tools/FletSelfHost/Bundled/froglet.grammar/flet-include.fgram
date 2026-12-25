@@ -1,0 +1,11 @@
+// `include std.json as json`, `include "shapes.flet"`, `exclude std.math`, `use physics.syntax`.
+needs Name
+include "flet-library.fgram"
+
+tokens { keywords "include" "exclude" "use" "using" "as" as keyword }
+rules {
+    Statement /= Include / Exclude / Use
+    Include = "include" (path:STRING / LibraryPath) ("using" reader:LibraryPath)? ("as" alias:Name)? SyntaxChoice?
+    Exclude = "exclude" LibraryPath
+    Use = "use" LibraryPath
+}

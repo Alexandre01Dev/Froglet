@@ -1,0 +1,9 @@
+// Spaces mean nothing; a line break or a `;` ends a statement. Blank lines are one line break.
+tokens {
+    skip SPACE = /[ \t\f]+/
+    token NEWLINE = /(\r\n?|\n)([ \t\f]|\r\n?|\n)*/
+    keywords ";"
+}
+rules {
+    Separators = (NEWLINE / ";")+
+}

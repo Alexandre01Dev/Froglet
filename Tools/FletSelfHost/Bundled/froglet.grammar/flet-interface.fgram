@@ -1,0 +1,12 @@
+// `interface Named: Printable { fun name(): String }`.
+needs Function, Type, Name, Separators
+include "flet-braces.fgram"
+
+tokens {
+    keywords "interface" as keyword
+    keywords ":" ","
+}
+rules {
+    Statement /= Interface
+    Interface = "interface" name:Name (":" bases:Type ("," bases:Type)* ","?)? "{" Separators? (members:Function (Separators / &"}"))* "}"
+}

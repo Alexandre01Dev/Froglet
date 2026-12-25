@@ -1,0 +1,7 @@
+// A number and its unit: `12px`, `1.5s`, `50%`, `90deg`.
+tokens {
+    token UNIT_NUMBER = /\p{Nd}+(\.\p{Nd}+)?(turn|rem|rad|deg|min|ms|vw|vh|px|em|fr|s|%)/ as number
+}
+rules {
+    Literal /= UNIT_NUMBER
+}

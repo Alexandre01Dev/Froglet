@@ -1,0 +1,9 @@
+// The path of a library, `std.text`, and what may be asked of its syntax: `with syntax`, `without syntax`.
+needs Name
+
+tokens { keywords "." }
+mode contextual { keywords "with" "without" "syntax" as keyword }
+rules {
+    LibraryPath = path:Name ("." path:Name)*
+    SyntaxChoice = ("with" / "without") "syntax"
+}

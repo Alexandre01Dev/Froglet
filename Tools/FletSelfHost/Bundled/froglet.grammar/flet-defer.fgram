@@ -1,0 +1,8 @@
+// `defer file.close()`: run when the block ends, however it ends.
+needs Expression
+
+tokens { keywords "defer" as keyword }
+rules {
+    Statement /= Defer
+    Defer = "defer" value:Expression
+}

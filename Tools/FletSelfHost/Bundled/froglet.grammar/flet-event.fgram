@@ -1,0 +1,17 @@
+// `on button.clicked(event) { … }`, `event Saved(path: String)`, `emit Saved(path)`. `on` stays a name after a dot.
+needs Parameters, Arguments, Name, Block, Separators
+
+tokens {
+    keywords "on" "event" "emit" as keyword
+    keywords "."
+}
+mode contextual { keywords "async" as keyword }
+rules {
+    Statement /= EventHandler / Event / Emit
+    StatementStart /= "on"
+    MemberName /= "on"
+    NameExpression /= "on"
+    EventHandler = "on" path:Name ("." path:Name)* Parameters "async"? Separators? body:Block
+    Event = "event" name:Name Parameters
+    Emit = "emit" path:Name ("." path:Name)* Arguments
+}

@@ -1,0 +1,4 @@
+// Types, type parameters and the patterns of `match`. A group: it only reads others.
+include "flet-type.fgram"
+include "flet-type-parameters.fgram"
+include "flet-pattern.fgram"

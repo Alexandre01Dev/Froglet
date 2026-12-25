@@ -1,0 +1,5 @@
+// `// to the end of the line` and `/* until its end */`, which do not nest.
+tokens {
+    skip LINE_COMMENT = /\/\/[^\r\n]*/ as comment
+    skip BLOCK_COMMENT = /\/\*([^*]|\*+[^*\/])*\*+\// as comment
+}

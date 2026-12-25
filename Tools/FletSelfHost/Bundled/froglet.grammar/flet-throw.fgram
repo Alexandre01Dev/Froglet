@@ -1,0 +1,8 @@
+// `throw error`. Alone in a `catch`, `throw` throws again.
+needs Expression
+
+tokens { keywords "throw" as keyword }
+rules {
+    Statement /= Throw
+    Throw = "throw" error:Expression?
+}

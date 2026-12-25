@@ -1,0 +1,16 @@
+// `import geometry.shapes.{Circle, Square}`, `import geometry.*`, `import data using std.csv`, `import python "tools.py" as tools`.
+needs Name, NEWLINE
+include "flet-braces.fgram"
+include "flet-library.fgram"
+
+tokens {
+    keywords "import" "using" "as" as keyword
+    keywords "." ","
+    keywords "*" as operator
+}
+rules {
+    Statement /= ForeignImport / Import
+    Import = "import" LibraryPath ("." ("*" / ImportedNames))? ("using" reader:LibraryPath)? SyntaxChoice?
+    ImportedNames = "{" NEWLINE* names:Name NEWLINE* ("," NEWLINE* names:Name NEWLINE*)* ("," NEWLINE*)? "}"
+    ForeignImport = "import" language:Name path:STRING ("as" alias:Name)?
+}

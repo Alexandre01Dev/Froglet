@@ -1,0 +1,24 @@
+// `extern "m" fun cos(x: Float): Float as "cos" free "release"`, and `extern "m" { … }`, whose members give no library.
+needs Expression, Block, Type, Name, MemberName, Separators
+include "flet-braces.fgram"
+
+tokens {
+    keywords "fun" "const" "export" "as" "ref" "readonly" as keyword
+    keywords "=" as operator
+    keywords "(" ")" ":" ","
+}
+mode contextual { keywords "extern" "handle" "close" "free" "count" "clone" as keyword }
+rules {
+    Statement /= Extern
+    StatementStart /= "extern" STRING
+    Extern = "extern" library:STRING (ExternBlock / ExternFunction)
+    ExternBlock = "{" Separators? (members:ExternMember (Separators / &"}"))* "}"
+    ExternMember = ExternExport / ExternFunction / ExternHandle / ExternConstant
+    ExternExport = "export" member:ExternMember
+    ExternFunction = "fun" name:Name "(" (parameters:ExternParameter ("," parameters:ExternParameter)* ","?)? ")" (":" result:Type)?
+                     ("as" symbol:STRING)? ("free" release:STRING)? body:Block?
+    // `bytes: List<UInt8> count UInt32`: the C type of the count passed beside a list.
+    ExternParameter = ("ref" / "readonly" / "clone" &Name)* name:MemberName (":" type:Type ("count" count:Type)?)? ("=" default:Expression)?
+    ExternHandle = "handle" name:Name "close" release:Name
+    ExternConstant = "const" name:Name ":" type:Type "=" value:Expression
+}

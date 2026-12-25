@@ -1,0 +1,10 @@
+// `export fun area() { … }`: other modules may import it.
+needs Statement
+
+tokens { keywords "export" as keyword }
+rules {
+    Statement /= Export
+    ModuleDeclaration /= ModuleExport
+    Export = "export" declaration:Statement
+    ModuleExport = "export" declaration:ModuleDeclaration
+}

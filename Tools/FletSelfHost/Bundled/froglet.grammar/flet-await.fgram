@@ -1,0 +1,12 @@
+// `await load()`: `await` is a name elsewhere, so it is this only when something to wait for follows on its line.
+needs Primary, Suffix
+
+tokens { keywords "?" "." "{" }
+mode contextual { keywords "await" as keyword }
+rules {
+    Operand /= AwaitPostfix
+    // `await load()?`: the `?` is for what was waited for.
+    AwaitPostfix = Await Suffix*
+    Await = "await" !("." / "{") value:(Await / AwaitedPostfix)
+    AwaitedPostfix = Primary (!"?" Suffix)*
+}

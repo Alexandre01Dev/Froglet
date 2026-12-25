@@ -1,0 +1,13 @@
+// `enum Shape { point, circle(Float), rectangle(Float, Float) }`: one variant per line, or commas between them.
+needs Type, TypeParameters, Name, MemberName, NEWLINE, Separators
+include "flet-braces.fgram"
+
+tokens {
+    keywords "enum" as keyword
+    keywords "(" ")" ","
+}
+rules {
+    Statement /= Enum
+    Enum = "enum" name:Name TypeParameters? "{" Separators? (variants:EnumVariant ("," Separators? / Separators / &"}"))* "}"
+    EnumVariant = name:MemberName ("(" NEWLINE* (values:Type NEWLINE* ("," NEWLINE* values:Type NEWLINE*)* ("," NEWLINE*)?)? ")")?
+}

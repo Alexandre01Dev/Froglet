@@ -1,0 +1,12 @@
+// In place of flet-lines.fgram, for a language where a line break is a space: only `;` ends a statement. The other pieces
+// name NEWLINE where Froglet lets a line break stand; here the lexer never makes one.
+tokens {
+    skip SPACE = /[ \t\f\r\n]+/
+    keywords ";"
+}
+mode contextual {
+    token NEWLINE = "\n"
+}
+rules {
+    Separators = ";"+
+}

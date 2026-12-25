@@ -1,0 +1,12 @@
+// `Set<Int>()`, `json.decode<User>(text)`: a call that gives its type arguments.
+needs Argument, Type, Name
+
+tokens {
+    keywords "(" ")" "," "."
+    keywords "<" as operator
+}
+rules {
+    Primary /= GenericCall
+    HeaderPrimary /= GenericCall
+    GenericCall = &(Name ("." Name)* "<") type:Type "(" (arguments:Argument ("," arguments:Argument)* ","?)? ")"
+}

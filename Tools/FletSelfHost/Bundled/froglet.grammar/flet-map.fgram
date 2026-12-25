@@ -1,0 +1,11 @@
+// `{ name: "a", "other key": 1 }`: a name before the colon is a text.
+needs Expression, Name, NEWLINE
+include "flet-braces.fgram"
+
+tokens { keywords "," ":" }
+rules {
+    Primary /= Map
+    Map = "{" NEWLINE* (entries:MapEntry NEWLINE* ("," NEWLINE* entries:MapEntry NEWLINE*)* ("," NEWLINE*)?)? "}"
+    MapEntry = key:(MapName / Expression) ":" value:Expression
+    MapName = Name &":"
+}

@@ -1,0 +1,10 @@
+// `type UserId = Int`: another type with the same values.
+needs Type, Name
+
+tokens { keywords "=" as operator }
+mode contextual { keywords "type" as keyword }
+rules {
+    Statement /= Newtype
+    StatementStart /= "type" Name "="
+    Newtype = "type" name:Name "=" type:Type
+}
