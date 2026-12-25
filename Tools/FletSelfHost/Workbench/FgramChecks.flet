@@ -78,9 +78,21 @@ export class FgramChecks {
         for (mode in parts.modes) {
             for (token in parts.modes[mode]) {
                 String target = token.target ?? "";
-                if (token.action == ModeAction.Push && !parts.modes.containsKey(target)) {
-                    FgramSource source = token.source ?? this.grammar;
+                if (token.action != ModeAction.Push) {
+                    continue;
+                }
+                FgramSource source = token.source ?? this.grammar;
+                if (!parts.modes.containsKey(target)) {
                     this.problemOnLine(source, source.lineOf(token.at), "push " + target + ": no mode is named '" + target + "'", token.at);
+                    continue;
+                }
+                String? until = token.until;
+                TokenDeclaration? closing = null;
+                for (other in parts.modes[target]) {
+                    closing = if (until != null && closing == null && other.literal == until) other else closing;
+                }
+                if (until != null && (closing == null || closing.skip || closing.action != ModeAction.NoChange)) {
+                    this.problemOnLine(source, source.lineOf(token.at), "push " + target + " until \"" + until + "\": " + (if (closing == null) "the mode reads no token \"" + until + "\"" else "that token is skipped, or changes the mode by itself"), token.at);
                 }
             }
         }

@@ -2,12 +2,13 @@
 // flushes from a local function is this class's state (GAPS.md §44).
 import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration};
 import Workbench.Pattern.{Pattern};
-import Workbench.TextTools.{isWhiteSpace, replaceLineEndings};
+import Workbench.TextTools.{isNameCode, isWhiteSpace, replaceLineEndings};
 import Text.TextSpan.{TextSpan};
 import Text.SourceText.{SourceText};
 import Lexing.Lexer.{Lexer};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxKind.{SyntaxKind};
+import Host.Chars.{codeUnitsOf};
 
 /// What a token of a source file is: one a mode declares, Froglet handed to Froglet's own lexer (`froglet.expression`
 /// and the like, copied verbatim when lowered), or the end of the file.
@@ -78,6 +79,10 @@ export class WorkbenchLexer {
     var codes: List<Int> = [];
     var diagnostics: List<WorkbenchDiagnostic>;
     var modes: List<String> = [];
+    /// For each mode, the token that entered it when it says `until`, and how many brackets are open since.
+    var entered: List<TokenDeclaration?> = [];
+    var open: List<Int> = [];
+    var isDeep: Bool = false;
     var bestLength: Int = 0;
 
     init(language: LanguageDeclaration, source: SourceText, diagnostics: List<WorkbenchDiagnostic>) {
@@ -98,7 +103,7 @@ export class WorkbenchLexer {
 
     fun lexAll(): LexedDocument {
         LexedDocument lexed = LexedDocument();
-        this.modes.add(LanguageDeclaration.defaultMode);
+        this.enter(LanguageDeclaration.defaultMode, null);
         Int length = this.codes.length;
         var position = 0;
         var badStart = -1;
@@ -126,22 +131,29 @@ export class WorkbenchLexer {
             }
             lexed.tokens.add(token);
 
-            if (best.action == ModeAction.Push) {
+            if (best.action == ModeAction.NoChange) {
+                TokenDeclaration? opener = this.entered[this.entered.length - 1];
+                if (opener != null) {
+                    this.countBracket(best, opener);
+                }
+            } else if (best.action == ModeAction.Push) {
                 // Past the cap the mode stays as it is, and the pop that answers the push is ignored: the rest is
                 // still lexed, and the tokens still end with EOF.
                 if (this.modes.length >= WorkbenchLexer.maximumModeDepth) {
-                    if (ignoredPushes == 0) {
+                    if (ignoredPushes == 0 && !this.isDeep) {
+                        this.isDeep = best.until != null;
                         this.diagnostics.add(WorkbenchDiagnostic(WorkbenchCodes.lexical, "modes nest deeper than ${WorkbenchLexer.maximumModeDepth}", span));
                     }
-                    ignoredPushes += 1;
+                    // What ends at its own token has no pop to ignore.
+                    ignoredPushes += if (best.until == null) 1 else 0;
                 } else {
-                    this.modes.add(best.target ?? "");
+                    this.enter(best.target ?? "", if (best.until == null) null else best);
                 }
             } else if (best.action == ModeAction.Pop) {
                 if (ignoredPushes > 0) {
                     ignoredPushes -= 1;
                 } else if (this.modes.length > 1) {
-                    this.modes.pop();
+                    this.leave();
                 }
             } else if (best.action == ModeAction.PushFroglet) {
                 position = this.readFroglet(best, position, lexed.tokens);
@@ -150,6 +162,37 @@ export class WorkbenchLexer {
         this.reportBad(badStart, position);
         lexed.tokens.add(WorkbenchToken("EOF", WorkbenchTokenKind.EndOfFile, TextSpan(length, 0), "", null));
         return lexed;
+    }
+
+    fun enter(mode: String, opener: TokenDeclaration?) {
+        this.modes.add(mode);
+        this.entered.add(opener);
+        this.open.add(0);
+    }
+
+    fun leave() {
+        this.modes.pop();
+        this.entered.pop();
+        this.open.pop();
+    }
+
+    /// In a mode that ends at a token: that token leaves it, unless it closes a bracket opened inside.
+    fun countBracket(token: TokenDeclaration, opener: TokenDeclaration) {
+        String? text = token.literal;
+        if (text == null) {
+            return;
+        }
+        Int last = this.open.length - 1;
+        String? opening = opener.opening;
+        if (text == opener.until) {
+            if (this.open[last] == 0) {
+                this.leave();
+            } else {
+                this.open[last] -= 1;
+            }
+        } else if (opening != null && (text == opening || (!isNameCode(codeUnitsOf(opening)[0]) && text.endsWith(opening)))) {
+            this.open[last] += 1;
+        }
     }
 
     fun reportBad(start: Int, end: Int) {

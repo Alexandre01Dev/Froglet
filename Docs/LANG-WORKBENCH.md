@@ -111,7 +111,7 @@ In `tokens { … }` and `mode <name> { … }`, one declaration per line:
 
 ```text
 skip  <NAME> = <pattern> [as <type>]
-token <NAME> = <pattern> [as <type>] [push <mode> | pop | push froglet.<entry> until "<c>"]
+token <NAME> = <pattern> [as <type>] [push <mode> [until "<text>"] | pop | push froglet.<entry> until "<c>"]
 keywords "<word>" "<word>" … [as <type>]
 ```
 
@@ -129,6 +129,10 @@ keywords "<word>" "<word>" … [as <type>]
 - `push <mode>` enters a declared mode after the token, `pop` returns to the previous one. Modes nest 64 levels
   at most: a push past that is a lexical error (`FLW1001`), the lexer stays in the mode it is in and ignores the
   pop that answers the refused push, and the rest of the file is still read.
+- `push <mode> until "<text>"` enters a mode that ends at a token of its own: `token HOLE = "${" push default until "}"` reads
+  the language inside a text, up to the hole's `}`. With `}`, `)` or `]`, the tokens that open the same bracket (`{`, or a
+  quoted text that ends with it) are counted, and only the one left over ends the mode: `{` and `}` stay plain tokens, which
+  other rules and other pieces use. The token that ends the mode is read by the grammar like any other.
 - `push froglet.<entry> until "<c>"` hands the text after the token to Froglet's own lexer until the character
   `<c>` at nesting depth zero (brackets and strings counted). `<entry>` is what that text is: `expression`,
   `type`, `parameters`, `statements` or `block`. The Froglet text becomes one token whose content the lowering

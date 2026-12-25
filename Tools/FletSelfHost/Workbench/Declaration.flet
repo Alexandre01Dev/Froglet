@@ -83,8 +83,10 @@ export class TokenDeclaration {
     var action: ModeAction;
     /// The mode pushed (Push) or the Froglet entry (PushFroglet).
     var target: String? = null;
-    /// For PushFroglet: the text that closes the Froglet at nesting depth zero.
+    /// For PushFroglet: the text that closes the Froglet at nesting depth zero. For Push: the token that ends the mode.
     var until: String? = null;
+    /// For Push: what `until` answers inside the mode, `{` for `}`; null for nothing.
+    var opening: String? = null;
     /// The /pattern/ as written.
     var patternText: String = "";
     /// The piece's own word when an include reads another one: `if` for a token read as `when`.

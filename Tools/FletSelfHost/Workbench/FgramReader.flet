@@ -293,6 +293,7 @@ class TokenOptions {
     var action: ModeAction;
     var target: String? = null;
     var until: String? = null;
+    var opening: String? = null;
 
     init() {
         this.action = ModeAction.NoChange;
@@ -673,6 +674,7 @@ class FgramReader {
         token.action = options.action;
         token.target = options.target;
         token.until = options.until;
+        token.opening = options.opening;
         return token;
     }
 
@@ -718,6 +720,13 @@ class FgramReader {
         options.target = pushed;
         if (!pushed.startsWith("froglet.")) {
             options.action = ModeAction.Push;
+            this.skipInlineSpace();
+            if (this.takeWord("until")) {
+                this.skipInlineSpace();
+                String closing = this.quotedString();
+                options.until = closing;
+                options.opening = if (closing == "}") "{" else if (closing == ")") "(" else if (closing == "]") "[" else null;
+            }
             return;
         }
         if (!["froglet.block", "froglet.expression", "froglet.parameters", "froglet.statements", "froglet.type"].contains(pushed)) {

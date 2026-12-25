@@ -1,0 +1,101 @@
+%%% case a hole that ends at its own brace
+%%% file grammar.fgram
+language braces { start = File layout = source }
+tokens {
+    skip SPACE = / +/
+    keywords "{" "}" "#{" "(" ")"
+    token QUOTE = "\"" push string
+    token CALL = "$(" push default until ")"
+    token IDENT = /[a-z]+/
+}
+mode string {
+    token TEXT = /[^"$]+/
+    token OPEN = "${" push default until "}"
+    token END = "\"" pop
+}
+rules {
+    File = Value* EOF
+    Value = String / Set / Call / IDENT
+    Set = ("{" / "#{") Value* "}"
+    Call = CALL Value* ")"
+    String = QUOTE (TEXT / OPEN Value* "}")* END
+}
+lower { TEXT = "<{text}>" }
+%%% input
+"a } ${ {b #{ "in ${c} {" } } } } c" } {
+%%% problems
+FLW1002 1:38 unexpected '}'; expected '#{', '{', CALL, EOF, IDENT, QUOTE
+%%% case a hole that ends at its own brace, to the end
+%%% file grammar.fgram
+language braces { start = File layout = source }
+tokens {
+    skip SPACE = / +/
+    keywords "{" "}" "#{" "(" ")"
+    token QUOTE = "\"" push string
+    token CALL = "$(" push default until ")"
+    token IDENT = /[a-z]+/
+}
+mode string {
+    token TEXT = /[^"$]+/
+    token OPEN = "${" push default until "}"
+    token END = "\"" pop
+}
+rules {
+    File = Value* EOF
+    Value = String / Set / Call / IDENT
+    Set = ("{" / "#{") Value* "}"
+    Call = CALL Value* ")"
+    String = QUOTE (TEXT / OPEN Value* "}")* END
+}
+lower { TEXT = "<{text}>" }
+%%% input
+"a } ${ {b #{ "in ${c} {" } } $( d "e" ) } } c" { { } }
+%%% lowered
+"<a } >${ {b #{ "<in >${c}< {>" } } $( d "<e>" ) }< } c>" { { } }
+%%% case the words of a hole follow an include
+%%% file grammar.fgram
+language words { start = File layout = source }
+include "piece.fgram" { "{" = "do" "}" = "end" }
+tokens {
+    skip SPACE = / +/
+    token IDENT = /[a-z]+/
+}
+rules { File = Text EOF }
+%%% file piece.fgram
+tokens {
+    keywords "{" "}"
+    token QUOTE = "'" push text
+}
+mode text {
+    token LETTERS = /[^'$]+/
+    token OPEN = "$" push default until "}"
+    token END = "'" pop
+}
+rules {
+    Text = QUOTE (LETTERS / OPEN Set "}")* END
+    Set = "{" Set? "}"
+}
+%%% input
+'a do end $do do end end end do'
+%%% lowered
+'a do end ${ { } } } do'
+%%% case a hole that nothing closes
+%%% file grammar.fgram
+language words { start = File }
+tokens {
+    skip SPACE = / +/
+    token OPEN = "<" push inner until ">"
+    token PAREN = "(" push inner until ")"
+    token BRACE = "{" push inner until "}"
+    token GONE = "[" push outer until "]"
+}
+mode inner {
+    token CLOSE = ")" pop
+    skip END = "}"
+}
+rules { File = OPEN EOF }
+%%% problems
+4:1: push inner until ">": the mode reads no token ">"
+5:1: push inner until ")": that token is skipped, or changes the mode by itself
+6:1: push inner until "}": that token is skipped, or changes the mode by itself
+7:1: push outer: no mode is named 'outer'
