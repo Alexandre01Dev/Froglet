@@ -1,8 +1,10 @@
 // Names. What a piece declares with `words` (`match`, `record`…) stays a name wherever no rule asks for that word.
 tokens {
+    // Keep the names of generated Froglet distinct so each language can decide whether to pass them through.
+    token GENERATED_NAME = /__[\p{L}\p{Nd}_]*/ as variable named "IDENT"
     token IDENT = /[\p{L}_][\p{L}\p{Nd}_]*/ as variable
 }
 rules {
-    Name = IDENT
+    Name = IDENT / GENERATED_NAME
     MemberName = Name
 }

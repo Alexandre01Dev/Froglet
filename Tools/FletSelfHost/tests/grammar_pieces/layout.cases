@@ -130,6 +130,40 @@ rules { File = "while" "return" ID ID EOF }
 while return class x
 %%% problems
 FLW1103 1:14 'class' cannot be used as a name here: it is a Froglet keyword
+%%% case Froglet string fragments are text, even where a word would be reserved
+%%% file grammar.fgram
+language mini { start = File layout = source }
+include "flet-string.fgram"
+tokens { token ID = /[a-z]+/ }
+rules {
+    File = InterpolatedString EOF
+    Expression = ID
+}
+%%% input
+"is${x}__fl${y}fun"
+%%% lowered
+"is${x}__fl${y}fun"
+%%% map
+0+19 0+19 =
+%%% case Froglet names used by a language that generates its own names are still checked
+%%% file grammar.fgram
+language mini { start = File layout = source }
+include "flet-name.fgram"
+tokens { }
+rules { File = name:Name EOF }
+lower { File = "print({name});" }
+%%% input
+__count
+%%% problems
+FLW1103 1:1 '__count' cannot be used as a name here: names starting with __ belong to the lowering
+%%% case Froglet keeps generated names and renamed contextual words apart
+%%% file grammar.fgram
+language mixed { }
+extends "froglet.fgram" { "match" = "pick" }
+%%% input
+var __count = pick (pick) { _ => 1 }
+%%% lowered
+var __count = match (pick) { _ => 1 }
 %%% case a Froglet hole that ends with a comment
 %%% file grammar.fgram
 language mini { start = File layout = source }

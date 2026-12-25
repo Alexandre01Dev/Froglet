@@ -13,3 +13,6 @@ include "flet-types.fgram"
 include "flet-declarations.fgram"
 include "flet-statements.fgram"
 include "flet-module.fgram"
+
+// A .flet file may itself be the output of a lowering. Languages using just flet-name keep the usual name checks.
+lower { GENERATED_NAME = "{text}" }

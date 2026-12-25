@@ -112,7 +112,8 @@ class Prover {
         Bool reads = root != null;
         String said = "";
         for (item in document.diagnostics) {
-            if (item.code != "FLW1103") { reads = false; if (said == "") { said = item.code + " " + placeOf(source, item.span.start) + " " + flat(item.message); } }
+            reads = false;
+            if (said == "") { said = item.code + " " + placeOf(source, item.span.start) + " " + flat(item.message); }
         }
         String error = if (parses) "" else tree.diagnostics[0].code + " ${tree.diagnostics[0].position.line}:${tree.diagnostics[0].position.column} " + flat(tree.diagnostics[0].message);
         if (parses && !reads) { return Verdict("R", said); }
@@ -122,7 +123,7 @@ class Prover {
         List<Int> parsed = this.out.take();
         String? difference = this.compare(source, parsed, this.treeOf(source, root as CstNode, tokens));
         if (difference != null) { return Verdict("T", difference); }
-        if (lower && document.isClean() && (document.froglet ?? "") != source.toString()) { return Verdict("L", "the text lowered is another"); }
+        if (lower && document.froglet != source.toString()) { return Verdict("L", "the text lowered is another"); }
         return Verdict("=", "${parsed.length}");
     }
 

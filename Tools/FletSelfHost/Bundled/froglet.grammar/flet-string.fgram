@@ -20,3 +20,5 @@ rules {
     InterpolatedString = STRING_START (STRING_TEXT / STRING_DOLLAR / parts:StringHole)* STRING_END
     StringHole = HOLE_START value:Expression "}"
 }
+// In "is${name}" the letters before the hole are string content, even if they spell a keyword.
+lower { STRING_TEXT = "{text}" }

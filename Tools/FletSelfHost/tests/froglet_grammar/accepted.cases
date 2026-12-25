@@ -1,4 +1,11 @@
 Texts that Froglet's parser and Froglet's grammar both read, to the same tree. A case starts at a line `==== name`.
+==== keyword or generated prefix inside string text
+print("is${number}fun${name}init")
+print("__fl${index}")
+==== names in generated Froglet
+include "tools.flet" as __tools;
+var __count = __tools.size()
+print(__count)
 ==== headers
 strict;
 target jvm, web

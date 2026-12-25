@@ -342,6 +342,10 @@ This is for a language that is Froglet with other words or a few more forms: `if
   `lower { comment = "// {text}" }`.
 - A replaced word is set apart by a space where it would join its neighbour.
 - A word of the grammar (a literal token) is not checked as a name (`FLW1103`); a name still is.
+- `flet-string.fgram` copies the text between interpolations verbatim, including `is` in `"is${name}"`.
+- `flet-name.fgram` reads `Name` as `IDENT` or `GENERATED_NAME` (a name starting with `__`). A language that
+  includes this piece still reserves `__` for the lowering. `froglet.fgram` and languages that extend it
+  preserve those names with `lower { GENERATED_NAME = "{text}" }` so they can read generated Froglet.
 
 ### 3.8 `extends`
 
