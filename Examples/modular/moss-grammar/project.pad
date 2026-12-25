@@ -1,0 +1,4 @@
+project palette {
+    include std
+    languages { palette = "palette.fgram" }
+}

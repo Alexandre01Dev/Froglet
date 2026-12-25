@@ -1,0 +1,10 @@
+// Only `f(1)` is a call. `f (1)` has two components. In a call the components may stand on separate lines.
+needs MossExpression, MossGap, MossLines, MOSS_NAME
+
+tokens { keywords "(" ")" "," }
+rules {
+    MossPrimary /= MossFunction
+    MossFunction = name:MOSS_NAME "(" ^ MossGap (arguments:MossArguments MossLines)? ")"
+    MossArguments = MossLines items:MossArgumentSequence % (MossLines "," MossLines)
+    MossArgumentSequence = components:MossExpression % MossLines
+}

@@ -1,0 +1,9 @@
+// `::after { … }`. A pseudo-element can hold declarations and states.
+needs MossGap, MossLayout, MOSS_NAME, MossElementMember
+
+tokens { keywords ":" "{" "}" }
+rules {
+    MossStateMember /= MossElement
+    MossElement = ":" ":" name:MOSS_NAME MossGap body:MossElementBlock
+    MossElementBlock = "{" ^ MossLayout (members:MossElementMember MossLayout)* "}"
+}

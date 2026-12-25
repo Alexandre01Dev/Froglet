@@ -1,0 +1,5 @@
+include "pond.palette" as pond;
+
+for (name in pond.names()) {
+    print(name);
+}

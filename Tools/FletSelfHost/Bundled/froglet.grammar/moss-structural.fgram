@@ -1,0 +1,12 @@
+// Structural conditions may contain more conditions, attributes or states.
+needs MossGap, MossQualifierBlock
+
+tokens {
+    words "checked" "empty" "first-child" "focus-within" "last-child" "not-first" "not-last" "only-child" "placeholder-shown" as keyword
+    keywords ":"
+}
+rules {
+    MossQualifierMember /= MossStructural
+    MossStructural = ":" name:("checked" / "empty" / "first-child" / "focus-within" / "last-child" / "not-first" / "not-last" / "only-child" / "placeholder-shown")
+        MossGap body:MossQualifierBlock
+}

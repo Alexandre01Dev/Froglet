@@ -1,0 +1,5 @@
+palette @night {
+    color.water: #122335
+    color.leaf: mix(#583, #fff, 20%)
+    space.row: 2 * (3px + 1px)
+}

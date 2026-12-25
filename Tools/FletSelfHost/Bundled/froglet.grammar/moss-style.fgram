@@ -1,0 +1,14 @@
+// `style card extends panel { … }`. Only a style may declare variants.
+needs MOSS_NAME, MossGap, MossLayout, MossStyleMember
+
+tokens {
+    words "style" "extends" as keyword
+    keywords "{" "}"
+}
+rules {
+    MossItem /= MossStyle
+    MossStyle = "style" MossGap name:MOSS_NAME MossGap ("extends" MossGap parent:MOSS_NAME MossGap)? body:MossStyleBlock
+        @define(style, name)
+        @node(outline: name, symbol: class, fold)
+    MossStyleBlock = "{" ^ MossLayout (members:MossStyleMember MossLayout)* "}"
+}

@@ -1,0 +1,17 @@
+// A catalogue of the names in one palette. Its entries follow Moss syntax.
+language palette { start = Catalogue }
+tokens { }
+
+include "moss-text.fgram"
+include "moss-values.fgram"
+include "moss-declaration.fgram"
+include "moss-block.fgram"
+include "moss-tokens.fgram" { "tokens" = "palette" }
+
+rules {
+    Catalogue = MossLayout palette:MossTokens MossLayout EOF
+}
+lower {
+    Catalogue = """export fun names(): List<String> { return [{each palette.body.members sep ", "}]; }"""
+    MossDeclaration = "\"{escape(name)}\""
+}

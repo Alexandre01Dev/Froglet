@@ -1,0 +1,7 @@
+// `selected`, `not size.small`. Without a following name, `not` itself is the name.
+needs MossGap, MOSS_NAME
+
+tokens { words "not" as keyword }
+rules {
+    MossTerm = (negation:"not" MossGap &MOSS_NAME)? name:MOSS_NAME
+}

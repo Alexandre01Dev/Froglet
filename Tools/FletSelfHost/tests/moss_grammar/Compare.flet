@@ -1,0 +1,315 @@
+// Walk each Moss node with the corresponding grammar node. A child must be under the right label of the right parent,
+// in order, even when another child has the same text.
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Host.Numbers.{tryParseFloat};
+import Moss.MossLexer.{mossLex, MossToken, MossTokenKind};
+import Moss.MossParser.{mossStructuralCss};
+import Moss.MossText.{MossDiagnosticBag};
+import Moss.MossSyntax.{MossFile, MossItemNode, TokensNode, BreakpointsNode, PageNode, PageResetNode, StyleNode, KeyframesNode, KeyframeNode, BlockNode, MossMemberNode, DeclarationNode, PageRuleNode, StateBlockNode, ElementBlockNode, AttributeBlockNode, BreakpointBlockNode, VariantNode, VariantOptionSyntax, VariantOptionBlockNode, WhenNode, WhenTermSyntax, WhenAncestorSyntax, ValueListNode, ValueSequenceNode, MossValueNode, NumberNode, HexColorNode, StringNode, IdentifierNode, ParenthesizedNode, FunctionNode, NegateNode, BinaryNode};
+import Workbench.WorkbenchLexer.{WorkbenchToken};
+import Workbench.WorkbenchParser.{CstNode, CstElement};
+
+fun sameSpan(what: String, actual: TextSpan, expected: TextSpan) {
+    if (actual.start != expected.start || actual.length != expected.length) {
+        throw Error("Span", "${what}: parser ${expected.start}+${expected.length}, grammar ${actual.start}+${actual.length}");
+    }
+}
+
+fun same(what: String, actual: String?, expected: String?) {
+    if (actual != expected) { throw Error("Text", "${what}: parser '${expected}', grammar '${actual}'"); }
+}
+
+fun count(node: CstNode, label: String, size: Int): List<CstElement> {
+    List<CstElement> found = node.labeledElements(label);
+    if (found.length != size) {
+        throw Error("Count", "${node.rule}.${label} at ${node.span.start}: parser ${size}, grammar ${found.length}");
+    }
+    return found;
+}
+
+fun child(node: CstNode, label: String): CstNode {
+    return count(node, label, 1)[0].node as CstNode;
+}
+
+fun inner(node: CstNode): CstNode {
+    var here = node;
+    while (here.rule == "MossItem" || here.rule.endsWith("Member") || here.rule == "MossPrimary" || here.rule == "MossExpression") {
+        if (here.children.length != 1) { throw Error("Shape", here.rule + " needs one child"); }
+        here = here.children[0].node as CstNode;
+        sameSpan(here.rule, here.span, node.span);
+    }
+    return here;
+}
+
+export class Compare {
+    var source: SourceText;
+    var tokens: List<WorkbenchToken>;
+    var nodes: Int = 0;
+
+    init(source: SourceText, tokens: List<WorkbenchToken>) {
+        this.source = source;
+        this.tokens = tokens;
+    }
+
+    // The grammar keeps spaces. Its separate sign and number together cover one Moss token.
+    fun lexing(): Int {
+        List<MossToken> expected = mossLex(this.source, MossDiagnosticBag());
+        var i = 0;
+        for (token in expected) {
+            while (this.tokens[i].name == "MOSS_SPACE") { i += 1; }
+            WorkbenchToken first = this.tokens[i];
+            if (first.name == "MOSS_SIGN") { i += 1; }
+            WorkbenchToken last = this.tokens[i];
+            sameSpan(first.name, TextSpan.fromBounds(first.span.start, last.span.end()), token.span);
+            same(first.name, if (first.name == "MOSS_SIGN") first.text + last.text else last.text, token.text);
+            var kind = token.text;
+            if (token.kind == MossTokenKind.Identifier) { kind = "MOSS_NAME"; }
+            if (token.kind == MossTokenKind.AtKeyword) { kind = "MOSS_AT"; }
+            if (token.kind == MossTokenKind.Number) { kind = "MOSS_NUMBER"; }
+            if (token.kind == MossTokenKind.Dimension) { kind = "MOSS_DIMENSION"; }
+            if (token.kind == MossTokenKind.HexColor) { kind = "MOSS_COLOR"; }
+            if (token.kind == MossTokenKind.StringToken) { kind = "MOSS_STRING"; }
+            if (token.kind == MossTokenKind.Minus) { kind = "MOSS_MINUS"; }
+            if (token.kind == MossTokenKind.Comment) { kind = "MOSS_COMMENT"; }
+            if (token.kind == MossTokenKind.Newline) { kind = "MOSS_NL"; }
+            if (token.kind == MossTokenKind.EndOfFile) { kind = "EOF"; }
+            same("token at ${token.span.start}", last.name, kind);
+            i += 1;
+        }
+        if (i != this.tokens.length) { throw Error("Tokens", "more tokens after EOF"); }
+        return expected.length;
+    }
+
+    fun check(node: CstNode, rule: String, span: TextSpan) {
+        same("rule at ${span.start}", node.rule, rule);
+        sameSpan(rule, node.span, span);
+        this.nodes += 1;
+    }
+
+    fun field(node: CstNode, label: String, text: String?, span: TextSpan? = null) {
+        List<CstElement> found = count(node, label, if (text == null) 0 else 1);
+        if (text != null) {
+            WorkbenchToken token = this.tokens[found[0].tokenIndex];
+            same(node.rule + "." + label, token.text, text);
+            if (span != null) { sameSpan(node.rule + "." + label, token.span, span); }
+        }
+    }
+
+    fun file(root: CstNode, file: MossFile) {
+        this.check(root, "MossFile", TextSpan(0, file.source.length()));
+        List<CstElement> items = count(root, "items", file.items.length);
+        for (i in 0..items.length) {
+            CstNode node = inner(items[i].node as CstNode);
+            MossItemNode item = file.items[i];
+            if (item is TokensNode tokens) {
+                this.check(node, "MossTokens", item.span);
+                this.field(node, "theme", if (tokens.theme == null) null else "@" + (tokens.theme ?? ""), tokens.themeSpan);
+                if (tokens.theme == null) { sameSpan("default theme", this.tokens[node.children[0].tokenIndex].span, tokens.themeSpan); }
+                this.block(node, "MossBlock", tokens.body);
+            } else if (item is BreakpointsNode points) {
+                this.check(node, "MossBreakpoints", item.span);
+                this.block(node, "MossBlock", points.body);
+            } else if (item is PageResetNode reset) {
+                this.check(node, "MossPageReset", item.span);
+                this.field(node, "mode", reset.mode, reset.modeSpan);
+            } else if (item is PageNode page) {
+                this.check(node, "MossPage", item.span);
+                this.block(node, "MossPageBlock", page.body);
+            } else if (item is StyleNode style) {
+                this.check(node, "MossStyle", item.span);
+                this.field(node, "name", style.name, style.nameSpan);
+                this.field(node, "parent", style.extendsName, style.extendsSpan);
+                if (style.extendsName == null) { sameSpan("no parent", style.nameSpan, style.extendsSpan); }
+                this.block(node, "MossStyleBlock", style.body);
+            } else if (item is KeyframesNode frames) {
+                this.check(node, "MossKeyframes", item.span);
+                this.field(node, "name", frames.name, frames.nameSpan);
+                List<CstElement> all = count(node, "frames", frames.frames.length);
+                for (j in 0..all.length) {
+                    CstNode frame = all[j].node as CstNode;
+                    KeyframeNode expected = frames.frames[j];
+                    this.check(frame, "MossKeyframe", expected.span);
+                    this.values(frame, "selectors", expected.selectors);
+                    this.block(frame, "MossBlock", expected.body);
+                }
+            } else { throw Error("Unknown", "Moss item at ${item.span.start}"); }
+        }
+    }
+
+    fun block(parent: CstNode, rule: String, body: BlockNode) {
+        CstNode node = child(parent, "body");
+        this.check(node, rule, body.span);
+        List<CstElement> members = count(node, "members", body.members.length);
+        for (i in 0..members.length) {
+            this.member(inner(members[i].node as CstNode), body.members[i]);
+        }
+    }
+
+    fun member(node: CstNode, member: MossMemberNode) {
+        if (member is DeclarationNode declaration) {
+            this.check(node, "MossDeclaration", member.span);
+            this.field(node, "name", declaration.name, declaration.nameSpan);
+            this.list(child(node, "value"), declaration.value as ValueListNode, false);
+        } else if (member is PageRuleNode page) {
+            this.check(node, "MossPageRule", member.span);
+            List<CstElement> selectors = count(node, "selectors", page.selectors.length);
+            for (i in 0..selectors.length) {
+                CstNode selector = selectors[i].node as CstNode;
+                String text = page.selectors[i];
+                same("selector", selector.rule, "MossSelector");
+                if (text.startsWith("::")) {
+                    this.field(selector, "name", text.substring(2));
+                    same("selector start", this.source.getText(TextSpan(selector.span.start, 1)), ":");
+                } else { same("selector", this.source.getText(selector.span), text); }
+            }
+            sameSpan("selectors", TextSpan.fromBounds(node.span.start, (selectors[selectors.length - 1].node as CstNode).span.end()), page.selectorSpan);
+            this.block(node, "MossPageRuleBlock", page.body);
+        } else if (member is StateBlockNode state) {
+            Bool structural = mossStructuralCss(state.state) != null;
+            this.check(node, if (structural) "MossStructural" else "MossState", member.span);
+            this.field(node, "name", state.state);
+            this.prefixedName(node, ":" + state.state, state.stateSpan);
+            this.block(node, if (structural) "MossQualifierBlock" else "MossStateBlock", state.body);
+        } else if (member is ElementBlockNode element) {
+            this.check(node, "MossElement", member.span);
+            this.field(node, "name", element.element);
+            this.prefixedName(node, "::" + element.element, element.nameSpan);
+            this.block(node, "MossElementBlock", element.body);
+        } else if (member is AttributeBlockNode attribute) {
+            this.check(node, "MossAttributeBlock", member.span);
+            this.attribute(child(node, "attribute"), attribute.name, attribute.value, attribute.nameSpan);
+            this.block(node, "MossQualifierBlock", attribute.body);
+        } else if (member is BreakpointBlockNode point) {
+            this.check(node, "MossBreakpoint", member.span);
+            this.field(node, "name", "@" + point.breakpoint, point.nameSpan);
+            this.block(node, "MossQualifierBlock", point.body);
+        } else if (member is VariantNode variant) {
+            this.check(node, if (variant.isChoice) "MossChoice" else "MossVariant", member.span);
+            this.field(node, "name", variant.name, variant.nameSpan);
+            List<CstElement> options = count(node, "options", variant.options.length);
+            for (i in 0..options.length) {
+                CstNode option = options[i].node as CstNode;
+                VariantOptionSyntax expected = variant.options[i];
+                same("option", option.rule, "MossOption");
+                this.field(option, "name", expected.name, expected.span);
+                this.field(option, "mark", if (expected.isDefault) "default" else null);
+                this.nodes += 1;
+            }
+            this.block(node, if (variant.isChoice) "MossChoiceBlock" else "MossVariantBlock", variant.body);
+        } else if (member is VariantOptionBlockNode option) {
+            this.check(node, "MossOptionBlock", member.span);
+            this.field(node, "name", option.option, option.nameSpan);
+            this.block(node, "MossVariantBlock", option.body);
+        } else if (member is WhenNode condition) {
+            this.check(node, "MossWhen", member.span);
+            var term = 0;
+            var ancestor = 0;
+            for (part in count(node, "conditions", condition.terms.length + condition.ancestors.length)) {
+                CstNode test = part.node as CstNode;
+                if (test.rule == "MossAncestor") {
+                    this.ancestor(test, condition.ancestors[ancestor]);
+                    ancestor += 1;
+                } else {
+                    this.term(test, condition.terms[term]);
+                    term += 1;
+                }
+            }
+            this.block(node, "MossVariantBlock", condition.body);
+        } else { throw Error("Unknown", "Moss member at ${member.span.start}"); }
+    }
+
+    fun prefixedName(node: CstNode, name: String, expected: TextSpan) {
+        WorkbenchToken token = this.tokens[count(node, "name", 1)[0].tokenIndex];
+        sameSpan(name, TextSpan.fromBounds(node.span.start, token.span.end()), expected);
+        same(node.rule, this.source.getText(expected), name);
+    }
+
+    fun attribute(node: CstNode, name: String, value: String?, span: TextSpan?) {
+        same("attribute", node.rule, "MossAttribute");
+        this.field(node, "name", name, span);
+        List<CstElement> found = count(node, "value", if (value == null) 0 else 1);
+        if (value != null) {
+            CstNode read = found[0].node as CstNode;
+            String text = this.source.getText(read.span);
+            same("attribute value", if (text.startsWith("\"")) StringNode(text, read.span).value() else text, value);
+        }
+    }
+
+    fun term(node: CstNode, term: WhenTermSyntax) {
+        this.check(node, "MossTerm", term.span);
+        this.field(node, "negation", if (term.negated) "not" else null);
+        this.field(node, "name", term.variant + (if (term.option == null) "" else "." + (term.option ?? "")));
+    }
+
+    fun ancestor(node: CstNode, ancestor: WhenAncestorSyntax) {
+        var end = node.span.end();
+        List<CstElement> attributes = count(node, "attribute", if (ancestor.attributeName == null) 0 else 1);
+        if (attributes.length > 0) {
+            CstNode attribute = attributes[0].node as CstNode;
+            this.attribute(attribute, ancestor.attributeName ?? "", ancestor.attributeValue, null);
+            // The reader ends an ancestor at its attribute name, before the value and closing bracket.
+            end = this.tokens[count(attribute, "name", 1)[0].tokenIndex].span.end();
+        }
+        sameSpan("ancestor", TextSpan.fromBounds(node.span.start, end), ancestor.span);
+        this.nodes += 1;
+        this.field(node, "style", ancestor.style, ancestor.styleSpan);
+        this.field(node, "state", ancestor.state);
+        List<CstElement> terms = count(node, "terms", ancestor.terms.length);
+        for (i in 0..terms.length) { this.term(terms[i].node as CstNode, ancestor.terms[i]); }
+    }
+
+    fun list(node: CstNode, list: ValueListNode, arguments: Bool) {
+        this.check(node, if (arguments) "MossArguments" else "MossValueList", list.span);
+        List<CstElement> items = count(node, "items", list.items.length);
+        for (i in 0..items.length) {
+            CstNode sequence = items[i].node as CstNode;
+            this.check(sequence, if (arguments) "MossArgumentSequence" else "MossSequence", list.items[i].span);
+            this.values(sequence, "components", list.items[i].components);
+        }
+    }
+
+    fun values(node: CstNode, label: String, values: List<MossValueNode>) {
+        List<CstElement> elements = count(node, label, values.length);
+        for (i in 0..elements.length) { this.value(inner(elements[i].node as CstNode), values[i]); }
+    }
+
+    fun value(node: CstNode, value: MossValueNode) {
+        if (value is NumberNode number) {
+            this.check(node, "MossNumber", value.span);
+            String text = this.source.getText(node.span);
+            if (!text.endsWith(number.unit) || tryParseFloat(text.substring(0, text.length - number.unit.length)) != number.value) {
+                throw Error("Number", "expected ${number.value}${number.unit}, found ${text}");
+            }
+        } else if (value is IdentifierNode name) {
+            this.check(node, "MossIdentifier", value.span);
+            same(node.rule, this.source.getText(node.span), name.name);
+        } else if (value is StringNode string) {
+            this.check(node, "MossString", value.span);
+            same(node.rule, this.source.getText(node.span), string.text);
+        } else if (value is HexColorNode color) {
+            this.check(node, "MossColor", value.span);
+            same(node.rule, this.source.getText(node.span), color.text);
+        } else if (value is ParenthesizedNode group) {
+            this.check(node, "MossParenthesized", value.span);
+            this.value(inner(child(node, "inner")), group.inner);
+        } else if (value is FunctionNode call) {
+            this.check(node, "MossFunction", value.span);
+            this.field(node, "name", call.name, call.nameSpan);
+            if (call.arguments.items.length == 0) {
+                count(node, "arguments", 0);
+                sameSpan("empty argument list", TextSpan(node.span.end() - 1, 1), call.arguments.span);
+                this.nodes += 1;
+            } else { this.list(child(node, "arguments"), call.arguments, true); }
+        } else if (value is NegateNode negative) {
+            this.check(node, "MossExpression prefix MOSS_MINUS", value.span);
+            this.value(inner(child(node, "value")), negative.operand);
+        } else if (value is BinaryNode binary) {
+            String rule = if (binary.operator == "+" || binary.operator == "-") "MossSum" else "MossProduct";
+            this.check(node, "MossExpression " + rule, value.span);
+            this.field(node.children[1].node as CstNode, "op", binary.operator);
+            this.value(inner(child(node, "left")), binary.left);
+            this.value(inner(child(node, "right")), binary.right);
+        } else { throw Error("Unknown", "Moss value at ${value.span.start}"); }
+    }
+}

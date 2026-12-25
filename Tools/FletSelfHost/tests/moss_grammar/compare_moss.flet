@@ -1,0 +1,207 @@
+// Run by moss_grammar.sh against the self-hosted reader and both engines of moss.fgram.
+import Compare.{Compare};
+import Same.{compareTokens, compareTree};
+import Host.Files.{readAllText, writeAllText, FileText};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Text.FletSourceMap.{FletSourceMap, FletSourceMapSegment};
+import Moss.MossParser.{mossParse};
+import Moss.MossSyntax.{MossFile};
+import Moss.MossText.{MossDiagnosticBag, MossDiagnostic};
+import Workbench.Catalog.{localGrammar, GrammarFile};
+import Workbench.CompiledGrammar.{CompiledGrammar};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.Engine.{lowerDocument};
+import Workbench.FlatTree.{FlatTree, parseFast};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.TextTools.{splitAt};
+import Workbench.WorkbenchBinder.{WorkbenchDefinition};
+import Workbench.WorkbenchEditor.{nodesOf, symbolsOf, WorkbenchSymbol, expectedAt, completionsAt, WorkbenchCompletion, definitionAt, nameHover};
+import Workbench.WorkbenchLexer.{WorkbenchLexer, WorkbenchDiagnostic, WorkbenchToken, LexedDocument};
+import Workbench.WorkbenchParser.{WorkbenchParser, CstNode, ExpectedTerminal};
+include std.env as env;
+
+fun load(path: String): String {
+    FileText? file = readAllText(path);
+    if (file == null) { throw Error("File", "cannot read " + path); }
+    return file.text;
+}
+
+fun grammar(folder: String, name: String): LanguageDeclaration {
+    GrammarFile file = localGrammar(folder, name + ".fgram", ["." + name]);
+    if (file.language == null) { throw Error("Grammar", file.problem); }
+    return file.language as LanguageDeclaration;
+}
+
+fun place(span: TextSpan): String { return "${span.start}+${span.length}"; }
+
+fun checkText(document: LoweredDocument) {
+    if (document.froglet != document.source.toString()) { throw Error("Text", "lowered text differs"); }
+    var end = 0;
+    for (segment in (document.map as FletSourceMap).segments) {
+        if (!segment.verbatim || segment.generated.start != end || segment.source.start != end || segment.source.length != segment.generated.length) {
+            throw Error("Map", "expected verbatim source at ${end}");
+        }
+        end = segment.generated.end();
+    }
+    if (end != document.source.length()) { throw Error("Map", "missing source after ${end}"); }
+}
+
+class Proof {
+    var language: LanguageDeclaration;
+    var fast: CompiledGrammar;
+    var seen: Set<String>;
+    var accepted: Int = 0;
+    var refused: Int = 0;
+    var samePlace: Int = 0;
+    var tokens: Int = 0;
+    var nodes: Int = 0;
+    var failures: Int = 0;
+
+    init(language: LanguageDeclaration) {
+        this.language = language;
+        this.fast = CompiledGrammar(language, WorkbenchParser.maximumDepth, WorkbenchParser.maximumFrames);
+        this.seen = Set<String>();
+    }
+
+    fun compare(source: SourceText, expected: String, example: Bool) {
+        MossDiagnosticBag problems = MossDiagnosticBag();
+        MossFile file = mossParse(source, problems);
+        LoweredDocument document = lowerDocument(this.language, source);
+        FlatTree? fast = parseFast(this.fast, source);
+        if (problems.hasErrors()) {
+            MossDiagnostic first = problems.items[0];
+            String diagnostic = first.code + " at " + place(first.span) + ": " + first.message;
+            if (expected == "=" || document.diagnostics.length == 0 || fast != null) {
+                throw Error("Refusal", "Moss: " + diagnostic + "; workbench errors: ${document.diagnostics.length}, fast accepted: ${fast != null}");
+            }
+            WorkbenchDiagnostic other = document.diagnostics[0];
+            if (other.code != "FLW1001" && other.code != "FLW1002") { throw Error(other.code, other.message); }
+            String actual = first.code;
+            if (place(first.span) == place(other.span)) {
+                this.samePlace += 1;
+            } else {
+                actual = actual + "@" + place(first.span) + "/" + place(other.span);
+            }
+            if (expected != "" && expected != actual) { throw Error("Diagnostic", "found " + actual + " " + other.message); }
+            this.refused += 1;
+            return;
+        }
+        if (expected != "" && expected != "=") { throw Error("Accepted", "Moss should report " + expected); }
+        for (problem in document.diagnostics) {
+            throw Error(problem.code, place(problem.span) + " " + problem.message);
+        }
+        checkText(document);
+        CstNode root = document.root as CstNode;
+        Compare compare = Compare(source, document.tokens);
+        Int count = compare.lexing();
+        compare.file(root, file);
+        if (fast == null) { throw Error("Fast", "compiled grammar deferred"); }
+        // Contextual words are coloured during parsing. Compare token types before that step.
+        List<WorkbenchDiagnostic> errors = [];
+        LexedDocument lexed = WorkbenchLexer.lexDocument(this.language, source, errors);
+        String difference = compareTokens(this.fast, source, lexed, fast.tokens);
+        if (difference == "") { difference = compareTree(root, document.tokens, fast); }
+        if (difference != "") { throw Error("Fast", difference); }
+        if (example) {
+            for (node in nodesOf(root)) { this.seen.add(node.rule); }
+        }
+        this.tokens += count;
+        this.nodes += compare.nodes;
+        this.accepted += 1;
+    }
+
+    fun run(path: String, text: String, expected: String = "", example: Bool = false) {
+        try { this.compare(SourceText.from(text, path), expected, example); }
+        catch (error: Error) {
+            this.failures += 1;
+            print("FAIL " + path + ": " + error.code + " " + error.message);
+        }
+    }
+
+    fun cases(folder: String, file: String) {
+        var name = "";
+        List<String> lines = [];
+        for (line in splitAt(load(folder + "/" + file) + "\n==== ", 10)) {
+            if (!line.startsWith("==== ")) { lines.add(line); continue; }
+            if (name != "") {
+                String wanted = if (file == "accepted.cases") "=" else splitAt(name, 32)[0];
+                this.run(name, lines.join("\n"), wanted, true);
+            }
+            name = line.substring(5);
+            lines = List<String>();
+        }
+    }
+}
+
+fun editor(language: LanguageDeclaration) {
+    String text = "style card {\n    variant selected { opacity: 1 }\n}";
+    LoweredDocument document = lowerDocument(language, SourceText.from(text, "editor.moss"));
+    List<WorkbenchSymbol> symbols = symbolsOf(document);
+    if (symbols.length != 1 || symbols[0].name != "card" || symbols[0].children[0].name != "selected") {
+        throw Error("Editor", "style and variant outline");
+    }
+    Int offset = text.indexOf("card");
+    if (definitionAt(document, offset)?.name != "card" || nameHover(document, offset) != "**style** `card`") {
+        throw Error("Editor", "style definition or hover");
+    }
+    Int at = text.indexOf("variant");
+    for (offer in completionsAt(document, at, expectedAt(document, at), null, at)) {
+        if (offer.label == "when") { return; }
+    }
+    throw Error("Editor", "missing 'when' in a style");
+}
+
+// The grammar checks the spelling of a number. The Moss scanner also converts it to a finite Float.
+fun numericRange(proof: Proof) {
+    SourceText source = SourceText.from("style x { width: " + "9".repeat(310) + "px }", "overflow.moss");
+    MossDiagnosticBag problems = MossDiagnosticBag();
+    mossParse(source, problems);
+    LoweredDocument document = lowerDocument(proof.language, source);
+    if (problems.count() == 0 || problems.items[0].code != "LF1006" || !document.isClean() || parseFast(proof.fast, source) == null) {
+        throw Error("Range", "recheck the known difference on a number too large for a Float");
+    }
+    checkText(document);
+    print("known difference: LF1006 on a 310-digit number, both grammars accept its spelling");
+}
+
+fun palette() {
+    String folder = env.get("PROOF_EXAMPLE") ?? "";
+    String path = folder + "/pond.palette";
+    LanguageDeclaration language = grammar(folder, "palette");
+    LoweredDocument catalogue = lowerDocument(language, SourceText.from(load(path), path));
+    for (problem in catalogue.diagnostics) { throw Error(problem.code, problem.message); }
+    for (bad in ["tokens {}", "palette { a: 3bogus }", "palette { a: mix(1,) }", "palette { :hover {} }"]) {
+        if (lowerDocument(language, SourceText.from(bad, path)).isClean()) { throw Error("Palette", "accepted " + bad); }
+    }
+    if (!writeAllText(env.get("PROOF_OUTPUT") ?? "", catalogue.froglet as String)) { throw Error("File", "cannot write palette module"); }
+}
+
+fun main(): Int {
+    String cases = (env.get("PROOF_ROOT") ?? "") + "/Tools/FletSelfHost/tests/moss_grammar";
+    LanguageDeclaration language = grammar(env.get("PROOF_GRAMMAR") ?? "", "moss");
+    Proof proof = Proof(language);
+    proof.cases(cases, "accepted.cases");
+    proof.run("empty.moss", "", "=", true);
+    proof.run("crlf.moss", "\t// 🌱\r\n \t\r\nstyle a {\r\n\tlabel: \"café\"\r\n}\t", "=", true);
+    for (rule in language.rules) {
+        if (!proof.seen.contains(rule)) { print("FAIL no accepted case for " + rule); proof.failures += 1; }
+    }
+    proof.cases(cases, "refused.cases");
+    print("cases: ${proof.accepted} accepted, ${proof.refused} refused (${proof.samePlace} same first diagnostic spans), ${proof.seen.length}/${language.rules.length} rules");
+    var files = 0;
+    Int accepted = proof.accepted;
+    Int refused = proof.refused;
+    for (path in splitAt(load(env.get("PROOF_LIST") ?? ""), 10)) {
+        if (path == "") { continue; }
+        proof.run(path, load((env.get("PROOF_INPUT") ?? "") + "/" + path));
+        files += 1;
+    }
+    print("corpus: ${files} files, ${proof.accepted - accepted} accepted, ${proof.refused - refused} refused");
+    print("Moss and both grammar engines: ${proof.tokens} tokens, ${proof.nodes} nodes, ${proof.failures} failures");
+    if (proof.failures != 0 || files == 0 || accepted == 0 || refused == 0) { return 1; }
+    numericRange(proof);
+    editor(language);
+    palette();
+    return 0;
+}

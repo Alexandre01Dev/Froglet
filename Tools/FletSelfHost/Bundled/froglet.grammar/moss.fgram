@@ -1,0 +1,36 @@
+// The syntax of a Moss style sheet. Property, token and style resolution follow parsing.
+language moss {
+    start = MossFile
+    layout = source
+}
+tokens { }
+
+include "moss-text.fgram"
+include "moss-values.fgram"
+include "moss-declaration.fgram"
+include "moss-block.fgram"
+include "moss-member.fgram"
+include "moss-tokens.fgram"
+include "moss-breakpoints.fgram"
+include "moss-style.fgram"
+include "moss-page.fgram"
+include "moss-page-reset.fgram"
+include "moss-page-rule.fgram"
+include "moss-keyframes.fgram"
+include "moss-keyframe.fgram"
+include "moss-variant.fgram"
+include "moss-choice.fgram"
+include "moss-option.fgram"
+include "moss-when.fgram"
+include "moss-term.fgram"
+include "moss-ancestor.fgram"
+include "moss-breakpoint.fgram"
+include "moss-qualifier.fgram"
+include "moss-attribute.fgram"
+include "moss-structural.fgram"
+include "moss-state.fgram"
+include "moss-element.fgram"
+
+rules {
+    MossFile = MossLayout (items:MossItem MossLayout)* EOF
+}

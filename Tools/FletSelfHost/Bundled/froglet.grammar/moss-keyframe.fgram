@@ -1,0 +1,7 @@
+// `from, 50% { opacity: 0 }`. The resolver checks each selector.
+needs MossGap, MossIdentifier, MossNumber, MossBlock
+
+tokens { keywords "," }
+rules {
+    MossKeyframe = selectors:(MossIdentifier / MossNumber) % (MossGap "," MossGap) MossGap body:MossBlock
+}

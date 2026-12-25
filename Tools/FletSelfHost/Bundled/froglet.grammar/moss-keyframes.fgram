@@ -1,0 +1,12 @@
+// `@keyframes fade { from { … } to { … } }`.
+needs MossGap, MossLayout, MOSS_NAME, MossKeyframe
+
+tokens {
+    words "@keyframes" as keyword
+    keywords "{" "}"
+}
+rules {
+    MossItem /= MossKeyframes
+    MossKeyframes = "@keyframes" MossGap name:MOSS_NAME MossGap "{" ^ MossLayout (frames:MossKeyframe MossLayout)* "}"
+        @node(outline: name, symbol: function, fold)
+}

@@ -1,0 +1,8 @@
+// `1px solid color.ink, 2px solid #fff`. A comma continues a declaration across a line break.
+needs MossExpression, MossGap, MossLines
+
+tokens { keywords "," }
+rules {
+    MossValueList = items:MossSequence % (MossGap "," MossLines)
+    MossSequence = components:MossExpression % MossGap
+}

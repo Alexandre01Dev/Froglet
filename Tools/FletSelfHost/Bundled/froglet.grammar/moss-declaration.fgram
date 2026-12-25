@@ -1,0 +1,7 @@
+// A declaration must end here, even when the next member could start with a colon.
+needs MOSS_NAME, MOSS_NL, MossGap, MossValueList
+
+tokens { keywords ":" ";" "}" }
+rules {
+    MossDeclaration = name:MOSS_NAME MossGap ":" ^ MossGap value:MossValueList &(MossGap (MOSS_NL / ";" / "}" / EOF))
+}

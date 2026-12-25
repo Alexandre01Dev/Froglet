@@ -1,0 +1,82 @@
+==== comments and empty separators
+;;; // blanks
+/* * // a
+   second line **/ ;
+==== themes and breakpoints
+tokens { color.ink: #a00; color.fog: #cAFb }
+tokens @dark { color.ink: #123456; color.fog: #BBAABB00 }
+breakpoints { compact: 0px; wide: 750px }
+==== page, selectors and resets
+page scoped /* before the semicolon */ ;page global
+page {
+    html, body,
+    *, ::scrollbar, : /**/ : thumb { margin: 0; :hover { color: #abc } }
+    button { when in frame[open] { @wide { background: color.ink } } }
+}
+==== states, qualifiers, attributes and pseudo-elements
+style badge extends card {
+    @dark { [aria-expanded=true] { :first-child { :hover { ::before { content: "→" } } } } }
+    [title="a\"b\\c"] { [open] { color: red } }
+    [count=3] {} [index= -2] {}
+    ::after { :focus { ::before { color: black } } }
+    :checked {} :empty {} :focus-within {} :last-child {} :not-first {}
+    :not-last {} :only-child {} :placeholder-shown {}
+    :active {} :disabled {} :focused {}
+}
+==== choices and conditions
+style pill {
+    variant selected { :hover { color: white } }
+    variant size: small |
+      default medium | large {
+        small { padding: 2px } medium {} large { @wide { padding: 1rem } }
+    }
+    when in pane(active and not size.small):hover[open] and not selected and in row[title="a\"b"] and size.medium {
+        @compact { :hover { color: color.link } }
+    }
+    when in pane and in row:dragged and in card(visible) {}
+}
+==== contextual names, no resolver
+style __item extends when {
+    variant: style
+    when: if
+    variant variant: default | and { default {} and {} }
+    when not {} when in {}
+    made-up: __item
+}
+==== keyframes
+@keyframes raise-2 {
+    from, 12.5%, 20% { top: -.25em; opacity: 0 }
+    2, odd, -6px { animation: slide 180ms }
+    to { opacity: 1 }
+}
+==== values and all units
+style panel {
+    edges: 1px 50% 2em 3rem 4vw .5vh 7ch 1fr
+    times: 2ms .4s 1deg 2rad 3turn
+    border: 1px solid color.a_1,
+        2px solid #abc
+    math: -a + b * -(c / 4) - 6 - 7
+    signs: 1-2 3 -4 5 - 6 7--8 9+-10
+    calls: name(1) name (2) name/**/(3) name() name( /**/ )
+    lines: mix(
+        1 2
+        3,
+        nested(4, 5)
+    )
+}
+==== comments, string escapes and continuation
+style/**/a-1 {
+    x: 1/**/-2 /* spacing */ +/**/3px
+    y: /* across
+        lines */ "escaped \" quote, slash \\, and \
+newline" // comment
+}
+==== names and spacing at a number
+@keyframes up { -1, -.2%, half {} }
+style x {
+    a: first-2 second.third test.4
+    b: -0 -0.0 -0px -.5 -.05% .75px
+    c: 2px-1em 2%a 3px-.75em
+    d: f(-1, -2) / -3 - -4
+    e: 1 * -2 /**/ - name
+}

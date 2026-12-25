@@ -1,0 +1,11 @@
+// Each block admits the members of the next one, plus the forms that add themselves to its rule.
+needs MossDeclaration
+
+rules {
+    MossStyleMember = MossPageRuleMember
+    MossPageRuleMember = MossVariantMember
+    MossVariantMember = MossQualifierMember
+    MossQualifierMember = MossStateMember
+    MossStateMember = MossDeclaration
+    MossElementMember = MossDeclaration
+}

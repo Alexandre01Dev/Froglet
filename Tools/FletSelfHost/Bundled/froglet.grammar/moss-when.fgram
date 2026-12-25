@@ -1,0 +1,8 @@
+// `when selected and not size.small and in pane(focused) { … }`.
+needs MossGap, MossTerm, MossAncestor, MossVariantBlock
+
+tokens { words "when" "and" as keyword }
+rules {
+    MossPageRuleMember /= MossWhen
+    MossWhen = "when" MossGap conditions:(MossAncestor / MossTerm) % (MossGap "and" MossGap) MossGap body:MossVariantBlock
+}

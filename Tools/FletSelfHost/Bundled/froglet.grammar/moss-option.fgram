@@ -1,0 +1,7 @@
+// `small { … }` in a choice variant.
+needs MOSS_NAME, MossGap, MossVariantBlock
+
+rules {
+    MossOptionBlock = name:MOSS_NAME MossGap body:MossVariantBlock
+        @node(outline: name, symbol: property, fold)
+}

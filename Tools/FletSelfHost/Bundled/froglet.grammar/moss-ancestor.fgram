@@ -1,0 +1,12 @@
+// `in row(active and not size.small):hover[open]`. Each suffix must touch what precedes it.
+needs MossGap, MOSS_NAME, MossTerm, MossAttribute
+
+tokens {
+    words "in" "and" as keyword
+    keywords "(" ")" ":"
+}
+rules {
+    MossAncestor = "in" MossGap style:MOSS_NAME
+        ("(" MossGap terms:MossTerm % (MossGap "and" MossGap) MossGap ")")?
+        (":" state:MOSS_NAME)? attribute:MossAttribute?
+}
