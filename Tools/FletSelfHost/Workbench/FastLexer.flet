@@ -3,7 +3,7 @@
 import Workbench.CompiledGrammar.{CompiledGrammar};
 import Workbench.TokenAutomaton.{TokenAutomaton};
 import Workbench.Declaration.{TokenDeclaration, ModeDeclaration};
-import Workbench.WorkbenchLexer.{WorkbenchLexer, WorkbenchToken, WorkbenchDiagnostic};
+import Workbench.WorkbenchLexer.{ModeDepth, WorkbenchLexer, WorkbenchToken, WorkbenchDiagnostic};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 
@@ -42,6 +42,7 @@ export fun lexFast(grammar: CompiledGrammar, source: SourceText): FastTokens? {
     var open: Int = 0;
     // The modes around this one, with their brackets and how many are open.
     List<Int> around = [];
+    ModeDepth? depth = ModeDepth.forLanguage(grammar.language);
     WorkbenchLexer? slow = null;
     var at: Int = 0;
     while (at < size) {
@@ -115,7 +116,11 @@ export fun lexFast(grammar: CompiledGrammar, source: SourceText): FastTokens? {
             }
         }
         if (action == 3) {
-            if (around.length >= 3 * (WorkbenchLexer.maximumModeDepth - 1)) {
+            if (depth != null) {
+                if (!depth.push(grammar.kindTokens[kind] as TokenDeclaration, mode == grammar.defaultMode)) {
+                    return null;
+                }
+            } else if (around.length >= 3 * (WorkbenchLexer.maximumModeDepth - 1)) {
                 return null;
             }
             around.add(mode);
@@ -145,6 +150,7 @@ export fun lexFast(grammar: CompiledGrammar, source: SourceText): FastTokens? {
             ends.add(read[0].span.end());
             continue;
         } else if (around.length > 0) {
+            if (depth != null) { depth.pop(); }
             open = around.pop();
             brackets = around.pop();
             mode = around.pop();

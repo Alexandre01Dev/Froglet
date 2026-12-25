@@ -1,11 +1,11 @@
 // Port of Froglet.Workbench/WorkbenchLexer.cs. The two lists C#'s Lex answers are a LexedDocument; the Bad run it
 // flushes from a local function is this class's state (GAPS.md §44).
-import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration};
+import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, ModeGroup};
 import Workbench.Pattern.{Pattern};
 import Workbench.TextTools.{isNameCode, isWhiteSpace, replaceLineEndings};
 import Text.TextSpan.{TextSpan};
 import Text.SourceText.{SourceText};
-import Lexing.Lexer.{Lexer};
+import Lexing.Lexer.{Lexer, maxMarkupDepth};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Host.Chars.{codeUnitsOf};
@@ -68,6 +68,56 @@ export class LexedDocument {
     var trivia: List<WorkbenchToken> = [];
 }
 
+enum ModeRole { Ordinary, Start, Body, Hole }
+
+/// Per lexer. Only Start can push Body, and only Start and Body can push Hole. This bounds
+/// the stack at three modes per level plus the ordinary limit (including the initial default).
+export class ModeDepth {
+    var group: ModeGroup;
+    var roles: List<ModeRole> = [];
+    var levels: Int = 0;
+    var ordinary: Int = 1;
+    var tooDeep: Bool = false;
+
+    init(group: ModeGroup) {
+        this.group = group;
+    }
+
+    static fun forLanguage(language: LanguageDeclaration): ModeDepth? {
+        ModeGroup? group = language.modeGroup;
+        return if (group == null) null else ModeDepth(group);
+    }
+
+    fun push(token: TokenDeclaration, fromDefault: Bool): Bool {
+        String target = token.target ?? "";
+        ModeRole prior = if (this.roles.length == 0) ModeRole.Ordinary else this.roles[this.roles.length - 1];
+        ModeRole role = ModeRole.Ordinary;
+        if ((fromDefault || prior == ModeRole.Body) && token.until == null && this.group.starts.contains(target)) {
+            if (this.levels >= maxMarkupDepth) {
+                this.tooDeep = true;
+                return false;
+            }
+            this.levels += 1;
+            role = ModeRole.Start;
+        } else if (prior == ModeRole.Start && token.until == null && target == this.group.body) {
+            role = ModeRole.Body;
+        } else if ((prior == ModeRole.Start || prior == ModeRole.Body) && token.until != null && target == LanguageDeclaration.defaultMode) {
+            role = ModeRole.Hole;
+        } else {
+            if (this.ordinary >= WorkbenchLexer.maximumModeDepth) { return false; }
+            this.ordinary += 1;
+        }
+        this.roles.add(role);
+        return true;
+    }
+
+    fun pop() {
+        ModeRole role = this.roles.pop();
+        if (role == ModeRole.Ordinary) { this.ordinary -= 1; }
+        if (role == ModeRole.Start) { this.levels -= 1; }
+    }
+}
+
 /// Turns a source file into tokens with the modes of its declaration: longest match, a literal before a pattern of the
 /// same length, then declaration order; a mode stack; Froglet handed to Froglet's lexer up to its closing text.
 export class WorkbenchLexer {
@@ -83,6 +133,7 @@ export class WorkbenchLexer {
     var entered: List<TokenDeclaration?> = [];
     var opener: TokenDeclaration? = null;
     var open: List<Int> = [];
+    var depth: ModeDepth? = null;
     var isDeep: Bool = false;
     var bestLength: Int = 0;
 
@@ -92,6 +143,7 @@ export class WorkbenchLexer {
         this.text = source.toString();
         this.codes = source.codeUnits();
         this.diagnostics = diagnostics;
+        this.depth = ModeDepth.forLanguage(language);
     }
 
     static fun lexDocument(language: LanguageDeclaration, source: SourceText, diagnostics: List<WorkbenchDiagnostic>): LexedDocument {
@@ -140,9 +192,15 @@ export class WorkbenchLexer {
                     this.countBracket(best, opener);
                 }
             } else if (best.action == ModeAction.Push) {
-                // Past the cap the mode stays as it is, and the pop that answers the push is ignored: the rest is
-                // still lexed, and the tokens still end with EOF.
-                if (this.modes.length >= WorkbenchLexer.maximumModeDepth) {
+                ModeDepth? depth = this.depth;
+                Bool allowed = if (depth == null) this.modes.length < WorkbenchLexer.maximumModeDepth
+                    else depth.push(best, this.currentMode() == LanguageDeclaration.defaultMode);
+                if (depth != null && depth.tooDeep) {
+                    this.diagnostics.add(WorkbenchDiagnostic(WorkbenchCodes.lexical, "mode groups nest deeper than ${maxMarkupDepth}", TextSpan(span.start, 1)));
+                    break;
+                }
+                // Past the ordinary cap stay in this mode and ignore the pop that answers the refused push.
+                if (!allowed) {
                     if (ignoredPushes == 0 && !this.isDeep) {
                         this.isDeep = best.until != null;
                         this.diagnostics.add(WorkbenchDiagnostic(WorkbenchCodes.lexical, "modes nest deeper than ${WorkbenchLexer.maximumModeDepth}", span));
@@ -175,6 +233,8 @@ export class WorkbenchLexer {
     }
 
     fun leave() {
+        ModeDepth? depth = this.depth;
+        if (depth != null) { depth.pop(); }
         this.modes.pop();
         this.entered.pop();
         this.opener = this.entered[this.entered.length - 1];

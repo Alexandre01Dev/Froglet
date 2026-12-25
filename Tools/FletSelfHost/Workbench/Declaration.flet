@@ -38,6 +38,8 @@ export class LanguageDeclaration {
     /// The file extensions the language claims, dot included.
     var extensions: List<String> = [];
     var modes: Map<String, ModeDeclaration> = {};
+    /// Only a host can group modes. The declarations of a shared piece stay the same for every language.
+    var modeGroup: ModeGroup? = null;
     var rules: Map<String, RuleDeclaration> = {};
     /// The operators of every table, by the name of their nodes.
     var operators: Map<String, OperatorDeclaration> = {};
@@ -78,6 +80,17 @@ export class LanguageDeclaration {
             return this.recoveryFor(sequence.items[0]);
         }
         return null;
+    }
+}
+
+/// The modes that start a nested value and the mode of its body, counted together with one `until` hole.
+export class ModeGroup {
+    var starts: List<String>;
+    var body: String;
+
+    init(starts: List<String>, body: String) {
+        this.starts = starts[:];
+        this.body = body;
     }
 }
 

@@ -8,7 +8,7 @@
 // - `findLanguages` is given the folders of a folder: Host/FileSystem lists none (the frog's std.fs does). It is C#'s
 //   Find; FoldersFor, which reads the environment, is the caller's.
 // - Host/FileSystem cannot tell a symbolic link, so EnsureNoLinks only refuses a path outside its folder or missing.
-import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.Declaration.{LanguageDeclaration, ModeGroup};
 import Workbench.FgramAssembler.{readFgram};
 import Workbench.FgramReader.{FgramReading, FgramProblem, FgramLimits};
 import Workbench.JsonText.{JsonReader, JsonItem, JsonKind};
@@ -86,7 +86,7 @@ class CachedGrammar {
     }
 }
 
-// Keyed by the grammar and the extensions the manifest gives it: the declaration holds both.
+// Keep the host's mode grouping separate even for the same grammar, root and extensions.
 Map<String, CachedGrammar> grammarCache = {};
 
 /// DataFormats.Languages: the data languages, which need no grammar.
@@ -95,7 +95,7 @@ export fun dataLanguages(): List<String> {
 }
 
 /// The grammar `module`, a path written in the manifest of the folder `root`, or a data language (`interop.csv`...).
-export fun localGrammar(root: String, module: String, extensions: List<String>): GrammarFile {
+export fun localGrammar(root: String, module: String, extensions: List<String>, group: ModeGroup? = null): GrammarFile {
     String path = if (dataLanguages().contains(module)) combine(root, module) else getFullPath(combine(root, module));
     if (!dataLanguages().contains(module)) {
         String? refused = pathProblem(getFullPath(root), path);
@@ -103,7 +103,7 @@ export fun localGrammar(root: String, module: String, extensions: List<String>):
             return GrammarFile(null, refused);
         }
     }
-    return loadGrammar(WorkbenchLanguageEntry(getFileNameWithoutExtension(module), getDirectoryName(path) ?? root, path, extensions), root);
+    return loadGrammar(WorkbenchLanguageEntry(getFileNameWithoutExtension(module), getDirectoryName(path) ?? root, path, extensions), root, group);
 }
 
 /// EnsureNoLinks: why `path` may not be read as a file of the folder `root`, null when it may.
@@ -124,7 +124,7 @@ fun pathProblem(root: String, path: String): String? {
 
 /// The declaration of an entry, read again only when its file changed or one that it reads. These are inside `root`, the
 /// language's folder when it is not given.
-export fun loadGrammar(entry: WorkbenchLanguageEntry, root: String? = null): GrammarFile {
+export fun loadGrammar(entry: WorkbenchLanguageEntry, root: String? = null, group: ModeGroup? = null): GrammarFile {
     String id = getFileName(entry.grammarPath);
     if (dataLanguages().contains(id)) {
         LanguageDeclaration language = LanguageDeclaration(id, entry.folder, entry.extensions);
@@ -136,12 +136,15 @@ export fun loadGrammar(entry: WorkbenchLanguageEntry, root: String? = null): Gra
     if (file == null) {
         return GrammarFile.ofReading(FgramReading(entry.grammarPath, null, [FgramProblem(1, 1, "the declaration file does not exist")]));
     }
-    String key = entry.grammarPath + "|" + (root ?? "") + "|" + entry.extensions.join("|");
+    String modes = if (group == null) "" else group.starts.join(",") + ":" + group.body;
+    String key = modes + "|" + entry.grammarPath + "|" + (root ?? "") + "|" + entry.extensions.join("|");
     CachedGrammar? known = grammarCache.get(key);
     if (known != null && known.text == file.text && known.isCurrent()) {
         return known.grammar;
     }
     GrammarFile grammar = GrammarFile.ofReading(readFgram(file.text, getFullPath(entry.grammarPath), entry.folder, entry.extensions, root));
+    LanguageDeclaration? loaded = grammar.language;
+    if (loaded != null && group != null) { loaded.modeGroup = ModeGroup(group.starts, group.body); }
     grammarCache[key] = CachedGrammar(file.text, grammar);
     return grammar;
 }

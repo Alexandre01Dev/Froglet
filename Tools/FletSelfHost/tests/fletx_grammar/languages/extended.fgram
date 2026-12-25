@@ -1,0 +1,4 @@
+// The host can choose how to count modes even when all the markup comes from the base grammar.
+language extended { }
+extends "fletx.fgram"
+tokens { }
