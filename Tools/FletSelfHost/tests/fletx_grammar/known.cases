@@ -1,8 +1,96 @@
-Texts that they do not read alike, and why.
-==== A FLET1914: names that differ
-const a = <p></b>
-==== A FLET1102: markup on the line after a value, where today's lexer still compares
+Texts that they do not read alike, and why. `R` the grammar refuses what the parser accepts, `A` the grammar accepts what the parser
+refuses, `T` two trees. "Compiles": the program works today, so the grammar has to follow before it replaces the lexer.
+==== R compiles: a `<` that touches what is after it, not the name before it (needs.md 1: no token looks at the one before it)
+const a = n <limit;
+==== R compiles: the same after a number
+const a = 5<limit;
+==== R compiles: the same after a call
+const a = f(x)<limit;
+==== R compiles: the same in a string
+const a = "${n <limit}"
+==== R compiles: a line break before an operator, in what an if shows (the lexer drops the line breaks there)
+const a = <p>{if (ready) first
+    + second}</p>
+==== R compiles: something on the line of a store (the lexer writes a line break after it)
+store { a: Int = 1 } print(1)
+==== R compiles: the same before a store
+record Row { id: String } store { a: Int = 1 }
+==== R compiles: more than 32 levels (needs.md 3: an element takes two of the 64 modes)
+const a = <b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b>
+==== R never compiles, two arguments of a call of __ui: a comma in a hole
+const a = <p>{first, second}</p>
+==== R never compiles: a comma in what an if shows
+const a = <p>{if (ready) first, second}</p>
+==== R never compiles: a name in a hole
+const a = <p>{value: first}</p>
+==== R never compiles: a name in the value of an attribute
+const a = <p class={value: first}/>
+==== R never compiles: a listener too many
+const a = <p onEvent("a", first, second)/>
+==== R never compiles: a value that is a line break
+const a = <p class={
+}/>
+==== R never compiles: a store in a function
+fun f() {
+    store { a: Int = 1 }
+}
+==== R never compiles: an effect with a member
+effect { f() }.x
+==== R never compiles: type arguments that are not there, as in froglet_grammar
+var a: List<> = []
+==== T never compiles: a state in a class, that the grammar reads as a field of type `state`
+class A { state x = 1 }
+==== T never compiles: a state exported, that the parser reads as a variable of type `state`
+export state a = 1
+==== A FLET1102: markup on the line after a value, where the lexer still compares
 const a = [1]
 <div/>
-==== R FLW1001: a `<` after a name and a blank, needs.md point 1
-const a = n <limit;
+==== A FLET1102: markup after an if's test, outside braces, where the lexer compares
+const a = if (ready) <b/> else <i/>
+==== A FLET1102: the same for `else if` in braces
+const a = <p>{if (first) <b/> else if (second) <i/> else <u/>}</p>
+==== A FLET1102: markup in a string, that the lexer does not read there
+const a = "${<b/>}"
+==== A FLET1102: a derived over two lines, where a state may be
+derived a = first +
+    second
+==== A FLET1110: an if without else in an if of braces
+const a = <p>{if (first) if (second) x else y}</p>
+==== A FLET1912: an element that is refused
+const a = <script/>
+==== A FLET1913: an element that does not exist
+const a = <blink/>
+==== A FLET1914: names that differ
+const a = <p></b>
+==== A FLET1914: an element that holds nothing
+const a = <br></br>
+==== A FLET1915: an entity in the text of an attribute
+const a = <p title="&copy;"/>
+==== A FLET1917: an attribute twice
+const a = <p id="a" id="b"/>
+==== A FLET1917: an argument twice, as an attribute and as what is inside
+const a = <Card children={x}>text</Card>
+==== A FLET1919: an event in lower case
+const a = <p onclick="save()"/>
+==== A FLET1920: an attribute that does not exist
+const a = <p className="a"/>
+==== A FLET1921: an address that is a script
+const a = <a href="javascript:alert(1)"/>
+==== A FLET1931: the name of a state taken
+fun App(): Node {
+    state count = 0
+    const count = 1
+    return <p/>
+}
+==== A FLET1932: a derived assigned
+fun App(): Node {
+    derived count = 0
+    count = 1
+    return <p/>
+}
+==== A FLET1933: a state assigned in an expression
+fun App(): Node {
+    state count = 0
+    const f = fun(): Void => count = 1
+    return <p/>
+}

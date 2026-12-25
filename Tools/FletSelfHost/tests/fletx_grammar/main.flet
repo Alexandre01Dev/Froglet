@@ -196,7 +196,8 @@ fun casesOf(text: String): List<List<String>> {
     return found;
 }
 
-/// Runs the cases of a file, whose verdict must be `mark`, or when it is empty the first letter of their name; how many are wrong.
+/// Runs the cases of a file, whose verdict must be `mark`, or when it is empty the first letter of their name, then the code of the
+/// problem when the name has one (`A FLET1914: …`); how many are wrong.
 fun runCases(prover: Prover, folder: String, file: String, mark: String): Int {
     FileText? cases = readAllText(folder + "/" + file);
     if (cases == null) { print("cannot read " + file); return 1; }
@@ -204,7 +205,9 @@ fun runCases(prover: Prover, folder: String, file: String, mark: String): Int {
     for (item in casesOf(cases.text)) {
         Verdict verdict = prover.judged(SourceText.from(item[1], item[0] + ".fletx"), true);
         String expected = if (mark == "") item[0].substring(0, 1) else mark;
-        if (verdict.mark != expected) {
+        Int colon = item[0].indexOf(":");
+        Bool coded = mark == "" && item[0].substring(2).startsWith("FLET") && colon > 0;
+        if (verdict.mark != expected || (coded && !verdict.detail.startsWith(item[0].substring(2, colon - 2) + " "))) {
             wrong += 1;
             print("FAIL " + file + ": " + item[0] + ": expected " + expected + ", found " + verdict.mark + " " + verdict.detail);
         }
