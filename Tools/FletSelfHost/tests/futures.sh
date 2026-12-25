@@ -68,6 +68,23 @@ example=$root/Examples/Froglet/futures
 "$frog" run "$example/main.flet" > got 2>&1
 check "Examples/Froglet/futures/main.flet" got "$example/expected.txt"
 
+# An invalid call gets one diagnostic on the public name, including when the function in std.future would reject it too.
+cat > arity.flet <<'FLET'
+Future.race();
+Future.any([Future.resolved(1)], [Future.resolved(2)]);
+Future.all(futures: [Future.resolved(3)]);
+Future.withTimeout(Future.resolved(4));
+FLET
+"$frog" check --no-fix arity.flet > arity.log 2>&1
+grep '^error FLET' arity.log > got
+cat > expected <<'END'
+error FLET1205: Future.race takes one argument, a List of Futures.
+error FLET1205: Future.any takes one argument, a List of Futures.
+error FLET1205: Future.all takes one argument, a List of Futures.
+error FLET1205: Future.withTimeout takes two arguments, a Future and a Duration.
+END
+check "the arguments of the Future functions" got expected
+
 if [ -n "${CSFROG:-}" ]; then
     mkdir -p plugin && cd plugin
     printf 'project host {\n    include std\n    capability fs-read "."\n}\n' > project.pad

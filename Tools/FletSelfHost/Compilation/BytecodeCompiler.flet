@@ -16524,12 +16524,16 @@ export class BytecodeCompiler {
     fun tryCompileFutureCall(call: CallExpressionSyntax, expectedType: String?): Bool {
         String? combinator = this.futureCombinator(call);
         if (combinator != null) {
-            if (combinator == "withTimeout") {
-                if (call.arguments.length != 2 || call.arguments[0] is NamedArgumentSyntax || call.arguments[1] is NamedArgumentSyntax) {
-                    this.report("FLET1205", "Future.withTimeout takes two arguments, a Future and a Duration.", call.span());
+            Int count = if (combinator == "withTimeout") 2 else 1;
+            if (call.arguments.length != count || BytecodeCompiler.hasNamedArguments(call.arguments)) {
+                String takes = if (count == 2) "two arguments, a Future and a Duration" else "one argument, a List of Futures";
+                this.report("FLET1205", "Future.${combinator} takes ${takes}.", call.span());
+                for (argument in call.arguments) {
+                    this.compileExpression(BytecodeCompiler.unwrapNamedArgument(argument));
+                    this.emitOp(OpCode.Pop, argument.span());
                 }
-            } else if (call.arguments.length != 1 || call.arguments[0] is NamedArgumentSyntax) {
-                this.report("FLET1205", "Future.${combinator} takes one argument, a List of Futures.", call.span());
+                this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), call.span());
+                return true;
             }
             String name = "__future." + combinator;
             this.compileRedirectedCall(call, this.tryResolveFunction(name) as FunctionBuilder, name, expectedType);
