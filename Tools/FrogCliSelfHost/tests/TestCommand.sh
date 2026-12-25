@@ -416,6 +416,25 @@ printf 'replace{mailer=fake_mailer}\nimport shop.{open};\nfun testOpen() { print
 ran=$(cd "$swap" && "$frog" check --no-fix compact_test.flet 2>&1)
 [ "$?" = 0 ] && says "$ran" "OK compact_test.flet"
 check "frog check accepts a test's replace even without a space before its brace" $? "$ran"
+printf 'replace{mailer=missing}\nimport mailer.{send};\n' > "$swap/included_test.flet"
+printf 'include included_test;\n' > "$swap/includes.flet"
+ran=$(cd "$swap" && "$frog" check --no-fix includes.flet 2>&1)
+[ "$?" = 1 ] && says "$ran" "error FLET1763: 'replace { ... }'" && says "$ran" "--> included_test.flet:1:1" &&
+    [ "$(grep -c '^error FLET' <<< "$ran")" = 1 ]
+check "including a test reports only the refusal of its replace header and never loads its provider" $? "$ran"
+cat > "$swap/broken_test.flet" <<'EOF'
+disable async;
+replace {
+    mailer = fake_mailer
+};
+import mailer.{send} from mailer;
+export fun broken() { print(1) print(2); }
+EOF
+printf 'import broken_test.{broken};\n' > "$swap/imports_test.flet"
+ran=$(cd "$swap" && "$frog" check --no-fix imports_test.flet 2>&1)
+[ "$?" = 1 ] && says "$ran" "error FLET1763: 'replace { ... }'" && says "$ran" "--> broken_test.flet:2:1" &&
+    [ "$(grep -c '^error FLET1101:' <<< "$ran")" = 1 ] && says "$ran" "--> broken_test.flet:6:32"
+check "a test importing another test still reports a missing separator after the refused header" $? "$ran"
 for command in run build; do
     ran=$(cd "$swap" && "$frog" "$command" fake_test.flet 2>&1)
     [ "$?" = 1 ] && says "$ran" "error FLET1763: 'replace { ... }' at the head of a file is for the test file"

@@ -222,6 +222,19 @@ export class FletModulePolicy {
             own.add(FletSyntaxSetting(name, true, source.getPosition(span.start).line, source.getText(span), span, getFileName(source.filePath)));
             edits.add(PolicyEdit(span, ""));
         }
+        if (errors.count() > before) {
+            // An imported module is still parsed after a refused replace. Blank the headers in place so edits
+            // in the body (such as `from`) leave the diagnostic on the original `replace`.
+            Int body = tokens[i - 1].span().end();
+            List<String> head = [];
+            for (at in 0..body) {
+                Int c = source.charAt(at);
+                head.add(if (c == 10 || c == 13) source.charText(at) else " ");
+            }
+            source = SourceText.from(head.join("") + source.toString().substring(body), source.filePath);
+            edits.clear();
+            before = errors.count();
+        }
         this.fileDenials[source.filePath] = own;
         this.applyScopes(source, errors, edits, tokens, i, file, own);
         this.checkWords(source, errors, edits, tokens, i);
@@ -357,12 +370,12 @@ export class FletModulePolicy {
     }
 
     /// `replace { mailer = fake_mailer }` at the head of the test file, from the token `first`: the setting of project.pad
-    /// for the program of that file only. The token after it, or -1 after a FLET1763.
+    /// for the program of that file only. The token after it even when refused, or -1 for a malformed header.
     fun readReplacements(source: SourceText, tokens: List<SyntaxToken>, first: Int, errors: DiagnosticBag): Int {
-        if (source.filePath != this.entryPath || !isTestFile(source.filePath)) {
+        Bool allowed = source.filePath == this.entryPath && isTestFile(source.filePath);
+        if (!allowed) {
             errors.report("FLET1763", "'replace { ... }' at the head of a file is for the test file that frog test runs (*_test.flet). " +
                 "For the whole project, write it in project.pad; for one file, write 'use mailer fake_mailer;'.", source, tokens[first].span());
-            return -1;
         }
         TokenCursor cursor = TokenCursor(first + 2);
         while (cursor.at < tokens.length && tokens[cursor.at].text != "}") {
@@ -371,12 +384,14 @@ export class FletModulePolicy {
             Bool gives = cursor.at < tokens.length && tokens[cursor.at].text == "=";
             cursor.at += 1;
             String provider = if (gives) moduleName(tokens, cursor) else "";
-            if (!isModulePath(role) || !isModulePath(provider) || this.testReplacements.containsKey(role)) {
+            if (!isModulePath(role) || !isModulePath(provider) || (allowed && this.testReplacements.containsKey(role))) {
                 errors.report("FLET1763", "Write replace { mailer = fake_mailer }: each module once, then the one that stands for it.", source, word.span());
                 return -1;
             }
-            this.testReplacements[role] = provider;
-            this.testReplacementSpans[role] = word.span();
+            if (allowed) {
+                this.testReplacements[role] = provider;
+                this.testReplacementSpans[role] = word.span();
+            }
             if (cursor.at < tokens.length && [",", ";"].contains(tokens[cursor.at].text)) { cursor.at += 1; }
         }
         if (cursor.at >= tokens.length) {
