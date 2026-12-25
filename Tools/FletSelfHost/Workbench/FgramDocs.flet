@@ -1,0 +1,294 @@
+// Text shared by a language's reference and the editor. A piece's source gives the comment, the assembled declaration
+// gives the names and words. In particular `written` is what the compiler writes, never what a reader should type.
+import Workbench.Declaration.{LanguageDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, TokenDeclaration, ModeAction, ModeDeclaration, RuleDeclaration, OperationCall, OperationArgument, OperationDeclaration, OperationParameter, Template, TextPart, ModulePart, DefineAnnotation, RefAnnotation};
+import Workbench.FgramAssembler.{FgramDetails};
+import Workbench.FgramChecks.{FgramChecks};
+import Workbench.FgramReader.{FgramFile, FgramLanguage, FgramReading};
+import Workbench.FgramSource.{FgramSource};
+import Workbench.TextTools.{relativeInclude};
+import Workbench.WorkbenchLexer.{WorkbenchCodes};
+
+fun quoted(word: String): String {
+    return "\"" + word.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\"";
+}
+
+/// `grammarShape(rule.body)` gives e.g. `"when" test:Condition then:Block other:Else?`.
+export fun grammarShape(body: GrammarExpression, outer: Int = 0): String {
+    if (body is LiteralExpression literal) { return quoted(literal.text); }
+    if (body is ReferenceExpression reference) { return reference.name; }
+    if (body is OperatorsExpression table) { return "operators over " + grammarShape(table.operand); }
+    if (body is CutExpression cut) { return "^ " + grammarShape(cut.item, 2); }
+    var shape = "";
+    var precedence = 4;
+    if (body is ChoiceExpression choice) {
+        List<String> options = [];
+        for (item in choice.alternatives) { options.add(grammarShape(item, 1)); }
+        shape = if (options.length == 0) "(open)" else options.join(" / ");
+        precedence = 1;
+    } else if (body is SequenceExpression sequence) {
+        List<String> parts = [];
+        for (item in sequence.items) {
+            // The reader expands `A % sep` to `A (sep A)*`, marking the tail.
+            if (item is RepeatExpression tail) {
+                if (tail.isList) {
+                    parts.add("% " + grammarShape((tail.item as SequenceExpression).items[0], 4));
+                    continue;
+                }
+            }
+            parts.add(grammarShape(item, 2));
+        }
+        shape = parts.join(" ");
+        precedence = 2;
+    } else if (body is LookaheadExpression look) {
+        shape = (if (look.positive) "&" else "!") + grammarShape(look.item, 4);
+        precedence = 3;
+    } else if (body is LabeledExpression labeled) {
+        shape = labeled.label + ":" + grammarShape(labeled.item, 4);
+    } else if (body is RepeatExpression repeated) {
+        shape = grammarShape(repeated.item, 5) + (if (!repeated.unbounded) "?" else if (repeated.minimum == 0) "*" else "+");
+    }
+    return if (precedence < outer) "(" + shape + ")" else shape;
+}
+
+/// `fixityText(operator_.fixity)`: the spelling accepted by a table, including `none`.
+export fun fixityText(fixity: OperatorFixity): String {
+    return match (fixity) {
+        OperatorFixity.Left => "left", OperatorFixity.Right => "right", OperatorFixity.Alone => "none",
+        OperatorFixity.Prefix => "prefix", OperatorFixity.Suffix => "suffix"
+    };
+}
+
+/// `tokenShape(token)` includes the conditions that distinguish otherwise identical tokens.
+export fun tokenShape(token: TokenDeclaration): String {
+    String? literal = token.literal;
+    var text = if (literal == null) token.patternText else quoted(literal);
+    if (!token.isKeyword) { text = (if (token.skip) "skip " else "") + token.name + " = " + text; }
+    if (token.notBeforeText != "") { text += " not before " + token.notBeforeText; }
+    List<String> previous = [];
+    for (item in token.notAfter ?? List<GrammarExpression>()) { previous.add(grammarShape(item)); }
+    if (previous.length > 0) { text += " not after " + previous.join(", "); }
+    if (token.action == ModeAction.Pop) { text += " pop"; }
+    if (token.target != null) { text += " push " + (token.target ?? ""); }
+    if (token.until != null) { text += " until " + quoted(token.until ?? ""); }
+    return text;
+}
+
+/// All the contributions to `Statement`, in the order the parser tries them: `ruleDoc(language.rules["Statement"])`.
+export fun ruleDoc(rule: RuleDeclaration): String {
+    List<String> texts = [];
+    for (part in rule.writtenParts()) {
+        String text = part.source?.docAbove(part.at) ?? "";
+        if (text.trim() != "" && !texts.contains(text)) { texts.add(text); }
+    }
+    return texts.join("\n\n");
+}
+
+/// `templateText(details.lowerings["While"])`: the call with its arguments, or the quoted template as written.
+export fun templateText(template: Template): String {
+    OperationCall? call = template.call;
+    if (call != null) { return callText(call); }
+    for (part in template.parts) {
+        if (part is ModulePart module) { return "from " + quoted(module.written); }
+    }
+    FgramSource? source = template.source;
+    Int at = template.bodyAt;
+    if (source == null || at >= source.codes.length) { return ""; }
+    if (source.codes[at] != 34 && template.parts.length == 1) {
+        if (template.parts[0] is TextPart number) { return number.text; }
+    }
+    return source.text.substring(at, source.lengthAt(at));
+}
+
+fun callText(call: OperationCall): String {
+    if (call.arguments.length == 0) { return call.fullName(); }
+    List<String> args = [];
+    for (argument in call.arguments) {
+        OperationCall? nested = argument.call;
+        Template? template = argument.template;
+        String value = if (nested != null) callText(nested) else if (template != null) templateText(template) else argument.path.join(".");
+        args.add((if (argument.name == null) "" else (argument.name ?? "") + ": ") + value);
+    }
+    return call.fullName() + "(" + args.join(", ") + ")";
+}
+
+/// A word, form, operator or operation, e.g. `page.forms[0].shape`. Locations are relative to the grammar.
+export class GrammarItem {
+    var name: String;
+    var shape: String;
+    var doc: String = "";
+    var origins: List<String> = [];
+    var mode: String = "";
+    var category: String = "";
+    var table: String = "";
+    var priority: Int = 0;
+    var fixity: String = "";
+    var lowering: String = "";
+    var calls: List<String> = [];
+    var result: String = "";
+
+    init(name: String, shape: String) {
+        this.name = name;
+        this.shape = shape;
+    }
+}
+
+/// After a successful `readFgram`, `GrammarPage(reading, details)` describes just the language that was read.
+export class GrammarPage {
+    var language: LanguageDeclaration;
+    var details: FgramDetails;
+    var summary: String = "";
+    var pieces: List<String> = [];
+    var words: List<GrammarItem> = [];
+    var forms: List<GrammarItem> = [];
+    var operators: List<GrammarItem> = [];
+    var operations: List<GrammarItem> = [];
+    var types: List<String> = [];
+    var imports: List<String> = [];
+    var checks: List<String> = [];
+    var missing: List<String> = [];
+    var cited: Set<String>;
+    /// One comment per source line, including each part of a rule made of several.
+    var comments: Map<String, Map<Int, String>> = {};
+
+    init(reading: FgramReading, details: FgramDetails) {
+        LanguageDeclaration language = reading.declaration as LanguageDeclaration;
+        this.language = language;
+        this.details = details;
+        this.cited = Set<String>();
+        FgramFile main = reading.files[0];
+        this.summary = this.comment(main.source, (main.language as FgramLanguage).at);
+        for (file in reading.files[1:]) { this.pieces.add(this.fileOf(file.source)); }
+        String? runtime = language.runtimePath;
+        if (runtime != null) { this.imports.add("runtime " + quoted(relativeInclude(language.folder, runtime))); }
+        for (mode in language.modes) {
+            for (token in language.modes[mode].tokens) { this.word(token, mode, false); }
+            for (token in details.asked.get(mode) ?? List<TokenDeclaration>()) {
+                if (language.asked.containsKey(token.name)) { this.word(token, mode, true); }
+            }
+        }
+        for (name in language.rules) {
+            if (language.operators.containsKey(name)) { continue; }
+            RuleDeclaration rule = language.rules[name];
+            this.forms.add(this.form(rule, grammarShape(rule.body)));
+            if (rule.body is OperatorsExpression table) {
+                // Reverse levels, keeping the order of alternatives at each priority.
+                var end = table.operators.length;
+                while (end > 0) {
+                    Int level = table.operators[end - 1].level;
+                    var start = end - 1;
+                    while (start > 0 && table.operators[start - 1].level == level) { start -= 1; }
+                    for (op in table.operators[start:end]) {
+                        GrammarItem item = this.form(language.rules[op.name], grammarShape(op.form));
+                        item.table = name;
+                        item.priority = level + 1;
+                        item.fixity = fixityText(op.fixity);
+                        this.operators.add(item);
+                    }
+                    end = start;
+                }
+            }
+        }
+        // Libraries belong to this grammar. From core, show only what its templates or libraries cite.
+        for (name in details.operations) {
+            OperationDeclaration operation = details.operations[name];
+            if (operation.library != "core") { this.operation(operation); }
+        }
+        for (name in details.operations) {
+            OperationDeclaration operation = details.operations[name];
+            if (operation.library == "core" && this.cited.contains(name)) { this.operation(operation); }
+        }
+    }
+
+    fun fileOf(source: FgramSource): String {
+        return if (source.isShipped) source.path else relativeInclude(this.language.folder, source.path);
+    }
+
+    fun comment(source: FgramSource, at: Int): String {
+        String file = this.fileOf(source);
+        Int line = source.lineOf(at);
+        if (!this.comments.containsKey(file)) { this.comments[file] = Map<Int, String>(); }
+        Map<Int, String> lines = this.comments[file];
+        if (!lines.containsKey(line)) { lines[line] = source.docAbove(at); }
+        return lines[line];
+    }
+
+    fun describe(item: GrammarItem, source: FgramSource?, at: Int) {
+        if (source == null) { return; }
+        item.origins.add(this.fileOf(source) + ":${source.lineOf(at)}");
+        String text = this.comment(source, at);
+        if (text.trim() != "" && item.doc != text) {
+            item.doc += (if (item.doc == "") "" else "\n\n") + text;
+        }
+    }
+
+    fun word(token: TokenDeclaration, mode: String, contextual: Bool) {
+        GrammarItem item = GrammarItem(token.name, tokenShape(token));
+        item.mode = mode;
+        item.category = if (contextual) "contextual" else token.semanticType ?? (if (token.skip) "skipped" else if (token.isKeyword) "keyword" else "literal");
+        this.describe(item, token.source, token.at);
+        this.lowering(item, this.details.lowerings.get(token.name), Set<String>());
+        if (item.category == "type") { this.types.add(item.shape); }
+        this.named(item, token.shown);
+        this.words.add(item);
+    }
+
+    fun named(item: GrammarItem, shown: String?) {
+        if (shown != null) { this.checks.add("${WorkbenchCodes.syntax} · ${item.name}: expected ${shown}"); }
+    }
+
+    fun form(rule: RuleDeclaration, shape: String): GrammarItem {
+        GrammarItem item = GrammarItem(rule.name, shape);
+        for (part in rule.writtenParts()) { this.describe(item, part.source, part.at); }
+        this.lowering(item, this.details.lowerings.get(rule.name), FgramChecks.labelsOf(rule.body));
+        if (item.doc == "" && !this.missing.contains(rule.name)) { this.missing.add(rule.name); }
+        this.named(item, rule.shown);
+        String? until = this.language.recovers.get(rule.name);
+        if (until != null) { this.checks.add("recover ${rule.name} until ${until}"); }
+        for (annotation in rule.annotations) {
+            if (annotation is RefAnnotation reference) {
+                this.checks.add("${WorkbenchCodes.unresolved} · ${rule.name}.${reference.label}: no ${reference.kind} is named '<name>'");
+            } else if (annotation is DefineAnnotation definition) {
+                if (definition.unique) {
+                    this.checks.add("${WorkbenchCodes.duplicate} · ${rule.name}.${definition.label}: ${definition.kind} '<name>' is already defined");
+                }
+            }
+        }
+        return item;
+    }
+
+    fun operation(operation: OperationDeclaration) {
+        GrammarItem item = GrammarItem(operation.fullName(), operation.fullSignature());
+        item.result = operation.result;
+        this.describe(item, operation.source, operation.at);
+        Set<String> names = Set<String>();
+        for (parameter in operation.parameters) { names.add(parameter.name); }
+        this.lowering(item, operation.body, names);
+        if (operation.result == "Type") { this.types.add(item.shape); }
+        for (part in operation.body.parts) {
+            if (part is ModulePart module) { this.imports.add(item.name + " from " + quoted(module.written)); }
+        }
+        this.operations.add(item);
+    }
+
+    fun lowering(item: GrammarItem, template: Template?, labels: Set<String>) {
+        if (template == null) { return; }
+        item.lowering = templateText(template);
+        OperationCall? call = template.call;
+        if (call != null) { this.callsIn(item, call, labels); }
+    }
+
+    fun callsIn(item: GrammarItem, call: OperationCall, labels: Set<String>) {
+        String name = call.fullName();
+        this.cited.add(name);
+        if (!item.calls.contains(name)) { item.calls.add(name); }
+        if (["core.import", "core.include", "core.library"].contains(name)) { this.imports.add(item.name + " = " + item.lowering); }
+        for (argument in call.arguments) {
+            OperationCall? inner = argument.call;
+            if (inner != null) {
+                this.callsIn(item, inner, labels);
+            } else if (argument.path.length == 2 && !labels.contains(argument.path[0]) && this.details.operations.containsKey(argument.path.join("."))) {
+                this.callsIn(item, OperationCall(argument.path[0], argument.path[1], argument.at), labels);
+            }
+        }
+    }
+}

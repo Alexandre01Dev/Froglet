@@ -12,17 +12,24 @@ import Host.Chars.{codeUnitsOf, utf8Bytes};
 import Host.Files.{readAllText, FileText};
 import Host.FileSystem.{combine, getFullPath, getDirectoryName, getFileName, fileExists};
 
+/// `readFgram(text, path, folder, [], root, details)` keeps the declarations that expansion would otherwise discard.
+export class FgramDetails {
+    var lowerings: Map<String, Template> = {};
+    var operations: Map<String, OperationDeclaration> = {};
+    var asked: Map<String, List<TokenDeclaration>> = {};
+}
+
 /// Reads a grammar, with the files it includes and extends, into a LanguageDeclaration, and refuses what a declaration
 /// may not hold: an unknown block or key, a pattern that would need backtracking, left recursion, a repetition of
 /// something that can match nothing, a name nothing declares, more than the caps allow. The files it reads are inside
 /// `root`, or shipped with frog; `folder`, the language's, is taken when there is no root.
-export fun readFgram(text: String, path: String, folder: String, extensions: List<String>, root: String? = null): FgramReading {
+export fun readFgram(text: String, path: String, folder: String, extensions: List<String>, root: String? = null, details: FgramDetails? = null): FgramReading {
     FgramReading reading = FgramReading(path, null, List<FgramProblem>());
     FgramFile grammar = readFgramFile(text, path);
     reading.files.add(grammar);
     FgramAssembler assembler = FgramAssembler(reading, grammar.source, root ?? folder);
     FgramParts parts = assembler.partsOf(grammar, folder, List<IncludeStep>());
-    assembler.finish(parts);
+    assembler.finish(parts, details);
     FgramLanguage? language = grammar.language;
     if (language == null || reading.problems.length > 0) {
         assembler.nameFiles();
@@ -1179,7 +1186,7 @@ class FgramAssembler {
     // ---------------------------------------------------------------- the whole
 
     /// Puts each rule and its added alternatives together, then checks the whole.
-    fun finish(parts: FgramParts) {
+    fun finish(parts: FgramParts, details: FgramDetails?) {
         for (name in parts.additions) {
             List<RuleDeclaration> written = parts.additions[name];
             RuleDeclaration? own = parts.rules.get(name);
@@ -1251,6 +1258,11 @@ class FgramAssembler {
             FgramChecks checks = FgramChecks(parts, this.grammar, this.problems);
             checks.checkDeclaration();
             if (this.problems.length == 0) {
+                if (details != null) {
+                    details.lowerings = parts.lowerings;
+                    details.operations = parts.operations;
+                    details.asked = parts.asked;
+                }
                 checks.expandTemplates();
             }
         }
