@@ -17,7 +17,7 @@ import Text.TextSpan.{TextSpan};
 
 // ---- words ----
 
-/// `Annotation` is `@name`, `Pattern` is `/…/` after `token X =`.
+/// `Annotation` is `@name`, `Pattern` is `/…/` after `token X =` or `not before`.
 export enum FgramMark { Word, Annotation, Text, Pattern, Comment, Sign }
 
 export class FgramToken {
@@ -47,8 +47,9 @@ fun isNameStart(code: Int): Bool {
 fun wordsOf(source: SourceText): List<FgramToken> {
     List<Int> codes = source.codeUnits();
     List<FgramToken> tokens = [];
-    // The last three words that are no comment: a pattern is read only after `token X =`.
+    // The last three words that are no comment distinguish a pattern from a choice.
     List<String> recent = ["", "", ""];
+    var tokenLine = -1;
     var line = 1;
     var at = 0;
     while (at < codes.length) {
@@ -64,7 +65,8 @@ fun wordsOf(source: SourceText): List<FgramToken> {
         Int next = if (at + 1 < codes.length) codes[at + 1] else 0;
         var mark = FgramMark.Sign;
         at += 1;
-        if (code == 47 && recent[2] == "=" && (["token", "skip"].contains(recent[0]) || ["token", "skip"].contains(recent[1]))) {
+        if (code == 47 && ((recent[2] == "=" && (["token", "skip"].contains(recent[0]) || ["token", "skip"].contains(recent[1]))) ||
+                (line == tokenLine && recent[1] == "not" && recent[2] == "before"))) {
             mark = FgramMark.Pattern;
             while (at < codes.length && codes[at] != 47 && codes[at] != 10) {
                 at += if (codes[at] == 92 && at + 1 < codes.length && codes[at + 1] != 10) 2 else 1;
@@ -109,6 +111,9 @@ fun wordsOf(source: SourceText): List<FgramToken> {
             }
         }
         if (mark != FgramMark.Comment) {
+            if (token.text == "token" || token.text == "skip") {
+                tokenLine = line;
+            }
             recent = [recent[1], recent[2], token.text];
         }
     }
@@ -454,7 +459,7 @@ class FgramIndexer {
         if (!this.isWord(at)) {
             return false;
         }
-        return this.isSign(at + 1, "=") || this.isSign(at + 1, "/=") || (block.kind == "rules" && this.tokens[at].text == "recover" && this.isWord(at + 1));
+        return this.isSign(at + 1, "=") || this.isSign(at + 1, "/=") || (block.kind == "rules" && ["recover", "open"].contains(this.tokens[at].text) && this.isWord(at + 1));
     }
 
     fun endOfItem(block: FgramBlock): Int {
@@ -476,6 +481,13 @@ class FgramIndexer {
         }
         if (item.block.kind == "tokens" || item.block.kind == "mode") {
             this.readTokenLine(item, head);
+            return;
+        }
+        if (item.block.kind == "rules" && head.text == "open" && item.first + 1 < item.end && this.isWord(item.first + 1)) {
+            FgramToken named = this.tokens[item.first + 1];
+            item.name = named.text;
+            item.nameSpan = named.span;
+            this.add(FgramKind.Rule, named, "", true);
             return;
         }
         if (item.block.kind == "rules" && head.text == "recover" && !this.isSign(item.first + 1, "=")) {
@@ -525,11 +537,17 @@ class FgramIndexer {
         }
         for (at in (item.first + 1)..item.end) {
             FgramToken token = this.tokens[at];
-            if (token.mark == FgramMark.Text && (head.text == "keywords" || (isToken && this.isSign(at - 1, "=")))) {
+            if (token.mark == FgramMark.Text && (head.text == "keywords" || head.text == "words" || (isToken && this.isSign(at - 1, "=")))) {
                 DecodedText text = DecodedText(token);
                 this.index.names.add(FgramName(FgramKind.Literal, text.text(0, text.codes.length), "", token.span, true));
             }
-            if (token.text == "push" && at + 1 < item.end && this.isWord(at + 1)) {
+            if (isToken && (this.isSign(at - 1, ",") || (at >= item.first + 2 && this.tokens[at - 2].text == "not" && this.tokens[at - 1].text == "after"))) {
+                if (this.isWord(at)) {
+                    this.add(FgramKind.Token, token, "", false);
+                } else if (token.mark == FgramMark.Text) {
+                    this.addTerminal(token);
+                }
+            } else if (token.text == "push" && at + 1 < item.end && this.isWord(at + 1)) {
                 FgramToken target = this.tokens[at + 1];
                 this.add(if (target.text.contains(".")) FgramKind.Kernel else FgramKind.Mode, target, "", false);
             }
@@ -1012,6 +1030,12 @@ export fun fgramMeaning(word: String, block: String): String? {
     if (block == "") {
         return match (word) {
             "language" => "`language name { … }`: the version, the start rule and what the files of the language are.",
+            "include" => "`include \"piece.fgram\" { Value = Sum }`: read a piece here, replacing its names or quoted words.",
+            "extends" => "`extends \"base.fgram\"`: inherit a grammar. This grammar can replace its declarations and add alternatives.",
+            "without" => "`without \"piece.fgram\"`: leave out a piece that the other file includes.",
+            "needs" => "`needs Value, Step`: names that the grammar using this piece must supply.",
+            "operators" => "`operators Sum over Atom { … }`: the operators between, before or after operands, loosest first.",
+            "operations" => "`operations name { … }`: operations that lowering templates can call.",
             "tokens" => "`tokens { … }`: the words of the language, the longest that matches being read.",
             "mode" => "`mode name { … }`: other words, read from a token with `push name` to one with `pop`.",
             "rules" => "`rules { … }`: how the words follow each other.",
@@ -1035,6 +1059,7 @@ export fun fgramMeaning(word: String, block: String): String? {
             "version" => "The version of the language, a quoted text.",
             "froglet" => "The version of Froglet it was written for, a quoted text.",
             "start" => "The rule that a whole file matches.",
+            "layout" => "`layout = source`: keep the spaces, line breaks and comments of the source. The default is `tokens`.",
             "forms" => "`module`: a file is a module that Froglet includes. `embedded`: the language is written inside a Froglet file.",
             "module" => "A file of the language is a module that Froglet includes.",
             "embedded" => "The language is written inside a Froglet file.",
@@ -1047,11 +1072,16 @@ export fun fgramMeaning(word: String, block: String): String? {
             "skip" => "`skip name = /…/`: what is read and left out: spaces, comments.",
             "token" => "`token NAME = \"text\"` or `token NAME = /pattern/`: a word of the language.",
             "keywords" => "`keywords \"if\" \"else\"`: words that no other token may read.",
+            "words" => "`words \"match\"`: read this as a word where a rule asks for it, as a name elsewhere.",
+            "not" => "`not before /…/` and `not after IDENT, \"]\"` restrict a match. Each may occur once, in either order, before the token options.",
+            "before" => "`not before /…/`: refuse the match if the next character matches the pattern. That character is left unread.",
+            "after" => "`not after IDENT, \"]\"`: refuse the match if the last kept token has a listed name or matches a quoted text exactly. Skipped spaces, comments and mode changes do not reset it.",
             "as" => "`as type`: how an editor colours it.",
             "complete" => "`complete css`: the vocabulary an editor offers in it.",
             "push" => "`push mode`: from there, the words are those of that mode. `push froglet.expression until \"}\"`: Froglet reads up to that text.",
+            "default" => "`push default until \"}\"`: read the tokens of the initial mode up to the matching brace.",
             "pop" => "Back to the words of the mode before.",
-            "until" => "The character that closes the Froglet, where no bracket is open.",
+            "until" => "The text that closes the pushed mode or Froglet fragment, after any nested brackets have closed.",
             _ => null
         };
     }
@@ -1073,6 +1103,7 @@ export fun fgramMeaning(word: String, block: String): String? {
         "@ref" => "`@ref(kind, label)`: the label names something that a `@define` of that kind defined.",
         "@node" => "`@node(outline: label, symbol: kind, detail: label, fold)`: what an editor shows in its outline, and folds.",
         "recover" => "`recover Rule until TOKEN`: after an error in that rule, the reading goes on past that token, so that a file shows all its errors.",
+        "open" => "`open Rule`: other pieces can add alternatives with `Rule /= …`. It matches nothing until they do.",
         "until" => "The token where the reading goes on.",
         "unique" => "Two definitions of the same name are an error.",
         "export" => "The name is seen from the scopes around.",
@@ -1308,12 +1339,9 @@ export fun fgramCompletion(index: FgramIndex, offset: Int): FgramOffers {
     String previous = last?.text ?? "";
     Bool isFirst = last == null || last.line != line || (last.text == "{" && last.mark == FgramMark.Sign);
     if (block == null) {
-        if (typed == null || typed.mark == FgramMark.Word) {
-            for (word in fgramBlocks()) {
-                if (previous == "" || isFirst || previous == "}") {
-                    found.add(word, "keyword", fgramMeaning(word, "") ?? "");
-                }
-            }
+        if ((typed == null || typed.mark == FgramMark.Word) && (previous == "" || isFirst || previous == "}")) {
+            found.words(fgramBlocks(), "");
+            found.words(["include", "extends", "needs", "operators", "operations"], "");
         }
         return found;
     }
@@ -1361,6 +1389,8 @@ fun languageOffers(index: FgramIndex, before: List<FgramToken>, isFirst: Bool, t
         for (rule in index.declaredOf(FgramKind.Rule)) {
             found.add(rule, "rule", "rule", "1");
         }
+    } else if (previous == "=" && key == "layout") {
+        found.words(["tokens", "source"], "language", "1");
     } else if ((previous == "=" && key == "forms") || previous == ",") {
         found.words(["module", "embedded"], "language", "1");
     } else if (isFirst) {
@@ -1368,7 +1398,7 @@ fun languageOffers(index: FgramIndex, before: List<FgramToken>, isFirst: Bool, t
         for (item in index.items("language")) {
             written.add(item.name);
         }
-        for (word in ["version", "froglet", "forms", "start", "runtime"]) {
+        for (word in ["version", "froglet", "forms", "start", "runtime", "layout"]) {
             if (!written.contains(word) || word == typed?.text) {
                 found.words([word], "language", "1");
                 found.offers[found.offers.length - 1].insert = word + " = ";
@@ -1382,10 +1412,14 @@ fun tokenOffers(index: FgramIndex, before: List<FgramToken>, isFirst: Bool, type
         return;
     }
     if (isFirst) {
-        found.words(["skip", "token", "keywords"], "tokens", "1");
+        found.words(["skip", "token", "keywords", "words"], "tokens", "1");
         return;
     }
     FgramToken last = before[before.length - 1];
+    FgramItem? item = index.itemAt(last.span.start);
+    if (item != null && conditionOffers(index, item, before.length, found)) {
+        return;
+    }
     if (last.text == "as") {
         for (type in fgramTypes()) {
             found.add(type, "type", "colour", "1");
@@ -1393,15 +1427,81 @@ fun tokenOffers(index: FgramIndex, before: List<FgramToken>, isFirst: Bool, type
     } else if (last.text == "complete") {
         found.add("css", "keyword", "", "1");
     } else if (last.text == "push") {
+        found.words(["default"], "tokens", "1");
         for (mode in index.declaredOf(FgramKind.Mode)) {
             found.add(mode, "name", "mode", "1");
         }
         found.words(frogletEntries(), "", "2");
     } else if (last.text.startsWith("froglet.")) {
         found.words(["until"], "tokens", "1");
-    } else if (last.mark == FgramMark.Text || last.mark == FgramMark.Pattern || (last.mark == FgramMark.Word && before.length > 1 && ["as", "push"].contains(before[before.length - 2].text))) {
+    } else if (before.length > 1 && before[before.length - 2].text == "push") {
+        found.words(["until", "as", "complete"], "tokens", "1");
+    } else if (item != null && ["keywords", "words"].contains(index.written[item.first].text) && last.mark == FgramMark.Text) {
+        found.words(["as"], "tokens", "1");
+    } else if (last.mark == FgramMark.Text || last.mark == FgramMark.Pattern || (last.mark == FgramMark.Word && before.length > 1 && before[before.length - 2].text == "as")) {
         found.words(["as", "push", "pop", "complete"], "tokens", "1");
     }
+}
+
+/// The conditions between a token's pattern and its options, up to the word being typed.
+fun conditionOffers(index: FgramIndex, item: FgramItem, end: Int, found: FgramOffers): Bool {
+    List<FgramToken> tokens = index.written;
+    String head = tokens[item.first].text;
+    var at = item.first + 4;
+    if ((head != "token" && head != "skip") || at > end || tokens[at - 2].text != "=" ||
+            (tokens[at - 1].mark != FgramMark.Pattern && tokens[at - 1].mark != FgramMark.Text)) {
+        return false;
+    }
+    var before = false;
+    var after = false;
+    while (at < end && tokens[at].text == "not") {
+        at += 1;
+        if (at == end) {
+            if (!before) {
+                found.words(["before"], "tokens", "1");
+            }
+            if (!after) {
+                found.words(["after"], "tokens", "1");
+            }
+            return true;
+        }
+        String condition = tokens[at].text;
+        at += 1;
+        if (condition == "before") {
+            before = true;
+            if (at == end || tokens[at].mark != FgramMark.Pattern) {
+                return true;
+            }
+            at += 1;
+        } else if (condition == "after") {
+            after = true;
+            while (true) {
+                if (at == end) {
+                    for (one in index.items("tokens")) {
+                        if (tokens[one.first].text == "token" && one.name != "") {
+                            found.add(one.name, "token", tokenSaid(index, one), "1");
+                        }
+                    }
+                    return true;
+                }
+                at += 1;
+                if (at == end || tokens[at].text != ",") {
+                    break;
+                }
+                at += 1;
+            }
+        } else {
+            return false;
+        }
+    }
+    if (at != end) {
+        return false;
+    }
+    if (!before || !after) {
+        found.words(["not"], "tokens", "1");
+    }
+    found.words(if (head == "skip") ["as"] else ["as", "push", "pop", "complete"], "tokens", "1");
+    return true;
 }
 
 /// The labels of the rule around `offset`, or of all when it is not known.
@@ -1460,7 +1560,7 @@ fun ruleOffers(index: FgramIndex, before: List<FgramToken>, typed: FgramToken?, 
     }
     Bool isUntil = last.text == "until";
     if (last.text == "{") {
-        found.words(["recover"], "rules", "6");
+        found.words(["recover", "open"], "rules", "6");
     } else {
         if (!isUntil) {
             for (name in index.declaredOf(FgramKind.Rule)) {
@@ -1468,7 +1568,7 @@ fun ruleOffers(index: FgramIndex, before: List<FgramToken>, typed: FgramToken?, 
             }
         }
         for (name in index.declaredOf(FgramKind.Token)) {
-            found.add(name, "token", tokenSaid(index, name), "2");
+            found.add(name, "token", tokenSaid(index, index.itemOf(FgramKind.Token, name)), "2");
         }
         for (text in index.declaredOf(FgramKind.Literal)) {
             found.add(quotedText(text), "text", "token", "3");
@@ -1482,7 +1582,7 @@ fun ruleOffers(index: FgramIndex, before: List<FgramToken>, typed: FgramToken?, 
                 }
             }
             found.words(["EOF"], "", "4");
-            found.words(["recover"], "rules", "6");
+            found.words(["recover", "open"], "rules", "6");
             found.words(annotationWords(), "rules", "7");
         }
     }
@@ -1498,8 +1598,7 @@ fun annotationWords(): List<String> {
     return ["@node", "@define", "@ref", "@scope"];
 }
 
-fun tokenSaid(index: FgramIndex, name: String): String {
-    FgramItem? item = index.itemOf(FgramKind.Token, name);
+fun tokenSaid(index: FgramIndex, item: FgramItem?): String {
     if (item == null || item.first + 3 >= item.end) {
         return "token";
     }
@@ -1563,7 +1662,7 @@ fun lowerOffers(index: FgramIndex, before: List<FgramToken>, typed: FgramToken?,
         }
         for (name in index.declaredOf(FgramKind.Token)) {
             if (!written.contains(name)) {
-                found.add(name, "token", tokenSaid(index, name), "2");
+                found.add(name, "token", tokenSaid(index, index.itemOf(FgramKind.Token, name)), "2");
             }
         }
         for (offer in found.offers) {

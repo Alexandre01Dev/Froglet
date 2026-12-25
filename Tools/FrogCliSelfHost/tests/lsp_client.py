@@ -596,6 +596,7 @@ def run_checks(frog, repo, work):
     check_typescript(c, frog, work)
     check_grammars(c, frog, work)
     check_grammar_navigation(c, frog, work)
+    check_token_conditions(c, frog, work)
     check_unfinished(c, frog, work)
     check_named(c, frog, work)
     check_every_rename(c, frog, work)
@@ -1721,6 +1722,58 @@ operations own { negate(n: Expression): Expression = "(-{n})" }
                          ("say one < one |", {"+", "as", "is", "of", ",", ";"}), ("say one of |", {"size"})]:
         items = labels(program.complete("sample.calc", line))
         c.check("completion with words, operators, a cut and a list separator: " + line, set(items) == wanted, items)
+    program.client.stop()
+
+
+def check_token_conditions(c, frog, work):
+    """The grammar editor knows the options even while the condition is incomplete."""
+    text = r'''language sample { start = File }
+tokens {
+    skip spaces = / +/
+    words "show"
+    token IDENT = /[a-z]+/
+    token CLOSE = "]"
+    token TOKEN = /[0-9]+/ as type
+}
+mode text {
+    token END = "!" pop
+}
+rules {
+    open Step
+    File = Step* EOF
+    Step /= "show" IDENT
+}
+'''
+    name = "sample.fgram"
+    program = Program(frog, work, "conditions", {name: text})
+    program.open(name)
+    pattern = "token TOKEN = /[0-9]+/"
+    for needle, typed, wanted, unwanted in [
+            (pattern, " |", {"not", "as"}, {"before", "after"}),
+            (pattern, " not |", {"before", "after"}, {"not", "as"}),
+            (pattern, " not after |", {"IDENT", "CLOSE", "END"}, {"File", "spaces", "as"}),
+            (pattern, " not after IDENT, |", {"CLOSE", "END"}, {"File", "spaces", "not"}),
+            ("skip spaces = / +/", ' not after IDENT, "]", |', {"TOKEN", "END"}, {"spaces", "File", "as"}),
+            ('token CLOSE = "]"', " not after I|", {"IDENT"}, {"as", "not"}),
+            ('token END = "!"', " not before /x/ not after |", {"IDENT", "CLOSE"}, {"File", "spaces"}),
+            (pattern, ' not after IDENT, "]" not |', {"before"}, {"after"}),
+            (pattern, " not before /x/ not |", {"after"}, {"before"}),
+            (pattern, " not before /x/ not after IDENT |", {"as", "push"}, {"not"}),
+            (pattern, " not after IDENT not before /x/ |", {"as", "push"}, {"not"}),
+            (pattern, " as type |", {"push"}, {"not"})]:
+        items = set(labels(program.offered(name, needle, typed)))
+        c.check("token conditions after " + needle + typed, wanted <= items and not unwanted & items, sorted(items))
+    for needle, typed, wanted in [("language sample {", " layout = |", {"tokens", "source"}),
+                                  ("tokens {", "\n    |", {"words", "keywords"}), ("rules {", " |", {"open"}),
+                                  ("File = ", "|", {"Step", '"show"'}), (pattern, " push |", {"default", "text"}),
+                                  (pattern, " push default |", {"until"}), ("}\n", "|", {"include", "extends", "needs", "operators", "operations"})]:
+        items = set(labels(program.offered(name, needle, typed)))
+        c.check("completion in a grammar after " + needle.strip() + typed, wanted <= items, sorted(items))
+    program.edit(name, text.replace(pattern, pattern + ' not after IDENT, "]", END not before /x/'))
+    for needle, expected in [("not after", "either order"), ("after IDENT", "last kept token"), ("before /x/", "next character"),
+                             ("IDENT,", "token IDENT = /[a-z]+/"), ("END not", 'token END = "!"'), ('"]",', 'token CLOSE = "]"')]:
+        h = program.hover(name, needle, delta=1)
+        c.check("hover on a token condition: " + needle, expected in h, h)
     program.client.stop()
 
 

@@ -107,7 +107,8 @@ In a `.fgram`:
   Words, operator tables, operations and their parameters have definitions and references of their own;
 - rename follows rules, tokens, keywords, labels (in the annotations and templates too), kinds and modes in the current file;
 - completion offers what goes there: rules and tokens in a rule, the labels of the rule in its template, Froglet around them, the
-  colours after `as`.
+  colours after `as`. On a `token` or `skip` line it offers the remaining conditions after `not`, and names of tokens from all
+  modes after `not after` and each comma in its list.
 
 The files of a language use its grammar as it was last saved: saving it checks again those that are open, and the programs that
 include one. A grammar that is refused shows its error in them, and their names stay known by the last that was not. A language
