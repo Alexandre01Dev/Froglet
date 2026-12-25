@@ -62,7 +62,9 @@ results results-on 1 "error FLINT1006: A Result must be handled or propagated, n
 results results-help 1 "ignore it on purpose with var _ = save();"
 printf 'fun save(): Result<Int, String> { return Ok(1); }\nfun all(): Result<Int, String> {\n    save();\n    return Ok(2);\n}\n' > main.flet
 results results-write 1 "= write: save()?;"
-printf 'fun save(): Result<Int, String> { return Ok(1); }\nvar _ = save();\n' > main.flet
+printf 'fun save(): Result<Int, String> { return Ok(1); }\n[1].forEach(x -> save());\n' > main.flet
+results results-lambda 1 "ignore it on purpose with { var _ = save(); }"
+printf 'fun save(): Result<Int, String> { return Ok(1); }\nvar _ = save();\n[1].forEach(x -> { var _ = save(); });\n' > main.flet
 results results-on-purpose 0 OK
 printf 'fun save(): Result<Int, String> { return Ok(1); }\nsave();\n' > main.flet
 printf 'project settings {\n    include std\n}\n' > project.pad

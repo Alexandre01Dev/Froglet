@@ -116,10 +116,18 @@ export fun ignoredResultHint(source: SourceText, start: Int, end: Int, form: Str
     if (form == "defer") {
         return Hint("Read it there, defer match (${value}) { Ok(value) => ..., Err(error) => ... };, or write try { ... } finally { var _ = ${value}; } to ignore it on purpose.", null);
     }
-    String propagated = if (form == "await") "(${value})?" else "${value}?";
+    String propagated = if (form == "await" || text.startsWith("if ") || text.contains(" ?? ")) "(${value})?" else "${value}?";
+    String ignored = if (form == "function") "(...) -> { var _ = ${value}; }" else if (followsArrow(source, start)) "{ var _ = ${value}; }" else "var _ = ${value};";
     String help = "Read it with match (${value}) { Ok(value) => ..., Err(error) => ... }, pass its error to the caller with ${propagated}, " +
-        "or ignore it on purpose with var _ = ${value};";
+        "or ignore it on purpose with ${ignored}";
     return lateFailureHint(source, start, end, help, if (propagates && value == text) propagated else null, false);
+}
+
+/// Whether the expression at `start` is a lambda's body or an arm of a `match`: a `var` there needs its braces.
+fun followsArrow(source: SourceText, start: Int): Bool {
+    Int from = if (start > 80) start - 80 else 0;
+    String before = source.getText(TextSpan(from, start - from)).trim();
+    return before.endsWith("->") || before.endsWith("=>");
 }
 
 // ==== Source text ====
