@@ -7,7 +7,8 @@
 // What was read in vain and was long is remembered, so that no part of a text is read more than a few times.
 //
 // `parse` keeps what it works on in local variables, and leaves to other functions what is seldom done: the native
-// compiler puts the variables of a function in registers only below 1500 bytecode instructions (native-codegen.md).
+// compiler puts the variables of a function in registers only below 1500 bytecode instructions (native-codegen.md). They
+// are declared with their type: the value of a `var` without one is tested each time a field or a call takes it.
 import Workbench.CompiledGrammar.{CompiledGrammar, cellPlace, cellRule, markToken, linkRule, skipRule, opFail, opAccept, opCall, opReturn, opToken, opTokens, opEnd, opChoose, opLeave, opRepeat, opOnce, opAgain, opPeek, opLook, opLookEnd, opCut, opCutEnd, opTable, opOperandEnd, opFormEnd, opPrefixEnd, opAtEnd, opLookAfter, opJump};
 import Workbench.FastLexer.{FastTokens};
 
@@ -96,28 +97,28 @@ export class FastParser {
         if (this.count >= cellPlace) {
             return -1;
         }
-        List<Int> code = this.grammar.code;
+        List<Int> code = this.grammar.instructions;
         List<Int> table = this.grammar.table;
         List<Int> kinds = this.kinds;
         List<Int> cells = this.cells;
         List<Int> stack = this.stack;
-        var place = this.grammar.start;
-        var at = 0;
-        var kind = kinds[0];
-        var top = 0;
-        var sp = 0;
-        var far = 0;
-        var failed = 0;
-        var level = 0;
-        var work = 0;
-        var returning = 0;
-        var wasted = 0;
+        var place: Int = this.grammar.start;
+        var at: Int = 0;
+        var kind: Int = kinds[0];
+        var top: Int = 0;
+        var sp: Int = 0;
+        var far: Int = 0;
+        var failed: Int = 0;
+        var level: Int = 0;
+        var work: Int = 0;
+        var returning: Int = 0;
+        var wasted: Int = 0;
         while (true) {
-            var op = opFail;
+            var op: Int = opFail;
             if (failed == 0) {
                 op = code[place];
                 if (op == opCall) {
-                    var shape = table[code[place + 1] + kind];
+                    var shape: Int = table[code[place + 1] + kind];
                     if (shape != 0) {
                         far = if (at > far) at else far;
                         if (shape < 0) {
@@ -138,7 +139,7 @@ export class FastParser {
                         }
                         Int mark = at * markToken + top;
                         Int shift = at * cellPlace;
-                        var next = shape + 2;
+                        var next: Int = shape + 2;
                         while (next < last) {
                             Int cell = table[next];
                             Int made = if (cell < 0) cell - shift else if (cell % 2 == 1) cell / 2 + shift else cell / 2 + mark;
@@ -221,7 +222,7 @@ export class FastParser {
                     continue;
                 }
                 if (op == opChoose || op == opRepeat) {
-                    var way = table[code[place + 1] + kind];
+                    var way: Int = table[code[place + 1] + kind];
                     far = if (at > far) at else far;
                     if (way <= 0) {
                         if (way < 0) {
@@ -332,10 +333,10 @@ export class FastParser {
                     level -= code[place - 3];
                     if (work - stack[sp + 2] > longWork) {
                         if (returning > 0 || wasted > this.count) {
-                            this.remember(code[place - 1], mark / markToken, -failed, 0);
+                            this.remember(code[place - 1], mark / markToken, 0 - failed, 0);
                         }
                     } else if (far <= mark / markToken + 1) {
-                        this.learn(place - 6, mark, far, -failed, 0);
+                        this.learn(place - 6, mark, far, 0 - failed, 0);
                     }
                     continue;
                 }
@@ -389,7 +390,7 @@ export class FastParser {
     /// An instruction that `parse` leaves here.
     fun matchOther(op: Int): Int {
         CompiledGrammar grammar = this.grammar;
-        List<Int> code = grammar.code;
+        List<Int> code = grammar.instructions;
         List<Int> stack = this.stack;
         Int place = this.place;
         Int at = this.at;
@@ -416,7 +417,7 @@ export class FastParser {
         } else if (op == opLook || op == opLookAfter) {
             if (op == opLookAfter) {
                 // Asked again from the place where it is being asked: the engine answers without looking.
-                var entry = sp - 4;
+                var entry: Int = sp - 4;
                 while (entry >= 0) {
                     if (stack[entry + 3] == inLookAfter && stack[entry + 1] / markToken == at) {
                         return -1;
@@ -480,7 +481,7 @@ export class FastParser {
         } else if (type == inLook || type == inLookAfter) {
             this.returning -= 1;
             this.goBack(mark, stack[entry + 2]);
-            this.place = this.grammar.code[stack[entry] + 1];
+            this.place = this.grammar.instructions[stack[entry] + 1];
         } else if (type == inPrefix) {
             Int owner = stack[entry] % markToken;
             Int before = stack[entry + 2] % markToken;
@@ -550,7 +551,7 @@ export class FastParser {
             Int number = stack[owner + 2] / cellRule;
             if (this.failed == -1) {
                 this.failed = 0;
-                var next = grammar.table[grammar.prefixRows[number] + kind];
+                var next: Int = grammar.table[grammar.prefixRows[number] + kind];
                 if (next == 0) {
                     next = grammar.startedBy(number, true, kind);
                 }
@@ -585,7 +586,7 @@ export class FastParser {
             }
             // Which operator follows the operand that ends here.
             this.failed = 0;
-            var next = grammar.table[grammar.followingRows[number] + kind];
+            var next: Int = grammar.table[grammar.followingRows[number] + kind];
             if (next == 0) {
                 next = grammar.startedBy(number, false, kind);
             }
@@ -671,8 +672,8 @@ export class FastParser {
         CompiledGrammar grammar = this.grammar;
         List<Int> stack = this.stack;
         Int least = stack[owner + 2] % cellRule;
-        var next = first;
-        var last = closed;
+        var next: Int = first;
+        var last: Int = closed;
         while (grammar.table[next] != 0) {
             Int operator_ = grammar.table[next];
             Int level = grammar.operatorLevels[operator_];
@@ -705,7 +706,7 @@ export class FastParser {
 
     /// Whether an operator of a level where they do not follow each other would follow one.
     fun isUnchained(level: Int, owner: Int): Bool {
-        var entry = this.sp - 4;
+        var entry: Int = this.sp - 4;
         while (entry > owner) {
             Int before = this.grammar.operatorLevels[this.stack[entry] / markToken];
             if (before <= level) {
@@ -730,7 +731,7 @@ export class FastParser {
 
     /// Labels the element that ends at a place of the cells.
     fun labelLast(place: Int, label: Int) {
-        var end = place;
+        var end: Int = place;
         while (this.cells[end - 1] >= 0 && this.cells[end - 1] / cellRule % cellRule == skipRule) {
             end = this.cells[end - 2] % markToken;
         }
@@ -756,7 +757,7 @@ export class FastParser {
     /// at `top`.
     fun recall(rule: Int, at: Int, top: Int, label: Int): Int {
         List<Int> memory = this.memory;
-        var entry = this.remembered[at];
+        var entry: Int = this.remembered[at];
         while (entry > 0 && memory[entry] != rule) {
             entry = memory[entry + 3];
         }
@@ -796,15 +797,15 @@ export class FastParser {
         if (end >= 0) {
             this.copyCells(mark % markToken, top, first, shape);
         }
-        this.grammar.learn(this.grammar.code[place + 5], this.kinds[first], this.kinds[first + 1], far <= first, if (end >= 0) end - first else end, shape);
-        this.grammar.code[place + 1] = this.grammar.ruleRows[this.grammar.code[place + 5]];
+        this.grammar.learn(this.grammar.instructions[place + 5], this.kinds[first], this.kinds[first + 1], far <= first, if (end >= 0) end - first else end, shape);
+        this.grammar.instructions[place + 1] = this.grammar.ruleRows[this.grammar.instructions[place + 5]];
     }
 
     /// The elements between two places, in order, without those to pass over, their places from 0 and their tokens from
     /// `first`. Of a node, the first number is doubled, and the second one too, plus 1.
     fun copyCells(from: Int, top: Int, first: Int, copy: List<Int>) {
         List<Int> ends = [];
-        var end = top;
+        var end: Int = top;
         while (end > from) {
             Int cell = this.cells[end - 1];
             if (cell < 0) {

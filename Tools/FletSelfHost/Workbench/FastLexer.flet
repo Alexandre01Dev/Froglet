@@ -30,23 +30,23 @@ export fun lexFast(grammar: CompiledGrammar, source: SourceText): FastTokens? {
     List<Int> codes = source.codeUnits();
     List<Int> actions = grammar.actions;
     Int size = codes.length;
-    var mode = grammar.defaultMode;
+    var mode: Int = grammar.defaultMode;
     var automaton = grammar.modes[mode];
-    var next = automaton.next;
-    var accepts = automaton.accepts;
+    var next: List<Int> = automaton.next;
+    var accepts: List<Int> = automaton.accepts;
     // The row of what counts brackets in the mode, -1 in one that does not end at a token of its own; how many are open.
-    var brackets = -1;
-    var open = 0;
+    var brackets: Int = -1;
+    var open: Int = 0;
     // The modes around this one, with their brackets and how many are open.
     List<Int> around = [];
     WorkbenchLexer? slow = null;
-    var at = 0;
+    var at: Int = 0;
     while (at < size) {
-        var row = 128;
-        var end = at;
+        var row: Int = 128;
+        var end: Int = at;
         while (end < size) {
             Int code = codes[end];
-            var to = if (code < 128) next[row + code] else automaton.after(row, code);
+            var to: Int = if (code < 128) next[row + code] else automaton.after(row, code);
             if (to <= 0) {
                 if (to < 0) {
                     break;
@@ -59,7 +59,7 @@ export fun lexFast(grammar: CompiledGrammar, source: SourceText): FastTokens? {
             row = to;
             end += 1;
         }
-        var kind = accepts[row / 128];
+        var kind: Int = accepts[row / 128];
         if (kind <= 0) {
             if (kind == 0) {
                 kind = automaton.lastToken(codes, at);

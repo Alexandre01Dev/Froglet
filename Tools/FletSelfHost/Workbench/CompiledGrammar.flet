@@ -9,7 +9,7 @@ import Workbench.TokenAutomaton.{TokenAutomaton};
 import Workbench.TextTools.{isNameCode};
 import Host.Chars.{codeUnitsOf};
 
-/// The instructions, each with what follows it in `code`.
+/// The instructions, each with what follows it in `instructions`.
 export const opFail = 0;
 /// The engine must read the text: something would be skipped to go on after an error.
 export const opGiveUp = 1;
@@ -97,7 +97,9 @@ export class CompiledGrammar {
     var labels: List<String> = [];
     var labelNumbers: Map<String, Int> = {};
 
-    var code: List<Int> = [];
+    /// Not `code`: an Error has a member of that name, and a native program holds a list of Ints in 16 bytes for each when its
+    /// field has the name of something read from an Error.
+    var instructions: List<Int> = [];
     var ruleStarts: List<Int> = [];
     var start: Int = 0;
     /// The rows that the instructions name, each of a number per kind, and the lists that they lead to. The first row is
@@ -328,7 +330,7 @@ export class CompiledGrammar {
 
     fun writeRules() {
         LanguageDeclaration language = this.language;
-        List<Int> code = this.code;
+        List<Int> code = this.instructions;
         code.add(opFail);
         code.add(opGiveUp);
         this.start = code.length;
@@ -436,7 +438,7 @@ export class CompiledGrammar {
 
     /// Writes the instructions of an expression. `frames` is how many expressions of the rule the engine is matching there.
     fun write(expression: GrammarExpression, label: Int, frames: Int, follow: GrammarExpression? = null) {
-        List<Int> code = this.code;
+        List<Int> code = this.instructions;
         List<GrammarExpression> terminals = this.terminalsOf(expression);
         if (terminals.length > 0) {
             Int row = this.setRow(terminals);
@@ -476,7 +478,7 @@ export class CompiledGrammar {
     }
 
     fun writeChoice(choice: ChoiceExpression, label: Int, frames: Int) {
-        List<Int> code = this.code;
+        List<Int> code = this.instructions;
         GrammarFork fork = GrammarFork(choice.alternatives, false);
         Int number = this.forks.length;
         this.forks.add(fork);
@@ -500,7 +502,7 @@ export class CompiledGrammar {
     /// The body stands once, after what decides its turns:
     /// `once body`, `head: repeat exit`, `body: … again head`, `exit:`.
     fun writeRepeat(repetition: RepeatExpression, label: Int, frames: Int, follow: GrammarExpression?) {
-        List<Int> code = this.code;
+        List<Int> code = this.instructions;
         Int number = this.forks.length;
         this.forks.add(GrammarFork([repetition.item], true));
         Int once = code.length;
@@ -537,7 +539,7 @@ export class CompiledGrammar {
 
     /// Where a repetition that recovers stops, what stands after it must be there; else the engine would skip some tokens.
     fun writeOver(repetition: RepeatExpression, frames: Int, follow: GrammarExpression?) {
-        List<Int> code = this.code;
+        List<Int> code = this.instructions;
         List<GrammarExpression>? after = repetition.after;
         if (after == null && follow == null) {
             return;
@@ -569,7 +571,7 @@ export class CompiledGrammar {
     }
 
     fun writeLookahead(lookahead: LookaheadExpression, frames: Int) {
-        List<Int> code = this.code;
+        List<Int> code = this.instructions;
         List<GrammarExpression> terminals = this.terminalsOf(lookahead.item);
         if (terminals.length > 0) {
             code.add(opPeek);
@@ -587,7 +589,7 @@ export class CompiledGrammar {
     }
 
     fun writeTable(table: OperatorsExpression, frames: Int) {
-        List<Int> code = this.code;
+        List<Int> code = this.instructions;
         Int number = this.tables.length;
         this.tables.add(table);
         code.add(opTable);
@@ -646,11 +648,11 @@ export class CompiledGrammar {
     /// alternatives that may match, in order, then 0; for a repetition, 2 when its body may, else 1.
     /// `place` is that of the instruction, which is told the row where the answer is kept.
     fun decide(place: Int, first: Int, second: Int): Int {
-        GrammarFork fork = this.forks[this.code[place + 2]];
-        if (this.code[place + 1] == 0) {
-            this.code[place + 1] = this.addRow();
+        GrammarFork fork = this.forks[this.instructions[place + 2]];
+        if (this.instructions[place + 1] == 0) {
+            this.instructions[place + 1] = this.addRow();
         }
-        Int cell = this.code[place + 1] + first;
+        Int cell = this.instructions[place + 1] + first;
         List<Int> ways = [];
         for (index in 0..fork.ways.length) {
             if (this.startMask(fork.ways[index], first) != 0) {
