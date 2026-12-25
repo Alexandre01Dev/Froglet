@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # FROG="frog run" bash Tools/FletSelfHost/tests/froglet_grammar/structure.sh
-# Additional checks for accepted.cases and a small sample. The ordinary froglet_grammar.sh runs separately.
+# Set PROOF_LIST to an absolute path to a list of files relative to PROOF_INPUT (default: this checkout).
+# Without a list, run accepted.cases and a small sample. The ordinary froglet_grammar.sh runs separately.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../../.." && pwd)

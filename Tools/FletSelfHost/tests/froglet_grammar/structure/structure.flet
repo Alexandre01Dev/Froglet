@@ -213,8 +213,8 @@ class Check {
         var tree = SyntaxTree.parse(source);
         var document = lowerDocument(this.language, source);
         if (tree.diagnostics.length > 0 || document.root == null) { return "input refused"; }
-        for (problem in document.diagnostics) { if (problem.code != "FLW1103") { return problem.message; } }
-        if (document.isClean() && document.froglet != text) { return "lowered text differs"; }
+        for (problem in document.diagnostics) { return problem.code + ": " + problem.message; }
+        if (document.froglet != text) { return "lowered text differs"; }
 
         if (change != "") {
             // f(g(a), b): moving b into g leaves even the preorder list of keys unchanged.
@@ -288,19 +288,28 @@ fun main(): Int {
         name = line.substring(5);
         lines = List<String>();
     }
-    var files = 0;
-    for (path in ["Examples/FrogletMobileHaptics/haptics.ios.flet", "Examples/Froglet/extern_package/tally/tally.flet",
+    String list = env.get("PROOF_LIST") ?? "";
+    String input = env.get("PROOF_INPUT") ?? root;
+    List<String> paths = if (list != "") splitAt(load(list), 10) else
+            ["Examples/FrogletMobileHaptics/haptics.ios.flet", "Examples/Froglet/extern_package/tally/tally.flet",
             "Tools/FletSelfHost/tests/backends/probes/enum-nested-pattern.flet", "Tools/FletSelfHost/tests/backends/probes/class-type-test.flet",
             "Tools/FletSelfHost/tests/backends/probes/list-slice.flet", "Examples/modular/resources/main.flet",
-            "Tests/Froglet.Corpus/programs/example-error-handling.flet", "Examples/FrogletJava/params/settings.flet"]) {
-        String problem = check.compare(path, load(root + "/" + path));
+            "Tests/Froglet.Corpus/programs/example-error-handling.flet", "Examples/FrogletJava/params/settings.flet"];
+    Int before = check.nodes;
+    var files = 0;
+    for (line in paths) {
+        String path = line.trim();
+        if (path == "") { continue; }
+        String problem = check.compare(path, load(input + "/" + path));
         if (problem != "") { print("FAIL " + path + ": " + problem); wrong += 1; }
+        if (list != "" && problem == "") { print("ok\t" + path); }
         files += 1;
     }
+    if (list != "") { print("corpus: ${files} files, ${check.nodes - before} nodes"); }
     for (change in ["order", "parent"]) {
         String problem = check.compare(change, if (change == "order") "f(a, b)" else "f(g(a), b)", change);
         if (problem != "") { print("FAIL " + change + ": " + problem); wrong += 1; }
     }
     print("structure: ${count} cases, ${files} files, ${check.nodes} nodes, ${wrong} failures");
-    return if (wrong == 0 && count > 0) 0 else 1;
+    return if (wrong == 0 && count > 0 && files > 0) 0 else 1;
 }
