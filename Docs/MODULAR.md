@@ -104,16 +104,19 @@ and every other file of the project it reaches. `mailer_test.flet` and `frog run
 separated by commas or lines: `replace { mailer = fake_mailer, shop.clock = fixed_clock }`.
 
 * The line stands at the head of a `*_test.flet` file, before its imports, with the file's `use` and `disable` lines.
-  In a file that is no test it is FLET1763; after an import it is a syntax error, whose help says where it goes.
-* The contract is the one of project.pad's `replace`: the fake has every public signature of the module, FLET1764
-  otherwise. It may export more, such as the `sent()` that the tests read.
-* A test file's `replace` wins over project.pad's, and a file's own `use` over both. A fake that calls the real module
-  writes `use mailer mailer;` at its head.
+  `frog check` checks that file with its replacements. `frog run` and `frog build` refuse the line even when the test
+  file is the entry (FLET1763). In an imported file or a file that is no test it is FLET1763 too; after an import it
+  is a syntax error, whose help says where it goes.
+* The contract is the one of project.pad's `replace`: named imports check the signatures they request, and `include`
+  or a wildcard import checks all public signatures (FLET1764 on a mismatch). The fake may export more, such as
+  the `sent()` that the tests read.
+* A test file's `replace` wins over project.pad's, and a file's own `use` over both. An import with `from` keeps its
+  own provider. A fake that calls the real module writes `use mailer mailer;` at its head.
 * A module that no file of the project reached by the tests includes is FLET1763: a misspelled name would otherwise leave the
   real module in the tests without a word.
 * Both sides are Froglet source modules. A module such as `std.time` has no Froglet source to compare with (FLET1764): put
-  it behind a module of the project (`clock.flet`) and replace that one. The inside of an installed package and what the
-  compiler includes by itself keep their own modules.
+  it behind a module of the project (`clock.flet`) and replace that one. An installed package, a folder with its own
+  project.pad and what the compiler includes by itself keep their own modules.
 
 Why this form. The three that existed do not serve: project.pad's `replace` changes the program and every test file, and
 `use` and `with` change only the file they are written in, not the code under test. `replace` already means "in the whole
