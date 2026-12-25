@@ -2864,7 +2864,6 @@ export class BytecodeCompiler {
                 this.report("FLET1308", "Import name '${name}' conflicts with another symbol.", variable.identifier.span());
             } else {
                 this.report("FLET1201", "Variable '${name}' is already declared.", variable.identifier.span());
-                this.attachHint("FLET1201", variable.identifier.span(), this.ignoredAgainHint(variable, currentScope[name]));
             }
             this.compileExpression(initializer);
             this.emitOp(OpCode.Pop, initializer.span());
@@ -12239,7 +12238,8 @@ export class BytecodeCompiler {
     /// The hint of a second `var _ = save();` in one block: `_ = save();`. Certain when neither says a type.
     fun ignoredAgainHint(variable: VariableDeclarationSyntax, earlier: VariableSymbol): Hint? {
         SyntaxToken? keyword = variable.keyword;
-        if (variable.identifier.text != "_" || keyword == null || variable.isTypeFirst()) {
+        if (variable.identifier.text != "_" || keyword == null || keyword.kind != SyntaxKind.VarKeyword ||
+            variable.initializer == null || variable.isTypeFirst() || earlier.isReadOnly || earlier.isReference) {
             return null;
         }
         TextSpan written = this.authorSpan(TextSpan.fromBounds(keyword.span().start, (variable.type?.span() ?? variable.identifier.span()).end()));
