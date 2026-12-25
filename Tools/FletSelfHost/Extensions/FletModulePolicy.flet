@@ -21,13 +21,14 @@ import Extensions.FletFreshNames.{FletFreshNames};
 import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
 import Lexing.Lexer.{Lexer};
 import ProjectSystem.FletModularity.{FletModularity, isModulePath, isTestFile, extensionOf};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import Workbench.Catalog.{GrammarFile, localGrammar};
 import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.Engine.{lowerDocument, includingFolder};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchCodes};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings, FletSyntaxSetting};
-import Host.FileSystem.{getFileName, getDirectoryName};
+import Host.FileSystem.{getFileName, getDirectoryName, getFullPath};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
@@ -105,7 +106,7 @@ export class FletModulePolicy {
     var usedReplacements: Set<String>;
     /// The files whose text `rewrite` changed.
     var rewritten: Set<String>;
-    /// The path of the program's entry, the one file whose head may hold a `replace`.
+    /// The one file whose head may hold a `replace`, empty for a normal build or run.
     var entryPath: String = "";
 
     init(policy: FletSyntaxPolicy) {
@@ -160,7 +161,7 @@ export class FletModulePolicy {
         }
         String text = source.toString();
         return text.contains("disable") || text.contains("with") || text.contains("from") || text.contains("use") ||
-            text.contains("replace {");
+            text.contains("replace");
     }
 
     /// One of the project's own files, its forms turned into plain Froglet. What is wrong goes to `errors`.
@@ -398,10 +399,25 @@ export class FletModulePolicy {
         return unused.items;
     }
 
+    /// An import can reach a file below another project.pad, even inside the test's own source folder.
+    fun inTestProject(path: String): Bool {
+        if (path == this.entryPath) { return true; }
+        String? root = this.policy.settings.projectDirectory ?? getDirectoryName(getFullPath(this.entryPath));
+        String? folder = getDirectoryName(getFullPath(path));
+        while (folder != null) {
+            if (folder == root) { return true; }
+            if (FletProjectManifest.findIn(folder) != null) { return false; }
+            String? parent = getDirectoryName(folder);
+            if (parent == null || parent == folder) { break; }
+            folder = parent as String;
+        }
+        return false;
+    }
+
     /// What `role` stands for outside any block: the file's `use`, else the test file's `replace`, else the project's.
-    fun providerOf(role: String, file: Map<String, String>): String? {
+    fun providerOf(role: String, file: Map<String, String>, path: String): String? {
         String? provider = file.get(role);
-        if (provider == null && this.testReplacements.containsKey(role)) {
+        if (provider == null && this.testReplacements.containsKey(role) && this.inTestProject(path)) {
             this.usedReplacements.add(role);
             return this.testReplacements[role];
         }
@@ -492,7 +508,7 @@ export class FletModulePolicy {
                         continue;
                     }
                 }
-                String? provider = this.providerOf(module, file);
+                String? provider = null;
                 if (token.text == "import" && end < tokens.length && tokens[end].text == "from") {
                     Int from = end;
                     TokenCursor named = TokenCursor(end + 1);
@@ -504,6 +520,8 @@ export class FletModulePolicy {
                     }
                     provider = chosen;
                     edits.add(PolicyEdit(TextSpan.fromBounds(tokens[from].position, tokens[end - 1].span().end()), ""));
+                } else {
+                    provider = this.providerOf(module, file, source.filePath);
                 }
                 if (end + 1 < tokens.length && tokens[end].text == "as") { end += 2; }
                 if (end + 1 < tokens.length && tokens[end].text == "without" && tokens[end + 1].text == "syntax" && !this.policy.namesContracts(module)) {
@@ -527,7 +545,7 @@ export class FletModulePolicy {
             }
             // A test file's `replace` gives no file a name it did not have: there `mailer.` may be a variable.
             if (selected == null && (file.containsKey(token.text) || this.modularity.replacements.containsKey(token.text))) {
-                selected = this.providerOf(token.text, file);
+                selected = this.providerOf(token.text, file, source.filePath);
             }
             if (selected == null || !this.mayProvide(token.text, selected as String, token, denied, source, errors)) { continue; }
             String key = "${token.text}\n${selected as String}";

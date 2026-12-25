@@ -1,0 +1,4 @@
+// An assignment to the first _ would fail too.
+fun save(): Result<Int, String> { return Ok(1); }
+const _ = save();
+var _ = save();

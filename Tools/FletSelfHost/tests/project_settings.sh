@@ -62,6 +62,20 @@ results results-on 1 "error FLINT1006: A Result must be handled or propagated, n
 results results-help 1 "ignore it on purpose with var _ = save();"
 printf 'fun save(): Result<Int, String> { return Ok(1); }\nfun all(): Result<Int, String> {\n    save();\n    return Ok(2);\n}\n' > main.flet
 results results-write 1 "= write: save()?;"
+cat > main.flet <<'EOF'
+fun save(): Result<Int, String> { return Ok(1); }
+fun maybe(): Result<Int, String>? {
+    save();
+    return null;
+}
+fun all(): Result<Int, String> {
+    maybe();
+    return Ok(2);
+}
+EOF
+results results-nullable 1 "Check for null first, then match the Result"
+total=$((total + 1))
+if ! grep -qF '= write:' "$work/out"; then passed=$((passed + 1)); else echo "FAIL results-nullable: cannot propagate from or into a nullable Result"; fi
 printf 'fun save(): Result<Int, String> { return Ok(1); }\n[1].forEach(x -> save());\n' > main.flet
 results results-lambda 1 "ignore it on purpose with { var _ = save(); }"
 printf 'fun save(): Result<Int, String> { return Ok(1); }\nvar _ = save();\n[1].forEach(x -> { var _ = save(); });\n' > main.flet

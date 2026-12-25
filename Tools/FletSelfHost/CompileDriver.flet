@@ -206,7 +206,7 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost, isWritten: Bool):
     // compiled as plain Froglet, and what is said of it is moved back to what its author wrote.
     FletModulePolicy modules = FletModulePolicy(policy);
     modules.isEntryWritten = isWritten;
-    modules.entryPath = entrySource.filePath;
+    if (host.takesTestReplacements) { modules.entryPath = entrySource.filePath; }
     DiagnosticBag preparation = DiagnosticBag();
     SourceText prepared = if (isWritten) entrySource else modules.prepare(entrySource, preparation);
     if (preparation.count() > 0) {

@@ -613,8 +613,10 @@ class Store {
 }
 var last: Result<Int, String> = save();
 last = save();
+(last = save());
 var all: List<Result<Int, String>> = [1, 2].map(x -> save());
 all[0] = save();
+((all[0] = save()));
 fun pass(): Result<Int, String> {
     save()?;
     return save();

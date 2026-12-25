@@ -1,0 +1,2 @@
+candidate.flet:4:5 FLET1201 Variable '_' is already declared.
+error: Compilation failed: 1 error(s)

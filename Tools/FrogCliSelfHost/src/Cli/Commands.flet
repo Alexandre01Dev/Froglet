@@ -287,6 +287,7 @@ fun loadHost(args: CliArguments): FletHost {
     chosen.javaRelease = if (target == "jvm") javaRelease(release) else wholeNumber(release ?? "") ?? 0;
     chosen.isForPage = args.getValue("target") == "web";
     chosen.takesExtern = args.command != "build" || !(chosen.isForPage || args.hasFlag("bytecode"));
+    chosen.takesTestReplacements = args.command != "build" && args.command != "run";
     if (!args.hasFlag("bytecode")) {
         DewSlangTools none = DewSlangTools();
         DewSlangTools tools = SlangTools();

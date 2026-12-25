@@ -399,12 +399,39 @@ cat > "$swap/real_test.flet" <<'EOF'
 import shop.{open};
 fun testReal() { assert(open() == "real a, real b, real c, 1", open()); }
 EOF
-frog_test "$work" swap
-[ "$code" = 0 ] && says "$out" "3 tests passed"
+# The example uses the same two module names in another project. Switch projects twice in one frog.
+cp -R "$root/Examples/modular/test-double" "$work/example"
+frog_test "$work" swap/fake_test.flet example/mailer_test.flet example/signup_test.flet swap/real_test.flet
+[ "$code" = 0 ] && says "$out" "5 tests passed" && says "$out" "testEveryFile" && says "$out" "testReal"
 check "replace { ... } at the head of a test file is for the program of its tests, and for no other test file" $? "exit $code: $out $err"
+[ "$code" = 0 ] && says "$out" "testNoServer" && says "$out" "testSendsAWelcome"
+check "a replacement stays in its own project when two projects have the same module names" $? "exit $code: $out $err"
 ran=$(cd "$swap" && "$frog" run main.flet 2>&1 | tr -d '\r')
 [ "$ran" = "real a, real b, real c, 1" ]
 check "nor for the program" $? "$ran"
+ran=$(cd "$work/example" && "$frog" run main.flet 2>&1 | tr -d '\r')
+[ "$ran" = "ada has no mail: no mail server for ada" ]
+check "the example handles the real mailer's Result outside the tests" $? "$ran"
+printf 'replace{mailer=fake_mailer}\nimport shop.{open};\nfun testOpen() { print(open()); }\n' > "$swap/compact_test.flet"
+ran=$(cd "$swap" && "$frog" check --no-fix compact_test.flet 2>&1)
+[ "$?" = 0 ] && says "$ran" "OK compact_test.flet"
+check "frog check accepts a test's replace even without a space before its brace" $? "$ran"
+for command in run build; do
+    ran=$(cd "$swap" && "$frog" "$command" fake_test.flet 2>&1)
+    [ "$?" = 1 ] && says "$ran" "error FLET1763: 'replace { ... }' at the head of a file is for the test file"
+    check "frog $command refuses a test's replacement even when the test is the entry" $? "$ran"
+done
+mkdir -p "$swap/child/src"
+printf 'project child {\n    include std\n}\n' > "$swap/child/project.pad"
+cp "$swap/app/hello.flet" "$swap/child/src/hello.flet"
+printf 'replace { mailer = fake_mailer }\nimport child.src.hello.{hello};\nfun testChild() { print(hello("a")); }\n' > "$swap/child_test.flet"
+ran=$(cd "$swap" && "$frog" check --no-fix child_test.flet 2>&1)
+[ "$?" = 1 ] && says "$ran" "error FLET1763: 'mailer' is replaced here, but no file of the project"
+check "an import inside a nested project does not use the test's replacement" $? "$ran"
+printf 'replace { mailer = fake_mailer }\nimport mailer.{send} from mailer;\nfun testFrom() {}\n' > "$swap/from_test.flet"
+ran=$(cd "$swap" && "$frog" check --no-fix from_test.flet 2>&1)
+[ "$?" = 1 ] && says "$ran" "error FLET1763: 'mailer' is replaced here, but no file of the project"
+check "an import with its own provider does not count as using the test's replacement" $? "$ran"
 # refused <head of the test file> <what is said> <label>
 refused() {
     printf '%s\nimport shop.{open};\nfun testOpen() { print(open()); }\n' "$1" > "$swap/bad_test.flet"

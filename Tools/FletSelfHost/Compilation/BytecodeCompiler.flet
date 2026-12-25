@@ -2864,7 +2864,6 @@ export class BytecodeCompiler {
                 this.report("FLET1308", "Import name '${name}' conflicts with another symbol.", variable.identifier.span());
             } else {
                 this.report("FLET1201", "Variable '${name}' is already declared.", variable.identifier.span());
-                this.attachHint("FLET1201", variable.identifier.span(), this.ignoredAgainHint(variable, currentScope[name]));
             }
             this.compileExpression(initializer);
             this.emitOp(OpCode.Pop, initializer.span());
@@ -12208,8 +12207,9 @@ export class BytecodeCompiler {
     /// one. Whether it reported. `form`: how it is written, for ignoredResultHint.
     fun reportIgnoredResult(expression: ExpressionSyntax, form: String = ""): Bool {
         FletValidationPolicy? validation = this.activeValidationPolicy();
-        if (validation == null || !validation.has("must-use-result") || expression is AssignmentExpressionSyntax ||
-            expression is MemberAssignmentExpressionSyntax || expression is IndexAssignmentExpressionSyntax) {
+        if (validation == null || !validation.has("must-use-result")) { return false; }
+        ExpressionSyntax inner = BytecodeCompiler.unwrapParentheses(expression);
+        if (inner is AssignmentExpressionSyntax || inner is MemberAssignmentExpressionSyntax || inner is IndexAssignmentExpressionSyntax) {
             return false;
         }
         return this.reportIgnoredResultOf(this.inferExpressionType(expression), expression, form);
@@ -12229,17 +12229,20 @@ export class BytecodeCompiler {
         TextSpan span = expression.span();
         this.report("FLINT1006", if (awaited == null) "A Result must be handled or propagated, not discarded."
             else "The Result of this Future must be awaited, then handled or propagated, not discarded.", span);
-        List<String>? returned = FletTypeFacts.tryGetResultTypes(FletTypeFacts.getNonNullableTypeName(this.currentFunction?.returnType?.name() ?? ""));
+        String result = this.currentFunction?.returnType?.name() ?? "";
+        String? errorType = if (FletTypeFacts.isNullableType(result)) null else this.resultsEnclosingErrorType();
         TextSpan written = this.authorSpan(span);
         this.attachHint("FLINT1006", span, ignoredResultHint(this.authorText(), written.start, written.end(),
-            if (awaited != null) "future" else if (expression is AwaitExpressionSyntax) "await" else form, returned != null && this.isTypeAssignableTo(halves[1], returned[1])));
+            if (awaited != null) "future" else if (expression is AwaitExpressionSyntax) "await" else form,
+            errorType != null && this.isTypeAssignableTo(halves[1], errorType), FletTypeFacts.isNullableType(type)));
         return true;
     }
 
     /// The hint of a second `var _ = save();` in one block: `_ = save();`. Certain when neither says a type.
     fun ignoredAgainHint(variable: VariableDeclarationSyntax, earlier: VariableSymbol): Hint? {
         SyntaxToken? keyword = variable.keyword;
-        if (variable.identifier.text != "_" || keyword == null || variable.isTypeFirst()) {
+        if (variable.identifier.text != "_" || keyword == null || keyword.kind != SyntaxKind.VarKeyword ||
+            variable.initializer == null || variable.isTypeFirst() || earlier.isReadOnly || earlier.isReference) {
             return null;
         }
         TextSpan written = this.authorSpan(TextSpan.fromBounds(keyword.span().start, (variable.type?.span() ?? variable.identifier.span()).end()));
