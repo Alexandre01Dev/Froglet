@@ -230,6 +230,15 @@ fun checkOpenPiece(folder: String, report: Report) {
     report.check("uses from the piece", "2", str(names.usesAt(piece, edited.indexOf("Inside")).length));
     LanguageNames disk = languageNames(text, path, folder);
     report.check("an edit does not change the piece on disk", "0", str(disk.declarationsAt(path, text.indexOf("Inside")).length));
+    String unfinished = text + "\ntokens { token TAG = /<[a-z]+/ not after ";
+    LanguageNames partial = languageNames(unfinished, path, folder, open);
+    report.check("an unfinished condition preserves earlier declarations", "1", str(partial.declarationsAt(path, text.indexOf("Inside")).length));
+    String guarded = "include \"part.fgram\" { NAME = IDENT }\ntokens { token TAG = /<[a-z]+/ not after IDENT }";
+    String declared = "tokens { token NAME = /[a-z]+/ }";
+    open[piece] = declared;
+    LanguageNames changed = languageNames(guarded, path, folder, open);
+    List<WrittenName> previous = changed.declarationsAt(path, guarded.indexOf("after ") + 6);
+    report.check("a token in a condition follows the binding in an unsaved piece", "IDENT", if (previous.length == 1 && previous[0].source.path == piece && previous[0].start == declared.indexOf("NAME")) previous[0].name else "missing");
 }
 
 /// What a program compiles to, without the places in its text; or what is wrong with it.
