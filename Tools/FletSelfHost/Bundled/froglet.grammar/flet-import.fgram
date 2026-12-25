@@ -1,5 +1,5 @@
 // `import geometry.shapes.{Circle, Square}`, `import geometry.*`, `import data using std.csv`, `import python "tools.py" as tools`.
-needs Name, NEWLINE
+needs Name, NEWLINE, STRING
 include "flet-braces.fgram"
 include "flet-library.fgram"
 

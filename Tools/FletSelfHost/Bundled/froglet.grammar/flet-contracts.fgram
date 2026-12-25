@@ -4,7 +4,10 @@
 needs Expression, HeaderExpression, Parameters, Name, NEWLINE, Separators
 include "flet-braces.fgram"
 
-tokens { keywords ";" }
+tokens {
+    keywords "&&" "||" as operator
+    keywords "(" ";"
+}
 mode contextual { keywords "requires" "ensures" "uses" "contract" "invariant" "implies" as keyword }
 rules {
     Statement /= Contract

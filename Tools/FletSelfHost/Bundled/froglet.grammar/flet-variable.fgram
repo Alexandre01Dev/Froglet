@@ -1,5 +1,5 @@
 // `var x = 1`, `const Int x = 1`, `var x: Int = 1`, `ref y = x`, and `Int x = 1`, whose type is first.
-needs Expression, Type, Name, NEWLINE
+needs StatementStart, Expression, Type, Name, NEWLINE
 include "flet-braces.fgram"
 
 tokens {

@@ -1,5 +1,5 @@
 // `extern "m" fun cos(x: Float): Float as "cos" free "release"`, and `extern "m" { … }`, whose members give no library.
-needs Expression, Block, Type, Name, MemberName, Separators
+needs Expression, Block, Type, Name, MemberName, Separators, STRING
 include "flet-braces.fgram"
 
 tokens {

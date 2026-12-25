@@ -1,9 +1,10 @@
 // What a value is compared with: `_`, `1`, `Color.red`, `.circle(r)`, `Point { x, y: 0 }`, `Enemy e`. Inside another pattern a name
 // alone takes the value; on its own before an arrow (ArmPattern) it is a variant.
-needs Type, Name, MemberName, NEWLINE, Separators
+needs Type, Name, MemberName, NEWLINE, Separators, NUMBER, STRING
 include "flet-braces.fgram"
 
 tokens {
+    keywords "true" "false" "null" as keyword
     keywords "." "," ":" "(" ")"
     keywords "-" "+" as operator
 }
