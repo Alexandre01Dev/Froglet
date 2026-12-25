@@ -1,6 +1,8 @@
 Texts that today's lexer and parser and fletx.fgram both read, to the same lists. A case starts at a line `==== name`.
 ==== a comparison after a generated name in a markup hole
 const a = <p>{__count <limit}{"is${name}"}</p>
+==== an explicit type is parsed before its arity is checked
+var a: List<> = []
 ==== elements
 export fun App(): Node {
     return <main id="top" hidden data-x='a "b"'>

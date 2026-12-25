@@ -1,6 +1,6 @@
 // A file: its headers (`strict;`, `platform ios, android`), then its statements and what stands only there: `internal fun`,
 // `store var x: Int = 0`, `compute fun`, `interop c`, `using interop.c`.
-needs Statement, Function, Expression, Type, Name, NEWLINE, Separators
+needs Statement, Function, Expression, ExpressionStatement, Type, LeadingType, Name, NEWLINE, Separators
 
 tokens {
     keywords "var" "const" "using" "fun" "class" "struct" "abstract" "interface" "enum" as keyword
@@ -16,7 +16,7 @@ rules {
     ModuleDeclaration = Internal / StoreVariable / ComputeFunction
     Internal = "internal" &("fun" / "class" / "struct" / "abstract" / "interface" / "enum" / "const" / ("record" / "type" / "async" / "compute") &Name / "compute" / "async")
                declaration:(ModuleDeclaration / Statement)
-    StoreVariable = "store" "var" (type:Type name:Name / name:Name ":" type:Type) "=" value:Expression
-    ComputeFunction = "compute" &"fun" Function
+    StoreVariable = "store" "var" (type:LeadingType name:Name / name:Name ":" type:Type) "=" value:Expression
+    ComputeFunction = "compute" &"fun" (Function / ExpressionStatement)
     Interop = ("interop" language:Name / "using" "interop" "." language:Name) &(NEWLINE / ";" / EOF)
 }

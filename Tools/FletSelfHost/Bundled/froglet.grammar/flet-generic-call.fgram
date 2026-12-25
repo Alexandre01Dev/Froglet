@@ -1,5 +1,5 @@
 // `Set<Int>()`, `json.decode<User>(text)`: a call that gives its type arguments.
-needs Argument, Type, Name
+needs Argument, LeadingType, Name
 
 tokens {
     keywords "(" ")" "," "."
@@ -8,5 +8,5 @@ tokens {
 rules {
     Primary /= GenericCall
     HeaderPrimary /= GenericCall
-    GenericCall = &(Name ("." Name)* "<") type:Type "(" (arguments:Argument % "," ","?)? ")"
+    GenericCall = &(Name ("." Name)* "<") type:LeadingType "(" (arguments:Argument % "," ","?)? ")"
 }

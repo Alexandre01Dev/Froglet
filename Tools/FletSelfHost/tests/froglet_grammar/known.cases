@@ -5,8 +5,6 @@ accepted.cases or refused.cases.
 9223372036854775808
 ==== A FLET1190: an empty path (a check of a value)
 include ""
-==== A FLET1111: a type pattern that may be null (a check, with its own advice)
-match (x) { Int? n => 1 }
 ==== A FLET1110: a child block that returns (a check of what the block holds)
 column() { return 1 }
 ==== A FLET1110: a child variable without a value (a check of what the block holds)
@@ -30,14 +28,8 @@ class A {
 }
 ==== A FLET1101: a modifier twice, not side by side (once at most, in any order, is not said)
 fun f(ref readonly ref a: Int) { }
-==== A FLET1101: a trailing comma in the type of a variable written first
-List<Int,> a = b
-==== R type arguments that are not there (never compiles: FLET1225)
-fun f(a: List<>) { }
 ==== T a modifier twice (the parser keeps the last one)
 abstract abstract fun f()
 ==== R a line break after `=` inside an `if` value (a rule read in a context: the grammar never lets one stand)
 var a = if (b) c =
     1 else 2
-==== R compute before a function without a name (it marks nothing)
-compute fun (a: List<Int>) { }

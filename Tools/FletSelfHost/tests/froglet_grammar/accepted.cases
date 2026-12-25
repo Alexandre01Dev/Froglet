@@ -54,6 +54,23 @@ export store var shown: Bool = true
 compute fun scale(xs: List<Float>) { xs[0] = 1.0 }
 export compute fun twice(x: Int): Int { return x * 2 }
 export internal fun both() {}
+==== compute before a function expression
+compute fun (a: List<Int>) { }
+compute fun (n: Int): Int { return n }(3)
+==== an explicit type is parsed before its arity is checked
+fun f(a: List<>, b: Map<String, List<Int,>,>): List<> { return a }
+var x: Option<> = null
+enum Value { Items(List<>) }
+store var counts: List<Int,> = []
+var t = value is List<>
+==== types that distinguish declarations, calls and comparisons
+Map<String, List<Int?>> names = source
+var table = lib.Map<String, List<Int>>()
+var f = (x: List<Int>) -> x
+var small = n as Int < limit
+var other = n as List<Int> < limit
+match (x) { List<Int?> list => 1, _ => 0 }
+match (x) { fun(Int): Int? action => 1, _ => 0 }
 ==== exports
 export fun f() {}
 export var x = 1

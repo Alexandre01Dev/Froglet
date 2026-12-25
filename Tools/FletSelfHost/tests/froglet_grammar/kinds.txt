@@ -39,6 +39,9 @@ node LambdaParameter Parameter
 node LambdaName Parameter
 node ExternParameter Parameter
 node Type TypeReference
+node LeadingType TypeReference
+node PatternType TypeReference
+pass LeadingArguments
 node PlainType TypeReference
 node TypeParameters TypeParameterList
 node Event EventContractDeclaration

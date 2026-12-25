@@ -10,5 +10,11 @@ tokens {
 rules {
     Type = "worker"? "fun" "(" (parameters:Type % "," ","?)? ")" ":" result:Type
         / Name ("." Name)* (TypeArguments / !"<") "?"?
-    TypeArguments = "<" arguments:Type % "," ","? ">"
+    TypeArguments = "<" (arguments:Type % "," ","?)? ">"
+
+    // Where a type distinguishes two forms, every comma must precede an argument. In `var x: List<>`
+    // the colon already chose a type, so Type above leaves the argument count to the type checker.
+    LeadingType = "fun" "(" (parameters:LeadingType % ",")? ")" ":" result:LeadingType
+                / Name ("." Name)* (LeadingArguments / !"<") "?"?
+    LeadingArguments = "<" arguments:LeadingType % "," ">"
 }

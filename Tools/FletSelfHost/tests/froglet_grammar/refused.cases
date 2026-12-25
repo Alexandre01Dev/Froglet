@@ -1,4 +1,30 @@
 Texts that Froglet's parser and Froglet's grammar both refuse. A case starts at a line `==== name`.
+==== a trailing comma in the type of a variable written first
+List<Int,> a = b
+==== an empty argument list in the type of a variable written first
+List<> a = b
+==== a trailing comma inside a nested type written first
+var Map<String, List<Int,>> a = b
+==== a trailing comma in the type of a resource written first
+using (List<Int,> xs = f()) {}
+==== a trailing comma in the type of a stored variable written first
+store var List<Int,> a = b
+==== a trailing comma in a generic call
+var x = f<Int,>()
+==== an empty type argument list in a generic call
+var x = f<>()
+==== a trailing comma in a short lambda type
+var f = (x: List<Int,>) -> x
+==== a trailing comma in a cast
+var a = value as List<Int,>
+==== an empty type argument list in a pattern
+match (x) { List<> list => 1 }
+==== a nullable type pattern
+match (x) { Int? n => 1 }
+==== a qualified nullable type pattern
+match (x) { ns.Pair<Int?, Int>? p => 1 }
+==== compute does not start an ordinary expression
+compute 42
 ==== two statements on a line
 a() b()
 ==== no separator after a block

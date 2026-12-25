@@ -32,8 +32,6 @@ fun f() {
 }
 ==== R never compiles: an effect with a member
 effect { f() }.x
-==== R never compiles: type arguments that are not there, as in froglet_grammar
-var a: List<> = []
 ==== T never compiles: a state in a class, that the grammar reads as a field of type `state`
 class A { state x = 1 }
 ==== T never compiles: a state exported, that the parser reads as a variable of type `state`
