@@ -78,15 +78,6 @@ export fun readFgram(text: String, path: String, folder: String, extensions: Lis
             }
         }
     }
-    // The files beside the grammar take precedence over shipped pieces. Neither a language called
-    // fletx nor another grammar including the same piece gets the compiler's allowance.
-    if (made.id == "fletx" && text == shippedPiece("fletx.fgram")) {
-        TokenDeclaration? tag = made.tokensByName.get("ELEMENT_OPEN");
-        FgramSource? piece = if (tag == null) null else tag.source;
-        if (piece != null && piece.text == shippedPiece("flet-markup.fgram")) {
-            made.markup = piece;
-        }
-    }
     for (mode in parts.asked) {
         for (word in parts.asked[mode]) {
             // A word that a keywords line reserves is a keyword everywhere.

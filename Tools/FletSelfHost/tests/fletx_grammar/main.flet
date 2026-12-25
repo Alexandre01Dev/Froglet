@@ -28,6 +28,7 @@ import Diagnostics.Diagnostic.{Diagnostic};
 import Workbench.Catalog.{localGrammar, GrammarFile};
 import Workbench.FgramReader.{FgramProblem};
 import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.FletxGrammar.{fletxGrammar};
 import Workbench.Engine.{lowerDocument};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.WorkbenchLexer.{WorkbenchLexer, WorkbenchToken, WorkbenchDiagnostic, LexedDocument};
@@ -237,11 +238,13 @@ fun nestedIfs(): Int {
 fun markupDepth(prover: Prover): Int {
     var wrong = 0;
     for (depth in [31, 32, 40, 127, 128]) {
-        String text = "const a = " + "<b>".repeat(depth - 1) + "<Card value={x}/><b>{y}</b>" + "</b>".repeat(depth - 1) + ";";
-        Verdict verdict = prover.judged(SourceText.from(text, "depth.fletx"), true);
-        if (verdict.mark != "=") {
-            print("FAIL ${depth} elements: " + verdict.mark + " " + verdict.detail);
-            wrong += 1;
+        for (tag in ["b", "Card"]) {
+            String text = "const a = " + "<${tag}>".repeat(depth - 1) + "<Card value={x}/><${tag}>{y}</${tag}>" + "</${tag}>".repeat(depth - 1) + ";";
+            Verdict verdict = prover.judged(SourceText.from(text, "depth.fletx"), true);
+            if (verdict.mark != "=") {
+                print("FAIL ${depth} <${tag}>: " + verdict.mark + " " + verdict.detail);
+                wrong += 1;
+            }
         }
     }
     // The compiler spends one level entering the component function as well.
@@ -282,7 +285,33 @@ fun markupDepth(prover: Prover): Int {
         print("FAIL 128 holes: expected the parser's depth guard");
         wrong += 1;
     }
+    // String interpolation consumes two ordinary modes even inside a grouped hole.
+    String nested = "\"\${".repeat(32) + "x" + "}\"".repeat(32);
+    problems.clear();
+    WorkbenchLexer.lexDocument(prover.language, SourceText.from("<b>".repeat(100) + "{" + nested + "}" + "</b>".repeat(100), "strings.fletx"), problems);
+    if (problems.length == 0 || problems[0].message != "modes nest deeper than 64" || problems[0].span.start != 395) {
+        print("FAIL strings in a hole: expected the ordinary mode limit");
+        wrong += 1;
+    }
     return wrong;
+}
+
+/// Load one file with and without the host's grouping. Neither the catalog nor shared pieces can pass it on.
+fun extendedGrammar(folder: String): Int {
+    String file = "languages/extended.fgram";
+    SourceText text = SourceText.from("<Card>".repeat(128) + "{x}" + "</Card>".repeat(128), "test.fletx");
+    for (grouped in [false, true, false, true]) {
+        GrammarFile grammar = if (grouped) fletxGrammar(folder, file) else localGrammar(folder, file, [".fletx"]);
+        LanguageDeclaration? language = grammar.language;
+        if (language == null) { print("FAIL " + file + ": " + grammar.problem); return 1; }
+        List<WorkbenchDiagnostic> problems = [];
+        WorkbenchLexer.lexDocument(language, text, problems);
+        if (grouped && problems.length == 0) { continue; }
+        if (!grouped && problems.length > 0 && problems[0].message == "modes nest deeper than 64" && problems[0].span.start == 191) { continue; }
+        print("FAIL " + file + ": unexpected mode limit with grouped=${grouped}");
+        return 1;
+    }
+    return 0;
 }
 
 /// The languages of `folder`/languages that take the pieces of markup: each lowers its text to the one beside it.
@@ -319,7 +348,7 @@ fun main(): Int {
     Int count = whole(env.get("PROOF_COUNT") ?? "1");
     String grammarPath = getFullPath(env.get("PROOF_GRAMMAR") ?? "");
     var started = now();
-    GrammarFile grammar = localGrammar(getDirectoryName(grammarPath) ?? "", getFileName(grammarPath), [".fletx"]);
+    GrammarFile grammar = fletxGrammar(getDirectoryName(grammarPath) ?? "", getFileName(grammarPath));
     LanguageDeclaration? language = grammar.language;
     if (language == null) {
         for (problem in grammar.problems) { print("FLW1000 " + problem.toString()); }
@@ -332,7 +361,7 @@ fun main(): Int {
     if (how == "cases") {
         String folder = env.get("PROOF_CASES") ?? "";
         var wrong = runCases(prover, folder, "accepted.cases", "=") + runCases(prover, folder, "refused.cases", "-") +
-            runCases(prover, folder, "known.cases", "") + runLanguages(folder) + nestedIfs() + markupDepth(prover);
+            runCases(prover, folder, "known.cases", "") + runLanguages(folder) + nestedIfs() + markupDepth(prover) + extendedGrammar(folder);
         for (rule in splitAt(env.get("PROOF_RULES") ?? "", 32)) {
             if (rule != "" && !prover.lister.seen.contains(rule)) {
                 wrong += 1;
