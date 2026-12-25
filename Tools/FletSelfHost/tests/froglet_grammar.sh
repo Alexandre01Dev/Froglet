@@ -13,6 +13,7 @@
 #   FROG="<a frog, its arguments>" bash Tools/FletSelfHost/tests/froglet_grammar.sh [work folder]
 #
 # FROG runs the driver, `$CSFROG run --vm` when it is not set. GRAMMAR_FOLDER is another folder of pieces to try.
+# PROOF_LIST may point to an absolute path to a list of files under PROOF_INPUT.
 set -euo pipefail
 frog=${FROG:-${CSFROG:?set FROG to a command that runs a .flet file, or CSFROG to the C# frog} run --vm}
 here=$(cd "$(dirname "$0")" && pwd)
@@ -37,7 +38,7 @@ PAD
     find "${folder%:*}" -name '*.flet' -size -8k | LC_ALL=C sort | awk -v n="${folder#*:}" 'NR % n == 0' | head -30
 done) > "$work/files.txt"
 cd "$work/src"
-export PROOF_CASES="$here/froglet_grammar" PROOF_KINDS="$here/froglet_grammar/kinds.txt" PROOF_ROOT="$root" PROOF_LIST="$work/files.txt"
+export PROOF_CASES="$here/froglet_grammar" PROOF_KINDS="$here/froglet_grammar/kinds.txt" PROOF_ROOT="${PROOF_INPUT:-$root}" PROOF_LIST="${PROOF_LIST:-$work/files.txt}"
 export PROOF_LAST="$work/last.flet"
 export PROOF_GRAMMAR="${GRAMMAR_FOLDER:-$root/Tools/FletSelfHost/Bundled/froglet.grammar}/froglet.fgram"
 # Runs the driver, and stops it with all it started when it holds more than 1,000 MB or uses more than 100 s of processor time: a

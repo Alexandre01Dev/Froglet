@@ -1,6 +1,6 @@
 // Opt-in comparison of mapped trees (structure.sh). Only the two traversals determine each key's children.
 import Kinds.{Listing, GrammarLister, listSyntax};
-import Same.{compareTokens, compareTree};
+import Same.{compareFast};
 import Host.Files.{readAllText, FileText};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
@@ -11,9 +11,8 @@ import Workbench.Catalog.{localGrammar, GrammarFile};
 import Workbench.CompiledGrammar.{CompiledGrammar};
 import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.Engine.{lowerDocument};
-import Workbench.FlatTree.{FlatTree, parseFast};
 import Workbench.LoweredDocument.{LoweredDocument};
-import Workbench.WorkbenchLexer.{WorkbenchLexer, WorkbenchDiagnostic, WorkbenchToken, LexedDocument};
+import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchToken};
 import Workbench.WorkbenchParser.{WorkbenchParser, CstNode, CstElement};
 import Workbench.TextTools.{splitAt};
 include std.env as env;
@@ -216,18 +215,6 @@ class Check {
         }
     }
 
-    fun compareFast(grammar: CompiledGrammar, source: SourceText, document: LoweredDocument): String {
-        FlatTree? tree = parseFast(grammar, source);
-        if (tree == null) { return "fast parser deferred"; }
-        // The parsed document already colours contextual words. Compare the original lexer output separately.
-        List<WorkbenchDiagnostic> problems = [];
-        LexedDocument lexed = WorkbenchLexer.lexDocument(this.language, source, problems);
-        if (problems.length > 0) { return problems[0].message; }
-        String difference = compareTokens(grammar, source, lexed, tree.tokens);
-        if (difference != "") { return difference; }
-        return compareTree(document.root as CstNode, document.tokens, tree);
-    }
-
     fun compare(path: String, text: String, change: String = ""): String {
         SourceText source = SourceText.from(text, path);
         var tree = SyntaxTree.parse(source);
@@ -237,7 +224,7 @@ class Check {
         if (document.froglet != text) { return "lowered text differs"; }
         CompiledGrammar? fast = this.fast;
         if (fast != null && change == "") {
-            String mismatch = this.compareFast(fast, source, document);
+            String mismatch = compareFast(fast, source, document);
             if (mismatch != "") { return "compiled grammar: " + mismatch; }
             this.fastCount += 1;
         }

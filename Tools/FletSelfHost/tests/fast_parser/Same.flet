@@ -2,11 +2,25 @@
 import Workbench.CompiledGrammar.{CompiledGrammar};
 import Workbench.Declaration.{TokenDeclaration};
 import Workbench.FastLexer.{FastTokens};
-import Workbench.FlatTree.{FlatTree};
-import Workbench.WorkbenchLexer.{WorkbenchToken, WorkbenchTokenKind, LexedDocument};
+import Workbench.FlatTree.{FlatTree, parseFast};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.WorkbenchLexer.{WorkbenchLexer, WorkbenchDiagnostic, WorkbenchToken, WorkbenchTokenKind, LexedDocument};
 import Workbench.WorkbenchParser.{CstNode, CstElement};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
+
+/// A clean document must yield the same tokens and tree without falling back to the workbench.
+export fun compareFast(grammar: CompiledGrammar, source: SourceText, document: LoweredDocument): String {
+    FlatTree? tree = parseFast(grammar, source);
+    if (tree == null) { return "fast parser deferred"; }
+    // The parsed document already colours contextual words. Compare the original lexer output separately.
+    List<WorkbenchDiagnostic> problems = [];
+    LexedDocument lexed = WorkbenchLexer.lexDocument(grammar.language, source, problems);
+    if (problems.length > 0) { return problems[0].message; }
+    String difference = compareTokens(grammar, source, lexed, tree.tokens);
+    if (difference != "") { return difference; }
+    return compareTree(document.root as CstNode, document.tokens, tree);
+}
 
 fun sameToken(grammar: CompiledGrammar, source: SourceText, token: WorkbenchToken, kind: Int, start: Int, end: Int): String {
     if (token.name != grammar.kindNames[kind] || token.span.start != start || token.span.end() != end) {

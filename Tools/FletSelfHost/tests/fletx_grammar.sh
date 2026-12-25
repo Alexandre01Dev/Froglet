@@ -14,6 +14,7 @@
 #   FROG="<a frog, its arguments>" bash Tools/FletSelfHost/tests/fletx_grammar.sh [work folder]
 #
 # FROG runs the driver, `$CSFROG run --vm` when it is not set. GRAMMAR_FOLDER is another folder of pieces to try.
+# PROOF_FAST=1 also compares the compiled grammar. PROOF_LIST may point to a list of files under PROOF_INPUT.
 set -euo pipefail
 frog=${FROG:-${CSFROG:?set FROG to a command that runs a .flet file, or CSFROG to the C# frog} run --vm}
 here=$(cd "$(dirname "$0")" && pwd)
@@ -21,7 +22,7 @@ root=$(cd "$here/../../.." && pwd)
 work=${1:-$(mktemp -d)}
 "$root/Tools/FrogCliSelfHost/assemble.sh" "$work/src" > /dev/null
 work=$(cd "$work" && pwd -P)
-cp "$here"/fletx_grammar/*.flet "$work/src/"
+cp "$here"/fletx_grammar/*.flet "$here/fast_parser/Same.flet" "$work/src/"
 noted() { awk -f "$here/fletx_grammar/notes.awk" "$1" > "$work/noted" && mv "$work/noted" "$2"; }
 for file in Lexing/Lexer.flet Parsing/Parser.flet Syntax/SyntaxToken.flet; do noted "$root/Tools/FletSelfHost/$file" "$work/src/$file"; done
 noted "$here/froglet_grammar/Kinds.flet" "$work/src/Kinds.flet"
@@ -44,7 +45,7 @@ PAD
         -not -path '*/expressions/markup/*' -not -path '*/data/programs/*' | LC_ALL=C sort | awk -v n="${folder#*:}" 'NR % n == 0' | head -30
 done) > "$work/files.txt"
 cd "$work/src"
-export PROOF_CASES="$here/fletx_grammar" PROOF_KINDS="$work/kinds.txt" PROOF_ROOT="$root" PROOF_LIST="$work/files.txt"
+export PROOF_CASES="$here/fletx_grammar" PROOF_KINDS="$work/kinds.txt" PROOF_ROOT="${PROOF_INPUT:-$root}" PROOF_LIST="${PROOF_LIST:-$work/files.txt}"
 export PROOF_LAST="$work/last.fletx"
 export PROOF_GRAMMAR="${GRAMMAR_FOLDER:-$root/Tools/FletSelfHost/Bundled/froglet.grammar}/fletx.fgram"
 PROOF_RULES=$(awk '$1 == "pass" || $1 == "code" { $1 = ""; print }' "$here/fletx_grammar/kinds.txt" | tr '\n' ' ')

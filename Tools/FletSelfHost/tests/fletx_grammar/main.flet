@@ -11,8 +11,9 @@
 //   PROOF_LAST   the number of the file, then the text, written there before the parser gets it: a text on which it does not
 //                end is found there by whoever stops it
 // Lines: `=` both accept, same lists. `T` both accept, two lists. `L` lowered to another text. `R` the grammar refuses what the parser
-// accepts. `A` the grammar accepts what the parser refuses. `-` both refuse. `!` one of them threw.
+// accepts. `A` the grammar accepts what the parser refuses. `-` both refuse. `!` an error or a compiled grammar mismatch.
 import Kinds.{Listing, listSyntax};
+import Same.{compareFast};
 import Markup.{MarkupLister, listNotes, listWritten, fromFirstName, whole};
 import Lexing.Lexer.{Lexer};
 import Host.Files.{readAllText, writeAllText, FileText};
@@ -26,6 +27,7 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Workbench.Catalog.{localGrammar, GrammarFile};
+import Workbench.CompiledGrammar.{CompiledGrammar};
 import Workbench.FgramReader.{FgramProblem};
 import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.Engine.{lowerDocument};
@@ -52,6 +54,7 @@ class Verdict {
 
 class Prover {
     var language: LanguageDeclaration;
+    var fast: CompiledGrammar? = null;
     var out: Listing;
     var lister: MarkupLister;
     var last: String = "";
@@ -61,6 +64,9 @@ class Prover {
         this.language = language;
         this.out = Listing();
         this.lister = MarkupLister(table, this.out);
+        if (env.get("PROOF_FAST") == "1") {
+            this.fast = CompiledGrammar(language, WorkbenchParser.maximumDepth, WorkbenchParser.maximumFrames);
+        }
     }
 
     fun nameOf(key: Int, source: SourceText): String {
@@ -122,6 +128,11 @@ class Prover {
         String? difference = this.compare(source, parsed, this.listRead(source, root as CstNode, tokens));
         if (difference != null) { return Verdict("T", difference); }
         if (lower && document.froglet != source.toString()) { return Verdict("L", "the text lowered is another"); }
+        CompiledGrammar? fast = this.fast;
+        if (lower && fast != null) {
+            String mismatch = compareFast(fast, source, document);
+            if (mismatch != "") { return Verdict("!", "compiled grammar: " + mismatch); }
+        }
         return Verdict("=", "${parsed.length}");
     }
 
@@ -293,7 +304,7 @@ fun main(): Int {
         if (prover.number <= first) { continue; }
         String full = if (path.startsWith("/")) path else root + "/" + path;
         FileText? file = readAllText(full);
-        if (file == null) { print("!\t" + path + "\tcannot be read as text"); continue; }
+        if (file == null) { print("!\t" + path + "\tcannot be read as text"); return 2; }
         files += 1;
         SourceText source = SourceText.fromCodes(file.text, file.codes, full);
         if (how == "check") {
@@ -330,5 +341,7 @@ fun main(): Int {
     var said = "files ${files}";
     for (mark in ["=", "-", "T", "L", "R", "A", "!"]) { said = said + "  " + mark + " ${totals.get(mark) ?? 0}"; }
     print(said);
-    return if (how != "check" || (totals.get("=") ?? 0) + (totals.get("-") ?? 0) == files) 0 else 1;
+    if (how != "check") { return 0; }
+    Int matched = (totals.get("=") ?? 0) + (totals.get("-") ?? 0);
+    return if (files > 0 && matched == files && prover.lister.unknown.length == 0) 0 else 1;
 }

@@ -290,7 +290,7 @@ fun runLanguages(folder: String): Int {
         if (text == null || wanted == null) { print("FAIL languages: no text for " + name); wrong += 1; continue; }
         SourceText source = SourceText.from(text.text, name + ".txt");
         LoweredDocument document = lowerDocument(language, source);
-        for (item in document.diagnostics) { print("FAIL languages/" + name + ".txt:" + placeOf(source, item.span.start) + " " + item.message); }
+        for (item in document.diagnostics) { wrong += 1; print("FAIL languages/" + name + ".txt:" + placeOf(source, item.span.start) + " " + item.message); }
         if ((document.froglet ?? "").trim() != wanted.text.trim()) { print("FAIL languages/" + name + ".txt lowers to another text:\n" + (document.froglet ?? "")); wrong += 1; }
     }
     return wrong;
@@ -346,7 +346,7 @@ fun main(): Int {
         if (path == "") { continue; }
         String full = if (path.startsWith("/")) path else root + "/" + path;
         FileText? file = readAllText(full);
-        if (file == null) { print("!\t" + path + "\tcannot be read as text"); continue; }
+        if (file == null) { print("!\t" + path + "\tcannot be read as text"); return 2; }
         files += 1;
         SourceText source = SourceText.fromCodes(file.text, file.codes, full);
         if (how == "check") {
@@ -392,5 +392,7 @@ fun main(): Int {
     var said = "files ${files}";
     for (mark in ["=", "-", "T", "L", "R", "A", "!"]) { said = said + "  " + mark + " ${totals.get(mark) ?? 0}"; }
     print(said);
-    return if (how != "check" || (totals.get("=") ?? 0) + (totals.get("-") ?? 0) == files) 0 else 1;
+    if (how != "check") { return 0; }
+    Int matched = (totals.get("=") ?? 0) + (totals.get("-") ?? 0);
+    return if (files > 0 && matched == files && prover.lister.unknown.length == 0) 0 else 1;
 }
