@@ -478,7 +478,7 @@ record Pair<A, B> { a: A, b: B }
 enum Opt<T> { Some(T), None }
 class Store {
     var last: Result<Int, String>?;
-    fun put(row: Result<Int, String>): Void { print(row); }
+    fun put(row: Result<Int, String>): Void { this.last = row; }
 }
 fun read(n: Int): Result<Int, String> {
     if (n > 0) {
@@ -494,6 +494,7 @@ async fun later(n: Int): Result<Int, String> {
     return Ok(n);
 }
 var a: Result<Int, String> = Ok(1);
+a = Err("x");
 print(take(Ok(3)), take(Err("e")), take(a), take(read(1)));
 var list: List<Int> = [];
 var map: Map<String, Int> = {};
@@ -501,6 +502,8 @@ var results: List<Result<Int, String>> = [Ok(1), Err("n")];
 var named: Map<String, Result<Int, String>> = {"a": Ok(1), "b": Err("n")};
 results.add(Ok(4));
 results.add((Err("x")));
+results[0] = Err("y");
+named["c"] = Ok(4);
 fun count(xs: List<Int> = []): Int { return xs.length; }
 print(count([]), count());
 fun pick(n: Int): Result<Int, String> {
@@ -555,6 +558,83 @@ unknown() { echo "main.flet:$1 FLINT1002: Expression type '$2' contains Any; thi
     unknown 13:44 'Pair<Int, Result<Any, Any>>'; unknown 13:58 'Result<Any, String>'; unknown 13:61 Any
     unknown 14:27 Any; unknown 14:32 Any
 } | sort | only_ no-any-real
+
+# ---- a Result is thrown away in more places than a call that is a statement, and an assignment is none of them ----
+case_ must-use-result-everywhere '["must-use-result"]' '[]' on <<'EOF'
+fun save(): Result<Int, String> { return Ok(1); }
+fun maybe(): Result<Int, String>? { return null; }
+async fun load(): Result<Int, String> { return Ok(1); }
+fun row(x: Int): Result<Int, String> { return Ok(x); }
+fun each(f: fun(Int): Void): Void { f(1); }
+class Store {
+    fun save(): Result<Int, String> { return Ok(1); }
+    fun all(): Void { this.save(); }
+}
+var store: Store = Store();
+store.save();
+maybe();
+load();
+async fun run(): Void {
+    await load();
+    (await load());
+    for (i in 0..2) { await load(); }
+    if (true) await load() else save();
+    match (await load()) { Ok(v) => save(), Err(e) => { save(); } }
+    try { await load(); } finally { save(); }
+    load();
+}
+for (i in 0..2) { save(); }
+match (1) { 1 => save(), _ => { save(); } }
+if (true) save() else save();
+fun later(): Void { defer save(); }
+[1, 2].forEach(x -> save());
+[1, 2].map(x -> x + 1).forEach(row);
+[1, 2].forEach(x -> {
+    if (x == 1) { return; }
+    save();
+});
+each(x -> save());
+each(x -> { save(); });
+var typed: fun(): Void = () -> save();
+var held: fun(): Void = fun(): Void { save(); };
+EOF
+{
+    for at in 8:23 11:1 12:1 15:5 16:5 17:23 18:5 19:37 19:57 20:11 20:37 23:19 24:18 24:33 25:1 26:27 27:21 28:32 31:5 33:11 34:13 35:32 36:39; do
+        echo "main.flet:$at FLINT1006: A Result must be handled or propagated, not discarded."
+    done
+    for at in 13:1 21:5; do echo "main.flet:$at FLINT1006: The Result of this Future must be awaited, then handled or propagated, not discarded."; done
+} | sort | only_ must-use-result-everywhere
+case_ must-use-result-read '["must-use-result"]' '[]' on <<'EOF'
+fun save(): Result<Int, String> { return Ok(1); }
+async fun load(): Result<Int, String> { return Ok(1); }
+class Store {
+    var last: Result<Int, String>?;
+    fun keep(): Void { this.last = save(); }
+}
+var last: Result<Int, String> = save();
+last = save();
+var all: List<Result<Int, String>> = [1, 2].map(x -> save());
+all[0] = save();
+fun pass(): Result<Int, String> {
+    save()?;
+    return save();
+}
+async fun run(): Void {
+    last = await load();
+    var kept = await load();
+}
+// Ignored on purpose.
+var _ = save();
+_ = save();
+load().detach();
+fun later(): Void {
+    defer match (save()) { Ok(v) => null, Err(e) => null };
+    [1, 2].forEach(x -> { var _ = save(); });
+}
+// The value of a lambda is its caller's to read.
+var short: fun(): Result<Int, String> = () -> save();
+EOF
+only_ must-use-result-read < /dev/null
 
 # ---- run, build and test compile as check does ----
 run_ explicit-types-break fail run

@@ -28,7 +28,7 @@ import Compilation.Semantics.TypeAnalysisFacts.{TypeAnalysisFacts};
 import Compilation.SourceModuleGraph.{ConstantModuleBinding, ResolvedModuleImport, SourceModuleGraph, SourceModule};
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticEdit, FletDiagnosticFix, FletDiagnosticSeverity};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
-import Diagnostics.Hints.{Hint, ArgumentFacts, memberHint, argumentHint, unknownTypeHint, undefinedNameHint, stdModulesOf, fieldNameHint, nearestNames, deniedShortcutHint, lateFailureHint, rewriteSpan};
+import Diagnostics.Hints.{Hint, ArgumentFacts, memberHint, argumentHint, unknownTypeHint, undefinedNameHint, stdModulesOf, fieldNameHint, nearestNames, deniedShortcutHint, lateFailureHint, ignoredResultHint, rewriteSpan};
 import Host.FileSystem.{getFileName, lastIndexOf};
 import Host.Chars.{codeUnitsOf, isLetterOrDigit, isLetter};
 import Host.IntroSort.{introSort, introSortInts};
@@ -2593,17 +2593,15 @@ export class BytecodeCompiler {
     }
 
     fun compileExpressionStatement(statement: ExpressionStatementSyntax) {
-        FletValidationPolicy? validation = this.activeValidationPolicy();
-        if (validation != null && (validation as FletValidationPolicy).has("must-use-result") &&
-            FletTypeFacts.tryGetResultTypes(this.inferExpressionType(statement.expression)) != null) {
-            this.report("FLINT1006", "A Result must be handled or propagated, not discarded.", statement.expression.span());
-        }
+        Bool ignoresResult = this.reportIgnoredResult(statement.expression);
         if (this.childAccumulator != null) {
             this.compileChildExpression(statement);
             return;
         }
         this.validateDiscardedPersistentUpdate(statement);
-        this.reportIgnoredFuture(statement.expression);
+        if (!ignoresResult) {
+            this.reportIgnoredFuture(statement.expression);
+        }
         ExpressionSyntax expression = statement.expression;
         if (expression is AssignmentExpressionSyntax assignment) {
             this.compileAssignmentExpression(assignment, false);
@@ -2638,6 +2636,7 @@ export class BytecodeCompiler {
                 this.report("FLET1308", "Import name '${name}' conflicts with another symbol.", variable.identifier.span());
             } else {
                 this.report("FLET1201", "Variable '${name}' is already declared.", variable.identifier.span());
+                this.attachHint("FLET1201", variable.identifier.span(), this.ignoredAgainHint(variable, currentScope[name]));
             }
             this.compileVariableInitializer(variable);
             this.emitOp(OpCode.Pop, variable.span());
@@ -2865,6 +2864,7 @@ export class BytecodeCompiler {
                 this.report("FLET1308", "Import name '${name}' conflicts with another symbol.", variable.identifier.span());
             } else {
                 this.report("FLET1201", "Variable '${name}' is already declared.", variable.identifier.span());
+                this.attachHint("FLET1201", variable.identifier.span(), this.ignoredAgainHint(variable, currentScope[name]));
             }
             this.compileExpression(initializer);
             this.emitOp(OpCode.Pop, initializer.span());
@@ -4307,6 +4307,9 @@ export class BytecodeCompiler {
             this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), returnStatement.span());
         } else {
             this.noteExpectedType(returnExpression, this.currentReturnTypeName());
+            if ((this.currentFunction as FunctionBuilder).discardsValue) {
+                this.reportIgnoredResult(returnExpression);
+            }
             String expressionType = this.inferExpressionType(returnExpression);
             untyped = FletTypeFacts.getNonNullableTypeName(expressionType) == FletTypeFacts.any ||
                 (!declares && (expressionType == FletTypeFacts.nullType || expressionType == FletTypeFacts.void || expressionType.endsWith("?")));
@@ -4365,7 +4368,9 @@ export class BytecodeCompiler {
     }
 
     fun compileDeferStatement(deferStatement: DeferStatementSyntax) {
-        this.reportIgnoredFuture(deferStatement.expression);
+        if (!this.reportIgnoredResult(deferStatement.expression, "defer")) {
+            this.reportIgnoredFuture(deferStatement.expression);
+        }
         this.deferredScopes[this.deferredScopes.length - 1].add(deferStatement.expression);
     }
 
@@ -5184,6 +5189,7 @@ export class BytecodeCompiler {
             this.compileNameExpression(name);
         } else if (expression is AnonymousFunctionExpressionSyntax anonymous) {
             this.compileAnonymousFunction(anonymous);
+            this.functionBuilders[this.functionBuilders.length - 1].discardsValue = this.discardsValue(expectedType);
         } else if (expression is NamedArgumentSyntax named) {
             this.compileStrayNamedArgument(named);
         } else if (expression is ChildBlockSyntax childBlock) {
@@ -8690,13 +8696,13 @@ export class BytecodeCompiler {
         }
 
         this.compileExpression(memberAccess.receiver);
+        this.noteValidationElement(call, memberAccess);
         this.compileNativeArguments(call, callable?.memberInterface);
 
         if (candidates.length == 0) {
             this.reportMissingMember(memberName, NativeMemberKind.Method, memberAccess);
             return;
         }
-        this.noteValidationElement(call, memberAccess);
         this.checkListenGrant(candidates, call);
 
         Int argumentCount = call.arguments.length;
@@ -12195,6 +12201,58 @@ export class BytecodeCompiler {
     }
 
     // ------------------------------------------------------------------------------------------------------------
+    // Ignored Results
+    // ------------------------------------------------------------------------------------------------------------
+
+    /// Flint's `must-use-result`: FLINT1006 for an expression whose value is thrown away and is a Result, or a Future of
+    /// one. Whether it reported. `form`: how it is written, for ignoredResultHint.
+    fun reportIgnoredResult(expression: ExpressionSyntax, form: String = ""): Bool {
+        FletValidationPolicy? validation = this.activeValidationPolicy();
+        if (validation == null || !validation.has("must-use-result") || expression is AssignmentExpressionSyntax ||
+            expression is MemberAssignmentExpressionSyntax || expression is IndexAssignmentExpressionSyntax) {
+            return false;
+        }
+        return this.reportIgnoredResultOf(this.inferExpressionType(expression), expression, form);
+    }
+
+    /// The same for a value of the type `type`, that of `expression` or of the function it names.
+    fun reportIgnoredResultOf(type: String, expression: ExpressionSyntax, form: String = ""): Bool {
+        FletValidationPolicy? validation = this.activeValidationPolicy();
+        if (validation == null || !validation.has("must-use-result")) {
+            return false;
+        }
+        String? awaited = FletTypeFacts.tryGetFutureType(FletTypeFacts.getNonNullableTypeName(type));
+        List<String>? halves = FletTypeFacts.tryGetResultTypes(FletTypeFacts.getNonNullableTypeName(awaited ?? type));
+        if (halves == null) {
+            return false;
+        }
+        TextSpan span = expression.span();
+        this.report("FLINT1006", if (awaited == null) "A Result must be handled or propagated, not discarded."
+            else "The Result of this Future must be awaited, then handled or propagated, not discarded.", span);
+        List<String>? returned = FletTypeFacts.tryGetResultTypes(FletTypeFacts.getNonNullableTypeName(this.currentFunction?.returnType?.name() ?? ""));
+        TextSpan written = this.authorSpan(span);
+        this.attachHint("FLINT1006", span, ignoredResultHint(this.authorText(), written.start, written.end(),
+            if (awaited != null) "future" else if (expression is AwaitExpressionSyntax) "await" else form, returned != null && this.isTypeAssignableTo(halves[1], returned[1])));
+        return true;
+    }
+
+    /// The hint of a second `var _ = save();` in one block: `_ = save();`. Certain when neither says a type.
+    fun ignoredAgainHint(variable: VariableDeclarationSyntax, earlier: VariableSymbol): Hint? {
+        SyntaxToken? keyword = variable.keyword;
+        if (variable.identifier.text != "_" || keyword == null || variable.isTypeFirst()) {
+            return null;
+        }
+        TextSpan written = this.authorSpan(TextSpan.fromBounds(keyword.span().start, (variable.type?.span() ?? variable.identifier.span()).end()));
+        return lateFailureHint(this.authorText(), written.start, written.end(), "This block has its `_` already: write _ = ...; from the second one on.",
+            "_", earlier.typeName == null && variable.type == null);
+    }
+
+    /// Whether a function given where `type` is expected has a value that nothing reads: `fun(Int): Void`.
+    fun discardsValue(type: String?): Bool {
+        return type != null && FletTypeFacts.tryGetFunctionType(FletTypeFacts.getNonNullableTypeName(type))?[0] == FletTypeFacts.void;
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
     // Ignored Futures
     // ------------------------------------------------------------------------------------------------------------
 
@@ -12388,12 +12446,18 @@ export class BytecodeCompiler {
         }
 
         this.declareLoweredLocal(node.identifier.text, type, node.span());
+        if (node.discarded != null) {
+            this.reportIgnoredResultOf(type, node.discarded as ExpressionSyntax);
+        }
     }
 
     fun compileLoweredAwaitedValue(node: LoweredAwaitedValueStatementSyntax) {
         String type = this.awaitedValueTypes.get("${this.currentModule.source.sourceIndex}\n${node.rawName}") ?? FletTypeFacts.any;
         this.emitLoad(this.lookupLoweredName(node.rawName), node.span());
         this.declareLoweredLocal(node.name, type, node.span());
+        if (node.discarded != null) {
+            this.reportIgnoredResultOf(type, node.discarded as ExpressionSyntax);
+        }
     }
 
     fun declareLoweredLocal(name: String, type: String, span: TextSpan) {
@@ -24955,7 +25019,10 @@ export class BytecodeCompiler {
             }
             ChainFunction function = this.readChainFunction(call.arguments[0], input.length, stage, report);
             stage.function = function;
-            this.inferChainFunctionResult(function, input, report);
+            String result = this.inferChainFunctionResult(function, input, report);
+            if (report) {
+                this.reportIgnoredResultOf(result, function.inlineBody ?? function.argument, if (function.inlineBody == null) "function" else "");
+            }
             return true;
         }
         return false;
@@ -25662,6 +25729,7 @@ export class BytecodeCompiler {
                         }
                     }
                     this.compileAnonymousFunction(lambda, types);
+                    this.functionBuilders[this.functionBuilders.length - 1].discardsValue = stage.link.name == "forEach";
                 } else {
                     this.compileExpression(function.argument);
                 }
@@ -26381,6 +26449,8 @@ class CopyShape {
 }
 
 class FunctionBuilder {
+    /// A lambda whose value nothing reads, for `must-use-result`.
+    var discardsValue: Bool = false;
     var copySpan: TextSpan? = null;
     var copyOwner: ClassBuilder? = null;
     var exactCopy: Bool = false;

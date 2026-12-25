@@ -2712,6 +2712,8 @@ export class LoweredTypedDeclarationSyntax extends StatementSyntax {
     // Internal in C#, so that a walk over the tree's children skips it: not in properties().
     var typeSource: ExpressionSyntax;
     var initializer: ExpressionSyntax?;
+    /// The expression whose value this holds, when the source throws it away.
+    var discarded: ExpressionSyntax? = null;
 
     init(identifier: SyntaxToken, typeSource: ExpressionSyntax, initializer: ExpressionSyntax?) {
         this.identifier = identifier;
@@ -3016,6 +3018,8 @@ export class LoweredAwaitedValueStatementSyntax extends StatementSyntax {
     var name: String;
     var rawName: String;
     var spanValue: TextSpan;
+    /// The expression whose value this holds, when the source throws it away.
+    var discarded: ExpressionSyntax? = null;
 
     init(name: String, rawName: String, span: TextSpan) {
         this.name = name;
