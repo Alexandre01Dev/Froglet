@@ -1,8 +1,9 @@
 // Port of Froglet.Workbench/WorkbenchParser.cs.
 //
 // - The nodes C# keeps in dictionaries by reference have a number, given in the order they are made.
-// - Left out: the terminals tried at each token (ExpectedTerminal, Tried), read by an editor's completion only, and
-//   with them the `recover` flag, always true here.
+// - The terminals tried (ExpectedTerminal, Tried) are noted at the one token an editor asks about (`expectedAt`), not at
+//   each; a build asks about none. A parse recovers there too (C#'s `recover` flag is always true here), but what is
+//   tried while tokens are skipped, or in a lookahead, is not noted: it is not what may be written there.
 // - The label is not a parameter of a rule's parse, which never read it.
 import Workbench.Declaration.{LanguageDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression};
 import Workbench.WorkbenchLexer.{WorkbenchToken, WorkbenchTokenKind, WorkbenchDiagnostic, WorkbenchCodes};
@@ -56,6 +57,21 @@ export class CstNode {
     }
 }
 
+/// A terminal tried at a token: a literal's text, or a token's name, in the rule and under the label that ask for it.
+export class ExpectedTerminal {
+    var terminal: String = "";
+    var isLiteral: Bool = false;
+    var rule: String = "";
+    var label: String? = null;
+
+    init(terminal: String, isLiteral: Bool, rule: String, label: String?) {
+        this.terminal = terminal;
+        this.isLiteral = isLiteral;
+        this.rule = rule;
+        this.label = label;
+    }
+}
+
 /// What a rule matched at a token: where it ends (-1: nowhere) and its node.
 class RuleMatch {
     var end: Int = 0;
@@ -88,6 +104,10 @@ export class WorkbenchParser {
     /// A recovery's diagnostic is kept with its error node and reported only if the node is in the final tree: a
     /// recovery inside an alternative that fails later is speculative and says nothing about the file.
     var recovered: Map<Int, WorkbenchDiagnostic> = {};
+    /// The token whose terminals are noted, -1 for none, those tried there, and the rule being matched.
+    var asked: Int;
+    var tried: List<ExpectedTerminal> = [];
+    var rule: String = "";
 
     init(language: LanguageDeclaration, tokens: List<WorkbenchToken>, diagnostics: List<WorkbenchDiagnostic>) {
         this.language = language;
@@ -95,6 +115,16 @@ export class WorkbenchParser {
         this.diagnostics = diagnostics;
         this.farthest = -1;
         this.farthestExpected = Set<String>();
+        this.asked = -1;
+    }
+
+    /// The terminals the grammar tries at the token `index`, once each.
+    static fun expectedAt(language: LanguageDeclaration, tokens: List<WorkbenchToken>, index: Int): List<ExpectedTerminal> {
+        List<WorkbenchDiagnostic> unused = [];
+        WorkbenchParser parser = WorkbenchParser(language, tokens, unused);
+        parser.asked = index;
+        parser.matchRule(language.start, 0);
+        return parser.tried;
     }
 
     /// Parses the tokens from the start rule; null when the text does not match.
@@ -186,7 +216,10 @@ export class WorkbenchParser {
             return RuleMatch(-1, null);
         }
         List<CstElement> children = [];
+        String around = this.rule;
+        this.rule = name;
         Int end = this.evaluate(this.language.rules[name].body, position, children, null);
+        this.rule = around;
         this.depth -= 1;
         RuleMatch result = RuleMatch(-1, null);
         if (end >= 0) {
@@ -266,9 +299,7 @@ export class WorkbenchParser {
             return this.evaluate(labeled.item, position, output, labeled.label);
         }
         if (expression is LookaheadExpression lookahead) {
-            List<CstElement> unused = [];
-            Int end = this.evaluate(lookahead.item, position, unused, label);
-            return if ((end >= 0) == lookahead.positive) position else -1;
+            return if ((this.matchAside(lookahead.item, position, label) >= 0) == lookahead.positive) position else -1;
         }
         return -1;
     }
@@ -326,6 +357,9 @@ export class WorkbenchParser {
                 }
                 this.farthestExpected.add(if (isLiteral) "'" + terminal + "'" else terminal);
             }
+            if (position == this.asked) {
+                this.noteTried(terminal, isLiteral, label);
+            }
             return -1;
         }
         if (atEnd) {
@@ -371,7 +405,7 @@ export class WorkbenchParser {
             var skip = current;
             List<CstElement> skipped = [];
             while (skip < this.tokens.length - 1) {
-                if (skip > current && this.follows(follow, skip, label)) {
+                if (skip > current && this.matchAside(follow, skip, label) >= 0) {
                     break;
                 }
                 WorkbenchToken token = this.tokens[skip];
@@ -391,6 +425,32 @@ export class WorkbenchParser {
             count += 1;
         }
         return if (count >= repetition.minimum) current else -1;
+    }
+
+    /// Matches `expression` at a token for a question only: nothing is kept of it, and no terminal it tries is noted.
+    fun matchAside(expression: GrammarExpression, position: Int, label: String?): Int {
+        List<CstElement> unused = [];
+        Int asked = this.asked;
+        if (asked < 0) {
+            return this.evaluate(expression, position, unused, label);
+        }
+        // A rule matched here is known afterwards, and would not be tried again where its terminals count.
+        Map<String, Map<Int, RuleMatch>> known = this.ruleMatches;
+        this.ruleMatches = Map<String, Map<Int, RuleMatch>>();
+        this.asked = -1;
+        Int end = this.evaluate(expression, position, unused, label);
+        this.asked = asked;
+        this.ruleMatches = known;
+        return end;
+    }
+
+    fun noteTried(terminal: String, isLiteral: Bool, label: String?) {
+        for (one in this.tried) {
+            if (one.terminal == terminal && one.isLiteral == isLiteral && one.rule == this.rule && one.label == label) {
+                return;
+            }
+        }
+        this.tried.add(ExpectedTerminal(terminal, isLiteral, this.rule, label));
     }
 
     /// Whether what follows a repetition matches at a token.
