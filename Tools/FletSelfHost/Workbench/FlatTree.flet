@@ -89,7 +89,7 @@ export class FlatTree {
         Int node = this.node(element);
         List<Int> found = [];
         Int first = this.cells[node - 2] % markToken;
-        var end = node - 2;
+        var end: Int = node - 2;
         while (end > first) {
             Int cell = this.cells[end - 1];
             if (cell < 0) {
