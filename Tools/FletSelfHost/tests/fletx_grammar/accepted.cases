@@ -8,7 +8,7 @@ export fun App(): Node {
     </main>;
 }
 const one = <p></p>
-const two = [<b>1</b>, <i>2</i>]
+const two = [<b>1</b>, <i>2</i>];
 <div/>
 ==== text
 const a = <p> one

@@ -4,9 +4,9 @@ needs Expression, Range, Name, NEWLINE
 tokens {
     keywords "for" "in" as keyword
     keywords "(" ")"
+    words "key" as keyword
 }
-mode contextual { keywords "key" as keyword }
 rules {
     MarkupHole /= MarkupFor
-    MarkupFor = "for" "(" name:Name "in" (Range / items:Expression) ")" (NEWLINE* "key" "(" NEWLINE* key:Expression NEWLINE* ")")? NEWLINE* body:Expression
+    MarkupFor = "for" ^ "(" name:Name "in" (Range / items:Expression) ")" (NEWLINE* "key" "(" NEWLINE* key:Expression NEWLINE* ")")? NEWLINE* body:Expression
 }

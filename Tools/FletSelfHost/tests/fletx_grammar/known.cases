@@ -1,3 +1,8 @@
 Texts that they do not read alike, and why.
 ==== A FLET1914: names that differ
 const a = <p></b>
+==== A FLET1102: markup on the line after a value, where today's lexer still compares
+const a = [1]
+<div/>
+==== R FLW1001: a `<` after a name and a blank, needs.md point 1
+const a = n <limit;

@@ -159,7 +159,7 @@ export class MarkupLister extends GrammarLister {
             CstElement last = node.children[node.children.length - 1];
             if (node.children.length == 1) {
                 this.out.add("flag", start, end);
-            } else if (this.tokenOf(first).name == "EVENT_CALL") {
+            } else if (this.tokenOf(first).name == "LISTENER_OPEN") {
                 this.out.add("listener", start, end);
                 this.out.add("LiteralExpression", this.startOfElement(node.children[1]), this.tokenOf(node.children[1]).span.end());
             } else if (last.isToken()) {

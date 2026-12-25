@@ -1,0 +1,17 @@
+include std.dom;
+
+export fun App(): Node {
+    state flies: Int = 2
+    state names = ["Ada", "Bo"]
+    derived double = flies * 2
+    return <main id="pond" class={"blue"}>
+        <button id="more" onClick={fun(e: Event) { flies += 1; }}>One more</button>
+        <p>{flies} flies &amp; {double} wings, it's "enough"</p>
+        {if (flies > 2) <b>A feast</b> else <i>Hungry</i>}
+        <ul>{for (name in names) key(name) <Frog name={name}/>}</ul>
+    </main>
+}
+
+export fun Frog(name: String): Node {
+    return <li>{name}, a frog</li>
+}

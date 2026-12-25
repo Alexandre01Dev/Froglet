@@ -7,5 +7,5 @@ tokens {
 }
 rules {
     MarkupHole /= MarkupIf
-    MarkupIf = "if" "(" NEWLINE* test:Expression NEWLINE* ")" NEWLINE* then:Expression (NEWLINE* "else" NEWLINE* other:Expression)?
+    MarkupIf = "if" ^ "(" NEWLINE* test:Expression NEWLINE* ")" NEWLINE* then:Expression (NEWLINE* "else" NEWLINE* other:Expression)?
 }

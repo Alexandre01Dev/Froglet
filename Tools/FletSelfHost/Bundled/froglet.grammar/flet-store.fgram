@@ -1,16 +1,14 @@
 // `store { rows: List<Row> = [] … }`, at the top of a file: state that other files read with `rows()` and write with `setRows(…)`.
 needs Expression, Type, Name, Separators
-include "flet-braces.fgram"
 
 tokens {
     keywords "=" as operator
-    keywords ":" ","
+    keywords ":" "," "{" "}"
+    words "store" as keyword
 }
-mode contextual { keywords "store" as keyword }
 rules {
     ModuleItem /= Store
-    StatementStart /= "store" "{"
-    Store = "store" "{" StoreSeparators? (fields:StoreField (StoreSeparators / &"}"))* "}"
+    Store = "store" "{" ^ StoreSeparators? (fields:StoreField % StoreSeparators StoreSeparators?)? "}"
     StoreField = name:Name ":" type:Type "=" value:Expression
     StoreSeparators = (Separators / ",")+
 }
