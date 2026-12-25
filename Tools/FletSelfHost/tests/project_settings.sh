@@ -60,6 +60,11 @@ printf 'fun save(): Result<Int, String> { return Ok(1); }\nsave();\n' > main.fle
 printf 'project settings {\n    include std\n    features { flint.results = [declarative] }\n}\n' > project.pad
 results results-on 1 "error FLINT1006: A Result must be handled or propagated, not discarded."
 results results-help 1 "ignore it on purpose with var _ = save();"
+printf 'fun save(): Result<Int, String> { return Ok(1); }\nfun all(): Result<Int, String> {\n    save();\n    return Ok(2);\n}\n' > main.flet
+results results-write 1 "= write: save()?;"
+printf 'fun save(): Result<Int, String> { return Ok(1); }\nvar _ = save();\n' > main.flet
+results results-on-purpose 0 OK
+printf 'fun save(): Result<Int, String> { return Ok(1); }\nsave();\n' > main.flet
 printf 'project settings {\n    include std\n}\n' > project.pad
 results results-off 0 OK
 printf 'project settings {\n    include std\n    features { flint.result = [declarative] }\n}\n' > project.pad
