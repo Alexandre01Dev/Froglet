@@ -16,12 +16,12 @@ language froglet {
 
 tokens { }
 
-include "flet-text.fgram"
-include "flet-expressions.fgram"
-include "flet-types.fgram"
-include "flet-declarations.fgram"
-include "flet-statements.fgram"
-include "flet-module.fgram"
+include "froglet/text/flet-text.fgram"
+include "froglet/expressions/flet-expressions.fgram"
+include "froglet/types/flet-types.fgram"
+include "froglet/declarations/flet-declarations.fgram"
+include "froglet/statements/flet-statements.fgram"
+include "froglet/declarations/flet-module.fgram"
 
 // A .flet file may itself be the output of a lowering. Languages using just flet-name keep the usual name checks.
 lower { GENERATED_NAME = "{text}" }

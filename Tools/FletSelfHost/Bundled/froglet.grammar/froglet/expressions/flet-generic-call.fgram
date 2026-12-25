@@ -1,6 +1,6 @@
 // `Set<Int>()`, `json.decode<User>(text)`: a call that gives its type arguments.
 needs Argument, Name
-include "flet-optional-type.fgram"
+include "../types/flet-optional-type.fgram"
 
 tokens {
     keywords "(" ")" "," "."

@@ -42,8 +42,16 @@ function ConvertTo-PieceString([string]$Text) {
 }
 $grammar = Join-Path $selfHost 'Bundled\froglet.grammar'
 $utf8 = [System.Text.UTF8Encoding]::new($false)
-[string[]]$files = @(Get-ChildItem -LiteralPath $grammar -File -Force |
-    Where-Object { $_.Name -clike '*.fgram' -and !$_.Name.StartsWith('.') } | ForEach-Object { $_.Name })
+$paths = [System.Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+Get-ChildItem -LiteralPath $grammar -File -Recurse -Force | ForEach-Object {
+    $relative = $_.FullName.Substring($grammar.Length + 1).Replace('\', '/')
+    if ($_.Name -clike '*.fgram' -and $relative -notmatch '(^|/)\.') {
+        if ($relative -match '[\t\n]') { throw "Invalid grammar path: $relative" }
+        if ($paths.ContainsKey($_.Name)) { throw "Duplicate grammar piece: $($_.Name)" }
+        $paths.Add($_.Name, $relative)
+    }
+}
+[string[]]$files = @($paths.Keys)
 [Array]::Sort($files, [StringComparer]::Ordinal)
 $names = @()
 $pieces = @(
@@ -53,10 +61,16 @@ $pieces = @(
     foreach ($file in $files) {
         $name = ConvertTo-PieceString $file
         $names += $name
-        $text = [System.IO.File]::ReadAllText((Join-Path $grammar $file), $utf8)
+        $text = [System.IO.File]::ReadAllText((Join-Path $grammar $paths[$file]), $utf8)
         "    if (name == $name) {"
         "        return $(ConvertTo-PieceString $text);"
         '    }'
+    }
+    '    return null;'
+    '}'
+    'export fun shippedPiecePath(name: String): String? {'
+    foreach ($file in $files) {
+        "    if (name == $(ConvertTo-PieceString $file)) { return $(ConvertTo-PieceString $paths[$file]); }"
     }
     '    return null;'
     '}'

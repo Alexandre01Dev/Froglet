@@ -21,6 +21,7 @@ import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
 import Workbench.Catalog.{WorkbenchLanguageEntry, readLanguageEntry};
+import Workbench.ShippedPieces.{shippedPiecePath};
 import Workbench.FgramEditor.{FgramBlock, FgramColour, FgramFault, FgramFroglet, FgramSplice, FgramHover, FgramIndex, FgramItem, FgramKind, FgramMark, FgramName, FgramOffer, FgramOffers, FgramToken, faultsOf, fgramColours, fgramCompletion, fgramDefinitions, fgramFolds, fgramHover, fgramNameProblem, fgramReferences, fgramRenamed, fgramRenames, readIndex, templatesOf};
 import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.FgramAssembler.{readFgram};
@@ -106,10 +107,11 @@ fun grammarsFor(path: String, open: Map<String, String>): Map<String, String> {
 /// A shipped piece is embedded in frog. A location needs a real file with that very text.
 fun shippedPath(source: FgramSource): String? {
     String? root = findRepoRootFrom(environmentVariable("FROG_REPO_ROOT")) ?? findRepoRootFrom(frogFolder());
-    if (root == null) {
+    String? relative = shippedPiecePath(source.path);
+    if (root == null || relative == null) {
         return null;
     }
-    String path = combineAll([root, "Tools", "FletSelfHost", "Bundled", "froglet.grammar", source.path]);
+    String path = combineAll([root, "Tools", "FletSelfHost", "Bundled", "froglet.grammar", relative]);
     return if (readTextAlone(path) == source.text) path else null;
 }
 

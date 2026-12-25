@@ -23,6 +23,16 @@ def run(*args, fail=None):
 def by_name(entries):
     return {item["name"]: item for item in entries}
 
+# Direct reads must use the source tree, even when frog embeds a different revision.
+bundled = root / "Tools/FletSelfHost/Bundled/froglet.grammar"
+assert {p.stem for p in bundled.glob("*.fgram")} == {"core", "froglet", "fletx", "moss"}
+for language, sample in [("froglet", "froglet/statements/flet-if.fgram"),
+                         ("fletx", "fletx/markup/flet-markup.fgram"),
+                         ("moss", "moss/values/moss-function.fgram")]:
+    disk = json.loads(run("doc", bundled / (language + ".fgram"), "--json"))
+    assert sample in disk["pieces"] and all((bundled / path).is_file() for path in disk["pieces"])
+print("ok   direct reads of the bundled grammar tree")
+
 page = run("doc", grammar)
 assert page.startswith("# tally\n")
 assert 'Total = "total" value:Calculation' in page and '"show"' not in page

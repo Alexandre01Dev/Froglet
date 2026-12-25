@@ -369,10 +369,12 @@ class FgramAssembler {
     /// The file an include names, or null once a problem says why it cannot be read.
     fun fileOf(line: FgramInclude, source: FgramSource): FgramFile? {
         String path = line.path.text;
-        String? shipped = if (path.contains("/")) null else shippedPiece(path);
+        // Bundled files use relative paths on disk. Their basenames are unique in the embedded catalog.
+        String key = if (source.isShipped) getFileName(path) else path;
+        String? shipped = if (key.contains("/")) null else shippedPiece(key);
         if (source.isShipped) {
             if (shipped != null) {
-                return this.pieceFile(path, shipped, true, line, source);
+                return this.pieceFile(key, shipped, true, line, source);
             }
             this.problemAt(source, line.path.at, "frog ships no piece named \"" + path + "\"");
             return null;

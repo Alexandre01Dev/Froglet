@@ -6,10 +6,10 @@ extends "froglet.fgram"
 
 tokens { }
 
-include "flet-markup-less.fgram"
-include "flet-markup-if.fgram"
-include "flet-markup-for.fgram"
-include "flet-markup.fgram"
-include "flet-state.fgram"
-include "flet-effect.fgram"
-include "flet-store.fgram"
+include "fletx/markup/flet-markup-less.fgram"
+include "fletx/markup/flet-markup-if.fgram"
+include "fletx/markup/flet-markup-for.fgram"
+include "fletx/markup/flet-markup.fgram"
+include "fletx/reactivity/flet-state.fgram"
+include "fletx/reactivity/flet-effect.fgram"
+include "fletx/reactivity/flet-store.fgram"
