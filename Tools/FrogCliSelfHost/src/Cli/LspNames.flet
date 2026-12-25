@@ -20,7 +20,7 @@ import Html.HtmlModule.{HtmlPageMember};
 import Cli.Install.{plural};
 import Cli.LspForeign.{wordIn};
 import Cli.LspSymbols.{Declaration, DeclarationKind, ModuleUse, overloadsOf, declarationFor, declarationText, identifierAt, isFunctionKind, isValueKind, nameTokenOf, pathTo, spansNamed, containsOffset};
-import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, builtInTypes, declaredHover, hoverJson, isTypeKind};
+import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, builtInTypes, declaredHover, hoverJson, isTypeKind, placeIn};
 import Cli.LspModules.{modulesNamedBy};
 import Cli.LspOverloads.{overloadCalled};
 import Cli.LspTypes.{MemberItem, broughtName, classBehind, declarationItem, detailOf, documentationOf, dotBefore, memberAt, membersOfType, moduleBehind, offeredBy, typeDeclaration, typeOfExpression, libraryItem};
@@ -592,9 +592,10 @@ export fun placesOfItem(item: MemberItem, workspace: LspWorkspace): List<Project
     }
     Declaration? d = item.declaration;
     String? origin = holder.generatedFrom;
-    if (origin == null) {
-        if (d != null && !holder.path.startsWith("<")) {
-            hits.add(ProjectHit(holder.path, holder.source, d.nameSpan));
+    if (origin == null || holder.lowered != null) {
+        ProjectHit? declared = if (d == null || holder.path.startsWith("<")) null else placeIn(holder, d.nameSpan);
+        if (declared != null) {
+            hits.add(declared);
         }
         return hits;
     }
@@ -646,7 +647,10 @@ export fun definitionsAt(file: ParsedFile, offset: Int, files: List<String>, wor
     }
     Declaration? local = target.local;
     if (local != null) {
-        hits.add(ProjectHit(file.path, file.source, local.nameSpan));
+        ProjectHit? declared = placeIn(file, local.nameSpan);
+        if (declared != null) {
+            hits.add(declared);
+        }
         return hits;
     }
     NamedModule? module = target.module;
@@ -666,16 +670,23 @@ fun guessedDeclarations(file: ParsedFile, target: NameTarget, files: List<String
         if (other == null || !other.text.contains(target.name)) {
             continue;
         }
+        List<Declaration> found = [];
         for (d in other.declarations) {
             if (!target.isUnknownMember && d.name == target.name && d.isExported) {
-                hits.add(ProjectHit(other.path, other.source, d.nameSpan));
+                found.add(d);
             }
             if (target.isUnknownMember && isTypeKind(d.kind)) {
                 for (child in d.children) {
                     if (child.name == target.name && child.kind != DeclarationKind.Constructor) {
-                        hits.add(ProjectHit(other.path, other.source, child.nameSpan));
+                        found.add(child);
                     }
                 }
+            }
+        }
+        for (d in found) {
+            ProjectHit? place = placeIn(other, d.nameSpan);
+            if (place != null) {
+                hits.add(place);
             }
         }
     }
@@ -748,16 +759,29 @@ export fun usesOf(file: ParsedFile, target: NameTarget, files: List<String>, wor
             NameTarget found = targetOf(other, target.name, span, workspace);
             String identity = identityOf(found, other);
             Bool same = if (identity == "" || wanted == "") found.isUnknownMember == member && (member || other == file) else identity == wanted;
-            if (same) {
-                hits.add(ProjectHit(other.path, other.source, span));
+            ProjectHit? place = if (same) placeIn(other, span, true) else null;
+            if (place != null && other.lowered == null) {
+                hits.add(place);
+            } else if (place != null) {
+                addOnce(hits, place);
             }
         }
     }
     MemberItem? item = target.item;
     if (item != null && item.file?.generatedFrom != null) {
         for (hit in placesOfItem(item, workspace)) {
-            hits.add(hit);
+            addOnce(hits, hit);
         }
     }
     return hits;
+}
+
+/// A word that a grammar writes twice in the Froglet of its file is one place.
+export fun addOnce(hits: List<ProjectHit>, hit: ProjectHit) {
+    for (one in hits) {
+        if (one.path == hit.path && one.span == hit.span) {
+            return;
+        }
+    }
+    hits.add(hit);
 }

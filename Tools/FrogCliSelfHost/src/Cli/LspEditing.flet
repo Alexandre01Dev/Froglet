@@ -7,7 +7,7 @@ import Text.TextSpan.{TextSpan};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Text.TextPosition.{TextPosition};
-import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, ExpressionSyntax, StatementSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, InteropDirectiveSyntax};
+import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, ExpressionSyntax, StatementSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, InteropDirectiveSyntax, TypeReferenceSyntax};
 import Host.FileSystem.{getDirectoryName, getFullPath, combine, endsWithIgnoreCase, separator, lastIndexOf, getFileName, fileExists};
 import Host.Files.{listDir, readTextAlone};
 import Diagnostics.FixTable.{splitOn, isWordChar};
@@ -23,6 +23,7 @@ import Cli.Json.{JsonValue};
 import Cli.LspJson.{member, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
 import Cli.LspDocuments.{rangeJson, offsetIn};
 import Cli.LspSymbols.{Declaration, DeclarationKind, ModuleUse, overloadsOf, flatten, inScopeAt, pathTo, identifierAt};
+import Cli.LspLanguageFiles.{languagesFor};
 import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, isTypeKind, builtInTypes};
 import Cli.LspModules.{importFoldersOf, moduleNamed, modulesNamedBy, modulesSeenBy};
 import Cli.LspOverloads.{overloadFor, parameterName};
@@ -36,9 +37,19 @@ fun keywords(): List<String> {
     return ["var", "const", "ref", "if", "else", "while", "for", "in", "is", "break", "continue", "defer", "using", "try", "catch", "finally", "throw", "fun", "return", "on", "event", "emit", "import", "include", "use", "as", "exclude", "export", "abstract", "static", "override", "class", "struct", "interface", "extends", "extern", "handle", "init", "private", "readonly", "this", "super", "true", "false", "null", "match", "record", "enum"];
 }
 
+/// The names that a word of a language with a grammar can be: of those of the program and of what it names, not of the words,
+/// the types and the functions that every Froglet program knows.
+export class NameFilter {
+    fun takes(name: String): Bool {
+        return true;
+    }
+}
+
 /// The completion items built so far, one per kind and label.
-class Completions {
+export class Completions {
     var items: List<String> = [];
+    /// Null for Froglet.
+    var filter: NameFilter? = null;
     var seen: Map<String, Bool> = {};
     /// How the editor shows a name that cannot be used struck out: 1 a tag, 2 the older `deprecated`, 0 not at all.
     var strikes: Int = 0;
@@ -46,7 +57,7 @@ class Completions {
     var isCut = false;
 
     fun add(label: String, kind: Int, detail: String?, documentation: String?, sortText: String?) {
-        if (label.length == 0) {
+        if (label.length == 0 || !(this.filter?.takes(label) ?? true)) {
             return;
         }
         String key = str(kind) + ":" + label;
@@ -63,6 +74,18 @@ class Completions {
         }
         if (sortText != null) {
             fields.add(stringField("sortText", sortText as String));
+        }
+        this.items.add(jsonObject(fields));
+    }
+
+    /// A word of a language that says itself what may be written: `insert` is what is written, when it is not the label.
+    fun offer(label: String, kind: Int, detail: String, insert: String?, sortText: String) {
+        List<String> fields = [stringField("label", label), intField("kind", kind), stringField("sortText", sortText)];
+        if (detail != "") {
+            fields.add(stringField("detail", detail));
+        }
+        if (insert != null) {
+            fields.add(stringField("insertText", insert));
         }
         this.items.add(jsonObject(fields));
     }
@@ -241,6 +264,24 @@ export fun completionJson(file: ParsedFile, offset: Int, workspace: LspWorkspace
     Bool statementStart = before == "" || before == "{" || before == "}" || before == ";" || before == "\n" || before == "\r" || trimmedLine.length == 0;
     valuesInScope(file, at, workspace, found, statementStart, text.substring(start, at - start));
     return found.json();
+}
+
+/// The names that may be written at `start`, a place of the Froglet that a file of another language becomes, where a word of
+/// that language stands: the members of what is before it, the types, or the names in scope.
+export fun namesAt(file: ParsedFile, start: Int, workspace: LspWorkspace, found: Completions) {
+    String text = file.text;
+    if (previousCharacter(text, start) == ".") {
+        Receiver? receiver = receiverBeforeDot(file, previousCharacterAt(text, start), workspace);
+        found.members(if (receiver == null) membersBefore(file, start, workspace) else membersOfReceiver(file, receiver, workspace), workspace, "0", "");
+        return;
+    }
+    for (node in pathTo(file.tree.root, start)) {
+        if (node is TypeReferenceSyntax) {
+            typesInScope(file, workspace, found);
+            return;
+        }
+    }
+    valuesInScope(file, start, workspace, found, false, "");
 }
 
 /// The members of what is before the dot when it is not a chain of names: `(x as Point).`.
@@ -473,6 +514,12 @@ fun filesInString(file: ParsedFile, workspace: LspWorkspace, found: Completions,
                 extensions.add(extension);
             }
         }
+        Map<String, List<String>> own = languagesFor(file.path, workspace.host);
+        for (id in own) {
+            for (extension in own[id]) {
+                extensions.add("." + extension);
+            }
+        }
         filesUnder(file, found, extensions, before.substring(9));
         return;
     }
@@ -641,7 +688,7 @@ fun isTypePosition(text: String, start: Int): Bool {
 
 /// The types a file can name: the built-in ones, its own, those of its imports and includes, the library's.
 fun typesInScope(file: ParsedFile, workspace: LspWorkspace, found: Completions) {
-    for (name in builtInTypes()) {
+    for (name in if (found.filter != null) List<String>() else builtInTypes()) {
         found.add(name, 22, null, null, "2" + name);
     }
     for (d in flatten(file.declarations)) {
@@ -661,6 +708,9 @@ fun typesInScope(file: ParsedFile, workspace: LspWorkspace, found: Completions) 
         if (alias != null) {
             found.add(alias, if (named.single == "") 9 else 7, named.written, null, "1" + alias);
         }
+    }
+    if (found.filter != null) {
+        return;
     }
     for (name in workspace.typeNames) {
         found.add(name, 7, null, "*native*", "3" + name);
@@ -725,6 +775,9 @@ fun valuesInScope(file: ParsedFile, offset: Int, workspace: LspWorkspace, found:
             }
         }
         found.members(brought, workspace, "2", typed);
+    }
+    if (found.filter != null) {
+        return;
     }
     for (name in workspace.globals) {
         LibraryEntry entry = workspace.globals[name];

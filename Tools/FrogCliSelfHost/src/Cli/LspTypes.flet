@@ -12,8 +12,8 @@ import Host.FileSystem.{getFileName, lastIndexOf};
 import Html.HtmlModule.{HtmlModuleResult, HtmlPageMember};
 import Foreign.ForeignModel.{ForeignModule, ForeignSkipped, ForeignPlace, foreignMaker};
 import Foreign.ForeignUnit.{ForeignUnit};
-import Cli.LspSymbols.{ModuleUse, Declaration, DeclarationKind, containsOffset, declarationFor, documentationAt, isValueKind};
-import Cli.LspNavigation.{NamedModule, ParsedFile, LspWorkspace, LibraryEntry, isTypeKind, baseTypeName, inferType, builtInTypes};
+import Cli.LspSymbols.{ModuleUse, Declaration, DeclarationKind, containsOffset, declarationFor, isValueKind};
+import Cli.LspNavigation.{commentOf, NamedModule, ParsedFile, LspWorkspace, LibraryEntry, isTypeKind, baseTypeName, inferType, builtInTypes};
 import Cli.LspModules.{modulesNamedBy, modulesSeenBy};
 
 /// One name of a receiver chain: called (`f()`), indexed (`xs[0]`) or neither.
@@ -486,7 +486,7 @@ export fun documentationOf(item: MemberItem): String? {
     if (d == null || file == null) {
         return item.documentation;
     }
-    String written = documentationAt(file.source, d.fullSpan.start);
+    String written = commentOf(file, d);
     return if (written == "") item.documentation else written;
 }
 

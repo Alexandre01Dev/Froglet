@@ -911,9 +911,11 @@ fun isLetterText(c: String): Bool {
 
 // ---- semantic tokens ----
 
-/// The legend of the token types, in the order the encoded data refers to them (the C# server's).
+/// The legend of the token types, in the order the encoded data refers to them: Froglet's (the C# server's order), then the
+/// other standard ones, which a grammar can give its words (`as comment`).
 export fun tokenTypeLegend(): List<String> {
-    return ["keyword", "string", "number", "operator", "function", "method", "class", "interface", "variable", "parameter", "property", "namespace"];
+    return ["keyword", "string", "number", "operator", "function", "method", "class", "interface", "variable", "parameter", "property", "namespace",
+        "type", "enum", "struct", "typeParameter", "enumMember", "event", "macro", "modifier", "comment", "regexp", "decorator", "label"];
 }
 
 fun typeIndexOf(kind: DeclarationKind): Int {

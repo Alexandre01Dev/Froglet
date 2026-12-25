@@ -1,0 +1,89 @@
+// Which files are of a language with a grammar, for `frog lsp`, as the compiler tells them (SourceModuleGraph.flet): the
+// extension that the project gives a grammar (`languages { nu = "nu.fgram" }` in project.pad), or that a language installed
+// claims (a language.json with its .fgram). A grammar is read as it is saved, never as an editor holds it: half written, it
+// would refuse every open file of its language at each key.
+import Cli.LspLowered.{LoweredSource};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Foreign.ForeignModel.{foreignLanguageOf};
+import Host.FileSystem.{combine, endsWithIgnoreCase, getExtension, getFileNameWithoutExtension, getFullPath};
+import Hosting.FletHost.{FletHost, LanguageFinder};
+import ProjectSystem.FletModularity.{FletModularity};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
+import Workbench.Catalog.{GrammarFile, WorkbenchLanguageEntry, dataLanguages, loadGrammar, localGrammar};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.FgramReader.{FgramProblem};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Text.SourceText.{SourceText};
+
+/// The language of a file, and the grammar that says it.
+export class LanguageSeen {
+    var id: String;
+    var grammar: GrammarFile;
+    /// The .fgram file, or "" for a language of data, which has none.
+    var grammarPath: String;
+    /// Whether it is an installed language, not one the project names: its files are no entry of a program.
+    var isInstalled: Bool;
+
+    init(id: String, grammar: GrammarFile, grammarPath: String, isInstalled: Bool) {
+        this.id = id;
+        this.grammar = grammar;
+        this.grammarPath = grammarPath;
+        this.isInstalled = isInstalled;
+    }
+}
+
+export fun isGrammar(path: String): Bool {
+    return endsWithIgnoreCase(path, ".fgram");
+}
+
+/// The language that a file named `path` is of, or null: Froglet's own, those Froglet calls, a page and a sheet are not of
+/// one, unless the project says so.
+export fun languageSeen(path: String, host: FletHost?): LanguageSeen? {
+    String extension = getExtension(path).toLower();
+    if (["", ".flet", ".fletx", ".fleti", ".pad", ".fgram"].contains(extension)) {
+        return null;
+    }
+    FletSyntaxSettings settings = FletSyntaxSettings.discover(path, DiagnosticBag());
+    String root = settings.projectDirectory ?? "";
+    String? own = settings.modularity.languageOf(path);
+    if (own != null) {
+        Bool isData = dataLanguages().contains(own);
+        return LanguageSeen(if (isData) own else getFileNameWithoutExtension(own), localGrammar(root, own, [extension]), if (isData) "" else getFullPath(combine(root, own)), false);
+    }
+    if ([".html", ".htm", ".css", ".moss", ".dew"].contains(extension) || foreignLanguageOf(path) != null || host?.languageOf(path) != null) {
+        return null;
+    }
+    for (entry in host?.languageFinder?.languagesSeenFrom(settings.projectDirectory) ?? List<WorkbenchLanguageEntry>()) {
+        for (one in entry.extensions) {
+            if (one.toLower() == extension) {
+                return LanguageSeen(entry.id, loadGrammar(entry), entry.grammarPath, true);
+            }
+        }
+    }
+    return null;
+}
+
+/// The languages that the files of the project of `path` may be of: their ids, and the extensions of each, without the dot.
+export fun languagesFor(path: String, host: FletHost?): Map<String, List<String>> {
+    Map<String, List<String>> found = {};
+    FletSyntaxSettings settings = FletSyntaxSettings.discover(path, DiagnosticBag());
+    for (extension in settings.modularity.languages) {
+        String module = settings.modularity.languages[extension];
+        String id = if (dataLanguages().contains(module)) module.substring(8) else getFileNameWithoutExtension(module);
+        List<String> known = found.get(id) ?? List<String>();
+        known.add(extension.substring(1));
+        found[id] = known;
+    }
+    for (entry in host?.languageFinder?.languagesSeenFrom(settings.projectDirectory) ?? List<WorkbenchLanguageEntry>()) {
+        List<String> known = found.get(entry.id) ?? List<String>();
+        for (extension in entry.extensions) {
+            if (![".html", ".htm", ".css", ".moss"].contains(extension.toLower())) {
+                known.add(extension.substring(1));
+            }
+        }
+        if (known.length > 0) {
+            found[entry.id] = known;
+        }
+    }
+    return found;
+}

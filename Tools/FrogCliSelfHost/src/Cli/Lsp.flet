@@ -10,7 +10,7 @@ import Host.InputLog.{Observation, observeInto};
 import Foreign.ForeignModel.{announcedLanguages, ForeignLanguage, ForeignModule};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignUnitSource};
 import Cli.LspForeign.{KeptForeignUnits, stillObserved};
-import Host.FileSystem.{currentDirectory, combine, endsWithIgnoreCase, getFileName, getFullPath};
+import Host.FileSystem.{currentDirectory, combine, endsWithIgnoreCase, getDirectoryName, getFileName, getFullPath};
 import Hosting.FletHost.{FletHost};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.SourceText.{SourceText};
@@ -18,17 +18,22 @@ import Cli.Json.{JsonValue, parseJson};
 import Cli.Framing.{writeMessage};
 import Cli.LspJson.{member, memberAt, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
 import Cli.LspDocuments.{LspDocument, uriToPath, pathToUri, offsetIn, rangeJson};
-import Cli.LspNavigation.{NamedModule, LspWorkspace, ParsedFile, ProjectHit, documentSymbolsJson, foldingRangesJson, semanticTokensJson, semanticTokensLegendJson, locationJson};
+import Cli.LspNavigation.{LanguageFile, NamedModule, LspWorkspace, ParsedFile, ProjectHit, documentSymbolsJson, foldingRangesJson, semanticTokensJson, semanticTokensLegendJson, locationJson};
 import Cli.LspNames.{NameTarget, targetAt, hoverAnswer, definitionsAt, typeDefinitionsAt, usesOf, placesOfItem};
-import Cli.LspModules.{importRootOf, modulesNamedBy, modulesSeenBy, namesBrought};
+import Cli.LspModules.{importRootOf, modulesNamedBy, modulesSeenBy, namesBrought, pathFile};
 import Cli.LspTypes.{MemberItem, offeredBy};
-import Cli.LspRename.{RenameEdit, renameEdits, renameTargetRefusal};
+import Cli.LspGrammars.{grammarCompletion, grammarDefinitions, grammarDiagnostics, grammarFolds, grammarHover, grammarReferences, grammarRename, grammarRenameRefusal, grammarSymbols, grammarTokens};
+import Cli.LspLanguageFiles.{LanguageSeen, isGrammar, languagesFor};
+import Cli.LspLanguages.{declaresAt, languageCompletion, languageDefinitions, languageFolds, languageHover, languageRename, languageRenameRefusal, languageSignature, languageSymbols, languageTokens, languageTypeDefinitions, languageUses, languageWord};
+import Cli.LspRename.{LanguageRename, RenameEdit, renameEdits, renameTargetRefusal, renameWord};
 import Cli.LspEditing.{CompletionAsked, isCompletionWanted, completionJson, signatureHelpJson, codeActionsJson};
 import Cli.LspPages.{isIncludedSheet, sheetHover, sheetDefinition, sheetCompletion, sheetDiagnostics};
-import Cli.LspSymbols.{Declaration, ModuleUse, flatten, renameRefusal};
+import Cli.LspSymbols.{Declaration, ModuleUse, flatten, renameRefusal, tokenTypeLegend};
+import Workbench.Catalog.{GrammarFile};
+import Workbench.FgramEditor.{FgramIndex, FgramName, fgramRenamed, readIndex};
 import Text.TextSpan.{TextSpan};
 import Text.TextPosition.{TextPosition};
-import Cli.LspAnalysis.{LspAnalysis, analyzeFile, checkHost, checkHostFor, headedTarget, sourceOf, diagnosticJson, isQuiet, millisSince};
+import Cli.LspAnalysis.{LspAnalysis, analyzeFile, checkHost, analyzeInstalled, checkHostFor, headedTarget, sourceOf, diagnosticJson, isQuiet, millisSince};
 import Cli.LspInput.{lspReader, lspTimer};
 include std.cli as cli;
 include std.memory as memory;
@@ -65,6 +70,13 @@ export class LspServer {
     /// Whether the editor can be asked to watch files, and to send the text of files of more kinds (registerFiles).
     var canWatch = false;
     var canFollow = false;
+    /// Whether it asks for the colours of its files again when it is told to.
+    var canRefresh = false;
+    /// The folders it opened, and the extensions of the files of other languages it was asked for the text of.
+    var roots: List<String> = [];
+    var followed: List<String> = [];
+    /// The names of the open grammars (grammarOf).
+    var grammars: Map<String, FgramIndex> = {};
     /// How the editor shows a completion that cannot be used struck out (LspEditing.CompletionAsked).
     var strikes = 0;
     /// Whether it shows the other places an error speaks of.
@@ -287,15 +299,30 @@ export class LspServer {
         if (method == "froglet/contractAccess") {
             return this.contractAccess(params);
         }
+        if (method == "froglet/languages") {
+            return this.languages();
+        }
+        if (method == "froglet/documentLanguage") {
+            this.workspace.startTurn();
+            Bool isLanguage = this.workspace.languageOf(this.pathOf(stringMember(params, "uri") ?? "")) != null;
+            return jsonObject([boolField("workbench", isLanguage)]);
+        }
         if (!method.startsWith("textDocument/")) {
             return null;
         }
         LspDocument? found = this.document(params);
-        if (found != null && isIncludedSheet((found as LspDocument).path)) {
+        if (found != null && isIncludedSheet((found as LspDocument).path) && this.workspace.languageOf(found.path) == null) {
             return this.answerSheet(method, params, found as LspDocument);
         }
         if (found == null) {
             return this.emptyAnswer(method);
+        }
+        if (isGrammar(found.path)) {
+            return this.answerGrammar(method, params, found);
+        }
+        LanguageFile? written = this.workspace.languageFile(found.path);
+        if (written != null) {
+            return this.answerLanguage(method, params, found, written);
         }
         if (!hasFrogletTree((found as LspDocument).path)) {
             // A header, a Rust file: held for the programs that name it. `null`, not an empty list, leaves what its own
@@ -360,6 +387,126 @@ export class LspServer {
         return null;
     }
 
+    /// The names of the grammar that a document is, as it is typed.
+    fun grammarOf(doc: LspDocument): FgramIndex {
+        FgramIndex? known = this.grammars.get(doc.uri);
+        if (known != null && known.source == doc.source) {
+            return known;
+        }
+        FgramIndex made = readIndex(doc.source);
+        this.grammars[doc.uri] = made;
+        return made;
+    }
+
+    /// A request in a .fgram file: Cli/LspGrammars.flet.
+    fun answerGrammar(method: String, params: JsonValue?, doc: LspDocument): String? {
+        FgramIndex index = this.grammarOf(doc);
+        JsonValue? position = member(params, "position");
+        Int offset = offsetIn(doc.source, intMember(position, "line") ?? 0, intMember(position, "character") ?? 0);
+        if (method == "textDocument/hover") {
+            return grammarHover(index, offset);
+        }
+        if (method == "textDocument/definition") {
+            return this.locations(grammarDefinitions(index, doc.path, offset));
+        }
+        if (method == "textDocument/references") {
+            return this.locations(grammarReferences(index, doc.path, offset, boolMember(member(params, "context"), "includeDeclaration") ?? true));
+        }
+        if (method == "textDocument/documentHighlight") {
+            List<String> items = [];
+            for (hit in grammarReferences(index, doc.path, offset, true)) {
+                items.add(jsonObject([jsonField("range", rangeJson(hit.source, hit.span))]));
+            }
+            return jsonArray(items);
+        }
+        if (method == "textDocument/documentSymbol") {
+            return grammarSymbols(index);
+        }
+        if (method == "textDocument/foldingRange") {
+            return grammarFolds(index);
+        }
+        if (method == "textDocument/semanticTokens/full") {
+            return grammarTokens(index);
+        }
+        if (method == "textDocument/completion") {
+            return grammarCompletion(index, doc.path, offset, this.workspace, this.completionAsked(params));
+        }
+        if (method == "textDocument/prepareRename") {
+            String? refused = grammarRenameRefusal(index, offset);
+            TextSpan? span = fgramRenamed(index, offset)?.span;
+            return if (refused == "") "null" else if (refused != null) this.fail(-32803, refused) else this.renamedWord(doc, span ?? TextSpan(offset, 0));
+        }
+        if (method == "textDocument/rename") {
+            return this.renamed(grammarRename(index, doc.path, offset, stringMember(params, "newName") ?? ""));
+        }
+        return this.emptyAnswer(method);
+    }
+
+    fun renamedWord(doc: LspDocument, word: TextSpan): String {
+        return jsonObject([jsonField("range", rangeJson(doc.source, word)), stringField("placeholder", doc.source.getText(word))]);
+    }
+
+    fun renamed(made: LanguageRename): String {
+        String? problem = made.problem;
+        return if (problem == "") "null" else if (problem != null) this.fail(-32803, problem) else this.workspaceEdit(made.edits);
+    }
+
+    /// A request in a file of a language with a grammar: Cli/LspLanguages.flet.
+    fun answerLanguage(method: String, params: JsonValue?, doc: LspDocument, file: LanguageFile): String? {
+        JsonValue? position = member(params, "position");
+        Int offset = offsetIn(doc.source, intMember(position, "line") ?? 0, intMember(position, "character") ?? 0);
+        if (method == "textDocument/hover") {
+            return languageHover(file, offset, this.workspace) ?? "null";
+        }
+        if (method == "textDocument/definition") {
+            return this.locations(languageDefinitions(file, offset, this.filesFor(doc), this.workspace));
+        }
+        if (method == "textDocument/typeDefinition") {
+            return this.locations(languageTypeDefinitions(file, offset, this.workspace));
+        }
+        if (method == "textDocument/references") {
+            Bool withDeclaration = boolMember(member(params, "context"), "includeDeclaration") ?? true;
+            return this.locations(this.withoutDeclarations(languageUses(file, offset, this.filesFor(doc), this.workspace), withDeclaration));
+        }
+        if (method == "textDocument/documentHighlight") {
+            List<String> items = [];
+            for (hit in languageUses(file, offset, [doc.path], this.workspace)) {
+                if (hit.path == doc.path) {
+                    items.add(jsonObject([jsonField("range", rangeJson(hit.source, hit.span))]));
+                }
+            }
+            return jsonArray(items);
+        }
+        if (method == "textDocument/documentSymbol") {
+            return languageSymbols(file);
+        }
+        if (method == "textDocument/foldingRange") {
+            return languageFolds(file);
+        }
+        if (method == "textDocument/semanticTokens/full") {
+            return languageTokens(file, this.workspace);
+        }
+        if (method == "textDocument/completion") {
+            CompletionAsked asked = this.completionAsked(params);
+            return if (asked.trigger == " " || asked.trigger == "{") "null" else languageCompletion(file, offset, this.workspace, asked);
+        }
+        if (method == "textDocument/signatureHelp") {
+            return languageSignature(file, offset, this.workspace) ?? "null";
+        }
+        if (method == "textDocument/prepareRename") {
+            TextSpan? word = languageWord(file, offset, this.workspace);
+            String? refused = languageRenameRefusal(file, offset, this.workspace);
+            if (word == null || refused == "") {
+                return "null";
+            }
+            return if (refused != null) this.fail(-32803, refused) else this.renamedWord(doc, word);
+        }
+        if (method == "textDocument/rename") {
+            return this.renamed(languageRename(file, offset, stringMember(params, "newName") ?? "", this.filesFor(doc), this.workspace));
+        }
+        return this.emptyAnswer(method);
+    }
+
     fun completionAsked(params: JsonValue?): CompletionAsked {
         CompletionAsked asked = CompletionAsked();
         asked.trigger = stringMember(member(params, "context"), "triggerCharacter") ?? "";
@@ -396,12 +543,18 @@ export class LspServer {
         return byPath;
     }
 
-    /// The open Froglet documents that depend on the file at `path`: their last check read it, or looked for it.
+    /// Whether the file has a check of its own: Froglet's, a grammar, and a file of a language with a grammar, compiled as the
+    /// Froglet it becomes.
+    fun isChecked(path: String): Bool {
+        return isFrogletSource(path) || isGrammar(path) || this.workspace.languageOf(path) != null;
+    }
+
+    /// The open documents compiled that depend on the file at `path`: their last check read it, or looked for it.
     fun dependentsOf(path: String): List<LspDocument> {
         List<LspDocument> found = [];
         for (uri in this.documents) {
             LspDocument doc = this.documents[uri];
-            if (doc.path != path && isFrogletSource(doc.path) && doc.looksAt(path)) {
+            if (doc.path != path && this.isChecked(doc.path) && doc.looksAt(path)) {
                 found.add(doc);
             }
         }
@@ -431,7 +584,7 @@ export class LspServer {
 
     fun checkOpenSheets() {
         for (uri in this.documents) {
-            if (isIncludedSheet(this.documents[uri].path)) {
+            if (isIncludedSheet(this.documents[uri].path) && this.workspace.languageOf(this.documents[uri].path) == null) {
                 this.checkSheet(this.documents[uri]);
             }
         }
@@ -476,8 +629,9 @@ export class LspServer {
         }
         List<ProjectHit> uses = [];
         for (hit in hits) {
-            ParsedFile? parsed = this.workspace.parsedFiles.get(hit.path);
-            var declares = false;
+            LanguageFile? written = this.workspace.languageFile(hit.path);
+            ParsedFile? parsed = if (written != null) null else this.workspace.parsedFiles.get(hit.path);
+            var declares = written != null && declaresAt(written, hit.span);
             if (parsed != null) {
                 for (d in flatten((parsed as ParsedFile).declarations)) {
                     if (d.nameSpan.start == hit.span.start) {
@@ -518,9 +672,22 @@ export class LspServer {
         if (refused != null) {
             return this.fail(-32803, refused as String);
         }
+        // A name that a file of a language with a grammar declares: what that file writes for it, and every name made of it.
+        Declaration? d = target.declared();
+        ParsedFile? holder = target.item?.file;
+        if (d != null && holder != null && holder.lowered != null) {
+            LanguageRename made = LanguageRename();
+            renameWord(holder, d, newName, this.filesFor(doc), this.workspace, made);
+            return if (made.problem != null) this.fail(-32803, made.problem ?? "") else this.workspaceEdit(made.edits);
+        }
+        return this.workspaceEdit(renameEdits(file, target, newName, this.filesFor(doc), this.workspace));
+    }
+
+    /// A WorkspaceEdit of the places, by the URI of each file.
+    fun workspaceEdit(edits: List<RenameEdit>): String {
         Map<String, List<String>> byUri = {};
         List<String> order = [];
-        for (edit in renameEdits(file, target, newName, this.filesFor(doc), this.workspace)) {
+        for (edit in edits) {
             ProjectHit hit = edit.place;
             String uri = this.uriOfPath(hit.path);
             if (!byUri.containsKey(uri)) {
@@ -615,10 +782,12 @@ export class LspServer {
                 this.registerFiles();
             } else if (method == "textDocument/didOpen") {
                 this.didOpen(params);
+                this.followLanguages();
             } else if (method == "textDocument/didChange") {
                 this.didChange(params);
             } else if (method == "textDocument/didSave") {
                 this.didSave(params);
+                this.followLanguages();
             } else if (method == "textDocument/didClose") {
                 this.didClose(params);
             } else if (method == "workspace/didChangeConfiguration") {
@@ -654,9 +823,17 @@ export class LspServer {
         this.initialized = true;
         this.supportsConfiguration = boolMember(memberAt(params, ["capabilities", "workspace"]), "configuration") ?? false;
         this.canWatch = boolMember(memberAt(params, ["capabilities", "workspace", "didChangeWatchedFiles"]), "dynamicRegistration") ?? false;
+        this.canRefresh = boolMember(memberAt(params, ["capabilities", "workspace", "semanticTokens"]), "refreshSupport") ?? false;
         this.canFollow = boolMember(memberAt(params, ["capabilities", "textDocument", "synchronization"]), "dynamicRegistration") ?? false;
         this.showsRelated = boolMember(memberAt(params, ["capabilities", "textDocument", "publishDiagnostics"]), "relatedInformation") ?? false;
         JsonValue? completionItem = memberAt(params, ["capabilities", "textDocument", "completion", "completionItem"]);
+        for (folder in arrayMember(params, "workspaceFolders")) {
+            this.roots.add(this.pathOf(stringMember(folder, "uri") ?? ""));
+        }
+        String? root = stringMember(params, "rootUri");
+        if (this.roots.length == 0 && root != null) {
+            this.roots.add(this.pathOf(root));
+        }
         this.strikes = if (arrayMember(member(completionItem, "tagSupport"), "valueSet").length > 0) 1 else if (boolMember(completionItem, "deprecatedSupport") ?? false) 2 else 0;
         JsonValue? options = member(params, "initializationOptions");
         if (options != null) {
@@ -676,11 +853,11 @@ export class LspServer {
             boolField("documentSymbolProvider", true),
             boolField("foldingRangeProvider", true),
             jsonField("semanticTokensProvider", jsonObject([jsonField("legend", semanticTokensLegendJson()), boolField("full", true), boolField("range", false)])),
-            jsonField("completionProvider", jsonObject([jsonField("triggerCharacters", "[\".\",\":\",\"<\",\"\\\"\",\"/\",\"{\",\" \"]"), boolField("resolveProvider", false)])),
+            jsonField("completionProvider", jsonObject([jsonField("triggerCharacters", "[\".\",\":\",\"<\",\"\\\"\",\"/\",\"{\",\"@\",\" \"]"), boolField("resolveProvider", false)])),
             jsonField("signatureHelpProvider", jsonObject([jsonField("triggerCharacters", "[\"(\",\",\"]")])),
             jsonField("renameProvider", jsonObject([boolField("prepareProvider", true)])),
             jsonField("codeActionProvider", jsonObject([jsonField("codeActionKinds", "[\"quickfix\"]"), boolField("resolveProvider", false)])),
-            jsonField("experimental", jsonObject([boolField("frogletContractAccess", true)])),
+            jsonField("experimental", jsonObject([boolField("frogletContractAccess", true), boolField("frogletLanguages", true), boolField("frogletDocumentLanguage", true)])),
             jsonField("workspace", jsonObject([jsonField("workspaceFolders", jsonObject([boolField("supported", true)]))]))
         ];
         String info = jsonObject([stringField("name", "frog"), stringField("version", lspServerVersion())]);
@@ -691,27 +868,111 @@ export class LspServer {
     /// files that are not Froglet and that a program can name. Every extension comes from the compiler's own list, so an
     /// editor needs no update for a new language. The editor's other servers go on serving those files.
     fun registerFiles() {
-        List<String> others = ["html", "htm", "css", "dew"];
+        List<String> others = ["html", "htm", "css", "dew", "fgram"];
         for (language in announcedLanguages()) {
             for (extension in language.extensions) {
                 others.add(extension.substring(1));
             }
         }
+        for (root in this.roots) {
+            this.endingsOf(combine(root, "project.pad"), others);
+        }
+        this.follow(["flet", "fletx", "fleti", "pad", "lock", "moss"], others);
+    }
+
+    /// Adds the extensions of the languages with a grammar that the project of `path` has.
+    fun endingsOf(path: String, endings: List<String>) {
+        Map<String, List<String>> languages = languagesFor(path, this.host);
+        for (id in languages) {
+            for (extension in languages[id]) {
+                if (!endings.contains(extension)) {
+                    endings.add(extension);
+                }
+            }
+        }
+    }
+
+    /// The projects of the open files may have languages that the editor was not asked the files of.
+    fun followLanguages() {
+        List<String> endings = [];
+        List<String> projects = [];
+        for (uri in this.documents) {
+            String folder = getDirectoryName(this.documents[uri].path) ?? "";
+            if ((this.canWatch || this.canFollow) && !projects.contains(folder)) {
+                projects.add(folder);
+                this.endingsOf(this.documents[uri].path, endings);
+            }
+        }
+        List<String> more = [];
+        for (ending in endings) {
+            if (!this.followed.contains(ending)) {
+                more.add(ending);
+            }
+        }
+        if (more.length > 0) {
+            this.follow([], more);
+        }
+    }
+
+    /// `own`: the extensions of the files the editor sends the text of by itself.
+    fun follow(own: List<String>, others: List<String>) {
+        for (ending in others) {
+            this.followed.add(ending);
+        }
+        List<String> watched = own[:];
+        for (ending in others) {
+            watched.add(ending);
+        }
         List<String> registrations = [];
         if (this.canWatch) {
-            String files = "**/*.{flet,fletx,fleti,pad,lock,moss," + others.join(",") + "}";
-            registrations.add(registration("workspace/didChangeWatchedFiles", jsonField("watchers", jsonArray([jsonObject([stringField("globPattern", files)])]))));
+            registrations.add(registration("workspace/didChangeWatchedFiles", jsonField("watchers", jsonArray([jsonObject([stringField("globPattern", patternOf(watched))])])), this.nextRequestId));
         }
         if (this.canFollow) {
-            String selector = jsonField("documentSelector", jsonArray([jsonObject([stringField("scheme", "file"), stringField("pattern", "**/*.{" + others.join(",") + "}")])]));
-            registrations.add(registration("textDocument/didOpen", selector));
-            registrations.add(registration("textDocument/didChange", selector + "," + intField("syncKind", 2)));
-            registrations.add(registration("textDocument/didSave", selector));
-            registrations.add(registration("textDocument/didClose", selector));
+            String selector = jsonField("documentSelector", jsonArray([jsonObject([stringField("scheme", "file"), stringField("pattern", patternOf(others))])]));
+            registrations.add(registration("textDocument/didOpen", selector, this.nextRequestId));
+            registrations.add(registration("textDocument/didChange", selector + "," + intField("syncKind", 2), this.nextRequestId));
+            registrations.add(registration("textDocument/didSave", selector, this.nextRequestId));
+            registrations.add(registration("textDocument/didClose", selector, this.nextRequestId));
         }
         if (registrations.length > 0) {
             this.request("client/registerCapability", jsonObject([jsonField("registrations", jsonArray(registrations))]));
         }
+    }
+
+    /// `froglet/languages`: the languages with a grammar of the open folders and files, for an editor that claims their files
+    /// by itself (Editors/VSCode/src/froglet-languages.js, Editors/Neovim/lua/froglet/languages.lua).
+    fun languages(): String {
+        List<String> places = [];
+        for (root in this.roots) {
+            places.add(combine(root, "project.pad"));
+        }
+        for (uri in this.documents) {
+            places.add(this.documents[uri].path);
+        }
+        Map<String, List<String>> known = {};
+        for (place in places) {
+            Map<String, List<String>> languages = languagesFor(place, this.host);
+            for (id in languages) {
+                List<String> extensions = known.get(id) ?? List<String>();
+                for (extension in languages[id]) {
+                    if (!extensions.contains(lspQuote("." + extension))) {
+                        extensions.add(lspQuote("." + extension));
+                    }
+                }
+                known[id] = extensions;
+            }
+        }
+        List<String> entries = [];
+        for (id in known) {
+            String match = jsonObject([jsonField("extensions", jsonArray(known[id])), jsonField("filenames", "[]"), jsonField("patterns", "[]")]);
+            entries.add(jsonObject([stringField("id", id), stringField("kind", "language"), stringField("displayName", id), jsonField("aliases", "[]"), jsonField("match", match), stringField("editorLanguage", id),
+                stringField("analyzer", "workbench"), jsonField("options", "{}"), jsonField("brackets", "[]"), stringField("grammar", "none"), jsonField("semanticTokenTypes", "[]"), stringField("source", "workspace")]));
+        }
+        List<String> types = [];
+        for (type in tokenTypeLegend()) {
+            types.add(lspQuote(type));
+        }
+        return jsonObject([intField("schemaVersion", 1), jsonField("languages", jsonArray(entries)), jsonField("tokenTypes", jsonArray(types)), jsonField("problems", "[]")]);
     }
 
     fun requestConfiguration() {
@@ -760,8 +1021,12 @@ export class LspServer {
         return this.documents.get(uri as String);
     }
 
+    /// The other files see a document as it is typed, but a grammar as it is saved: half written, it would refuse every open
+    /// file of its language at each key.
     fun holdText(doc: LspDocument) {
-        setOpenText(doc.path, FileText(doc.text, doc.codes));
+        if (!isGrammar(doc.path)) {
+            setOpenText(doc.path, FileText(doc.text, doc.codes));
+        }
     }
 
     fun didOpen(params: JsonValue?) {
@@ -841,6 +1106,10 @@ export class LspServer {
                 this.markStale(one);
             }
         }
+        if (isGrammar(doc.path) && this.canRefresh) {
+            // The colours of the files of its language, which the editor asks for only when a file changes.
+            this.request("workspace/semanticTokens/refresh", "null");
+        }
     }
 
     fun didClose(params: JsonValue?) {
@@ -850,6 +1119,7 @@ export class LspServer {
         }
         LspDocument doc = found as LspDocument;
         this.documents.remove(doc.uri);
+        this.grammars.remove(doc.uri);
         setOpenText(doc.path, null);
         List<String> next = [];
         for (uri in this.dirty) {
@@ -863,14 +1133,14 @@ export class LspServer {
         Map<String, List<String>> nothing = {};
         this.keepFound(doc.uri, nothing);
         this.fileChanged(doc.path);
-        if (isFrogletSource(doc.path)) {
+        if (this.isChecked(doc.path)) {
             this.checkOpenSheets();
         }
     }
 
     /// A document's text changed: it is checked, before the others. A page or a sheet has a check of its own.
     fun documentChanged(doc: LspDocument) {
-        if (!isFrogletSource(doc.path)) {
+        if (!this.isChecked(doc.path)) {
             if (isIncludedSheet(doc.path)) {
                 this.checkSheet(doc);
             }
@@ -895,7 +1165,7 @@ export class LspServer {
     }
 
     fun markDirty(doc: LspDocument) {
-        if (!isFrogletSource(doc.path)) {
+        if (!this.isChecked(doc.path)) {
             return;
         }
         if (!this.dirty.contains(doc.uri)) {
@@ -996,7 +1266,7 @@ export class LspServer {
     /// Whether the file at `uri` is open and checked for itself.
     fun hasOwnCheck(uri: String): Bool {
         LspDocument? doc = this.documents.get(uri);
-        return doc != null && (isFrogletSource(doc.path) || isIncludedSheet(doc.path));
+        return doc != null && (this.isChecked(doc.path) || isIncludedSheet(doc.path));
     }
 
     /// The URI to publish a file's diagnostics to: the one the editor opened it by, else its file URI.
@@ -1032,6 +1302,12 @@ export class LspServer {
             // Nothing it reads changed since its last check (a save, the same settings again): same diagnostics.
             return;
         }
+        if (isGrammar(doc.path)) {
+            doc.isStale = false;
+            this.workspace.startTurn();
+            this.notify("textDocument/publishDiagnostics", jsonObject([stringField("uri", doc.uri), intField("version", doc.version), jsonField("diagnostics", jsonArray(grammarDiagnostics(this.grammarOf(doc), doc.path)))]));
+            return;
+        }
         if (this.host == null) {
             this.host = checkHost();
         }
@@ -1041,6 +1317,11 @@ export class LspServer {
         doc.isStale = false;
         try {
             observeInto(observed, fun() {
+                LanguageSeen? language = this.workspace.languageOf(doc.path);
+                if (language != null) {
+                    made = if (language.isInstalled) analyzeInstalled(doc.path, this.hostFor("")) else analyzeFile(doc.path, FileText(doc.text, doc.codes), this.hostFor(""));
+                    return;
+                }
                 ParsedFile file = this.workspace.parse(doc.path, doc.text, doc.codes);
                 made = analyzeFile(doc.path, FileText(doc.text, doc.codes), this.hostFor(headedTarget(file.tree)), importRootOf(file, this.workspace));
             });
@@ -1102,6 +1383,12 @@ export class LspServer {
             }
             elsewhere[this.uriOfPath(path)] = items;
         }
+        LanguageSeen? language = this.workspace.languageOf(doc.path);
+        SourceText? grammar = if (language == null || language.grammar.language != null || language.grammarPath == "") null else sourceOf(language.grammarPath);
+        if (language != null && grammar != null) {
+            // The grammar is refused: what is wrong is shown in it, for who has not opened it.
+            elsewhere[this.uriOfPath(language.grammarPath)] = grammarDiagnostics(readIndex(grammar), language.grammarPath);
+        }
         this.keepFound(doc.uri, elsewhere);
         this.checkOpenSheets();
     }
@@ -1131,15 +1418,23 @@ export class LspServer {
     /// Publishes what the check of a document found in it, and at its imports what it found in the files of other languages
     /// they name: who reads the program may not have the header open.
     fun publishDocument(doc: LspDocument, analysis: LspAnalysis) {
-        ParsedFile file = this.workspace.parse(doc.path, doc.text, doc.codes);
         List<String> items = [];
+        if (this.workspace.languageOf(doc.path) != null) {
+            for (d in this.visible(analysis.of(doc.path))) {
+                items.add(diagnosticJson(d, doc.source, []));
+            }
+            this.notify("textDocument/publishDiagnostics", jsonObject([stringField("uri", doc.uri), intField("version", doc.version), jsonField("diagnostics", jsonArray(items))]));
+            return;
+        }
+        ParsedFile file = this.workspace.parse(doc.path, doc.text, doc.codes);
         for (d in this.visible(analysis.of(doc.path))) {
             items.add(diagnosticJson(d, doc.source, this.relatedOf(d, file)));
         }
         List<String> said = [];
         for (one in modulesNamedBy(file, this.workspace)) {
             ForeignUnit? unit = one.module?.foreign;
-            for (path in if (unit == null) List<String>() else unit.module.files) {
+            String? own = if (one.named.isPath) pathFile(file, one.named, this.workspace) else null;
+            for (path in if (unit != null) unit.module.files else if (own != null && this.workspace.languageOf(own) != null) [own] else List<String>()) {
                 List<Diagnostic> found = this.visible(analysis.of(path));
                 SourceText? source = if (found.length == 0 || said.contains(path)) null else sourceOf(path);
                 if (source == null) {
@@ -1182,8 +1477,14 @@ export class LspServer {
 }
 
 /// One registration of client/registerCapability; its method is its id.
-fun registration(method: String, options: String): String {
-    return jsonObject([stringField("id", "frog " + method), stringField("method", method), jsonField("registerOptions", "{" + options + "}")]);
+/// `number`: that of the request, for an id that no other registration has.
+fun registration(method: String, options: String, number: Int): String {
+    return jsonObject([stringField("id", "frog-${number}-" + method), stringField("method", method), jsonField("registerOptions", "{" + options + "}")]);
+}
+
+/// The files with one of these extensions, wherever they are.
+fun patternOf(extensions: List<String>): String {
+    return "**/*." + (if (extensions.length == 1) extensions[0] else "{" + extensions.join(",") + "}");
 }
 
 fun isHighSurrogate(code: Int): Bool {

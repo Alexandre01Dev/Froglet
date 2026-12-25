@@ -44,13 +44,13 @@ fun fileOfModule(stem: String, platform: String, host: FletHost?, takesHosted: B
 /// at the end of an import.
 fun saysInterop(file: ParsedFile, path: String): Bool {
     String name = announcedLanguageOf(path)?.name ?? "";
-    FletProjectManifest? manifest = FletProjectManifestLoader.discover(file.generatedFrom ?? file.path).manifest;
+    FletProjectManifest? manifest = FletProjectManifestLoader.discover(file.home()).manifest;
     return file.text.contains("interop.${name}") || (manifest != null && manifest.interop.contains(name));
 }
 
 /// The packages the project of `file` has installed; none when its manifest or its lock does not read.
 fun packagesOf(file: ParsedFile): FletInstalledPackageSet {
-    FletProjectManifestResult read = FletProjectManifestLoader.discover(file.generatedFrom ?? file.path);
+    FletProjectManifestResult read = FletProjectManifestLoader.discover(file.home());
     FletProjectManifest? manifest = read.manifest;
     if (manifest == null || read.diagnostics.length > 0) {
         return FletInstalledPackageSet.empty();
@@ -62,7 +62,7 @@ fun packagesOf(file: ParsedFile): FletInstalledPackageSet {
 /// entry, then the one of the program it is a part of: the root of its project, or without a project.pad the folder above that
 /// holds a main.flet.
 export fun importFoldersOf(file: ParsedFile): List<String> {
-    String path = getFullPath(file.generatedFrom ?? file.path);
+    String path = getFullPath(file.home());
     String folder = getDirectoryName(path) ?? ".";
     FletProjectManifest? manifest = FletProjectManifestLoader.discover(path).manifest;
     if (manifest != null) {
@@ -113,7 +113,7 @@ export fun importRootOf(file: ParsedFile, workspace: LspWorkspace): String? {
 
 /// The file the module `name` is for `file`: from its folder, from the one its program's imports start from, or in an installed package.
 export fun moduleFile(file: ParsedFile, name: String, workspace: LspWorkspace): String? {
-    String folder = getDirectoryName(getFullPath(file.generatedFrom ?? file.path)) ?? ".";
+    String folder = getDirectoryName(getFullPath(file.home())) ?? ".";
     String key = "${folder}\n${name}";
     String? known = workspace.moduleFiles.get(key);
     if (known != null) {
@@ -147,7 +147,7 @@ export fun pathFile(file: ParsedFile, named: ModuleUse, workspace: LspWorkspace)
     if (written == "") {
         return null;
     }
-    String folder = getDirectoryName(getFullPath(file.generatedFrom ?? file.path)) ?? ".";
+    String folder = getDirectoryName(getFullPath(file.home())) ?? ".";
     if (named.language == "") {
         return getFullPath(combine(folder, written));
     }

@@ -2,7 +2,9 @@
 // file, from the same pipeline (CompileDriver.compileSource with the host `frog check` uses, the repeats dropped, the
 // hints of Diagnostics/Hints.flet and MossHints.flet added), read through Host/Files.flet, which answers with the
 // editor's text for the files it holds open. Nothing is written.
+import Host.Chars.{codeUnitsOf};
 import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{combine, getDirectoryName, getFileName};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletHost};
@@ -14,6 +16,7 @@ import Dew.DewSlangFile.{DewSlangTools};
 import Cli.DefaultHostSurface.{defaultHostSurfaceText};
 import Cli.AnalysisSession.{machinePlatform, targetJvm, targetWeb, claimSourceLanguages};
 import Cli.ForeignTools.{claimForeignFiles};
+import Cli.Languages.{InstalledLanguages};
 import Cli.LspForeign.{KeptForeignUnits};
 import Cli.Diagnostics.{hintedDiagnostics, withoutRepeats};
 import Diagnostics.Diagnostic.{Diagnostic};
@@ -31,6 +34,7 @@ export fun checkHost(): FletHost {
     // And the files of other languages (Tools/FletSelfHost/Foreign): `import physics.{step}` reads physics.h.
     claimForeignFiles(host);
     claimSourceLanguages(host);
+    host.languageFinder = InstalledLanguages();
     host.foreignUnits = KeptForeignUnits(host);
     host.slang = DewSlangTools();
     return host;
@@ -122,6 +126,19 @@ export fun analyzeFile(path: String, text: FileText, host: FletHost, importRoot:
     analysis.phases = lastPhaseTimes();
     analysis.millis = millisSince(start);
     return analysis;
+}
+
+/// Checks the file `path` of a language installed (a language.json), which no command compiles by itself: what a program that
+/// includes it is told of it, at its places.
+export fun analyzeInstalled(path: String, host: FletHost): LspAnalysis {
+    String program = combine(getDirectoryName(path) ?? ".", "__includes.flet");
+    String text = "include \"${getFileName(path)}\" as __file;\n";
+    LspAnalysis found = analyzeFile(program, FileText(text, codeUnitsOf(text)), host);
+    if (found.byFile.containsKey(program)) {
+        found.byFile.remove(program);
+        found.files.removeAt(found.files.indexOf(program));
+    }
+    return found;
 }
 
 /// The text of a file a diagnostic names: the editor's when it is open, else the file's.
