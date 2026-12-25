@@ -1,8 +1,8 @@
 %%% case the names of a grammar and of its pieces
 %%% file grammar.fgram
 language own { start = File runtime = "tools.flet" }
-include "pieces/if.fgram" { Condition = Calc, "if" = "when" }
 extends "base.fgram"
+include "pieces/if.fgram" { Condition = Calc  "if" = "when" }
 tokens {
     token OPEN = "<" push text
     token T_INT = "Int" as type
@@ -27,14 +27,17 @@ lower {
 operations own {
     /// Says `what`.
     /// Loudly.
-    say(what: Expression, times: Type?): Statements = "print({what}{times before ", "});"
+    say(what: Expression, times: Type?): Statements = """print({what}{times before ", "});"""
     twice(value: Expression) = own.say(core.add(value, value))
     run(value: Expression) = from "tools.flet"
 }
 %%% file base.fgram
 language base { start = File }
-include "pieces/if.fgram" { Condition = Atom, "if" = "if" }
-tokens { keywords "say" "+" ";" token NAME = /[a-z]+/ }
+include "pieces/if.fgram" { Condition = Atom }
+tokens {
+    keywords "say" "+" ";"
+    token NAME = /[a-z]+/
+}
 rules {
     File = items:Statement* EOF
     Statement = Say / If
@@ -42,10 +45,54 @@ rules {
     Atom = name:NAME
 }
 %%% file pieces/if.fgram
-needs Condition Statement
-tokens { keywords "if" words "then" }
-rules { If = "if" test:Condition "then" body:Statement  Statement /= If }
+needs Condition, Statement
+tokens {
+    keywords "if"
+    words "then"
+}
+rules {
+    If = "if" test:Condition "then" body:Statement
+    Statement /= If
+}
 %%% file tools.flet
 export fun run(value: Int) { }
 %%% names
-?
+Token OPEN: declared grammar.fgram:5:11
+Word <: declared grammar.fgram:5:18
+Token T_INT: declared grammar.fgram:6:11, grammar.fgram:13:32, grammar.fgram:23:5
+Word Int: declared grammar.fgram:6:19
+Mode text: declared grammar.fgram:8:6, grammar.fgram:5:27
+Token CLOSE: declared grammar.fgram:9:11, grammar.fgram:15:23
+Word >: declared grammar.fgram:9:19
+Rule Statement: declared grammar.fgram:12:5, added pieces/if.fgram:8:5, declared base.fgram:9:5, grammar.fgram:14:13, needed pieces/if.fgram:1:18, pieces/if.fgram:7:42, base.fgram:8:18
+Rule Say: declared grammar.fgram:13:5, declared base.fgram:10:5, grammar.fgram:12:17, grammar.fgram:15:13, grammar.fgram:21:5, base.fgram:9:17
+Label Say.what: declared grammar.fgram:13:17, grammar.fgram:13:52, grammar.fgram:13:73, grammar.fgram:21:19
+Label Say.kind: declared grammar.fgram:13:27
+Rule Calc: declared grammar.fgram:17:11, grammar.fgram:13:22, grammar.fgram:3:29, grammar.fgram:3:41, needed pieces/if.fgram:1:7, pieces/if.fgram:7:20
+Label Calc.plus: declared grammar.fgram:18:10, grammar.fgram:18:45
+Operation own.say: declared grammar.fgram:28:5, grammar.fgram:21:11, grammar.fgram:29:32
+Parameter own.say.what: declared grammar.fgram:28:9, grammar.fgram:28:65
+Parameter own.say.times: declared grammar.fgram:28:27, grammar.fgram:21:25, grammar.fgram:28:71
+Operation own.twice: declared grammar.fgram:29:5
+Parameter own.twice.value: declared grammar.fgram:29:11, grammar.fgram:29:49, grammar.fgram:29:56
+Operation own.run: declared grammar.fgram:30:5
+Parameter own.run.value: declared grammar.fgram:30:9
+Piece pieces/if.fgram: grammar.fgram:3:9, declared pieces/if.fgram:1:1, base.fgram:2:9
+Word when: declared pieces/if.fgram:3:14, grammar.fgram:3:47, grammar.fgram:3:54, pieces/if.fgram:7:10
+Word then: declared pieces/if.fgram:4:11, pieces/if.fgram:7:30
+Rule If: declared pieces/if.fgram:7:5, grammar.fgram:12:23, pieces/if.fgram:8:18, base.fgram:9:23
+Label If.test: declared pieces/if.fgram:7:15
+Label If.body: declared pieces/if.fgram:7:37
+Piece base.fgram: grammar.fgram:2:9, declared base.fgram:1:1
+Word say: declared base.fgram:4:14, grammar.fgram:13:11, base.fgram:10:11
+Word +: declared base.fgram:4:20, grammar.fgram:18:15
+Word ;: declared base.fgram:4:24, grammar.fgram:14:29
+Token NAME: declared base.fgram:5:11, base.fgram:11:17
+Rule File: declared base.fgram:8:5, grammar.fgram:1:24, grammar.fgram:22:5, grammar.fgram:22:54, base.fgram:1:25
+Label File.items: declared base.fgram:8:12, grammar.fgram:22:21, grammar.fgram:22:37, grammar.fgram:22:59
+Rule Atom: declared base.fgram:11:5, grammar.fgram:17:21, base.fgram:2:29, base.fgram:2:41, needed pieces/if.fgram:1:7, pieces/if.fgram:7:20
+Label Atom.name: declared base.fgram:11:12
+Word if: declared pieces/if.fgram:3:14, pieces/if.fgram:7:10
+Operation core.add: declared core.fgram, grammar.fgram:18:21, grammar.fgram:29:40
+Operation core.Int: declared core.fgram, grammar.fgram:21:32
+Module tools.flet: grammar.fgram:1:39, grammar.fgram:30:35

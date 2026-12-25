@@ -58,6 +58,9 @@ export class FgramSource {
 
     /// Where `word`, a name or a path, is written alone, from `at` on; -1 for nowhere before `end`.
     fun wordAfter(word: String, at: Int, end: Int): Int {
+        if (at < 0 || at >= end || end > this.codes.length) {
+            return -1;
+        }
         List<Int> wanted = codeUnitsOf(word);
         for (start in at..(if (wanted.length == 0) at else end - wanted.length + 1)) {
             if (this.codes[start] != wanted[0] || (start > 0 && isNameCode(this.codes[start - 1]))) {

@@ -125,6 +125,9 @@ export class TokenDeclaration {
     var written: String? = null;
     var source: FgramSource? = null;
     var at: Int = 0;
+    /// The literal and the name after `push` have their own places, distinct from the token name.
+    var literalAt: Int = 0;
+    var targetAt: Int = 0;
 
     init(name: String, literal: String?, pattern: Pattern?) {
         this.name = name;

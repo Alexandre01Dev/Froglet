@@ -153,7 +153,9 @@ export class FgramRules extends FgramBlock {
 /// `recover Rule until TOKEN`, or `until "text"` (`isWord`).
 export class RecoverLine {
     var rule: String = "";
+    var ruleAt: Int = 0;
     var until: String = "";
+    var untilAt: Int = 0;
     var isWord: Bool = false;
     var line: Int = 0;
     var source: FgramSource;
@@ -301,6 +303,7 @@ export fun readFgramFile(text: String, path: String, isShipped: Bool = false): F
 
 /// What follows a token on its line: `as type`, `complete language`, `push mode`, `pop`, `push froglet.entry until "x"`.
 class TokenOptions {
+    var targetAt: Int = 0;
     var type: String? = null;
     var completion: String? = null;
     var action: ModeAction;
@@ -641,6 +644,7 @@ class FgramReader {
             TokenDeclaration token = TokenDeclaration(keyword.text, keyword.text, null);
             token.source = this.source;
             token.at = keyword.at;
+            token.literalAt = keyword.at;
             token.isKeyword = true;
             token.semanticType = options.type ?? "keyword";
             token.shown = options.shown;
@@ -702,6 +706,8 @@ class FgramReader {
         TokenDeclaration token = TokenDeclaration(name, literal, pattern);
         token.source = this.source;
         token.at = nameAt;
+        token.literalAt = patternAt;
+        token.targetAt = options.targetAt;
         token.patternText = patternText;
         token.notBefore = notBefore;
         token.notBeforeText = notBeforeText;
@@ -758,6 +764,7 @@ class FgramReader {
         Int targetAt = this.position;
         String pushed = this.qualifiedIdentifier("a mode or froglet.entry");
         options.target = pushed;
+        options.targetAt = targetAt;
         if (!pushed.startsWith("froglet.")) {
             options.action = ModeAction.Push;
             this.skipInlineSpace();
@@ -798,6 +805,7 @@ class FgramReader {
             String name = this.readIdentifier("a rule");
             if (name == "recover" && !this.equalsFollows()) {
                 this.skipInlineSpace();
+                Int ruleAt = this.position;
                 String rule = this.readIdentifier("the rule to recover");
                 this.skipInlineSpace();
                 if (this.readIdentifier("until") != "until") {
@@ -805,8 +813,12 @@ class FgramReader {
                 }
                 this.skipInlineSpace();
                 Bool isWord = this.current() == 34;
+                Int untilAt = this.position;
                 String untilToken = if (isWord) this.quotedString() else this.readIdentifier("a token");
-                block.recovers.add(RecoverLine(rule, untilToken, isWord, this.source.lineOf(at), this.source, at));
+                RecoverLine line = RecoverLine(rule, untilToken, isWord, this.source.lineOf(at), this.source, at);
+                line.ruleAt = ruleAt;
+                line.untilAt = untilAt;
+                block.recovers.add(line);
                 continue;
             }
             if (name == "open" && !this.equalsFollows()) {
@@ -846,7 +858,7 @@ class FgramReader {
                 if (adds) {
                     this.problemAt(this.position, "an annotation goes with the rule's own '=', not with alternatives added to it");
                 }
-                annotations.add(this.readAnnotation());
+                annotations.add(this.placedAnnotation());
             }
             if (!adds && this.ruleNames.contains(name)) {
                 this.problemAt(at, "the rule '" + name + "' is declared twice");
@@ -1284,7 +1296,7 @@ class FgramReader {
             if (this.current() != 64) {
                 break;
             }
-            operator_.annotations.add(this.readAnnotation());
+            operator_.annotations.add(this.placedAnnotation());
         }
         if (this.takeCode(61)) {
             this.skipSpace();
@@ -1446,7 +1458,8 @@ class FgramReader {
         return reference;
     }
 
-    fun readAnnotation(): GrammarAnnotation {
+    /// A name of its own: the code of a worker is found by the names of the methods it calls (FLET1983).
+    fun placedAnnotation(): GrammarAnnotation {
         Int at = this.position;
         GrammarAnnotation annotation = this.parseAnnotation();
         annotation.at = at;

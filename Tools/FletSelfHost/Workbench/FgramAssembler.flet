@@ -945,6 +945,8 @@ class FgramAssembler {
         made.written = if (read == literal) null else literal;
         made.source = token.source;
         made.at = token.at;
+        made.literalAt = token.literalAt;
+        made.targetAt = token.targetAt;
         return made;
     }
 

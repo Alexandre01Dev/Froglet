@@ -195,7 +195,7 @@ class NameCollector {
         for (block in this.file.blocks) {
             if (block is FgramTokens tokens) {
                 if (tokens.mode != "" && tokens.mode != "default") {
-                    this.add(FgramNameKind.Mode, tokens.mode, FgramNameRole.Declared, this.source.wordAfter(tokens.mode, tokens.at, this.source.codes.length), tokens.mode.length);
+                    this.add(FgramNameKind.Mode, tokens.mode, FgramNameRole.Declared, tokens.at, tokens.mode.length);
                 }
                 for (token in tokens.tokens) {
                     String? literal = token.literal;
@@ -205,7 +205,7 @@ class NameCollector {
                         this.add(FgramNameKind.Token, name, FgramNameRole.Declared, token.at, token.name.length);
                     }
                     if (literal != null) {
-                        this.addWord(literal, FgramNameRole.Declared, token.at);
+                        this.addWord(literal, FgramNameRole.Declared, token.literalAt);
                     }
                 }
                 for (word in tokens.words) {
@@ -286,7 +286,6 @@ class NameCollector {
     // ---------------------------------------------------------------- what it names
 
     fun readUses() {
-        Int end = this.source.codes.length;
         for (need in this.file.needs) {
             this.addReference(need.text, FgramNameRole.Needed, need.at);
         }
@@ -298,7 +297,7 @@ class NameCollector {
                 for (token in tokens.tokens) {
                     String target = token.target ?? "";
                     if (token.action == ModeAction.Push) {
-                        this.add(FgramNameKind.Mode, target, FgramNameRole.Used, this.source.wordAfter(target, this.source.wordAfter("push", token.at, end) + 4, end), target.length);
+                        this.add(FgramNameKind.Mode, target, FgramNameRole.Used, token.targetAt, target.length);
                     }
                 }
             } else if (block is FgramRules rules) {
@@ -309,16 +308,11 @@ class NameCollector {
                     }
                 }
                 for (recover in rules.recovers) {
-                    Int ruleAt = this.source.wordAfter(recover.rule, recover.at + 7, end);
-                    this.addReference(recover.rule, FgramNameRole.Used, ruleAt);
-                    Int untilAt = this.source.wordAfter("until", ruleAt + recover.rule.length, end) + 5;
+                    this.addReference(recover.rule, FgramNameRole.Used, recover.ruleAt);
                     if (recover.isWord) {
-                        while (this.source.codes[untilAt] != 34) {
-                            untilAt += 1;
-                        }
-                        this.addWord(recover.until, FgramNameRole.Used, untilAt);
+                        this.addWord(recover.until, FgramNameRole.Used, recover.untilAt);
                     } else {
-                        this.addReference(recover.until, FgramNameRole.Used, this.source.wordAfter(recover.until, untilAt, end));
+                        this.addReference(recover.until, FgramNameRole.Used, recover.untilAt);
                     }
                 }
             } else if (block is FgramOperators table) {
@@ -405,6 +399,9 @@ class NameCollector {
                 this.useIn(operator_.form);
                 Template? template = operator_.template;
                 for (name in table.names) {
+                    for (annotation in operator_.annotations) {
+                        this.useAnnotation(annotation, this.replacements.nameOf(name.text));
+                    }
                     if (template != null) {
                         this.useTemplate(template, this.replacements.nameOf(name.text), null);
                     }
@@ -465,7 +462,7 @@ class NameCollector {
 
     /// `test`, `items.name`, `Rule.label`, the parameter of an operation, or an operation without parentheses.
     fun usePath(path: List<String>, at: Int, rule: String, inside: OperationDeclaration?) {
-        if (at < 0) {
+        if (at < 0 || path.length == 0) {
             return;
         }
         String first = path[0];
