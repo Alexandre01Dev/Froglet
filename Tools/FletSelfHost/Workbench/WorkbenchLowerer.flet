@@ -1,7 +1,7 @@
 // Port of Froglet.Workbench/WorkbenchLowerer.cs. The private exception Stopped is an Error thrown once the diagnostic
 // is reported (`stopped`), and the pair C#'s Lower answers is a LoweredText. Not in the C#: `layout = source`, where a node
 // without a template keeps the text between its tokens, and the words that an include changed.
-import Workbench.Declaration.{LanguageDeclaration, TokenDeclaration, Template, TemplatePart, TextPart, SplicePart, EachPart, OperatorDeclaration, OperatorFixity};
+import Workbench.Declaration.{LanguageDeclaration, TokenDeclaration, Template, TemplatePart, TextPart, SplicePart, EachPart, JoinPart, OperatorDeclaration, OperatorFixity};
 import Workbench.WorkbenchLexer.{LexedDocument, WorkbenchToken, WorkbenchTokenKind, WorkbenchDiagnostic, WorkbenchCodes};
 import Workbench.WorkbenchParser.{CstElement, CstNode};
 import Workbench.TextTools.{isAsciiLetter, isNameCode};
@@ -202,6 +202,9 @@ export class WorkbenchLowerer {
                 if (each.path[0] == "left" || each.path[0] == "value") {
                     return -1;
                 }
+            } else if (part is JoinPart) {
+                // It keeps aside what it writes.
+                return -1;
             }
         }
         return found;
@@ -407,7 +410,33 @@ export class WorkbenchLowerer {
                 this.renderSplice(splice, node, token, anchor);
             } else if (part is EachPart each) {
                 this.renderEach(each, node);
+            } else if (part is JoinPart join) {
+                this.renderJoin(join, template, node, token);
             }
+        }
+    }
+
+    fun renderJoin(join: JoinPart, template: Template, node: CstNode, token: WorkbenchToken?) {
+        TextSpan anchor = if (token != null) token.span else node.span;
+        String? type = join.type;
+        if (type != null) {
+            if (!this.checkedTypes.contains(type)) {
+                this.checkedTypes.add(type);
+            }
+            this.writeGlue(WorkbenchLowerer.checkPrefix + type + "(", anchor);
+        }
+        var any = false;
+        for (group in join.groups) {
+            LoweredText captured = this.capture(null, Template(template.owner, group), node, token);
+            if (captured.text.length > 0) {
+                this.writeGlue(if (any) join.separator else join.before, anchor);
+                this.writeCaptured(captured);
+                any = true;
+            }
+        }
+        this.writeGlue(if (any) join.after else join.empty ?? "", anchor);
+        if (type != null) {
+            this.writeGlue(")", anchor);
         }
     }
 
@@ -565,6 +594,8 @@ export class WorkbenchLowerer {
                 result = WorkbenchLowerer.escaped(result);
             } else if (transform == "unescape") {
                 result = WorkbenchLowerer.unescaped(result);
+            } else if (transform == "unquote") {
+                result = WorkbenchLowerer.unquoted(result);
             } else if (result.length > 0) {
                 String first = result.substring(0, 1);
                 String rest = result.substring(1, result.length - 1);
@@ -581,6 +612,16 @@ export class WorkbenchLowerer {
     /// Text as the inside of a Froglet string literal: it can never become code or interpolation.
     static fun escaped(text: String): String {
         return text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\$", "\\\$").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
+    }
+
+    /// A quoted text without its quotes (one character, or three, the same at both ends), its escapes decoded.
+    static fun unquoted(text: String): String {
+        String first = if (text.length > 1) text.substring(0, 1) else "";
+        if (first == "" || !text.endsWith(first) || isNameCode(codeUnitsOf(first)[0])) {
+            return text;
+        }
+        Int size = if (text.length >= 6 && text.startsWith(first + first + first) && text.endsWith(first + first + first)) 3 else 1;
+        return WorkbenchLowerer.unescaped(text.substring(size, text.length - 2 * size));
     }
 
     /// Backslash escapes decoded: \n, \t, \r, and any other character taken as itself.
@@ -651,12 +692,21 @@ export class WorkbenchLowerer {
     }
 
     fun captureElement(element: CstElement, node: CstNode): LoweredText {
+        return this.capture(element, null, node, null);
+    }
+
+    /// What an element, or the parts of `group`, write, kept aside.
+    fun capture(element: CstElement?, group: Template?, node: CstNode, token: WorkbenchToken?): LoweredText {
         StringBuilder savedOutput = this.output;
         List<FletSourceMapSegment> savedSegments = this.segments;
         List<FletSourceMapSegment> ownSegments = [];
         this.output = StringBuilder();
         this.segments = ownSegments;
-        this.lowerSpliced(element, node);
+        if (element != null) {
+            this.lowerSpliced(element, node);
+        } else if (group != null) {
+            this.renderParts(group, node, token, 0, group.parts.length);
+        }
         LoweredText captured = LoweredText(this.output.toString(), ownSegments);
         this.output = savedOutput;
         this.segments = savedSegments;

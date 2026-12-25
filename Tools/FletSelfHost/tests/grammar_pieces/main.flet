@@ -1,10 +1,11 @@
 // Runs the cases of grammar_pieces.sh. PIECES_CASES holds the case files, WORKBENCH_CASES the recorded cases of
 // workbench.sh, PIECES_ROOT the repository, PIECES_WORK an empty folder where the files of each case are written.
 import Workbench.Catalog.{localGrammar, GrammarFile};
-import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.Declaration.{LanguageDeclaration, OperationDeclaration};
 import Workbench.Engine.{lowerDocument};
 import Workbench.FgramAssembler.{readFgram};
-import Workbench.FgramReader.{FgramReading, FgramProblem};
+import Workbench.FgramReader.{FgramReading, FgramProblem, FgramBlock, FgramFile, FgramOperations, readFgramFile};
+import Workbench.ShippedPieces.{shippedPiece};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.FgramSource.{FgramSource};
 import Workbench.TextTools.{splitAt};
@@ -14,6 +15,10 @@ import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
 import Text.FletSourceMap.{FletSourceMap, FletSourceMapSegment};
 import Host.Files.{readAllText, writeAllText, createFolder, FileText};
+import CompileDriver.{compileSource, CompiledSource};
+import Dump.ModuleDump.{writeModuleDump};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Cli.AnalysisSession.{defaultHost};
 import Host.FileSystem.{getDirectoryName, getExtension};
 include std.env as env;
 
@@ -125,6 +130,10 @@ fun shownSpans(problems: List<FgramProblem>): String {
 /// A case has the files of a grammar, `grammar.fgram` first, and an input with what it lowers to (`lowered`, `map`), its
 /// `colours`, or what is refused (`problems`; `spans`, the text each problem of the grammar is about).
 fun runCase(one: TestCase, folder: String, report: Report) {
+    if (one.sections.containsKey("call")) {
+        runOperation(one, folder, report);
+        return;
+    }
     for (section in one.sections) {
         if (section.startsWith("file ")) {
             writeFile(folder + "/" + section.substring(5), one.sections[section]);
@@ -165,6 +174,79 @@ fun runCase(one: TestCase, folder: String, report: Report) {
     if (map != null) {
         report.check(one.name + ", map", map, shownMap(document));
     }
+}
+
+/// What a program compiles to, without the places in its text; or what is wrong with it.
+fun compiled(text: String, path: String): String {
+    CompiledSource made = compileSource(SourceText.from(text, path), defaultHost());
+    List<String> lines = [];
+    for (diagnostic in made.diagnostics) {
+        if (str(diagnostic.severity) != "Error") {
+            continue;
+        }
+        lines.add("refused: ${diagnostic.code} ${diagnostic.position.line}:${diagnostic.position.column} ${diagnostic.message}");
+    }
+    if (lines.length > 0) {
+        return lines.join("\n");
+    }
+    for (line in splitAt(writeModuleDump(made.module, made.diagnostics), 10)) {
+        if (line.startsWith("debug ")) {
+            break;
+        }
+        if (line.startsWith("i ")) {
+            lines.add(splitAt(line, 32)[0:4].join(" "));
+        } else if (!line.startsWith("source ")) {
+            lines.add(line);
+        }
+    }
+    return lines.join("\n");
+}
+
+/// An operation of core: `call` is a template that cites it, `same` the Froglet program that it must be, instruction for
+/// instruction; `with` a file beside them.
+fun runOperation(one: TestCase, folder: String, report: Report) {
+    writeFile(folder + "/grammar.fgram", "language operation { start = File }\ntokens { token WORD = /[a-z]+/ }\nrules { File = WORD EOF }\nlower { File = " + one.sections["call"] + " }\n");
+    String? beside = one.sections.get("beside");
+    if (beside != null) {
+        writeFile(folder + "/tools.flet", beside);
+    }
+    GrammarFile grammar = localGrammar(folder, "grammar.fgram", [".x"]);
+    LanguageDeclaration? language = grammar.language;
+    if (language == null) {
+        report.check(one.name, "a language", grammar.problem);
+        return;
+    }
+    LoweredDocument document = lowerDocument(language, SourceText.from("x", folder + "/input.x"));
+    String own = compiled(document.froglet ?? "", folder + "/main.flet");
+    String wanted = compiled(one.sections["same"], folder + "/main.flet");
+    String shown = one.name + ": " + (document.froglet ?? shownDiagnostics(document));
+    report.check(shown, if (wanted.startsWith("refused")) "a program that compiles" else wanted, if (wanted.startsWith("refused")) wanted else own);
+}
+
+/// Every operation of core is in a case.
+fun checkCore(text: String, report: Report) {
+    Set<String> cited = Set<String>();
+    for (part in splitAt(text.replace("core.", "\n@"), 10)) {
+        if (part.startsWith("@")) {
+            var name = part.substring(1);
+            for (end in ["(", ",", ")", " "]) {
+                Int at = name.indexOf(end);
+                name = if (at >= 0) name.substring(0, at) else name;
+            }
+            cited.add(name);
+        }
+    }
+    List<String> left = [];
+    for (block in readFgramFile(shippedPiece("core.fgram") ?? "", "core.fgram", true).blocks) {
+        if (block is FgramOperations declared) {
+            for (operation in declared.operations) {
+                if (!cited.contains(operation.name)) {
+                    left.add(operation.name);
+                }
+            }
+        }
+    }
+    report.check("operations of core without a case", "", left.join(" "));
 }
 
 /// The recorded cases of the C# engine, each grammar but its language block being a piece that the grammar includes.
@@ -321,7 +403,7 @@ fun main(): Int {
     String only = env.get("PIECES_ONLY") ?? "";
     Report report = Report();
     var number = 0;
-    for (file in ["pieces", "layout", "extends", "operators", "cut", "tokens", "lists", "words", "recover", "open"]) {
+    for (file in ["pieces", "layout", "extends", "operators", "cut", "tokens", "lists", "words", "recover", "open", "core", "operations"]) {
         for (one in readCases(readFile(folder + "/" + file + ".cases"))) {
             number += 1;
             if (one.name.startsWith(only)) {
@@ -330,6 +412,7 @@ fun main(): Int {
         }
     }
     if (only == "") {
+        checkCore(readFile(folder + "/core.cases"), report);
         checkCaches(work, report);
         checkKeptLayout(work, report);
         checkManyWays(work, report);

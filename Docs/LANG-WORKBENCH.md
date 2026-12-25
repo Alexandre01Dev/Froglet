@@ -74,6 +74,7 @@ mode <name> { … }        any number: other lexer modes
 rules { … }              required: the grammar
 operators <Name> …       any number: a table of operators, read as the rule Name (§3.9)
 lower { … }              the lowering templates
+operations <name> { … }  any number: operations that templates cite (§3.10)
 include "<file>" …       any number: a piece of grammar, read here (§3.6)
 extends "<file>" …       optional, once, right after language: the grammar this one changes (§3.8)
 ```
@@ -244,8 +245,9 @@ Splices, between braces:
 | `{label:pascal}` `{label:camel}` | the text of the first token under `label`, its first letter upper-cased (`pascal`) or lower-cased (`camel`); the rest is unchanged |
 | `{label: Type}` | the lowering of `label`, checked to be of the Froglet type `Type` (a type error points at that text in the source) |
 | `{each path sep "…" or "…"}` | every element `path` matched, lowered, joined by the separator; the `or` text when there are none |
+| `{path before "…" after "…" or "…"}` | the same with a text before it and one after it when it wrote something, else the `or` text; each of the three may be left out, and they go after an `each` too |
 | `{text}` | in a token's template: the token's text |
-| `{escape(x)}` `{unescape(x)}` | `escape`: the text as the inside of a Froglet string literal (it can never become code or interpolation); `unescape`: backslash escapes decoded |
+| `{escape(x)}` `{unescape(x)}` | `escape`: the text as the inside of a Froglet string literal (it can never become code or interpolation); `unescape`: backslash escapes decoded; `{unquote(x)}`: the text between its quotes, its escapes decoded |
 | `{file.name}` | the source file's name without its extension (`tavern` for `tavern.dlg`) |
 | `{runtime}` | the include path of the language's runtime |
 
@@ -395,6 +397,54 @@ The operator is named by the word it starts with, or by its rule (`tighter than 
 an infix. Those of `like` are tried before those already there. Of two lines placed beside the same operator, the one read last
 is the closer. A grammar that `extends` another replaces an operator of one word by declaring it again, and the whole table with
 `operators Expression over …`.
+
+### 3.10 Operations
+
+A template may cite an operation in place of Froglet text, so that a grammar holds words and shapes only:
+
+```text
+lower {
+    While = core.loop(test, steps)
+    If    = core.branch(test, then, other)
+    Let   = core.variable(name, value: value)
+    TEXT  = core.text("{unquote(text)}")
+}
+operators Sum over Atom {
+    left "+" = core.add(left, right) / "-" = core.subtract(left, right)
+}
+```
+
+`core` is what the kernel of Froglet does: functions, variables, branches, loops, `match`, records, enums, classes, errors,
+`async`, types. A grammar cites it without including anything. Each operation, with its parameters and what it does, is a
+line of `Tools/FletSelfHost/Bundled/froglet.grammar/core.fgram`; `core.function(name: Name, parameters: Element*, result:
+Type?, body: Statements)` reads so:
+
+- a parameter has a kind: `Expression`, `Statements`, `Type`, `Name`, `Text` (the text itself, as `escape` makes it safe) or
+  `Element` (a part that only another operation takes: a parameter, a field, an arm of a `match`);
+- one with `?` may be left out, or be given a label that matched nothing; one with `*` takes any number of things. `Statements`
+  takes any number of them too;
+- an argument is a label or a path (`test`, `Rule.label`), a quoted template (`"{unquote(text)}"`), a number, or another
+  operation (`core.nullable(core.Int)`; without parentheses when it takes nothing). It goes to the parameter at its place, or
+  to the one it names, `value: total`; those come last. What is left goes to the last parameter, when that one is a list.
+
+A call is checked when the grammar is read: the name of the operation, how many arguments it has, their kinds, the labels
+they name, and whether a label that may be missing, or be several, is given to a parameter that takes exactly one.
+
+A piece declares operations of its own, which the grammars that read it cite, and the other operations too:
+
+```text
+operations robot {
+    /// Goes forward.
+    go(far: Expression, note: Text?): Statements = """robot.go({far}{note before ", \"" after "\""});"""
+    back(far: Expression): Statements = robot.go(core.negate(far))
+}
+```
+
+- In the text of an operation, a path names a parameter. `{body}` writes all of a list: a line each for `Statements`, commas
+  between the others; `{each body sep "…"}` writes something else between them.
+- The kind after the `)` is what the operation makes; it may be left out, and nothing is then checked about it.
+- `{local.i}` is another name each time the operation is cited.
+- `core` cannot be added to, nor changed. Operations that are made of each other are refused.
 
 ## 4. Using a language from Froglet
 

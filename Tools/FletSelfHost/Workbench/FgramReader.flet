@@ -6,7 +6,7 @@
 // - Left out: FgramSourceIndex, the exact ranges a visual editor reads.
 // - The few regular expressions the C# reads names and splices with are written out (GAPS.md §37).
 // - Not in the C#: `include`, `needs`, `extends` and `Rule /= …`.
-import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorFixity, GrammarAnnotation, ScopeAnnotation, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, TemplatePart, TextPart, SplicePart, EachPart};
+import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorFixity, GrammarAnnotation, ScopeAnnotation, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, TemplatePart, TextPart, SplicePart, EachPart, JoinPart, OperationCall, OperationArgument, OperationParameter, OperationDeclaration};
 import Workbench.Pattern.{readPattern, PatternReading, Pattern};
 import Workbench.FgramSource.{FgramSource};
 import Workbench.TextTools.{isWhiteSpace, isAsciiLetter, isNameCode, isPlainName, trimmed, replaceLineEndings, splitAt};
@@ -169,6 +169,11 @@ export class RecoverLine {
 
 export class FgramLower extends FgramBlock {
     var templates: List<Template> = [];
+}
+
+/// `operations minic { … }`.
+export class FgramOperations extends FgramBlock {
+    var operations: List<OperationDeclaration> = [];
 }
 
 /// An operator of a table as it is written: what stands between or beside its operands, and what it is lowered to.
@@ -373,6 +378,8 @@ class FgramReader {
                 this.readOperators();
             } else if (block == "lower") {
                 this.readLower();
+            } else if (block == "operations") {
+                this.readOperations();
             } else if (block == "include") {
                 this.file.blocks.add(this.readInclude());
             } else if (block == "extends") {
@@ -870,8 +877,21 @@ class FgramReader {
         }
     }
 
-    /// The quoted template of `owner`, which is written at `at`.
+    /// The template of `owner`, which is written at `at`: a quoted text, or an operation.
     fun readTemplate(owner: String, at: Int): Template {
+        Int templateAt = this.position;
+        if (this.callFollows()) {
+            Template cited = Template(owner, List<TemplatePart>());
+            cited.source = this.source;
+            cited.at = at;
+            cited.bodyAt = templateAt;
+            cited.call = this.readCall(owner);
+            return cited;
+        }
+        return this.quotedTemplate(owner, at);
+    }
+
+    fun quotedTemplate(owner: String, at: Int): Template {
         Int templateAt = this.position;
         String body = this.quotedString();
         this.templateLength += body.length;
@@ -883,6 +903,175 @@ class FgramReader {
         template.at = at;
         template.bodyAt = templateAt;
         return template;
+    }
+
+    // ---------------------------------------------------------------- operations
+
+    /// Whether `library.name` or a name and its parentheses stand here.
+    fun callFollows(): Bool {
+        if (!FgramReader.isIdentifierStart(this.current())) {
+            return false;
+        }
+        Int saved = this.position;
+        String name = this.qualifiedIdentifier("an operation");
+        Bool result = name.contains(".") || this.current() == 40;
+        this.position = saved;
+        return result;
+    }
+
+    fun readCall(owner: String): OperationCall {
+        Int at = this.position;
+        List<String> name = splitAt(this.qualifiedIdentifier("an operation"), 46);
+        if (name.length != 2) {
+            throw this.stopAt(at, "an operation is written with the library it comes from: core.loop(test, steps)");
+        }
+        if (this.nesting >= FgramLimits.maximumNesting) {
+            throw this.stopAt(at, "operations nest deeper than ${FgramLimits.maximumNesting}");
+        }
+        this.nesting += 1;
+        OperationCall call = OperationCall(name[0], name[1], at);
+        if (this.takeCode(40)) {
+            while (true) {
+                this.skipSpace();
+                if (this.takeCode(41)) {
+                    break;
+                }
+                call.arguments.add(this.readArgument(owner));
+                this.skipSpace();
+                if (!this.takeCode(44)) {
+                    this.expectCode(41);
+                    break;
+                }
+            }
+        }
+        this.nesting -= 1;
+        return call;
+    }
+
+    fun readArgument(owner: String): OperationArgument {
+        OperationArgument argument = OperationArgument(this.position);
+        if (FgramReader.isIdentifierStart(this.current())) {
+            Int start = this.position;
+            String name = this.readIdentifier("an argument");
+            this.skipInlineSpace();
+            if (this.takeCode(58)) {
+                argument.name = name;
+                this.skipSpace();
+            } else {
+                this.position = start;
+            }
+        }
+        Int at = this.position;
+        Int code = this.current();
+        if (code == 34) {
+            argument.template = this.quotedTemplate(owner, argument.at);
+        } else if (FgramReader.isDigit(code) || (code == 45 && FgramReader.isDigit(this.peekCode(1)))) {
+            this.position += 1;
+            while (FgramReader.isDigit(this.current()) || this.current() == 95 || (this.current() == 46 && FgramReader.isDigit(this.peekCode(1)))) {
+                this.position += 1;
+            }
+            Template number = Template(owner, [TextPart(this.text.substring(at, this.position - at))]);
+            number.source = this.source;
+            number.at = at;
+            number.bodyAt = at;
+            argument.template = number;
+        } else {
+            String name = this.qualifiedIdentifier("a label, a quoted text, a number or an operation");
+            if (this.current() == 40) {
+                this.position = at;
+                argument.call = this.readCall(owner);
+            } else {
+                argument.path = splitAt(name, 46);
+            }
+        }
+        return argument;
+    }
+
+    fun readOperations() {
+        this.skipSpace();
+        Int at = this.position;
+        String library = this.readIdentifier("the name of the library");
+        if (library == "core" && !this.source.isShipped) {
+            this.problemAt(at, "the operations of core are frog's own: give yours another name");
+        }
+        FgramOperations block = FgramOperations();
+        this.file.blocks.add(block);
+        this.skipSpace();
+        this.expectCode(123);
+        Set<String> names = Set<String>();
+        while (true) {
+            this.skipSpace();
+            if (this.takeCode(125)) {
+                break;
+            }
+            OperationDeclaration operation = this.readOperation(library);
+            if (names.contains(operation.name)) {
+                this.problemAt(operation.at, "the operation '" + operation.name + "' is declared twice");
+                continue;
+            }
+            names.add(operation.name);
+            block.operations.add(operation);
+            if (names.length > FgramLimits.maximumRules) {
+                throw this.stopAt(operation.at, "more than ${FgramLimits.maximumRules} operations");
+            }
+        }
+    }
+
+    fun readOperation(library: String): OperationDeclaration {
+        Int at = this.position;
+        String name = this.readIdentifier("an operation");
+        List<OperationParameter> parameters = [];
+        if (this.takeCode(40)) {
+            while (true) {
+                this.skipSpace();
+                if (this.takeCode(41)) {
+                    break;
+                }
+                OperationParameter parameter = this.readParameter();
+                for (other in parameters) {
+                    if (other.name == parameter.name) {
+                        this.problemAt(parameter.at, "the parameter '" + parameter.name + "' is declared twice");
+                    }
+                }
+                parameters.add(parameter);
+                this.skipSpace();
+                if (!this.takeCode(44)) {
+                    this.expectCode(41);
+                    break;
+                }
+            }
+        }
+        this.skipInlineSpace();
+        String result = if (this.takeCode(58)) this.readKind() else "";
+        this.expectCode(61);
+        this.skipSpace();
+        OperationDeclaration operation = OperationDeclaration(library, name, this.readTemplate(library + "." + name, at), this.source, at);
+        operation.parameters = parameters;
+        operation.result = result;
+        return operation;
+    }
+
+    fun readParameter(): OperationParameter {
+        Int at = this.position;
+        String name = this.readIdentifier("a parameter");
+        this.skipInlineSpace();
+        if (!this.takeCode(58)) {
+            throw this.stopAt(at, "a parameter says its kind: " + name + ": Expression");
+        }
+        OperationParameter parameter = OperationParameter(name, this.readKind(), at);
+        parameter.isOptional = this.takeCode(63);
+        parameter.isMany = !parameter.isOptional && this.takeCode(42);
+        return parameter;
+    }
+
+    fun readKind(): String {
+        this.skipInlineSpace();
+        Int at = this.position;
+        String kind = this.readIdentifier("a kind");
+        if (!["Expression", "Statements", "Type", "Name", "Text", "Element"].contains(kind)) {
+            this.problemAt(at, "unknown kind '" + kind + "' (Expression, Statements, Type, Name, Text, Element)");
+        }
+        return kind;
     }
 
     // ---------------------------------------------------------------- operators
@@ -1320,6 +1509,22 @@ class FgramReader {
 
     fun parseSplice(owner: String, splice: String, at: Int, ordinal: Int): TemplatePart? {
         String place = "in the lowering of '" + owner + "': ";
+        Int around = FgramReader.aroundStart(splice);
+        if (around > 0) {
+            JoinPart? join = FgramReader.parseAround(splice, around);
+            TemplatePart? inner = if (join == null) null else this.parseSplice(owner, splice.substring(0, around), at, ordinal);
+            if (join == null) {
+                this.problemAt(at, place + "'{" + splice + "}' is not path before \"…\" after \"…\" or \"…\"", ordinal);
+            } else if (inner != null) {
+                if (inner is EachPart each) {
+                    join.empty = join.empty ?? each.empty;
+                    each.empty = null;
+                }
+                join.groups.add([inner]);
+                return join;
+            }
+            return null;
+        }
         if (splice.startsWith("each ")) {
             EachPart? each = FgramReader.parseEach(splice);
             if (each == null) {
@@ -1330,7 +1535,7 @@ class FgramReader {
         List<String> calls = [];
         var rest = splice;
         while (rest.endsWith(")") && !rest.contains("\n")) {
-            String name = if (rest.startsWith("escape(")) "escape" else if (rest.startsWith("unescape(")) "unescape" else "";
+            String name = if (rest.startsWith("escape(")) "escape" else if (rest.startsWith("unescape(")) "unescape" else if (rest.startsWith("unquote(")) "unquote" else "";
             if (name == "") {
                 break;
             }
@@ -1364,6 +1569,63 @@ class FgramReader {
             }
         }
         return SplicePart(path, transforms, type);
+    }
+
+    /// Where the `before "…"`, `after "…"` or `or "…"` of a splice start, the space before the first; -1 without any. The `or`
+    /// of an `each` without the others is its own.
+    static fun aroundStart(splice: String): Int {
+        List<Int> codes = codeUnitsOf(splice);
+        Bool isEach = splice.startsWith("each ");
+        var quoted = false;
+        var found = -1;
+        var at = 0;
+        while (at < codes.length) {
+            if (codes[at] == 34) {
+                quoted = !quoted;
+            } else if (quoted && codes[at] == 92) {
+                at += 1;
+            } else if (!quoted && isWhiteSpace(codes[at])) {
+                if (FgramReader.wordAndText(codes, at, "before") >= 0 || FgramReader.wordAndText(codes, at, "after") >= 0) {
+                    return if (found >= 0) found else at;
+                }
+                if (found < 0 && FgramReader.wordAndText(codes, at, "or") >= 0) {
+                    found = at;
+                }
+            }
+            at += 1;
+        }
+        return if (isEach) -1 else found;
+    }
+
+    static fun parseAround(splice: String, start: Int): JoinPart? {
+        List<Int> codes = codeUnitsOf(splice);
+        JoinPart join = JoinPart([], "", "", "", null);
+        Set<String> seen = Set<String>();
+        var at = start;
+        while (at < codes.length) {
+            var next = -1;
+            for (word in ["before", "after", "or"]) {
+                Int end = if (next < 0 && !seen.contains(word)) FgramReader.wordAndText(codes, at, word) else -1;
+                if (end < 0) {
+                    continue;
+                }
+                seen.add(word);
+                String text = FgramReader.quotedPart(splice, codes, at, end);
+                next = end;
+                if (word == "before") {
+                    join.before = text;
+                } else if (word == "after") {
+                    join.after = text;
+                } else {
+                    join.empty = text;
+                }
+            }
+            if (next < 0) {
+                return null;
+            }
+            at = next;
+        }
+        return join;
     }
 
     /// `each path sep "..." or "..."`, the two last parts optional; null when it is not that.
@@ -1466,6 +1728,10 @@ class FgramReader {
 
     static fun isIdentifierStart(code: Int): Bool {
         return isAsciiLetter(code) || code == 95;
+    }
+
+    static fun isDigit(code: Int): Bool {
+        return code >= 48 && code <= 57;
     }
 
     fun skipInlineSpace() {

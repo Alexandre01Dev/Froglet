@@ -1,8 +1,9 @@
 // The checks of Froglet.Workbench/FgramReader.cs, on what a grammar and the files it reads declare together
 // (Workbench/FgramAssembler.flet).
-import Workbench.Declaration.{LanguageDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, SplicePart, EachPart};
+import Workbench.Declaration.{LanguageDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, SplicePart, EachPart, JoinPart, OperationCall, OperationParameter, OperationDeclaration};
 import Workbench.FgramReader.{FgramProblem, FgramLimits, FgramOperators, RecoverLine, problemIn};
 import Workbench.FgramSource.{FgramSource};
+import Workbench.Operations.{Operations, CallPlace};
 import Workbench.Pattern.{Pattern};
 import Host.Chars.{codeUnitsOf};
 import Host.Files.{readAllText};
@@ -22,6 +23,8 @@ export class FgramParts {
     /// `operators Name /= …`: those of the grammar that all the others extend first, the grammar's own last.
     var tableLayers: List<List<FgramOperators>> = [];
     var lowerings: Map<String, Template> = {};
+    /// By full name, `minic.load`.
+    var operations: Map<String, OperationDeclaration> = {};
     var start: String = "";
     var startAt: Int = 0;
     var runtime: String? = null;
@@ -62,12 +65,20 @@ export class FgramChecks {
     var grammar: FgramSource;
     var problems: List<FgramProblem>;
     var nullableRules: Set<String>? = null;
+    var operations: Operations;
 
     init(parts: FgramParts, grammar: FgramSource, problems: List<FgramProblem>) {
         this.parts = parts;
         this.rules = parts.rules;
         this.grammar = grammar;
         this.problems = problems;
+        this.operations = Operations(
+            fun(source: FgramSource, line: Int, message: String, at: Int): Void { this.problemOnLine(source, line, message, at); },
+            fun(path: List<String>): Bool => this.isKnownPath(path),
+            fun(template: Template, place: CallPlace): Void { this.checkQuoted(template, place); });
+        for (name in parts.operations) {
+            this.operations.add(parts.operations[name]);
+        }
     }
 
     /// A problem of a whole line, about the text written at `at`; `source` is null for the grammar's own file.
@@ -152,7 +163,40 @@ export class FgramChecks {
         for (owner in parts.lowerings) {
             this.checkTemplate(parts.lowerings[owner], tokenNames);
         }
+        for (name in parts.operations) {
+            // Those of frog are checked by its tests.
+            if (!parts.operations[name].source.isShipped) {
+                this.operations.checkOperation(parts.operations[name]);
+            }
+        }
         this.checkLeftRecursion();
+    }
+
+    /// Whether a path that starts with no label names something.
+    fun isKnownPath(path: List<String>): Bool {
+        String first = path[0];
+        return this.rules.containsKey(first) || first == "runtime" || first == "text" || (first == "file" && path.length == 2 && path[1] == "name");
+    }
+
+    /// Writes each operation that a template cites as the parts it stands for.
+    fun expandTemplates() {
+        Map<String, Template> lowerings = {};
+        for (owner in this.parts.lowerings) {
+            Template template = this.parts.lowerings[owner];
+            lowerings[owner] = if (template.call == null) template else this.operations.expand(template, this.placeOf(template));
+        }
+        this.parts.lowerings = lowerings;
+    }
+
+    fun placeOf(template: Template): CallPlace {
+        FgramSource source = template.source ?? this.grammar;
+        CallPlace place = CallPlace("lower " + template.owner + ": ", source, source.lineOf(template.at));
+        place.wanted = "no label of '" + template.owner + "', no rule, nor file.name, runtime or text";
+        RuleDeclaration? rule = this.rules.get(template.owner);
+        if (rule != null) {
+            place.countLabels(rule.body);
+        }
+        return place;
     }
 
     /// A word that is a name elsewhere is read by the token of names.
@@ -242,11 +286,26 @@ export class FgramChecks {
             this.problemOnLine(source, line, "lower " + owner + ": no rule or token is named '" + owner + "'", template.at);
             return;
         }
+        OperationCall? call = template.call;
+        if (call != null) {
+            this.operations.checkCall(call, this.placeOf(template), "");
+            return;
+        }
         RuleDeclaration? ownerRule = this.rules.get(owner);
         Set<String> labels = if (ownerRule != null) FgramChecks.labelsOf(ownerRule.body) else Set<String>();
+        String wanted = "no label of '" + owner + "', no rule, nor file.name, runtime or text";
+        this.checkParts(template, "lower " + owner + ": ", wanted, source, line, fun(path: List<String>): Bool => labels.contains(path[0]) || this.isKnownPath(path));
+    }
+
+    /// The paths of a quoted template name something: `isKnown` says it.
+    fun checkParts(template: Template, place: String, wanted: String, source: FgramSource, line: Int, isKnown: fun(List<String>): Bool) {
         // The number of the splice, from 0.
         var splice = -1;
-        for (part in template.parts) {
+        for (written in template.parts) {
+            var part = written;
+            if (written is JoinPart join) {
+                part = join.groups[0][0];
+            }
             List<String> path = [];
             var isSplice = false;
             if (part is SplicePart one) {
@@ -258,16 +317,21 @@ export class FgramChecks {
                 continue;
             }
             splice += 1;
-            String first = path[0];
-            Bool known = (isSplice && path.length == 2 && first == "local") || labels.contains(first) || this.rules.containsKey(first) ||
-                first == "runtime" || first == "text" || (first == "file" && path.length == 2 && path[1] == "name");
+            Bool known = (isSplice && path.length == 2 && path[0] == "local") || isKnown(path);
             if (!known) {
-                this.problemOnLine(source, line, "lower " + owner + ": '" + path.join(".") + "' names no label of '" + owner + "', no rule, nor file.name, runtime or text", source.spliceAt(template.bodyAt, splice));
+                this.problemOnLine(source, line, place + "'" + path.join(".") + "' names " + wanted, source.spliceAt(template.bodyAt, splice));
             }
-            if (first == "runtime" && this.parts.runtime == null) {
-                this.problemOnLine(source, line, "lower " + owner + ": {runtime} needs runtime = \"…\" in the language block", source.spliceAt(template.bodyAt, splice));
+            if (known && path[0] == "runtime" && this.parts.runtime == null) {
+                this.problemOnLine(source, line, place + "{runtime} needs runtime = \"…\" in the language block", source.spliceAt(template.bodyAt, splice));
             }
         }
+    }
+
+    /// A quoted text in a call, or the body of an operation.
+    fun checkQuoted(template: Template, place: CallPlace) {
+        List<OperationParameter>? parameters = place.parameters;
+        this.checkParts(template, place.shown, if (parameters == null) place.wanted else "no parameter", place.source, place.line,
+            fun(path: List<String>): Bool => if (place.labels.containsKey(path[0])) parameters == null || path.length == 1 else parameters == null && this.isKnownPath(path));
     }
 
     fun checkLeftRecursion() {

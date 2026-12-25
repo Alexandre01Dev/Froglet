@@ -373,6 +373,8 @@ export class Template {
     /// Where its owner, and its quoted text, are written.
     var at: Int = 0;
     var bodyAt: Int = 0;
+    /// Written in place of a quoted text: `core.loop(test, steps)`. The parts are then what it stands for.
+    var call: OperationCall? = null;
 
     init(owner: String, parts: List<TemplatePart>) {
         this.owner = owner;
@@ -415,5 +417,120 @@ export class EachPart extends TemplatePart {
         this.path = path;
         this.separator = separator;
         this.empty = empty;
+    }
+}
+
+/// `{path before "…" after "…" or "…"}`, `{each path sep "…" before "…" after "…" or "…"}`, and what an operation makes of
+/// several arguments: the groups that write something, `separator` between them, `before` and `after` around them all, or
+/// `empty` when none does.
+export class JoinPart extends TemplatePart {
+    var groups: List<List<TemplatePart>> = [];
+    var separator: String = "";
+    var before: String = "";
+    var after: String = "";
+    var empty: String? = null;
+    /// The Froglet type that the whole is checked to be of.
+    var type: String? = null;
+
+    init(groups: List<List<TemplatePart>>, separator: String, before: String, after: String, empty: String?) {
+        this.groups = groups;
+        this.separator = separator;
+        this.before = before;
+        this.after = after;
+        this.empty = empty;
+    }
+}
+
+/// `core.loop(test, steps)`.
+export class OperationCall {
+    var library: String = "";
+    var name: String = "";
+    var arguments: List<OperationArgument> = [];
+    var at: Int = 0;
+
+    init(library: String, name: String, at: Int) {
+        this.library = library;
+        this.name = name;
+        this.at = at;
+    }
+
+    fun fullName(): String {
+        return this.library + "." + this.name;
+    }
+}
+
+/// An argument: a path (`test`, `Rule.label`, or an operation without parentheses, `core.Int`), a call, or a quoted
+/// template; `name` when it says which parameter it is for (`other: steps`).
+export class OperationArgument {
+    var name: String? = null;
+    var path: List<String> = [];
+    var call: OperationCall? = null;
+    var template: Template? = null;
+    var at: Int = 0;
+
+    init(at: Int) {
+        this.at = at;
+    }
+}
+
+/// `body: Statements`, `other: Statements?`, `items: Expression*`.
+export class OperationParameter {
+    var name: String = "";
+    /// Expression, Statements, Type, Name, Text or Element.
+    var kind: String = "";
+    var isOptional: Bool = false;
+    var isMany: Bool = false;
+    var at: Int = 0;
+
+    init(name: String, kind: String, at: Int) {
+        this.name = name;
+        this.kind = kind;
+        this.at = at;
+    }
+
+    /// Whether it takes any number of things, and what stands between them where it is written `{name}`.
+    fun isList(): Bool {
+        return this.isMany || this.kind == "Statements";
+    }
+
+    fun separator(): String {
+        return if (this.kind == "Statements") "\n" else ", ";
+    }
+
+    fun shown(): String {
+        return this.name + ": " + this.kind + (if (this.isOptional) "?" else if (this.isMany) "*" else "");
+    }
+}
+
+/// An operation of a library: what a template cites, whatever says what it does.
+export class OperationDeclaration {
+    var library: String = "";
+    var name: String = "";
+    var parameters: List<OperationParameter> = [];
+    /// The kind of what it writes, "" when it does not say.
+    var result: String = "";
+    var body: Template;
+    var source: FgramSource;
+    var at: Int = 0;
+
+    init(library: String, name: String, body: Template, source: FgramSource, at: Int) {
+        this.library = library;
+        this.name = name;
+        this.body = body;
+        this.source = source;
+        this.at = at;
+    }
+
+    fun fullName(): String {
+        return this.library + "." + this.name;
+    }
+
+    /// `core.loop(test: Expression, body: Statements)`.
+    fun signature(): String {
+        List<String> shown = [];
+        for (parameter in this.parameters) {
+            shown.add(parameter.shown());
+        }
+        return this.fullName() + (if (shown.length == 0) "" else "(" + shown.join(", ") + ")");
     }
 }

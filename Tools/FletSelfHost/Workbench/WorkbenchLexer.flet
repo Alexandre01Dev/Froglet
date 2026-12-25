@@ -81,6 +81,7 @@ export class WorkbenchLexer {
     var modes: List<String> = [];
     /// For each mode, the token that entered it when it says `until`, and how many brackets are open since.
     var entered: List<TokenDeclaration?> = [];
+    var opener: TokenDeclaration? = null;
     var open: List<Int> = [];
     var isDeep: Bool = false;
     var bestLength: Int = 0;
@@ -132,7 +133,7 @@ export class WorkbenchLexer {
             lexed.tokens.add(token);
 
             if (best.action == ModeAction.NoChange) {
-                TokenDeclaration? opener = this.entered[this.entered.length - 1];
+                TokenDeclaration? opener = this.opener;
                 if (opener != null) {
                     this.countBracket(best, opener);
                 }
@@ -167,12 +168,14 @@ export class WorkbenchLexer {
     fun enter(mode: String, opener: TokenDeclaration?) {
         this.modes.add(mode);
         this.entered.add(opener);
+        this.opener = opener;
         this.open.add(0);
     }
 
     fun leave() {
         this.modes.pop();
         this.entered.pop();
+        this.opener = this.entered[this.entered.length - 1];
         this.open.pop();
     }
 

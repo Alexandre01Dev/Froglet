@@ -248,6 +248,7 @@ export fun operatorRules(declared: FgramOperators, levels: List<OperatorLevel>, 
             Template? template = operator_.template;
             if (template != null) {
                 Template own = Template(name, template.parts);
+                own.call = template.call;
                 own.source = template.source;
                 own.at = template.at;
                 own.bodyAt = template.bodyAt;

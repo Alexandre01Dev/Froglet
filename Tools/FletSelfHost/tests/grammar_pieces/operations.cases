@@ -1,0 +1,388 @@
+%%% case a language with no Froglet text
+%%% file grammar.fgram
+language tiny { start = File }
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords "def" "if" "else" "while" "give" "say" "let" "(" ")" "{" "}" "," "=" "+" "-" "*" "<"
+    token NUMBER = /[0-9]+/
+    token STRING = /"[^"]*"/
+    token NAME = /[a-z]+/
+}
+rules {
+    File = items:(Def / Statement)* EOF
+    Def = "def" name:NAME "(" (params:Param % ",")? ")" "{" body:Statement* "}"
+    Param = name:NAME
+    Statement = If / While / Give / Say / Let / Assign
+    If = "if" test:Sum "{" then:Statement* "}" ("else" (other:If / "{" other:Statement* "}"))?
+    While = "while" test:Sum "{" body:Statement* "}"
+    Give = "give" value:Sum
+    Say = "say" value:Sum
+    Let = "let" name:NAME "=" value:Sum
+    Assign = name:NAME "=" value:Sum
+    Atom = Call / NUMBER / STRING / NAME / "(" inner:Sum ")"
+    Call = name:NAME "(" (args:Sum % ",")? ")"
+}
+operators Sum over Atom {
+    none "<" = core.less(left, right)
+    left "+" = core.add(left, right) / "-" = core.subtract(left, right)
+    left "*" = core.multiply(left, right)
+    prefix "-" = core.negate(value)
+}
+lower {
+    File = core.module(items)
+    Def = core.function(name, params, core.Int, body)
+    Param = core.parameter(name, core.Int)
+    If = core.branch(test, then, other)
+    While = core.loop(test, body)
+    Give = core.return(value)
+    Say = core.print(value)
+    Let = core.variable(name, value: value)
+    Assign = core.assign(name, value)
+    Call = core.call(name, args)
+    STRING = core.text("{unquote(text)}")
+}
+%%% input
+def fact(n) { if n < 2 { give 1 } else if n < 3 { give 2 } else { give n * fact(n - 1) } }
+def sum(a, b) { give a + b * 2 - -1 }
+let i = 0
+while i < 2 { say "$ " say fact(sum(i, 2)) i = i + 1 }
+%%% lowered
+fun fact(n: Int): Int {
+if ((n < 2)) {
+return 1;
+} else {
+if ((n < 3)) {
+return 2;
+} else {
+return (n * fact((n - 1)));
+}
+}
+}
+fun sum(a: Int, b: Int): Int {
+return ((a + (b * 2)) - (-1));
+}
+var i = 0;
+while ((i < 2)) {
+print("\$ ");
+print(fact(sum(i, 2)));
+i = (i + 1);
+}
+%%% case operations of a piece
+%%% file grammar.fgram
+language own { start = File }
+include "robot.fgram" { Number = Value }
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords "go" "turn" "by" ";"
+    token Value = /[0-9]+/
+    token NAME = /[a-z]+/
+}
+rules {
+    File = steps:Step* EOF
+    Step = Go / Turn / Many
+    Go = "go" far:Value (";" note:NAME)?
+    Turn = "turn" far:Value ("by" by:Value)?
+    Many = "by" times:Value parts:Go+ names:NAME*
+}
+lower {
+    File = robot.all(steps, robot.end)
+    Go = robot.go(Go.far, note: note)
+    Many = robot.repeat(times, robot.go(9), "// {names}{each names sep \"-\" before \" of \"}", body: parts)
+}
+%%% file robot.fgram
+needs Number
+rules { Speed = far:Number }
+lower { Turn = robot.turn(far, by) }
+operations robot {
+    go(far: Expression, note: Text?): Statements = """robot.go({far}{note before ", \"" after "\""});"""
+    turn(far: Expression, by: Expression?): Statements = robot.go(core.multiply(far, 2), """turn{by before " by "}""")
+    repeat(times: Expression, body: Statements, last: Element?): Statements = """
+        for ({local.i} in 0..{times}) {
+        {body}
+        }
+        {last or "// nothing"}
+    """
+    all(items: Statements, last: Element): Statements = "{items}\n{last}"
+    end: Element = "robot.stop()"
+}
+%%% input
+go 3 turn 4 turn 5 by 6 go 1;far by 2 go 7 go 8 a b by 3 go 1
+%%% lowered
+robot.go(3);
+robot.go((4 * 2), "turn");
+robot.go((5 * 2), "turn by 6");
+robot.go(1, "far");
+for (__fl0 in 0..2) {
+robot.go(9);
+robot.go(7);
+robot.go(8);
+}
+// a of a-b
+for (__fl1 in 0..3) {
+robot.go(9);
+robot.go(1);
+}
+// 
+robot.stop()
+%%% case what stands around an optional part
+%%% file grammar.fgram
+language around { start = File }
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords "/"
+    token A = /[a-z]/
+    token B = /[0-9]/
+}
+rules { File = a:A? ("/" b:B+)? EOF }
+lower { File = """[{a before "<" after ">" or "none"}{each b sep "," or "?" after ")" before "("}{a or "!"}]""" }
+%%% input
+x / 1 2
+%%% lowered
+[<x>(1,2)x]
+%%% case what stands around an optional part that is not there
+%%% file grammar.fgram
+language around { start = File }
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords "/"
+    token A = /[a-z]/
+    token B = /[0-9]/
+}
+rules { File = a:A? ("/" b:B+)? EOF }
+lower { File = """[{a before "<" after ">" or "none"}{each b sep "," or "?" after ")" before "("}{a or "!"}]""" }
+%%% input
+
+%%% lowered
+[none?!]
+%%% case names made twice in one template
+%%% file grammar.fgram
+language fresh { start = File }
+tokens { token A = /[a-z]/ }
+rules { File = a:A EOF }
+operations own {
+    keep(value: Expression) = "{local.x}:{value}:{local.x}"
+    twice(value: Expression) = "{value}{value}"
+}
+lower { File = own.twice(own.keep(own.keep(a))) }
+%%% input
+q
+%%% lowered
+__fl0:__fl1:q:__fl1:__fl0__fl0:__fl1:q:__fl1:__fl0
+%%% case arguments that do not go with the parameters
+%%% file grammar.fgram
+language wrong { start = File }
+tokens {
+    skip SPACE = / +/
+    token A = /[a-z]/
+    token B = /[0-9]/
+}
+rules {
+    File = one:One many:Many EOF
+    One = a:A b:B? c:A*
+    Many = B
+}
+lower {
+    One = core.loop(a)
+    Many = core.brunch(B)
+    File = core.add(one, one, one)
+    A = core.Int(text)
+    B = core.add(left: text, text)
+    SPACE = core.add(up: text)
+}
+%%% problems
+13:1: lower One: core.loop(test: Expression, body: Statements): 'body' is not given
+14:1: lower Many: core has no operation 'brunch'; did you mean 'branch'?
+15:1: lower File: core.add(left: Expression, right: Expression): it takes 2 arguments
+16:1: lower A: core.Int: it takes no argument
+17:1: lower B: core.add(left: Expression, right: Expression): an argument without a name comes before those with one
+18:1: lower SPACE: core.add(left: Expression, right: Expression): it has no parameter 'up'
+%%% spans
+core.loop
+core.brunch
+one
+text
+text
+up
+%%% case labels that do not go with the parameters
+%%% file grammar.fgram
+language wrong { start = File }
+tokens {
+    skip SPACE = / +/
+    token A = /[a-z]/
+    token B = /[0-9]/
+}
+rules {
+    File = one:One many:Many some:(One / a:A) EOF
+    One = a:A b:B? c:A* (d:A / e:B)
+    Many = a:A % B
+    Fine = (a:A d:A / a:A d:A) b:B?
+}
+lower {
+    One = core.add(a, core.add(b, core.add(c, d)))
+    Many = core.negate(a)
+    File = core.print("{two}")
+    A = core.add(File.many.a, core.less(gone, Gone.a))
+    B = minic.load(text)
+    Fine = core.branch(core.add(a, d), core.print(a), b)
+}
+%%% problems
+14:1: lower One: core.add(left: Expression, right: Expression): 'b' may be missing, and 'left' may not
+14:1: lower One: core.add(left: Expression, right: Expression): 'c' may be missing, and 'left' may not
+14:1: lower One: core.add(left: Expression, right: Expression): 'd' may be missing, and 'right' may not
+15:1: lower Many: core.negate(value: Expression): 'a' may be several, and 'value' is one
+16:1: lower File: 'two' names no label of 'File', no rule, nor file.name, runtime or text
+17:1: lower A: 'gone' names no label of 'A', no rule, nor file.name, runtime or text
+17:1: lower A: 'Gone.a' names no label of 'A', no rule, nor file.name, runtime or text
+18:1: lower B: no operations are named 'minic': a piece declares them with operations minic { … }
+%%% spans
+b
+c
+d
+a
+{
+gone
+Gone.a
+minic.load
+%%% case kinds that do not go together
+%%% file grammar.fgram
+language wrong { start = File }
+tokens { token A = /[a-z]/ }
+rules { File = a:A EOF }
+operations own {
+    name: Name = "x"
+    free = "x"
+    typed(of: Type): Expression = "{of}"
+}
+lower {
+    File = core.module(core.add(a, core.print(a)), core.Int, core.function(a, a, a, a))
+    A = core.add(own.typed(own.name), core.negate(own.name), core.negate(own.free))
+}
+%%% problems
+10:1: lower File: core.add gives an Expression, not Statements
+10:1: lower File: core.print gives Statements, not an Expression
+10:1: lower File: core.Int gives a Type, not Statements
+11:1: lower A: core.add(left: Expression, right: Expression): it takes 2 arguments
+%%% case operations declared wrong
+%%% file grammar.fgram
+language wrong { start = File }
+tokens { token A = /[a-z]/ }
+rules { File = a:A EOF }
+operations core { add(a: Number, a: Text) = "{a}" }
+operations own {
+    one = "x"
+    one = "y"
+    two(name) = "y"
+}
+%%% problems
+4:12: the operations of core are frog's own: give yours another name
+4:26: unknown kind 'Number' (Expression, Statements, Type, Name, Text, Element)
+4:34: the parameter 'a' is declared twice
+7:5: the operation 'one' is declared twice
+8:9: a parameter says its kind: name: Expression
+%%% case operations made of each other
+%%% file grammar.fgram
+language wrong { start = File }
+include "more.fgram"
+tokens { token A = /[a-z]/ }
+rules { File = a:A EOF }
+operations own {
+    one(a: Expression) = own.two(core.add(a, 1))
+    two(a: Expression) = core.negate(own.three(a, b, a.b))
+    three(a: Expression, b: Expression?, c: Text) = own.one("{a}{d}{runtime}")
+    again = "{escape(c)}"
+}
+lower { File = own.one(a) }
+%%% file more.fgram
+operations own { again = "x" }
+%%% problems
+9:5: the operation 'own.again' is declared in both more.fgram and grammar.fgram
+%%% case operations made of each other, alone
+%%% file grammar.fgram
+language wrong { start = File }
+tokens { token A = /[a-z]/ }
+rules { File = a:A EOF }
+operations own {
+    one(a: Expression) = own.two(core.add(a, 1))
+    two(a: Expression) = core.negate(own.three(a, b, a.b))
+    three(a: Expression, b: Expression?, c: Text) = own.one("{a}{d}{runtime}")
+    again(b: Expression?) = core.negate(b)
+}
+lower { File = own.one(a) }
+%%% problems
+5:1: these operations are made of each other: own.one -> own.two -> own.three -> own.one
+7:1: operation own.three: 'd' names no parameter
+7:1: operation own.three: 'runtime' names no parameter
+6:1: operation own.two: 'b' is not a parameter
+6:1: operation own.two: 'a.b' is not a parameter
+8:1: operation own.again: core.negate(value: Expression): 'b' may be missing, and 'value' may not
+%%% case a text made of what is not one
+%%% file grammar.fgram
+language wrong { start = File }
+tokens { token A = /[a-z]/ }
+rules { File = a:A b:A* EOF }
+lower { File = core.module(core.print(core.text("{each b sep \",\"}")), core.print(core.text(core.add(a, 1)))) }
+%%% problems
+4:1: lower File: core.add gives an Expression, not a Text
+%%% case a text made of what is not one, a list
+%%% file grammar.fgram
+language wrong { start = File }
+tokens { token A = /[a-z]/ }
+rules { File = a:A b:A* EOF }
+lower { File = core.module(core.print(core.text("{each b sep \",\"}"))) }
+%%% problems
+4:1: lower File: core.text(value: Text): 'value' is a text: give it a token, or a quoted text
+%%% case operations that write too much
+%%% file grammar.fgram
+language wrong { start = File }
+tokens { token A = /[a-z]/ }
+rules { File = a:A EOF }
+operations own {
+    a(x: Text) = "{x}{x}{x}{x}{x}{x}{x}{x}{x}{x}{x}{x}{x}{x}{x}{x}"
+    b(x: Text) = own.a(own.a(own.a(own.a(x))))
+}
+lower { File = own.b(own.b(a)) }
+%%% problems
+8:1: lower File: own.b: the operations it is made of write more than 16384 parts
+%%% case a call that is not closed
+%%% file grammar.fgram
+language wrong { start = File }
+tokens { token A = /[a-z]/ }
+rules { File = a:A EOF }
+lower { File = core.add(a, a }
+%%% problems
+4:30: ')' is expected here
+%%% case an operation without its library
+%%% file grammar.fgram
+language wrong { start = File }
+tokens { token A = /[a-z]/ }
+rules { File = a:A EOF }
+lower { File = add(a, a) }
+%%% problems
+4:16: an operation is written with the library it comes from: core.loop(test, steps)
+%%% case a splice with a wrong end
+%%% file grammar.fgram
+language wrong { start = File }
+tokens { token A = /[a-z]/ }
+rules { File = a:A EOF }
+lower { File = """{a before "x" before "y"}{a after "x" of "y"}""" }
+%%% problems
+4:16: in the lowering of 'File': '{a before "x" before "y"}' is not path before "…" after "…" or "…"
+4:16: in the lowering of 'File': '{a after "x" of "y"}' is not path before "…" after "…" or "…"
+%%% case a grammar and the one it extends have their operations
+%%% file grammar.fgram
+language more { start = File }
+extends "base.fgram"
+operations own { say(what: Expression) = "SAY {what}" }
+%%% file base.fgram
+language base { start = File }
+tokens { token A = /[a-z]/ }
+rules { File = a:A EOF }
+operations own {
+    say(what: Expression) = "say {what}"
+    twice(what: Expression) = "{what} {what}"
+}
+lower { File = own.say(own.twice(a)) }
+%%% input
+q
+%%% lowered
+SAY q q

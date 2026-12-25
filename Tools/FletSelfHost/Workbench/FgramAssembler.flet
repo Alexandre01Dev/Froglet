@@ -1,8 +1,8 @@
 // A grammar and the .fgram files it reads, put together: `include` with its replaced names and words, `without`,
 // `Rule /= …`, `extends`. Not a port of a C# file; `readFgram` has the name and the answers of FgramReader.cs's Read.
-import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, GrammarAnnotation, Template, TemplatePart, SplicePart, EachPart};
+import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, GrammarAnnotation, Template, TemplatePart, SplicePart, EachPart, JoinPart, OperationCall, OperationArgument, OperationDeclaration};
 import Workbench.FgramChecks.{FgramChecks, FgramParts};
-import Workbench.FgramReader.{FgramReading, FgramProblem, FgramLimits, FgramFile, FgramName, FgramLanguage, FgramBlock, FgramTokens, FgramRules, FgramLower, FgramInclude, FgramBinding, FgramOperators, FgramLevel, FgramOperator, RecoverLine, problemIn, readFgramFile};
+import Workbench.FgramReader.{FgramReading, FgramProblem, FgramLimits, FgramFile, FgramName, FgramLanguage, FgramBlock, FgramTokens, FgramRules, FgramLower, FgramInclude, FgramBinding, FgramOperators, FgramLevel, FgramOperator, RecoverLine, FgramOperations, problemIn, readFgramFile};
 import Workbench.FgramSource.{FgramSource};
 import Workbench.Operators.{OperatorTable, operatorRules, operandLabels, indexOperators};
 import Workbench.Recovery.{Following};
@@ -469,6 +469,8 @@ class FgramAssembler {
                 this.addRules(rules, parts);
             } else if (block is FgramOperators table) {
                 this.addTable(table, parts);
+            } else if (block is FgramOperations declared) {
+                this.addOperations(declared, parts);
             } else if (block is FgramLower lower) {
                 for (template in lower.templates) {
                     Template? other = parts.lowerings.get(template.owner);
@@ -480,6 +482,50 @@ class FgramAssembler {
                 }
             }
         }
+    }
+
+    /// A file read twice with other words has its operations once.
+    fun addOperations(block: FgramOperations, parts: FgramParts) {
+        for (operation in block.operations) {
+            OperationDeclaration? other = parts.operations.get(operation.fullName());
+            if (other == null) {
+                parts.operations[operation.fullName()] = operation;
+            } else if (other != operation) {
+                this.declaredTwice("the operation '" + operation.fullName() + "' is declared", operation.source, operation.at, other.source);
+            }
+        }
+    }
+
+    /// Those of core, which a grammar cites without including them.
+    fun addCore(parts: FgramParts) {
+        var isCited = false;
+        for (owner in parts.lowerings) {
+            isCited = isCited || FgramAssembler.cites(parts.lowerings[owner].call, "core");
+        }
+        for (name in parts.operations) {
+            isCited = isCited || FgramAssembler.cites(parts.operations[name].body.call, "core");
+        }
+        String? text = if (isCited) shippedPiece("core.fgram") else null;
+        if (text == null) {
+            return;
+        }
+        FgramFile? file = this.pieceFile("core.fgram", text, true, FgramInclude(FgramName("core.fgram", 0)), this.grammar);
+        for (block in file?.blocks ?? List<FgramBlock>()) {
+            if (block is FgramOperations declared) {
+                this.addOperations(declared, parts);
+            }
+        }
+    }
+
+    static fun cites(call: OperationCall?, library: String): Bool {
+        if (call == null) {
+            return false;
+        }
+        var found = call.library == library;
+        for (argument in call.arguments) {
+            found = found || (argument.path.length == 2 && argument.path[0] == library) || FgramAssembler.cites(argument.call, library);
+        }
+        return found;
     }
 
     fun follow(line: FgramInclude, source: FgramSource, steps: List<IncludeStep>, parts: FgramParts) {
@@ -722,6 +768,11 @@ class FgramAssembler {
                 parts.recovers[rule] = base.recovers[rule];
             }
         }
+        for (name in base.operations) {
+            if (!parts.operations.containsKey(name)) {
+                parts.operations[name] = base.operations[name];
+            }
+        }
         for (owner in base.lowerings) {
             if (!parts.lowerings.containsKey(owner)) {
                 parts.lowerings[owner] = base.lowerings[owner];
@@ -937,20 +988,44 @@ class FgramAssembler {
 
     /// A path of a template starts with a label, or with the name of a rule.
     static fun replacedTemplate(file: FgramFile, template: Template, labels: Set<String>, replacements: Replacements): Template {
+        Template made = Template(replacements.referenceIn(file, template.owner), FgramAssembler.replacedParts(template.parts, labels, replacements));
+        OperationCall? call = template.call;
+        made.call = if (call == null) null else FgramAssembler.replacedCall(file, call, labels, replacements);
+        made.source = template.source;
+        made.at = template.at;
+        made.bodyAt = template.bodyAt;
+        return made;
+    }
+
+    static fun replacedParts(written: List<TemplatePart>, labels: Set<String>, replacements: Replacements): List<TemplatePart> {
         List<TemplatePart> parts = [];
-        for (part in template.parts) {
+        for (part in written) {
             if (part is SplicePart splice) {
                 parts.add(SplicePart(FgramAssembler.replacedPath(splice.path, labels, replacements), splice.transforms, splice.type));
             } else if (part is EachPart each) {
                 parts.add(EachPart(FgramAssembler.replacedPath(each.path, labels, replacements), each.separator, each.empty));
+            } else if (part is JoinPart join) {
+                parts.add(JoinPart([FgramAssembler.replacedParts(join.groups[0], labels, replacements)], join.separator, join.before, join.after, join.empty));
             } else {
                 parts.add(part);
             }
         }
-        Template made = Template(replacements.referenceIn(file, template.owner), parts);
-        made.source = template.source;
-        made.at = template.at;
-        made.bodyAt = template.bodyAt;
+        return parts;
+    }
+
+    static fun replacedCall(file: FgramFile, call: OperationCall, labels: Set<String>, replacements: Replacements): OperationCall {
+        OperationCall made = OperationCall(call.library, call.name, call.at);
+        for (argument in call.arguments) {
+            OperationArgument own = OperationArgument(argument.at);
+            own.name = argument.name;
+            // `core.Int` may be an operation: it keeps its name.
+            own.path = if (argument.path.length == 0 || argument.path[0] == "core") argument.path else FgramAssembler.replacedPath(argument.path, labels, replacements);
+            OperationCall? inner = argument.call;
+            own.call = if (inner == null) null else FgramAssembler.replacedCall(file, inner, labels, replacements);
+            Template? template = argument.template;
+            own.template = if (template == null) null else FgramAssembler.replacedTemplate(file, template, labels, replacements);
+            made.arguments.add(own);
+        }
         return made;
     }
 
@@ -1033,7 +1108,12 @@ class FgramAssembler {
             }
         }
         if (this.problems.length == 0) {
-            FgramChecks(parts, this.grammar, this.problems).checkDeclaration();
+            this.addCore(parts);
+            FgramChecks checks = FgramChecks(parts, this.grammar, this.problems);
+            checks.checkDeclaration();
+            if (this.problems.length == 0) {
+                checks.expandTemplates();
+            }
         }
         if (this.problems.length == 0 && (this.reading.files.length > 1 || parts.asked.length > 0)) {
             this.joinTokens(parts);
