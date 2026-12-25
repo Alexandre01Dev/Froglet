@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # `frog new` and `frog init` with the options of the C# frog, in the frog written in Froglet, against the C# frog's answers
-# (tests/cli/new.txt): what they say, every file they write, and what they refuse.
+# (tests/cli/new.txt): what they say, every file they write, and what they refuse. The C# frog does not write the `features`
+# line of project.pad: the transcript has it by hand, to put back after a --write.
 #
 #   Tools/FrogCliSelfHost/tests/CliNew.sh <frog> <work folder> [--write]           (tests/cli/transcript.sh)
 . "$(dirname "$0")/cli/transcript.sh" new "$@"

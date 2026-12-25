@@ -49,5 +49,24 @@ timeout 1200 "$frog" run main.flet > "$work/got" 2>&1
 total=$((total + 1))
 if [ "$(cat "$work/got")" = 1 ]; then passed=$((passed + 1)); else echo "FAIL parallel-off: $(head -1 "$work/got")"; fi
 
+# `flint.results`, what `frog new` writes, needs no descriptor; without the line nothing changes, and a name of flint the
+# compiler does not have is refused. A project's descriptor of the same name is the one that holds.
+results() { # results <case> <exit code> <what is said>: frog check of a Result that nothing reads
+    timeout 300 "$frog" check --no-fix main.flet > "$work/out" 2>&1; status=$?
+    total=$((total + 1))
+    if [ $status = "$2" ] && grep -qF -- "$3" "$work/out"; then passed=$((passed + 1)); else echo "FAIL $1: exit $status, $(head -2 "$work/out" | tr '\n' ' ')"; fi
+}
+printf 'fun save(): Result<Int, String> { return Ok(1); }\nsave();\n' > main.flet
+printf 'project settings {\n    include std\n    features { flint.results = [declarative] }\n}\n' > project.pad
+results results-on 1 "error FLINT1006: A Result must be handled or propagated, not discarded."
+results results-help 1 "ignore it on purpose with var _ = save();"
+printf 'project settings {\n    include std\n}\n' > project.pad
+results results-off 0 OK
+printf 'project settings {\n    include std\n    features { flint.result = [declarative] }\n}\n' > project.pad
+results results-misspelled 1 "error FLET1601: Feature manifest 'flint.result' is not installed in this host."
+echo '{"schemaVersion": 1, "id": "own.rules", "version": "1.0.0", "features": [{"name": "flint.results", "validationRules": ["no-ref"]}]}' > rules.json
+printf 'project settings {\n    include std\n    extensions = ["rules.json"]\n    features { flint.results = [declarative] }\n}\n' > project.pad
+results results-own 0 OK
+
 echo "$passed of $total checks passed"
 [ "$passed" = "$total" ]
