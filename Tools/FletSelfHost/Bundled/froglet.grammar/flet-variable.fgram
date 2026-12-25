@@ -1,5 +1,5 @@
 // `var x = 1`, `const Int x = 1`, `var x: Int = 1`, `ref y = x`, and `Int x = 1`, whose type is first.
-needs Expression, Type, LeadingType, Name, NEWLINE
+needs Expression, Type, Name, NEWLINE
 
 tokens {
     keywords "var" "const" "ref" as keyword
@@ -7,11 +7,13 @@ tokens {
     keywords ":" ";" "}"
 }
 rules {
+    open TypeHead
+    open LeadingType
     Statement /= Variable
     Variable = ("ref" ("var" / "const")? / "var" / "const") Declarator / TypedDeclarator
     Declarator = TypedDeclarator / name:Name (":" type:Type)? ("=" value:Expression)?
-    TypedDeclarator = type:LeadingType name:Name &("=" / NEWLINE / ";" / "}" / EOF) ("=" value:Expression)?
+    TypedDeclarator = (type:LeadingType / !TypeHead type:Type) name:Name &("=" / NEWLINE / ";" / "}" / EOF) ("=" value:Expression)?
     NonChildStatement /= "ref"
     ChildStatement /= ChildVariable
-    ChildVariable = ("var" / "const") (type:LeadingType name:Name / name:Name (":" type:Type)?) "=" value:Expression
+    ChildVariable = ("var" / "const") ((type:LeadingType / !TypeHead type:Type) name:Name / name:Name (":" type:Type)?) "=" value:Expression
 }

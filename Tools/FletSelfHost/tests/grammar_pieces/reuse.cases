@@ -1,0 +1,339 @@
+%%% case reuse a variable with one local type rule
+%%% file grammar.fgram
+language vars { start = File layout = source }
+include "flet-lines.fgram"
+include "flet-name.fgram"
+include "flet-variable.fgram"
+tokens { keywords "[" "]" }
+rules {
+    File = Statement % ";" EOF
+    Type = "[" Name "]"
+    Expression = Name
+}
+%%% input [Int] x = a; var y: [Int] = b
+%%% lowered [Int] x = a; var y: [Int] = b
+%%% case reuse a resource with a renamed type and keyword
+%%% file grammar.fgram
+language handles { start = File layout = source }
+include "flet-lines.fgram"
+include "flet-name.fgram"
+include "flet-using.fgram" { Type = Handle "using" = "hold" }
+tokens { keywords "{" "}" }
+rules {
+    File = Using EOF
+    Handle = Name
+    Expression = Name
+    HeaderExpression = Expression
+    Block = "{" "}"
+}
+%%% input hold (File f = a; g: File = b) {}
+%%% lowered using (File f = a; g: File = b) {}
+%%% case reuse a short lambda with a local type
+%%% file grammar.fgram
+language functions { start = File layout = source }
+include "flet-lines.fgram"
+include "flet-name.fgram"
+include "flet-lambda.fgram"
+tokens { keywords "}" }
+rules {
+    File = ShortLambda EOF
+    Type = Name
+    Expression = Name
+    Parameters = "(" ")"
+    Block = "{" "}"
+}
+%%% input (x: Item) -> x
+%%% lowered (x: Item) -> x
+%%% case reuse a cast with no function tokens
+%%% file grammar.fgram
+language casts { start = File layout = source }
+include "flet-lines.fgram"
+include "flet-name.fgram"
+include "flet-operators.fgram"
+include "flet-cast.fgram"
+tokens { keywords "[" "]" }
+rules {
+    File = Binary EOF
+    Operand = Name
+    HeaderOperand = Name
+    Type = "[" Name "]"
+}
+%%% input a as [Int] < b
+%%% lowered a as [Int] < b
+%%% case reuse a generic call with a renamed type
+%%% file grammar.fgram
+language calls { start = File layout = source }
+include "flet-lines.fgram"
+include "flet-name.fgram"
+include "flet-generic-call.fgram" { Type = Applied }
+tokens { keywords ">" }
+rules {
+    File = GenericCall EOF
+    Applied = Name "<" Name ">"
+    Argument = Name
+}
+%%% input make<Item>(a)
+%%% lowered make<Item>(a)
+%%% case reuse a pattern with a local type outside the named types
+%%% file grammar.fgram
+language patterns { start = File layout = source }
+include "flet-text.fgram"
+include "flet-pattern.fgram"
+tokens { keywords "[" "]" }
+rules {
+    File = ArmPattern EOF
+    Type = "[" Name "]"
+    Expression = Name
+}
+%%% input [Item] value
+%%% lowered [Item] value
+%%% case reuse a module with no expression statements
+%%% file grammar.fgram
+language files { start = Module layout = source }
+include "flet-lines.fgram"
+include "flet-name.fgram"
+include "flet-module.fgram"
+tokens { }
+rules {
+    Function = "fun" Name
+    Statement = Function
+    Expression = Name
+    Type = Name
+}
+%%% input compute fun add; store var Int x = a
+%%% lowered compute fun add; store var Int x = a
+%%% case reuse a module with standard types and no expression statements
+%%% file grammar.fgram
+language files { start = Module layout = source }
+include "flet-lines.fgram"
+include "flet-name.fgram"
+include "flet-type.fgram"
+include "flet-module.fgram"
+tokens { }
+rules { Function = "fun" Name   Statement = Function   Expression = Name }
+%%% input store var List<Int> xs = items
+%%% lowered store var List<Int> xs = items
+%%% case reuse a call with its own child block
+%%% file grammar.fgram
+language boxes { start = File layout = source }
+include "flet-child-block.fgram" { Block = Body }
+tokens {
+    skip SPACE = /\s+/
+    token ID = /[a-z]+/
+    keywords "(" ")" "[" "]"
+}
+rules {
+    File = ID Suffix EOF
+    Arguments = "(" ")"
+    Body = "[" ID "]"
+}
+%%% input box() [label]
+%%% lowered box() [label]
+%%% case reuse Froglet without the type piece
+%%% file grammar.fgram
+language small { }
+extends "froglet.fgram" without "flet-type.fgram"
+rules { Type = Name }
+%%% input Int x = a; var y: Int = b
+%%% lowered Int x = a; var y: Int = b
+%%% case reuse Froglet without the expression statement piece
+%%% file grammar.fgram
+language declarations { }
+extends "froglet.fgram" without "flet-statement.fgram"
+%%% input var x = a
+%%% lowered var x = a
+%%% case reuse a call with a leading type only
+%%% file grammar.fgram
+language calls { start = File layout = source }
+include "flet-lines.fgram"
+include "flet-name.fgram"
+include "flet-generic-call.fgram" { LeadingType = Applied }
+tokens { keywords ">" }
+rules { File = GenericCall EOF   Applied = Name "<" Name ">"   Argument = Name }
+%%% input make<Item>(a)
+%%% lowered make<Item>(a)
+%%% case reuse a pattern with separate leading rules
+%%% file grammar.fgram
+language patterns { start = File layout = source }
+include "flet-text.fgram"
+include "flet-pattern.fgram" { LeadingType = Head LeadingArguments = Args }
+tokens { keywords "fun" "<" ">" }
+rules {
+    File = ArmPattern % ";" EOF
+    Expression = Name
+    Head = "fun" Name / Name
+    Args = "<" Head ">"
+}
+%%% input List<Int> xs; fun Int f
+%%% lowered List<Int> xs; fun Int f
+%%% case reuse children with just an expression statement and separators
+%%% file grammar.fgram
+language boxes { start = File layout = source }
+include "flet-lines.fgram"
+include "flet-name.fgram"
+include "flet-child-block.fgram" { ExpressionStatement = Label }
+tokens { keywords "(" ")" }
+rules { File = Name Suffix EOF   Arguments = "(" ")"   Label = Name }
+%%% input box() { a; b }
+%%% lowered box() { a; b }
+%%% case reuse a renamed type still disallows an empty argument list in a call
+%%% file grammar.fgram
+language strict { }
+extends "froglet.fgram" { Type = ExplicitType LeadingType = Head LeadingArguments = Args }
+%%% input var a = f<>()
+%%% problems FLW1002 1:11 unexpected '>'; expected '!', '(', '+', '-', '.', '[', 'async', 'await', 'false', 'fun', 'if', 'match', 'move', 'null', 'on', 'ref', 'super', 'this', 'throw', 'true', 'when', '{', IDENT, NEWLINE, NUMBER, PERCENTAGE, STRING, STRING_START, UNIT_NUMBER
+%%% case reuse a renamed type still disallows nested trailing commas
+%%% file grammar.fgram
+language strict { }
+extends "froglet.fgram" { "var" = "let" LeadingType = Head LeadingArguments = Args }
+%%% input let List<Box<Int,>> xs = a
+%%% problems FLW1002 1:18 unexpected '>'; expected 'fun', IDENT
+%%% case reuse a renamed pattern still rejects a nullable outer type
+%%% file grammar.fgram
+language strict { }
+extends "froglet.fgram" { "match" = "pick" LeadingArguments = Args }
+%%% input pick (x) { ns.Box<Int?>? b => b }
+%%% problems FLW1002 1:26 unexpected 'b'; expected '('
+%%% case reuse a renamed child variable must have a value
+%%% file grammar.fgram
+language screens { }
+extends "froglet.fgram" { "if" = "provided" "var" = "let" }
+%%% input box() { provided x { let a } }
+%%% problems FLW1002 1:28 unexpected '}'; expected '.', ':', '<', '=', '?', IDENT
+%%% case reuse a removed loop cannot occur as a child
+%%% file grammar.fgram
+language screens { }
+extends "froglet.fgram" without "flet-for.fgram"
+%%% input box() { for item in items { text(item) } }
+%%% problems FLW1002 1:13 unexpected 'item'; expected '!=', '%', '%=', '&&', '(', '*', '*=', '+', '+=', '-', '-=', '->', '.', '/', '/=', ';', '<', '<=', '=', '==', '=>', '>', '>=', '?', '?.', '??', '??=', '?[', '[', 'as', 'is', 'with', '||', '}', NEWLINE
+%%% case reuse a removed child block cannot follow a call
+%%% file grammar.fgram
+language screens { }
+extends "froglet.fgram" without "flet-child-block.fgram"
+%%% input box() { text(x) }
+%%% problems FLW1002 1:7 unexpected '{'; expected '!=', '%', '&&', '(', '*', '+', '-', '.', '/', ';', '<', '<=', '==', '>', '>=', '?', '?.', '??', '?[', '[', 'as', 'is', 'with', '||', EOF, NEWLINE
+%%% case reuse a removed expression statement cannot supply a compute lambda
+%%% file grammar.fgram
+language declarations { }
+extends "froglet.fgram" without "flet-statement.fgram"
+%%% input compute fun (x: Int) { }
+%%% problems FLW1002 1:13 unexpected '('; expected IDENT
+%%% case reuse without a separate type piece still requires a type for variables
+%%% file grammar.fgram
+language untyped { start = Variable }
+include "declarations.fgram" without "flet-type.fgram"
+tokens { }
+rules { Expression = Name }
+%%% file declarations.fgram
+include "flet-lines.fgram"
+include "flet-name.fgram"
+include "flet-variable.fgram"
+include "flet-type.fgram"
+%%% problems 2:9: flet-variable.fgram needs 'Type': declare it, or bind it with include "declarations.fgram" { Type = … }
+%%% case reuse a missing renamed type provider
+%%% file grammar.fgram
+language vars { start = Variable }
+include "flet-lines.fgram"
+include "flet-name.fgram"
+include "flet-variable.fgram" { Type = LocalType }
+tokens { }
+rules { Expression = Name }
+%%% problems 4:9: flet-variable.fgram needs 'Type', replaced here by 'LocalType', which nothing declares
+%%% case reuse a renamed provider keeps explicit and leading types apart
+%%% file grammar.fgram
+language strict { }
+extends "froglet.fgram" { Type = ExplicitType LeadingType = Head LeadingArguments = Args "var" = "let" }
+%%% input let x: List<> = a; let y: List<Int,> = b; let z = f<List<Int?>>()
+%%% lowered var x: List<> = a; var y: List<Int,> = b; var z = f<List<Int?>>()
+%%% case reuse a non-name type must not let a name through in a pattern
+%%% file grammar.fgram
+language patterns { start = File layout = source }
+include "flet-text.fgram"
+include "flet-pattern.fgram" { Type = LocalType }
+tokens { keywords "[" "]" }
+rules { File = TypePattern EOF   LocalType = "[" Name "]"   Expression = Name }
+%%% input Item value
+%%% problems FLW1002 1:1 unexpected 'Item'; expected '['
+%%% case reuse a renamed expression statement in a module
+%%% file grammar.fgram
+language files { start = Module layout = source }
+include "flet-lines.fgram"
+include "flet-name.fgram"
+include "flet-module.fgram" { ExpressionStatement = Evaluate }
+tokens { keywords "(" ")" }
+rules {
+    Function = "fun" Name
+    Statement = Function
+    Expression = Name
+    Evaluate = "fun" "(" ")"
+    Type = Name
+}
+%%% input compute fun ()
+%%% lowered compute fun ()
+%%% case reuse a renamed child branch after removing the loop piece
+%%% file grammar.fgram
+language screens { }
+extends "froglet.fgram" without "flet-for.fgram" { "if" = "provided" "else" = "otherwise" "return" = "give" }
+%%% input box() { provided a { text(a) } otherwise { give b } }
+%%% problems FLW1002 1:44 unexpected 'give'; expected '!', '(', '+', '-', '.', ';', '[', 'async', 'await', 'const', 'false', 'fun', 'match', 'move', 'null', 'on', 'provided', 'ref', 'super', 'this', 'throw', 'true', 'var', 'when', '{', '}', IDENT, NEWLINE, NUMBER, PERCENTAGE, STRING, STRING_START, UNIT_NUMBER
+%%% case reuse children with a custom brace block and no line policy
+%%% file grammar.fgram
+language widgets { start = File layout = source }
+include "flet-child-block.fgram"
+tokens {
+    skip SPACE = /\s+/
+    token ID = /[a-z]+/
+    keywords "(" ")" "{" "}" ":"
+}
+rules {
+    File = ID Suffix EOF
+    Arguments = "(" ")"
+    Block = "{" ID ":" ID "}"
+}
+%%% input box() { label: title }
+%%% lowered box() { label: title }
+%%% case reuse the block and statement pieces together and reject returns in children
+%%% file grammar.fgram
+language widgets { start = File layout = source }
+include "flet-lines.fgram"
+include "flet-name.fgram"
+include "flet-child-block.fgram"
+include "flet-block.fgram"
+include "flet-statement.fgram"
+include "flet-return.fgram" { "return" = "give" }
+tokens { keywords "(" ")" }
+rules { File = Name Suffix EOF   Arguments = "(" ")"   Expression = Name }
+%%% input box() { give value }
+%%% problems FLW1002 1:9 unexpected 'give'; expected ';', '{', '}', IDENT, NEWLINE
+%%% case reuse the block piece with a local statement
+%%% file grammar.fgram
+language widgets { start = File layout = source }
+include "flet-lines.fgram"
+include "flet-name.fgram"
+include "flet-block.fgram"
+include "flet-child-block.fgram"
+tokens { keywords "(" ")" ":" }
+rules { File = Name Suffix EOF   Arguments = "(" ")"   Statement = Name ":" Name }
+%%% input box() { label: title }
+%%% lowered box() { label: title }
+%%% case reuse a generic call with a local type
+%%% file grammar.fgram
+language calls { start = File layout = source }
+include "flet-lines.fgram"
+include "flet-name.fgram"
+include "flet-generic-call.fgram"
+tokens { keywords ">" }
+rules { File = GenericCall EOF   Type = Name "<" Name ">"   Argument = Name }
+%%% input make<Item>(a)
+%%% lowered make<Item>(a)
+%%% case reuse a cast with leading types and no function tokens
+%%% file grammar.fgram
+language casts { start = File layout = source }
+include "flet-lines.fgram"
+include "flet-name.fgram"
+include "flet-operators.fgram"
+include "flet-cast.fgram"
+tokens { }
+rules { File = Binary EOF   Operand = Name   HeaderOperand = Name   Type = Name   LeadingType = Name }
+%%% input a as Int < b
+%%% lowered a as Int < b

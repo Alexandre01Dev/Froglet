@@ -4,4 +4,8 @@ needs Expression
 rules {
     Statement = ExpressionStatement
     ExpressionStatement = value:Expression
+    // With Froglet statements, commit to the restricted body at the opening brace, even when
+    // flet-child-block and flet-block are included individually, in either order.
+    open ChildBody
+    ChildBlock /= ChildBody
 }

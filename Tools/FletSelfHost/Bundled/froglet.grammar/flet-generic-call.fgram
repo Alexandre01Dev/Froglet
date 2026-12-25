@@ -1,12 +1,15 @@
 // `Set<Int>()`, `json.decode<User>(text)`: a call that gives its type arguments.
-needs Argument, LeadingType, Name
+needs Argument, Name
+include "flet-optional-type.fgram"
 
 tokens {
     keywords "(" ")" "," "."
     keywords "<" as operator
 }
 rules {
+    open TypeHead
+    open LeadingType
     Primary /= GenericCall
     HeaderPrimary /= GenericCall
-    GenericCall = &(Name ("." Name)* "<") type:LeadingType "(" (arguments:Argument % "," ","?)? ")"
+    GenericCall = &(Name ("." Name)* "<") (type:LeadingType / !TypeHead type:Type) "(" (arguments:Argument % "," ","?)? ")"
 }

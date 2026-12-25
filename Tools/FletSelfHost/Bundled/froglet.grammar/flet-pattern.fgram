@@ -1,6 +1,7 @@
 // What a value is compared with: `_`, `1`, `Color.red`, `.circle(r)`, `Point { x, y: 0 }`, `Enemy e`. Inside another pattern a name
 // alone takes the value; on its own before an arrow (ArmPattern) it is a variant.
-needs LeadingType, LeadingArguments, Name, MemberName, NEWLINE, Separators, Comma, NUMBER, STRING
+needs Name, MemberName, NEWLINE, Separators, Comma, NUMBER, STRING
+include "flet-optional-type.fgram"
 
 tokens {
     keywords "true" "false" "null" as keyword
@@ -9,12 +10,15 @@ tokens {
     words "_" as keyword
 }
 rules {
+    open TypeHead
+    open LeadingType
+    open LeadingArguments
     ArmPattern = "_" / TypePattern / RecordPattern / VariantPattern / LiteralPattern
     Pattern = Wildcard / RecordPattern / TypePattern / &("." / Name ("." / "(")) VariantPattern / LiteralPattern / NamePattern
     Wildcard = "_"
-    TypePattern = (type:PatternType / &"fun" type:LeadingType) name:Name
+    TypePattern = (type:PatternType / !Name type:LeadingType / !TypeHead type:Type) name:Name
     // A nullable argument or function result is allowed, a nullable pattern itself is not.
-    PatternType = Name ("." Name)* LeadingArguments?
+    PatternType = &LeadingType Name ("." Name)* LeadingArguments?
     RecordPattern = Name ("." Name)? "{" Separators? (fields:FieldPattern % Comma Comma?)? NEWLINE* "}"
     FieldPattern = name:Name (":" NEWLINE* pattern:Pattern)?
     VariantPattern = ("." / Name ".")? variant:MemberName VariantValues?

@@ -14,6 +14,10 @@ rules {
 
     // Where a type distinguishes two forms, every comma must precede an argument. In `var x: List<>`
     // the colon already chose a type, so Type above leaves the argument count to the type checker.
+    // Pieces with a local Type may use it alone. At a Froglet type head they must never fall back to
+    // Type when LeadingType fails: `f<>()` and `List<Int,> xs` are not a call and a declaration.
+    TypeHead = Name / "fun"
+    FunctionTypeHead = "worker"? "fun"
     LeadingType = "fun" "(" (parameters:LeadingType % ",")? ")" ":" result:LeadingType
                 / Name ("." Name)* (LeadingArguments / !"<") "?"?
     LeadingArguments = "<" arguments:LeadingType % "," ">"

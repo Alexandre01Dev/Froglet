@@ -1,12 +1,14 @@
 // `column() { text("a") }`: a block after a call, on the same line, whose statements are the call's children. Read before
 // flet-call.fgram, which reads the call alone. The pieces for variables, conditions and loops add their own child forms.
-needs Arguments, Separators, ExpressionStatement
+needs Arguments
+include "flet-optional-block.fgram"
 
 tokens { keywords "{" "}" }
 rules {
+    open ExpressionStatement
     Suffix /= CallWithChildren
     CallWithChildren = Arguments children:ChildBlock
-    ChildBlock = ChildBody
+    ChildBlock = Block / ChildBody
     ChildBody = "{" ^ Separators? (statements:ChildStatement % Separators Separators?)? "}"
     // A statement such as `throw e` may be an expression elsewhere, including inside an argument.
     open NonChildStatement
