@@ -101,6 +101,38 @@ export fun lateFailureHint(source: SourceText, start: Int, end: Int, help: Strin
     return leveled(help, write, certain);
 }
 
+// ==== FLINT1006: a Result thrown away (Flint's must-use-result) ====
+
+/// The hint of FLINT1006 on the text from `start` to `end`: what to do with the Result, the last way being to ignore it on
+/// purpose. `form`: "await" for one that an `await` gives, "future" for a Future that nothing awaits, "function" for a
+/// function whose value is one, "defer" for one in a `defer`, "" otherwise. The line is written only where `?` fits the
+/// function around it (`propagates`), and is to check: whether the caller must know of the error is the author's choice.
+export fun ignoredResultHint(source: SourceText, start: Int, end: Int, form: String, propagates: Bool, nullable: Bool): Hint {
+    String text = source.getText(TextSpan(start, end - start));
+    String value = if (text.length > 60 || text.contains("\n")) "..." else if (form == "function") "${text}(...)" else text;
+    if (form == "future") {
+        return Hint("Await it and read it, match (await ${value}) { Ok(value) => ..., Err(error) => ... }, or let it run on its own and ignore its Result on purpose with ${value}.detach();", null);
+    }
+    if (form == "defer") {
+        return Hint("Read it there, defer match (${value}) { Ok(value) => ..., Err(error) => ... };, or write try { ... } finally { var _ = ${value}; } to ignore it on purpose.", null);
+    }
+    String propagated = if (form == "await" || text.startsWith("if ") || text.contains(" ?? ")) "(${value})?" else "${value}?";
+    String ignored = if (form == "function") "(...) -> { var _ = ${value}; }" else if (followsArrow(source, start)) "{ var _ = ${value}; }" else "var _ = ${value};";
+    if (nullable) {
+        return Hint("Check for null first, then match the Result, or ignore it on purpose with ${ignored}", null);
+    }
+    String pass = if (propagates) "pass its error to the caller with ${propagated}, " else "";
+    String help = "Read it with match (${value}) { Ok(value) => ..., Err(error) => ... }, ${pass}or ignore it on purpose with ${ignored}";
+    return lateFailureHint(source, start, end, help, if (propagates && value == text) propagated else null, false);
+}
+
+/// Whether the expression at `start` is a lambda's body or an arm of a `match`: a `var` there needs its braces.
+fun followsArrow(source: SourceText, start: Int): Bool {
+    Int from = if (start > 80) start - 80 else 0;
+    String before = source.getText(TextSpan(from, start - from)).trim();
+    return before.endsWith("->") || before.endsWith("=>");
+}
+
 // ==== Source text ====
 
 /// The line holding `start`, with the text from `start` to `end` (on that line) replaced, trimmed; null when the range
@@ -1584,6 +1616,9 @@ fun hint1101(t: TokenView, k: Int, message: String): Hint? {
         Int brace = t.lineLast(k);
         return sure("Froglet's match takes its value in brackets: match (value) { pattern => result, _ => other }.",
             t.rewrite(t.pos(k), t.pos(brace), "(${t.span(k, brace - 1)}) "));
+    }
+    if (p == "replace" && t.kind(k) == SyntaxKind.OpenBraceToken && t.lineFirst(k - 1) == k - 1) {
+        return sure("replace { ... } goes at the head of a test file, before its imports.", null);
     }
     if (p == "let" && w == "mut") {
         return sure("Froglet has no 'let mut': a variable is declared with 'var'.", t.rewrite(t.pos(k - 1), t.end(k), "var"));

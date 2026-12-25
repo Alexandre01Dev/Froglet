@@ -287,6 +287,7 @@ fun loadHost(args: CliArguments): FletHost {
     chosen.javaRelease = if (target == "jvm") javaRelease(release) else wholeNumber(release ?? "") ?? 0;
     chosen.isForPage = args.getValue("target") == "web";
     chosen.takesExtern = args.command != "build" || !(chosen.isForPage || args.hasFlag("bytecode"));
+    chosen.takesTestReplacements = args.command != "build" && args.command != "run";
     if (!args.hasFlag("bytecode")) {
         DewSlangTools none = DewSlangTools();
         DewSlangTools tools = SlangTools();
@@ -1557,7 +1558,7 @@ fun cmdNewOrInit(args: CliArguments, isNew: Bool): Int {
     String name = FletPackageNaming.fromFolder(getFileName(dir));
     createFolder(dir);
     String mainSrc = "fun main(): Int {\n    print(\"Hello from ${name}!\");\n    return 0;\n}\n\nmain();\n";
-    if (!writeAllText(combine(dir, "project.pad"), newManifest(name))) {
+    if (!writeAllText(combine(dir, "project.pad"), newManifest(name, true))) {
         cli.eprint("error: could not write project.pad in ${dir}");
         return 1;
     }

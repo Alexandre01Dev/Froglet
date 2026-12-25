@@ -95,7 +95,7 @@ B block, S statement.
 | `capabilities net fs` | `capabilities net, fs` | S | |
 | `forbid net fs`, `forbid module m`, `forbid package p` | `forbid net, process`, `forbid module std.process`, `forbid package left_pad` | S | repeatable; enforced at `frog add`/`update`/`install` and by the compiler (Docs/PACKAGES.md, « Forbidding what nobody in the project may use »); `FLET1526`; no host may claim the word, a tolerant reader never skips it |
 | `include std` | `include std, core` | S | repeatable |
-| `feature core.ecs runtime native` | `features { core.ecs = [runtime, native] }` | B | `[]` = declarative only |
+| `feature core.ecs runtime native` | `features { core.ecs = [runtime, native] }` | B | `[]` = declarative only. `flint.results = [declarative]` needs no extension: a `Result` that nothing reads is an error (`FLINT1006`); `frog new` and `frog init` write it, and without it nothing is refused |
 | `package ext/units` | `extensions = ["ext/units"]` | P | JSON language-extension packages |
 | `syntax pool acme.units` | `syntax = [pool, acme.units]` | P | library syntaxes on in every file (FROGLET_SPEC.md §15.1, "Library syntax"): package, feature, library or keyword names, bare; `FLET1756`, `FLET1757` |
 | `syntax.deny legacy` | `syntax.deny = [legacy]` | P | syntaxes refused in every file, even a required one; always wins; `FLET1758`, `FLET1759`; also the core shortcuts, `shortcuts` for all or `shortcuts.repeat`, `shortcuts.slice`, `shortcuts.range`, `shortcuts.bare-condition` (`if c {` without parentheses) one by one (FROGLET_SPEC.md §15.1, "Core shortcuts"): writing one is `FLET1759` naming the method or the parenthesized form to write, which `frog fix` writes where it is the same program |

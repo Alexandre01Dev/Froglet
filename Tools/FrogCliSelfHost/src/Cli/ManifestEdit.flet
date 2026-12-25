@@ -276,9 +276,14 @@ export class ManifestEdit {
     }
 }
 
-/// The project.pad of a new project.
-export fun newManifest(name: String): String {
-    return "project ${name} {\n    version = \"0.1.0\"\n    froglet = \"0.1\"\n    include std\n}\n";
+/// The line of a new project.pad that has the compiler refuse a Result that nothing reads (FletValidationPolicy.builtIn).
+export fun resultsLine(): String {
+    return "    features { flint.results = [declarative] }  // A Result that nothing reads is an error (FLINT1006); delete this line to allow it.\n";
+}
+
+/// The project.pad of a new project; `refusesIgnored`: with resultsLine, which code that is there already may not follow.
+export fun newManifest(name: String, refusesIgnored: Bool): String {
+    return "project ${name} {\n    version = \"0.1.0\"\n    froglet = \"0.1\"\n    include std\n${if (refusesIgnored) resultsLine() else ""}}\n";
 }
 
 /// `text` as project.pad writes a string. A name and a version hold no quote.

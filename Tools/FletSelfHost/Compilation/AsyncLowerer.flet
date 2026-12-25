@@ -310,7 +310,9 @@ export class AsyncLowerer {
         String error = this.freshName("e");
         String raw = binding.name + "raw";
         Context inside = context.inClosure();
-        List<StatementSyntax> successBody = stmts1(LoweredAwaitedValueStatementSyntax(binding.name, raw, span));
+        LoweredAwaitedValueStatementSyntax value = LoweredAwaitedValueStatementSyntax(binding.name, raw, span);
+        value.discarded = binding.discarded;
+        List<StatementSyntax> successBody = stmts1(value);
         addAll(successBody, next.emitStatements(inside, span));
         List<MatchPatternSyntax> okPayload = [MatchBindingPatternSyntax(identifier(raw, span))];
         MatchArmSyntax success = MatchArmSyntax(
@@ -682,6 +684,16 @@ export class AsyncLowerer {
                 ExpressionSyntax residual = this.linearize(expression.expression, before);
                 if (!isTemporaryName(residual)) {
                     before.add(ExpressionStatementSyntax(residual));
+                    return before;
+                }
+                // The temporary is not read, which the compiler is told where it is declared.
+                String temporary = (residual as NameExpressionSyntax).identifierToken.text;
+                for (each in before) {
+                    if (each is AwaitBindingStatementSyntax binding) {
+                        if (binding.name == temporary) { binding.discarded = expression.expression; }
+                    } else if (each is LoweredTypedDeclarationSyntax declaration) {
+                        if (declaration.identifier.text == temporary) { declaration.discarded = expression.expression; }
+                    }
                 }
                 return before;
             }
@@ -1678,6 +1690,8 @@ export class AwaitBindingStatementSyntax extends StatementSyntax {
     var name: String;
     var future: ExpressionSyntax;
     var awaitSpan: TextSpan;
+    /// The await itself, when it is a statement of its own.
+    var discarded: ExpressionSyntax? = null;
 
     init(name: String, future: ExpressionSyntax, awaitSpan: TextSpan) {
         this.name = name;

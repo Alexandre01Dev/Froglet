@@ -1,0 +1,11 @@
+// Stands for `mailer` in signup_test.flet: the same public signatures, and a list of what was sent.
+export record Mail { to: String, text: String }
+
+var mails: List<Mail> = [];
+
+export fun send(mail: Mail): Result<Int, String> {
+    mails.add(mail);
+    return Ok(mails.length);
+}
+
+export fun sent(): List<Mail> { return mails; }

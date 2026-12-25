@@ -60,22 +60,28 @@ export class BytecodeModule {
         if (!any) {
             return;
         }
+        List<SourceText> written = [];
+        for (source in this.sources) { written.add(source.author()); }
+        this.placeIn(written, made, fun(source: Int, span: TextSpan): TextSpan { return this.sources[source].authorSpan(span); });
+    }
+
+    /// Puts `written` in the place of the sources, and each place of the program in one that `made` marks where
+    /// `placedAt` says it is.
+    fun placeIn(written: List<SourceText>, made: List<Bool>, placedAt: fun(Int, TextSpan): TextSpan) {
         for (i in 0..this.instructions.length) {
             Instruction one = this.instructions[i];
             if (one.sourceIndex >= 0 && one.sourceIndex < made.length && made[one.sourceIndex] && one.span.start >= 0) {
-                Instruction placed = Instruction(one.opCode, one.operand, one.operand2, this.sources[one.sourceIndex].authorSpan(one.span), one.sourceIndex);
+                Instruction placed = Instruction(one.opCode, one.operand, one.operand2, placedAt(one.sourceIndex, one.span), one.sourceIndex);
                 placed.given = one.given;
                 this.instructions[i] = placed;
             }
         }
         for (handler in this.eventHandlers) {
-            if (made[handler.sourceIndex]) { handler.span = this.sources[handler.sourceIndex].authorSpan(handler.span); }
+            if (made[handler.sourceIndex]) { handler.span = placedAt(handler.sourceIndex, handler.span); }
         }
         for (function in this.externs) {
-            if (made[function.sourceIndex]) { function.span = this.sources[function.sourceIndex].authorSpan(function.span); }
+            if (made[function.sourceIndex]) { function.span = placedAt(function.sourceIndex, function.span); }
         }
-        List<SourceText> written = [];
-        for (source in this.sources) { written.add(source.author()); }
         this.sources = written;
     }
 

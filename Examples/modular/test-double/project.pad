@@ -1,0 +1,4 @@
+project test_double {
+    include std
+    features { flint.results = [declarative] }
+}

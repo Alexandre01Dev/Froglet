@@ -8,6 +8,7 @@
 //     profile = shader                       no allocation and no recursion in what the program compiles to
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Extensions.FletPackageLimits.{FletCoreKeywords};
+import Host.FileSystem.{getFileName};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 
@@ -82,6 +83,12 @@ export fun extensionOf(path: String): String {
         at -= 1;
     }
     return "";
+}
+
+/// Whether `frog test` runs the file (FletTestConventions.IsTestFile): `<name>_test.flet`.
+export fun isTestFile(path: String): Bool {
+    String name = getFileName(path).toLower();
+    return name.endsWith("_test.flet") && name.length > "_test.flet".length;
 }
 
 /// FletPackageNames.IsIdentifier.

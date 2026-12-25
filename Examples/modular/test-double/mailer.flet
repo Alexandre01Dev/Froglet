@@ -1,0 +1,6 @@
+// The mailer of the program. This one has no server to talk to, so every mail fails.
+export record Mail { to: String, text: String }
+
+export fun send(mail: Mail): Result<Int, String> {
+    return Err("no mail server for ${mail.to}");
+}

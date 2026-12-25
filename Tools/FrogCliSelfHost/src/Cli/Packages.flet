@@ -113,7 +113,7 @@ class EditedProject {
         this.edit = ManifestEdit(if (text == null) "" else text.text);
         if (text == null) {
             this.isNew = mayCreate;
-            this.edit = ManifestEdit(newManifest(FletPackageNaming.fromFolder(getFileName(this.root))));
+            this.edit = ManifestEdit(newManifest(FletPackageNaming.fromFolder(getFileName(this.root)), false));
             this.edit.error = if (mayCreate) null else "no project.pad found in '${this.root}'.";
         }
     }
