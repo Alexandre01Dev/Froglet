@@ -2504,6 +2504,10 @@ export class Parser {
                             this.source, this.cur.span());
                     }
                     this.skipSeparators();
+                    if (this.position == start) {
+                        // The brace of a bare condition's block, where an expression reads nothing.
+                        this.nextToken();
+                    }
                 }
                 SyntaxToken closeBrace = this.matchToken(SyntaxKind.CloseBraceToken);
                 expression = RecordWithExpressionSyntax(expression, withKeyword, openBrace, updates, closeBrace);
