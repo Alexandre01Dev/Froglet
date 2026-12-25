@@ -29,7 +29,7 @@ export fun readFgram(text: String, path: String, folder: String, extensions: Lis
     reading.files.add(grammar);
     FgramAssembler assembler = FgramAssembler(reading, grammar.source, root ?? folder);
     FgramParts parts = assembler.partsOf(grammar, folder, List<IncludeStep>());
-    assembler.finish(parts, details);
+    assembler.finishGrammar(parts, details);
     FgramLanguage? language = grammar.language;
     if (language == null || reading.problems.length > 0) {
         assembler.nameFiles();
@@ -1186,7 +1186,8 @@ class FgramAssembler {
     // ---------------------------------------------------------------- the whole
 
     /// Puts each rule and its added alternatives together, then checks the whole.
-    fun finish(parts: FgramParts, details: FgramDetails?) {
+    // A two-argument `finish` would be reachable by name and arity from the LLVM emitter's worker.
+    fun finishGrammar(parts: FgramParts, details: FgramDetails?) {
         for (name in parts.additions) {
             List<RuleDeclaration> written = parts.additions[name];
             RuleDeclaration? own = parts.rules.get(name);
