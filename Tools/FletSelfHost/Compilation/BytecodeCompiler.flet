@@ -16470,7 +16470,7 @@ export class BytecodeCompiler {
 
     fun futureCombinator(call: CallExpressionSyntax): String? {
         String? name = FletFutureSynthesis.nameOf(call);
-        if (name == null || this.tryLookupVariable("Future") != null || this.tryResolveFunction("__future_" + name) == null) {
+        if (name == null || this.tryLookupVariable("Future") != null || this.tryResolveFunction("__future." + name) == null) {
             return null;
         }
         return name;
@@ -16524,7 +16524,7 @@ export class BytecodeCompiler {
             if (call.arguments.length != 1 || call.arguments[0] is NamedArgumentSyntax) {
                 this.report("FLET1205", "Future.${combinator} takes one argument, a List of Futures.", call.span());
             }
-            String name = "__future_" + combinator;
+            String name = "__future." + combinator;
             this.compileRedirectedCall(call, this.tryResolveFunction(name) as FunctionBuilder, name, expectedType);
             return true;
         }

@@ -1,0 +1,7 @@
+project std.future {
+    bundled
+    description = "Several Futures waited for as one: every value, or the first to arrive"
+    license     = "Froglet"
+    tiers         vm
+    modules       std.future
+}

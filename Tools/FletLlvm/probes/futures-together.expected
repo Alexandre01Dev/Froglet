@@ -1,0 +1,26 @@
+ends quick
+ends slow
+all [slow, quick, ready]
+ends early
+any early
+ends late
+all of none []
+any of none failed: FutureEmpty
+fails FIRST
+all failed: FIRST lost FIRST
+fails SECOND
+ends kept
+fails DOWN
+ends backup
+any backup
+fails SOONER
+fails LAST
+any of failures failed: LAST
+ends a
+ends c
+inside [a, c]
+ends b
+ends d
+ends e
+by its module [d] e
+many 1000 0 999

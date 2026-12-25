@@ -1729,9 +1729,10 @@ Diagnostics: `FLET1970` (`Future.failed` without an Error), `FLET1971` (an execu
 order of the list once all have, or fails with the first failure to arrive; an empty list completes at once with `[]`.
 `Future.any(futures)` gives a `Future<T>` that completes with the first value to arrive and fails only when every Future
 failed, with the error of the first in the list, or at once with the error `FutureEmpty` for an empty list. Both are
-written in Froglet by the compiler for the module that calls them (as `__future_all` and `__future_any`, over
-`Future.from` and `then`), so every backend that runs Futures runs them. A list whose Future type is not known is
-`FLET1215`.
+functions of the library `std.future`, written in Froglet over `Future.from` and `then`, so every backend that runs
+Futures runs them. The compiler includes it in the file that writes one of them, so there is nothing to import, and a
+program that writes neither holds none of it; `include std.future as future;` also gives them as `future.all` and
+`future.any`. A list whose Future type is not known is `FLET1215`.
 
 ```flet
 var both = await Future.all([fetch("a"), fetch("b")]);      // ["a", "b"], in this order
