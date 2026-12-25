@@ -131,6 +131,9 @@ emit saved
 on start()
 ==== when platform without braces
 when platform ios => 1
+==== two arms in the block after a variable named target
+when target
+{ ios => 1, _ => 2 }
 ==== a lambda without a body
 var a = x ->
 ==== a named argument twice
@@ -147,6 +150,12 @@ print(a)
 fun f() { }
 ==== await and a sign
 await a = 1
+==== await and two values
+await (a, b)
+==== await without an operand
+var x = await()
+==== await and two values before a block
+for item in await (a, b) { }
 ==== a field modifier twice
 class A {
     private private var x: Int = 1

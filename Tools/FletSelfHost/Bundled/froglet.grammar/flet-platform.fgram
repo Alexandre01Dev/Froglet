@@ -7,7 +7,8 @@ tokens {
     words "when" "platform" "target" "_" as keyword
 }
 rules {
-    Statement /= WhenPlatform
+    // At the start of a statement, `when platform` alone on a line declares a variable of type `when`.
+    Statement /= !("when" Name NEWLINE) WhenPlatform
     Primary /= WhenPlatformExpression
     WhenPlatform = WhenPlatformHead ^ (arms:PlatformArm % CommaOrLine CommaOrLine?)? "}"
     WhenPlatformExpression = WhenPlatformHead (arms:PlatformValueArm % CommaOrLine CommaOrLine?)? "}"
