@@ -143,17 +143,67 @@ export class WorkbenchParser {
         }
         if (match.end < 0 || match.end < tokens.length - 1) {
             parser.reportFarthest(if (match.end < 0) 0 else match.end);
+            if (language.asked.length > 0) {
+                parser.colourMatched();
+            }
             return null;
         }
         CstNode? root = match.node;
         if (root != null) {
             WorkbenchParser.setParents(root);
+            if (language.asked.length > 0) {
+                parser.colourWords(root);
+            }
             if (parser.recovered.length > 0) {
                 Set<Int> seen = Set<Int>();
                 parser.reportRecoveries(root, seen);
             }
         }
         return root;
+    }
+
+    /// A word of a `words` line has the colour of a word where a rule asked for it, and stays a name elsewhere.
+    fun colourWords(root: CstNode) {
+        var node = root;
+        while (true) {
+            this.colourTokens(node);
+            CstNode? first = null;
+            for (child in node.children) {
+                CstNode? below = child.node;
+                if (below != null) {
+                    if (first == null) {
+                        first = below;
+                    } else {
+                        this.colourWords(below);
+                    }
+                }
+            }
+            if (first == null) {
+                return;
+            }
+            node = first;
+        }
+    }
+
+    fun colourTokens(node: CstNode) {
+        for (child in node.children) {
+            if (child.word > 0 && child.node == null) {
+                WorkbenchToken token = this.tokens[child.tokenIndex];
+                token.semanticType = this.language.asked.get(token.text) ?? token.semanticType;
+            }
+        }
+    }
+
+    /// In a text with an error, the rules that matched before it give the colours.
+    fun colourMatched() {
+        for (rule in this.ruleMatches) {
+            for (position in this.ruleMatches[rule]) {
+                CstNode? node = this.ruleMatches[rule][position].node;
+                if (node != null) {
+                    this.colourTokens(node);
+                }
+            }
+        }
     }
 
     /// The first node below is not a call: `a + b + c…` nests on that side, as deep as it is long.

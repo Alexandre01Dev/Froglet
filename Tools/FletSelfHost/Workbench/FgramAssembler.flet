@@ -65,6 +65,14 @@ export fun readFgram(text: String, path: String, folder: String, extensions: Lis
             }
         }
     }
+    for (mode in parts.asked) {
+        for (word in parts.asked[mode]) {
+            // A word that a keywords line reserves is a keyword everywhere.
+            if (!made.literalTexts.contains(word.name) && !made.asked.containsKey(word.name)) {
+                made.asked[word.name] = word.semanticType ?? "keyword";
+            }
+        }
+    }
     reading.declaration = made;
     return reading;
 }
@@ -539,15 +547,22 @@ class FgramAssembler {
     }
 
     fun addTokens(block: FgramTokens, parts: FgramParts) {
-        List<TokenDeclaration>? found = parts.modes.get(block.mode);
+        this.addTokensTo(parts.modes, block.mode, block.tokens);
+        if (block.words.length > 0) {
+            this.addTokensTo(parts.asked, block.mode, block.words);
+        }
+    }
+
+    fun addTokensTo(modes: Map<String, List<TokenDeclaration>>, mode: String, added: List<TokenDeclaration>) {
+        List<TokenDeclaration>? found = modes.get(mode);
         if (found == null) {
-            parts.modes[block.mode] = block.tokens[:];
+            modes[mode] = added[:];
             return;
         }
         List<TokenDeclaration> tokens = found;
         // The tokens of other files; one file may read a name in two ways.
         Int before = tokens.length;
-        for (token in block.tokens) {
+        for (token in added) {
             TokenDeclaration? other = null;
             var isKnown = false;
             for (earlier in tokens[0:before]) {
@@ -698,6 +713,9 @@ class FgramAssembler {
                 FgramTokens made = FgramTokens(tokens.mode, tokens.at);
                 for (token in tokens.tokens) {
                     made.tokens.add(this.replacedToken(token, replacements));
+                }
+                for (word in tokens.words) {
+                    made.words.add(this.replacedToken(word, replacements));
                 }
                 blocks.add(made);
             } else if (block is FgramRules rules) {
@@ -983,7 +1001,7 @@ class FgramAssembler {
         if (this.problems.length == 0) {
             FgramChecks(parts, this.grammar, this.problems).checkDeclaration();
         }
-        if (this.problems.length == 0 && this.reading.files.length > 1) {
+        if (this.problems.length == 0 && (this.reading.files.length > 1 || parts.asked.length > 0)) {
             this.joinTokens(parts);
         }
     }
@@ -1089,7 +1107,15 @@ class FgramAssembler {
                 readAs[token.name] = first;
             }
         }
-        if (readAs.length == 0 && !isAnyChanged) {
+        // A place that asks for such a word says so too: the editor colours it as the word, and not as a name.
+        Set<String> asked = Set<String>();
+        for (mode in parts.asked) {
+            for (word in parts.asked[mode]) {
+                asked.add(word.name);
+                isAnyChanged = isAnyChanged || word.written != null;
+            }
+        }
+        if (readAs.length == 0 && !isAnyChanged && asked.length == 0) {
             return;
         }
         // Once a word is changed, each place says which one it writes: `when` may be `if` here and `when` there.
@@ -1108,7 +1134,7 @@ class FgramAssembler {
                     return place;
                 }
                 if (leaf is LiteralExpression literal) {
-                    if (!isAnyChanged) {
+                    if (!isAnyChanged && !asked.contains(literal.text)) {
                         return leaf;
                     }
                     LiteralExpression place = FgramAssembler.literalOf(literal.text, literal.at, literal.written ?? literal.text);
