@@ -97,6 +97,11 @@ restriction, broken and kept. What it does differently:
 - An enabled `std.*` or `froglet.*` feature that no descriptor declares is not FLET1601: the bundled packages are
   not read as descriptors.
 - A file that writes std.parallel's `pool` is checked after `pool` is lowered.
+- `no-any` reads what an expression alone does not say of its type from the type expected of it: `Ok(1)` where a
+  `Result<Int, String>` is declared, returned or taken, `[]` where a `List<Int>` is, the branches of an `if` or a
+  `match`, a value of a generic record or enum. When nothing expects a type, only the known half of an `Ok` or an `Err`
+  is checked. C# reports `Result<Int, Any>` and `List<Any>` there. An `Any` that the value itself holds is refused by
+  both.
 - `no-any` does not report the few expressions the C# compiler makes itself: C# reports a `Map<String, Any>`
   parameter passed whole to `print` a second time, at the parameter.
 

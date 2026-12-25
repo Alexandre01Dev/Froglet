@@ -863,6 +863,8 @@ export class BytecodeCompiler {
     var validationPolicy: FletValidationPolicy? = null;
     /// _validationFindings: the FLINT1002 already reported, by file and span.
     var validationFindings: Map<String, Bool> = {};
+    /// The type expected of an expression that is compiled without it, "" for none, for `no-any` (validationPart).
+    var validationExpectations: Map<ExpressionSyntax, String> = {};
 
     /// ActiveValidationPolicy: the project's profiles in one of its own modules (SourceModule.validationTree), outside
     /// a function its synthesized glue declares; null elsewhere.
@@ -882,14 +884,14 @@ export class BytecodeCompiler {
         return policy;
     }
 
-    /// CheckValidationType: under `no-any`, FLINT1002 for an expression of the module as written whose inferred type
-    /// contains Any, once per place.
-    fun checkValidationType(expression: ExpressionSyntax) {
+    /// CheckValidationType: under `no-any`, FLINT1002 for an expression of the module as written whose type contains Any
+    /// (validationTypeOf), once per place.
+    fun checkValidationType(expression: ExpressionSyntax, expectedType: String?) {
         FletValidationPolicy? policy = this.activeValidationPolicy();
         if (policy == null || !(policy as FletValidationPolicy).has("no-any")) {
             return;
         }
-        String type = this.inferExpressionType(expression);
+        String type = this.validationTypeOf(expression, this.validationExpectations.get(expression) ?? expectedType ?? "");
         SyntaxTree tree = this.currentModule.source.validationTree as SyntaxTree;
         TextSpan span = expression.span();
         if (span.end() > tree.text.length() || !FletValidationPolicy.containsAny(type)) {
@@ -901,6 +903,131 @@ export class BytecodeCompiler {
         }
         this.validationFindings[key] = true;
         this.report("FLINT1002", "Expression type '${type}' contains Any; this profile requires a statically known type.", span);
+    }
+
+    /// The type `no-any` judges `expression` by. Some expressions say nothing of a part of their type, which
+    /// inferExpressionType calls Any: the other half of an Ok or an Err, the elements of an empty literal, the result
+    /// of a lambda. That part is the one of the type `expected` ("": none); without one, the half of a Result is Never.
+    fun validationTypeOf(expression: ExpressionSyntax, expected: String): String {
+        String type = this.inferExpressionType(expression);
+        if (!FletValidationPolicy.containsAny(type)) {
+            return type;
+        }
+        String wanted = FletTypeFacts.getNonNullableTypeName(expected);
+        if (expression is ParenthesizedExpressionSyntax parenthesized) {
+            return this.validationPart(parenthesized.expression, expected);
+        }
+        // Each branch is checked where it is.
+        if (expression is IfExpressionSyntax conditional) {
+            this.validationExpectations[conditional.thenExpression] = expected;
+            this.validationExpectations[conditional.elseExpression] = expected;
+            return FletTypeFacts.never;
+        }
+        if (expression is MatchExpressionSyntax match) {
+            for (arm in match.arms) {
+                ExpressionSyntax? value = arm.value;
+                if (value != null) {
+                    this.validationExpectations[value] = expected;
+                }
+            }
+            return FletTypeFacts.never;
+        }
+        if (expression is AnonymousFunctionExpressionSyntax lambda) {
+            Bool typed = lambda.parameters.all(parameter -> parameter.type != null);
+            return if (typed && FletTypeFacts.isFunctionType(expected)) expected else type;
+        }
+        if (expression is ListExpressionSyntax list) {
+            return FletTypeFacts.makeListType(this.validationElementType(list.elements, FletTypeFacts.tryGetListElementType(wanted) ?? ""));
+        }
+        if (expression is MapExpressionSyntax map) {
+            List<String> entry = FletTypeFacts.tryGetMapTypes(wanted) ?? ["", ""];
+            return FletTypeFacts.makeMapType(this.validationElementType(map.entries.map(each -> each.key), entry[0]),
+                this.validationElementType(map.entries.map(each -> each.value), entry[1]));
+        }
+        if (expression is CallExpressionSyntax call) {
+            Int? variant = this.tryGetResultConstructorVariant(call);
+            if (variant != null && call.arguments.length > 0) {
+                List<String> halves = FletTypeFacts.tryGetResultTypes(wanted) ?? ["", FletTypeFacts.never];
+                String payload = this.validationPart(call.arguments[0], halves[if (halves[0] == "") 0 else variant]);
+                String other = if (halves[0] == "") FletTypeFacts.never else halves[1 - variant];
+                return if (variant == 0) FletTypeFacts.makeResultType(payload, other) else FletTypeFacts.makeResultType(other, payload);
+            }
+            return if (this.isValidConstruction(call, wanted)) expected else type;
+        }
+        return type;
+    }
+
+    /// The same for a part of an expression, which is compiled without the type that the whole expects of it.
+    fun validationPart(part: ExpressionSyntax, expected: String): String {
+        this.validationExpectations[part] = expected;
+        return this.validationTypeOf(part, expected);
+    }
+
+    /// The type of the elements of a literal: the one expected of them, unless one of them is an Any of its own.
+    fun validationElementType(elements: List<ExpressionSyntax>, expected: String): String {
+        String common = expected;
+        var unknown = "";
+        for (element in elements) {
+            String type = this.validationPart(element, expected);
+            if (FletValidationPolicy.containsAny(type)) {
+                unknown = type;
+            } else if (expected == "") {
+                common = if (common == "") type else BytecodeCompiler.findCommonListElementType(common, type);
+            }
+        }
+        return if (unknown != "") unknown else if (common == "") FletTypeFacts.any else common;
+    }
+
+    /// Whether `call` makes a value of a generic record or enum of which `wanted` is a type, out of values that hold no Any
+    /// of their own. Each value is given the type that it has in `wanted`, none when `wanted` is another type.
+    fun isValidConstruction(call: CallExpressionSyntax, wanted: String): Bool {
+        RecordBuilder? record = null;
+        EnumBuilder? enumBuilder = null;
+        var variantIndex = 0;
+        if (call.target is NameExpressionSyntax name) {
+            record = this.tryResolveRecord(name.identifierToken.text);
+        } else if (call.target is MemberAccessExpressionSyntax member) {
+            String? qualifiedName = this.tryGetQualifiedModuleMemberName(member);
+            record = if (qualifiedName == null) null else this.tryResolveRecord(qualifiedName);
+            GetEnumVariantResult? variant = this.tryGetEnumVariant(member);
+            if (variant != null) {
+                enumBuilder = variant.enumBuilder;
+                variantIndex = variant.variantIndex;
+            }
+        }
+        List<String> parameters = record?.typeParameters ?? enumBuilder?.typeParameters ?? List<String>();
+        if (parameters.length == 0) {
+            return false;
+        }
+        var valid = GenericTypeNames.tryParse(wanted)?.name == GenericTypeNames.tryParse(this.inferExpressionType(call))?.name;
+        Bool known = valid;
+        for (index in 0..call.arguments.length) {
+            ExpressionSyntax argument = call.arguments[index];
+            var type = "";
+            if (known && record != null) {
+                Int? field = if (argument is NamedArgumentSyntax) this.tryGetRecordField(record, (argument as NamedArgumentSyntax).name()) else null;
+                type = if (field == null) "" else this.getRecordFieldType(record, field, wanted);
+            } else if (known && enumBuilder != null && index < enumBuilder.variants[variantIndex].payloadTypes.length) {
+                type = GenericTypeNames.substitute(this.getEnumPayloadDeclaredType(enumBuilder, enumBuilder.variants[variantIndex], index),
+                    BytecodeCompiler.getInstanceTypeArguments(parameters, wanted, FletTypeFacts.any));
+            }
+            if (FletValidationPolicy.containsAny(this.validationPart(BytecodeCompiler.unwrapNamedArgument(argument), type))) {
+                valid = false;
+            }
+        }
+        return valid;
+    }
+
+    /// The same for the value a call puts in a collection, `rows.add([])`: the type of its elements.
+    fun noteValidationElement(call: CallExpressionSyntax, memberAccess: MemberAccessExpressionSyntax) {
+        if (call.arguments.length == 0 || !(this.activeValidationPolicy()?.has("no-any") ?? false) ||
+            !["add", "insert", "push", "pushBack", "pushFront", "resize", "set"].contains(memberAccess.nameToken.text)) {
+            return;
+        }
+        String collection = FletTypeFacts.getNonNullableTypeName(this.inferExpressionType(memberAccess.receiver));
+        String? element = FletTypeFacts.tryGetListElementType(collection) ?? FletTypeFacts.tryGetElementCollectionType(collection)?[1] ??
+            FletTypeFacts.tryGetKeyedCollectionType(collection)?[2];
+        this.validationExpectations[call.arguments[call.arguments.length - 1]] = element ?? "";
     }
 
     fun compile(): FletCompilationResult {
@@ -5043,7 +5170,7 @@ export class BytecodeCompiler {
         }
         this.noteExpectedType(expression, expectedType);
         if (this.validationPolicy != null) {
-            this.checkValidationType(expression);
+            this.checkValidationType(expression, expectedType);
         }
         if (expression is LiteralExpressionSyntax literal) {
             if (literal.literalToken.kind == SyntaxKind.StringToken) {
@@ -8569,6 +8696,7 @@ export class BytecodeCompiler {
             this.reportMissingMember(memberName, NativeMemberKind.Method, memberAccess);
             return;
         }
+        this.noteValidationElement(call, memberAccess);
         this.checkListenGrant(candidates, call);
 
         Int argumentCount = call.arguments.length;

@@ -4,7 +4,8 @@
 # the diagnostics of both frogs (code, file, line, column, message) must be the same, and so must success or failure.
 # Also: a project that installs a profile without enabling it, and one without Flint, are unaffected; configuration
 # errors (FLET1743, FLET1601); an imported module is checked, a generated one is not; Packages/flint's own descriptor
-# (flint.strict, flint.safe); and `frog run`, `build` and `test`, which compile as `check` does.
+# (flint.strict, flint.safe); and `frog run`, `build` and `test`, which compile as `check` does. What the frog written
+# in Froglet does better than the frozen C# one is held to the diagnostics written with its cases (only_).
 #
 #   Tools/FletSelfHost/tests/flint.sh <native frog> <C# frog> <work folder>
 #
@@ -28,8 +29,8 @@ passed=0; total=0
 diagnostics() {
     awk '
         /^(error|warning) [A-Z]+[0-9]+: / { head = $0; sub(/^(error|warning) /, "", head); next }
-        /^  --> / && head != "" {
-            place = substr($0, 7); n = split(place, parts, "/"); place = parts[n]
+        /^ +--> / && head != "" {
+            place = $0; sub(/^ +--> /, "", place); n = split(place, parts, "/"); place = parts[n]
             print place " " head; head = ""
         }' "$1" | sort
 }
@@ -74,6 +75,24 @@ run_() {
     else
         passed=$((passed + 1))
         echo "ok   $name ($command, $want, $count diagnostic(s))"
+    fi
+}
+
+# only_ <name>: the native frog alone on the case; the diagnostics it must give, sorted, are read from stdin.
+only_() {
+    total=$((total + 1))
+    out=$work/$1.only
+    cat > "$out.want"
+    (cd "$work/cases/$1" && timeout 300 "$nat" check main.flet > "$out.nat" 2>&1); status=$?
+    diagnostics "$out.nat" > "$out.diag"
+    want=0; [ -s "$out.want" ] && want=1
+    if ! diff "$out.want" "$out.diag" > "$out.diff" 2>&1; then
+        echo "FAIL $1 (native frog): $(grep '^[<>]' "$out.diff" | head -3 | tr '\n' ' ')"
+    elif [ $status -ne $want ]; then
+        echo "FAIL $1 (native frog): exit $status, the case wants $want"
+    else
+        passed=$((passed + 1))
+        echo "ok   $1 (native frog, $(wc -l < "$out.diag" | tr -d ' ') diagnostic(s))"
     fi
 }
 
@@ -451,6 +470,91 @@ fun total(a: Int, b: Int): Int { return a + b; }
 print(total(count, other));
 EOF
 run_ flint-safe-keep pass
+
+# ---- what an expression alone does not say of its type is read from the type expected of it ----
+flint_ no-any-known flint.safe <<'EOF'
+record User { name: String, last: Result<Int, String> }
+record Pair<A, B> { a: A, b: B }
+enum Opt<T> { Some(T), None }
+class Store {
+    var last: Result<Int, String>?;
+    fun put(row: Result<Int, String>): Void { print(row); }
+}
+fun read(n: Int): Result<Int, String> {
+    if (n > 0) {
+        return Ok(n);
+    }
+    return Err("no");
+}
+fun take(r: Result<Int, String>): Int {
+    return match (r) { Ok(v) => v, Err(e) => 0 };
+}
+async fun later(n: Int): Result<Int, String> {
+    if (n > 1) { return Err("late"); }
+    return Ok(n);
+}
+var a: Result<Int, String> = Ok(1);
+print(take(Ok(3)), take(Err("e")), take(a), take(read(1)));
+var list: List<Int> = [];
+var map: Map<String, Int> = {};
+var results: List<Result<Int, String>> = [Ok(1), Err("n")];
+var named: Map<String, Result<Int, String>> = {"a": Ok(1), "b": Err("n")};
+results.add(Ok(4));
+results.add((Err("x")));
+fun count(xs: List<Int> = []): Int { return xs.length; }
+print(count([]), count());
+fun pick(n: Int): Result<Int, String> {
+    return if (n > 0) Ok(n) else (Err("no"));
+}
+fun chosen(n: Int): Result<Int, String> {
+    return match (n) { 1 => Ok(n), _ => Err("no") };
+}
+fun deep(n: Int): Result<List<Int>, String>? {
+    return if (n > 0) (match (n) { 1 => Ok([]), _ => Err("no") }) else null;
+}
+print(deep(1) == null, chosen(1), pick(1));
+var next: fun(Int): Int = (x: Int) -> x + 1;
+var store: Store = Store();
+store.put(Ok(3));
+var user: User = User(name: "a", last: Ok(1));
+var box: Result<Result<Int, String>, String> = Ok(Err("inner"));
+var pair: Pair<Int, Result<Int, String>> = Pair(a: 1, b: Ok(1));
+var some: Opt<Result<Int, String>> = Opt.Some(Ok(1));
+// Nothing says the type of the other half: only the known one is checked.
+var alone = Ok(1);
+var both = [Ok(1), Ok(2)];
+EOF
+only_ no-any-known < /dev/null
+flint_ no-any-real flint.safe <<'EOF'
+record Pair<A, B> { a: A, b: B }
+fun real(x: Any): Result<Int, String> { return Ok(x); }
+fun half(e: Error): Result<Any, Error> { return Err(e); }
+var x = 1;
+var failed: Result<Int, String> = Err(x);
+var raw = [];
+var map = {};
+var mixed = [1, "a"];
+var inner: List<Int> = [x];
+var many: List<Result<Int, String>> = [Ok(x)];
+var pick: Result<Int, String> = if (1 > 2) Ok(x) else Err("a");
+print(half(Error("a")));
+var pair: Pair<Int, Result<Int, String>> = Pair(a: 1, b: Ok(x));
+var next: fun(Int): Int = v -> v;
+EOF
+unknown() { echo "main.flet:$1 FLINT1002: Expression type '$2' contains Any; this profile requires a statically known type."; }
+{
+    for at in 2:13 3:28; do echo "main.flet:$at FLINT1002: Any and untyped collections are forbidden by this profile."; done
+    unknown 2:48 'Result<Any, String>'; unknown 2:51 Any
+    unknown 3:49 'Result<Any, Error>'
+    unknown 5:35 'Result<Int, Any>'; unknown 5:39 Any
+    unknown 6:11 'List<Any>'; unknown 7:11 'Map<Any, Any>'; unknown 8:13 'List<Any>'
+    unknown 9:24 'List<Any>'; unknown 9:25 Any
+    unknown 10:39 'List<Result<Any, String>>'; unknown 10:40 'Result<Any, String>'; unknown 10:43 Any
+    unknown 11:44 'Result<Any, String>'; unknown 11:47 Any
+    unknown 12:7 'Result<Any, Error>'
+    unknown 13:44 'Pair<Int, Result<Any, Any>>'; unknown 13:58 'Result<Any, String>'; unknown 13:61 Any
+    unknown 14:27 Any; unknown 14:32 Any
+} | sort | only_ no-any-real
 
 # ---- run, build and test compile as check does ----
 run_ explicit-types-break fail run
