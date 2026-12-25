@@ -1,0 +1,6 @@
+// Another test file of the same project: `mailer` is the real one here.
+import signup.{signup};
+
+fun testNoServer() {
+    assert(signup("bob") == "bob has no mail: no mail server for bob", "the answer");
+}

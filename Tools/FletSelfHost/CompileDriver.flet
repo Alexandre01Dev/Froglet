@@ -206,6 +206,7 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost, isWritten: Bool):
     // compiled as plain Froglet, and what is said of it is moved back to what its author wrote.
     FletModulePolicy modules = FletModulePolicy(policy);
     modules.isEntryWritten = isWritten;
+    modules.entryPath = entrySource.filePath;
     DiagnosticBag preparation = DiagnosticBag();
     SourceText prepared = if (isWritten) entrySource else modules.prepare(entrySource, preparation);
     if (preparation.count() > 0) {
@@ -213,12 +214,14 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost, isWritten: Bool):
     }
     CompiledSource compiled = compilePlatforms(prepared, host, policy, validation, modules);
     BytecodeModule? bytecode = compiled.module;
+    List<Diagnostic> unused = [];
     if (bytecode != null) {
+        unused = modules.unusedReplacements(entrySource);
         List<Diagnostic> refused = refusedEffects(modules, bytecode as BytecodeModule);
         if (refused.length > 0) { compiled = CompiledSource(null, refused); }
     }
     compiled.diagnostics = withWarnings(modules.remap(compiled.diagnostics), manifestWarnings);
-    return compiled;
+    return if (unused.length > 0) CompiledSource(null, withWarnings(unused, compiled.diagnostics)) else compiled;
 }
 
 /// `diagnostics`, then the manifest's warnings.
@@ -237,8 +240,9 @@ fun withWarnings(diagnostics: List<Diagnostic>, warnings: List<Diagnostic>): Lis
 /// of contracts, the validation rules and syntax (BodyRecords.flet: part of every module's key).
 /// The platform the program is selected for and what each installed package is granted and declares count too: a
 /// module's text alone says neither which file stands for a module it imports, nor what its externs may bind. So does
-/// whether the forms FletVm lacks are refused: a body kept by a plain `frog check` says nothing of them.
-fun bodySettingsOf(policy: FletSyntaxPolicy, validation: FletValidationPolicy, settings: FletProjectSettings, host: FletHost): String {
+/// whether the forms FletVm lacks are refused: a body kept by a plain `frog check` says nothing of them; and the modules
+/// a test file replaces.
+fun bodySettingsOf(policy: FletSyntaxPolicy, validation: FletValidationPolicy, settings: FletProjectSettings, host: FletHost, modules: FletModulePolicy): String {
     SourceText? manifest = policy.settings.source;
     String manifestText = if (manifest != null) (manifest as SourceText).toString() else "";
     List<String> packages = [];
@@ -247,9 +251,11 @@ fun bodySettingsOf(policy: FletSyntaxPolicy, validation: FletValidationPolicy, s
         SourceText? text = one.manifest.source;
         packages.add("${one.name} ${one.version} ${one.rootDirectory} ${one.grantedCapabilities.join(",")}\n${if (text == null) "" else text.toString()}");
     }
+    List<String> replaced = [];
+    for (role in modules.testReplacements) { replaced.add("${role}=${modules.testReplacements[role]}"); }
     return "${manifestText}\n${policy.settings.projectDirectory ?? ""}\n${policy.contractRequiresChecks} ${policy.contractEnsuresChecks}\n" +
         "${validation.rules.join(",")}\n${validation.syntax.join(",")}\n${validation.slotFeatures.length} ${validation.syntaxFeatures.length}\n${contractChecks} ${bytecodeBackend}\n" +
-        "${host.platform} ${str(host.buildTarget)}\n${packages.join("\n")}";
+        "${host.platform} ${str(host.buildTarget)}\n${packages.join("\n")}\n${replaced.join(",")}";
 }
 
 /// The settings of the project `source` belongs to: its manifest and the packages its frog.lock pins, or the default
@@ -490,7 +496,7 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     BodyCache? bodies = frontendBodyCache;
     if (bodies != null) {
         compiler.bodyCache = bodies;
-        compiler.bodySettings = bodySettingsOf(policy, validation, settings, host);
+        compiler.bodySettings = bodySettingsOf(policy, validation, settings, host, modules);
     }
     FletCompilationResult result = compiler.compile();
     if (checks != null) {

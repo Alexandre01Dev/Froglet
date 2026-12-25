@@ -87,6 +87,39 @@ defaults, modifiers, return types and overloads matter. Method bodies and
 private fields may differ. Both providers must be readable Froglet source.
 The project deny list outranks local selections.
 
+### Replace a module in a test
+
+```sh
+frog test Examples/modular/test-double
+```
+
+`signup.flet` imports `mailer`. In `signup_test.flet`, the line
+
+```text
+replace { mailer = fake_mailer }
+```
+
+puts `fake_mailer.flet` in place of `mailer.flet` in the whole program of that test file: the file itself, `signup.flet`,
+and every other file of the project it reaches. `mailer_test.flet` and `frog run` keep the real mailer. Several modules are
+separated by commas or lines: `replace { mailer = fake_mailer, shop.clock = fixed_clock }`.
+
+* The line stands at the head of a `*_test.flet` file, before its imports, with the file's `use` and `disable` lines.
+  Anywhere else it is FLET1763.
+* The contract is the one of project.pad's `replace`: the fake has every public signature of the module, FLET1764
+  otherwise. It may export more, such as the `sent()` that the tests read.
+* A test file's `replace` wins over project.pad's, and a file's own `use` over both. A fake that calls the real module
+  writes `use mailer mailer;` at its head.
+* A module that no file of the project reached by the tests includes is FLET1763: a misspelled name would otherwise leave the
+  real module in the tests without a word.
+* Both sides are Froglet source modules. A native module such as `std.time` has no source to compare with (FLET1764): put
+  it behind a module of the project (`clock.flet`) and replace that one. The inside of an installed package and what the
+  compiler includes by itself keep their own modules.
+
+Why this form. The three that existed do not serve: project.pad's `replace` changes the program and every test file, and
+`use` and `with` change only the file they are written in, not the code under test. `replace` already means "in the whole
+program", so a test file takes the same block with the same meaning, for the program that `frog test` builds from it. Giving
+that reach to `use` in a test file was the other way: the same line would then mean two things after the name of its file.
+
 ### Import and block restrictions
 
 ```sh

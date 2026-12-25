@@ -1,0 +1,9 @@
+// For the program of these tests only, `mailer` is fake_mailer, in signup.flet too.
+replace { mailer = fake_mailer }
+import fake_mailer.{sent};
+import signup.{signup};
+
+fun testSendsAWelcome() {
+    assert(signup("ada") == "ada has mail 1", "the answer");
+    assert(sent().length == 1 && sent()[0].text == "Welcome, ada!", "the mail");
+}
