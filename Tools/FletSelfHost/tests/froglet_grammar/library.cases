@@ -1,0 +1,35 @@
+Texts of the syntaxes that a library turns on: Froglet's parser alone refuses them, the grammar with their pieces
+(languages/library.fgram) reads them.
+==== clauses on their own lines
+fun clamp(x: Int, low: Int, high: Int): Int
+    requires low <= high
+    ensures result >= low && result <= high; uses Within(result, low, high)
+{
+    return x
+}
+==== a clause on the signature's line
+fun absolute(x: Int): Int ensures result >= 0 { return x }
+==== implies
+fun price(total: Int, discount: Int): Int
+    ensures discount > 0 implies result < total
+    ensures discount == 0
+        implies result == total
+{ return total }
+==== a named contract
+contract Within(n: Int, low: Int) {
+    requires low <= 1
+    ensures low <= n
+    n > 0 implies low > 0
+}
+==== an invariant
+class Account {
+    var balance: Int = 0
+    invariant this.balance >= 0
+    init(balance: Int) requires balance >= 0 { this.balance = balance }
+}
+==== pool for
+pool for (x in xs) { print(x) }
+pool(4, chunk: 8) for (i in 0..n) { print(i) }
+var squares = await pool for (x in xs) { x * x };
+==== pool together
+pool together { a(); var y = b() }

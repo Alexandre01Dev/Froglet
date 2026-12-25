@@ -1,0 +1,16 @@
+// The frog's day.
+var flies = 3 * (2 + 1)
+if (flies > 5) { print("a feast: ${flies}") } else { print("hungry") }
+if flies == 9 && true {
+    var pick = "a name still"
+    print(pick)
+} else if flies > 1 {
+    print("some")
+}
+match (flies) {
+    9 => { print("nine") }
+    _ => { print("not nine") }
+}
+String mood = match (flies) { 0 => "sad", _ => "glad" }
+print(mood)
+

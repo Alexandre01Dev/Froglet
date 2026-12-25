@@ -4,7 +4,9 @@
 #   froglet_grammar/accepted.cases  texts of every form, that must read alike; every rule of the grammar must serve in one
 #   froglet_grammar/refused.cases   texts that both must refuse
 #   froglet_grammar/known.cases     the differences there are, each with its reason
-#   and about 80 files of the repository, their text given back to the character
+#   froglet_grammar/library.cases   what the pieces that froglet.fgram leaves out add to it
+#   froglet_grammar/languages/      two small languages made of the pieces, with the Froglet that they give
+#   and about 100 files of the repository, their text given back to the character
 # A form that changes in Parser.flet changes in its piece, and gets a case here.
 #
 #   FROG="<a frog, its arguments>" bash Tools/FletSelfHost/tests/froglet_grammar.sh [work folder]

@@ -1,0 +1,10 @@
+class Frog {
+    var jumps: Int = 0
+    fun jump(by: Int = 1): Frog { this.jumps += by; return this }
+}
+fun main() {
+    var frog = Frog().jump().jump(by: 2)
+    unless frog.jumps > 5 { print("tired after ${frog.jumps}") }
+    for i in 0..2 { print(i) }
+}
+main()

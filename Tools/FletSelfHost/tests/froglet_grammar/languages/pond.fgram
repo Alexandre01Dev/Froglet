@@ -1,0 +1,28 @@
+// A small language: `when (…) { … } otherwise { … }`, `pick (…) { … }` and one sentence of its own. What a statement does is
+// Froglet's.
+language pond {
+    start = Pond
+    layout = source
+}
+
+tokens { keywords "say" as keyword }
+rules {
+    Pond = Separators? (Statement (Separators / &EOF))* EOF
+    Statement /= Say
+    Say = "say" what:Expression
+}
+lower { Say = "print({what})" }
+
+include "flet-text.fgram"
+include "flet-statement.fgram"
+include "flet-block.fgram"
+include "flet-variable.fgram"
+include "flet-condition.fgram"
+include "flet-if.fgram" { "if" = "when"   "else" = "otherwise" }
+include "flet-match.fgram" { "match" = "pick" }
+include "flet-expression.fgram"
+include "flet-header.fgram"
+include "flet-operators.fgram"
+include "flet-cast.fgram"
+include "flet-type.fgram"
+include "flet-pattern.fgram"

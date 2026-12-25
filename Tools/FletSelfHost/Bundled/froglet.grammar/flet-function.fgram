@@ -1,5 +1,5 @@
 // `fun area(width: Int, height: Int): Int { … }`, `static fun`, `abstract fun` without a body. FunctionModifier takes others.
-needs Parameters, Type, TypeParameters, Name, Block, Separators
+needs Parameters, Type, TypeParameters, Name, Block, IDENT, Separators
 
 tokens {
     keywords "fun" "static" "abstract" "override" as keyword
@@ -7,6 +7,8 @@ tokens {
 }
 rules {
     Statement /= Function
-    Function = FunctionModifier* "fun" name:Name TypeParameters? Parameters (":" result:Type)? (Separators? body:Block)?
+    Function = FunctionModifier* "fun" name:Name TypeParameters? Parameters (":" result:Type)? FunctionClause* (Separators? body:Block)?
     FunctionModifier = "static" / "abstract" / "override"
+    // What may stand between the signature and the body: nothing of Froglet's own.
+    FunctionClause = !IDENT IDENT
 }

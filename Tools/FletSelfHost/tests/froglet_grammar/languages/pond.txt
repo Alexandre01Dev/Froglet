@@ -1,0 +1,15 @@
+// The frog's day.
+var flies = 3 * (2 + 1)
+when (flies > 5) { say "a feast: ${flies}" } otherwise { say "hungry" }
+when flies == 9 && true {
+    var pick = "a name still"
+    say pick
+} otherwise when flies > 1 {
+    say "some"
+}
+pick (flies) {
+    9 => { say "nine" }
+    _ => { say "not nine" }
+}
+String mood = pick (flies) { 0 => "sad", _ => "glad" }
+say mood

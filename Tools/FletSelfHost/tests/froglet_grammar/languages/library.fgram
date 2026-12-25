@@ -1,0 +1,5 @@
+// Froglet with the two syntaxes that a library turns on (library.cases).
+language library { }
+extends "froglet.fgram"
+include "flet-contracts.fgram"
+include "flet-pool.fgram"

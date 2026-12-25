@@ -3,7 +3,7 @@
 #   fold  no node; what a `left` below starts from   binary  a fold; each operand after the first closes a BinaryExpression
 #   tail  the node without its first element        pass  no node of the parser
 #   code  said in Kinds.flet                       look  only looked for: never in a tree
-look StatementStart
+look StatementStart FunctionClause
 pass Module StrictHeader FileHeader ModuleItem ModuleDeclaration Statement Separators
 pass Expression HeaderExpression Operand HeaderOperand Primary HeaderPrimary Suffix HeaderSuffix Name MemberName
 pass Condition Declarator TypedDeclarator ForHead ForItems HeaderForItems ResourceName Parameters ParameterModifier

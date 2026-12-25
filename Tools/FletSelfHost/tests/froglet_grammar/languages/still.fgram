@@ -1,0 +1,10 @@
+// Froglet without `while`, and with `unless`.
+language still { }
+extends "froglet.fgram" without "flet-while.fgram"
+
+tokens { keywords "unless" as keyword }
+rules {
+    Statement /= Unless
+    Unless = "unless" test:Condition Separators? then:Block
+}
+lower { Unless = "if (!({test})) {then}" }

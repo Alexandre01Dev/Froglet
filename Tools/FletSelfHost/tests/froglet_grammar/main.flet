@@ -223,6 +223,24 @@ fun runCases(prover: Prover, folder: String, file: String, mark: String): Int {
     return wrong;
 }
 
+/// The languages of `folder`/languages made of Froglet's pieces: each lowers its text to the Froglet beside it.
+fun runLanguages(folder: String): Int {
+    var wrong = 0;
+    for (name in ["pond", "still"]) {
+        GrammarFile grammar = localGrammar(folder, "languages/" + name + ".fgram", [".txt"]);
+        LanguageDeclaration? language = grammar.language;
+        if (language == null) { print("FAIL languages/" + name + ".fgram: " + grammar.problem); wrong += 1; continue; }
+        FileText? text = readAllText(folder + "/languages/" + name + ".txt");
+        FileText? wanted = readAllText(folder + "/languages/" + name + ".flet");
+        if (text == null || wanted == null) { print("FAIL languages: no text for " + name); wrong += 1; continue; }
+        SourceText source = SourceText.from(text.text, name + ".txt");
+        LoweredDocument document = lowerDocument(language, source);
+        for (item in document.diagnostics) { print("FAIL languages/" + name + ".txt:" + placeOf(source, item.span.start) + " " + item.message); }
+        if ((document.froglet ?? "").trim() != wanted.text.trim()) { print("FAIL languages/" + name + ".txt lowers to another text:\n" + (document.froglet ?? "")); wrong += 1; }
+    }
+    return wrong;
+}
+
 fun milliseconds(from: Duration, to: Duration): Float { Any elapsed = to - from; return (elapsed as Float) * 1000.0; }
 
 fun main(): Int {
@@ -243,8 +261,17 @@ fun main(): Int {
     Prover prover = Prover(language, env.get("PROOF_KINDS") ?? "");
     if (how == "cases") {
         String folder = env.get("PROOF_CASES") ?? "";
-        Int wrong = runCases(prover, folder, "accepted.cases", "=") + runCases(prover, folder, "refused.cases", "-") +
+        var wrong = runCases(prover, folder, "accepted.cases", "=") + runCases(prover, folder, "refused.cases", "-") +
             runCases(prover, folder, "known.cases", "");
+        GrammarFile library = localGrammar(folder, "languages/library.fgram", [".flet"]);
+        LanguageDeclaration? withPieces = library.language;
+        if (withPieces == null) {
+            wrong += 1;
+            print("FAIL languages/library.fgram: " + library.problem);
+        } else {
+            wrong += runCases(Prover(withPieces, env.get("PROOF_KINDS") ?? ""), folder, "library.cases", "A");
+        }
+        wrong += runLanguages(folder);
         for (rule in language.rules) {
             if (prover.lister.isMissing(rule)) {
                 wrong += 1;
