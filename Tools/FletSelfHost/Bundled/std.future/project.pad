@@ -1,6 +1,6 @@
 project std.future {
     bundled
-    description = "Several Futures waited for as one: every value, or the first to arrive"
+    description = "Wait for all Futures, take the first success, cancel the rest or set a time limit"
     license     = "Froglet"
     tiers         vm
     modules       std.future

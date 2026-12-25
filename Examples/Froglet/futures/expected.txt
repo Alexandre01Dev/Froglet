@@ -1,3 +1,8 @@
+the first mirror to answer
+  received east
+  closed the connection to east
+  closed the connection to west
+the text of east
 within its limit
   received a
   closed the connection to a

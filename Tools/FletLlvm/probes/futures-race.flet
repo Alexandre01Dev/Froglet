@@ -1,0 +1,69 @@
+// Future.race: losers run their cleanup and never reach the write after their sleep. A shared task goes on.
+import std.sync.{ Semaphore, Permit }
+
+const opened = Semaphore(0);
+const List<String> effects = [];
+
+async fun runner(name: String, delay: Duration): String {
+    defer effects.add(name + " cleaned");
+    await sleep(delay);
+    effects.add(name + " wrote");
+    return name;
+}
+
+async fun fails(code: String, delay: Duration): String {
+    await sleep(delay);
+    throw Error(code, "lost " + code);
+}
+
+async fun gated(name: String): String {
+    await opened.acquire();
+    effects.add(name + " went on");
+    return name;
+}
+
+async fun passes(gate: Semaphore): String {
+    using var permit = await gate.acquire() {
+        return "never";
+    }
+}
+
+async fun told(name: String, future: Future<String>) {
+    try {
+        print(name, "gives", await future);
+    } catch (e) {
+        print(name, "fails:", e.code);
+    }
+    if (effects.length > 0) {
+        print("  effects:", effects.join(", "));
+        effects.clear();
+    }
+}
+
+async fun main() {
+    await told("race", Future.race([runner("slow", 60min), runner("quick", 1ms), runner("slower", 61min)]));
+    await told("a ready one", Future.race([runner("asleep", 60min), Future.resolved("ready")]));
+    await told("after a failure", Future.race([fails("DOWN", 1ms), runner("up", 10ms)]));
+    await told("only failures", Future.race([fails("LAST", 20ms), fails("SOONER", 1ms)]));
+    List<Future<String>> none = [];
+    await told("none", Future.race(none));
+
+    var kept = gated("kept");
+    var watcher = told("elsewhere", kept);
+    await told("a shared task", Future.race([kept, runner("winner", 1ms)]));
+    opened.release();
+    await watcher;
+
+    var twice = runner("same", 60min);
+    await told("twice in the list", Future.race([twice, twice, Future.resolved("once")]));
+    var inner = Future.race([runner("a", 60min), runner("b", 60min)]);
+    await told("a nested race", Future.race([inner, runner("c", 1ms)]));
+    var cancelled = Future.race([runner("d", 60min), runner("e", 60min)]);
+    print(cancelled.cancel());
+    await told("a cancelled race", cancelled);
+
+    const gate = Semaphore(0);
+    await told("a permit nobody frees", Future.race([passes(gate), runner("h", 1ms)]));
+    print("still waiting for it:", gate.waiting());
+}
+main().detach();

@@ -11,3 +11,4 @@ true
   received 5
 a function that receives fails: Cancelled
 a limit on a join fails: TimedOut
+the winner and the worker 12 11

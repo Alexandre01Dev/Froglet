@@ -1,4 +1,4 @@
-// `Future.all`, `Future.any` and `Future.withTimeout` are functions of std.future
+// `Future.all`, `Future.any`, `Future.race` and `Future.withTimeout` are functions of std.future
 // (Tools/FletSelfHost/Bundled/std.future/future.flet): a file that calls one gets the module's include. The C# compiler
 // appends the functions of the first two (FletFutureSynthesis.cs).
 import Syntax.SyntaxTree.{SyntaxTree};
@@ -11,7 +11,7 @@ export class FletFutureSynthesis {
         if (call.target is MemberAccessExpressionSyntax member) {
             if (member.receiver is NameExpressionSyntax receiver) {
                 String name = member.nameToken.text;
-                if (receiver.identifierToken.text == "Future" && (name == "all" || name == "any" || name == "withTimeout")) {
+                if (receiver.identifierToken.text == "Future" && (name == "all" || name == "any" || name == "race" || name == "withTimeout")) {
                     return name;
                 }
             }
@@ -22,7 +22,7 @@ export class FletFutureSynthesis {
     /// The handle glue must stay last so its source spans still identify the declaring handles.
     static fun appendBeforeGlue(tree: SyntaxTree, glue: String?): String? {
         String text = tree.text.toString();
-        if (!text.contains("Future.") || !(text.contains("Future.a") || text.contains("Future.withTimeout"))) {
+        if (!text.contains("Future.") || !(text.contains("Future.a") || text.contains("Future.race") || text.contains("Future.withTimeout"))) {
             return glue;
         }
         for (node in tree.root.descendantsAndSelf()) {
@@ -39,6 +39,6 @@ export class FletFutureSynthesis {
 
     /// The library is reached through a name no program writes, as std.parallel's `pool` reaches its own.
     static fun generate(): String {
-        return "\n// Future.all, any and withTimeout are std.future's (FletFutureSynthesis).\ninclude std.future as __future;\n";
+        return "\n// Future.all, any, race and withTimeout are std.future's (FletFutureSynthesis).\ninclude std.future as __future;\n";
     }
 }

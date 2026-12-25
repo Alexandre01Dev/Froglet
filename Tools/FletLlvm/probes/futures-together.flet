@@ -55,7 +55,8 @@ async fun main() {
 
     print("inside", await Future.all([Future.any([after("a", 5ms), after("b", 10ms)]), after("c", 7ms)]));
     await rest(3);
-    print("by its module", await together.all([after("d", 1ms)]), await together.any([after("e", 1ms)]));
+    print("by its module", await together.all([after("d", 1ms)]), await together.any([after("e", 1ms)]),
+        await together.race([Future.resolved(1), Future.resolved(2)]));
 
     List<Future<Int>> many = [];
     for (i in 0..1000) {

@@ -91,6 +91,8 @@ async fun main() {
     print(limited.cancel());
     await told("cancelled", limited);
     await told("two limits", Future.withTimeout(Future.withTimeout(work("inner", 60min), 60min), 2ms));
+    var race = Future.race([work("left", 60min), work("right", 60min)]);
+    await told("a race out of time", Future.withTimeout(race, 2ms));
 
     print("a gate");
     const gate = Semaphore(1);
