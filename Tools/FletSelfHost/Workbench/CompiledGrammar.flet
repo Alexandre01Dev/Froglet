@@ -701,6 +701,10 @@ export class CompiledGrammar {
                 if (known != null) {
                     return known;
                 }
+                // EOF matches without advancing. A rule reached again through EOF must go through the parser's depth guard.
+                if (kind == 0) {
+                    this.startMasks[key] = 3;
+                }
                 Int mask = this.startMask(this.language.rules[reference.name].body, kind);
                 this.startMasks[key] = mask;
                 return mask;

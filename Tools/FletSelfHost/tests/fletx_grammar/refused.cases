@@ -35,6 +35,10 @@ const a = <p>{for (names) <b/>}</p>
 const a = <p>{for (x in xs)}</p>
 ==== a derived without its value
 derived count: Int
+==== a copied cast operand past the end of an unfinished derived value
+derived l=((p)";
+==== a copied cast operand past the end even with no lexer error
+derived l=(p)"long"+x;
 ==== an effect left open
 effect { f()
 ==== a store without types

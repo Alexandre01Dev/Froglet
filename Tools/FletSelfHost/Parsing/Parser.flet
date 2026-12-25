@@ -2373,9 +2373,11 @@ export class Parser {
         TypeReferenceSyntax type = this.parseTypeReference();
         this.matchToken(SyntaxKind.CloseParenthesisToken);
         ExpressionSyntax operand = this.parseBinaryExpression(SyntaxFacts.castPrecedence);
+        // A .fletx derived value repeats its initializer at the last token. The copy can extend past the source.
+        TextSpan span = operand.span();
         var value = "value";
-        if (operand.span().length > 0 && operand.span().length <= 32) {
-            String text = this.source.getText(operand.span());
+        if (span.length > 0 && span.length <= 32 && span.end() <= this.source.length()) {
+            String text = this.source.getText(span);
             if (!text.contains("\n")) {
                 value = text;
             }
@@ -2391,7 +2393,7 @@ export class Parser {
                 "test first.";
         }
         this.diagnostics.report("FLET1113", "Froglet has no C-style cast: " + advice, this.source,
-            TextSpan.fromBounds(open.span().start, operand.span().end()));
+            TextSpan.fromBounds(open.span().start, min(span.end(), this.source.length())));
         return operand;
     }
 
