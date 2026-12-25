@@ -131,6 +131,9 @@ emit saved
 on start()
 ==== when platform without braces
 when platform ios => 1
+==== two arms in the block after a variable named target
+when target
+{ ios => 1, _ => 2 }
 ==== a lambda without a body
 var a = x ->
 ==== a named argument twice

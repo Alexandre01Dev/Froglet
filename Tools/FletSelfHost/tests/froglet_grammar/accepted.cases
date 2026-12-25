@@ -260,6 +260,15 @@ var v = match (x) { 1 => { a: 2 }, _ => if (b) c else d } + 1
 when platform { ios => a(), android, web => { b() }; _ => c }
 when target { jvm => 1 }
 var x = when platform { ios => 1, _ => { a: 2 } }
+==== a variable named platform followed by a block with a lambda
+when platform
+{ ios => 1 }
+==== a variable named target followed by a block with a call
+when target
+{ print(1) }
+==== when as a value takes a brace on the next line
+var x = when platform
+{ ios => 1, _ => 2 }
 ==== lambdas
 var a = fun() { return 1 }
 var b = fun(x: Int, y): Int => x + y

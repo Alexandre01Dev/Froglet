@@ -34,9 +34,6 @@ fun f(ref readonly ref a: Int) { }
 List<Int,> a = b
 ==== R type arguments that are not there (never compiles: FLET1225)
 fun f(a: List<>) { }
-==== T when platform, its brace on the next line (the parser reads a variable `platform` of type `when`)
-when platform
-{ ios => 1 }
 ==== T a modifier twice (the parser keeps the last one)
 abstract abstract fun f()
 ==== R a line break after `=` inside an `if` value (a rule read in a context: the grammar never lets one stand)
