@@ -5,8 +5,8 @@ tokens {
     keywords "fun" "const" "export" "as" "ref" "readonly" as keyword
     keywords "=" as operator
     keywords "(" ")" ":" "," "{" "}"
+    words "extern" "handle" "close" "free" "count" "clone" as keyword
 }
-mode contextual { keywords "extern" "handle" "close" "free" "count" "clone" as keyword }
 rules {
     Statement /= Extern
     Extern = "extern" library:STRING ^ (ExternBlock / ExternFunction)

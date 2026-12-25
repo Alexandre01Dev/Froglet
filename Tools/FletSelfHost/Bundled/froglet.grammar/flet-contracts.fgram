@@ -6,8 +6,8 @@ needs Expression, HeaderExpression, Parameters, Name, NEWLINE, Separators
 tokens {
     keywords "&&" "||" as operator
     keywords "(" ";" "{" "}"
+    words "requires" "ensures" "uses" "contract" "invariant" "implies" as keyword
 }
-mode contextual { keywords "requires" "ensures" "uses" "contract" "invariant" "implies" as keyword }
 rules {
     Statement /= Contract
     ClassMember /= Invariant

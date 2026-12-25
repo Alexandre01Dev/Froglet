@@ -5,8 +5,8 @@ needs Expression, Block, ArmPattern, NEWLINE, Separators, CommaOrLine
 tokens {
     keywords "=>" "->" as operator
     keywords "(" ")" "{" "}"
+    words "match" as keyword
 }
-mode contextual { keywords "match" as keyword }
 rules {
     Statement /= Match
     Primary /= MatchExpression

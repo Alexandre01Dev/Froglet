@@ -5,8 +5,8 @@ needs Expression, HeaderExpression, Block, Name, NEWLINE, Separators
 tokens {
     keywords "for" "in" as keyword
     keywords "(" ")" "," ".." "{"
+    words "await" "step" as keyword
 }
-mode contextual { keywords "await" "step" as keyword }
 rules {
     Statement /= For
     For = "for" ForHead Separators? body:Block

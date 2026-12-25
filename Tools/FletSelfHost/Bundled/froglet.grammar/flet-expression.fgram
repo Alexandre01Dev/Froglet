@@ -1,15 +1,14 @@
 // What every expression is made of: a primary (`x`, `(a)`, a literal), its suffixes (`.b`, `(c)`, `[d]`), and what stands before
 // it (`-`, `await`). The other pieces add themselves to Primary, Suffix, Operand and Expression.
-needs Binary, Literal, Name, IDENT
+needs Binary, Literal, Name
 
 tokens { keywords "(" ")" }
 rules {
+    open Suffix
     Expression = Binary
     Operand = Postfix
     Postfix = Primary Suffix*
     Primary = Literal / NameExpression / Parenthesized
     NameExpression = Name
-    // Matches nothing: a language may take no suffix at all.
-    Suffix = !IDENT IDENT
     Parenthesized = "(" value:Expression ")"
 }

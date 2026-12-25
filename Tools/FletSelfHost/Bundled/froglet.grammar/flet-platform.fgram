@@ -4,8 +4,8 @@ needs Expression, Block, Name, NEWLINE, Separators, CommaOrLine
 tokens {
     keywords "=>" "->" as operator
     keywords "," "{" "}"
+    words "when" "platform" "target" "_" as keyword
 }
-mode contextual { keywords "when" "platform" "target" "_" as keyword }
 rules {
     Statement /= WhenPlatform
     Primary /= WhenPlatformExpression

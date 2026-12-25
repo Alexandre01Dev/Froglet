@@ -1,12 +1,13 @@
 // `class Cat extends Animal: Named, Sized { … }` and `struct`: fields, methods and constructors (`init(…) { … }`). ClassMember
 // takes other members.
-needs Function, FunctionClause, Declarator, TypedDeclarator, Parameters, Type, Name, Block, Separators
+needs Function, Declarator, TypedDeclarator, Parameters, Type, Name, Block, Separators
 
 tokens {
     keywords "class" "struct" "abstract" "extends" "init" "private" "readonly" "static" "var" "const" "this" "super" as keyword
     keywords ":" "," "{" "}"
 }
 rules {
+    open FunctionClause
     Statement /= Class / Constructor
     NameExpression /= "this" / "super"
     Class = "abstract"? ("class" / "struct") name:Name ("extends" base:Type)? (":" (interfaces:Type % "," ","?)?)?

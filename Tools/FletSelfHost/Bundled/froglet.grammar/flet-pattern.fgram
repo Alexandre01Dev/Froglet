@@ -6,8 +6,8 @@ tokens {
     keywords "true" "false" "null" as keyword
     keywords "." ":" "(" ")" "{" "}"
     keywords "-" "+" as operator
+    words "_" as keyword
 }
-mode contextual { keywords "_" as keyword }
 rules {
     ArmPattern = "_" / TypePattern / RecordPattern / VariantPattern / LiteralPattern
     Pattern = Wildcard / RecordPattern / TypePattern / &("." / Name ("." / "(")) VariantPattern / LiteralPattern / NamePattern

@@ -4,8 +4,8 @@ needs Expression, Name
 tokens {
     keywords "@" "." "(" ")" "," ":"
     keywords "=" as operator
+    words "platform" "target" "allow" "symbol" as keyword
 }
-mode contextual { keywords "platform" "target" "allow" "symbol" as keyword }
 rules {
     Statement /= Annotation
     ClassMember /= Annotation
