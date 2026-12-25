@@ -1,0 +1,116 @@
+==== LF1011 unknown item
+styles x {}
+==== LF1011 unknown reset
+page local
+==== LF1010 missing style name
+style {}
+==== LF1010 missing parent
+style x extends {}
+==== LF1010 newline before block
+style card
+{}
+==== LF1010@18+0/17+1 missing closing brace
+style x { width: 0
+==== LF1010 missing colon
+style x { color red }
+==== LF1012@10+8/17+1 missing value
+style x { width: ; }
+==== LF1010 two declarations on the same line
+style x { a: 1 b: 2 }
+==== LF1010 state needs a separator after a value
+style x { a: 1 :hover {} }
+==== LF1013@10+5/16+1 bare block
+style x { hover {} }
+==== LF1014@10+6/11+5 unknown state
+style x { :hvoer {} }
+==== LF1010@12+5/11+1 gap after state colon
+style x { : hover {} }
+==== LF1010@15+5/11+4 comment after state colon
+style x { :/**/hover {} }
+==== LF1010@12+1/11+1 gap inside pseudo-element
+style x { : :after {} }
+==== LF1010@13+5/12+1 gap before pseudo-element name
+style x { :: after {} }
+==== LF1010 missing attribute name
+style x { [] {} }
+==== LF1010 attribute dimension
+style x { [level=3px] {} }
+==== LF1010 adjacent minus after equals
+style x { [level=-1] {} }
+==== LF1010 missing bracket
+style x { [hidden {} }
+==== LF1013@19+6/20+5 nested states
+style x { :hover { :focus {} } }
+==== LF1013@19+5/19+1 attribute in a state
+style x { :hover { [open] {} } }
+==== LF1013@20+8/21+7 structural condition in an element
+style x { ::after { :checked {} } }
+==== LF1013@20+8/21+1 element inside element
+style x { ::after { ::before {} } }
+==== LF1013 nested breakpoints
+style x { @dark { @wide {} } }
+==== LF1013 breakpoint in a state
+style x { :hover { @wide {} } }
+==== LF1013@9+6/9+1 state inside tokens
+tokens { :hover {} }
+==== LF1013@22+9/30+1 nested variant
+style x { variant a { variant b {} } }
+==== LF1013@19+4/24+1 nested when
+style x { when a { when b {} } }
+==== LF1010@32+5/37+1 choice needs option blocks
+style x { variant size: s | m { width: 1 } }
+==== LF1010 trailing choice separator
+style x { variant size: s | {} }
+==== LF1010 newline before first option
+style x { variant size:
+s | m {} }
+==== LF1010 missing conjunction
+style x { when a b {} }
+==== LF1010 missing term
+style x { when a and {} }
+==== LF1010 empty ancestor condition
+style x { when in row() {} }
+==== LF1010 separated ancestor terms
+style x { when in row (a) {} }
+==== LF1010 separated ancestor state
+style x { when in row :hover {} }
+==== LF1010 separated ancestor attribute
+style x { when in row/**/[open] {} }
+==== LF1010@7+1/8+5 page selector required
+page { :hover {} }
+==== LF1013@14+12/22+4 variant in a page rule
+page { body { variant dark {} } }
+==== LF1010 keyframe selector
+@keyframes x { #abc {} }
+==== LF1010 line break after keyframe selector
+@keyframes x { from,
+to {} }
+==== LF1013@22+7/22+1 state inside keyframe
+@keyframes x { from { :active {} } }
+==== LF1010 expression required
+style x { a: () }
+==== LF1010 call with only a newline
+style x { a: f(
+) }
+==== LF1010 trailing comma
+style x { a: mix(1,) }
+==== LF1010 operator ends a line
+style x { a: 2 +
+3 }
+==== LF1010 unary plus
+style x { a: +2 }
+==== LF1001 unknown character
+style x { a: ? }
+==== LF1002 unterminated string
+style x { a: "oops
+}
+==== LF1003 unterminated comment
+/* no end
+==== LF1004 bad colour digit
+style x { a: #AAAbz }
+==== LF1004 bad colour length
+style x { a: #abcdef0 }
+==== LF1005@14+6/13+7 unknown unit
+style x { a: 3pxmore }
+==== LF1005@16+2/14+4 unknown unit on a signed decimal
+style x { a: -.5pt }
