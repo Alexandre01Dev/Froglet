@@ -1,0 +1,139 @@
+%%% case words that are names elsewhere
+%%% file grammar.fgram
+language words { start = File layout = source }
+tokens {
+    skip SPACE = /[ \n]+/
+    words "match" "async"
+    words "like" as operator
+    keywords "=" ";" "{" "}" "let"
+    token NUMBER = /[0-9]+/ as number
+    token IDENT = /[a-z]+/ as variable
+}
+rules {
+    File = (Statement ";")* EOF
+    Statement = Match / Let / Assign / "async" Statement / Test
+    Match = "match" subject:IDENT "{" cases:IDENT* "}"
+    Let = "let" name:IDENT "=" value:Value
+    Assign = name:IDENT "=" value:Value
+    Value = NUMBER / IDENT
+}
+operators Test over IDENT { suffix "like" IDENT }
+%%% input
+match match { like async }; let match = match; match = like; async match = 3; async async match like { }; like like like;
+%%% lowered
+match match { like async }; let match = match; match = like; async match = 3; async async match like { }; like like like;
+%%% colours
+match keyword, match variable, { keyword, like variable, async variable, } keyword, ; keyword, let keyword, match variable, = keyword, match variable, ; keyword, match variable, = keyword, like variable, ; keyword, async keyword, match variable, = keyword, 3 number, ; keyword, async keyword, async keyword, match keyword, like variable, { keyword, } keyword, ; keyword, like variable, like operator, like variable, ; keyword
+%%% case the colours of a text with an error
+%%% file grammar.fgram
+language words { start = File layout = source }
+tokens {
+    skip SPACE = /[ \n]+/
+    words "match"
+    keywords "=" ";" as operator
+    token IDENT = /[a-z]+/ as variable
+}
+rules {
+    File = (Statement ";")* EOF
+    Statement = "match" IDENT / IDENT "=" IDENT
+}
+%%% input
+match match; match = match; match =
+%%% problems
+FLW1002 1:35 unexpected the end of the file; expected IDENT
+%%% colours
+match keyword, match variable, ; operator, match variable, = operator, match variable, ; operator, match variable, = operator
+%%% case such a word is replaced like another, and one that is reserved stays reserved
+%%% file grammar.fgram
+language words { start = File layout = source }
+include "match.fgram" { "match" = "switch" }
+include "type.fgram"
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords ";" "type"
+    token IDENT = /[a-z]+/ as variable
+}
+rules {
+    File = (Statement ";")* EOF
+    Statement = Match / Type / IDENT
+}
+%%% file match.fgram
+tokens { words "match" "when" }
+rules { Match = "match" IDENT ("when" IDENT)? }
+%%% file type.fgram
+tokens { words "type" "when" as type }
+rules { Type = "type" IDENT }
+%%% problems
+type.fgram:1:23: the token 'when' is declared differently in both match.fgram and type.fgram
+%%% case such a word is replaced like another, to the end
+%%% file grammar.fgram
+language words { start = File layout = source }
+include "match.fgram" { "match" = "switch" }
+include "type.fgram"
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords ";" "type"
+    token IDENT = /[a-z]+/ as variable
+}
+rules {
+    File = (Statement ";")* EOF
+    Statement = Match / Type / IDENT
+}
+%%% file match.fgram
+tokens { words "match" "when" }
+rules { Match = "match" IDENT ("when" IDENT)? }
+%%% file type.fgram
+tokens { words "type" "when" as keyword }
+rules { Type = "type" IDENT }
+%%% input
+switch switch when when; when; switch; match; type type;
+%%% problems
+FLW1002 1:52 unexpected 'type'; expected IDENT
+%%% colours
+switch keyword, switch variable, when keyword, when variable, ; keyword, when variable, ; keyword, switch variable, ; keyword, match variable, ; keyword, type keyword, type keyword, ; keyword
+%%% case the words that a replaced one writes
+%%% file grammar.fgram
+language words { start = File layout = source }
+include "match.fgram" { "match" = "switch" "when" = "or" }
+tokens {
+    skip SPACE = /[ \n]+/
+    token IDENT = /[a-z]+/ as variable
+}
+rules { File = (Match / IDENT)* EOF }
+%%% file match.fgram
+tokens {
+    words "match" "when"
+    keywords ";"
+}
+rules { Match = "match" IDENT "when" IDENT ";" }
+%%% input
+switch or or switch; or match
+%%% lowered
+match or when switch; or match
+%%% colours
+switch keyword, or variable, or keyword, switch variable, ; keyword, or variable, match variable
+%%% case words that nothing reads as names
+%%% file grammar.fgram
+language words { start = File }
+tokens {
+    skip NOTE = /[A-Z]+/
+    token IDENT = /[a-z]+/
+    words "is-not" "NOTE" "fine"
+    words
+}
+rules { File = "is-not" IDENT EOF }
+%%% problems
+6:5: words lists quoted words
+%%% case words that nothing reads as names, all of them
+%%% file grammar.fgram
+language words { start = File }
+tokens {
+    skip NOTE = /[A-Z]+/
+    token IDENT = /[a-z]+/
+    words "is-not" "NOTE" "fine"
+}
+rules { File = "is-not" IDENT "gone" EOF }
+%%% problems
+5:1: words "is-not": no token of the mode default reads it as a name; keywords reads a word everywhere
+5:1: words "NOTE": 'NOTE' skips it; keywords reads a word everywhere
+7:1: in rule 'File': no token reads "gone"

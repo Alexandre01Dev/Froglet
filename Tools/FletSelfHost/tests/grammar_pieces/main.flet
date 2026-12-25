@@ -8,7 +8,7 @@ import Workbench.FgramReader.{FgramReading, FgramProblem};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.FgramSource.{FgramSource};
 import Workbench.TextTools.{splitAt};
-import Workbench.WorkbenchLexer.{WorkbenchDiagnostic};
+import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchToken};
 import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
@@ -122,8 +122,8 @@ fun shownSpans(problems: List<FgramProblem>): String {
     return lines.join("\n");
 }
 
-/// A case has the files of a grammar, `grammar.fgram` first, and an input with what it lowers to (`lowered`, `map`) or
-/// what is refused (`problems`; `spans`, the text each problem of the grammar is about).
+/// A case has the files of a grammar, `grammar.fgram` first, and an input with what it lowers to (`lowered`, `map`), its
+/// `colours`, or what is refused (`problems`; `spans`, the text each problem of the grammar is about).
 fun runCase(one: TestCase, folder: String, report: Report) {
     for (section in one.sections) {
         if (section.startsWith("file ")) {
@@ -146,6 +146,16 @@ fun runCase(one: TestCase, folder: String, report: Report) {
         return;
     }
     LoweredDocument document = lowerDocument(language, SourceText.from(one.sections.get("input") ?? "", folder + "/input.x"));
+    String? colours = one.sections.get("colours");
+    if (colours != null) {
+        List<String> shown = [];
+        for (token in document.tokens) {
+            if (token.text != "") {
+                shown.add(token.text + " " + (token.semanticType ?? "none"));
+            }
+        }
+        report.check(one.name + ", colours", colours, shown.join(", "));
+    }
     if (!document.isClean() || one.sections.containsKey("problems")) {
         report.check(one.name, expected, if (document.isClean()) "no problem" else shownDiagnostics(document));
         return;
@@ -311,7 +321,7 @@ fun main(): Int {
     String only = env.get("PIECES_ONLY") ?? "";
     Report report = Report();
     var number = 0;
-    for (file in ["pieces", "layout", "extends", "operators", "cut", "tokens", "lists"]) {
+    for (file in ["pieces", "layout", "extends", "operators", "cut", "tokens", "lists", "words"]) {
         for (one in readCases(readFile(folder + "/" + file + ".cases"))) {
             number += 1;
             if (one.name.startsWith(only)) {

@@ -27,6 +27,8 @@ export class LanguageDeclaration {
     var keepsLayout: Bool = false;
     /// The words written in place of others, from 1; the first is empty.
     var words: List<String> = [];
+    /// The words of the `words` lines, which are names where no rule asks for them, each with its semantic-token type.
+    var asked: Map<String, String> = {};
     /// The folder of the declaration (its language.json and .fgram).
     var folder: String = "";
     /// The absolute path of the Froglet runtime module the templates include, if any.
