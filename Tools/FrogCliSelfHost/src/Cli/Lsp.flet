@@ -22,7 +22,7 @@ import Cli.LspNavigation.{LanguageFile, NamedModule, LspWorkspace, ParsedFile, P
 import Cli.LspNames.{NameTarget, targetAt, hoverAnswer, definitionsAt, typeDefinitionsAt, usesOf, placesOfItem};
 import Cli.LspModules.{importRootOf, modulesNamedBy, modulesSeenBy, namesBrought, pathFile};
 import Cli.LspTypes.{MemberItem, offeredBy};
-import Cli.LspGrammars.{grammarCompletion, grammarDefinitions, grammarDiagnostics, grammarFolds, grammarHover, grammarReferences, grammarRename, grammarRenameRefusal, grammarSymbols, grammarTokens};
+import Cli.LspGrammars.{grammarCompletion, grammarDiagnostics, grammarFolds, grammarHover, grammarPlaces, grammarRename, grammarRenameRefusal, grammarSymbols, grammarTokens};
 import Cli.LspLanguageFiles.{LanguageSeen, isGrammar, languagesFor};
 import Cli.LspLanguages.{declaresAt, languageCompletion, languageDefinitions, languageFolds, languageHover, languageRename, languageRenameRefusal, languageSignature, languageSymbols, languageTokens, languageTypeDefinitions, languageUses, languageWord};
 import Cli.LspRename.{LanguageRename, RenameEdit, renameEdits, renameTargetRefusal, renameWord};
@@ -420,16 +420,17 @@ export class LspServer {
         if (method == "textDocument/hover") {
             return grammarHover(index, offset);
         }
-        if (method == "textDocument/definition") {
-            return this.locations(grammarDefinitions(index, doc.path, offset));
-        }
-        if (method == "textDocument/references") {
-            return this.locations(grammarReferences(index, doc.path, offset, boolMember(member(params, "context"), "includeDeclaration") ?? true));
-        }
-        if (method == "textDocument/documentHighlight") {
+        if (method == "textDocument/definition" || method == "textDocument/references" || method == "textDocument/documentHighlight") {
+            Bool withDeclaration = method != "textDocument/references" || (boolMember(member(params, "context"), "includeDeclaration") ?? true);
+            List<ProjectHit> hits = grammarPlaces(index, doc.path, offset, this.documents, method == "textDocument/definition", withDeclaration);
+            if (method != "textDocument/documentHighlight") {
+                return this.locations(hits);
+            }
             List<String> items = [];
-            for (hit in grammarReferences(index, doc.path, offset, true)) {
-                items.add(jsonObject([jsonField("range", rangeJson(hit.source, hit.span))]));
+            for (hit in hits) {
+                if (hit.path == doc.path) {
+                    items.add(jsonObject([jsonField("range", rangeJson(hit.source, hit.span))]));
+                }
             }
             return jsonArray(items);
         }

@@ -484,11 +484,16 @@ export class WorkbenchParser {
 
     // ---------------------------------------------------------------- operators
 
-    /// The operators that a token may start, the tightest first.
-    fun startedBy(index: OperatorIndex, position: Int): List<OperatorDeclaration>? {
+    /// At the editor's cursor no token matches the index. Try the forms themselves there, with the usual precedence and
+    /// chaining checks, so the editor sees their first terminals too.
+    fun startedBy(table: OperatorsExpression, prefix: Bool, position: Int): List<OperatorDeclaration>? {
         if (position >= this.tokens.length) {
             return null;
         }
+        if (position == this.asked) {
+            return table.operators.filter(fun(one: OperatorDeclaration): Bool => (one.fixity == OperatorFixity.Prefix) == prefix);
+        }
+        OperatorIndex index = if (prefix) table.prefixes else table.following;
         WorkbenchToken token = this.tokens[position];
         List<OperatorDeclaration>? named = index.byName.get(token.name);
         List<OperatorDeclaration>? read = if (token.kind == WorkbenchTokenKind.Declared) index.byText.get(token.text) else null;
@@ -502,7 +507,7 @@ export class WorkbenchParser {
         if (current < 0) {
             return current;
         }
-        List<OperatorDeclaration>? first = this.startedBy(table.following, current);
+        List<OperatorDeclaration>? first = this.startedBy(table, false, current);
         if (first == null) {
             this.expect(current, table.name + "\n${least}\n+");
             return current;
@@ -519,7 +524,7 @@ export class WorkbenchParser {
                     continue;
                 }
                 List<CstElement> children = [];
-                Int end = this.evaluate(operator_.form, current, children, null);
+                Int end = this.matchOperatorForm(operator_, current, children);
                 if (end == -2) {
                     return -2;
                 }
@@ -560,7 +565,7 @@ export class WorkbenchParser {
                 isRead = true;
                 break;
             }
-            List<OperatorDeclaration>? after = if (isRead) this.startedBy(table.following, current) else null;
+            List<OperatorDeclaration>? after = if (isRead) this.startedBy(table, false, current) else null;
             next = after ?? List<OperatorDeclaration>();
         }
         this.expect(current, table.name + "\n${least}\n+");
@@ -615,7 +620,7 @@ export class WorkbenchParser {
     /// What stands between two operators: the table's operand, or a prefix operator with all that binds tighter than it.
     fun matchOperand(table: OperatorsExpression, position: Int, output: List<CstElement>): Int {
         if (table.prefixes.expected.length > 0) {
-            if (this.startedBy(table.prefixes, position) == null) {
+            if (this.startedBy(table, true, position) == null) {
                 this.expect(position, table.name + "\n0\n-");
             } else {
                 RuleMatch match = this.matchPrefix(table, position);
@@ -628,6 +633,18 @@ export class WorkbenchParser {
             }
         }
         return this.evaluate(table.operand, position, output, null);
+    }
+
+    /// A @ref on a label of an operator belongs to its own rule.
+    fun matchOperatorForm(operator_: OperatorDeclaration, position: Int, children: List<CstElement>): Int {
+        if (this.asked < 0) {
+            return this.evaluate(operator_.form, position, children, null);
+        }
+        String around = this.rule;
+        this.rule = operator_.name;
+        Int end = this.evaluate(operator_.form, position, children, null);
+        this.rule = around;
+        return end;
     }
 
     fun matchPrefix(table: OperatorsExpression, position: Int): RuleMatch {
@@ -644,12 +661,12 @@ export class WorkbenchParser {
         RuleMatch result = RuleMatch(-1, null);
         this.depth += 1;
         this.tooDeep = this.tooDeep || this.depth > WorkbenchParser.maximumDepth;
-        for (operator_ in this.startedBy(table.prefixes, position) ?? List<OperatorDeclaration>()) {
+        for (operator_ in this.startedBy(table, true, position) ?? List<OperatorDeclaration>()) {
             if (this.tooDeep) {
                 break;
             }
             List<CstElement> children = [];
-            Int end = this.evaluate(operator_.form, position, children, null);
+            Int end = this.matchOperatorForm(operator_, position, children);
             if (end > position) {
                 end = this.matchOperators(table, operator_.level + 1, end, children);
             }

@@ -595,6 +595,8 @@ def run_checks(frog, repo, work):
     check_languages(c, frog, work)
     check_typescript(c, frog, work)
     check_grammars(c, frog, work)
+    check_grammar_navigation(c, frog, work)
+    check_token_conditions(c, frog, work)
     check_unfinished(c, frog, work)
     check_named(c, frog, work)
     check_every_rename(c, frog, work)
@@ -1623,6 +1625,155 @@ def check_grammars(c, frog, work):
     d = [program.errors_now(name) for name in ("tavern.dlg", "main.flet")]
     c.check("rename from Froglet of a name made of a word: the word in its own case, and the other name made of it", r == {"tavern.dlg": 1, "main.flet": 2} and d == [[], []] and "tavern.Inn(" in program.texts["main.flet"] and "tavern.InnScene.intro" in program.texts["main.flet"]
             and "dialogue inn(name" in program.texts["tavern.dlg"], (r, d, program.texts["main.flet"]))
+    program.client.stop()
+
+
+def check_grammar_navigation(c, frog, work):
+    """A grammar over a base language and a piece that asks it for an expression."""
+    show = r'''needs Value, Step
+tokens { words "show" }
+rules {
+    Step /= Show / "show" "otherwise"
+    Show = "show" ^ values:Value % ("," "then"?) ";"
+}
+lower { Show = """print({each values sep " + "});""" }
+'''
+    program = Program(frog, work, "pieces", {
+        "project.pad": 'project pieces {\n    include std\n    languages {\n        calc = "calc.fgram"\n    }\n}\n',
+        "calc.fgram": '''language calc { start = File }
+extends "base.fgram"
+include "show.fgram" { Value = Sum  "show" = "say" }
+operators Sum over Atom {
+    none "<" = core.less(left, right)
+    left PLUS = core.add(left, right)
+    prefix "-" = own.negate(value)
+    suffix "as" ^ "number" = "{value}"
+    suffix "is" name:NAME @define(variable, name) = "{value}"
+    suffix "of" target:NAME @ref(variable, target) = "{value}"
+}
+''',
+        "base.fgram": r'''language base { start = File }
+tokens {
+    skip space = /\s+/
+    words "one" "as" "number" "then" "otherwise" "is" "of"
+    keywords "," ";" "-" "<"
+    token PLUS = "+"
+    token NUMBER = /[0-9]+/ as number
+    token NAME = /[a-z]+/
+}
+rules {
+    open Step
+    File = steps:Step* EOF
+    Atom = "one" / NUMBER
+}
+lower {
+    File = """{each steps sep "\n"}"""
+    Atom = "1"
+}
+operations own { negate(n: Expression): Expression = "(-{n})" }
+''',
+        "show.fgram": show,
+        "pieces/nested.fgram": 'include "../show.fgram" { Value = Item }\n',
+        "other.fgram": 'language other { start = Value }\nrules { Value = EOF }\n',
+        "sample.calc": "say one is size;\nsay one + 2, then -3 as number;\n",
+    })
+    program.open("show.fgram")
+    program.open("other.fgram")
+    p = program.places("definition", "show.fgram", "needs Value", delta=7)
+    c.check("needs finds the operator table through the binding in the project's unopened grammar", p == [("calc.fgram", 4, "Sum")], p)
+    program.open("calc.fgram")
+    program.open("base.fgram")
+    for name, needle, expected in [
+            ("calc.fgram", '"show.fgram"', [("show.fgram", 1, "")]), ("calc.fgram", '"base.fgram"', [("base.fgram", 1, "")]),
+            ("calc.fgram", "Value =", [("calc.fgram", 4, "Sum")]), ("calc.fgram", '"say"', [("show.fgram", 2, '"show"')]),
+            ("calc.fgram", "Atom", [("base.fgram", 13, "Atom")]), ("calc.fgram", "PLUS", [("base.fgram", 6, "PLUS")]),
+            ("calc.fgram", "own.negate", [("base.fgram", 19, "negate")]), ("show.fgram", '"then"', [("base.fgram", 4, '"then"')]),
+            ("show.fgram", "Step /=", [("base.fgram", 11, "Step"), ("show.fgram", 4, "Step")])]:
+        p = program.places("definition", name, needle, delta=2)
+        c.check("definition across grammar files: " + needle, p == expected, p)
+    p = sorted(program.places("references", "calc.fgram", "operators Sum", delta=11))
+    c.check("references across a binding: both sides, needs, and the use after a cut", p == [
+        ("calc.fgram", 3, "Sum"), ("calc.fgram", 3, "Value"), ("calc.fgram", 4, "Sum"),
+        ("show.fgram", 1, "Value"), ("show.fgram", 5, "Value")], p)
+    p = program.ask("references", "base.fgram", "open Step", delta=6, context={"includeDeclaration": False})
+    c.check("references without declarations omit both open and /=", p is not None and sorted(
+        (os.path.basename(h["uri"]), h["range"]["start"]["line"]) for h in p) == [("base.fgram", 11), ("show.fgram", 0)], p)
+    p = program.ask("documentHighlight", "calc.fgram", '"say"', delta=2)
+    c.check("only the two sides of the word binding are highlighted in this file", p is not None and
+            [h["range"]["start"]["line"] for h in p] == [2, 2], p)
+    program.edit("other.fgram", 'language other { start = File }\nextends "base.fgram"\ninclude "pieces/nested.fgram" { Item = Atom }\n')
+    p = sorted(program.places("definition", "show.fgram", "values:Value", delta=8))
+    c.check("two grammars use the same piece with different bindings, one through another piece", p == [
+        ("base.fgram", 13, "Atom"), ("calc.fgram", 4, "Sum")], p)
+    program.close("other.fgram")
+    program.edit("show.fgram", "// new line\n" + show.replace("values:Value", "values:Atom"))
+    p = program.places("definition", "calc.fgram", '"say"', delta=2)
+    r = sorted(program.places("references", "base.fgram", "Atom =", delta=1))
+    c.check("an unsaved change of a piece moves its word and changes its references", p == [("show.fgram", 3, '"show"')] and
+            r == [("base.fgram", 13, "Atom"), ("calc.fgram", 4, "Atom"), ("show.fgram", 6, "Atom")], (p, r))
+    program.close("show.fgram")
+    del program.texts["show.fgram"]
+    p = program.places("references", "calc.fgram", "operators Sum", delta=11)
+    c.check("closing a piece restores the references on disk", ("show.fgram", 5, "Value") in p, p)
+    d = program.shown("sample.calc", program.open("sample.calc"))
+    c.check("a file of the assembled language reads", d == [], d)
+    for line, wanted in [("|", {"say"}), ("say |", {"one", "-"}), ("say one |", {"<", "+", "as", "is", "of", ",", ";"}),
+                         ("say one + |", {"one", "-"}), ("say one as |", {"number"}), ("say one, |", {"then", "one", "-"}),
+                         ("say one < one |", {"+", "as", "is", "of", ",", ";"}), ("say one of |", {"size"})]:
+        items = labels(program.complete("sample.calc", line))
+        c.check("completion with words, operators, a cut and a list separator: " + line, set(items) == wanted, items)
+    program.client.stop()
+
+
+def check_token_conditions(c, frog, work):
+    """The grammar editor knows the options even while the condition is incomplete."""
+    text = r'''language sample { start = File }
+tokens {
+    skip spaces = / +/
+    words "show"
+    token IDENT = /[a-z]+/
+    token CLOSE = "]"
+    token TOKEN = /[0-9]+/ as type
+}
+mode text {
+    token END = "!" pop
+}
+rules {
+    open Step
+    File = Step* EOF
+    Step /= "show" IDENT
+}
+'''
+    name = "sample.fgram"
+    program = Program(frog, work, "conditions", {name: text})
+    program.open(name)
+    pattern = "token TOKEN = /[0-9]+/"
+    for needle, typed, wanted, unwanted in [
+            (pattern, " |", {"not", "as"}, {"before", "after"}),
+            (pattern, " not |", {"before", "after"}, {"not", "as"}),
+            (pattern, " not after |", {"IDENT", "CLOSE", "END"}, {"File", "spaces", "as"}),
+            (pattern, " not after IDENT, |", {"CLOSE", "END"}, {"File", "spaces", "not"}),
+            ("skip spaces = / +/", ' not after IDENT, "]", |', {"TOKEN", "END"}, {"spaces", "File", "as"}),
+            ('token CLOSE = "]"', " not after I|", {"IDENT"}, {"as", "not"}),
+            ('token END = "!"', " not before /x/ not after |", {"IDENT", "CLOSE"}, {"File", "spaces"}),
+            (pattern, ' not after IDENT, "]" not |', {"before"}, {"after"}),
+            (pattern, " not before /x/ not |", {"after"}, {"before"}),
+            (pattern, " not before /x/ not after IDENT |", {"as", "push"}, {"not"}),
+            (pattern, " not after IDENT not before /x/ |", {"as", "push"}, {"not"}),
+            (pattern, " as type |", {"push"}, {"not"})]:
+        items = set(labels(program.offered(name, needle, typed)))
+        c.check("token conditions after " + needle + typed, wanted <= items and not unwanted & items, sorted(items))
+    for needle, typed, wanted in [("language sample {", " layout = |", {"tokens", "source"}),
+                                  ("tokens {", "\n    |", {"words", "keywords"}), ("rules {", " |", {"open"}),
+                                  ("File = ", "|", {"Step", '"show"'}), (pattern, " push |", {"default", "text"}),
+                                  (pattern, " push default |", {"until"}), ("}\n", "|", {"include", "extends", "needs", "operators", "operations"})]:
+        items = set(labels(program.offered(name, needle, typed)))
+        c.check("completion in a grammar after " + needle.strip() + typed, wanted <= items, sorted(items))
+    program.edit(name, text.replace(pattern, pattern + ' not after IDENT, "]", END not before /x/'))
+    for needle, expected in [("not after", "either order"), ("after IDENT", "last kept token"), ("before /x/", "next character"),
+                             ("IDENT,", "token IDENT = /[a-z]+/"), ("END not", 'token END = "!"'), ('"]",', 'token CLOSE = "]"')]:
+        h = program.hover(name, needle, delta=1)
+        c.check("hover on a token condition: " + needle, expected in h, h)
     program.client.stop()
 
 
