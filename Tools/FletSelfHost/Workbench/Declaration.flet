@@ -25,6 +25,8 @@ export class LanguageDeclaration {
     var start: String = "";
     /// `layout = source`: what has no template is written as it was, with the text between its tokens.
     var keepsLayout: Bool = false;
+    /// The words written in place of others, from 1; the first is empty.
+    var words: List<String> = [];
     /// The folder of the declaration (its language.json and .fgram).
     var folder: String = "";
     /// The absolute path of the Froglet runtime module the templates include, if any.
@@ -33,6 +35,8 @@ export class LanguageDeclaration {
     var extensions: List<String> = [];
     var modes: Map<String, ModeDeclaration> = {};
     var rules: Map<String, RuleDeclaration> = {};
+    /// The operators of every table, by the name of their nodes.
+    var operators: Map<String, OperatorDeclaration> = {};
     /// `recover Rule until TOKEN`, by rule name.
     var recovers: Map<String, String> = {};
     /// The lowering templates, by rule or token name.
@@ -185,6 +189,7 @@ export class ReferenceExpression extends GrammarExpression {
     var at: Int = 0;
     /// As a literal's.
     var written: String? = null;
+    var word: Int = 0;
 
     init(name: String) {
         this.name = name;
@@ -195,12 +200,62 @@ export class ReferenceExpression extends GrammarExpression {
 export class LiteralExpression extends GrammarExpression {
     var text: String = "";
     var at: Int = 0;
-    /// What the lowering writes for the token read here, when an include changed words; null: what the token says.
+    /// What the lowering writes for the token read here when an include changed words, and its place in the language's
+    /// `words`; null and 0: the token as it is.
     var written: String? = null;
+    var word: Int = 0;
 
     init(text: String) {
         this.text = text;
     }
+}
+
+/// How an operator stands: between two operands (Left: `a - b - c` is `(a - b) - c`; Right: `a ^ b ^ c` is `a ^ (b ^ c)`;
+/// Alone: it does not follow itself), before one, or after one.
+export enum OperatorFixity { Left, Right, Alone, Prefix, Suffix }
+
+/// An operator of a table. The node of `a + b` is named `Sum "+"` and holds its operands, labelled `left` and `right`, or
+/// `value` for a prefix and a suffix, with what `form` read between them.
+export class OperatorDeclaration {
+    var name: String = "";
+    var fixity: OperatorFixity;
+    /// From 0, the level read last (`||`), up to the one read first.
+    var level: Int = 0;
+    var form: GrammarExpression;
+
+    init(name: String, fixity: OperatorFixity, level: Int, form: GrammarExpression) {
+        this.name = name;
+        this.fixity = fixity;
+        this.level = level;
+        this.form = form;
+    }
+}
+
+/// The body of a rule that `operators Sum over Atom { … }` makes.
+export class OperatorsExpression extends GrammarExpression {
+    /// The rule's.
+    var name: String = "";
+    var operand: GrammarExpression;
+    /// The loosest first.
+    var operators: List<OperatorDeclaration> = [];
+    var prefixes: OperatorIndex;
+    var following: OperatorIndex;
+
+    init(name: String, operand: GrammarExpression, operators: List<OperatorDeclaration>) {
+        this.name = name;
+        this.operand = operand;
+        this.operators = operators;
+        this.prefixes = OperatorIndex();
+        this.following = OperatorIndex();
+    }
+}
+
+/// Which operators may start with a token, the tightest first: by the token's text and by its name.
+export class OperatorIndex {
+    var byText: Map<String, List<OperatorDeclaration>> = {};
+    var byName: Map<String, List<OperatorDeclaration>> = {};
+    /// For a message: what they start with (`'+'`, `NAME`), and the tightest level of those that do.
+    var expected: Map<String, Int> = {};
 }
 
 /// An annotation after a rule.

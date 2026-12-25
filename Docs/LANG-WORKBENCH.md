@@ -72,6 +72,7 @@ language <id> { … }      required, once
 tokens { … }             required, once: the default lexer mode
 mode <name> { … }        any number: other lexer modes
 rules { … }              required: the grammar
+operators <Name> …       any number: a table of operators, read as the rule Name (§3.9)
 lower { … }              the lowering templates
 include "<file>" …       any number: a piece of grammar, read here (§3.6)
 extends "<file>" …       optional, once, right after language: the grammar this one changes (§3.8)
@@ -311,6 +312,55 @@ gives them.
 - The file's own tokens win over the base's when both read the same length.
 
 There is one `extends` at most, before every other block than `language`. A base may extend another grammar; a piece may not.
+
+### 3.9 Tables of operators
+
+A rule may not start with itself, so `10 - 3 - 2` cannot be written as a rule that nests to the left. A table can, and it
+gives each operator its priority:
+
+```text
+operators Expression over Atom {
+    right  "?" then:Expression ":"
+    prefix "not" = "!{value}"
+    none   "==" = "{left} == {right}" / "!=" = "{left} != {right}"
+    left   "+" NEWLINE* = "({left} + {right})" / "-" NEWLINE* = "({left} - {right})"
+    left   "*" = "({left} * {right})" / suffix "as" type:Type = "({value} as {type})"
+    prefix "-" = "(-{value})"
+    right  "^" = "power({left}, {right})"
+}
+```
+
+- `Expression` is then a rule like another; `Atom`, a rule or a token, is what stands between the operators. The first line
+  is read last (`1 + 2 == 3` is `(1 + 2) == 3`), the last one first.
+- `left`: `a - b - c` is `(a - b) - c`. `right`: `a ^ b ^ c` is `a ^ (b ^ c)`. `none`: `a == b == c` is refused, by that name.
+  `prefix` stands before its operand, `suffix` after it. A word goes for the operators after it too, up to the next one.
+- A `/` stands between two operators of a line; they have the same priority, and go the same way. Two that start alike
+  (`"is" "not" Type`, `"is" Type`) are tried in the order they are written.
+- An operator is any expression of a rule (§3.3), labels included, that starts with something. What it reads is no operand.
+- A prefix may stand wherever an operand does. It takes all that binds tighter than its own line: with `prefix "throw"` on the
+  first line, `a ?? throw b || c` is `a ?? (throw (b || c))`.
+- After `=`, the template of the operator: `{left}` and `{right}`, or `{value}` for a prefix and a suffix, are its operands,
+  beside its own labels. Without a template it is written as a node without one is. Annotations go before the `=`.
+- Each operator read is one node, from its first operand to its last. An expression of any length is read in one pass.
+- One table may be read over two operands: `operators Expression over Atom, Header over HeaderAtom { … }`, for a language
+  where `if ready { … }` cannot take a brace for its condition.
+
+**Adding to a table**, from the same file or from a piece, says where:
+
+```text
+operators Expression /= {
+    like "=="         suffix "is" type:Type name:Name?
+    tighter than "*"  right "**"
+    looser than "?"   left "|>"
+    tightest          prefix "~"
+    loosest           prefix "throw"
+}
+```
+
+The operator is named by the word it starts with, or by its rule (`tighter than Cast`), `prefix "-"` when the word is also
+an infix. Those of `like` are tried before those already there. Of two lines placed beside the same operator, the one read last
+is the closer. A grammar that `extends` another replaces an operator of one word by declaring it again, and the whole table with
+`operators Expression over …`.
 
 ## 4. Using a language from Froglet
 

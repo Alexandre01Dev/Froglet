@@ -216,6 +216,37 @@ fun checkCaches(work: String, report: Report) {
     report.check("a grammar whose files did not change is not read again", "same", if (first == localGrammar(folder, "one.fgram", [".x"]).language) "same" else "read again");
 }
 
+/// 5,000 operators in one expression, on one side and on the other, with and without templates.
+fun checkLongChains(work: String, report: Report) {
+    String folder = work + "/chains";
+    String head = "tokens {\n    skip ws = /[ \\n]+/\n    token N = /[0-9]+/\n    keywords \"+\" \"^\" \"!\"\n}\nrules { File = Sum EOF }\n";
+    writeFile(folder + "/kept.fgram", "language kept { start = File layout = source }\n" + head + "operators Sum over N { left \"+\" / suffix \"!\" right \"^\" }\n");
+    writeFile(folder + "/made.fgram", "language made { start = File }\n" + head + "operators Sum over N { left \"+\" = \"({left}+{right})\" / suffix \"!\" = \"f({value})\" right \"^\" = \"({left}^{right})\" }\n");
+    for (operator_ in [" + ", "! + ", " ^ "]) {
+        List<String> numbers = [];
+        for (index in 0..5001) {
+            numbers.add("${index % 10}");
+        }
+        String text = numbers.join(operator_);
+        for (name in ["kept", "made"]) {
+            LanguageDeclaration? language = localGrammar(folder, name + ".fgram", [".x"]).language;
+            if (language == null) {
+                report.check("a long chain", "a language", name);
+                return;
+            }
+            LoweredDocument lowered = lowerDocument(language, SourceText.from(text, folder + "/long.x"));
+            String shown = lowered.froglet ?? shownDiagnostics(lowered);
+            if (name == "kept") {
+                report.check("5,000 of" + operator_ + "in a kept layout", text, shown);
+            } else {
+                String start = if (operator_ == " ^ ") "(0^(1^(2^(3^" else if (operator_ == " + ") "((((((((" else "(f((f((f((";
+                String end = if (operator_ == " ^ ") "))))))))" else if (operator_ == " + ") "+8)+9)+0)" else "+9))+0)";
+                report.check("5,000 of" + operator_ + "with a template", start + " … " + end, shown.substring(0, start.length) + " … " + shown.substring(shown.length - end.length, end.length));
+            }
+        }
+    }
+}
+
 /// Files that each include the next one twice are read once each, and what is wrong is said once.
 fun checkManyWays(work: String, report: Report) {
     String folder = work + "/ways";
@@ -256,7 +287,7 @@ fun main(): Int {
     String only = env.get("PIECES_ONLY") ?? "";
     Report report = Report();
     var number = 0;
-    for (file in ["pieces", "layout", "extends"]) {
+    for (file in ["pieces", "layout", "extends", "operators"]) {
         for (one in readCases(readFile(folder + "/" + file + ".cases"))) {
             number += 1;
             if (one.name.startsWith(only)) {
@@ -268,6 +299,7 @@ fun main(): Int {
         checkCaches(work, report);
         checkKeptLayout(work, report);
         checkManyWays(work, report);
+        checkLongChains(work, report);
         runThroughInclude(readFile(recorded + "/lowering.cases"), root, work, report);
     }
     print("${report.passed} passed, ${report.failed} failed");

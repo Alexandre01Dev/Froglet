@@ -4,10 +4,12 @@
 // - Left out: the terminals tried at each token (ExpectedTerminal, Tried), read by an editor's completion only, and
 //   with them the `recover` flag, always true here.
 // - The label is not a parameter of a rule's parse, which never read it.
-import Workbench.Declaration.{LanguageDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression};
+import Workbench.Declaration.{LanguageDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, OperatorIndex};
+import Workbench.Operators.{mergedOperators};
 import Workbench.WorkbenchLexer.{WorkbenchToken, WorkbenchTokenKind, WorkbenchDiagnostic, WorkbenchCodes};
-import Workbench.TextTools.{replaceLineEndings};
+import Workbench.TextTools.{replaceLineEndings, splitAt};
 import Text.TextSpan.{TextSpan};
+import Host.Numbers.{tryParseInt};
 
 /// An element of a syntax node: a node or a token, with the label it was matched under.
 export class CstElement {
@@ -15,6 +17,8 @@ export class CstElement {
     var node: CstNode? = null;
     /// The token's index, -1 for a node.
     var tokenIndex: Int = 0;
+    /// The word the lowering writes for this token, a place of the language's `words`; 0 for the token as it is.
+    var word: Int = 0;
 
     init(label: String?, node: CstNode?, tokenIndex: Int) {
         this.label = label;
@@ -24,16 +28,6 @@ export class CstElement {
 
     fun isToken(): Bool {
         return this.node == null;
-    }
-}
-
-/// A token that an include reads with another word: the lowering writes the piece's own (LiteralExpression.written).
-export class WrittenElement extends CstElement {
-    var written: String = "";
-
-    init(label: String?, tokenIndex: Int, written: String) {
-        super(label, null, tokenIndex);
-        this.written = written;
     }
 }
 
@@ -77,6 +71,22 @@ class RuleMatch {
     }
 }
 
+/// An operator read with what follows it, waiting for a looser one, or the end, to become a node.
+class PendingOperator {
+    var declaration: OperatorDeclaration;
+    var left: CstElement;
+    /// What it read, then its right operand.
+    var children: List<CstElement>;
+    var start: Int = 0;
+
+    init(declaration: OperatorDeclaration, left: CstElement, children: List<CstElement>, start: Int) {
+        this.declaration = declaration;
+        this.left = left;
+        this.children = children;
+        this.start = start;
+    }
+}
+
 /// The packrat PEG parser of a declaration: ordered choice, memoised rules, labels, the farthest failure's expected
 /// tokens as the error, declared recovery inside repetitions.
 export class WorkbenchParser {
@@ -98,6 +108,8 @@ export class WorkbenchParser {
     /// A recovery's diagnostic is kept with its error node and reported only if the node is in the final tree: a
     /// recovery inside an alternative that fails later is speculative and says nothing about the file.
     var recovered: Map<Int, WorkbenchDiagnostic> = {};
+    /// Where an operator that does not follow itself does, `a < b < c`: its text and the operator before it.
+    var unchained: Map<Int, String> = {};
 
     init(language: LanguageDeclaration, tokens: List<WorkbenchToken>, diagnostics: List<WorkbenchDiagnostic>) {
         this.language = language;
@@ -122,19 +134,34 @@ export class WorkbenchParser {
         CstNode? root = match.node;
         if (root != null) {
             WorkbenchParser.setParents(root);
-            Set<Int> seen = Set<Int>();
-            parser.reportRecoveries(root, seen);
+            if (parser.recovered.length > 0) {
+                Set<Int> seen = Set<Int>();
+                parser.reportRecoveries(root, seen);
+            }
         }
         return root;
     }
 
-    static fun setParents(node: CstNode) {
-        for (child in node.children) {
-            CstNode? below = child.node;
-            if (below != null) {
-                below.parent = node;
-                WorkbenchParser.setParents(below);
+    /// The first node below is not a call: `a + b + c…` nests on that side, as deep as it is long.
+    static fun setParents(root: CstNode) {
+        var node = root;
+        while (true) {
+            CstNode? first = null;
+            for (child in node.children) {
+                CstNode? below = child.node;
+                if (below != null) {
+                    below.parent = node;
+                    if (first == null) {
+                        first = below;
+                    } else {
+                        WorkbenchParser.setParents(below);
+                    }
+                }
             }
+            if (first == null) {
+                return;
+            }
+            node = first;
         }
     }
 
@@ -165,9 +192,16 @@ export class WorkbenchParser {
         WorkbenchToken token = this.tokens[if (index > last) last else index];
         String found = if (token.kind == WorkbenchTokenKind.EndOfFile) "the end of the file" else "'" + replaceLineEndings(token.text, "\\n") + "'";
         var message = "unexpected " + found;
-        if (expected.length > 0) {
-            List<String> names = [];
+        String? before = this.unchained.get(index);
+        if (before != null) {
+            message = "unexpected " + found + ": it does not follow " + before + " without parentheses";
+        } else if (expected.length > 0) {
+            Set<String> each = Set<String>();
             for (name in expected) {
+                this.addExpected(name, each);
+            }
+            List<String> names = [];
+            for (name in each) {
                 names.add(name);
             }
             names.sort();
@@ -175,6 +209,35 @@ export class WorkbenchParser {
         }
         TextSpan span = token.span;
         return WorkbenchDiagnostic(WorkbenchCodes.syntax, message, if (span.length == 0 && span.start > 0) TextSpan(span.start - 1, 1) else span);
+    }
+
+    /// Notes what a token is not, for the message.
+    fun expect(position: Int, name: String) {
+        if (position >= this.farthest) {
+            if (position > this.farthest) {
+                this.farthest = position;
+                this.farthestExpected = Set<String>();
+            }
+            this.farthestExpected.add(name);
+        }
+    }
+
+    /// The operators of a table are noted as one name, `Sum\n2\n+` for those that may follow at level 2 and above.
+    fun addExpected(name: String, each: Set<String>) {
+        List<String> parts = splitAt(name, 10);
+        RuleDeclaration? rule = if (parts.length == 3) this.language.rules.get(parts[0]) else null;
+        if (rule == null) {
+            each.add(name);
+            return;
+        }
+        if (rule.body is OperatorsExpression table) {
+            Map<String, Int> starts = if (parts[2] == "+") table.following.expected else table.prefixes.expected;
+            for (start in starts) {
+                if (starts[start] >= (tryParseInt(parts[1]) ?? 0)) {
+                    each.add(start);
+                }
+            }
+        }
     }
 
     fun matchRule(name: String, position: Int): RuleMatch {
@@ -245,8 +308,10 @@ export class WorkbenchParser {
         if (expression is ReferenceExpression reference) {
             if (!this.language.rules.containsKey(reference.name)) {
                 Int end = this.matchTerminal(position, reference.name, false, output, label);
-                String? word = reference.written;
-                return if (word == null) end else WorkbenchParser.markWritten(output, position, end, word);
+                if (reference.word > 0 && end > position) {
+                    output[output.length - 1].word = reference.word;
+                }
+                return end;
             }
             RuleMatch match = this.matchRule(reference.name, position);
             if (match.end >= 0) {
@@ -256,8 +321,10 @@ export class WorkbenchParser {
         }
         if (expression is LiteralExpression literal) {
             Int end = this.matchTerminal(position, literal.text, true, output, label);
-            String? word = literal.written;
-            return if (word == null) end else WorkbenchParser.markWritten(output, position, end, word);
+            if (literal.word > 0 && end > position) {
+                output[output.length - 1].word = literal.word;
+            }
+            return end;
         }
         if (expression is SequenceExpression sequence) {
             return this.matchSequence(sequence, position, output, label);
@@ -284,8 +351,188 @@ export class WorkbenchParser {
             Int end = this.evaluate(lookahead.item, position, unused, label);
             return if ((end >= 0) == lookahead.positive) position else -1;
         }
+        if (expression is OperatorsExpression table) {
+            return this.matchOperators(table, 0, position, output);
+        }
         return -1;
     }
+
+    // ---------------------------------------------------------------- operators
+
+    /// The operators that a token may start, the tightest first.
+    fun startedBy(index: OperatorIndex, position: Int): List<OperatorDeclaration>? {
+        if (position >= this.tokens.length) {
+            return null;
+        }
+        WorkbenchToken token = this.tokens[position];
+        List<OperatorDeclaration>? named = index.byName.get(token.name);
+        List<OperatorDeclaration>? read = if (token.kind == WorkbenchTokenKind.Declared) index.byText.get(token.text) else null;
+        return if (named == null) read else if (read == null) named else mergedOperators(named, read);
+    }
+
+    /// Reads operands and the operators of `least` or tighter between them: the token after them, or -1. Adds one element,
+    /// the operand or the node of the operator applied last. A chain of any length nests no call.
+    fun matchOperators(table: OperatorsExpression, least: Int, position: Int, output: List<CstElement>): Int {
+        var current = this.matchOperand(table, position, output);
+        if (current < 0) {
+            return -1;
+        }
+        List<OperatorDeclaration>? first = this.startedBy(table.following, current);
+        if (first == null) {
+            this.expect(current, table.name + "\n${least}\n+");
+            return current;
+        }
+        List<OperatorDeclaration> next = first;
+        CstElement operand = output[output.length - 1];
+        output.pop();
+        var start = position;
+        List<PendingOperator> pending = [];
+        while (next.length > 0) {
+            var isRead = false;
+            for (operator_ in next) {
+                if (operator_.level < least || this.isUnchained(operator_, pending, current)) {
+                    continue;
+                }
+                List<CstElement> children = [];
+                Int end = this.evaluate(operator_.form, current, children, null);
+                if (end <= current) {
+                    continue;
+                }
+                Int rightAt = end;
+                List<CstElement> right = [];
+                if (operator_.fixity != OperatorFixity.Suffix) {
+                    end = this.matchOperand(table, end, right);
+                    if (end < 0) {
+                        continue;
+                    }
+                }
+                // What binds tighter, or as much and comes first, is complete.
+                while (pending.length > 0 && WorkbenchParser.closes(operator_, pending[pending.length - 1].declaration)) {
+                    PendingOperator done = pending[pending.length - 1];
+                    pending.pop();
+                    operand = this.operatorNode(done, operand, current);
+                    start = done.start;
+                }
+                if (operator_.fixity == OperatorFixity.Suffix) {
+                    operand.label = "value";
+                    List<CstElement> all = [operand];
+                    for (child in children) {
+                        all.add(child);
+                    }
+                    operand = CstElement(null, this.newNode(operator_.name, this.spanOf(start, end), all, false), -1);
+                } else {
+                    pending.add(PendingOperator(operator_, operand, children, start));
+                    operand = right[0];
+                    start = rightAt;
+                }
+                current = end;
+                isRead = true;
+                break;
+            }
+            List<OperatorDeclaration>? after = if (isRead) this.startedBy(table.following, current) else null;
+            next = after ?? List<OperatorDeclaration>();
+        }
+        this.expect(current, table.name + "\n${least}\n+");
+        while (pending.length > 0) {
+            PendingOperator done = pending[pending.length - 1];
+            pending.pop();
+            operand = this.operatorNode(done, operand, current);
+        }
+        output.add(operand);
+        return current;
+    }
+
+    /// Whether an operator read after another one makes it complete: `*` then `+`.
+    static fun closes(next: OperatorDeclaration, before: OperatorDeclaration): Bool {
+        return before.level > next.level || (before.level == next.level && before.fixity != OperatorFixity.Right);
+    }
+
+    /// Whether an operator that does not follow itself would.
+    fun isUnchained(next: OperatorDeclaration, pending: List<PendingOperator>, position: Int): Bool {
+        if (next.fixity != OperatorFixity.Alone) {
+            return false;
+        }
+        for (before in pending[::-1]) {
+            if (before.declaration.level > next.level) {
+                continue;
+            }
+            if (before.declaration.level == next.level) {
+                this.unchained[position] = "'" + this.tokens[this.firstTokenOf(before.children)].text + "'";
+                return true;
+            }
+            return false;
+        }
+        return false;
+    }
+
+    fun firstTokenOf(elements: List<CstElement>): Int {
+        CstNode? node = elements[0].node;
+        return if (node == null) elements[0].tokenIndex else this.firstTokenOf(node.children);
+    }
+
+    fun operatorNode(read: PendingOperator, right: CstElement, end: Int): CstElement {
+        read.left.label = "left";
+        right.label = "right";
+        List<CstElement> children = [read.left];
+        for (child in read.children) {
+            children.add(child);
+        }
+        children.add(right);
+        return CstElement(null, this.newNode(read.declaration.name, this.spanOf(read.start, end), children, false), -1);
+    }
+
+    /// What stands between two operators: the table's operand, or a prefix operator with all that binds tighter than it.
+    fun matchOperand(table: OperatorsExpression, position: Int, output: List<CstElement>): Int {
+        if (table.prefixes.expected.length > 0) {
+            if (this.startedBy(table.prefixes, position) == null) {
+                this.expect(position, table.name + "\n0\n-");
+            } else {
+                RuleMatch match = this.matchPrefix(table, position);
+                if (match.end >= 0) {
+                    output.add(CstElement(null, match.node, -1));
+                    return match.end;
+                }
+            }
+        }
+        return this.evaluate(table.operand, position, output, null);
+    }
+
+    fun matchPrefix(table: OperatorsExpression, position: Int): RuleMatch {
+        String key = table.name + "\nprefix";
+        Map<Int, RuleMatch>? found = this.ruleMatches.get(key);
+        Map<Int, RuleMatch> known = found ?? Map<Int, RuleMatch>();
+        if (found == null) {
+            this.ruleMatches[key] = known;
+        }
+        RuleMatch? before = known.get(position);
+        if (before != null) {
+            return before;
+        }
+        RuleMatch result = RuleMatch(-1, null);
+        this.depth += 1;
+        this.tooDeep = this.tooDeep || this.depth > WorkbenchParser.maximumDepth;
+        for (operator_ in this.startedBy(table.prefixes, position) ?? List<OperatorDeclaration>()) {
+            if (this.tooDeep) {
+                break;
+            }
+            List<CstElement> children = [];
+            Int end = this.evaluate(operator_.form, position, children, null);
+            if (end <= position) {
+                continue;
+            }
+            end = this.matchOperators(table, operator_.level + 1, end, children);
+            if (end >= 0) {
+                children[children.length - 1].label = "value";
+                result = RuleMatch(end, this.newNode(operator_.name, this.spanOf(position, end), children, false));
+                break;
+            }
+        }
+        this.depth -= 1;
+        known[position] = result;
+        return result;
+    }
+
+    // ---------------------------------------------------------------- the rest
 
     fun matchSequence(sequence: SequenceExpression, position: Int, output: List<CstElement>, label: String?): Int {
         Int mark = output.length;
@@ -316,14 +563,6 @@ export class WorkbenchParser {
             }
         }
         return current;
-    }
-
-    /// The token just matched is one that the lowering writes as `written`.
-    static fun markWritten(output: List<CstElement>, position: Int, end: Int, written: String): Int {
-        if (end > position) {
-            output[output.length - 1] = WrittenElement(output[output.length - 1].label, position, written);
-        }
-        return end;
     }
 
     fun matchTerminal(position: Int, terminal: String, isLiteral: Bool, output: List<CstElement>, label: String?): Int {

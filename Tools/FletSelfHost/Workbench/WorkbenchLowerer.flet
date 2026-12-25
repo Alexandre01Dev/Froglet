@@ -1,9 +1,9 @@
 // Port of Froglet.Workbench/WorkbenchLowerer.cs. The private exception Stopped is an Error thrown once the diagnostic
 // is reported (`stopped`), and the pair C#'s Lower answers is a LoweredText. Not in the C#: `layout = source`, where a node
 // without a template keeps the text between its tokens, and the words that an include changed.
-import Workbench.Declaration.{LanguageDeclaration, TokenDeclaration, Template, TemplatePart, TextPart, SplicePart, EachPart};
+import Workbench.Declaration.{LanguageDeclaration, TokenDeclaration, Template, TemplatePart, TextPart, SplicePart, EachPart, OperatorDeclaration, OperatorFixity};
 import Workbench.WorkbenchLexer.{LexedDocument, WorkbenchToken, WorkbenchTokenKind, WorkbenchDiagnostic, WorkbenchCodes};
-import Workbench.WorkbenchParser.{CstElement, WrittenElement, CstNode};
+import Workbench.WorkbenchParser.{CstElement, CstNode};
 import Workbench.TextTools.{isAsciiLetter, isNameCode};
 import Extensions.FletFreshNames.{FletFreshNames};
 import Text.TextSpan.{TextSpan};
@@ -41,6 +41,7 @@ export class WorkbenchLowerer {
     var names: FletFreshNames;
     /// The language's `layout = source`.
     var keepsLayout: Bool = false;
+    var hasOperators: Bool = false;
     /// The file's text.
     var text: String = "";
     var codes: List<Int>;
@@ -70,6 +71,7 @@ export class WorkbenchLowerer {
         this.text = source.toString();
         this.codes = source.codeUnits();
         this.keepsLayout = language.keepsLayout;
+        this.hasOperators = language.operators.length > 0;
         if (this.keepsLayout) {
             this.writtenTrivia = lexed.trivia.filter(fun(token: WorkbenchToken): Bool => language.lowerings.containsKey(token.name));
         }
@@ -124,11 +126,15 @@ export class WorkbenchLowerer {
         return Error("Stopped", message);
     }
 
-    fun lowerElement(element: CstElement, context: CstNode) {
+    fun takeStep() {
         this.stepsLeft -= 1;
         if (this.stepsLeft < 0) {
             throw this.stopLowering("the lowering does more than ${this.stepCap} steps: a template splices the same part of the file too many times");
         }
+    }
+
+    fun lowerElement(element: CstElement, context: CstNode) {
+        this.takeStep();
         CstNode? node = element.node;
         if (node != null) {
             this.lowerNode(node);
@@ -151,6 +157,10 @@ export class WorkbenchLowerer {
             }
             return;
         }
+        if (this.hasOperators && this.innerOperator(node) != null) {
+            this.lowerChain(node);
+            return;
+        }
         this.openNodes.add(node.number);
         Template? template = this.language.lowerings.get(node.rule);
         if (template != null) {
@@ -165,10 +175,85 @@ export class WorkbenchLowerer {
         this.openNodes.remove(node.number);
     }
 
-    /// The children of a node and the text that stands between them.
-    fun lowerInPlace(node: CstNode) {
-        var end = -1;
-        for (child in node.children) {
+    /// The left operand of an operator, when it is itself one that can be written without a call.
+    fun innerOperator(node: CstNode): CstNode? {
+        OperatorDeclaration? operator_ = this.language.operators.get(node.rule);
+        if (operator_ == null || operator_.fixity == OperatorFixity.Prefix) {
+            return null;
+        }
+        CstNode? left = node.children[0].node;
+        Template? template = this.language.lowerings.get(node.rule);
+        return if (left == null || !this.language.operators.containsKey(left.rule) || (template != null && WorkbenchLowerer.leftPart(template) < 0)) null else left;
+    }
+
+    /// The place of `{left}`, or of a suffix's `{value}`, when it is written once and as it is; else -1.
+    static fun leftPart(template: Template): Int {
+        var found = -1;
+        for (index in 0..template.parts.length) {
+            TemplatePart part = template.parts[index];
+            if (part is SplicePart splice) {
+                if (splice.path[0] == "left" || splice.path[0] == "value") {
+                    if (found >= 0 || splice.path.length > 1 || splice.transforms.length > 0 || splice.type != null) {
+                        return -1;
+                    }
+                    found = index;
+                }
+            } else if (part is EachPart each) {
+                if (each.path[0] == "left" || each.path[0] == "value") {
+                    return -1;
+                }
+            }
+        }
+        return found;
+    }
+
+    /// An operator whose left operand is one, and so on: `a + b + c…` nests as deep as it is long, so this does not call
+    /// itself for each.
+    fun lowerChain(node: CstNode) {
+        String? outer = this.rendering;
+        List<CstNode> chain = [node];
+        while (true) {
+            CstNode? inner = this.innerOperator(chain[chain.length - 1]);
+            if (inner == null) {
+                break;
+            }
+            chain.add(inner);
+        }
+        Int last = chain.length - 1;
+        for (index in 0..last) {
+            this.takeStep();
+            this.openNodes.add(chain[index].number);
+            Template? template = this.language.lowerings.get(chain[index].rule);
+            if (template != null) {
+                this.renderParts(template, chain[index], null, 0, WorkbenchLowerer.leftPart(template));
+            }
+        }
+        this.lowerNode(chain[last]);
+        for (index in 1..(last + 1)) {
+            CstNode above = chain[last - index];
+            Template? template = this.language.lowerings.get(above.rule);
+            if (template != null) {
+                if (this.keepsLayout) {
+                    this.endSpliced(above.children[0]);
+                }
+                this.renderParts(template, above, null, WorkbenchLowerer.leftPart(template) + 1, template.parts.length);
+            } else if (this.keepsLayout) {
+                this.lowerInPlace(above, 1, this.spanOfElement(above.children[0]).end());
+            } else {
+                for (child in above.children[1:]) {
+                    this.lowerElement(child, above);
+                }
+            }
+            this.openNodes.remove(above.number);
+        }
+        this.rendering = outer;
+    }
+
+    /// The children of a node, from one of them, and the text that stands between them; `after` is where the one before ends.
+    fun lowerInPlace(node: CstNode, first: Int = 0, after: Int = -1) {
+        var end = after;
+        for (index in first..node.children.length) {
+            CstElement child = node.children[index];
             TextSpan span = this.spanOfElement(child);
             // What matched nothing stands nowhere: the text around it is written once, before what follows.
             if (span.length > 0) {
@@ -218,9 +303,12 @@ export class WorkbenchLowerer {
     /// What a splice names. In a kept layout, a Froglet hole at its end is written without what ended its line.
     fun lowerSpliced(element: CstElement, node: CstNode) {
         this.lowerElement(element, node);
-        if (!this.keepsLayout) {
-            return;
+        if (this.keepsLayout) {
+            this.endSpliced(element);
         }
+    }
+
+    fun endSpliced(element: CstElement) {
         var last = element;
         var inner = element.node;
         while (inner != null) {
@@ -259,12 +347,10 @@ export class WorkbenchLowerer {
             this.renderTemplate(template, context, token);
             return;
         }
-        if (element is WrittenElement changed) {
-            if (changed.written != token.text) {
-                // The grammar's word, not a name of the author's.
-                this.writeWord(changed.written, token.span);
-                return;
-            }
+        if (element.word > 0 && this.language.words[element.word] != token.text) {
+            // The grammar's word, not a name of the author's.
+            this.writeWord(this.language.words[element.word], token.span);
+            return;
         }
         if (!this.keepsLayout || this.language.tokensByName[token.name].literal == null) {
             this.checkName(token);
@@ -305,10 +391,16 @@ export class WorkbenchLowerer {
     }
 
     fun renderTemplate(template: Template, node: CstNode, token: WorkbenchToken?) {
-        TextSpan anchor = if (token != null) token.span else node.span;
         String? outer = this.rendering;
+        this.renderParts(template, node, token, 0, template.parts.length);
+        this.rendering = outer;
+    }
+
+    fun renderParts(template: Template, node: CstNode, token: WorkbenchToken?, first: Int, end: Int) {
+        TextSpan anchor = if (token != null) token.span else node.span;
         this.rendering = template.owner;
-        for (part in template.parts) {
+        for (index in first..end) {
+            TemplatePart part = template.parts[index];
             if (part is TextPart text) {
                 this.writeGlue(text.text, anchor);
             } else if (part is SplicePart splice) {
@@ -317,7 +409,6 @@ export class WorkbenchLowerer {
                 this.renderEach(each, node);
             }
         }
-        this.rendering = outer;
     }
 
     fun spanOfElement(element: CstElement): TextSpan {

@@ -140,12 +140,38 @@ export class WorkbenchBinder {
 
     static fun bindDocument(language: LanguageDeclaration, source: SourceText, root: CstNode, tokens: List<WorkbenchToken>, diagnostics: List<WorkbenchDiagnostic>): WorkbenchBinding {
         WorkbenchBinder binder = WorkbenchBinder(language, source, tokens, diagnostics);
-        binder.bindNode(root, WorkbenchScope("file", null));
+        for (rule in language.rules) {
+            if (language.rules[rule].annotations.length > 0) {
+                binder.bindNodes(root, WorkbenchScope("file", null));
+                break;
+            }
+        }
         binder.bindReferences();
         return binder.binding;
     }
 
-    fun bindNode(node: CstNode, scope: WorkbenchScope) {
+    /// The nodes in the order they are written. Not by calls: `a + b + c…` nests as deep as it is long.
+    fun bindNodes(root: CstNode, scope: WorkbenchScope) {
+        List<CstNode> nodes = [root];
+        List<WorkbenchScope> scopes = [scope];
+        while (nodes.length > 0) {
+            CstNode node = nodes[nodes.length - 1];
+            nodes.pop();
+            WorkbenchScope inner = this.bindNode(node, scopes[scopes.length - 1]);
+            scopes.pop();
+            Int count = node.children.length;
+            for (index in 1..(count + 1)) {
+                CstNode? below = node.children[count - index].node;
+                if (below != null) {
+                    nodes.add(below);
+                    scopes.add(inner);
+                }
+            }
+        }
+    }
+
+    /// The scope of what is inside the node.
+    fun bindNode(node: CstNode, scope: WorkbenchScope): WorkbenchScope {
         var inner = scope;
         RuleDeclaration? rule = if (node.isError) null else this.language.rules.get(node.rule);
         if (rule != null) {
@@ -163,12 +189,7 @@ export class WorkbenchBinder {
                 }
             }
         }
-        for (child in node.children) {
-            CstNode? below = child.node;
-            if (below != null) {
-                this.bindNode(below, inner);
-            }
-        }
+        return inner;
     }
 
     fun bindDefinition(define: DefineAnnotation, node: CstNode, scope: WorkbenchScope) {

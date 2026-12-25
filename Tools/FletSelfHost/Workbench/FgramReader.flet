@@ -6,7 +6,7 @@
 // - Left out: FgramSourceIndex, the exact ranges a visual editor reads.
 // - The few regular expressions the C# reads names and splices with are written out (GAPS.md §37).
 // - Not in the C#: `include`, `needs`, `extends` and `Rule /= …`.
-import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, GrammarAnnotation, ScopeAnnotation, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, TemplatePart, TextPart, SplicePart, EachPart};
+import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorFixity, GrammarAnnotation, ScopeAnnotation, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, TemplatePart, TextPart, SplicePart, EachPart};
 import Workbench.Pattern.{readPattern, PatternReading, Pattern};
 import Workbench.FgramSource.{FgramSource};
 import Workbench.TextTools.{isWhiteSpace, isAsciiLetter, isNameCode, isPlainName, trimmed, replaceLineEndings, splitAt};
@@ -167,6 +167,55 @@ export class FgramLower extends FgramBlock {
     var templates: List<Template> = [];
 }
 
+/// An operator of a table as it is written: what stands between or beside its operands, and what it is lowered to.
+export class FgramOperator {
+    var fixity: OperatorFixity;
+    var form: GrammarExpression;
+    var annotations: List<GrammarAnnotation> = [];
+    var template: Template? = null;
+    var source: FgramSource;
+    var line: Int = 0;
+    var at: Int = 0;
+
+    init(fixity: OperatorFixity, form: GrammarExpression, source: FgramSource, line: Int, at: Int) {
+        this.fixity = fixity;
+        this.form = form;
+        this.source = source;
+        this.line = line;
+        this.at = at;
+    }
+}
+
+/// Operators read at the same time. One added to a table says where it goes: `place` is `like`, `tighter` or `looser` (than
+/// the operator `anchor`), `tightest` or `loosest`.
+export class FgramLevel {
+    var operators: List<FgramOperator> = [];
+    var place: String = "";
+    var anchor: FgramName? = null;
+    var isWord: Bool = false;
+    /// `tighter than prefix "-"`.
+    var anchorFixity: OperatorFixity? = null;
+    var source: FgramSource;
+
+    init(source: FgramSource) {
+        this.source = source;
+    }
+}
+
+/// `operators Sum over Atom { … }`, a table read under each of its `names` over the operand at the same place; or
+/// `operators Sum /= { … }`, levels and operators added to one.
+export class FgramOperators extends FgramBlock {
+    var names: List<FgramName> = [];
+    var operands: List<FgramName> = [];
+    var adds: Bool = false;
+    var levels: List<FgramLevel> = [];
+    var source: FgramSource;
+
+    init(source: FgramSource) {
+        this.source = source;
+    }
+}
+
 /// `Condition = Calc` or `"if" = "when"` in the braces of an include.
 export class FgramBinding {
     var isWord: Bool = false;
@@ -263,6 +312,9 @@ class FgramReader {
     var additions: Int = 0;
     var position: Int = 0;
     var nesting: Int = 0;
+    /// Inside a table of operators, where `left`, `prefix`… start another one.
+    var inTable: Bool = false;
+    var templateLength: Int = 0;
     var stopped: Bool = false;
 
     init(source: FgramSource) {
@@ -312,6 +364,8 @@ class FgramReader {
                 this.readTokens(mode, nameAt);
             } else if (block == "rules") {
                 this.readRules();
+            } else if (block == "operators") {
+                this.readOperators();
             } else if (block == "lower") {
                 this.readLower();
             } else if (block == "include") {
@@ -752,7 +806,6 @@ class FgramReader {
         FgramLower block = FgramLower();
         this.file.blocks.add(block);
         this.expectCode(123);
-        var total = 0;
         while (true) {
             this.skipSpace();
             if (this.takeCode(125)) {
@@ -763,16 +816,7 @@ class FgramReader {
             this.skipInlineSpace();
             this.expectCode(61);
             this.skipInlineSpace();
-            Int templateAt = this.position;
-            String body = this.quotedString();
-            total += body.length;
-            if (total > 262144) {
-                throw this.stopAt(at, "the templates hold more than 256 KB");
-            }
-            Template template = this.parseTemplate(owner, body, templateAt);
-            template.source = this.source;
-            template.at = at;
-            template.bodyAt = templateAt;
+            Template template = this.readTemplate(owner, at);
             if (this.owners.contains(owner)) {
                 this.problemAt(at, "'" + owner + "' is lowered twice");
             } else {
@@ -780,6 +824,173 @@ class FgramReader {
                 block.templates.add(template);
             }
         }
+    }
+
+    /// The quoted template of `owner`, which is written at `at`.
+    fun readTemplate(owner: String, at: Int): Template {
+        Int templateAt = this.position;
+        String body = this.quotedString();
+        this.templateLength += body.length;
+        if (this.templateLength > 262144) {
+            throw this.stopAt(at, "the templates hold more than 256 KB");
+        }
+        Template template = this.parseTemplate(owner, body, templateAt);
+        template.source = this.source;
+        template.at = at;
+        template.bodyAt = templateAt;
+        return template;
+    }
+
+    // ---------------------------------------------------------------- operators
+
+    static fun fixityNamed(word: String): OperatorFixity? {
+        return if (word == "left") OperatorFixity.Left else if (word == "right") OperatorFixity.Right else if (word == "none") OperatorFixity.Alone else if (word == "prefix") OperatorFixity.Prefix else if (word == "suffix") OperatorFixity.Suffix else null;
+    }
+
+    fun readOperators() {
+        FgramOperators table = FgramOperators(this.source);
+        this.file.blocks.add(table);
+        while (true) {
+            this.skipSpace();
+            Int at = this.position;
+            table.names.add(FgramName(this.readIdentifier("the name of the operators"), at));
+            this.skipSpace();
+            if (table.names.length == 1 && this.current() == 47 && this.peekCode(1) == 61) {
+                this.position += 2;
+                table.adds = true;
+                break;
+            }
+            if (!this.takeWord("over")) {
+                throw this.stopAt(this.position, "operators Name over Operand { … }, or operators Name /= { … }");
+            }
+            this.skipSpace();
+            Int operandAt = this.position;
+            table.operands.add(FgramName(this.readIdentifier("what stands between the operators"), operandAt));
+            this.skipSpace();
+            if (!this.takeCode(44)) {
+                break;
+            }
+        }
+        for (name in table.names) {
+            Int first = this.codes[name.at];
+            if (first < 65 || first > 90) {
+                this.problemAt(name.at, "'" + name.text + "' is not a rule name: rules start with an upper-case letter");
+            } else if (!table.adds && this.ruleNames.contains(name.text)) {
+                this.problemAt(name.at, "the rule '" + name.text + "' is declared twice");
+            } else if (!table.adds) {
+                this.ruleNames.add(name.text);
+            }
+        }
+        this.skipSpace();
+        this.expectCode(123);
+        this.inTable = true;
+        while (true) {
+            this.skipSpace();
+            if (this.takeCode(125)) {
+                break;
+            }
+            table.levels.add(this.readLevel(table));
+        }
+        this.inTable = false;
+        if (table.levels.length == 0) {
+            this.problemAt(table.names[0].at, "operators " + table.names[0].text + " lists none");
+        }
+    }
+
+    fun readLevel(table: FgramOperators): FgramLevel {
+        FgramLevel level = FgramLevel(this.source);
+        Int at = this.position;
+        String word = this.readIdentifier(if (table.adds) "a place (like, tighter than, looser than, tightest, loosest)" else "left, right, none, prefix or suffix");
+        if (table.adds) {
+            if (word != "like" && word != "tighter" && word != "looser" && word != "tightest" && word != "loosest") {
+                throw this.stopAt(at, "an added operator says where it goes: like \"+\", tighter than \"+\", looser than \"+\", tightest or loosest");
+            }
+            level.place = word;
+            if (word == "like" || word == "tighter" || word == "looser") {
+                this.readAnchor(level);
+            }
+            this.skipSpace();
+            at = this.position;
+            word = this.readIdentifier("left, right, none, prefix or suffix");
+        }
+        while (true) {
+            OperatorFixity? fixity = FgramReader.fixityNamed(word);
+            if (fixity == null) {
+                throw this.stopAt(at, "an operator is left, right, none, prefix or suffix, not '" + word + "'");
+            }
+            // The words that follow a `/` may go without it.
+            while (true) {
+                level.operators.add(this.readOperator(table.names[0].text, fixity));
+                this.skipSpace();
+                if (this.current() == 34) {
+                    throw this.stopAt(this.position, "a '/' stands between two operators of a level");
+                }
+                if (!this.takeCode(47)) {
+                    return level;
+                }
+                this.skipSpace();
+                if (this.startsLevel()) {
+                    break;
+                }
+            }
+            at = this.position;
+            word = this.readIdentifier("left, right, none, prefix or suffix");
+        }
+        return level;
+    }
+
+    /// After `like`, `tighter`, `looser`: `than`, and the word or the rule that the other operator starts with.
+    fun readAnchor(level: FgramLevel) {
+        this.skipSpace();
+        if (level.place != "like" && !this.takeWord("than")) {
+            throw this.stopAt(this.position, level.place + " than an operator: its word, or the rule it is");
+        }
+        this.skipSpace();
+        for (word in ["left", "right", "none", "prefix", "suffix"]) {
+            if (this.takeWord(word)) {
+                level.anchorFixity = FgramReader.fixityNamed(word);
+                this.skipSpace();
+                break;
+            }
+        }
+        Int at = this.position;
+        level.isWord = this.current() == 34;
+        level.anchor = FgramName(if (level.isWord) this.quotedString() else this.readIdentifier("an operator"), at);
+    }
+
+    fun readOperator(table: String, fixity: OperatorFixity): FgramOperator {
+        this.skipSpace();
+        Int at = this.position;
+        FgramOperator operator_ = FgramOperator(fixity, this.parseSequence(), this.source, this.source.lineOf(at), at);
+        this.additions += 1;
+        if (this.ruleNames.length + this.additions > FgramLimits.maximumRules) {
+            throw this.stopAt(at, "more than ${FgramLimits.maximumRules} rules");
+        }
+        while (true) {
+            this.skipSpace();
+            if (this.current() != 64) {
+                break;
+            }
+            operator_.annotations.add(this.parseAnnotation());
+        }
+        if (this.takeCode(61)) {
+            this.skipSpace();
+            operator_.template = this.readTemplate(table + " " + trimmed(this.text.substring(at, this.source.lengthAt(at))), at);
+        }
+        return operator_;
+    }
+
+    /// In a table: whether a word here starts another level, and is not the name of a token.
+    fun startsLevel(): Bool {
+        if (!FgramReader.isIdentifierStart(this.current())) {
+            return false;
+        }
+        for (word in ["left", "right", "none", "prefix", "suffix", "like", "tighter", "looser", "tightest", "loosest"]) {
+            if (this.wordFollows(word)) {
+                return this.peekCode(word.length) != 58;
+            }
+        }
+        return false;
     }
 
     // ---------------------------------------------------------------- expressions
@@ -809,7 +1020,7 @@ class FgramReader {
             if (this.atEnd() || code == 47 || code == 41 || code == 125 || code == 64) {
                 break;
             }
-            if (FgramReader.isIdentifierStart(code) && this.startsNewRule()) {
+            if (if (this.inTable) code == 61 || this.startsLevel() else FgramReader.isIdentifierStart(code) && this.startsNewRule()) {
                 break;
             }
             items.add(this.parsePrefix());

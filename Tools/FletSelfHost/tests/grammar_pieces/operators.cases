@@ -1,0 +1,455 @@
+%%% case operators nest by their level and their side
+%%% file grammar.fgram
+language calc { start = File }
+tokens {
+    skip ws = /[ \n]+/
+    token NUMBER = /[0-9]+/
+    keywords "+" "-" "*" "/" "^" "!" "(" ")" ";" "<" "not" "?" ":"
+}
+rules {
+    File = (steps:Sum ";")* EOF
+    Atom = NUMBER / "(" inner:Sum ")"
+}
+operators Sum over Atom {
+    right "?" then:Sum ":" = "({left}?{then}:{right})"
+    prefix "not" = "(not {value})"
+    none "<" = "({left}<{right})"
+    left "+" = "({left}+{right})" / "-" = "({left}-{right})"
+    left "*" = "({left}*{right})" / "/" = "({left}/{right})"
+    prefix "-" = "(-{value})"
+    right "^" = "({left}^{right})"
+    suffix "!" = "({value}!)"
+}
+lower { File = "{each steps sep \"\n\"}" }
+%%% input
+10 - 3 - 2; 2 ^ 3 ^ 2; 1 + 2 * 3 - 4; 1 * 2 + 3; 1;
+-2 ^ 2; 2 ^ -3 * 4; 2 * -3 ^ 4 + 5; - - 1; -1!!; 2!^3!;
+1 + 2 < 3 * 4; not 1 < 2; 1 + not 2 < 3 + 4; 1 ? 2 : 3 ? 4 : 5; 1 ? 2 ? 3 : 4 : 5;
+(1 - 2) - (3 - 4) - 5; (((6)));
+%%% lowered
+((10-3)-2)
+(2^(3^2))
+((1+(2*3))-4)
+((1*2)+3)
+1
+(-(2^2))
+((2^(-3))*4)
+((2*(-(3^4)))+5)
+(-(-1))
+(-((1!)!))
+((2!)^(3!))
+((1+2)<(3*4))
+(not (1<2))
+(1+(not (2<(3+4))))
+(1?2:(3?4:5))
+(1?(2?3:4):5)
+((((1-2))-((3-4)))-5)
+(((6)))
+%%% case operators in a kept layout are written as they were
+%%% file grammar.fgram
+language calc { start = File layout = source }
+tokens {
+    skip ws = / +/
+    skip comment = /#[^\n]*/ as comment
+    token NEWLINE = /\n/
+    token NUMBER = /[0-9]+/
+    keywords "+" "*" "-"
+}
+rules { File = (Sum / NEWLINE)* EOF }
+operators Sum over NUMBER {
+    left "+" NEWLINE*
+    left "*" NEWLINE*
+    prefix "-"
+}
+%%% input
+1 +  2 *
+  # two
+ 3+ - 4   + 5 # é
+-6*7
+%%% lowered
+1 +  2 *
+  # two
+ 3+ - 4   + 5 # é
+-6*7
+%%% map
+0+39 0+39 =
+%%% case an operator with a right side of its own, one table under two names
+%%% file grammar.fgram
+language calc { start = File }
+tokens {
+    skip ws = /[ \n]+/
+    token ID = /[a-z]+/
+    keywords "||" "<" "*" "is" "as" "?" "throw" "{" "}" "if" ";"
+}
+rules {
+    File = (steps:Step ";")* EOF
+    Step = "if" test:Header "{" body:Sum "}" / value:Sum
+    Atom = ID Braces?
+    Braces = "{" "}"
+    HeaderAtom = ID
+    Type = ID
+}
+operators Sum over Atom, Header over HeaderAtom {
+    prefix "throw" = "throw({value})"
+    left "||" = "({left}||{right})"
+    left "<" = "({left}<{right})" / suffix "is" type:Type name:ID? = "is({value},{type},{name})"
+    left "*" = "({left}*{right})"
+    suffix "as" "?"? type:Type = "as({value},{type})"
+}
+lower {
+    File = "{each steps sep \"\n\"}"
+    Step = "{test}{body}{value}"
+}
+%%% input
+a || throw b || c < d; a * b is t c < d; a < b is t; a as ? t * b as u; a {} || b;
+if a || b {c {}}; if throw a {b};
+%%% lowered
+(a||throw((b||(c<d))))
+(is((a*b),t,c)<d)
+is((a<b),t,)
+(as(a,t)*as(b,u))
+(a{}||b)
+(a||b)c{}
+throw(a)b
+%%% case pieces add operators to a table, each at its place
+%%% file grammar.fgram
+language calc { start = File }
+include "cast.fgram"
+include "logic.fgram" { "&&" = "and" "||" = "or" }
+include "sum.fgram" { Sum = Expression Atom = Name }
+include "throw.fgram" { Table = Expression }
+tokens {
+    skip ws = /[ \n]+/
+    token ID = /[a-z]+/
+    keywords ";"
+}
+rules {
+    File = (steps:Expression ";")* EOF
+    Name = ID
+}
+lower { File = "{each steps sep \"\n\"}" }
+%%% file sum.fgram
+needs Atom
+tokens { keywords "+" "*" }
+operators Sum over Atom {
+    left "+" = "({left}+{right})"
+    left "*" = "({left}*{right})"
+}
+%%% file logic.fgram
+include "sum.fgram" { Sum = Expression Atom = Name }
+tokens { keywords "||" "&&" "xor" }
+operators Expression /= {
+    looser than "+" left "&&" = "({left}&&{right})"
+    looser than "&&" left "||" = "({left}||{right})"
+    like "||" left "xor" = "({left}^^{right})"
+}
+%%% file cast.fgram
+tokens { keywords "as" "to" "%" }
+operators Expression /= {
+    tighter than "*" suffix "as" ID = "({value} as {Expression.x}{File.y})"
+    like "*" left "%" = "({left}%{right})"
+    tighter than "&&" left "to" = "({left}..{right})"
+}
+%%% file throw.fgram
+tokens { keywords "throw" "-" }
+operators Table /= {
+    loosest prefix "throw" = "throw {value}"
+    tightest prefix "-" = "-{value}"
+}
+%%% input
+a or b and c + d * e; a xor b or c; throw a or b; - a as t * b % c; a to b + c and d; -a+b;
+%%% lowered
+(a||(b&&(c+(d*e))))
+((a^^b)||c)
+throw (a||b)
+(((-a as )*b)%c)
+((a..(b+c))&&d)
+(-a+b)
+%%% case a grammar replaces and adds operators over the one it extends
+%%% file grammar.fgram
+language more { }
+extends "calc.fgram"
+operators Sum /= {
+    like "+" left "+" = "add({left},{right})"
+    tighter than "*" right "^" = "pow({left},{right})"
+}
+tokens { keywords "^" }
+%%% file calc.fgram
+language calc { start = File }
+tokens {
+    skip ws = /[ \n]+/
+    token ID = /[a-z]+/
+    keywords "+" "-" "*"
+}
+rules { File = Sum EOF }
+operators Sum over ID {
+    left "+" = "({left}+{right})" / "-" = "({left}-{right})"
+    left "*" = "({left}*{right})"
+}
+%%% input
+a + b * c ^ d - e
+%%% lowered
+(add(a,(b*pow(c,d)))-e)
+%%% case a grammar writes its own table in place of the one it extends
+%%% file grammar.fgram
+language more { }
+extends "calc.fgram"
+operators Sum over ID { right "+" = "({left}+{right})" }
+%%% file calc.fgram
+language calc { start = File }
+tokens {
+    skip ws = /[ \n]+/
+    token ID = /[a-z]+/
+    keywords "+" "-"
+}
+rules { File = Sum EOF }
+operators Sum over ID { left "+" / "-" }
+operators Sum /= { like "-" left "-" "-" }
+%%% input
+a + b + c
+%%% lowered
+(a+(b+c))
+%%% case the longer of two operators that start alike
+%%% file grammar.fgram
+language calc { start = File }
+tokens {
+    skip ws = /[ \n]+/
+    token ID = /[a-z]+/
+    keywords "is" "not" "in" ";"
+}
+rules {
+    File = (steps:Test ";")* EOF
+    Type = ID
+}
+operators Test over ID {
+    suffix "is" Type = "is({value})"
+    left "in" = "in({left},{right})"
+}
+operators Test /= {
+    like "is" suffix "is" "not" Type = "isnot({value})"
+    like "in" left "not" "in" = "notin({left},{right})"
+}
+lower { File = "{each steps sep \"\n\"}" }
+%%% input
+a is b; a is not b; a in b not in c is not d;
+%%% lowered
+is(a)
+isnot(a)
+isnot(notin(in(a,b),c))
+%%% case a prefix that fails leaves its place to the operand
+%%% file grammar.fgram
+language calc { start = File }
+tokens {
+    skip ws = /[ \n]+/
+    token ID = /[a-z]+/
+    keywords "(" ")" "+" ";"
+}
+rules {
+    File = (steps:Sum ";")* EOF
+    Atom = ID / "(" inner:Sum ")"
+}
+operators Sum over Atom {
+    left "+" = "({left}+{right})"
+    prefix "(" ID ")" = "cast({value})"
+}
+lower { File = "{each steps sep \"\n\"}" }
+%%% input
+(a) b; (a) (b); (a) + c; ((a) (b) + (a));
+%%% lowered
+cast(b)
+cast((b))
+((a)+c)
+((cast((b))+(a)))
+%%% case names defined and used by operators
+%%% file grammar.fgram
+language calc { start = File }
+tokens {
+    skip ws = /[ \n]+/
+    token ID = /[a-z]+/
+    keywords "is" "of" ";"
+}
+rules {
+    File = (Test ";")* EOF
+    Word = ID
+}
+operators Test over Word {
+    suffix "is" name:ID @define(variable, name) = "{value} is {name}"
+    left "of" name:ID @ref(variable, name) = "{left} of {right}"
+}
+%%% input
+a is b; b of b c; b of d c;
+%%% problems
+FLW1101 1:24 no variable is named 'd'; did you mean 'b'?
+%%% case what may stand after an operand, and in its place
+%%% file grammar.fgram
+language calc { start = File layout = source }
+tokens {
+    skip ws = /[ \n]+/
+    token ID = /[a-z]+/
+    token NOT = "!"
+    keywords "+" "*" "<" ";"
+}
+rules { File = (Sum ";")* EOF }
+operators Sum over ID {
+    none "<"
+    left "+"
+    left "*"
+    prefix NOT
+    suffix Mark
+}
+rules { Mark = "+" "+" }
+%%% input
+a a;
+%%% problems
+FLW1002 1:3 unexpected 'a'; expected '*', '+', ';', '<'
+%%% case what may stand in place of an operand
+%%% file grammar.fgram
+language calc { start = File layout = source }
+tokens {
+    skip ws = /[ \n]+/
+    token ID = /[a-z]+/
+    token NOT = "!"
+    keywords "+" ";"
+}
+rules { File = (Sum ";")* EOF }
+operators Sum over ID {
+    left "+"
+    prefix NOT
+}
+%%% input
+a + ;
+%%% problems
+FLW1002 1:5 unexpected ';'; expected ID, NOT
+%%% case an operator that does not follow itself
+%%% file grammar.fgram
+language calc { start = File layout = source }
+tokens {
+    skip ws = /[ \n]+/
+    token ID = /[a-z]+/
+    keywords "+" "<" ">" ";"
+}
+rules { File = (Sum ";")* EOF }
+operators Sum over ID {
+    none "<" / ">"
+    left "+"
+}
+%%% input
+a < b + c;
+a < b + c > d;
+%%% problems
+FLW1002 2:11 unexpected '>': it does not follow '<' without parentheses
+%%% case a place that is none
+%%% file grammar.fgram
+language calc { start = File }
+operators Sum /= { beside "+" left "-" }
+%%% problems
+2:20: an added operator says where it goes: like "+", tighter than "+", looser than "+", tightest or loosest
+%%% case a place without its word
+%%% file grammar.fgram
+language calc { start = File }
+operators Sum /= { tighter "+" left "-" }
+%%% problems
+2:28: tighter than an operator: its word, or the rule it is
+%%% case a level without its side
+%%% file grammar.fgram
+language calc { start = File }
+operators Sum over ID { "+" }
+%%% problems
+2:25: left, right, none, prefix or suffix is expected here
+%%% case two operators of a level
+%%% file grammar.fgram
+language calc { start = File }
+operators Sum over ID { left "+" = "{left}" "-" }
+%%% problems
+2:45: a '/' stands between two operators of a level
+%%% case a table without an operand
+%%% file grammar.fgram
+language calc { start = File }
+operators Sum { left "+" }
+%%% problems
+2:15: operators Name over Operand { … }, or operators Name /= { … }
+%%% case an operator added without a place
+%%% file grammar.fgram
+language calc { start = File }
+operators Sum /= { left "+" }
+%%% problems
+2:20: an added operator says where it goes: like "+", tighter than "+", looser than "+", tightest or loosest
+%%% case operators refused in the whole
+%%% file grammar.fgram
+language calc { start = File }
+include "piece.fgram"
+tokens {
+    skip ws = / +/
+    token ID = /[a-z]+/
+    keywords "+" "-" "*"
+}
+rules {
+    File = Sum EOF
+    Empty = ID?
+}
+operators Sum over Atom {
+    left "+" = "{lft}"
+    left "-" Oops / left:"*"
+    suffix Empty
+}
+%%% file piece.fgram
+rules { Atom = Sum }
+%%% problems
+14:1: in rule 'Sum "-"': 'Oops' is neither a rule nor a token
+14:1: in rule 'Sum "*"': 'left' names an operand, not a part of the operator
+15:1: in rule 'Sum Empty': an operator that can match nothing would never end
+13:1: lower Sum "+": 'lft' names no label of 'Sum "+"', no rule, nor file.name, runtime or text
+piece.fgram:1:1: left recursion: Atom -> Sum -> Atom (use * or an operator table)
+%%% spans
+Oops
+left
+Empty
+{
+piece.fgram: Atom
+%%% case operators that two files give, or place badly
+%%% file grammar.fgram
+language calc { start = File }
+include "piece.fgram"
+tokens { token ID = /[a-z]+/ }
+rules { File = Sum EOF }
+operators Sum over ID { left "+" / right "-" }
+%%% file piece.fgram
+tokens { keywords "+" "-" "*" }
+operators Sum /= {
+    tighter than "/" left "*"
+    like prefix "+" left "*" "*"
+    tightest left "+"
+}
+operators Other /= { loosest prefix "-" }
+%%% problems
+piece.fgram:7:11: no table of operators is named 'Other': one is declared with operators Other over Operand { … }
+%%% case an operator declared twice
+%%% file grammar.fgram
+language calc { start = File }
+include "piece.fgram"
+tokens { token ID = /[a-z]+/ }
+rules { File = Sum EOF }
+operators Sum over ID { left "+" / right "-" }
+%%% file piece.fgram
+tokens { keywords "+" "-" "*" }
+operators Sum /= {
+    tighter than "/" left "*"
+    like prefix "+" left "*" "*"
+    tightest left "+"
+}
+%%% problems
+5:42: the operators of a level all go the same way: "-" and "+" do not
+piece.fgram:5:19: the operator "+" is declared in both grammar.fgram and piece.fgram
+piece.fgram:3:18: operators Sum has no operator "/" to place this one by
+piece.fgram:4:17: operators Sum has no operator "+" to place this one by
+%%% case a rule and a table of one name
+%%% file grammar.fgram
+language calc { start = Sum }
+include "piece.fgram"
+tokens { token ID = /[a-z]+/ }
+operators Sum over ID { left "+" }
+%%% file piece.fgram
+tokens { keywords "+" }
+rules { Sum /= "+" }
+%%% problems
+piece.fgram:2:9: 'Sum' is a table of operators: add to it with operators Sum /= { … }, or to 'ID' what stands between them

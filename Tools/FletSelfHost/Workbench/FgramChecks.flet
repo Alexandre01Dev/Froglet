@@ -1,7 +1,7 @@
 // The checks of Froglet.Workbench/FgramReader.cs, on what a grammar and the files it reads declare together
 // (Workbench/FgramAssembler.flet).
-import Workbench.Declaration.{LanguageDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, SplicePart, EachPart};
-import Workbench.FgramReader.{FgramProblem, FgramLimits, RecoverLine, problemIn};
+import Workbench.Declaration.{LanguageDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, SplicePart, EachPart};
+import Workbench.FgramReader.{FgramProblem, FgramLimits, FgramOperators, RecoverLine, problemIn};
 import Workbench.FgramSource.{FgramSource};
 import Host.Files.{readAllText};
 import Host.FileSystem.{fileExists};
@@ -13,6 +13,10 @@ export class FgramParts {
     /// `Rule /= …`, by rule, in the order they are read.
     var additions: Map<String, List<RuleDeclaration>> = {};
     var recovers: Map<String, RecoverLine> = {};
+    /// The tables of operators, each by its names.
+    var tables: Map<String, FgramOperators> = {};
+    /// `operators Name /= …`: those of the grammar that all the others extend first, the grammar's own last.
+    var tableLayers: List<List<FgramOperators>> = [];
     var lowerings: Map<String, Template> = {};
     var start: String = "";
     var startAt: Int = 0;
@@ -22,6 +26,25 @@ export class FgramParts {
     var moduleForm: Bool = false;
     /// `source` or `tokens`; "" when it is not given.
     var layout: String = "";
+    /// LanguageDeclaration.words.
+    var words: List<String>;
+
+    init() {
+        this.words = [""];
+        this.tableLayers.add(List<FgramOperators>());
+    }
+
+    /// The place of a word in `words`, where it is added once; 0 for none.
+    fun wordNumber(word: String?): Int {
+        if (word == null) {
+            return 0;
+        }
+        Int known = this.words.indexOf(word);
+        if (known < 0) {
+            this.words.add(word);
+        }
+        return if (known < 0) this.words.length - 1 else known;
+    }
 }
 
 /// Refuses what a declaration may not hold: left recursion, a repetition of something that can match nothing, a name
@@ -118,6 +141,8 @@ export class FgramChecks {
                     if (!literals.contains(literal.text)) {
                         this.problemOnLine(part.source, part.line, place + "no token reads \"" + literal.text + "\"", literal.at);
                     }
+                } else if (expression is OperatorsExpression table) {
+                    this.checkTable(table);
                 } else if (expression is RepeatExpression repetition) {
                     if (repetition.unbounded && this.isNullable(repetition.item)) {
                         this.problemOnLine(part.source, part.line, place + "a repetition of something that can match nothing would never end", part.at);
@@ -125,7 +150,7 @@ export class FgramChecks {
                 }
             }
         }
-        Set<String> labels = FgramChecks.labelsOf(rule.body);
+        Set<String> labels = if (rule.annotations.length == 0) Set<String>() else FgramChecks.labelsOf(rule.body);
         for (annotation in rule.annotations) {
             String? label = null;
             String? detail = null;
@@ -142,6 +167,21 @@ export class FgramChecks {
             }
             if (detail != null && !labels.contains(detail)) {
                 this.problemOnLine(rule.source, rule.line, place + "no element is labelled '" + detail + "'", rule.at);
+            }
+        }
+    }
+
+    fun checkTable(table: OperatorsExpression) {
+        for (operator_ in table.operators) {
+            RuleDeclaration rule = this.rules[operator_.name];
+            if (this.isNullable(operator_.form)) {
+                this.problemOnLine(rule.source, rule.line, "in rule '" + rule.name + "': an operator that can match nothing would never end", rule.at);
+            }
+            Set<String> labels = FgramChecks.labelsOf(operator_.form);
+            for (name in ["left", "right", "value"]) {
+                if (labels.contains(name)) {
+                    this.problemOnLine(rule.source, rule.line, "in rule '" + rule.name + "': '" + name + "' names an operand, not a part of the operator", rule.at);
+                }
             }
         }
     }
@@ -244,6 +284,13 @@ export class FgramChecks {
             this.collectLeftmost(lookahead.item, found);
         } else if (expression is LabeledExpression labeled) {
             this.collectLeftmost(labeled.item, found);
+        } else if (expression is OperatorsExpression table) {
+            this.collectLeftmost(table.operand, found);
+            for (operator_ in table.operators) {
+                if (operator_.fixity == OperatorFixity.Prefix || this.isNullable(table.operand)) {
+                    this.collectLeftmost(operator_.form, found);
+                }
+            }
         } else if (expression is ReferenceExpression reference) {
             if (this.rules.containsKey(reference.name) && !found.contains(reference.name)) {
                 found.add(reference.name);
@@ -302,6 +349,9 @@ export class FgramChecks {
         if (expression is ReferenceExpression reference) {
             return nullableRules.contains(reference.name);
         }
+        if (expression is OperatorsExpression table) {
+            return FgramChecks.nullableGiven(table.operand, nullableRules);
+        }
         return false;
     }
 
@@ -322,18 +372,33 @@ export class FgramChecks {
             FgramChecks.collectExpressions(lookahead.item, all);
         } else if (expression is LabeledExpression labeled) {
             FgramChecks.collectExpressions(labeled.item, all);
+        } else if (expression is OperatorsExpression table) {
+            FgramChecks.collectExpressions(table.operand, all);
         }
     }
 
     static fun labelsOf(expression: GrammarExpression): Set<String> {
-        List<GrammarExpression> all = [];
-        FgramChecks.collectExpressions(expression, all);
         Set<String> labels = Set<String>();
-        for (part in all) {
-            if (part is LabeledExpression labeled) {
-                labels.add(labeled.label);
-            }
-        }
+        FgramChecks.collectLabels(expression, labels);
         return labels;
+    }
+
+    static fun collectLabels(expression: GrammarExpression, labels: Set<String>) {
+        if (expression is LabeledExpression labeled) {
+            labels.add(labeled.label);
+            FgramChecks.collectLabels(labeled.item, labels);
+        } else if (expression is SequenceExpression sequence) {
+            for (item in sequence.items) {
+                FgramChecks.collectLabels(item, labels);
+            }
+        } else if (expression is ChoiceExpression choice) {
+            for (alternative in choice.alternatives) {
+                FgramChecks.collectLabels(alternative, labels);
+            }
+        } else if (expression is RepeatExpression repetition) {
+            FgramChecks.collectLabels(repetition.item, labels);
+        } else if (expression is LookaheadExpression lookahead) {
+            FgramChecks.collectLabels(lookahead.item, labels);
+        }
     }
 }
