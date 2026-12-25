@@ -1,6 +1,6 @@
 Texts that they do not read alike, and why. `R` the grammar refuses what the parser accepts, `A` the grammar accepts what the parser
 refuses, `T` two trees. "Compiles": the program works today, so the grammar has to follow before it replaces the lexer.
-==== R compiles: a `<` that touches what is after it, not the name before it (needs.md 1: no token looks at the one before it)
+==== R compiles: a `<` that touches what is after it, not the name before it (no token of the format looks at the one before it)
 const a = n <limit;
 ==== R compiles: the same after a number
 const a = 5<limit;
@@ -15,7 +15,7 @@ const a = <p>{if (ready) first
 store { a: Int = 1 } print(1)
 ==== R compiles: the same before a store
 record Row { id: String } store { a: Int = 1 }
-==== R compiles: more than 32 levels (needs.md 3: an element takes two of the 64 modes)
+==== R compiles: more than 31 levels, 128 today (an element takes two of the 64 modes)
 const a = <b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b>
 ==== R never compiles, two arguments of a call of __ui: a comma in a hole
 const a = <p>{first, second}</p>
