@@ -142,6 +142,25 @@ assert "if" not in by_name(book["words"]) and "when" in by_name(book["words"])
 assert by_name(book["words"])["match"]["use"] == "contextual"
 print("ok   nested and external operations, types and shipped pieces")
 
+write("slots.fgram", '''rules {
+    /// Extra items a language may supply.
+    open Slot
+}
+''')
+slots = write("container.fgram", '''language container { start = File }
+include "slots.fgram" { Slot = Extra }
+tokens { token A = "a" }
+rules {
+    /// A single item with an optional extension.
+    File = A Extra? EOF
+}
+''')
+extra = by_name(json.loads(run("doc", slots, "--json", "--check"))["forms"])["Extra"]
+assert extra["shape"] == "(open)" and extra["origins"] == ["slots.fgram:3"] and "may supply" in extra["doc"], extra
+write("slots.fgram", "rules {\n    open Slot\n}\n")
+run("doc", slots, "--check", fail="missing /// for: Extra")
+print("ok   a renamed open rule keeps its origin and needs its own documentation")
+
 write("omitted.fgram", 'rules { Item /= Unknown }\n')
 write("base.fgram", r'''language base { start = File layout = source }
 include "omitted.fgram"
