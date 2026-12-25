@@ -1,24 +1,34 @@
 // `frog lsp` in a .fgram file: what Workbench/FgramEditor.flet says of a grammar, as the protocol wants it. The templates are
 // Froglet, shown by Froglet's own code: each is read alone, its splices as names.
 import Cli.LspAnalysis.{diagnosticJson};
-import Cli.LspDocuments.{rangeJson};
+import Cli.LspDocuments.{LspDocument, rangeJson};
 import Cli.LspEditing.{CompletionAsked, Completions, completionJson};
 import Cli.LspJson.{jsonArray, jsonField, jsonObject, intField, stringField};
+import Cli.LspLanguageFiles.{isGrammar};
 import Cli.LspNavigation.{LspWorkspace, ParsedFile, ProjectHit, tokenDataJson};
 import Cli.LspRename.{LanguageRename};
 import Cli.LspSymbols.{ClassifiedToken, classifyTokens, tokenTypeLegend};
+import Cli.NativeToolchain.{findRepoRootFrom, frogFolder};
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Host.Chars.{codeUnitsOf};
-import Host.FileSystem.{combine, fileExists, getDirectoryName, getFullPath};
+import Host.FileSystem.{combine, combineAll, fileExists, getDirectoryName, getFullPath};
+import Host.Files.{environmentVariable, readTextAlone};
+import ProjectSystem.FletModularity.{FletModularity};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
+import Workbench.Catalog.{WorkbenchLanguageEntry, readLanguageEntry};
 import Workbench.FgramEditor.{FgramBlock, FgramColour, FgramFault, FgramFroglet, FgramSplice, FgramHover, FgramIndex, FgramItem, FgramKind, FgramMark, FgramName, FgramOffer, FgramOffers, FgramToken, faultsOf, fgramColours, fgramCompletion, fgramDefinitions, fgramFolds, fgramHover, fgramNameProblem, fgramReferences, fgramRenamed, fgramRenames, readIndex, templatesOf};
 import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.FgramAssembler.{readFgram};
+import Workbench.FgramNames.{FgramNameKind, FgramNameRole, LanguageNames, WrittenName, languageNames};
 import Workbench.FgramReader.{FgramReading};
+import Workbench.FgramSource.{FgramSource};
 import Workbench.TemplateCheck.{TemplateFault, templateFaults};
+import Workbench.TextTools.{relativeInclude};
 import Workbench.WorkbenchLexer.{WorkbenchCodes};
 
 /// The problems of the grammar at `path`, one LSP diagnostic each; of one that has none, the templates that are not Froglet, which
@@ -54,8 +64,119 @@ export fun grammarHover(index: FgramIndex, offset: Int): String {
     return jsonObject([jsonField("contents", jsonObject([stringField("kind", "markdown"), stringField("value", hover.text)])), jsonField("range", rangeJson(index.source, hover.span))]);
 }
 
+/// The grammars that can give a piece its bindings, each with the folder its includes must stay in.
+fun grammarsFor(path: String, open: Map<String, String>): Map<String, String> {
+    Map<String, String> found = {};
+    FletSyntaxSettings settings = FletSyntaxSettings.discover(path, DiagnosticBag());
+    String? project = settings.projectDirectory;
+    if (project != null) {
+        for (extension in settings.modularity.languages) {
+            String grammar = getFullPath(combine(project, settings.modularity.languages[extension]));
+            if (isGrammar(grammar) && !relativeInclude(project, grammar).startsWith("../")) {
+                found[grammar] = project;
+            }
+        }
+    }
+    String? folder = getDirectoryName(path);
+    while (folder != null) {
+        String manifest = combine(folder, "language.json");
+        if (fileExists(manifest)) {
+            WorkbenchLanguageEntry? entry = readLanguageEntry(manifest);
+            if (entry != null) {
+                found[entry.grammarPath] = entry.folder;
+                break;
+            }
+        }
+        String? parent = getDirectoryName(folder);
+        if (folder == project || parent == null || parent == folder) {
+            break;
+        }
+        folder = parent;
+    }
+    for (grammar in open) {
+        String root = project ?? getDirectoryName(grammar) ?? ".";
+        if (grammar != path && !found.containsKey(grammar) && !relativeInclude(root, grammar).startsWith("../") &&
+                !relativeInclude(root, path).startsWith("../") && open[grammar].contains("language")) {
+            found[grammar] = root;
+        }
+    }
+    return found;
+}
+
+/// A shipped piece is embedded in frog. A location needs a real file with that very text.
+fun shippedPath(source: FgramSource): String? {
+    String? root = findRepoRootFrom(environmentVariable("FROG_REPO_ROOT")) ?? findRepoRootFrom(frogFolder());
+    if (root == null) {
+        return null;
+    }
+    String path = combineAll([root, "Tools", "FletSelfHost", "Bundled", "froglet.grammar", source.path]);
+    return if (readTextAlone(path) == source.text) path else null;
+}
+
+/// Navigation in the grammars reads open pieces as typed. A file of the language still uses the saved grammar.
+export fun grammarPlaces(index: FgramIndex, path: String, offset: Int, documents: Map<String, LspDocument>, definitions: Bool, withDeclaration: Bool): List<ProjectHit> {
+    Map<String, String> open = {};
+    for (uri in documents) {
+        LspDocument doc = documents[uri];
+        if (isGrammar(doc.path)) {
+            open[doc.path] = doc.text;
+        }
+    }
+    Map<String, String> roots = grammarsFor(path, open);
+    Bool standalone = !roots.containsKey(path);
+    if (standalone) {
+        roots[path] = getDirectoryName(path) ?? ".";
+    }
+    List<ProjectHit> hits = [];
+    Set<String> seen = Set<String>();
+    Map<String, SourceText> sources = {};
+    var known = false;
+    for (grammar in roots) {
+        // A piece read on its own would give a second, unbound meaning to each of its names.
+        if (grammar == path && standalone && known) {
+            continue;
+        }
+        String? text = open.get(grammar) ?? readTextAlone(grammar);
+        if (text == null || (grammar != path && !text.contains("include") && !text.contains("extends"))) {
+            continue;
+        }
+        LanguageNames names = languageNames(text, grammar, roots[grammar], open);
+        List<WrittenName> asked = names.namesAt(path, offset);
+        if (asked.length == 0) {
+            continue;
+        }
+        known = true;
+        if (definitions && asked[0].kind == FgramNameKind.Module) {
+            String module = asked[0].name;
+            if (fileExists(module) && seen.add(module)) {
+                hits.add(ProjectHit(module, SourceText.from("", module), TextSpan(0, 0)));
+            }
+            continue;
+        }
+        for (name in if (definitions) names.declarationsAt(path, offset) else names.usesAt(path, offset)) {
+            if (!withDeclaration && (name.role == FgramNameRole.Declared || name.role == FgramNameRole.Added)) {
+                continue;
+            }
+            FgramSource source = name.source;
+            String? target = if (source.isShipped) shippedPath(source) else source.path;
+            if (target == null || !seen.add("${target}\n${name.start} ${name.length}")) {
+                continue;
+            }
+            if (!sources.containsKey(target)) {
+                sources[target] = SourceText.fromCodes(source.text, source.codes, target);
+            }
+            hits.add(ProjectHit(target, sources[target], TextSpan(name.start, name.length)));
+        }
+    }
+    if (known) {
+        return hits;
+    }
+    // The local index also knows annotation kinds, {runtime} and names beyond a syntax error.
+    return if (definitions) grammarDefinitions(index, path, offset) else grammarReferences(index, path, offset, withDeclaration);
+}
+
 /// textDocument/definition; the module that `runtime = "…"` names, on that text and on `{runtime}`.
-export fun grammarDefinitions(index: FgramIndex, path: String, offset: Int): List<ProjectHit> {
+fun grammarDefinitions(index: FgramIndex, path: String, offset: Int): List<ProjectHit> {
     List<ProjectHit> hits = [];
     for (span in fgramDefinitions(index, offset)) {
         hits.add(ProjectHit(path, index.source, span));
@@ -76,7 +197,7 @@ export fun grammarDefinitions(index: FgramIndex, path: String, offset: Int): Lis
     return hits;
 }
 
-export fun grammarReferences(index: FgramIndex, path: String, offset: Int, withDeclaration: Bool): List<ProjectHit> {
+fun grammarReferences(index: FgramIndex, path: String, offset: Int, withDeclaration: Bool): List<ProjectHit> {
     List<ProjectHit> hits = [];
     for (span in fgramReferences(index, offset, withDeclaration)) {
         hits.add(ProjectHit(path, index.source, span));
