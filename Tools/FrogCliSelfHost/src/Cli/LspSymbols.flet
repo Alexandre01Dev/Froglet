@@ -8,11 +8,13 @@ import Text.TextPosition.{TextPosition};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxNodes.{TypeParameterListSyntax};
 import Syntax.SyntaxNodes.{NamedArgumentSyntax, LiteralExpressionSyntax, UnaryExpressionSyntax, ListExpressionSyntax, ImportDeclarationSyntax, ForeignImportDeclarationSyntax, ExternBlockSyntax, NewtypeDeclarationSyntax, EnumVariantPatternSyntax, RecordFieldPatternSyntax, ContextualMemberAccessExpressionSyntax, SyntaxNode, MatchPatternSyntax, ExpressionSyntax, StatementSyntax, CompilationUnitSyntax, ExportDeclarationSyntax, IncludeDeclarationSyntax, FunctionDeclarationSyntax, ConstructorDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, VariableDeclarationSyntax, ExternHandleDeclarationSyntax, ExternConstantDeclarationSyntax, RecordDeclarationSyntax, RecordFieldSyntax, EnumDeclarationSyntax, EnumVariantSyntax, EventDeclarationSyntax, ParameterSyntax, TypeReferenceSyntax, ForStatementSyntax, MatchArmSyntax, TypePatternSyntax, IfStatementSyntax, WhileStatementSyntax, IfExpressionSyntax, IsExpressionSyntax, ParenthesizedExpressionSyntax, CastExpressionSyntax, NameExpressionSyntax, AssignmentExpressionSyntax, MemberAccessExpressionSyntax, BlockStatementSyntax};
 import Lexing.Lexer.{Lexer};
 import Foreign.ForeignModel.{foreignLanguageOf};
 import Foreign.ForeignModuleText.{foreignLibrary};
 import Host.FileSystem.{getFileNameWithoutExtension};
+import Runtime.FletTypeFacts.{FletTypeFacts};
 
 export enum DeclarationKind { Variable, Constant, Function, Method, Constructor, Class, Struct, Interface, Parameter, Event, Field, Import, Record, Enum, EnumMember }
 
@@ -238,7 +240,7 @@ fun formatDetail(kind: DeclarationKind, detail: String): String {
     if (isValueKind(kind)) {
         return ": " + detail;
     }
-    return if (detail.startsWith("(")) detail else " " + detail;
+    return if (detail.startsWith("(") || detail.startsWith("<")) detail else " " + detail;
 }
 
 // ---- the comment of a declaration ----
@@ -483,10 +485,11 @@ fun parameterTexts(parameters: List<ParameterSyntax>): List<String> {
     return parts;
 }
 
-/// `(a: Int, b: String): Bool`.
-export fun signatureOf(function: FunctionDeclarationSyntax): String {
-    String returns = if (function.returnType == null) "" else ": " + typeText(function.returnType);
-    return "(" + parameterTexts(function.parameters).join(", ") + ")" + returns;
+/// The signature at the call site: `async fun one<T>(x: T): T` returns a Future<T>.
+fun signatureOf(function: FunctionDeclarationSyntax, parameters: List<String>, result: String?): String {
+    TypeParameterListSyntax? types = function.typeParameters;
+    String generic = if (types == null) "" else "<" + types.names().join(", ") + ">";
+    return generic + "(" + parameters.join(", ") + ")" + (if (result == null) "" else ": " + result);
 }
 
 /// The type an initializer `x as T` (or `x as? T`) gives, written as a detail.
@@ -551,10 +554,15 @@ fun describe(node: SyntaxNode): Declaration? {
     }
     if (node is FunctionDeclarationSyntax function) {
         List<Declaration> locals = if (function.body == null) none else collect(function.body as BlockStatementSyntax);
-        Declaration d = Declaration(function.identifier.text, if (function.isStatic()) DeclarationKind.Function else DeclarationKind.Method, function.identifier.span(), function.span(), signatureOf(function), locals);
+        List<String> parameters = parameterTexts(function.parameters);
+        String? result = if (function.returnType == null) null else typeText(function.returnType);
+        if (function.isAsync()) {
+            result = FletTypeFacts.makeFutureType(result ?? FletTypeFacts.any);
+        }
+        Declaration d = Declaration(function.identifier.text, if (function.isStatic()) DeclarationKind.Function else DeclarationKind.Method, function.identifier.span(), function.span(), signatureOf(function, parameters, result), locals);
         d.scoped = parameterDeclarations(function.parameters);
-        d.parameters = parameterTexts(function.parameters);
-        d.valueType = if (function.returnType == null) null else typeText(function.returnType);
+        d.parameters = parameters;
+        d.valueType = result;
         d.library = function.externLibraryName();
         d.symbol = if (function.externSymbol == null) null else function.externSymbolName();
         if (function.isExtern() && function.externSymbol == null) {

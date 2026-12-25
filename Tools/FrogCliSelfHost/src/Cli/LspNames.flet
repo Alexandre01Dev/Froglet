@@ -10,7 +10,9 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, MemberAccessExpressionSyntax, NamedArgumentSyntax, CallExpressionSyntax, RecordWithExpressionSyntax};
 import Host.Chars.{codeUnitsOf};
-import Host.FileSystem.{endsWithIgnoreCase, getFileName};
+import Host.FileSystem.{combineAll, endsWithIgnoreCase, getFileName};
+import Host.Files.{environmentVariable, readTextAlone};
+import Cli.NativeToolchain.{findRepoRootFrom, frogFolder};
 import Diagnostics.FixTable.{splitOn, isWordChar};
 import Foreign.ForeignModel.{ForeignClass, ForeignLanguage, ForeignModule, ForeignPlace, ForeignSkipped, foreignLanguageNamed, foreignLanguageOf};
 import Foreign.ForeignModuleText.{ForeignText, ForeignTextPlace};
@@ -591,8 +593,22 @@ fun wordOfLine(source: SourceText, line: Int, column: Int, name: String): TextSp
     return null;
 }
 
-/// Where an item is declared: in its Froglet file, in the file of another language it is read from, in the page. Nothing for
-/// the library's.
+/// The embedded module omits the final newline. Use its line and column positions only with the same source.
+fun futureSourcePath(module: ParsedFile): String? {
+    String? root = findRepoRootFrom(environmentVariable("FROG_REPO_ROOT")) ?? findRepoRootFrom(frogFolder());
+    if (root == null) {
+        return null;
+    }
+    String path = combineAll([root, "Tools", "FletSelfHost", "Bundled", "std.future", "future.flet"]);
+    String? text = readTextAlone(path);
+    if (text == null) {
+        return null;
+    }
+    String lines = text.replace("\r\n", "\n");
+    return if (lines == module.text || lines == module.text + "\n") path else null;
+}
+
+/// Where an item is declared: in its Froglet file, in the file of another language it is read from, or in a page.
 export fun placesOfItem(item: MemberItem, workspace: LspWorkspace): List<ProjectHit> {
     List<ProjectHit> hits = [];
     HtmlPageMember? page = item.page;
@@ -605,6 +621,13 @@ export fun placesOfItem(item: MemberItem, workspace: LspWorkspace): List<Project
         return hits;
     }
     Declaration? d = item.declaration;
+    if (holder.path == "<std.future>" && d != null) {
+        String? path = futureSourcePath(holder);
+        if (path != null) {
+            hits.add(ProjectHit(path, holder.source, d.nameSpan));
+        }
+        return hits;
+    }
     String? origin = holder.generatedFrom;
     if (origin == null || holder.lowered != null) {
         ProjectHit? declared = if (d == null || holder.path.startsWith("<")) null else placeIn(holder, d.nameSpan);

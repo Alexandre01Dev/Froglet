@@ -197,9 +197,8 @@ export fun moduleNamed(file: ParsedFile, named: ModuleUse, workspace: LspWorkspa
     FletHost? host = workspace.host;
     if (host != null) {
         String name = host.canonicalModuleName(selected);
-        String? source = host.generatedSources.get(name);
-        if (source != null) {
-            found.module = workspace.parseText("<${name}>", source);
+        found.module = workspace.embeddedModule(name);
+        if (found.module != null) {
             return found;
         }
         if (host.modules.containsKey(name)) {

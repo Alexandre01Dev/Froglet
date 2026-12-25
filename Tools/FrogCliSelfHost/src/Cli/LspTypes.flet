@@ -4,7 +4,9 @@
 // (Cli/LspModules.flet: another Froglet file, a page, a C header, all as Froglet source) and the host's library.
 import Diagnostics.FixTable.{isWordChar};
 import Syntax.SyntaxToken.{SyntaxToken};
-import Syntax.SyntaxNodes.{CompilationUnitSyntax, ExpressionSyntax, BinaryExpressionSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, IndexExpressionSyntax, ParenthesizedExpressionSyntax};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, ExpressionSyntax, BinaryExpressionSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, IndexExpressionSyntax, ParenthesizedExpressionSyntax, AwaitExpressionSyntax, ListExpressionSyntax};
+import Compilation.FletFutureSynthesis.{FletFutureSynthesis};
+import Runtime.FletTypeFacts.{FletTypeFacts};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
@@ -225,6 +227,24 @@ fun receiverOfExpression(expression: ExpressionSyntax?, file: ParsedFile, offset
     if (expression is ParenthesizedExpressionSyntax parenthesized) {
         return receiverOfExpression(parenthesized.expression, file, offset, workspace);
     }
+    if (expression is AwaitExpressionSyntax awaited) {
+        Receiver? future = receiverOfExpression(awaited.operand, file, offset, workspace);
+        if (future == null || FletTypeFacts.isNullableType(future.typeName ?? "")) {
+            return null;
+        }
+        future.typeName = FletTypeFacts.tryGetFutureType(future.typeName ?? "");
+        return if (future.typeName == null) null else future;
+    }
+    if (expression is CallExpressionSyntax call) {
+        String? operation = futureOperation(call);
+        if (operation != null &&
+                resolveFirst(file, offset, ChainStep("Future"), workspace)?.module?.path == "<std.future>") {
+            Receiver future = Receiver();
+            future.holder = file;
+            future.typeName = futureCallType(call, operation, file, offset, workspace);
+            return future;
+        }
+    }
     if (expression is CallExpressionSyntax || expression is MemberAccessExpressionSyntax || expression is NameExpressionSyntax || expression is IndexExpressionSyntax) {
         Receiver? r = receiverBeforeDot(file, expression.span().end(), workspace);
         if (r != null && r.typeName != null && !r.isTypeName) {
@@ -238,6 +258,63 @@ fun receiverOfExpression(expression: ExpressionSyntax?, file: ParsedFile, offset
     Receiver r = Receiver();
     r.typeName = type;
     return r;
+}
+
+/// `resolved` is a built-in factory often used in the list, outside std.future.
+fun futureOperation(call: CallExpressionSyntax): String? {
+    if (call.target is MemberAccessExpressionSyntax member) {
+        if (member.nameToken.text == "resolved" && member.receiver is NameExpressionSyntax) {
+            return if ((member.receiver as NameExpressionSyntax).identifierToken.text == "Future") "resolved" else null;
+        }
+        return FletFutureSynthesis.nameOf(call);
+    }
+    return null;
+}
+
+/// The T of std.future comes from the input. A call to `all` collects those values in a list.
+fun futureCallType(call: CallExpressionSyntax, operation: String, file: ParsedFile, offset: Int, workspace: LspWorkspace): String {
+    String inner = FletTypeFacts.any;
+    if (call.arguments.length > 0) {
+        ExpressionSyntax argument = call.arguments[0];
+        if (operation == "resolved") {
+            inner = typeOfExpression(argument, file, offset, workspace) ?? FletTypeFacts.any;
+        } else {
+            String? element = if (operation == "withTimeout") typeOfExpression(argument, file, offset, workspace)
+                else futureListElement(argument, file, offset, workspace);
+            if (element != null && !FletTypeFacts.isNullableType(element)) {
+                inner = FletTypeFacts.tryGetFutureType(element) ?? FletTypeFacts.any;
+            }
+        }
+    }
+    return FletTypeFacts.makeFutureType(if (operation == "all") FletTypeFacts.makeListType(inner) else inner);
+}
+
+/// Only inspect the contents of a list when the Future call needs its element type.
+fun futureListElement(argument: ExpressionSyntax, file: ParsedFile, offset: Int, workspace: LspWorkspace): String? {
+    if (argument is ParenthesizedExpressionSyntax group) {
+        return futureListElement(group.expression, file, offset, workspace);
+    }
+    if (argument is NameExpressionSyntax name) {
+        Declaration? d = declarationFor(file.declarations, name.identifierToken.text, offset);
+        if (d != null && d.detail == null && d.value is ListExpressionSyntax && workspace.typeDepth < 8) {
+            workspace.typeDepth += 1;
+            String? element = futureListElement(d.value as ListExpressionSyntax, file, d.nameSpan.start, workspace);
+            workspace.typeDepth -= 1;
+            return element;
+        }
+    }
+    if (argument is ListExpressionSyntax list) {
+        String? element = null;
+        for (value in list.elements) {
+            String? type = typeOfExpression(value, file, offset, workspace);
+            if (type == null || (element != null && element != type)) {
+                return null;
+            }
+            element = type;
+        }
+        return element;
+    }
+    return FletTypeFacts.tryGetListElementType(typeOfExpression(argument, file, offset, workspace) ?? "");
 }
 
 /// The type of `left + right` and the like, for numbers, texts and tests.
@@ -445,6 +522,10 @@ export fun resolveFirst(file: ParsedFile, offset: Int, step: ChainStep, workspac
         Receiver r = Receiver();
         if (step.name == "std") {
             r.libraryModule = "std";
+            return r;
+        }
+        if (step.name == "Future" && !step.called) {
+            r.module = workspace.embeddedModule("std.future");
             return r;
         }
         r.typeName = step.name;

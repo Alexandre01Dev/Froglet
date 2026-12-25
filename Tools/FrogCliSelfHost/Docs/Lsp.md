@@ -64,6 +64,16 @@ my-game/
 - `frog doc physics.h` prints the same thing in a terminal: the names, their comments, and those left out with the reason.
   `frog doc sqlite3.h open` prints only the names that hold `open`.
 
+### Futures
+
+`Future.` offers `all`, `any`, `race` and `withTimeout` from the embedded `std.future` module. Completion,
+hover and signature help use its declarations and comments. For example, `race<T>(futures: List<Future<T>>): Future<T>`
+shows the type of the call. Given `List<Future<Int>> jobs`, `await Future.race(jobs)` gives `Int` and
+`await Future.all(jobs)` gives `List<Int>`. A Future value offers `then`, `detach` and `cancel`.
+
+Go to definition opens `Tools/FletSelfHost/Bundled/std.future/future.flet` when the checkout found through
+`FROG_REPO_ROOT` or the executable contains the same source. The library functions cannot be renamed.
+
 ### Replacing a module in a test
 
 In `mail_test.flet`, with `replace { mailer = fake }` above `import mailer.{send}`, hover and definition on `send()`
