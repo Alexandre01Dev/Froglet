@@ -6,5 +6,5 @@ tokens {
     keywords "<" ">" as operator
 }
 rules {
-    TypeParameters = "<" names:Name ("," names:Name)* ","? ">"
+    TypeParameters = "<" names:Name % "," ","? ">"
 }

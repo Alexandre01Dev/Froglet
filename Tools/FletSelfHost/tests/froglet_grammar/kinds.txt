@@ -3,25 +3,22 @@
 #   fold  no node; what a `left` below starts from   _     a space in a rule's name
 #   tail  the node without its first element        pass  no node of the parser
 #   code  said in Kinds.flet                       look  only looked for: never in a tree
-look StatementStart FunctionClause
+look FunctionClause
 pass Module StrictHeader FileHeader ModuleItem ModuleDeclaration Statement Separators
 pass Expression HeaderExpression Operand HeaderOperand Primary HeaderPrimary Suffix HeaderSuffix Name MemberName
 pass Condition Declarator TypedDeclarator ForHead ForItems HeaderForItems ResourceName Parameters ParameterModifier
 pass Arguments Argument LambdaBody TypeArguments AnnotationArguments AnnotationArgument PlatformAnnotation CodeAnnotation
 pass FunctionModifier FieldModifier ClassMember LibraryPath ImportedNames SyntaxChoice RecordHead MatchHead WhenPlatformHead
-pass PlatformNames VariantValues ArmPattern Pattern ExternMember ExternBlock ChildItem
+pass PlatformNames VariantValues ArmPattern Pattern ExternMember ExternBlock
 node Block BlockStatement
 node Variable VariableDeclaration
 node Field VariableDeclaration
 node Resource VariableDeclaration
 node HeaderResource VariableDeclaration
-node ChildVariable VariableDeclaration
 tail StoreVariable VariableDeclaration
 node If IfStatement
-node ChildIf IfStatement
 node While WhileStatement
 node For ForStatement
-node ChildFor ForStatement
 node Range RangeExpression
 node HeaderRange RangeExpression
 node Break BreakStatement
@@ -35,7 +32,6 @@ node Throw ThrowStatement
 node Return ReturnStatement
 node ExpressionStatement ExpressionStatement
 node AwaitStatement ExpressionStatement
-node ChildExpression ExpressionStatement
 node Function FunctionDeclaration
 code ComputeFunction
 node Parameter Parameter
@@ -108,7 +104,6 @@ node HeaderAwait AwaitExpression
 code InterpolatedString
 node StringHole InterpolatedStringExpressionPart
 node ChildBlock NamedArgument ChildBlock
-node ChildItems BlockStatement
 code Assignment
 fold AssignmentTarget
 fold Postfix
@@ -126,7 +121,7 @@ left Propagation ResultPropagationExpression
 left RecordWith RecordWithExpression
 node HeaderMove MoveExpression
 pass StackedAnnotations
-pass Binary HeaderBinary
+pass Binary HeaderBinary Comma CommaOrLine
 node Binary_"||" BinaryExpression
 node Binary_"??" BinaryExpression
 node Binary_"&&" BinaryExpression

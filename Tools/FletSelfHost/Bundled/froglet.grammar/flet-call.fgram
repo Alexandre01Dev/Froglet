@@ -1,12 +1,12 @@
 // `f(a, b)`, `f(name: a)`. A line may be broken after `(`, around a comma and before `)`.
-needs Expression, MemberName, NEWLINE
+needs Expression, MemberName, NEWLINE, Comma
 
-tokens { keywords "(" ")" "," ":" }
+tokens { keywords "(" ")" ":" }
 rules {
     Suffix /= Call
     HeaderSuffix /= Call
     Call = Arguments
-    Arguments = "(" NEWLINE* (arguments:Argument (NEWLINE* "," NEWLINE* arguments:Argument)* (NEWLINE* ",")?)? NEWLINE* ")"
+    Arguments = "(" NEWLINE* (arguments:Argument % Comma Comma?)? NEWLINE* ")"
     Argument = NamedArgument / Expression
     NamedArgument = name:MemberName ":" value:Expression
 }

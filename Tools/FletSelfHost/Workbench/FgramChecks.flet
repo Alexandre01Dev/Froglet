@@ -3,6 +3,8 @@
 import Workbench.Declaration.{LanguageDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, SplicePart, EachPart};
 import Workbench.FgramReader.{FgramProblem, FgramLimits, FgramOperators, RecoverLine, problemIn};
 import Workbench.FgramSource.{FgramSource};
+import Workbench.Pattern.{Pattern};
+import Host.Chars.{codeUnitsOf};
 import Host.Files.{readAllText};
 import Host.FileSystem.{fileExists};
 
@@ -10,6 +12,8 @@ import Host.FileSystem.{fileExists};
 export class FgramParts {
     var modes: Map<String, List<TokenDeclaration>> = {};
     var rules: Map<String, RuleDeclaration> = {};
+    /// The rules of the `open` lines.
+    var opened: Set<String>;
     /// `Rule /= …`, by rule, in the order they are read.
     var additions: Map<String, List<RuleDeclaration>> = {};
     var recovers: Map<String, RecoverLine> = {};
@@ -26,11 +30,14 @@ export class FgramParts {
     var moduleForm: Bool = false;
     /// `source` or `tokens`; "" when it is not given.
     var layout: String = "";
+    /// The words that are names where no rule asks for them, by mode.
+    var asked: Map<String, List<TokenDeclaration>> = {};
     /// LanguageDeclaration.words.
     var words: List<String>;
 
     init() {
         this.words = [""];
+        this.opened = Set<String>();
         this.tableLayers.add(List<FgramOperators>());
     }
 
@@ -96,6 +103,11 @@ export class FgramChecks {
                 }
             }
         }
+        for (mode in parts.asked) {
+            for (word in parts.asked[mode]) {
+                this.checkWord(word, mode);
+            }
+        }
         String? runtimePath = parts.runtimePath;
         // A folder exists too, but is no file to include.
         if (runtimePath != null && (!fileExists(runtimePath) || readAllText(runtimePath) == null)) {
@@ -120,6 +132,11 @@ export class FgramChecks {
                 }
             }
         }
+        for (mode in parts.asked) {
+            for (word in parts.asked[mode]) {
+                literals.add(word.name);
+            }
+        }
         for (name in this.rules) {
             this.checkRule(this.rules[name], tokenNames, literals, frogletTokens);
         }
@@ -136,6 +153,25 @@ export class FgramChecks {
             this.checkTemplate(parts.lowerings[owner], tokenNames);
         }
         this.checkLeftRecursion();
+    }
+
+    /// A word that is a name elsewhere is read by the token of names.
+    fun checkWord(word: TokenDeclaration, mode: String) {
+        List<Int> codes = codeUnitsOf(word.name);
+        TokenDeclaration? reads = null;
+        for (token in this.parts.modes[mode]) {
+            Pattern? pattern = token.pattern;
+            if (token.literal == word.name) {
+                return;
+            }
+            if (reads == null && pattern != null && pattern.matchLength(codes, 0) == codes.length) {
+                reads = token;
+            }
+        }
+        if (reads == null || reads.skip) {
+            FgramSource source = word.source ?? this.grammar;
+            this.problemOnLine(source, source.lineOf(word.at), "words \"" + word.name + "\": " + (if (reads == null) "no token of the mode " + mode + " reads it as a name" else "'" + reads.name + "' skips it") + "; keywords reads a word everywhere", word.at);
+        }
     }
 
     fun checkRule(rule: RuleDeclaration, tokenNames: Set<String>, literals: Set<String>, frogletTokens: Set<String>) {

@@ -1,8 +1,10 @@
 // `move x`: gives the variable away.
 needs Name, Postfix
 
-tokens { keywords "this" as keyword }
-mode contextual { keywords "move" as keyword }
+tokens {
+    keywords "this" as keyword
+    words "move" as keyword
+}
 rules {
     Operand /= Move
     Move = "move" &(Name / "this") target:Postfix

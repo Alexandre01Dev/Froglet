@@ -1,11 +1,11 @@
 // An expression that a block follows: `if ready {`, `for x in list {`. It has no brace of its own outside parentheses and
 // brackets, so the first `{` is the block's. A piece that has none adds itself to HeaderPrimary or HeaderSuffix too.
-needs HeaderBinary, Literal, NameExpression, Parenthesized, IDENT
+needs HeaderBinary, Literal, NameExpression, Parenthesized
 
 rules {
+    open HeaderSuffix
     HeaderExpression = HeaderBinary
     HeaderOperand = HeaderPostfix
     HeaderPostfix = HeaderPrimary HeaderSuffix*
     HeaderPrimary = Literal / NameExpression / Parenthesized
-    HeaderSuffix = !IDENT IDENT
 }

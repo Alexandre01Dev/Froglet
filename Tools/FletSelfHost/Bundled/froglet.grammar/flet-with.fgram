@@ -1,11 +1,12 @@
 // `point with { x: 1 }`: a copy of a record with other values.
-needs Expression, Name, Separators
-include "flet-braces.fgram"
+needs Expression, Name, Separators, CommaOrLine
 
-tokens { keywords "," ":" }
-mode contextual { keywords "with" as keyword }
+tokens {
+    keywords ":" "{" "}"
+    words "with" as keyword
+}
 rules {
     Suffix /= RecordWith
-    RecordWith = "with" "{" Separators? (updates:RecordUpdate ("," Separators? / Separators / &"}"))* "}"
+    RecordWith = "with" "{" Separators? (updates:RecordUpdate % CommaOrLine CommaOrLine?)? "}"
     RecordUpdate = name:Name ":" value:Expression
 }

@@ -1,8 +1,7 @@
 // The condition of `if` and `while`: `(ready)`, or `ready` alone (flet-header.fgram) before the block's `{`.
 needs Expression, HeaderExpression, NEWLINE, Separators
-include "flet-braces.fgram"
 
-tokens { keywords "(" ")" }
+tokens { keywords "(" ")" "{" }
 rules {
     Condition = "(" test:Expression ")" &(Separators? "{") / test:HeaderExpression &(NEWLINE* "{")
 }

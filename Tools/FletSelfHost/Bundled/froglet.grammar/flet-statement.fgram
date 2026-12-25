@@ -1,9 +1,7 @@
-// A statement. The other pieces add theirs; an expression is one too, and is tried last. StatementStart is what begins
-// another statement: a mistake in it is not read again as an expression.
-needs Expression, IDENT
+// A statement. The other pieces add theirs; an expression is one too, and is tried last.
+needs Expression
 
 rules {
     Statement = ExpressionStatement
-    StatementStart = !IDENT IDENT
-    ExpressionStatement = !StatementStart value:Expression
+    ExpressionStatement = value:Expression
 }

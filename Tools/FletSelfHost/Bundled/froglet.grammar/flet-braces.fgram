@@ -1,5 +1,0 @@
-// `{` and `}`. The lexer counts them, so that a string knows which `}` closes its `${`.
-tokens {
-    token OPEN_BRACE = "{" push default
-    token CLOSE_BRACE = "}" pop
-}

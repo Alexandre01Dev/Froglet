@@ -5,10 +5,10 @@ tokens {
     keywords "." "?" "(" ")" "," ":"
     keywords "<" ">" as operator
     keywords "fun" as keyword
+    words "worker" as keyword
 }
-mode contextual { keywords "worker" as keyword }
 rules {
-    Type = "worker"? "fun" "(" (parameters:Type ("," parameters:Type)* ","?)? ")" ":" result:Type
+    Type = "worker"? "fun" "(" (parameters:Type % "," ","?)? ")" ":" result:Type
         / Name ("." Name)* (TypeArguments / !"<") "?"?
-    TypeArguments = "<" arguments:Type ("," arguments:Type)* ","? ">"
+    TypeArguments = "<" arguments:Type % "," ","? ">"
 }

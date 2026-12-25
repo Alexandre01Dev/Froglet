@@ -2,8 +2,12 @@
 tokens {
     skip SPACE = /[ \t\f]+/
     token NEWLINE = /(\r\n?|\n)([ \t\f]|\r\n?|\n)*/
-    keywords ";"
+    keywords ";" ","
 }
 rules {
     Separators = (NEWLINE / ";")+
+    // Between the things of a list: a line may be broken around the comma.
+    Comma = NEWLINE* "," NEWLINE*
+    // Between things that stand one per line, or on a line with commas.
+    CommaOrLine = "," Separators? / Separators
 }

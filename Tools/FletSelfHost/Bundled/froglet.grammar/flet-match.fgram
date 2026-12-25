@@ -1,20 +1,18 @@
 // `match (x) { 1 => "one", Point { x } => { … }, _ => stop() }`: a statement, whose arms may be blocks, or a value. `match` stays
 // a name elsewhere: only a pattern and an arrow after the brace make it this form.
-needs Expression, Block, ArmPattern, NEWLINE, Separators
-include "flet-braces.fgram"
+needs Expression, Block, ArmPattern, NEWLINE, Separators, CommaOrLine
 
 tokens {
     keywords "=>" "->" as operator
-    keywords "(" ")" ","
+    keywords "(" ")" "{" "}"
+    words "match" as keyword
 }
-mode contextual { keywords "match" as keyword }
 rules {
     Statement /= Match
     Primary /= MatchExpression
-    StatementStart /= MatchHead
-    Match = MatchHead (arms:MatchArm ("," Separators? / Separators / &"}"))* "}"
-    MatchExpression = MatchHead (arms:MatchValueArm ("," Separators? / Separators / &"}"))* "}"
+    Match = MatchHead ^ (arms:MatchArm % CommaOrLine CommaOrLine?)? "}"
+    MatchExpression = MatchHead (arms:MatchValueArm % CommaOrLine CommaOrLine?)? "}"
     MatchHead = "match" "(" NEWLINE* value:Expression NEWLINE* ")" NEWLINE* "{" Separators? &(ArmPattern ("=>" / "->"))
-    MatchArm = ArmPattern ("=>" / "->") NEWLINE* (body:Block / !"{" value:Expression)
+    MatchArm = ArmPattern ("=>" / "->") NEWLINE* (body:Block / value:Expression)
     MatchValueArm = ArmPattern ("=>" / "->") NEWLINE* value:Expression
 }

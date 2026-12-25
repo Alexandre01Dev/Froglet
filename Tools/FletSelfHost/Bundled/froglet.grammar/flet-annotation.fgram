@@ -4,8 +4,8 @@ needs Expression, Name
 tokens {
     keywords "@" "." "(" ")" "," ":"
     keywords "=" as operator
+    words "platform" "target" "allow" "symbol" as keyword
 }
-mode contextual { keywords "platform" "target" "allow" "symbol" as keyword }
 rules {
     Statement /= Annotation
     ClassMember /= Annotation
@@ -14,8 +14,8 @@ rules {
         / "@" !("allow" "(" / ("platform" / "target" / "symbol") "(" !")") path:Name ("." path:Name)* AnnotationArguments?
     // `@platform(ios) @deprecated`, on one line: only after a platform.
     StackedAnnotations = (&PlatformAnnotation items:Annotation &"@")+ items:Annotation
-    PlatformAnnotation = "@" ("platform" / "target") "(" names:Name ("," names:Name)* ","? ")"
-    CodeAnnotation = "@" ("allow" / "symbol") "(" value:Expression (","? arguments:AnnotationArgument ("," arguments:AnnotationArgument)*)? ","? ")"
-    AnnotationArguments = "(" (arguments:AnnotationArgument ("," arguments:AnnotationArgument)* ","?)? ")"
+    PlatformAnnotation = "@" ("platform" / "target") "(" names:Name % "," ","? ")"
+    CodeAnnotation = "@" ("allow" / "symbol") "(" value:Expression (","? arguments:AnnotationArgument % ",")? ","? ")"
+    AnnotationArguments = "(" (arguments:AnnotationArgument % "," ","?)? ")"
     AnnotationArgument = name:Name (":" / "=") value:Expression
 }

@@ -1,13 +1,13 @@
 // `record Point { x: Int, y: Int }`. `record` stays a name elsewhere.
-needs Type, TypeParameters, Name, Separators
-include "flet-braces.fgram"
+needs Type, TypeParameters, Name, Separators, CommaOrLine
 
-tokens { keywords ":" "," }
-mode contextual { keywords "record" as keyword }
+tokens {
+    keywords ":" "{" "}"
+    words "record" as keyword
+}
 rules {
     Statement /= Record
-    StatementStart /= RecordHead
-    Record = RecordHead Separators? (fields:RecordField ("," Separators? / Separators / &"}"))* "}"
+    Record = RecordHead ^ Separators? (fields:RecordField % CommaOrLine CommaOrLine?)? "}"
     RecordHead = "record" name:Name TypeParameters? "{"
     RecordField = name:Name ":" type:Type
 }

@@ -113,6 +113,7 @@ In `tokens { … }` and `mode <name> { … }`, one declaration per line:
 skip  <NAME> = <pattern> [not before /[…]/] [as <type>]
 token <NAME> = <pattern> [not before /[…]/] [as <type>] [push <mode> [until "<text>"] | pop | push froglet.<entry> until "<c>"]
 keywords "<word>" "<word>" … [as <type>]
+words "<word>" "<word>" … [as <type>]
 ```
 
 - `<NAME>` starts with a letter; rule names start with an upper-case letter. By convention tokens are all
@@ -122,6 +123,10 @@ keywords "<word>" "<word>" … [as <type>]
   (backreferences, lookarounds, atomic groups) is refused. A literal is not empty.
 - At each position the lexer tries the current mode's declarations and takes the **longest** match. On a tie a
   literal (a keyword or a `"…"` token) wins over a pattern; between two of the same kind, the first declared.
+- `keywords` reserves its words: no token of names reads them any more. `words "match" "async"` does not: `match` is the word
+  where a rule asks for `"match"`, and a name where it asks for `NAME`, so `match match { }` can be read. The editor colours
+  it as what it was read as. Such a word is read by the token of names, which has to accept it whole; when another piece
+  reserves it with `keywords`, it is reserved. An include replaces it like any other word.
 - `not before /[…]/` looks at the one character after the match, without reading it: with
   `token UNIT = /[0-9]+(px|%)/ not before /[\p{L}\p{Nd}_(]/`, `10%` is a unit and `10%3` starts with a number.
 - `skip` tokens (white space, comments) are dropped from the grammar but kept for colouring and for hover's
@@ -199,7 +204,9 @@ something on each side of it.
 error, skips to `TOKEN` (included) and goes on with the next item, so one bad line does not hide the rest of the
 file. Without a `recover` line the first error ends the parse. A recovery is reported only when its error node is
 part of the final tree: a recovery tried inside an alternative that failed later says nothing about the file. A
-labelled repetition (`lines:Line*`) recovers as an unlabelled one does.
+labelled repetition (`lines:Line*`) recovers as an unlabelled one does. The items are over when what stands after them
+in the rule is there; when they end their rule, as in `Room = "room" name:NAME NEWLINE lines:Line*`, when what may follow
+the rule is: another `Room`, or the end of the file.
 
 ### 3.4 Annotations
 
@@ -287,6 +294,9 @@ include "statements.fgram" without "flet-while.fgram", "flet-for.fgram"
 - `Rule /= A / B` adds alternatives to a rule that another file may declare. They are tried before those of the rule's own
   `=`, in the order they are read: a general fallback stays last. With no `=` anywhere, the additions are the rule.
   Annotations go with the `=`.
+- `open Suffix`, in `rules`, says that other files add to `Suffix`: until one does, the rule is there and matches nothing, so
+  `Value = NAME Suffix*` is read alone. Several files may say it, and a `Suffix = …` closes it. These are the places where a
+  language is made to be extended.
 - The path is relative to the including file, written with `/`, and stays inside the project's folder (the language's own
   folder for a language with a manifest). When no such file exists, a plain file name is that of a piece shipped with
   frog (`Tools/FletSelfHost/Bundled/froglet.grammar/`); a shipped piece includes only shipped ones.

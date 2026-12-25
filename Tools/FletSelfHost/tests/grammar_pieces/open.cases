@@ -1,0 +1,111 @@
+%%% case a rule that nothing adds to yet
+%%% file grammar.fgram
+language open { start = Open layout = source }
+tokens {
+    skip SPACE = /\s+/
+    token IDENT = /[a-z]+/
+}
+rules {
+    open Suffix
+    Open = Value EOF
+    Value = IDENT Suffix* Suffix?
+}
+%%% input
+frog
+%%% lowered
+frog
+%%% case its error speaks of no such rule
+%%% file grammar.fgram
+language open { start = Open layout = source }
+tokens {
+    skip SPACE = /\s+/
+    token IDENT = /[a-z]+/
+}
+rules {
+    open Suffix
+    Open = Value EOF
+    Value = IDENT Suffix* (Suffix / "" / Suffix)?
+}
+%%% problems
+9:1: in rule 'Value': no token reads ""
+%%% case its error speaks of no such rule, in a text
+%%% file grammar.fgram
+language open { start = Open layout = source }
+tokens {
+    skip SPACE = /\s+/
+    token IDENT = /[a-z]+/
+}
+rules {
+    open Suffix
+    Open = Value EOF
+    Value = IDENT Suffix*
+}
+%%% input
+frog leg
+%%% problems
+FLW1002 1:6 unexpected 'leg'; expected EOF
+%%% case what a grammar and a piece add to it
+%%% file grammar.fgram
+language more { start = Open }
+extends "open.fgram"
+include "call.fgram" { Suffix = Tail }
+tokens { keywords "." }
+rules { Suffix /= Dot / Tail   Dot = "." name:IDENT }
+lower { Dot = "->{name}" Call = "!" }
+%%% file open.fgram
+language open { start = Open layout = source }
+tokens {
+    skip SPACE = /\s+/
+    token IDENT = /[a-z]+/
+}
+rules {
+    open Suffix
+    Open = Value EOF
+    Value = IDENT Suffix*
+}
+%%% file call.fgram
+tokens { keywords "(" ")" }
+rules { open Suffix   Suffix /= Call   Call = "(" ")" }
+%%% input
+frog.leg().skin
+%%% lowered
+frog->leg!->skin
+%%% case a rule of its own closes it
+%%% file grammar.fgram
+language open { start = Open layout = source }
+include "open.fgram"
+rules { Suffix = "!" }
+%%% file open.fgram
+tokens {
+    token IDENT = /[a-z]+/
+    keywords "!"
+}
+rules {
+    open Suffix
+    Open = IDENT Suffix* EOF
+}
+%%% input
+frog!!
+%%% lowered
+frog!!
+%%% case a name that is neither a rule nor open
+%%% file grammar.fgram
+language open { start = Open }
+tokens { token IDENT = /[a-z]+/ }
+rules {
+    open Suffix
+    open tail
+    Open = IDENT Sufix* EOF
+}
+%%% problems
+5:10: 'tail' is not a rule name: rules start with an upper-case letter
+%%% case a name that is neither a rule nor open, alone
+%%% file grammar.fgram
+language open { start = Open }
+tokens { token IDENT = /[a-z]+/ }
+rules {
+    open Suffix
+    Open = IDENT Sufix* EOF
+}
+%%% problems
+5:1: in rule 'Open': 'Sufix' is neither a rule nor a token

@@ -1,5 +1,4 @@
-// Names. A word of a `mode contextual` (`match`, `record`…) is still a name: nothing enters that mode, so the lexer reads
-// the word as IDENT, and a rule that asks for "match" takes any token with that text.
+// Names. What a piece declares with `words` (`match`, `record`…) stays a name wherever no rule asks for that word.
 tokens {
     token IDENT = /[\p{L}_][\p{L}\p{Nd}_]*/ as variable
 }

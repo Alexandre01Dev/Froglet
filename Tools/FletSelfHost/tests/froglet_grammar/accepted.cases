@@ -389,3 +389,10 @@ super.f()
     var x = 1
 }
 fun() { }
+==== a modulo without spaces
+var a = 5%2
+==== a step without a space before it
+for (i in 0..10step 2) { }
+==== a percentage, and what is not one
+var a = 10% + 5 % 2 - b%(c)
+var d = 10%(2)

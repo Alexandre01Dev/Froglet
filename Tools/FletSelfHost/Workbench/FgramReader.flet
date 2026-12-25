@@ -132,6 +132,8 @@ export class FgramTokens extends FgramBlock {
     var mode: String = "";
     var at: Int = 0;
     var tokens: List<TokenDeclaration> = [];
+    /// Those of its `words` lines, which the lexer does not read.
+    var words: List<TokenDeclaration> = [];
 
     init(mode: String, at: Int) {
         this.mode = mode;
@@ -142,6 +144,8 @@ export class FgramTokens extends FgramBlock {
 export class FgramRules extends FgramBlock {
     var rules: List<RuleDeclaration> = [];
     var recovers: List<RecoverLine> = [];
+    /// `open Suffix`: rules that others add to, and that match nothing until then.
+    var opened: List<FgramName> = [];
 }
 
 /// `recover Rule until TOKEN`, or `until "text"` (`isWord`).
@@ -588,22 +592,22 @@ class FgramReader {
             }
             Int lineAt = this.position;
             String word = this.readIdentifier("skip, token or keywords");
-            Int before = tokens.length;
-            if (word == "keywords") {
-                this.readKeywords(tokens, lineAt);
+            Int before = tokens.length + block.words.length;
+            if (word == "keywords" || word == "words") {
+                this.readKeywords(if (word == "words") block.words else tokens, word, lineAt);
             } else if (word == "skip" || word == "token") {
                 tokens.add(this.readToken(word == "skip", lineAt));
             } else {
                 throw this.stopAt(lineAt, "unknown token line '" + word + "' (skip, token, keywords)");
             }
-            this.tokenCount += tokens.length - before;
+            this.tokenCount += tokens.length + block.words.length - before;
             if (this.tokenCount > FgramLimits.maximumTokens) {
                 throw this.stopAt(lineAt, "more than ${FgramLimits.maximumTokens} tokens");
             }
         }
     }
 
-    fun readKeywords(tokens: List<TokenDeclaration>, lineAt: Int) {
+    fun readKeywords(tokens: List<TokenDeclaration>, line: String, lineAt: Int) {
         List<FgramName> words = [];
         this.skipInlineSpace();
         while (this.current() == 34) {
@@ -612,14 +616,14 @@ class FgramReader {
             this.skipInlineSpace();
         }
         if (words.length == 0) {
-            throw this.stopAt(lineAt, "keywords lists quoted words");
+            throw this.stopAt(lineAt, line + " lists quoted words");
         }
         TokenOptions options = this.readTokenOptions();
         if (options.completion != null) {
             this.problemAt(lineAt, "Only a token can declare completion.");
         }
         if (options.action != ModeAction.NoChange) {
-            this.problemAt(lineAt, "keywords cannot change the mode");
+            this.problemAt(lineAt, line + " cannot change the mode");
         }
         for (keyword in words) {
             TokenDeclaration token = TokenDeclaration(keyword.text, keyword.text, null);
@@ -787,6 +791,17 @@ class FgramReader {
                 Bool isWord = this.current() == 34;
                 String untilToken = if (isWord) this.quotedString() else this.readIdentifier("a token");
                 block.recovers.add(RecoverLine(rule, untilToken, isWord, this.source.lineOf(at), this.source, at));
+                continue;
+            }
+            if (name == "open" && !this.equalsFollows()) {
+                this.skipInlineSpace();
+                Int openedAt = this.position;
+                String rule = this.readIdentifier("the rule that others add to");
+                Int upper = codeUnitsOf(rule)[0];
+                if (upper < 65 || upper > 90) {
+                    this.problemAt(openedAt, "'" + rule + "' is not a rule name: rules start with an upper-case letter");
+                }
+                block.opened.add(FgramName(rule, openedAt));
                 continue;
             }
             Int first = this.codes[at];

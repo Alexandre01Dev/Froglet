@@ -4,6 +4,5 @@ needs Condition, Block, Separators
 tokens { keywords "if" "else" as keyword }
 rules {
     Statement /= If
-    StatementStart /= "if" Condition
-    If = "if" test:Condition Separators? then:Block (Separators? "else" Separators? other:(If / Block))?
+    If = "if" test:Condition ^ Separators? then:Block (Separators? "else" Separators? other:(If / Block))?
 }

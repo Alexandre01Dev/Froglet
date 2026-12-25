@@ -5,8 +5,8 @@ needs Arguments, ForItems, Block, Separators
 tokens {
     keywords "for" as keyword
     keywords "(" ")"
+    words "pool" "together" as keyword
 }
-mode contextual { keywords "pool" "together" as keyword }
 rules {
     Statement /= PoolStatement
     Primary /= PoolLoop
