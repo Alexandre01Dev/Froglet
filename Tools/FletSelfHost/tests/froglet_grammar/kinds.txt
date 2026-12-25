@@ -1,0 +1,152 @@
+# rule of the grammar -> kind of node of Froglet's parser. How the span of the node is found:
+#   node  the text the rule matched                 left  the same, from the start of the nearest fold above
+#   fold  no node; what a `left` below starts from   binary  a fold; each operand after the first closes a BinaryExpression
+#   tail  the node without its first element        pass  no node of the parser
+#   code  said in Kinds.flet                       look  only looked for: never in a tree
+look StatementStart
+pass Module StrictHeader FileHeader ModuleItem ModuleDeclaration Statement Separators
+pass Expression HeaderExpression Operand HeaderOperand Primary HeaderPrimary Suffix HeaderSuffix Name MemberName
+pass Condition Declarator TypedDeclarator ForHead ForItems HeaderForItems ResourceName Parameters ParameterModifier
+pass Arguments Argument LambdaBody TypeArguments AnnotationArguments AnnotationArgument PlatformAnnotation CodeAnnotation
+pass FunctionModifier FieldModifier ClassMember LibraryPath ImportedNames SyntaxChoice RecordHead MatchHead WhenPlatformHead
+pass PlatformNames VariantValues ArmPattern Pattern ExternMember ExternBlock ChildItem
+node Block BlockStatement
+node Variable VariableDeclaration
+node Field VariableDeclaration
+node Resource VariableDeclaration
+node HeaderResource VariableDeclaration
+node ChildVariable VariableDeclaration
+tail StoreVariable VariableDeclaration
+node If IfStatement
+node ChildIf IfStatement
+node While WhileStatement
+node For ForStatement
+node ChildFor ForStatement
+node Range RangeExpression
+node HeaderRange RangeExpression
+node Break BreakStatement
+node Continue ContinueStatement
+node Defer DeferStatement
+node Using UsingStatement
+node Try TryStatement
+node Catch CatchClause
+node Finally FinallyClause
+node Throw ThrowStatement
+node ThrowExpression ThrowExpression
+node Return ReturnStatement
+node ExpressionStatement ExpressionStatement
+node AwaitStatement ExpressionStatement
+node ChildExpression ExpressionStatement
+node Function FunctionDeclaration
+code ComputeFunction
+node Parameter Parameter
+node LambdaParameter Parameter
+node LambdaName Parameter
+node ExternParameter Parameter
+node Type TypeReference
+node PlainType TypeReference
+node TypeParameters TypeParameterList
+node Event EventContractDeclaration
+node EventHandler EventDeclaration
+node Emit EmitStatement
+node Import ImportDeclaration
+node ForeignImport ForeignImportDeclaration
+node Include IncludeDeclaration
+node Use UseDeclaration
+node Exclude ExcludeDeclaration
+code Export
+code ModuleExport
+node Internal ExportDeclaration
+node ExternExport ExportDeclaration
+node Interop InteropDirective
+node Class ClassDeclaration
+node Interface InterfaceDeclaration
+node Constructor ConstructorDeclaration
+node Enum EnumDeclaration
+code EnumVariant
+node Record RecordDeclaration
+node RecordField RecordField
+node Newtype NewtypeDeclaration
+node Annotation AnnotationStatement
+code Extern
+node ExternFunction FunctionDeclaration
+node ExternHandle ExternHandleDeclaration
+node ExternConstant ExternConstantDeclaration
+node Match MatchStatement
+node MatchExpression MatchExpression
+code MatchArm
+code MatchValueArm
+node WhenPlatform WhenPlatformStatement
+node WhenPlatformExpression WhenPlatformExpression
+node PlatformArm WhenPlatformArm
+node PlatformValueArm WhenPlatformArm
+node TypePattern TypePattern
+node RecordPattern RecordPattern
+node FieldPattern RecordFieldPattern
+node Wildcard MatchWildcardPattern
+node NamePattern MatchBindingPattern
+code VariantPattern
+code LiteralPattern
+code SignedNumber
+node Literal LiteralExpression
+node MapName LiteralExpression
+node NameExpression NameExpression
+node Parenthesized ParenthesizedExpression
+node List ListExpression
+node Map MapExpression
+node MapEntry MapEntry
+node IfExpression IfExpression
+node Lambda AnonymousFunctionExpression
+node ShortLambda AnonymousFunctionExpression
+code AsyncLambda
+node GenericCall GenericConstructionExpression
+node ShortVariant ContextualMemberAccessExpression
+node NamedArgument NamedArgument
+node RecordUpdate NamedArgument
+node Reference ReferenceExpression
+node Move MoveExpression
+node Unary UnaryExpression
+node HeaderUnary UnaryExpression
+node Await AwaitExpression
+node HeaderAwait AwaitExpression
+code InterpolatedString
+node StringHole InterpolatedStringExpressionPart
+node ChildBlock NamedArgument ChildBlock
+node ChildItems BlockStatement
+code Assignment
+fold AssignmentTarget
+fold Postfix
+fold HeaderPostfix
+fold AwaitPostfix
+fold HeaderAwaitPostfix
+fold AwaitedPostfix
+fold HeaderAwaitedPostfix
+fold Cast
+fold HeaderCast
+binary Binary
+binary Disjunction
+binary Conjunction
+binary Equality
+binary Comparison
+binary Sum
+binary Product
+binary HeaderBinary
+binary HeaderDisjunction
+binary HeaderConjunction
+binary HeaderEquality
+binary HeaderComparison
+binary HeaderSum
+binary HeaderProduct
+left Member MemberAccessExpression
+left Call CallExpression
+left CallWithChildren CallExpression
+left Index IndexExpression
+left Slice SliceExpression
+left Propagation ResultPropagationExpression
+left RecordWith RecordWithExpression
+left IsType IsExpression
+left AsType CastExpression
+node HeaderThrow ThrowExpression
+node HeaderMove MoveExpression
+node HeaderReference ReferenceExpression
+pass StackedAnnotations

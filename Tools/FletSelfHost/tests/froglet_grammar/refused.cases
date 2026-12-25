@@ -1,0 +1,147 @@
+Texts that Froglet's parser and Froglet's grammar both refuse. A case starts at a line `==== name`.
+==== two statements on a line
+a() b()
+==== no separator after a block
+if (a) { } b()
+==== else alone
+else { }
+==== if without a condition
+if () { }
+==== if without a block
+if (a) return
+==== if value without else
+var a = if (b) 1
+==== a map as a bare condition
+if { a: 1 } { }
+==== with in a bare condition
+if p with { a: 1 } { }
+==== while without a block
+while (a)
+==== for without in
+for (x) { }
+==== a range that has no end
+for (i in 0..) { }
+==== try alone
+try { }
+==== catch without a parameter
+try { } catch { }
+==== match without an arrow's right side
+match (x) { 1 => }
+==== a match pattern that is an expression
+match (x) { 1 => 1, a + 1 => 2 }
+==== a class member that is a call
+class A { f() }
+==== a private function
+class A { private fun f() { } }
+==== a class with type parameters
+class A<T> { }
+==== a class on the next line
+class A
+{ }
+==== an interface field
+interface A { var x: Int }
+==== a record field without a type
+record A { x }
+==== an enum of numbers
+enum A { 1, 2 }
+==== a newtype of a number
+type Id = 3
+==== an import of nothing
+import a.
+==== an import of no name
+import a.{}
+==== an extern member of another kind
+extern "m" { var x = 1 }
+==== an annotation argument without a name
+@a(1)
+fun f() { }
+==== an annotation after what it marks
+fun f() { } @a
+==== a parameter list on two lines
+fun f(a: Int,
+    b: Int) { }
+==== a function without parentheses
+fun f { }
+==== two parameters without a comma
+fun f(a: Int b: Int) { }
+==== a call that is not closed
+f(1
+==== an index on two lines
+a[
+    0]
+==== a generic call on two lines
+Set<Int>(
+    1)
+==== a list without a comma
+[1 2]
+==== a map entry without a value
+var a = { b: }
+==== a line that starts with an operator
+var a = 1
+    + * 2
+==== an operator without a right side
+a +
+==== an assignment to a call
+f() = 1
+==== an assignment to a sum
+a + b = 1
+==== a declared name that is a word
+var if = 1
+==== defer nothing
+defer
+==== using without a value
+using (a) { }
+==== a brace too many
+{ } }
+==== a brace too few
+fun f() {
+==== a string that is not closed
+var a = "b
+==== an escape that does not exist
+var a = "\q"
+==== an empty hole
+var a = "${}"
+==== a hole that is not closed
+var a = "${b"
+==== two expressions in a hole
+var a = "${b c}"
+==== a character that is no token
+var a = b # c
+==== a single quote
+var a = 'b'
+==== a comment that is not closed
+a /* b
+==== no conditional operator
+var a = b ? c : d
+==== no increment
+a++
+==== a type that is not closed
+var a: List<Int = 1
+==== two question marks after a type
+var a: Int?? = 1
+==== comparing after is
+a is Int < b
+==== internal before a variable
+internal var x = 1
+==== a store field without a value
+store var a: Int
+==== emit without parentheses
+emit saved
+==== a handler without a block
+on start()
+==== a child block that returns
+column() { return 1 }
+==== a child variable without a value
+column() { var x }
+==== a child block under a while
+column() { while (a) { b() } }
+==== when platform without braces
+when platform ios => 1
+==== a lambda without a body
+var a = x ->
+==== a named argument twice
+f(a: b: c)
+==== three slices
+a[1:2:3:4]
+==== the same mode twice
+fun f(ref ref a: Int) { }

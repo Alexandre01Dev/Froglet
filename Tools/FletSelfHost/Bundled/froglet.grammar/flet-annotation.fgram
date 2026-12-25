@@ -15,7 +15,7 @@ rules {
     // `@platform(ios) @deprecated`, on one line: only after a platform.
     StackedAnnotations = (&PlatformAnnotation items:Annotation &"@")+ items:Annotation
     PlatformAnnotation = "@" ("platform" / "target") "(" names:Name ("," names:Name)* ","? ")"
-    CodeAnnotation = "@" ("allow" / "symbol") "(" value:Expression ("," arguments:AnnotationArgument)* ","? ")"
+    CodeAnnotation = "@" ("allow" / "symbol") "(" value:Expression (","? arguments:AnnotationArgument ("," arguments:AnnotationArgument)*)? ","? ")"
     AnnotationArguments = "(" (arguments:AnnotationArgument ("," arguments:AnnotationArgument)* ","?)? ")"
     AnnotationArgument = name:Name (":" / "=") value:Expression
 }

@@ -15,5 +15,5 @@ rules {
     Product = Cast (("*" / "/" / "%") NEWLINE* Cast)*
     Cast = Operand AsType*
     Operand /= Unary
-    Unary = ("-" / "!" / "+") value:Operand
+    Unary = ("-" / "!" / "+") NEWLINE* value:Operand
 }

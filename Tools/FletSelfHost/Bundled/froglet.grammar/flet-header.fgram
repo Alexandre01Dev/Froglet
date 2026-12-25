@@ -11,4 +11,5 @@ rules {
     HeaderOperand = HeaderPostfix
     HeaderPostfix = HeaderPrimary HeaderSuffix*
     HeaderPrimary = Literal / NameExpression / Parenthesized
+    HeaderSuffix = !IDENT IDENT
 }

@@ -18,7 +18,7 @@ rules {
     ExternFunction = "fun" name:Name "(" (parameters:ExternParameter ("," parameters:ExternParameter)* ","?)? ")" (":" result:Type)?
                      ("as" symbol:STRING)? ("free" release:STRING)? body:Block?
     // `bytes: List<UInt8> count UInt32`: the C type of the count passed beside a list.
-    ExternParameter = ("ref" / "readonly" / "clone" &Name)* name:MemberName (":" type:Type ("count" count:Type)?)? ("=" default:Expression)?
+    ExternParameter = ("ref" !"ref" / "readonly" !"readonly" / "clone" !"clone" &Name)* name:MemberName (":" type:Type ("count" count:Type)?)? ("=" default:Expression)?
     ExternHandle = "handle" name:Name "close" release:Name
     ExternConstant = "const" name:Name ":" type:Type "=" value:Expression
 }

@@ -1,0 +1,312 @@
+// Froglet's parser and Froglet's grammar on the same files, in one program (froglet_grammar.sh).
+//   PROOF       check (what each says of the file, the text lowered, the two trees), cases (the same on *.cases, each with its
+//               verdict), mutate (the same on broken copies of the files), time (each alone, repeated), show (the two lists of
+//               one file, side by side)
+//   PROOF_LIST  one path per line, under PROOF_ROOT      PROOF_GRAMMAR  froglet.fgram      PROOF_KINDS  kinds.txt
+//   PROOF_CASES the folder of the cases
+//   PROOF_COUNT mutations per file, or repetitions       PROOF_SEED     of the mutations   PROOF_ONLY   parser or grammar (time)
+// Lines: `=` both accept, same tree. `T` both accept, two trees. `L` lowered to another text. `R` the grammar refuses what
+// the parser accepts. `A` the grammar accepts what the parser refuses. `-` both refuse. `!` one of them threw.
+import Kinds.{Listing, GrammarLister, listSyntax};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{getFullPath, getDirectoryName, getFileName};
+import Host.Chars.{codeUnitsOf};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Workbench.Catalog.{localGrammar, GrammarFile};
+import Workbench.FgramReader.{FgramProblem};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.Engine.{lowerDocument};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.WorkbenchLexer.{WorkbenchLexer, WorkbenchToken, WorkbenchTokenKind, WorkbenchDiagnostic, LexedDocument};
+import Workbench.WorkbenchParser.{WorkbenchParser, CstNode};
+import Workbench.TextTools.{splitAt};
+include std.env as env;
+
+fun whole(text: String): Int {
+    var value = 0;
+    for (code in codeUnitsOf(text)) { value = value * 10 + code - 48; }
+    return value;
+}
+
+fun flat(text: String): String {
+    return text.replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t");
+}
+
+fun placeOf(source: SourceText, at: Int): String {
+    TextPosition place = source.getPosition(at);
+    return "${place.line}:${place.column}";
+}
+
+class Verdict {
+    var mark: String = "";
+    var detail: String = "";
+    init(mark: String, detail: String) { this.mark = mark; this.detail = detail; }
+}
+
+class Prover {
+    var language: LanguageDeclaration;
+    var out: Listing;
+    var lister: GrammarLister;
+
+    init(language: LanguageDeclaration, table: String) {
+        this.language = language;
+        this.out = Listing();
+        this.lister = GrammarLister(table, this.out);
+    }
+
+    fun nameOf(key: Int, source: SourceText): String {
+        Int start = Listing.startOf(key);
+        Int end = Listing.endOf(key);
+        String text = source.getText(TextSpan(start, end - start));
+        return this.out.kindOf(key) + " " + placeOf(source, start) + "-" + placeOf(source, end) + " '" + flat(if (text.length > 50) text.substring(0, 50) + "…" else text) + "'";
+    }
+
+    fun compare(source: SourceText, parsed: List<Int>, read: List<Int>): String? {
+        Int both = min(parsed.length, read.length);
+        for (i in 0..both) {
+            if (parsed[i] != read[i]) {
+                return "parser " + this.nameOf(parsed[i], source) + " | grammar " + this.nameOf(read[i], source);
+            }
+        }
+        if (parsed.length > both) { return "parser " + this.nameOf(parsed[both], source) + " | grammar nothing"; }
+        if (read.length > both) { return "parser nothing | grammar " + this.nameOf(read[both], source); }
+        return null;
+    }
+
+    fun treeOf(source: SourceText, root: CstNode, tokens: List<WorkbenchToken>): List<Int> {
+        this.lister.list(root, tokens);
+        return this.out.take();
+    }
+
+    fun judge(source: SourceText, lower: Bool): Verdict {
+        SyntaxTree tree = SyntaxTree.parse(source);
+        LoweredDocument document = LoweredDocument(this.language, source);
+        List<WorkbenchToken> tokens = [];
+        CstNode? root = null;
+        if (lower) {
+            document = lowerDocument(this.language, source);
+            tokens = document.tokens;
+            root = document.root;
+        } else {
+            LexedDocument lexed = WorkbenchLexer.lexDocument(this.language, source, document.diagnostics);
+            tokens = lexed.tokens;
+            root = WorkbenchParser.parseDocument(this.language, tokens, document.diagnostics);
+        }
+        Bool parses = tree.diagnostics.length == 0;
+        Bool reads = root != null;
+        String said = "";
+        for (item in document.diagnostics) {
+            if (item.code != "FLW1103") { reads = false; if (said == "") { said = item.code + " " + placeOf(source, item.span.start) + " " + flat(item.message); } }
+        }
+        String error = if (parses) "" else tree.diagnostics[0].code + " ${tree.diagnostics[0].position.line}:${tree.diagnostics[0].position.column} " + flat(tree.diagnostics[0].message);
+        if (parses && !reads) { return Verdict("R", said); }
+        if (!parses && reads) { return Verdict("A", error); }
+        if (!parses) { return Verdict("-", error + " | " + said); }
+        listSyntax(tree.root, this.out);
+        List<Int> parsed = this.out.take();
+        String? difference = this.compare(source, parsed, this.treeOf(source, root as CstNode, tokens));
+        if (difference != null) { return Verdict("T", difference); }
+        if (lower && document.isClean() && (document.froglet ?? "") != source.toString()) { return Verdict("L", "the text lowered is another"); }
+        return Verdict("=", "${parsed.length}");
+    }
+
+    fun judged(source: SourceText, lower: Bool): Verdict {
+        try {
+            return this.judge(source, lower);
+        } catch (e: Error) {
+            this.out.take();
+            return Verdict("!", flat(e.code + " " + e.message + " at " + e.filePath));
+        }
+    }
+}
+
+class Chance {
+    var state: Int = 1;
+    init(seed: Int) { this.state = seed; }
+    fun below(limit: Int): Int {
+        this.state = (this.state * 1103515245 + 12345) % 2147483648;
+        return (this.state / 65536) % limit;
+    }
+}
+
+fun isFieldModifier(text: String): Bool { return text == "private" || text == "readonly" || text == "static"; }
+
+/// Froglet's parser never ends on a field modifier written twice.
+fun repeatsModifier(texts: List<String>): Bool {
+    Set<String> run = Set<String>();
+    for (text in texts) {
+        if (!isFieldModifier(text)) { run = Set<String>(); continue; }
+        if (run.contains(text)) { return true; }
+        run.add(text);
+    }
+    return false;
+}
+
+fun mutate(prover: Prover, path: String, source: SourceText, count: Int, chance: Chance, totals: Map<String, Int>) {
+    List<WorkbenchDiagnostic> problems = [];
+    List<WorkbenchToken> tokens = WorkbenchLexer.lexDocument(prover.language, source, problems).tokens;
+    Int last = tokens.length - 1;
+    if (last < 3) { return; }
+    String text = source.toString();
+    for (n in 0..count) {
+        Int at = chance.below(last - 1);
+        Int way = chance.below(3);
+        WorkbenchToken token = tokens[at];
+        WorkbenchToken next = tokens[at + 1];
+        Int start = token.span.start;
+        Int end = token.span.end();
+        String before = text.substring(0, start);
+        String broken = "";
+        String what = "";
+        List<String> around = [];
+        for (i in max(0, at - 4)..min(last, at + 6)) {
+            if (way == 0 && i == at) { continue; }
+            if (way == 2 && i == at) { around.add(next.text); continue; }
+            if (way == 2 && i == at + 1) { around.add(token.text); continue; }
+            around.add(tokens[i].text);
+            if (way == 1 && i == at) { around.add(token.text); }
+        }
+        if (repeatsModifier(around)) { continue; }
+        if (way == 0) {
+            broken = before + text.substring(end, text.length - end);
+            what = "removed '" + token.text + "'";
+        } else if (way == 1) {
+            broken = before + token.text + " " + text.substring(start, text.length - start);
+            what = "doubled '" + token.text + "'";
+        } else {
+            broken = before + next.text + text.substring(end, next.span.start - end) + token.text + text.substring(next.span.end(), text.length - next.span.end());
+            what = "swapped '" + token.text + "' '" + next.text + "'";
+        }
+        SourceText changed = SourceText.from(broken, source.filePath);
+        Verdict verdict = prover.judged(changed, false);
+        totals[verdict.mark] = (totals.get(verdict.mark) ?? 0) + 1;
+        if (verdict.mark != "=" && verdict.mark != "-") {
+            Int from = max(0, start - 40);
+            print(verdict.mark + "\t" + path + "\t" + placeOf(source, start) + "\t" + flat(what) + "\t" + verdict.detail + "\t" + flat(broken.substring(from, min(100, broken.length - from))));
+        }
+    }
+}
+
+/// The cases of a file, name then text.
+fun casesOf(text: String): List<List<String>> {
+    List<List<String>> found = [];
+    var name = "";
+    List<String> lines = [];
+    for (line in splitAt(text + "\n==== ", 10)) {
+        if (!line.startsWith("==== ")) { lines.add(line); continue; }
+        if (name != "") { found.add([name, lines.join("\n") + "\n"]); }
+        name = line.substring(5);
+        lines = List<String>();
+    }
+    return found;
+}
+
+/// Runs the cases of `file`, whose verdict must be `mark`, or when it is empty the first letter of their name; how many
+/// are wrong.
+fun runCases(prover: Prover, folder: String, file: String, mark: String): Int {
+    FileText? cases = readAllText(folder + "/" + file);
+    if (cases == null) { print("cannot read " + file); return 1; }
+    var wrong = 0;
+    for (item in casesOf(cases.text)) {
+        Verdict verdict = prover.judged(SourceText.from(item[1], item[0]), true);
+        String expected = if (mark == "") item[0].substring(0, 1) else mark;
+        if (verdict.mark != expected) {
+            wrong += 1;
+            print("FAIL " + file + ": " + item[0] + ": expected " + expected + ", found " + verdict.mark + " " + verdict.detail);
+        }
+    }
+    return wrong;
+}
+
+fun milliseconds(from: Duration, to: Duration): Float { Any elapsed = to - from; return (elapsed as Float) * 1000.0; }
+
+fun main(): Int {
+    String how = env.get("PROOF") ?? "check";
+    String root = env.get("PROOF_ROOT") ?? ".";
+    String only = env.get("PROOF_ONLY") ?? "";
+    Int count = whole(env.get("PROOF_COUNT") ?? "1");
+    String grammarPath = getFullPath(env.get("PROOF_GRAMMAR") ?? "");
+    var started = now();
+    GrammarFile grammar = localGrammar(getDirectoryName(grammarPath) ?? "", getFileName(grammarPath), [".flet"]);
+    LanguageDeclaration? language = grammar.language;
+    if (language == null) {
+        for (problem in grammar.problems) { print("FLW1000 " + problem.toString()); }
+        if (grammar.problems.length == 0) { print(grammar.problem); }
+        return 2;
+    }
+    if (how == "time") { print("grammar loaded in ${milliseconds(started, now())} ms"); }
+    Prover prover = Prover(language, env.get("PROOF_KINDS") ?? "");
+    if (how == "cases") {
+        String folder = env.get("PROOF_CASES") ?? "";
+        Int wrong = runCases(prover, folder, "accepted.cases", "=") + runCases(prover, folder, "refused.cases", "-") +
+            runCases(prover, folder, "known.cases", "");
+        for (rule in language.rules) {
+            if (prover.lister.isMissing(rule)) {
+                wrong += 1;
+                print("FAIL accepted.cases: no case reads the rule " + rule);
+            }
+        }
+        for (rule in prover.lister.unknown) { wrong += 1; print("FAIL kinds.txt: " + rule + " is not in the table"); }
+        print(if (wrong == 0) "cases ok" else "${wrong} wrong");
+        return if (wrong == 0) 0 else 1;
+    }
+    FileText? list = readAllText(env.get("PROOF_LIST") ?? "");
+    if (list == null) { print("cannot read the list"); return 2; }
+    Chance chance = Chance(whole(env.get("PROOF_SEED") ?? "1"));
+    Map<String, Int> totals = {};
+    var files = 0;
+    for (path in splitAt(list.text, 10)) {
+        if (path == "") { continue; }
+        String full = if (path.startsWith("/")) path else root + "/" + path;
+        FileText? file = readAllText(full);
+        if (file == null) { print("!\t" + path + "\tcannot be read as text"); continue; }
+        files += 1;
+        SourceText source = SourceText.fromCodes(file.text, file.codes, full);
+        if (how == "check") {
+            Verdict verdict = prover.judged(source, true);
+            totals[verdict.mark] = (totals.get(verdict.mark) ?? 0) + 1;
+            print(verdict.mark + "\t" + path + "\t" + verdict.detail);
+        } else if (how == "mutate") {
+            mutate(prover, path, source, count, chance, totals);
+        } else if (how == "show") {
+            SyntaxTree tree = SyntaxTree.parse(source);
+            for (item in tree.diagnostics) { print("parser " + item.code + " ${item.position.line}:${item.position.column} " + item.message); }
+            listSyntax(tree.root, prover.out);
+            for (key in prover.out.take()) { print("parser  " + prover.nameOf(key, source)); }
+            List<WorkbenchDiagnostic> problems = [];
+            List<WorkbenchToken> tokens = WorkbenchLexer.lexDocument(language, source, problems).tokens;
+            CstNode? read = WorkbenchParser.parseDocument(language, tokens, problems);
+            for (item in problems) { print("grammar " + item.code + " " + placeOf(source, item.span.start) + " " + flat(item.message)); }
+            if (read != null) {
+                for (key in prover.treeOf(source, read, tokens)) { print("grammar " + prover.nameOf(key, source)); }
+            }
+        } else if (how == "time") {
+            for (n in 0..count) {
+                if (only != "grammar") {
+                    started = now();
+                    SyntaxTree tree = SyntaxTree.parse(source);
+                    print("parser\t" + path + "\t${milliseconds(started, now())}\t${tree.diagnostics.length}");
+                }
+                if (only != "parser") {
+                    started = now();
+                    List<WorkbenchDiagnostic> problems = [];
+                    List<WorkbenchToken> tokens = WorkbenchLexer.lexDocument(language, source, problems).tokens;
+                    var lexed = now();
+                    CstNode? read = WorkbenchParser.parseDocument(language, tokens, problems);
+                    var parsed = now();
+                    print("grammar\t" + path + "\t${milliseconds(started, lexed)}\t${milliseconds(lexed, parsed)}\t${tokens.length}\t${problems.length}");
+                }
+            }
+        }
+    }
+    for (rule in prover.lister.unknown) { print("?\t" + rule + " is not in the table"); }
+    var said = "files ${files}";
+    for (mark in ["=", "-", "T", "L", "R", "A", "!"]) { said = said + "  " + mark + " ${totals.get(mark) ?? 0}"; }
+    print(said);
+    return if (how != "check" || (totals.get("=") ?? 0) + (totals.get("-") ?? 0) == files) 0 else 1;
+}

@@ -10,5 +10,5 @@ mode contextual { keywords "clone" as keyword }
 rules {
     Parameters = "(" (parameters:Parameter ("," parameters:Parameter)* ","?)? ")"
     Parameter = ParameterModifier* name:MemberName (":" type:Type)? ("=" default:Binary)?
-    ParameterModifier = "ref" / "readonly" / "clone" &Name
+    ParameterModifier = "ref" !"ref" / "readonly" !"readonly" / "clone" !"clone" &Name
 }

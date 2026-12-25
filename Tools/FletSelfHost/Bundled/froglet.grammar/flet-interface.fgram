@@ -8,5 +8,5 @@ tokens {
 }
 rules {
     Statement /= Interface
-    Interface = "interface" name:Name (":" bases:Type ("," bases:Type)* ","?)? "{" Separators? (members:Function (Separators / &"}"))* "}"
+    Interface = "interface" name:Name (":" (bases:Type ("," bases:Type)* ","?)?)? "{" Separators? (members:Function (Separators / &"}"))* "}"
 }

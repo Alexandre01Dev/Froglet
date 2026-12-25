@@ -1,11 +1,12 @@
 // `x = 1`, `point.x += 1`, `list[0] = 1`. The left side is a name, a member or an element.
-needs Expression, Primary, Suffix, Member, Index, NameExpression
+// Froglet lets a line break follow the sign only inside an `if` value, which a grammar cannot tell.
+needs Expression, Primary, Suffix, Member, Index, NameExpression, NEWLINE
 
 tokens {
     keywords "=" "+=" "-=" "*=" "/=" "%=" "??=" as operator
 }
 rules {
     Expression /= Assignment
-    Assignment = target:AssignmentTarget ("=" / "+=" / "-=" / "??=" / "*=" / "/=" / "%=") value:Expression
+    Assignment = target:AssignmentTarget ("=" / "+=" / "-=" / "??=" / "*=" / "/=" / "%=") NEWLINE* value:Expression
     AssignmentTarget = Primary (Suffix &Suffix)* (Member / Index) / NameExpression
 }

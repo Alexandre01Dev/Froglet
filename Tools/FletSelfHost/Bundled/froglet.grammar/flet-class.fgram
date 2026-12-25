@@ -10,7 +10,7 @@ tokens {
 rules {
     Statement /= Class / Constructor
     NameExpression /= "this" / "super"
-    Class = "abstract"? ("class" / "struct") name:Name ("extends" base:Type)? (":" interfaces:Type ("," interfaces:Type)* ","?)?
+    Class = "abstract"? ("class" / "struct") name:Name ("extends" base:Type)? (":" (interfaces:Type ("," interfaces:Type)* ","?)?)?
             "{" Separators? (members:ClassMember (Separators / &"}"))* "}"
     ClassMember = Function / Constructor / Field
     Field = (FieldModifier+ ("var" / "const")? / "var" / "const") Declarator / TypedDeclarator

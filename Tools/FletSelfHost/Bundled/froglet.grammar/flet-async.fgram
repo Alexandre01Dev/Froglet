@@ -8,7 +8,7 @@ rules {
     Statement /= AwaitStatement
     StatementStart /= Await
     Primary /= AsyncLambda
-    FunctionModifier /= "async"
+    FunctionModifier /= "async" !"async"
     AwaitStatement = &Await value:Expression
     AsyncLambda = "async" Lambda
 }

@@ -10,5 +10,5 @@ mode contextual { keywords "worker" as keyword }
 rules {
     Type = "worker"? "fun" "(" (parameters:Type ("," parameters:Type)* ","?)? ")" ":" result:Type
         / Name ("." Name)* (TypeArguments / !"<") "?"?
-    TypeArguments = "<" arguments:Type ("," arguments:Type)* ">"
+    TypeArguments = "<" arguments:Type ("," arguments:Type)* ","? ">"
 }
