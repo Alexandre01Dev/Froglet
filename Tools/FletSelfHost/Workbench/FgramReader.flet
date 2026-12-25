@@ -1,16 +1,16 @@
-// Port of Froglet.Workbench/FgramReader.cs.
+// Port of Froglet.Workbench/FgramReader.cs, for one file: what a grammar and its pieces make together is
+// Workbench/FgramAssembler.flet's (`readFgram`), what they may not hold is Workbench/FgramChecks.flet's.
 //
 // - FgramException, a refused declaration, is an FgramReading without a declaration: its problems, and `message()`,
 //   the exception's text. The private SyntaxStop is an Error thrown once the problem is recorded (`stopped`).
 // - Left out: FgramSourceIndex, the exact ranges a visual editor reads.
 // - The few regular expressions the C# reads names and splices with are written out (GAPS.md §37).
+// - Not in the C#: `include`, `needs`, `extends` and `Rule /= …`.
 import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, GrammarAnnotation, ScopeAnnotation, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, TemplatePart, TextPart, SplicePart, EachPart};
 import Workbench.Pattern.{readPattern, PatternReading, Pattern};
+import Workbench.FgramSource.{FgramSource};
 import Workbench.TextTools.{isWhiteSpace, isAsciiLetter, isNameCode, isPlainName, trimmed, replaceLineEndings, splitAt};
-import Text.SourceText.{SourceText};
 import Host.Chars.{codeUnitsOf, utf8Bytes};
-import Host.Files.{readAllText};
-import Host.FileSystem.{combine, getFullPath, fileExists};
 import Host.StringBuilder.{StringBuilder};
 import Host.System.{runsOnWindows};
 
@@ -19,6 +19,12 @@ export class FgramProblem {
     var line: Int = 0;
     var column: Int = 0;
     var message: String = "";
+    /// The file it is in, relative to the grammar's folder; "" for the grammar itself.
+    var file: String = "";
+    /// The same file, and the exact text the problem is about there, for an editor.
+    var source: FgramSource? = null;
+    var start: Int = 0;
+    var length: Int = 0;
 
     init(line: Int, column: Int, message: String) {
         this.line = line;
@@ -27,8 +33,17 @@ export class FgramProblem {
     }
 
     fun toString(): String {
-        return "${this.line}:${this.column}: " + this.message;
+        return (if (this.file == "") "" else this.file + ":") + "${this.line}:${this.column}: " + this.message;
     }
+}
+
+/// A problem at `line` and `column` of `source`, about the text written at `start`.
+export fun problemIn(source: FgramSource, line: Int, column: Int, message: String, start: Int): FgramProblem {
+    FgramProblem problem = FgramProblem(line, column, message);
+    problem.source = source;
+    problem.start = start;
+    problem.length = source.lengthAt(start);
+    return problem;
 }
 
 /// What reading a .fgram file gives: its declaration, or, when it is refused as a whole, every problem found.
@@ -36,6 +51,10 @@ export class FgramReading {
     var path: String = "";
     var declaration: LanguageDeclaration? = null;
     var problems: List<FgramProblem> = [];
+    /// The grammar's file, then those it reads, each once.
+    var files: List<FgramFile> = [];
+    /// Every file looked for, by full path, and its text, null for one that is not there.
+    var texts: Map<String, String?> = {};
 
     init(path: String, declaration: LanguageDeclaration?, problems: List<FgramProblem>) {
         this.path = path;
@@ -72,17 +91,128 @@ export class FgramLimits {
     static var maximumAnnotationArguments: Int = 16;
     /// A refused declaration lists at most this many problems.
     static var maximumProblems: Int = 100;
+    /// What a grammar and the files it reads hold together. `maximumIncludes` counts each time a file is included.
+    static var maximumFiles: Int = 256;
+    static var maximumIncludes: Int = 4096;
+    static var maximumDepth: Int = 32;
+    static var maximumAllBytes: Int = 4194304;
+    static var maximumAllTokens: Int = 2048;
+    static var maximumAllRules: Int = 2048;
 }
 
-/// Reads a .fgram file into a LanguageDeclaration, and refuses what a declaration may not hold: an unknown block or
-/// key, a pattern that would need backtracking, left recursion, a repetition of something that can match nothing, a
-/// name nothing declares, more than the caps allow.
-export fun readFgram(text: String, path: String, folder: String, extensions: List<String>): FgramReading {
-    List<Int> codes = codeUnitsOf(text);
-    if (codes.length * 3 > FgramLimits.maximumBytes && utf8Bytes(text).length > FgramLimits.maximumBytes) {
-        return FgramReading(path, null, [FgramProblem(1, 1, "the declaration is larger than ${FgramLimits.maximumBytes} bytes")]);
+/// A name or a word that a file gives in a list, and where.
+export class FgramName {
+    var text: String = "";
+    var at: Int = 0;
+
+    init(text: String, at: Int) {
+        this.text = text;
+        this.at = at;
     }
-    return FgramReader(text, codes, path, folder, extensions).readDeclaration();
+}
+
+/// The language block of a grammar.
+export class FgramLanguage {
+    var id: String = "";
+    var at: Int = 0;
+    var version: String = "0.0.0";
+    var embedded: Bool = false;
+    var moduleForm: Bool = false;
+    var start: FgramName? = null;
+    var runtime: FgramName? = null;
+}
+
+/// A block of a .fgram file.
+export abstract class FgramBlock {
+}
+
+/// `tokens { … }`, or `mode name { … }`.
+export class FgramTokens extends FgramBlock {
+    var mode: String = "";
+    var at: Int = 0;
+    var tokens: List<TokenDeclaration> = [];
+
+    init(mode: String, at: Int) {
+        this.mode = mode;
+        this.at = at;
+    }
+}
+
+export class FgramRules extends FgramBlock {
+    var rules: List<RuleDeclaration> = [];
+    var recovers: List<RecoverLine> = [];
+}
+
+/// `recover Rule until TOKEN`, or `until "text"` (`isWord`).
+export class RecoverLine {
+    var rule: String = "";
+    var until: String = "";
+    var isWord: Bool = false;
+    var line: Int = 0;
+    var source: FgramSource;
+    var at: Int = 0;
+
+    init(rule: String, until: String, isWord: Bool, line: Int, source: FgramSource, at: Int) {
+        this.rule = rule;
+        this.until = until;
+        this.isWord = isWord;
+        this.line = line;
+        this.source = source;
+        this.at = at;
+    }
+}
+
+export class FgramLower extends FgramBlock {
+    var templates: List<Template> = [];
+}
+
+/// `Condition = Calc` or `"if" = "when"` in the braces of an include.
+export class FgramBinding {
+    var isWord: Bool = false;
+    var from: FgramName;
+    var to: FgramName;
+
+    init(isWord: Bool, from: FgramName, to: FgramName) {
+        this.isWord = isWord;
+        this.from = from;
+        this.to = to;
+    }
+}
+
+/// `include "piece.fgram" without "other.fgram" { … }`, or `extends "base.fgram" …`.
+export class FgramInclude extends FgramBlock {
+    var path: FgramName;
+    var without: List<FgramName> = [];
+    var bindings: List<FgramBinding> = [];
+
+    init(path: FgramName) {
+        this.path = path;
+    }
+}
+
+/// A .fgram file as it is written: its blocks in the order they are read, and what is wrong with them. Not changed once
+/// read: the languages that include a piece share it.
+export class FgramFile {
+    var source: FgramSource;
+    var language: FgramLanguage? = null;
+    var base: FgramInclude? = null;
+    var needs: List<FgramName> = [];
+    var blocks: List<FgramBlock> = [];
+    var problems: List<FgramProblem> = [];
+
+    init(source: FgramSource) {
+        this.source = source;
+    }
+}
+
+/// Reads one .fgram file, a grammar or a piece, and none of those it includes.
+export fun readFgramFile(text: String, path: String, isShipped: Bool = false): FgramFile {
+    if (text.length * 3 > FgramLimits.maximumBytes && utf8Bytes(text).length > FgramLimits.maximumBytes) {
+        FgramFile refused = FgramFile(FgramSource(path, isShipped, ""));
+        refused.problems = [problemIn(refused.source, 1, 1, "the declaration is larger than ${FgramLimits.maximumBytes} bytes", 0)];
+        return refused;
+    }
+    return FgramReader(FgramSource(path, isShipped, text)).readFile();
 }
 
 /// What follows a token on its line: `as type`, `complete language`, `push mode`, `pop`, `push froglet.entry until "x"`.
@@ -98,68 +228,32 @@ class TokenOptions {
     }
 }
 
-class RecoverLine {
-    var line: Int = 0;
-    var until: String = "";
-
-    init(line: Int, until: String) {
-        this.line = line;
-        this.until = until;
-    }
-}
-
-class PushLine {
-    var line: Int = 0;
-    var mode: String = "";
-
-    init(line: Int, mode: String) {
-        this.line = line;
-        this.mode = mode;
-    }
-}
-
 class FgramReader {
+    var source: FgramSource;
+    var file: FgramFile;
     var text: String = "";
     var codes: List<Int> = [];
-    var path: String = "";
-    var folder: String = "";
-    var extensions: List<String> = [];
     var problems: List<FgramProblem> = [];
-    var modes: Map<String, List<TokenDeclaration>> = {};
+    var modeNames: Set<String>;
+    var ruleNames: Set<String>;
+    var owners: Set<String>;
     var tokenCount: Int = 0;
-    var rules: Map<String, RuleDeclaration> = {};
-    var recovers: Map<String, String> = {};
-    var recoverLines: Map<String, RecoverLine> = {};
-    var lowerings: Map<String, Template> = {};
-    var lowerLines: Map<String, Int> = {};
-    var pushes: List<PushLine> = [];
-    var id: String? = null;
-    var version: String = "0.0.0";
-    var embedded: Bool = false;
-    var moduleForm: Bool = false;
-    var start: String? = null;
-    var runtime: String? = null;
+    var additions: Int = 0;
     var position: Int = 0;
     var nesting: Int = 0;
     var stopped: Bool = false;
-    var lineStarts: List<Int> = [];
-    var nullableRules: Set<String>? = null;
 
-    init(text: String, codes: List<Int>, path: String, folder: String, extensions: List<String>) {
-        this.text = text;
-        this.codes = codes;
-        this.path = path;
-        this.folder = folder;
-        this.extensions = extensions;
-        this.lineStarts.add(0);
-        for (index in 0..codes.length) {
-            if (codes[index] == 10) {
-                this.lineStarts.add(index + 1);
-            }
-        }
+    init(source: FgramSource) {
+        this.source = source;
+        this.file = FgramFile(source);
+        this.text = source.text;
+        this.codes = source.codes;
+        this.modeNames = Set<String>();
+        this.ruleNames = Set<String>();
+        this.owners = Set<String>();
     }
 
-    fun readDeclaration(): FgramReading {
+    fun readFile(): FgramFile {
         try {
             this.readBlocks();
         } catch (error) {
@@ -168,38 +262,8 @@ class FgramReader {
                 throw error;
             }
         }
-        if (this.problems.length == 0) {
-            this.checkDeclaration();
-        }
-        if (this.problems.length > 0) {
-            return FgramReading(this.path, null, this.problems);
-        }
-        LanguageDeclaration made = LanguageDeclaration(this.id as String, this.folder, this.extensions);
-        made.version = this.version;
-        made.start = this.start as String;
-        made.embedded = this.embedded;
-        made.module = this.moduleForm || !this.embedded;
-        String? runtime = this.runtime;
-        if (runtime != null) {
-            made.runtimePath = getFullPath(combine(this.folder, runtime));
-        }
-        made.rules = this.rules;
-        made.recovers = this.recovers;
-        made.lowerings = this.lowerings;
-        for (mode in this.modes) {
-            List<TokenDeclaration> tokens = this.modes[mode];
-            made.modes[mode] = ModeDeclaration(mode, tokens);
-            for (token in tokens) {
-                if (!made.tokensByName.containsKey(token.name)) {
-                    made.tokensByName[token.name] = token;
-                }
-                String? literal = token.literal;
-                if (literal != null) {
-                    made.literalTexts.add(literal);
-                }
-            }
-        }
-        return FgramReading(this.path, made, this.problems);
+        this.file.problems = this.problems;
+        return this.file;
     }
 
     // ---------------------------------------------------------------- blocks
@@ -228,6 +292,17 @@ class FgramReader {
                 this.readRules();
             } else if (block == "lower") {
                 this.readLower();
+            } else if (block == "include") {
+                this.file.blocks.add(this.readInclude());
+            } else if (block == "extends") {
+                if (this.file.base != null) {
+                    this.problemAt(at, "a grammar extends one other at most");
+                } else if (this.file.blocks.length > 0 || this.file.needs.length > 0) {
+                    this.problemAt(at, "extends comes before every other block than language");
+                }
+                this.file.base = this.readInclude();
+            } else if (block == "needs") {
+                this.readNeeds();
             } else if (block == "layout" || block == "checks") {
                 throw this.stopAt(at, "the " + block + " block is not implemented by this version of the workbench");
             } else {
@@ -236,11 +311,92 @@ class FgramReader {
         }
     }
 
+    /// After `include` or `extends`.
+    fun readInclude(): FgramInclude {
+        this.skipSpace();
+        Int pathAt = this.position;
+        FgramInclude include_ = FgramInclude(FgramName(this.quotedString(), pathAt));
+        this.skipSpace();
+        if (this.takeWord("without")) {
+            while (true) {
+                this.skipSpace();
+                Int at = this.position;
+                include_.without.add(FgramName(this.quotedString(), at));
+                this.skipInlineSpace();
+                if (!this.takeCode(44)) {
+                    break;
+                }
+            }
+            this.skipSpace();
+        }
+        if (this.takeCode(123)) {
+            this.readBindings(include_);
+        }
+        return include_;
+    }
+
+    fun readBindings(include_: FgramInclude) {
+        while (true) {
+            this.skipSpace();
+            if (this.takeCode(125)) {
+                return;
+            }
+            Int at = this.position;
+            Bool isWord = this.current() == 34;
+            String from = if (isWord) this.quotedString() else this.readIdentifier("a name, or a quoted word,");
+            this.skipInlineSpace();
+            this.expectCode(61);
+            this.skipInlineSpace();
+            Int toAt = this.position;
+            if (isWord != (this.current() == 34)) {
+                throw this.stopAt(toAt, if (isWord) "a quoted word is replaced by a quoted word" else "a name is replaced by a name");
+            }
+            String to = if (isWord) this.quotedString() else this.readIdentifier("a name");
+            if (isWord && to == "") {
+                this.problemAt(toAt, "a word is not empty");
+            }
+            for (earlier in include_.bindings) {
+                if (earlier.isWord == isWord && earlier.from.text == from) {
+                    this.problemAt(at, "'" + from + "' is replaced twice");
+                }
+            }
+            include_.bindings.add(FgramBinding(isWord, FgramName(from, at), FgramName(to, toAt)));
+        }
+    }
+
+    fun readNeeds() {
+        while (true) {
+            this.skipSpace();
+            Int at = this.position;
+            this.file.needs.add(FgramName(this.readIdentifier("a rule or a token"), at));
+            this.skipInlineSpace();
+            if (!this.takeCode(44)) {
+                return;
+            }
+        }
+    }
+
+    /// Whether the name at the position is `word`.
+    fun wordFollows(word: String): Bool {
+        return this.position + word.length <= this.codes.length && this.text.substring(this.position, word.length) == word && !isNameCode(this.peekCode(word.length));
+    }
+
+    fun takeWord(word: String): Bool {
+        if (!this.wordFollows(word)) {
+            return false;
+        }
+        this.position += word.length;
+        return true;
+    }
+
     fun readLanguage() {
         this.skipSpace();
         Int nameAt = this.position;
         String id = this.readIdentifier("the language id");
-        this.id = id;
+        FgramLanguage language = FgramLanguage();
+        language.id = id;
+        language.at = nameAt;
+        this.file.language = language;
         if (!FgramReader.isLowerWord(id)) {
             this.problemAt(nameAt, "'" + id + "' is not a language id here: lower-case letters and digits");
         }
@@ -256,39 +412,43 @@ class FgramReader {
             this.expectCode(61);
             this.skipInlineSpace();
             if (key == "version") {
-                this.version = this.quotedString();
+                language.version = this.quotedString();
             } else if (key == "froglet") {
                 this.quotedString();
             } else if (key == "start") {
-                this.start = this.readIdentifier("the start rule");
+                Int startAt = this.position;
+                language.start = FgramName(this.readIdentifier("the start rule"), startAt);
             } else if (key == "runtime") {
                 Int runtimeAt = this.position;
                 String runtime = this.quotedString();
-                this.runtime = runtime;
+                language.runtime = FgramName(runtime, runtimeAt);
                 Bool rooted = runtime.startsWith("/") || (runsOnWindows() && runtime.startsWith("\\"));
                 if (rooted || runtime.contains("..") || runtime.contains(":")) {
                     this.problemAt(runtimeAt, "the runtime is a path inside the language's folder");
                 }
             } else if (key == "forms") {
-                this.readForms();
+                this.readForms(language);
+            } else if (key == "kernel") {
+                throw this.stopAt(keyAt, "the kernel key is not implemented by this version of the workbench");
             } else {
                 throw this.stopAt(keyAt, "unknown key '" + key + "' (version, froglet, forms, start, runtime)");
             }
         }
-        if (this.start == null) {
+        this.skipSpace();
+        if (language.start == null && this.file.base == null && !this.wordFollows("extends")) {
             this.problemAt(nameAt, "the language names its start rule (start = Rule)");
         }
     }
 
-    fun readForms() {
+    fun readForms(language: FgramLanguage) {
         while (true) {
             this.skipInlineSpace();
             Int formAt = this.position;
             String form = this.readIdentifier("a form (module, embedded)");
             if (form == "embedded") {
-                this.embedded = true;
+                language.embedded = true;
             } else if (form == "module") {
-                this.moduleForm = true;
+                language.moduleForm = true;
             } else {
                 this.problemAt(formAt, "unknown form '" + form + "' (module, embedded)");
             }
@@ -326,12 +486,14 @@ class FgramReader {
     }
 
     fun readTokens(mode: String, at: Int) {
-        if (this.modes.containsKey(mode)) {
+        if (this.modeNames.contains(mode)) {
             throw this.stopAt(at, "the mode '" + mode + "' is declared twice");
         }
-        List<TokenDeclaration> tokens = [];
-        this.modes[mode] = tokens;
-        if (this.modes.length > FgramLimits.maximumModes) {
+        FgramTokens block = FgramTokens(mode, at);
+        this.file.blocks.add(block);
+        List<TokenDeclaration> tokens = block.tokens;
+        this.modeNames.add(mode);
+        if (this.modeNames.length > FgramLimits.maximumModes) {
             throw this.stopAt(at, "more than ${FgramLimits.maximumModes} modes");
         }
         this.expectCode(123);
@@ -358,10 +520,11 @@ class FgramReader {
     }
 
     fun readKeywords(tokens: List<TokenDeclaration>, lineAt: Int) {
-        List<String> words = [];
+        List<FgramName> words = [];
         this.skipInlineSpace();
         while (this.current() == 34) {
-            words.add(this.quotedString());
+            Int at = this.position;
+            words.add(FgramName(this.quotedString(), at));
             this.skipInlineSpace();
         }
         if (words.length == 0) {
@@ -375,7 +538,9 @@ class FgramReader {
             this.problemAt(lineAt, "keywords cannot change the mode");
         }
         for (keyword in words) {
-            TokenDeclaration token = TokenDeclaration(keyword, keyword, null);
+            TokenDeclaration token = TokenDeclaration(keyword.text, keyword.text, null);
+            token.source = this.source;
+            token.at = keyword.at;
             token.isKeyword = true;
             token.semanticType = options.type ?? "keyword";
             tokens.add(token);
@@ -395,6 +560,7 @@ class FgramReader {
         Int patternAt = this.position;
         String? literal = null;
         Pattern? pattern = null;
+        var patternText = "";
         if (this.current() == 34) {
             String text = this.quotedString();
             literal = text;
@@ -403,6 +569,7 @@ class FgramReader {
             }
         } else if (this.current() == 47) {
             pattern = this.regularExpression(patternAt);
+            patternText = this.text.substring(patternAt, this.position - patternAt);
         } else {
             throw this.stopAt(patternAt, "a token is a quoted text or a /pattern/");
         }
@@ -413,10 +580,10 @@ class FgramReader {
         if (skip && options.action != ModeAction.NoChange) {
             this.problemAt(lineAt, "a skipped token cannot change the mode");
         }
-        if (options.action == ModeAction.Push) {
-            this.pushes.add(PushLine(this.lineOf(lineAt), options.target ?? ""));
-        }
         TokenDeclaration token = TokenDeclaration(name, literal, pattern);
+        token.source = this.source;
+        token.at = nameAt;
+        token.patternText = patternText;
         token.skip = skip;
         token.semanticType = options.type;
         token.completionLanguage = options.completion;
@@ -487,6 +654,8 @@ class FgramReader {
     }
 
     fun readRules() {
+        FgramRules block = FgramRules();
+        this.file.blocks.add(block);
         this.expectCode(123);
         while (true) {
             this.skipSpace();
@@ -503,9 +672,9 @@ class FgramReader {
                     throw this.stopAt(at, "recover Rule until TOKEN");
                 }
                 this.skipInlineSpace();
-                String untilToken = if (this.current() == 34) this.quotedString() else this.readIdentifier("a token");
-                this.recovers[rule] = untilToken;
-                this.recoverLines[rule] = RecoverLine(this.lineOf(at), untilToken);
+                Bool isWord = this.current() == 34;
+                String untilToken = if (isWord) this.quotedString() else this.readIdentifier("a token");
+                block.recovers.add(RecoverLine(rule, untilToken, isWord, this.source.lineOf(at), this.source, at));
                 continue;
             }
             Int first = this.codes[at];
@@ -513,7 +682,11 @@ class FgramReader {
                 this.problemAt(at, "'" + name + "' is not a rule name: rules start with an upper-case letter");
             }
             this.skipInlineSpace();
-            this.expectCode(61);
+            Bool adds = this.current() == 47 && this.peekCode(1) == 61;
+            this.position += if (adds) 2 else 0;
+            if (!adds) {
+                this.expectCode(61);
+            }
             GrammarExpression body = this.parseChoice();
             List<GrammarAnnotation> annotations = [];
             while (true) {
@@ -521,20 +694,34 @@ class FgramReader {
                 if (this.current() != 64) {
                     break;
                 }
+                if (adds) {
+                    this.problemAt(this.position, "an annotation goes with the rule's own '=', not with alternatives added to it");
+                }
                 annotations.add(this.parseAnnotation());
             }
-            if (this.rules.containsKey(name)) {
+            if (!adds && this.ruleNames.contains(name)) {
                 this.problemAt(at, "the rule '" + name + "' is declared twice");
             } else {
-                this.rules[name] = RuleDeclaration(name, body, annotations, this.lineOf(at));
+                RuleDeclaration rule = RuleDeclaration(name, body, annotations, this.source.lineOf(at));
+                rule.adds = adds;
+                rule.source = this.source;
+                rule.at = at;
+                block.rules.add(rule);
             }
-            if (this.rules.length > FgramLimits.maximumRules) {
+            if (adds) {
+                this.additions += 1;
+            } else {
+                this.ruleNames.add(name);
+            }
+            if (this.ruleNames.length + this.additions > FgramLimits.maximumRules) {
                 throw this.stopAt(at, "more than ${FgramLimits.maximumRules} rules");
             }
         }
     }
 
     fun readLower() {
+        FgramLower block = FgramLower();
+        this.file.blocks.add(block);
         this.expectCode(123);
         var total = 0;
         while (true) {
@@ -553,12 +740,15 @@ class FgramReader {
             if (total > 262144) {
                 throw this.stopAt(at, "the templates hold more than 256 KB");
             }
-            this.lowerLines[owner] = this.lineOf(at);
             Template template = this.parseTemplate(owner, body, templateAt);
-            if (this.lowerings.containsKey(owner)) {
+            template.source = this.source;
+            template.at = at;
+            template.bodyAt = templateAt;
+            if (this.owners.contains(owner)) {
                 this.problemAt(at, "'" + owner + "' is lowered twice");
             } else {
-                this.lowerings[owner] = template;
+                this.owners.add(owner);
+                block.templates.add(template);
             }
         }
     }
@@ -652,8 +842,11 @@ class FgramReader {
             this.expectCode(41);
             return inner;
         }
+        Int at = this.position;
         if (this.current() == 34) {
-            return LiteralExpression(this.quotedString());
+            LiteralExpression literal = LiteralExpression(this.quotedString());
+            literal.at = at;
+            return literal;
         }
         if (!FgramReader.isIdentifierStart(this.current())) {
             throw this.stopAt(this.position, "unexpected '" + this.currentText() + "' in a rule");
@@ -661,9 +854,13 @@ class FgramReader {
         String name = this.qualifiedIdentifier("a rule, a token or a label");
         if (this.current() == 58 && this.peekCode(1) != 58 && !name.contains(".")) {
             this.position += 1;
-            return LabeledExpression(name, this.parseSuffix());
+            LabeledExpression labeled = LabeledExpression(name, this.parseSuffix());
+            labeled.at = at;
+            return labeled;
         }
-        return ReferenceExpression(name);
+        ReferenceExpression reference = ReferenceExpression(name);
+        reference.at = at;
+        return reference;
     }
 
     fun parseAnnotation(): GrammarAnnotation {
@@ -749,6 +946,7 @@ class FgramReader {
     // ---------------------------------------------------------------- templates
 
     fun parseTemplate(owner: String, body: String, at: Int): Template {
+        var splices = 0;
         List<TemplatePart> parts = [];
         List<Int> codes = codeUnitsOf(body);
         var literalStart = 0;
@@ -763,13 +961,14 @@ class FgramReader {
             if (close < 0) {
                 Int left = codes.length - index;
                 String excerpt = replaceLineEndings(body.substring(index, if (left < 24) left else 24), " ");
-                this.problemAt(at, "in the lowering of '" + owner + "': a splice opened at '" + excerpt + "' is not closed");
+                this.problemAt(at, "in the lowering of '" + owner + "': a splice opened at '" + excerpt + "' is not closed", splices);
                 break;
             }
             if (index > literalStart) {
                 parts.add(TextPart(body.substring(literalStart, index - literalStart)));
             }
-            TemplatePart? part = this.parseSplice(owner, trimmed(body.substring(index + 1, close - index - 1)), at);
+            TemplatePart? part = this.parseSplice(owner, trimmed(body.substring(index + 1, close - index - 1)), at, splices);
+            splices += 1;
             if (part != null) {
                 parts.add(part);
             }
@@ -805,12 +1004,12 @@ class FgramReader {
         return -1;
     }
 
-    fun parseSplice(owner: String, splice: String, at: Int): TemplatePart? {
+    fun parseSplice(owner: String, splice: String, at: Int, ordinal: Int): TemplatePart? {
         String place = "in the lowering of '" + owner + "': ";
         if (splice.startsWith("each ")) {
             EachPart? each = FgramReader.parseEach(splice);
             if (each == null) {
-                this.problemAt(at, place + "'{" + splice + "}' is not each path sep \"…\" or \"…\"");
+                this.problemAt(at, place + "'{" + splice + "}' is not each path sep \"…\" or \"…\"", ordinal);
             }
             return each;
         }
@@ -834,19 +1033,19 @@ class FgramReader {
                 String name = trimmed(after);
                 type = name;
                 if (!FgramReader.isTypeWord(name, true)) {
-                    this.problemAt(at, place + "'" + name + "' is not a type a splice can check (a type name)");
+                    this.problemAt(at, place + "'" + name + "' is not a type a splice can check (a type name)", ordinal);
                 }
             } else if (after == "pascal" || after == "camel") {
                 transforms.add(after);
             } else {
-                this.problemAt(at, place + "unknown transformation ':" + after + "' (pascal, camel)");
+                this.problemAt(at, place + "unknown transformation ':" + after + "' (pascal, camel)", ordinal);
             }
             rest = trimmed(rest.substring(0, colon));
         }
         List<String> path = splitAt(rest, 46);
         for (name in path) {
             if (!isPlainName(name)) {
-                this.problemAt(at, place + "'{" + splice + "}' is not a splice");
+                this.problemAt(at, place + "'{" + splice + "}' is not a splice", ordinal);
                 return null;
             }
         }
@@ -929,294 +1128,6 @@ class FgramReader {
             quote += 1;
         }
         return splice.substring(quote + 1, end - quote - 2).replace("\\n", "\n").replace("\\t", "\t").replace("\\\"", "\"").replace("\\\\", "\\");
-    }
-
-    // ---------------------------------------------------------------- checks
-
-    fun checkDeclaration() {
-        if (this.id == null) {
-            this.problemAt(0, "the file declares no language block");
-            return;
-        }
-        if (!this.modes.containsKey(LanguageDeclaration.defaultMode)) {
-            this.problemAt(0, "the file declares no tokens block");
-        }
-        for (push in this.pushes) {
-            if (!this.modes.containsKey(push.mode)) {
-                this.problems.add(FgramProblem(push.line, 1, "push " + push.mode + ": no mode is named '" + push.mode + "'"));
-            }
-        }
-        String? runtime = this.runtime;
-        if (runtime != null) {
-            String runtimePath = combine(this.folder, runtime);
-            // A folder exists too, but is no file to include.
-            if (!fileExists(runtimePath) || readAllText(runtimePath) == null) {
-                this.problemAt(0, "the runtime '" + runtime + "' does not exist in the language's folder");
-            }
-        }
-        String? start = this.start;
-        if (start != null && !this.rules.containsKey(start)) {
-            this.problemAt(0, "the start rule '" + start + "' is not declared");
-        }
-
-        Set<String> tokenNames = Set<String>();
-        Set<String> literals = Set<String>();
-        Set<String> frogletTokens = Set<String>();
-        for (mode in this.modes) {
-            for (token in this.modes[mode]) {
-                tokenNames.add(token.name);
-                String? literal = token.literal;
-                if (literal != null) {
-                    literals.add(literal);
-                }
-                if (token.action == ModeAction.PushFroglet) {
-                    frogletTokens.add(token.target ?? "");
-                }
-            }
-        }
-        for (name in this.rules) {
-            this.checkRule(this.rules[name], tokenNames, literals, frogletTokens);
-        }
-        for (rule in this.recoverLines) {
-            RecoverLine recover = this.recoverLines[rule];
-            if (!this.rules.containsKey(rule)) {
-                this.problemOnLine(recover.line, "recover " + rule + ": no rule is named '" + rule + "'");
-            }
-            if (!tokenNames.contains(recover.until) && !literals.contains(recover.until)) {
-                this.problemOnLine(recover.line, "recover " + rule + " until " + recover.until + ": no token is named or reads '" + recover.until + "'");
-            }
-        }
-        for (owner in this.lowerings) {
-            this.checkTemplate(this.lowerings[owner], tokenNames);
-        }
-        this.checkLeftRecursion();
-    }
-
-    fun checkRule(rule: RuleDeclaration, tokenNames: Set<String>, literals: Set<String>, frogletTokens: Set<String>) {
-        String place = "in rule '" + rule.name + "': ";
-        List<GrammarExpression> all = [];
-        FgramReader.collectExpressions(rule.body, all);
-        for (expression in all) {
-            if (expression is ReferenceExpression reference) {
-                String name = reference.name;
-                if (name != "EOF" && !this.rules.containsKey(name) && !tokenNames.contains(name) && !frogletTokens.contains(name)) {
-                    this.problemOnLine(rule.line, place + "'" + name + "' is neither a rule nor a token");
-                }
-            } else if (expression is LiteralExpression literal) {
-                if (!literals.contains(literal.text)) {
-                    this.problemOnLine(rule.line, place + "no token reads \"" + literal.text + "\"");
-                }
-            } else if (expression is RepeatExpression repetition) {
-                if (repetition.unbounded && this.isNullable(repetition.item)) {
-                    this.problemOnLine(rule.line, place + "a repetition of something that can match nothing would never end");
-                }
-            }
-        }
-        Set<String> labels = FgramReader.labelsOf(rule.body);
-        for (annotation in rule.annotations) {
-            String? label = null;
-            String? detail = null;
-            if (annotation is DefineAnnotation define) {
-                label = define.label;
-            } else if (annotation is RefAnnotation reference) {
-                label = reference.label;
-            } else if (annotation is NodeAnnotation node) {
-                label = node.outline;
-                detail = node.detail;
-            }
-            if (label != null && !labels.contains(label)) {
-                this.problemOnLine(rule.line, place + "no element is labelled '" + label + "'");
-            }
-            if (detail != null && !labels.contains(detail)) {
-                this.problemOnLine(rule.line, place + "no element is labelled '" + detail + "'");
-            }
-        }
-    }
-
-    fun checkTemplate(template: Template, tokenNames: Set<String>) {
-        String owner = template.owner;
-        Int line = this.lowerLines[owner];
-        if (!this.rules.containsKey(owner) && !tokenNames.contains(owner)) {
-            this.problemOnLine(line, "lower " + owner + ": no rule or token is named '" + owner + "'");
-            return;
-        }
-        RuleDeclaration? ownerRule = this.rules.get(owner);
-        Set<String> labels = if (ownerRule != null) FgramReader.labelsOf(ownerRule.body) else Set<String>();
-        for (part in template.parts) {
-            List<String> path = [];
-            var isSplice = false;
-            if (part is SplicePart splice) {
-                path = splice.path;
-                isSplice = true;
-            } else if (part is EachPart each) {
-                path = each.path;
-            } else {
-                continue;
-            }
-            String first = path[0];
-            Bool known = (isSplice && path.length == 2 && first == "local") || labels.contains(first) || this.rules.containsKey(first) ||
-                first == "runtime" || first == "text" || (first == "file" && path.length == 2 && path[1] == "name");
-            if (!known) {
-                this.problemOnLine(line, "lower " + owner + ": '" + path.join(".") + "' names no label of '" + owner + "', no rule, nor file.name, runtime or text");
-            }
-            if (first == "runtime" && this.runtime == null) {
-                this.problemOnLine(line, "lower " + owner + ": {runtime} needs runtime = \"…\" in the language block");
-            }
-        }
-    }
-
-    fun checkLeftRecursion() {
-        Map<String, List<String>> leftmost = {};
-        List<String> names = [];
-        for (name in this.rules) {
-            names.add(name);
-            List<String> found = [];
-            this.collectLeftmost(this.rules[name].body, found);
-            found.sort();
-            leftmost[name] = found;
-        }
-        names.sort();
-        Set<String> done = Set<String>();
-        List<String> stack = [];
-        for (name in names) {
-            if (this.findCycle(name, leftmost, done, stack)) {
-                return;
-            }
-        }
-    }
-
-    fun findCycle(rule: String, leftmost: Map<String, List<String>>, done: Set<String>, stack: List<String>): Bool {
-        Int index = stack.indexOf(rule);
-        if (index >= 0) {
-            List<String> cycle = stack[index:];
-            cycle.add(rule);
-            this.problemOnLine(this.rules[rule].line, "left recursion: " + cycle.join(" -> ") + " (use * or an operator table)");
-            return true;
-        }
-        if (done.contains(rule)) {
-            return false;
-        }
-        done.add(rule);
-        stack.add(rule);
-        for (called in leftmost[rule]) {
-            if (this.findCycle(called, leftmost, done, stack)) {
-                return true;
-            }
-        }
-        stack.pop();
-        return false;
-    }
-
-    /// The rules an expression may call before it consumes a token, each once.
-    fun collectLeftmost(expression: GrammarExpression, found: List<String>) {
-        if (expression is SequenceExpression sequence) {
-            for (item in sequence.items) {
-                this.collectLeftmost(item, found);
-                if (!this.isNullable(item)) {
-                    break;
-                }
-            }
-        } else if (expression is ChoiceExpression choice) {
-            for (alternative in choice.alternatives) {
-                this.collectLeftmost(alternative, found);
-            }
-        } else if (expression is RepeatExpression repetition) {
-            this.collectLeftmost(repetition.item, found);
-        } else if (expression is LookaheadExpression lookahead) {
-            this.collectLeftmost(lookahead.item, found);
-        } else if (expression is LabeledExpression labeled) {
-            this.collectLeftmost(labeled.item, found);
-        } else if (expression is ReferenceExpression reference) {
-            if (this.rules.containsKey(reference.name) && !found.contains(reference.name)) {
-                found.add(reference.name);
-            }
-        }
-    }
-
-    /// Whether an expression can match without consuming a token, with the rules that can (a fixpoint).
-    fun isNullable(expression: GrammarExpression): Bool {
-        Set<String>? known = this.nullableRules;
-        if (known != null) {
-            return FgramReader.nullableGiven(expression, known);
-        }
-        // A rule is nullable when its body is, given the rules already known to be: grow the set until it stops.
-        Set<String> nullable = Set<String>();
-        var grew = true;
-        while (grew) {
-            grew = false;
-            for (name in this.rules) {
-                if (!nullable.contains(name) && FgramReader.nullableGiven(this.rules[name].body, nullable)) {
-                    nullable.add(name);
-                    grew = true;
-                }
-            }
-        }
-        this.nullableRules = nullable;
-        return FgramReader.nullableGiven(expression, nullable);
-    }
-
-    static fun nullableGiven(expression: GrammarExpression, nullableRules: Set<String>): Bool {
-        if (expression is SequenceExpression sequence) {
-            for (item in sequence.items) {
-                if (!FgramReader.nullableGiven(item, nullableRules)) {
-                    return false;
-                }
-            }
-            return true;
-        }
-        if (expression is ChoiceExpression choice) {
-            for (alternative in choice.alternatives) {
-                if (FgramReader.nullableGiven(alternative, nullableRules)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-        if (expression is RepeatExpression repetition) {
-            return repetition.minimum == 0 || FgramReader.nullableGiven(repetition.item, nullableRules);
-        }
-        if (expression is LookaheadExpression) {
-            return true;
-        }
-        if (expression is LabeledExpression labeled) {
-            return FgramReader.nullableGiven(labeled.item, nullableRules);
-        }
-        if (expression is ReferenceExpression reference) {
-            return nullableRules.contains(reference.name);
-        }
-        return false;
-    }
-
-    /// The expression and everything in it, parents first.
-    static fun collectExpressions(expression: GrammarExpression, all: List<GrammarExpression>) {
-        all.add(expression);
-        if (expression is SequenceExpression sequence) {
-            for (item in sequence.items) {
-                FgramReader.collectExpressions(item, all);
-            }
-        } else if (expression is ChoiceExpression choice) {
-            for (alternative in choice.alternatives) {
-                FgramReader.collectExpressions(alternative, all);
-            }
-        } else if (expression is RepeatExpression repetition) {
-            FgramReader.collectExpressions(repetition.item, all);
-        } else if (expression is LookaheadExpression lookahead) {
-            FgramReader.collectExpressions(lookahead.item, all);
-        } else if (expression is LabeledExpression labeled) {
-            FgramReader.collectExpressions(labeled.item, all);
-        }
-    }
-
-    static fun labelsOf(expression: GrammarExpression): Set<String> {
-        List<GrammarExpression> all = [];
-        FgramReader.collectExpressions(expression, all);
-        Set<String> labels = Set<String>();
-        for (part in all) {
-            if (part is LabeledExpression labeled) {
-                labels.add(labeled.label);
-            }
-        }
-        return labels;
     }
 
     // ---------------------------------------------------------------- characters
@@ -1309,7 +1220,7 @@ class FgramReader {
         return this.text.substring(start, this.position - start);
     }
 
-    /// At an identifier: whether it starts a new rule (`Name =`) or a recover line.
+    /// At an identifier: whether it starts a new rule (`Name =`, `Name /=`) or a recover line.
     fun startsNewRule(): Bool {
         Int saved = this.position;
         while (isNameCode(this.current())) {
@@ -1329,7 +1240,7 @@ class FgramReader {
     fun equalsFollows(): Bool {
         Int saved = this.position;
         this.skipInlineSpace();
-        Bool result = this.current() == 61 && this.peekCode(1) != 61;
+        Bool result = (this.current() == 61 && this.peekCode(1) != 61) || (this.current() == 47 && this.peekCode(1) == 61);
         this.position = saved;
         return result;
     }
@@ -1461,26 +1372,14 @@ class FgramReader {
 
     // ---------------------------------------------------------------- problems
 
-    /// The 1-based line of a position.
-    fun lineOf(position: Int): Int {
-        Int at = if (position < 0) 0 else if (position > this.codes.length) this.codes.length else position;
-        Int found = SourceText.binarySearch(this.lineStarts, at);
-        return if (found >= 0) found + 1 else -found - 1;
-    }
-
-    fun problemAt(position: Int, message: String) {
+    /// A problem at a position; in a template quoted there, about its splice number `splice`.
+    fun problemAt(position: Int, message: String, splice: Int = -1) {
         if (this.problems.length >= FgramLimits.maximumProblems) {
             return;
         }
-        Int line = this.lineOf(position);
+        Int line = this.source.lineOf(position);
         Int at = if (position < 0) 0 else position;
-        this.problems.add(FgramProblem(line, at - this.lineStarts[line - 1] + 1, message));
-    }
-
-    fun problemOnLine(line: Int, message: String) {
-        if (this.problems.length < FgramLimits.maximumProblems) {
-            this.problems.add(FgramProblem(line, 1, message));
-        }
+        this.problems.add(problemIn(this.source, line, at - this.source.lineStarts[line - 1] + 1, message, if (splice < 0) at else this.source.spliceAt(at, splice)));
     }
 
     /// Records the problem; the caller throws the answer, which ends the reading.

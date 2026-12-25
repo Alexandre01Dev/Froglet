@@ -3,12 +3,14 @@
 //
 // - C# throws a FgramException or an IOException; a GrammarFile holds the exception's text (`problem`), and the
 //   problems of a refused declaration one by one.
-// - The cache is asked with the file's text, not its size and time (Host/Files gives neither).
+// - The cache is asked with the texts of the grammar and of the files it reads, not their sizes and times (Host/Files
+//   gives neither): each reading asks for all of them, so that a build knows them as its inputs.
 // - `findLanguages` is given the folders of a folder: Host/FileSystem lists none (the frog's std.fs does). It is C#'s
 //   Find; FoldersFor, which reads the environment, is the caller's.
 // - Host/FileSystem cannot tell a symbolic link, so EnsureNoLinks only refuses a path outside its folder or missing.
 import Workbench.Declaration.{LanguageDeclaration};
-import Workbench.FgramReader.{readFgram, FgramReading, FgramProblem, FgramLimits};
+import Workbench.FgramAssembler.{readFgram};
+import Workbench.FgramReader.{FgramReading, FgramProblem, FgramLimits};
 import Workbench.JsonText.{JsonReader, JsonItem, JsonKind};
 import Workbench.TextTools.{relativeInclude, splitAt, isNameCode};
 import Host.Chars.{codeUnitsOf, utf8Bytes};
@@ -37,6 +39,8 @@ export class GrammarFile {
     var problem: String = "";
     /// The problems of a refused declaration, one by one; none when the file could not be reached.
     var problems: List<FgramProblem> = [];
+    /// What reading it gave, its files included; null for a data language.
+    var reading: FgramReading? = null;
 
     init(language: LanguageDeclaration?, problem: String) {
         this.language = language;
@@ -46,6 +50,7 @@ export class GrammarFile {
     static fun ofReading(reading: FgramReading): GrammarFile {
         GrammarFile made = GrammarFile(reading.declaration, if (reading.declaration == null) reading.message() else "");
         made.problems = reading.problems;
+        made.reading = reading;
         return made;
     }
 }
@@ -58,6 +63,21 @@ class CachedGrammar {
     init(text: String, grammar: GrammarFile) {
         this.text = text;
         this.grammar = grammar;
+    }
+
+    /// Whether the files the grammar reads hold the same texts, one that was missing being missing still.
+    fun isCurrent(): Bool {
+        FgramReading? reading = this.grammar.reading;
+        if (reading == null) {
+            return true;
+        }
+        for (path in reading.texts) {
+            FileText? file = readAllText(path);
+            if ((if (file == null) null else file.text) != reading.texts[path]) {
+                return false;
+            }
+        }
+        return true;
     }
 }
 
@@ -78,7 +98,7 @@ export fun localGrammar(root: String, module: String, extensions: List<String>):
             return GrammarFile(null, refused);
         }
     }
-    return loadGrammar(WorkbenchLanguageEntry(getFileNameWithoutExtension(module), getDirectoryName(path) ?? root, path, extensions));
+    return loadGrammar(WorkbenchLanguageEntry(getFileNameWithoutExtension(module), getDirectoryName(path) ?? root, path, extensions), root);
 }
 
 /// EnsureNoLinks: why `path` may not be read as a file of the folder `root`, null when it may.
@@ -97,8 +117,9 @@ fun pathProblem(root: String, path: String): String? {
     return null;
 }
 
-/// The declaration of an entry, read again only when its file changed.
-export fun loadGrammar(entry: WorkbenchLanguageEntry): GrammarFile {
+/// The declaration of an entry, read again only when its file changed or one that it reads. These are inside `root`, the
+/// language's folder when it is not given.
+export fun loadGrammar(entry: WorkbenchLanguageEntry, root: String? = null): GrammarFile {
     String id = getFileName(entry.grammarPath);
     if (dataLanguages().contains(id)) {
         LanguageDeclaration language = LanguageDeclaration(id, entry.folder, entry.extensions);
@@ -110,12 +131,12 @@ export fun loadGrammar(entry: WorkbenchLanguageEntry): GrammarFile {
     if (file == null) {
         return GrammarFile.ofReading(FgramReading(entry.grammarPath, null, [FgramProblem(1, 1, "the declaration file does not exist")]));
     }
-    String key = entry.grammarPath + "|" + entry.extensions.join("|");
+    String key = entry.grammarPath + "|" + (root ?? "") + "|" + entry.extensions.join("|");
     CachedGrammar? known = grammarCache.get(key);
-    if (known != null && known.text == file.text) {
+    if (known != null && known.text == file.text && known.isCurrent()) {
         return known.grammar;
     }
-    GrammarFile grammar = GrammarFile.ofReading(readFgram(file.text, getFullPath(entry.grammarPath), entry.folder, entry.extensions));
+    GrammarFile grammar = GrammarFile.ofReading(readFgram(file.text, getFullPath(entry.grammarPath), entry.folder, entry.extensions, root));
     grammarCache[key] = CachedGrammar(file.text, grammar);
     return grammar;
 }

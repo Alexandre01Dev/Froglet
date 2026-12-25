@@ -1,0 +1,902 @@
+// A grammar and the .fgram files it reads, put together: `include` with its replaced names and words, `without`,
+// `Rule /= …`, `extends`. Not a port of a C# file; `readFgram` has the name and the answers of FgramReader.cs's Read.
+import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, Template, TemplatePart, SplicePart, EachPart};
+import Workbench.FgramChecks.{FgramChecks, FgramParts};
+import Workbench.FgramReader.{FgramReading, FgramProblem, FgramLimits, FgramFile, FgramName, FgramLanguage, FgramBlock, FgramTokens, FgramRules, FgramLower, FgramInclude, FgramBinding, RecoverLine, problemIn, readFgramFile};
+import Workbench.FgramSource.{FgramSource};
+import Workbench.ShippedPieces.{shippedPiece};
+import Workbench.TextTools.{relativeInclude, splitAt};
+import Host.Chars.{codeUnitsOf, utf8Bytes};
+import Host.Files.{readAllText, FileText};
+import Host.FileSystem.{combine, getFullPath, getDirectoryName, getFileName};
+
+/// Reads a grammar, with the files it includes and extends, into a LanguageDeclaration, and refuses what a declaration
+/// may not hold: an unknown block or key, a pattern that would need backtracking, left recursion, a repetition of
+/// something that can match nothing, a name nothing declares, more than the caps allow. The files it reads are inside
+/// `root`, or shipped with frog; `folder`, the language's, is taken when there is no root.
+export fun readFgram(text: String, path: String, folder: String, extensions: List<String>, root: String? = null): FgramReading {
+    FgramReading reading = FgramReading(path, null, List<FgramProblem>());
+    FgramFile grammar = readFgramFile(text, path);
+    reading.files.add(grammar);
+    FgramAssembler assembler = FgramAssembler(reading, grammar.source, getFullPath(root ?? folder));
+    FgramParts parts = assembler.partsOf(grammar, folder, List<IncludeStep>());
+    assembler.finish(parts);
+    FgramLanguage? language = grammar.language;
+    if (language == null || reading.problems.length > 0) {
+        assembler.nameFiles();
+        return reading;
+    }
+    LanguageDeclaration made = LanguageDeclaration(language.id, folder, extensions);
+    made.version = language.version;
+    made.start = parts.start;
+    made.embedded = parts.embedded;
+    made.module = parts.moduleForm || !parts.embedded;
+    String? runtimePath = parts.runtimePath;
+    if (runtimePath != null) {
+        made.runtimePath = getFullPath(runtimePath);
+    }
+    made.rules = parts.rules;
+    for (rule in parts.recovers) {
+        made.recovers[rule] = parts.recovers[rule].until;
+    }
+    made.lowerings = parts.lowerings;
+    for (mode in parts.modes) {
+        List<TokenDeclaration> tokens = parts.modes[mode];
+        made.modes[mode] = ModeDeclaration(mode, tokens);
+        for (token in tokens) {
+            if (!made.tokensByName.containsKey(token.name)) {
+                made.tokensByName[token.name] = token;
+            }
+            String? literal = token.literal;
+            if (literal != null) {
+                made.literalTexts.add(literal);
+            }
+        }
+    }
+    reading.declaration = made;
+    return reading;
+}
+
+/// The pieces already read, by path: a piece that several languages include is read once.
+Map<String, FgramFile> piecesRead = {};
+
+/// An include being followed: its line, the file that line is in, and what of it served.
+class IncludeStep {
+    var line: FgramInclude;
+    var source: FgramSource;
+    var file: FgramFile;
+    /// The names and words it replaced (a word with a quote before it), and the files its `without` left out.
+    var used: Set<String>;
+    var leftOut: Set<String>;
+
+    init(line: FgramInclude, source: FgramSource, file: FgramFile) {
+        this.line = line;
+        this.source = source;
+        this.file = file;
+        this.used = Set<String>();
+        this.leftOut = Set<String>();
+    }
+}
+
+/// What the includes around a file make of its names and words: the closest include's braces first, then the outer ones.
+class Replacements {
+    var steps: List<IncludeStep> = [];
+    var isEmpty: Bool = true;
+    /// The names and words that change, a word with a quote before it.
+    var changed: Map<String, String> = {};
+
+    init(steps: List<IncludeStep>) {
+        this.steps = steps;
+        for (step in steps) {
+            this.isEmpty = this.isEmpty && step.line.bindings.length == 0;
+        }
+    }
+
+    fun replaced(text: String, isWord: Bool): String {
+        if (this.isEmpty) {
+            return text;
+        }
+        String mark = if (isWord) "\"" else "";
+        String? known = this.changed.get(mark + text);
+        if (known != null) {
+            return known;
+        }
+        String result = Replacements.through(this.steps, text, isWord);
+        if (result != text) {
+            this.changed[mark + text] = result;
+        }
+        return result;
+    }
+
+    /// `text` as the last of `steps` replaces it, then the one before...
+    static fun through(steps: List<IncludeStep>, text: String, isWord: Bool): String {
+        var result = text;
+        for (step in steps[::-1]) {
+            for (binding in step.line.bindings) {
+                if (binding.isWord == isWord && binding.from.text == result) {
+                    step.used.add((if (isWord) "\"" else "") + result);
+                    result = binding.to.text;
+                    break;
+                }
+            }
+        }
+        return result;
+    }
+
+    fun nameOf(name: String): String {
+        return this.replaced(name, false);
+    }
+
+    fun wordOf(word: String): String {
+        return this.replaced(word, true);
+    }
+
+    /// What tells a reading of a file from another: its names and words that change, and into what.
+    fun key(): String {
+        List<String> pairs = [];
+        for (name in this.changed) {
+            pairs.add(name + "\n" + this.changed[name]);
+        }
+        pairs.sort();
+        return pairs.join("\n\n");
+    }
+}
+
+/// A name a piece needs from the grammar, as the outermost include sees it (`name`) and after its braces (`bound`).
+class NeededName {
+    var name: String = "";
+    var bound: String = "";
+    var file: FgramSource;
+    var at: Int = 0;
+    var steps: List<IncludeStep> = [];
+
+    init(name: String, bound: String, file: FgramSource, at: Int, steps: List<IncludeStep>) {
+        this.name = name;
+        this.bound = bound;
+        this.file = file;
+        this.at = at;
+        this.steps = steps;
+    }
+}
+
+class FgramAssembler {
+    var reading: FgramReading;
+    var problems: List<FgramProblem>;
+    var grammar: FgramSource;
+    var root: String = "";
+    /// Each file already added, with what its names became: the same reading twice is one.
+    var added: Set<String>;
+    var reported: Set<String>;
+    var needed: List<NeededName> = [];
+    var includes: Int = 0;
+    var bytes: Int = 0;
+    /// A file is missing or cannot be read: what the others lack may be there.
+    var isIncomplete: Bool = false;
+
+    init(reading: FgramReading, grammar: FgramSource, root: String) {
+        this.reading = reading;
+        this.problems = reading.problems;
+        this.grammar = grammar;
+        this.root = root;
+        this.added = Set<String>();
+        this.reported = Set<String>();
+        this.takeProblems(reading.files[0]);
+    }
+
+    // ---------------------------------------------------------------- problems
+
+    fun problemAt(source: FgramSource, at: Int, message: String) {
+        // A line reached by two ways says once what is wrong.
+        String key = source.path + "|${at}|" + message;
+        if (this.problems.length >= FgramLimits.maximumProblems || this.reported.contains(key)) {
+            return;
+        }
+        this.reported.add(key);
+        Int line = source.lineOf(at);
+        this.problems.add(problemIn(source, line, at - source.lineStarts[line - 1] + 1, message, at));
+    }
+
+    fun takeProblems(file: FgramFile) {
+        for (problem in file.problems) {
+            this.isIncomplete = true;
+            if (this.problems.length < FgramLimits.maximumProblems) {
+                FgramProblem own = FgramProblem(problem.line, problem.column, problem.message);
+                own.source = problem.source;
+                own.start = problem.start;
+                own.length = problem.length;
+                this.problems.add(own);
+            }
+        }
+    }
+
+    /// A file as a message names it: its path from the grammar's folder.
+    fun shownName(source: FgramSource): String {
+        return if (source.isShipped) source.path else relativeInclude(getDirectoryName(this.grammar.path) ?? "", source.path);
+    }
+
+    /// Each problem says its file, when it is not the grammar's own.
+    fun nameFiles() {
+        for (problem in this.problems) {
+            FgramSource? source = problem.source;
+            if (source != null && source != this.grammar) {
+                problem.file = this.shownName(source);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- files
+
+    /// The text of a file, null when it is not there. What is looked for is kept: the grammar is read again when it changes.
+    fun textAt(path: String): String? {
+        if (!this.reading.texts.containsKey(path)) {
+            FileText? file = readAllText(path);
+            this.reading.texts[path] = if (file == null) null else file.text;
+        }
+        return this.reading.texts[path];
+    }
+
+    /// The file an include names, or null once a problem says why it cannot be read.
+    fun fileOf(line: FgramInclude, source: FgramSource): FgramFile? {
+        String path = line.path.text;
+        String? shipped = if (path.contains("/")) null else shippedPiece(path);
+        if (source.isShipped) {
+            if (shipped != null) {
+                return this.pieceFile(path, shipped, true, line, source);
+            }
+            this.problemAt(source, line.path.at, "frog ships no piece named \"" + path + "\"");
+            return null;
+        }
+        if (!path.endsWith(".fgram") || path.startsWith("/") || path.contains("\\") || path.contains(":")) {
+            this.problemAt(source, line.path.at, "\"" + path + "\" is not the path of a .fgram file, written with / from the folder of this one");
+            return null;
+        }
+        String full = getFullPath(combine(getDirectoryName(source.path) ?? "", path));
+        if (splitAt(relativeInclude(this.root, full), 47)[0] == "..") {
+            this.problemAt(source, line.path.at, "\"" + path + "\" is outside the folder of the project, or of the language");
+            return null;
+        }
+        String? text = this.textAt(full);
+        if (text != null) {
+            return this.pieceFile(full, text, false, line, source);
+        }
+        if (shipped != null) {
+            return this.pieceFile(path, shipped, true, line, source);
+        }
+        this.problemAt(source, line.path.at, "the file \"" + path + "\" does not exist" + (if (path.contains("/")) "" else ", and frog ships no piece of that name"));
+        return null;
+    }
+
+    fun pieceFile(path: String, text: String, isShipped: Bool, line: FgramInclude, source: FgramSource): FgramFile? {
+        for (known in this.reading.files) {
+            if (known.source.path == path) {
+                return known;
+            }
+        }
+        this.bytes += utf8Bytes(text).length;
+        if (this.reading.files.length >= FgramLimits.maximumFiles || this.bytes > FgramLimits.maximumAllBytes) {
+            this.problemAt(source, line.path.at, "the grammar reads more than ${FgramLimits.maximumFiles} files, or more than ${FgramLimits.maximumAllBytes} bytes");
+            return null;
+        }
+        FgramFile? before = piecesRead.get(path);
+        FgramFile file = if (before != null && before.source.text == text) before else readFgramFile(text, path, isShipped);
+        piecesRead[path] = file;
+        this.reading.files.add(file);
+        this.takeProblems(file);
+        return file;
+    }
+
+    /// Whether a `without` of an include around this one leaves it out.
+    fun isLeftOut(line: FgramInclude, source: FgramSource, steps: List<IncludeStep>): Bool {
+        var found = false;
+        String path = line.path.text;
+        for (step in steps) {
+            for (left in step.line.without) {
+                var isSame = left.text == path || left.text == getFileName(path);
+                if (!isSame && left.text.contains("/") && !source.isShipped && !step.source.isShipped) {
+                    isSame = getFullPath(combine(getDirectoryName(step.source.path) ?? "", left.text)) == getFullPath(combine(getDirectoryName(source.path) ?? "", path));
+                }
+                if (isSame) {
+                    step.leftOut.add(left.text);
+                    found = true;
+                }
+            }
+        }
+        return found;
+    }
+
+    /// The file an include reads, ready to be added, or null.
+    fun open(line: FgramInclude, source: FgramSource, steps: List<IncludeStep>): IncludeStep? {
+        this.includes += 1;
+        if (this.includes > FgramLimits.maximumIncludes || steps.length >= FgramLimits.maximumDepth) {
+            this.isIncomplete = true;
+            this.problemAt(source, line.path.at, "includes nest deeper than ${FgramLimits.maximumDepth} files, or there are more than ${FgramLimits.maximumIncludes} to follow");
+            return null;
+        }
+        FgramFile? file = this.fileOf(line, source);
+        if (file == null) {
+            this.isIncomplete = true;
+            return null;
+        }
+        List<String> chain = [];
+        for (around in steps) {
+            chain.add(this.shownName(around.source));
+        }
+        chain.add(this.shownName(source));
+        String name = this.shownName(file.source);
+        Int first = chain.indexOf(name);
+        if (first >= 0) {
+            chain.add(name);
+            this.isIncomplete = true;
+            this.problemAt(source, line.path.at, "these files include each other: " + chain[first:].join(" -> "));
+            return null;
+        }
+        return IncludeStep(line, source, file);
+    }
+
+    static fun andThen(steps: List<IncludeStep>, step: IncludeStep): List<IncludeStep> {
+        List<IncludeStep> longer = steps[:];
+        longer.add(step);
+        return longer;
+    }
+
+    // ---------------------------------------------------------------- what a file declares
+
+    /// What a grammar declares, with the files it includes, over what it extends. `folder` holds its runtime.
+    fun partsOf(file: FgramFile, folder: String, steps: List<IncludeStep>): FgramParts {
+        FgramParts parts = FgramParts();
+        FgramLanguage? language = file.language;
+        if (language != null) {
+            FgramName? start = language.start;
+            if (start != null) {
+                parts.start = Replacements(steps).nameOf(start.text);
+                parts.startAt = start.at;
+            }
+            FgramName? runtime = language.runtime;
+            if (runtime != null) {
+                parts.runtime = runtime.text;
+                parts.runtimePath = combine(folder, runtime.text);
+            }
+            parts.embedded = language.embedded;
+            parts.moduleForm = language.moduleForm;
+        }
+        this.addFile(file, steps, parts);
+        FgramInclude? base = file.base;
+        IncludeStep? step = if (base == null) null else this.open(base, file.source, steps);
+        if (step != null) {
+            FgramParts under = this.partsOf(step.file, getDirectoryName(step.file.source.path) ?? "", FgramAssembler.andThen(steps, step));
+            this.checkServed(step);
+            this.putUnder(parts, under);
+        }
+        return parts;
+    }
+
+    fun addFile(file: FgramFile, steps: List<IncludeStep>, parts: FgramParts) {
+        Replacements replacements = Replacements(steps);
+        List<FgramBlock> blocks = if (replacements.isEmpty) file.blocks else this.replacedBlocks(file, replacements);
+        for (need in file.needs) {
+            String name = if (steps.length < 2) need.text else Replacements.through(steps[1:], need.text, false);
+            this.needed.add(NeededName(name, replacements.nameOf(need.text), file.source, need.at, steps));
+        }
+        String key = file.source.path + "\n" + replacements.key();
+        Bool isNew = !this.added.contains(key);
+        this.added.add(key);
+        for (block in blocks) {
+            if (block is FgramInclude line) {
+                this.follow(line, file.source, steps, parts);
+            } else if (!isNew) {
+                continue;
+            } else if (block is FgramTokens tokens) {
+                this.addTokens(tokens, parts);
+            } else if (block is FgramRules rules) {
+                this.addRules(rules, parts);
+            } else if (block is FgramLower lower) {
+                for (template in lower.templates) {
+                    Template? other = parts.lowerings.get(template.owner);
+                    if (other != null) {
+                        this.declaredTwice("'" + template.owner + "' is lowered", template.source, template.at, other.source);
+                    } else {
+                        parts.lowerings[template.owner] = template;
+                    }
+                }
+            }
+        }
+    }
+
+    fun follow(line: FgramInclude, source: FgramSource, steps: List<IncludeStep>, parts: FgramParts) {
+        if (this.isLeftOut(line, source, steps)) {
+            return;
+        }
+        IncludeStep? step = this.open(line, source, steps);
+        if (step == null) {
+            return;
+        }
+        if (step.file.language != null) {
+            this.isIncomplete = true;
+            this.problemAt(source, line.path.at, "\"" + line.path.text + "\" has a language block, it is a grammar and not a piece: extends reads one");
+            return;
+        }
+        FgramInclude? base = step.file.base;
+        if (base != null) {
+            this.problemAt(step.file.source, base.path.at, "a piece does not extend another file, only a grammar does");
+        }
+        this.addFile(step.file, FgramAssembler.andThen(steps, step), parts);
+        this.checkServed(step);
+    }
+
+    /// Refuses a replacement or a `without` that served for nothing: a name written wrong must not pass unseen.
+    fun checkServed(step: IncludeStep) {
+        if (this.isIncomplete) {
+            return;
+        }
+        for (binding in step.line.bindings) {
+            if (!step.used.contains((if (binding.isWord) "\"" else "") + binding.from.text)) {
+                this.problemAt(step.source, binding.from.at, step.line.path.text + " has no " + (if (binding.isWord) "word \"" + binding.from.text + "\"" else "rule or token named '" + binding.from.text + "'") + " to replace");
+            }
+        }
+        for (left in step.line.without) {
+            if (!step.leftOut.contains(left.text)) {
+                this.problemAt(step.source, left.at, "nothing that " + step.line.path.text + " reads includes \"" + left.text + "\"");
+            }
+        }
+    }
+
+    fun declaredTwice(what: String, source: FgramSource?, at: Int, other: FgramSource?) {
+        FgramSource here = source ?? this.grammar;
+        FgramSource there = other ?? this.grammar;
+        this.problemAt(here, at, if (here == there) what + " twice: " + this.shownName(here) + " is read twice with other replacements" else what + " in both " + this.shownName(there) + " and " + this.shownName(here));
+    }
+
+    fun addTokens(block: FgramTokens, parts: FgramParts) {
+        List<TokenDeclaration>? found = parts.modes.get(block.mode);
+        if (found == null) {
+            parts.modes[block.mode] = block.tokens[:];
+            return;
+        }
+        List<TokenDeclaration> tokens = found;
+        // The tokens of other files; one file may read a name in two ways.
+        Int before = tokens.length;
+        for (token in block.tokens) {
+            TokenDeclaration? other = null;
+            var isKnown = false;
+            for (earlier in tokens[0:before]) {
+                if (earlier.name == token.name) {
+                    isKnown = isKnown || FgramAssembler.isSameToken(earlier, token);
+                    other = earlier;
+                }
+            }
+            if (other != null && !isKnown) {
+                this.declaredTwice("the token '" + token.name + "' is declared differently", token.source, token.at, other.source);
+            } else if (!isKnown) {
+                tokens.add(token);
+            }
+        }
+    }
+
+    static fun isSameToken(one: TokenDeclaration, other: TokenDeclaration): Bool {
+        return one.literal == other.literal && one.patternText == other.patternText && one.written == other.written && one.skip == other.skip &&
+            one.semanticType == other.semanticType && one.completionLanguage == other.completionLanguage && FgramAssembler.isSameAction(one, other);
+    }
+
+    static fun isSameAction(one: TokenDeclaration, other: TokenDeclaration): Bool {
+        return one.action == other.action && one.target == other.target && one.until == other.until;
+    }
+
+    fun addRules(block: FgramRules, parts: FgramParts) {
+        for (rule in block.rules) {
+            RuleDeclaration? other = parts.rules.get(rule.name);
+            if (rule.adds) {
+                FgramAssembler.addAlternatives(parts, rule);
+            } else if (other != null) {
+                this.declaredTwice("the rule '" + rule.name + "' is declared", rule.source, rule.at, other.source);
+            } else {
+                parts.rules[rule.name] = rule;
+            }
+        }
+        for (recover in block.recovers) {
+            RecoverLine? other = parts.recovers.get(recover.rule);
+            if (other != null && other.source != recover.source && other.until != recover.until) {
+                this.declaredTwice("the rule '" + recover.rule + "' recovers differently", recover.source, recover.at, other.source);
+            } else {
+                parts.recovers[recover.rule] = recover;
+            }
+        }
+    }
+
+    static fun addAlternatives(parts: FgramParts, rule: RuleDeclaration) {
+        List<RuleDeclaration>? known = parts.additions.get(rule.name);
+        if (known == null) {
+            parts.additions[rule.name] = [rule];
+        } else {
+            known.add(rule);
+        }
+    }
+
+    /// `base`, what a grammar extends, under what it declares itself.
+    fun putUnder(parts: FgramParts, base: FgramParts) {
+        if (parts.start == "") {
+            parts.start = base.start;
+        }
+        if (parts.runtime == null) {
+            parts.runtime = base.runtime;
+            parts.runtimePath = base.runtimePath;
+        }
+        if (!parts.embedded && !parts.moduleForm) {
+            parts.embedded = base.embedded;
+            parts.moduleForm = base.moduleForm;
+        }
+        for (mode in base.modes) {
+            List<TokenDeclaration>? own = parts.modes.get(mode);
+            if (own == null) {
+                parts.modes[mode] = base.modes[mode];
+                continue;
+            }
+            Set<String> names = Set<String>();
+            for (token in own) {
+                names.add(token.name);
+            }
+            for (token in base.modes[mode]) {
+                if (!names.contains(token.name)) {
+                    own.add(token);
+                }
+            }
+        }
+        for (name in base.additions) {
+            if (!parts.rules.containsKey(name)) {
+                for (rule in base.additions[name]) {
+                    FgramAssembler.addAlternatives(parts, rule);
+                }
+            }
+        }
+        for (name in base.rules) {
+            if (!parts.rules.containsKey(name)) {
+                parts.rules[name] = base.rules[name];
+            }
+        }
+        for (rule in base.recovers) {
+            if (!parts.recovers.containsKey(rule)) {
+                parts.recovers[rule] = base.recovers[rule];
+            }
+        }
+        for (owner in base.lowerings) {
+            if (!parts.lowerings.containsKey(owner)) {
+                parts.lowerings[owner] = base.lowerings[owner];
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- replaced names and words
+
+    /// The blocks of a file, its names and words replaced.
+    fun replacedBlocks(file: FgramFile, replacements: Replacements): List<FgramBlock> {
+        List<FgramBlock> blocks = [];
+        for (block in file.blocks) {
+            if (block is FgramTokens tokens) {
+                FgramTokens made = FgramTokens(tokens.mode, tokens.at);
+                for (token in tokens.tokens) {
+                    made.tokens.add(this.replacedToken(token, replacements));
+                }
+                blocks.add(made);
+            } else if (block is FgramRules rules) {
+                FgramRules made = FgramRules();
+                for (rule in rules.rules) {
+                    made.rules.add(this.replacedRule(rule, replacements));
+                }
+                for (recover in rules.recovers) {
+                    String until = if (recover.isWord) replacements.wordOf(recover.until) else replacements.nameOf(recover.until);
+                    made.recovers.add(RecoverLine(replacements.nameOf(recover.rule), until, recover.isWord, recover.line, recover.source, recover.at));
+                }
+                blocks.add(made);
+            } else if (block is FgramLower lower) {
+                FgramLower made = FgramLower();
+                for (template in lower.templates) {
+                    made.templates.add(FgramAssembler.replacedTemplate(template, FgramAssembler.labelsOfRule(file, template.owner), replacements));
+                }
+                blocks.add(made);
+            } else {
+                blocks.add(block);
+            }
+        }
+        return blocks;
+    }
+
+    fun replacedToken(token: TokenDeclaration, replacements: Replacements): TokenDeclaration {
+        String name = replacements.nameOf(token.name);
+        String? literal = token.literal;
+        String? read = if (literal == null) null else replacements.wordOf(literal);
+        String? until = token.until;
+        String? closing = if (until == null) null else replacements.wordOf(until);
+        if (name == token.name && read == literal && closing == until) {
+            return token;
+        }
+        if (closing != null && closing.length != 1) {
+            this.problemAt(replacements.steps[0].source, replacements.steps[0].line.path.at, "'" + name + "' of " + this.shownName(token.source ?? this.grammar) + " reads Froglet until \"" + (until ?? "") + "\", which only another character can replace, not \"" + closing + "\"");
+        }
+        TokenDeclaration made = TokenDeclaration(name, read, token.pattern);
+        made.skip = token.skip;
+        made.isKeyword = token.isKeyword;
+        made.semanticType = token.semanticType;
+        made.completionLanguage = token.completionLanguage;
+        made.action = token.action;
+        made.target = token.target;
+        made.until = closing;
+        made.patternText = token.patternText;
+        made.written = if (read == literal) null else literal;
+        made.source = token.source;
+        made.at = token.at;
+        return made;
+    }
+
+    fun replacedRule(rule: RuleDeclaration, replacements: Replacements): RuleDeclaration {
+        String name = replacements.nameOf(rule.name);
+        Int first = codeUnitsOf(name)[0];
+        if (first < 65 || first > 90) {
+            this.problemAt(replacements.steps[0].source, replacements.steps[0].line.path.at, "'" + name + "' cannot replace the name of the rule '" + rule.name + "' of " + this.shownName(rule.source ?? this.grammar) + ": rules start with an upper-case letter");
+        }
+        RuleDeclaration made = RuleDeclaration(name, FgramAssembler.replacedExpression(rule.body, replacements), rule.annotations, rule.line);
+        made.adds = rule.adds;
+        made.source = rule.source;
+        made.at = rule.at;
+        return made;
+    }
+
+    static fun replacedExpression(expression: GrammarExpression, replacements: Replacements): GrammarExpression {
+        return FgramAssembler.withLeaves(expression, fun(leaf: GrammarExpression): GrammarExpression {
+            if (leaf is ReferenceExpression reference) {
+                String name = replacements.nameOf(reference.name);
+                return if (name == reference.name) leaf else FgramAssembler.referenceTo(name, reference.at, null);
+            }
+            if (leaf is LiteralExpression literal) {
+                String word = replacements.wordOf(literal.text);
+                return if (word == literal.text) leaf else FgramAssembler.literalOf(word, literal.at, literal.text);
+            }
+            return leaf;
+        });
+    }
+
+    static fun referenceTo(name: String, at: Int, written: String?): ReferenceExpression {
+        ReferenceExpression made = ReferenceExpression(name);
+        made.at = at;
+        made.written = written;
+        return made;
+    }
+
+    static fun literalOf(text: String, at: Int, written: String?): LiteralExpression {
+        LiteralExpression made = LiteralExpression(text);
+        made.at = at;
+        made.written = written;
+        return made;
+    }
+
+    /// The expression with each reference and literal in it replaced by what `change` answers.
+    static fun withLeaves(expression: GrammarExpression, change: fun(GrammarExpression): GrammarExpression): GrammarExpression {
+        if (expression is SequenceExpression sequence) {
+            return SequenceExpression(FgramAssembler.allWithLeaves(sequence.items, change));
+        }
+        if (expression is ChoiceExpression choice) {
+            return ChoiceExpression(FgramAssembler.allWithLeaves(choice.alternatives, change));
+        }
+        if (expression is RepeatExpression repetition) {
+            return RepeatExpression(FgramAssembler.withLeaves(repetition.item, change), repetition.minimum, repetition.unbounded);
+        }
+        if (expression is LookaheadExpression lookahead) {
+            return LookaheadExpression(FgramAssembler.withLeaves(lookahead.item, change), lookahead.positive);
+        }
+        if (expression is LabeledExpression labeled) {
+            LabeledExpression made = LabeledExpression(labeled.label, FgramAssembler.withLeaves(labeled.item, change));
+            made.at = labeled.at;
+            return made;
+        }
+        return change(expression);
+    }
+
+    static fun allWithLeaves(expressions: List<GrammarExpression>, change: fun(GrammarExpression): GrammarExpression): List<GrammarExpression> {
+        List<GrammarExpression> made = [];
+        for (expression in expressions) {
+            made.add(FgramAssembler.withLeaves(expression, change));
+        }
+        return made;
+    }
+
+    static fun labelsOfRule(file: FgramFile, name: String): Set<String> {
+        for (block in file.blocks) {
+            if (block is FgramRules rules) {
+                for (rule in rules.rules) {
+                    if (rule.name == name && !rule.adds) {
+                        return FgramChecks.labelsOf(rule.body);
+                    }
+                }
+            }
+        }
+        return Set<String>();
+    }
+
+    /// A path of a template starts with a label, or with the name of a rule.
+    static fun replacedTemplate(template: Template, labels: Set<String>, replacements: Replacements): Template {
+        List<TemplatePart> parts = [];
+        for (part in template.parts) {
+            if (part is SplicePart splice) {
+                parts.add(SplicePart(FgramAssembler.replacedPath(splice.path, labels, replacements), splice.transforms, splice.type));
+            } else if (part is EachPart each) {
+                parts.add(EachPart(FgramAssembler.replacedPath(each.path, labels, replacements), each.separator, each.empty));
+            } else {
+                parts.add(part);
+            }
+        }
+        Template made = Template(replacements.nameOf(template.owner), parts);
+        made.source = template.source;
+        made.at = template.at;
+        made.bodyAt = template.bodyAt;
+        return made;
+    }
+
+    static fun replacedPath(path: List<String>, labels: Set<String>, replacements: Replacements): List<String> {
+        if (labels.contains(path[0])) {
+            return path;
+        }
+        List<String> made = path[:];
+        made[0] = replacements.nameOf(path[0]);
+        return made;
+    }
+
+    // ---------------------------------------------------------------- the whole
+
+    /// Puts each rule and its added alternatives together, then checks the whole.
+    fun finish(parts: FgramParts) {
+        for (name in parts.additions) {
+            List<RuleDeclaration> written = parts.additions[name];
+            RuleDeclaration? own = parts.rules.get(name);
+            if (own != null) {
+                written.add(own);
+            }
+            RuleDeclaration last = written[written.length - 1];
+            List<GrammarExpression> alternatives = [];
+            for (rule in written) {
+                if (rule.body is ChoiceExpression choice) {
+                    for (alternative in choice.alternatives) {
+                        alternatives.add(alternative);
+                    }
+                } else {
+                    alternatives.add(rule.body);
+                }
+            }
+            GrammarExpression body = alternatives[0];
+            if (alternatives.length > 1) {
+                body = ChoiceExpression(alternatives);
+            }
+            RuleDeclaration made = RuleDeclaration(name, body, last.annotations, last.line);
+            made.source = last.source;
+            made.at = last.at;
+            made.parts = written;
+            parts.rules[name] = made;
+        }
+        if (this.problems.length > 0) {
+            return;
+        }
+        FgramFile grammar = this.reading.files[0];
+        if (grammar.language == null) {
+            this.problems.add(problemIn(this.grammar, 1, 1, "the file declares no language block", 0));
+            return;
+        }
+        if (parts.start == "") {
+            FgramInclude? base = grammar.base;
+            this.problemAt(this.grammar, if (base == null) 0 else base.path.at, "the language names its start rule (start = Rule): what it extends has none");
+            return;
+        }
+        Set<String> names = Set<String>();
+        var tokens = 0;
+        for (mode in parts.modes) {
+            tokens += parts.modes[mode].length;
+            for (token in parts.modes[mode]) {
+                names.add(token.name);
+            }
+        }
+        if (tokens > FgramLimits.maximumAllTokens || parts.rules.length > FgramLimits.maximumAllRules) {
+            this.problemAt(this.grammar, 0, "the grammar and the files it reads hold more than ${FgramLimits.maximumAllTokens} tokens or ${FgramLimits.maximumAllRules} rules");
+            return;
+        }
+        for (need in this.needed) {
+            if (!names.contains(need.bound) && !parts.rules.containsKey(need.bound)) {
+                this.reportNeed(need);
+            }
+        }
+        if (this.problems.length == 0) {
+            FgramChecks(parts, this.grammar, this.problems).checkDeclaration();
+        }
+        if (this.problems.length == 0 && this.reading.files.length > 1) {
+            this.joinTokens(parts);
+        }
+    }
+
+    /// Two files may read one text under two names (`"("` as OPEN here, as LEFT there): the lexer takes the first token,
+    /// so what names the second must accept the first. Refused when the two tokens do not do the same.
+    fun joinTokens(parts: FgramParts) {
+        Set<String> named = Set<String>();
+        for (name in parts.rules) {
+            List<GrammarExpression> all = [];
+            FgramChecks.collectExpressions(parts.rules[name].body, all);
+            for (expression in all) {
+                if (expression is ReferenceExpression reference) {
+                    named.add(reference.name);
+                }
+            }
+        }
+        for (rule in parts.recovers) {
+            named.add(parts.recovers[rule].until);
+        }
+        Map<String, Int> modes = {};
+        for (mode in parts.modes) {
+            for (token in parts.modes[mode]) {
+                modes[token.name] = (modes.get(token.name) ?? 0) + 1;
+            }
+        }
+        // By name of a token that is never read, the one read in its place.
+        Map<String, TokenDeclaration> readAs = {};
+        Map<String, String> words = {};
+        var isAnyChanged = false;
+        for (mode in parts.modes) {
+            Map<String, TokenDeclaration> byText = {};
+            for (token in parts.modes[mode]) {
+                isAnyChanged = isAnyChanged || token.written != null;
+                String? text = token.literal;
+                TokenDeclaration? first = if (text == null) null else byText.get(text);
+                if (text != null && first == null) {
+                    byText[text] = token;
+                }
+                Bool isLowered = parts.lowerings.containsKey(token.name);
+                if (text == null || first == null || first.name == token.name || first.source == token.source || !(named.contains(token.name) || isLowered)) {
+                    continue;
+                }
+                if (isLowered || parts.lowerings.containsKey(first.name) || first.skip != token.skip || !FgramAssembler.isSameAction(first, token) || (modes[token.name] > 1)) {
+                    FgramSource source = token.source ?? this.grammar;
+                    this.problemAt(source, token.at, "the token '" + token.name + "' is never read: '" + first.name + "' of " + this.shownName(first.source ?? this.grammar) + " reads \"" + text + "\" first, and the two do not do the same");
+                    return;
+                }
+                readAs[token.name] = first;
+                words[token.name] = token.written ?? text;
+            }
+        }
+        if (readAs.length == 0 && !isAnyChanged) {
+            return;
+        }
+        // Once a word is changed, each place says which one it writes: `when` may be `if` here and `when` there.
+        Map<String, RuleDeclaration> rules = {};
+        for (name in parts.rules) {
+            RuleDeclaration rule = parts.rules[name];
+            RuleDeclaration made = RuleDeclaration(name, FgramAssembler.withLeaves(rule.body, fun(leaf: GrammarExpression): GrammarExpression {
+                if (leaf is ReferenceExpression reference) {
+                    TokenDeclaration? first = readAs.get(reference.name);
+                    return if (first == null) leaf else FgramAssembler.referenceTo(first.name, reference.at, if (isAnyChanged) words[reference.name] else null);
+                }
+                if (leaf is LiteralExpression literal) {
+                    return if (isAnyChanged) FgramAssembler.literalOf(literal.text, literal.at, literal.written ?? literal.text) else leaf;
+                }
+                return leaf;
+            }), rule.annotations, rule.line);
+            made.parts = rule.writtenParts();
+            made.source = rule.source;
+            made.at = rule.at;
+            rules[name] = made;
+        }
+        parts.rules = rules;
+        Map<String, RecoverLine> recovers = {};
+        for (rule in parts.recovers) {
+            RecoverLine recover = parts.recovers[rule];
+            TokenDeclaration? first = if (recover.isWord) null else readAs.get(recover.until);
+            recovers[rule] = if (first == null) recover else RecoverLine(rule, first.name, false, recover.line, recover.source, recover.at);
+        }
+        parts.recovers = recovers;
+    }
+
+    /// The outermost include is where the author of the grammar can answer the need.
+    fun reportNeed(need: NeededName) {
+        if (need.steps.length == 0) {
+            this.problemAt(need.file, need.at, "no rule or token is named '" + need.name + "', which needs asks for");
+            return;
+        }
+        IncludeStep step = need.steps[0];
+        String path = step.line.path.text;
+        String word = if (step.file == this.reading.files[0]) "extends" else "include";
+        String why = if (need.name == need.bound) ": declare it, or bind it with " + word + " \"" + path + "\" { " + need.name + " = … }" else ", replaced here by '" + need.bound + "', which nothing declares";
+        this.problemAt(step.source, step.line.path.at, this.shownName(need.file) + " needs '" + need.name + "'" + why);
+    }
+}

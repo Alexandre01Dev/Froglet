@@ -15,6 +15,8 @@ export class CstElement {
     var node: CstNode? = null;
     /// The token's index, -1 for a node.
     var tokenIndex: Int = 0;
+    /// The word the lowering writes for this token (LiteralExpression.written).
+    var written: String? = null;
 
     init(label: String?, node: CstNode?, tokenIndex: Int) {
         this.label = label;
@@ -234,7 +236,7 @@ export class WorkbenchParser {
     fun evaluateCore(expression: GrammarExpression, position: Int, output: List<CstElement>, label: String?): Int {
         if (expression is ReferenceExpression reference) {
             if (!this.language.rules.containsKey(reference.name)) {
-                return this.matchTerminal(position, reference.name, false, output, label);
+                return this.matchTerminal(position, reference.name, false, output, label, reference.written);
             }
             RuleMatch match = this.matchRule(reference.name, position);
             if (match.end >= 0) {
@@ -243,7 +245,7 @@ export class WorkbenchParser {
             return match.end;
         }
         if (expression is LiteralExpression literal) {
-            return this.matchTerminal(position, literal.text, true, output, label);
+            return this.matchTerminal(position, literal.text, true, output, label, literal.written);
         }
         if (expression is SequenceExpression sequence) {
             return this.matchSequence(sequence, position, output, label);
@@ -304,7 +306,7 @@ export class WorkbenchParser {
         return current;
     }
 
-    fun matchTerminal(position: Int, terminal: String, isLiteral: Bool, output: List<CstElement>, label: String?): Int {
+    fun matchTerminal(position: Int, terminal: String, isLiteral: Bool, output: List<CstElement>, label: String?, written: String?): Int {
         if (position >= this.tokens.length) {
             return -1;
         }
@@ -331,7 +333,9 @@ export class WorkbenchParser {
         if (atEnd) {
             return position;
         }
-        output.add(CstElement(label, null, position));
+        CstElement element = CstElement(label, null, position);
+        element.written = written;
+        output.add(element);
         return position + 1;
     }
 

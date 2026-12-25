@@ -1,0 +1,559 @@
+%%% case include, needs and added alternatives
+%%% file grammar.fgram
+language mini { start = File }
+include "pieces/if.fgram"
+include "pieces/while.fgram"
+tokens {
+    skip ws = /[ \n]+/
+    token NUMBER = /[0-9]+/
+    token ID = /[a-z]+/
+    keywords ";" "{" "}"
+}
+rules {
+    File = steps:Statement+ EOF
+    Statement = Call
+    Call = name:ID ";"
+    Condition = ID / NUMBER
+    Block = "{" steps:Statement* "}"
+}
+lower {
+    File = """{each steps sep "\n"}"""
+    Block = """{ {each steps sep " "} }"""
+    Call = "{name}();"
+}
+%%% file pieces/if.fgram
+needs Condition, Block
+tokens { keywords "if" "else" as keyword }
+rules {
+    Statement /= If
+    If = "if" test:Condition then:Block other:Else?
+    Else = "else" then:(If / Block)
+}
+lower {
+    If = "if ({test}) {then}{other}"
+    Else = " else {then}"
+}
+%%% file pieces/while.fgram
+needs Condition, Block
+tokens { keywords "while" as keyword }
+rules {
+    Statement /= While
+    While = "while" test:Condition body:Block
+}
+lower { While = "while ({test}) {body}" }
+%%% input
+if a { b; } else if 1 { }
+while a { if b { c; } }
+%%% lowered
+if (a) { b(); } else if (1) {  }
+while (a) { if (b) { c(); } }
+%%% case added alternatives come first, in the order they are read
+%%% file grammar.fgram
+language mini { start = File }
+tokens {
+    token A = "a"
+    token B = "b"
+}
+rules { Item = Own   Own = last:A }
+include "one.fgram"
+include "two.fgram"
+rules { File = items:Item+ EOF }
+lower { Own = "own;" }
+%%% file one.fgram
+rules { Item /= One / OneMore   One = A B B   OneMore = A B }
+lower { One = "one;" OneMore = "more;" }
+%%% file two.fgram
+rules { Item /= Two   Two = A B }
+lower { Two = "two;" }
+%%% input
+abbabaab
+%%% lowered
+one;more;own;more;
+%%% case a rule made of additions alone
+%%% file grammar.fgram
+language mini { start = File }
+tokens {
+    token A = "a"
+    token B = "b"
+}
+include "one.fgram"
+include "two.fgram"
+rules { File = items:Item+ EOF }
+lower { File = """{each items sep ","}""" }
+%%% file one.fgram
+rules { Item /= One   One = A B }
+lower { One = "one" }
+%%% file two.fgram
+rules { Item /= Two / A   Two = A B B }
+lower { Two = "two" A = "a" }
+%%% input
+abaabab
+%%% lowered
+one,a,one,one
+%%% case a missing need
+%%% file grammar.fgram
+language mini { start = File }
+include "pieces/if.fgram"
+tokens { token ID = /[a-z]+/ }
+rules { File = Statement+ EOF }
+%%% file pieces/if.fgram
+needs Condition
+rules { Statement /= ID Condition }
+%%% problems
+2:9: pieces/if.fgram needs 'Condition': declare it, or bind it with include "pieces/if.fgram" { Condition = … }
+%%% spans
+"pieces/if.fgram"
+%%% case a need of a piece below is answered at the grammar's include
+%%% file grammar.fgram
+language mini { start = File }
+include "all.fgram"
+tokens { token ID = /[a-z]+/ }
+rules { File = Statement+ EOF }
+%%% file all.fgram
+include "if.fgram" { Condition = Test }
+%%% file if.fgram
+needs Condition
+rules { Statement /= ID Condition }
+%%% problems
+2:9: if.fgram needs 'Test': declare it, or bind it with include "all.fgram" { Test = … }
+%%% case a need bound to nothing
+%%% file grammar.fgram
+language mini { start = File }
+include "if.fgram" { Condition = Calc }
+tokens { token ID = /[a-z]+/ }
+rules { File = Statement+ EOF }
+%%% file if.fgram
+needs Condition
+rules { Statement /= ID Condition }
+%%% problems
+2:9: if.fgram needs 'Condition', replaced here by 'Calc', which nothing declares
+%%% case replaced names
+%%% file grammar.fgram
+language mini { start = File }
+include "pair.fgram" { Pair = Couple   Item = Value   COMMA = SEMI   Holder = Box }
+tokens {
+    skip ws = / +/
+    token ID = /[a-z]+/
+    token SEMI = ";"
+}
+rules { File = boxes:Box+ EOF   Value = ID   Couple /= Value }
+lower { File = """{each boxes sep " "}""" }
+%%% file pair.fgram
+needs Item, COMMA
+tokens {
+    token OPEN = "<"
+    token CLOSE = ">"
+}
+rules {
+    Holder = OPEN tag:ID pair:Pair CLOSE
+    Pair /= left:Item COMMA right:Item
+    recover Holder until CLOSE
+}
+lower { Holder = "{pair}" Pair = "[{Holder.tag} {left} {right}]" ID = "{text}!" }
+%%% input
+<t a;b> <u c;d>
+%%% lowered
+[t! a! b!] [u! c! d!]
+%%% case replaced words are written as the piece's own
+%%% file grammar.fgram
+language mini { start = File }
+include "if.fgram" { "if" = "when"   "else" = "otherwise"   ":" = "then" }
+tokens {
+    skip ws = / +/
+    token ID = /[a-z]+/
+    token END = "."
+}
+rules { File = steps:If+ EOF }
+%%% file if.fgram
+tokens {
+    keywords "if" "else" as keyword
+    token COLON = ":"
+}
+rules { If = "if" ID COLON ID Else? "."   Else = "else" ID }
+%%% input
+when a then b otherwise c. when d then e.
+%%% lowered
+ifa:belsec.ifd:e.
+%%% map
+0+2 0+4
+2+1 5+1 =
+3+1 7+4
+4+1 12+1 =
+5+4 14+9
+9+1 24+1 =
+10+1 25+1 =
+11+2 27+4
+13+1 32+1 =
+14+1 34+4
+15+1 39+1 =
+16+1 40+1 =
+%%% case one word for two pieces, each written as its own
+%%% file grammar.fgram
+language mini { start = File }
+include "if.fgram" { "if" = "when" }
+include "match.fgram" { "match" = "when" }
+tokens {
+    skip ws = / +/
+    token ID = /[a-z]+/
+    token OPEN = "{"
+    token WHEN = "when"
+    token BANG = "!"
+}
+rules { File = steps:(Match / If / Own)+ EOF   Own = WHEN BANG }
+lower { File = """{each steps sep " "}""" }
+%%% file if.fgram
+tokens { keywords "if" }
+rules { If = "if" ID }
+%%% file match.fgram
+tokens { token MATCH = "match" }
+rules { Match = MATCH ID "{" }
+%%% input
+when a when b { when !
+%%% lowered
+ifa matchb{ when!
+%%% case a word replaced twice, from the inside out
+%%% file grammar.fgram
+language mini { start = File }
+include "middle.fgram" { "when" = "si" "end" = "fin" }
+tokens {
+    skip ws = / +/
+    token ID = /[a-z]+/
+}
+rules { File = If+ EOF }
+%%% file middle.fgram
+include "if.fgram" { "if" = "when" }
+%%% file if.fgram
+tokens {
+    token END = "end"
+    keywords "if"
+}
+rules { If = "if" ID "end" }
+%%% input
+si a fin
+%%% lowered
+ifaend
+%%% case the text that closes Froglet follows its token
+%%% file grammar.fgram
+language mini { start = File }
+include "say.fgram" { ";" = "." }
+rules { File = steps:Say+ EOF }
+%%% file say.fgram
+tokens {
+    skip ws = /[ \n]+/
+    token SAY = "say" push froglet.expression until ";"
+    token END = ";"
+}
+rules { Say = SAY value:froglet.expression END }
+lower { Say = "print({value});" }
+%%% input
+say 1 + 2.
+%%% lowered
+print(1 + 2);
+%%% case the text that closes Froglet stays one character
+%%% file grammar.fgram
+language mini { start = File }
+include "say.fgram" { ";" = "done" }
+rules { File = steps:Say+ EOF }
+%%% file say.fgram
+tokens {
+    token SAY = "say" push froglet.expression until ";"
+    token END = ";"
+}
+rules { Say = SAY value:froglet.expression END }
+%%% problems
+2:9: 'SAY' of say.fgram reads Froglet until ";", which only another character can replace, not "done"
+%%% case a name and a word that the piece does not have
+%%% file grammar.fgram
+language mini { start = File }
+include "if.fgram" { Condtion = File "whle" = "loop" "if" = "when" }
+tokens { token ID = /[a-z]+/ }
+rules { File = If+ EOF }
+%%% file if.fgram
+tokens { keywords "if" }
+rules { If = "if" ID }
+%%% problems
+2:22: if.fgram has no rule or token named 'Condtion' to replace
+2:38: if.fgram has no word "whle" to replace
+%%% spans
+Condtion
+"whle"
+%%% case a word is replaced by a word
+%%% file grammar.fgram
+language mini { start = File }
+include "if.fgram" { "if" = When }
+%%% file if.fgram
+tokens { keywords "if" }
+%%% problems
+2:29: a quoted word is replaced by a quoted word
+%%% case replaced twice
+%%% file grammar.fgram
+language mini { start = File }
+include "if.fgram" { "if" = "a" "if" = "b" "else" = "" }
+%%% file if.fgram
+tokens { keywords "if" "else" }
+%%% problems
+2:33: 'if' is replaced twice
+2:53: a word is not empty
+%%% case a rule keeps an upper-case name
+%%% file grammar.fgram
+language mini { start = File }
+include "if.fgram" { If = when }
+tokens { token ID = /[a-z]+/ }
+rules { File = ID EOF }
+%%% file if.fgram
+rules { If = ID }
+%%% problems
+2:9: 'when' cannot replace the name of the rule 'If' of if.fgram: rules start with an upper-case letter
+%%% case without
+%%% file grammar.fgram
+language mini { start = File }
+include "all.fgram" without "while.fgram", "more/for.fgram"
+tokens { token ID = /[a-z]+/ }
+rules { File = Statement+ EOF }
+%%% file all.fgram
+include "if.fgram"
+include "while.fgram"
+include "more/for.fgram"
+%%% file if.fgram
+rules { Statement /= ID }
+%%% file while.fgram
+rules { Statement /= Missing }
+%%% file more/for.fgram
+rules { Statement /= MissingToo }
+%%% input
+ab
+%%% lowered
+ab
+%%% case without something that is not there
+%%% file grammar.fgram
+language mini { start = File }
+include "all.fgram" without "whle.fgram"
+tokens { token ID = /[a-z]+/ }
+rules { File = Statement+ EOF }
+%%% file all.fgram
+rules { Statement /= ID }
+%%% problems
+2:29: nothing that all.fgram reads includes "whle.fgram"
+%%% spans
+"whle.fgram"
+%%% case one piece reached by two ways is read once
+%%% file grammar.fgram
+language mini { start = File }
+include "if.fgram" { "if" = "when" }
+include "while.fgram" { "while" = "loop" }
+include "block.fgram"
+tokens {
+    skip ws = / +/
+    token ID = /[a-z]+/
+}
+rules { File = Statement+ EOF   Statement = ID }
+%%% file if.fgram
+include "block.fgram"
+tokens { keywords "if" }
+rules { Statement /= If   If = "if" Block }
+%%% file while.fgram
+include "block.fgram"
+tokens { keywords "while" }
+rules { Statement /= While   While = "while" Block }
+%%% file block.fgram
+tokens { keywords "{" "}" }
+rules { Block = "{" Statement* "}" }
+lower { Block = "(b)" }
+%%% input
+when { a loop { b } }
+%%% lowered
+if(b)
+%%% case one piece read twice for two names
+%%% file grammar.fgram
+language mini { start = File }
+include "chain.fgram" { Chain = Sum      Part = Product  "+" = "plus" }
+include "chain.fgram" { Chain = Product  Part = NUMBER   "+" = "times"  PLUS = TIMES }
+tokens {
+    skip ws = / +/
+    token NUMBER = /[0-9]+/
+}
+rules { File = Sum EOF }
+lower { TIMES = "*" }
+%%% file chain.fgram
+needs Part
+tokens { token PLUS = "+" }
+rules { Chain = first:Part more:More*   More = PLUS value:Part }
+%%% problems
+chain.fgram:3:41: the rule 'More' is declared twice: chain.fgram is read twice with other replacements
+%%% case a cycle
+%%% file grammar.fgram
+language mini { start = File }
+include "a.fgram"
+%%% file a.fgram
+include "b.fgram"
+%%% file b.fgram
+include "a.fgram"
+%%% problems
+b.fgram:1:9: these files include each other: a.fgram -> b.fgram -> a.fgram
+%%% case a file declares a token otherwise
+%%% file grammar.fgram
+language mini { start = File }
+include "numbers.fgram"
+tokens {
+    token NUMBER = /[0-9a-f]+/
+    token ID = /[a-z]+/
+}
+rules { File = NUMBER EOF }
+%%% file numbers.fgram
+tokens {
+    token NUMBER = /[0-9]+/
+    token ID = /[a-z]+/
+}
+%%% problems
+4:11: the token 'NUMBER' is declared differently in both numbers.fgram and grammar.fgram
+%%% case a rule and a template declared by two files
+%%% file grammar.fgram
+language mini { start = File }
+include "one.fgram"
+tokens { token ID = /[a-z]+/ }
+rules { File = ID EOF }
+lower { File = "a" }
+%%% file one.fgram
+rules { File = ID }
+lower { File = "b" }
+%%% problems
+4:9: the rule 'File' is declared in both one.fgram and grammar.fgram
+5:9: 'File' is lowered in both one.fgram and grammar.fgram
+%%% case a text that two files name, read by both
+%%% file grammar.fgram
+language mini { start = File }
+include "call.fgram"
+tokens {
+    skip ws = / +/
+    token ID = /[a-z]+/
+    token LEFT = "("
+    token RIGHT = ")"
+}
+rules { File = items:Item+ EOF   Item = Call / Group   Group = LEFT name:ID RIGHT }
+lower { Group = "<{name}>" }
+%%% file call.fgram
+tokens {
+    token OPEN = "("
+    token CLOSE = ")"
+}
+rules { Call = ID OPEN CLOSE }
+%%% input
+a() (b)
+%%% lowered
+a()<b>
+%%% case a text that two files name and do not treat alike
+%%% file grammar.fgram
+language mini { start = File }
+include "call.fgram"
+tokens {
+    skip ws = / +/
+    token ID = /[a-z]+/
+    token LEFT = "(" push froglet.expression until ")"
+    token RIGHT = ")"
+}
+rules { File = Call / LEFT froglet.expression RIGHT }
+%%% file call.fgram
+tokens {
+    token OPEN = "("
+    token CLOSE = ")"
+}
+rules { Call = ID OPEN CLOSE }
+%%% problems
+6:11: the token 'LEFT' is never read: 'OPEN' of call.fgram reads "(" first, and the two do not do the same
+%%% case a mode of several files
+%%% file grammar.fgram
+language mini { start = File }
+include "text.fgram"
+tokens { token ID = /[a-z]+/ }
+mode text { token DOLLAR = "$" }
+rules { File = (ID / Text)+ EOF   Text = QUOTE parts:(WORD / DOLLAR)* QUOTE }
+lower { DOLLAR = "S" }
+%%% file text.fgram
+tokens { token QUOTE = "'" push text }
+mode text {
+    token WORD = /[a-z ]+/
+    token QUOTE = "'" pop
+}
+%%% input
+a'b $c'd
+%%% lowered
+a'b Sc'd
+%%% case a grammar is no piece
+%%% file grammar.fgram
+language mini { start = File }
+include "other.fgram"
+%%% file other.fgram
+language other { start = File }
+%%% problems
+2:9: "other.fgram" has a language block, it is a grammar and not a piece: extends reads one
+%%% case a problem in a piece says its file
+%%% file grammar.fgram
+language mini { start = File }
+include "pieces/if.fgram"
+tokens { token ID = /[a-z]+/ }
+rules { File = If EOF }
+%%% file pieces/if.fgram
+rules {
+    If = "if" ID Conditon
+}
+%%% problems
+pieces/if.fgram:2:1: in rule 'If': no token reads "if"
+pieces/if.fgram:2:1: in rule 'If': 'Conditon' is neither a rule nor a token
+%%% spans
+pieces/if.fgram: "if"
+pieces/if.fgram: Conditon
+%%% case a syntax problem in a piece says its file
+%%% file grammar.fgram
+language mini { start = File }
+include "if.fgram" { "nothing" = "something" }
+tokens { token ID = /[a-z]+/ }
+%%% file if.fgram
+needs Anything
+rules {
+    If = ID ? *
+    Else = )
+}
+%%% problems
+if.fgram:4:12: an expression is expected here
+%%% case paths of an include
+%%% file grammar.fgram
+language mini { start = File }
+include "../../outside.fgram"
+include "/etc/hosts.fgram"
+include "notes.txt"
+include "pieces/none.fgram"
+include "none.fgram"
+%%% problems
+2:9: "../../outside.fgram" is outside the folder of the project, or of the language
+3:9: "/etc/hosts.fgram" is not the path of a .fgram file, written with / from the folder of this one
+4:9: "notes.txt" is not the path of a .fgram file, written with / from the folder of this one
+5:9: the file "pieces/none.fgram" does not exist
+6:9: the file "none.fgram" does not exist, and frog ships no piece of that name
+%%% case a grammar below the project includes a file above it
+%%% root .
+%%% grammar languages/mini.fgram
+%%% file languages/mini.fgram
+language mini { start = File }
+include "../shared/word.fgram"
+rules { File = WORD EOF }
+%%% file shared/word.fgram
+tokens { token WORD = /[a-z]+/ }
+%%% input
+ab
+%%% lowered
+ab
+%%% case annotations stay with the rule
+%%% file grammar.fgram
+language mini { start = File }
+tokens { token ID = /[a-z]+/ }
+rules {
+    File = ID EOF
+    File /= name:ID ID @define(thing, name)
+}
+%%% problems
+5:24: an annotation goes with the rule's own '=', not with alternatives added to it
+%%% case the kernel key is reserved
+%%% file grammar.fgram
+language mini { start = File kernel = "mini.flet" }
+%%% problems
+1:30: the kernel key is not implemented by this version of the workbench

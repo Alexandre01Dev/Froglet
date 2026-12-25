@@ -110,7 +110,7 @@ export class WorkbenchLowerer {
         if (node != null) {
             this.lowerNode(node);
         } else {
-            this.lowerToken(element.tokenIndex, context);
+            this.lowerToken(element, context);
         }
     }
 
@@ -140,8 +140,8 @@ export class WorkbenchLowerer {
         this.openNodes.remove(node.number);
     }
 
-    fun lowerToken(index: Int, context: CstNode) {
-        WorkbenchToken token = this.tokens[index];
+    fun lowerToken(element: CstElement, context: CstNode) {
+        WorkbenchToken token = this.tokens[element.tokenIndex];
         if (token.kind == WorkbenchTokenKind.Froglet) {
             this.writeVerbatim(token.text, token.span.start);
             // A hole whose last line holds a // comment would comment out the glue after it: end that line. A newline
@@ -154,6 +154,12 @@ export class WorkbenchLowerer {
         Template? template = this.language.lowerings.get(token.name);
         if (template != null) {
             this.renderTemplate(template, context, token);
+            return;
+        }
+        String? word = element.written ?? token.written;
+        if (word != null && word != token.text) {
+            // The grammar's word, not a name of the author's.
+            this.writeGlue(word, token.span);
             return;
         }
         this.checkName(token);

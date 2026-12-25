@@ -73,15 +73,19 @@ tokens { … }             required, once: the default lexer mode
 mode <name> { … }        any number: other lexer modes
 rules { … }              required: the grammar
 lower { … }              the lowering templates
+include "<file>" …       any number: a piece of grammar, read here (§3.6)
 ```
 
-`layout { … }` and `checks { … }` are reserved: the reader refuses them with "not implemented by this version".
+`layout { … }` and `checks { … }`, and the key `kernel` of the `language` block, are reserved: the reader refuses them
+with "not implemented by this version".
 Any other block or key is refused. Every problem is reported with its line and column, all at once (code
 `FLW1000` in a source file that uses the language).
 
 Caps: 256 tokens, 256 rules, 64 modes, 256 characters per pattern; in a rule, groups, labels and lookaheads nest at
 most 64 deep and an element takes at most 2 suffixes (`A*?`); an annotation takes at most 16 arguments. A refused
-declaration lists at most 100 problems. A file far larger than 512 KiB is refused before it is read.
+declaration lists at most 100 problems. A file far larger than 512 KiB is refused before it is read. These caps are per
+file; a grammar and the files it reads hold together at most 2,048 tokens, 2,048 rules, 256 files and 4 MiB, 32 includes
+deep.
 
 ### 3.1 `language`
 
@@ -227,6 +231,52 @@ A lowering is bounded, and stops with `FLW1201` (and no module) when it goes pas
   every level of a nested structure, doubles its work at each level);
 - a template that splices a node it is inside of (`Item = "{File}"` where the `File` holds the `Item`) would lower
   itself forever: it is reported at once, naming the template and the rule it splices.
+
+### 3.6 Pieces: `include`, `needs`, `/=`
+
+A piece is a `.fgram` file without a `language` block, read only through another grammar. Several languages may read the
+same one, each with its own words.
+
+```text
+// flet-if.fgram
+needs Condition, Block
+
+tokens { keywords "if" "else" as keyword }
+rules {
+    Statement /= If
+    If = "if" test:Condition then:Block other:Else?
+    Else = "else" then:(If / Block)
+}
+```
+
+```text
+include "flet-if.fgram"
+include "flet-if.fgram" { Condition = Calc   Block = Body   "if" = "when"   "else" = "otherwise" }
+include "statements.fgram" without "flet-while.fgram", "flet-for.fgram"
+```
+
+- `needs A, B` names the rules or tokens that the grammar must declare. A missing one is a problem at the include of the
+  grammar.
+- `Rule /= A / B` adds alternatives to a rule that another file may declare. They are tried before those of the rule's own
+  `=`, in the order they are read: a general fallback stays last. With no `=` anywhere, the additions are the rule.
+  Annotations go with the `=`.
+- The path is relative to the including file, written with `/`, and stays inside the project's folder (the language's own
+  folder for a language with a manifest). When no such file exists, a plain file name is that of a piece shipped with
+  frog; a shipped piece includes only shipped ones.
+- Between braces, `Name = Name` replaces the name of a rule or a token, and `"word" = "word"` the text that a token
+  reads, in that file and in all it includes. Labels are not replaced. A word replaced this way is written, where no
+  template says otherwise, as the piece's own: `when` lowers to `if`. It is no name of the author's, so `FLW1103` does
+  not look at it. The `until` character of a `push froglet.<entry>` follows the word too.
+- `without` leaves out includes found below, by path or file name.
+- A replaced name, a word or a `without` that serves for nothing is a problem.
+- The same file with the same replacements is read once, whatever the ways to it. Files that include each other are a
+  problem that lists them.
+- Several files may declare one mode: its tokens follow the reading order. A token declared alike by two files is one
+  token; declared differently, it is a problem, and so is a rule or a template that two files declare.
+- When two files give two names to one text (`OPEN = "("`, `LEFT = "("`), a rule may use either name. This is refused when
+  the two tokens do not do the same (`push`, `pop`, a template).
+
+A problem found in an included file says so: `flet-if.fgram:3:5: …`. A grammar is read again when one of its files changes.
 
 ## 4. Using a language from Froglet
 

@@ -2,7 +2,8 @@
 // compared with what the C# engine made of it (record.py), its text, its source map and its diagnostics.
 // WORKBENCH_CASES is the folder of the recorded files, WORKBENCH_ROOT the repository, WORKBENCH_ONLY the start of the
 // names of the only cases to run, when it is set.
-import Workbench.FgramReader.{readFgram, FgramReading, FgramProblem};
+import Workbench.FgramAssembler.{readFgram};
+import Workbench.FgramReader.{FgramReading, FgramProblem};
 import Workbench.Catalog.{localGrammar, loadGrammar, readLanguageEntry, findLanguages, GrammarFile, WorkbenchLanguageEntry};
 import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.Engine.{lowerDocument};

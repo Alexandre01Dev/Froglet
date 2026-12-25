@@ -1,0 +1,74 @@
+// The text of a .fgram file, and the places in it. Not a port of a C# file.
+import Workbench.TextTools.{isAsciiLetter, isNameCode};
+import Text.SourceText.{SourceText};
+import Host.Chars.{codeUnitsOf};
+
+/// A .fgram file: a grammar, or a piece that one includes.
+export class FgramSource {
+    /// Its full path; the plain name of a piece shipped with frog.
+    var path: String = "";
+    var isShipped: Bool = false;
+    var text: String = "";
+    var codes: List<Int> = [];
+    var lineStarts: List<Int> = [];
+
+    init(path: String, isShipped: Bool, text: String) {
+        this.path = path;
+        this.isShipped = isShipped;
+        this.text = text;
+        this.codes = codeUnitsOf(text);
+        this.lineStarts.add(0);
+        for (index in 0..this.codes.length) {
+            if (this.codes[index] == 10) {
+                this.lineStarts.add(index + 1);
+            }
+        }
+    }
+
+    /// The 1-based line of a position.
+    fun lineOf(position: Int): Int {
+        Int at = if (position < 0) 0 else if (position > this.codes.length) this.codes.length else position;
+        Int found = SourceText.binarySearch(this.lineStarts, at);
+        return if (found >= 0) found + 1 else -found - 1;
+    }
+
+    /// How long the name, the quoted text or else the character written at `at` is.
+    fun lengthAt(at: Int): Int {
+        List<Int> codes = this.codes;
+        if (at < 0 || at >= codes.length) {
+            return 0;
+        }
+        var end = at + 1;
+        if (codes[at] == 34) {
+            Bool triple = at + 2 < codes.length && codes[at + 1] == 34 && codes[at + 2] == 34;
+            end = if (triple) at + 3 else at + 1;
+            while (end < codes.length && (triple || codes[end] != 10)) {
+                if (codes[end] == 34 && (!triple || (end + 2 < codes.length && codes[end + 1] == 34 && codes[end + 2] == 34))) {
+                    return end + (if (triple) 3 else 1) - at;
+                }
+                end += if (codes[end] == 92 && !triple) 2 else 1;
+            }
+            return (if (end > codes.length) codes.length else end) - at;
+        }
+        while (isNameCode(codes[at]) && end < codes.length && (isNameCode(codes[end]) || (codes[end] == 46 && end + 1 < codes.length && isAsciiLetter(codes[end + 1])))) {
+            end += 1;
+        }
+        return end - at;
+    }
+
+    /// Where the splice number `ordinal` of the template quoted at `body` starts, its brace included; `body` when it has
+    /// not that many. Decoding a quoted text neither adds nor removes a brace followed by a name.
+    fun spliceAt(body: Int, ordinal: Int): Int {
+        Int end = body + this.lengthAt(body);
+        var left = ordinal;
+        for (at in body..(end - 1)) {
+            if (this.codes[at] == 123 && (isAsciiLetter(this.codes[at + 1]) || this.codes[at + 1] == 95)) {
+                if (left == 0) {
+                    return at;
+                }
+                left -= 1;
+            }
+        }
+        return body;
+    }
+}
