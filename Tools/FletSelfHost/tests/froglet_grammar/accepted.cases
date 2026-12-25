@@ -202,9 +202,6 @@ var c = if (
     if (f) g else h
 if (a) b else c
 if (a) b() else c()
-var i = if (a) b =
-  -
-  1 else 2
 print(if (a) { x: 1 } else { })
 ==== loops
 while (a) { break }

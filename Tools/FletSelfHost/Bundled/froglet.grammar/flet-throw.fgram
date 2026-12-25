@@ -4,5 +4,6 @@ needs Expression
 tokens { keywords "throw" as keyword }
 rules {
     Statement /= Throw
+    StatementStart /= "throw"
     Throw = "throw" error:Expression?
 }

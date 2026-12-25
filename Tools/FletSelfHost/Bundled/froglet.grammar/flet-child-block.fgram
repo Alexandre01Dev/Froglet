@@ -1,6 +1,6 @@
 // `column() { text("a") }`: a block after a call, on the same line, whose items are the call's children. Read before
 // flet-call.fgram, which reads the call alone.
-needs Arguments, Condition, ForHead, Expression, Type, Name, Separators
+needs StatementStart, Arguments, Condition, ForHead, Expression, Type, Name, Separators
 include "flet-braces.fgram"
 
 tokens {
@@ -17,5 +17,5 @@ rules {
     ChildIf = "if" test:Condition Separators? then:ChildItems (Separators? "else" Separators? other:(ChildIf / ChildItems))?
     ChildFor = "for" ForHead Separators? body:ChildItems
     ChildVariable = ("var" / "const") (type:Type name:Name / name:Name (":" type:Type)?) "=" value:Expression
-    ChildExpression = !("{" / "if" Condition Separators? "{") Expression
+    ChildExpression = !StatementStart value:Expression
 }

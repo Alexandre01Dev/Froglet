@@ -145,3 +145,15 @@ f(a: b: c)
 a[1:2:3:4]
 ==== the same mode twice
 fun f(ref ref a: Int) { }
+==== an assignment that ends its line
+a =
+print(a)
+==== a child block that throws
+column() { throw a }
+==== a child block that matches
+column() { match (a) { 1 => 2 } }
+==== an empty @allow
+@allow()
+fun f() { }
+==== await and a sign
+await a = 1

@@ -14,9 +14,6 @@ var a = "${f(b,
     c)}"
 ==== A FLET1101: a child block inside a condition (a rule read in a context)
 if (f() { g() }) { }
-==== A FLET1102: a line break after `=`, outside an `if` value (a rule read in a context)
-a =
-    1
 ==== A FLET1103: await and two values (no cut yet: `await` is read again as a function)
 await (a, b)
 ==== A FLET1101: a modifier twice, not side by side (once at most, in any order, is not said)
@@ -34,3 +31,8 @@ when platform
 { ios => 1 }
 ==== T a modifier twice (the parser keeps the last one)
 abstract abstract fun f()
+==== R a line break after `=` inside an `if` value (a rule read in a context: the grammar never lets one stand)
+var a = if (b) c =
+    1 else 2
+==== R compute before a function without a name (it marks nothing)
+compute fun (a: List<Int>) { }

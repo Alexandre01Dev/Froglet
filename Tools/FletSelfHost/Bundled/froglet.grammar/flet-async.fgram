@@ -6,7 +6,6 @@ include "flet-await.fgram"
 mode contextual { keywords "async" as keyword }
 rules {
     Statement /= AwaitStatement
-    StatementStart /= Await
     Primary /= AsyncLambda
     FunctionModifier /= "async" !"async"
     AwaitStatement = &Await value:Expression
