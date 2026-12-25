@@ -2,10 +2,14 @@
 needs Name, STRING
 include "flet-library.fgram"
 
-tokens { keywords "include" "exclude" "use" "using" "as" as keyword }
+tokens {
+    keywords "include" "exclude" "use" "using" "as" as keyword
+    // Empty strings are ordinary strings except where an include expects a path.
+    words "\"\"" as string
+}
 rules {
     Statement /= Include / Exclude / Use
-    Include = "include" (path:STRING / LibraryPath) ("using" reader:LibraryPath)? ("as" alias:Name)? SyntaxChoice?
+    Include = "include" (!"\"\"" path:STRING / LibraryPath) ("using" reader:LibraryPath)? ("as" alias:Name)? SyntaxChoice?
     Exclude = "exclude" LibraryPath
     Use = "use" LibraryPath
 }

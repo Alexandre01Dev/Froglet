@@ -10,6 +10,9 @@ tokens {
 rules {
     Statement /= For
     For = "for" ForHead Separators? body:Block
+    open ChildBody
+    ChildStatement /= ChildFor
+    ChildFor = "for" ForHead Separators? body:ChildBody
     ForHead = "await"? "(" ForItems ")" / ("await" &Name)? HeaderForItems &(NEWLINE* "{")
     ForItems = name:Name "in" (Range / items:Expression) / name:Name "," value:Name "in" items:Expression
     Range = start:Expression ".." end:Expression ("step" step:Expression)?

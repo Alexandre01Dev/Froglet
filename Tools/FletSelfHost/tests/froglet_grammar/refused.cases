@@ -1,4 +1,34 @@
 Texts that Froglet's parser and Froglet's grammar both refuse. A case starts at a line `==== name`.
+==== an empty include path
+include ""
+==== an empty include path behind an alias
+include "" as blank
+==== a child block that returns
+column() { return 1 }
+==== a child variable without a value
+column() { var x }
+==== a child constant without a value
+column() { const x: Int }
+==== a typed child variable without a keyword
+column() { Int x = 1 }
+==== a reference in a child block
+column() { ref x = other }
+==== a child block that loops with while
+column() { while (a) { b() } }
+==== a child block that throws
+column() { throw a }
+==== a child block that matches
+column() { match (a) { 1 => 2 } }
+==== a bare block inside a child block
+column() { {} }
+==== a platform statement inside a child block
+column() { when platform { _ => text("hi") } }
+==== a return inside a loop in a child branch
+column() { if a { b() } else if c { for item in items { return item } } }
+==== an uninitialized local in an else block
+column() { if (a) { b() } else { var x: Int } }
+==== a nested call with a bad child block
+column() { row() { break } }
 ==== a trailing comma in the type of a variable written first
 List<Int,> a = b
 ==== an empty argument list in the type of a variable written first

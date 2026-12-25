@@ -164,6 +164,22 @@ extends "froglet.fgram" { "match" = "pick" }
 var __count = pick (pick) { _ => 1 }
 %%% lowered
 var __count = match (pick) { _ => 1 }
+%%% case Froglet child blocks follow the words of each included piece
+%%% file grammar.fgram
+language screens { }
+extends "froglet.fgram" { "if" = "provided" "else" = "otherwise" "for" = "each" "var" = "let" }
+%%% input
+box() { let xs = [1]; provided ready { each x in xs { text(x) } } otherwise { text("") } }
+%%% lowered
+box() { var xs = [1]; if ready { for x in xs { text(x) } } else { text("") } }
+%%% case Froglet child blocks keep working without the loop piece
+%%% file grammar.fgram
+language screens { }
+extends "froglet.fgram" without "flet-for.fgram"
+%%% input
+box() { if ready { text("ok") } }
+%%% lowered
+box() { if ready { text("ok") } }
 %%% case a Froglet hole that ends with a comment
 %%% file grammar.fgram
 language mini { start = File layout = source }

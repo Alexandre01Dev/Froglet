@@ -107,6 +107,12 @@ node HeaderAwait AwaitExpression
 code InterpolatedString
 node StringHole InterpolatedStringExpressionPart
 node ChildBlock NamedArgument ChildBlock
+pass ChildStatement
+look NonChildStatement
+node ChildBody BlockStatement
+node ChildIf IfStatement
+node ChildFor ForStatement
+node ChildVariable VariableDeclaration
 code Assignment
 fold AssignmentTarget
 fold Postfix

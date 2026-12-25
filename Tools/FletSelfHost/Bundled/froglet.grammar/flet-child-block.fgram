@@ -1,9 +1,14 @@
 // `column() { text("a") }`: a block after a call, on the same line, whose statements are the call's children. Read before
-// flet-call.fgram, which reads the call alone. Froglet then checks what stands in it: values, `var`, `if` and `for`.
-needs Arguments, Block
+// flet-call.fgram, which reads the call alone. The pieces for variables, conditions and loops add their own child forms.
+needs Arguments, Separators, ExpressionStatement
 
+tokens { keywords "{" "}" }
 rules {
     Suffix /= CallWithChildren
     CallWithChildren = Arguments children:ChildBlock
-    ChildBlock = Block
+    ChildBlock = ChildBody
+    ChildBody = "{" ^ Separators? (statements:ChildStatement % Separators Separators?)? "}"
+    // A statement such as `throw e` may be an expression elsewhere, including inside an argument.
+    open NonChildStatement
+    ChildStatement = !("{" / NonChildStatement) ExpressionStatement
 }

@@ -9,6 +9,7 @@ tokens {
 }
 rules {
     Statement /= Match
+    NonChildStatement /= MatchHead
     Primary /= MatchExpression
     Match = MatchHead ^ (arms:MatchArm % CommaOrLine CommaOrLine?)? "}"
     MatchExpression = MatchHead (arms:MatchValueArm % CommaOrLine CommaOrLine?)? "}"

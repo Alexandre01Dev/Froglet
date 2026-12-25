@@ -336,6 +336,16 @@ print(a < b, c > d)
 print(a < b, c > (d))
 ==== child blocks
 column() { text("a"); text("b") }
+column() {
+    const message: String = ""
+    var List<Int> ids = []
+    var value = match (x) { 1 => "one", _ => "" }
+    if ready { for id in ids { row(id) { text(value) } } }
+    else { text(message) }
+    match("name")
+    useValue(fun() { return 5 })
+    print(something ?? throw error)
+}
 column(gap: 1) {
     var x = 1
     if (a) { b() } else if (c) { d() } else { e() }

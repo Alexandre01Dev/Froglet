@@ -11,4 +11,7 @@ rules {
     Variable = ("ref" ("var" / "const")? / "var" / "const") Declarator / TypedDeclarator
     Declarator = TypedDeclarator / name:Name (":" type:Type)? ("=" value:Expression)?
     TypedDeclarator = type:LeadingType name:Name &("=" / NEWLINE / ";" / "}" / EOF) ("=" value:Expression)?
+    NonChildStatement /= "ref"
+    ChildStatement /= ChildVariable
+    ChildVariable = ("var" / "const") (type:LeadingType name:Name / name:Name (":" type:Type)?) "=" value:Expression
 }

@@ -3,18 +3,6 @@ the verdict: A, only the grammar reads it; R, only the parser does; T, two trees
 accepted.cases or refused.cases.
 ==== A FLET1002: a number too large (a check of a value)
 9223372036854775808
-==== A FLET1190: an empty path (a check of a value)
-include ""
-==== A FLET1110: a child block that returns (a check of what the block holds)
-column() { return 1 }
-==== A FLET1110: a child variable without a value (a check of what the block holds)
-column() { var x }
-==== A FLET1110: a child block under a while (a check of what the block holds)
-column() { while (a) { b() } }
-==== A FLET1110: a child block that throws (a check of what the block holds)
-column() { throw a }
-==== A FLET1110: a child block that matches (a check of what the block holds)
-column() { match (a) { 1 => 2 } }
 ==== A FLET1473: one name twice in a for (a check of names)
 for (a, a in m) { }
 ==== A FLET1003: a line break in a string's hole (a mode less one token)

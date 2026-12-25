@@ -5,4 +5,7 @@ tokens { keywords "if" "else" as keyword }
 rules {
     Statement /= If
     If = "if" test:Condition ^ Separators? then:Block (Separators? "else" Separators? other:(If / Block))?
+    open ChildBody
+    ChildStatement /= ChildIf
+    ChildIf = "if" test:Condition ^ Separators? then:ChildBody (Separators? "else" Separators? other:(ChildIf / ChildBody))?
 }
