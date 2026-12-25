@@ -47,8 +47,8 @@ mode content {
 rules {
     Primary /= Markup
     Markup = Element / Component
-    Element = ELEMENT_OPEN ^ attributes:Attribute* (TAG_EMPTY / TAG_END MarkupContent CONTENT_END TAG_CLOSE)
-    Component = COMPONENT_OPEN ^ arguments:ComponentArgument* (TAG_EMPTY / TAG_END MarkupContent CONTENT_END TAG_CLOSE)
+    Element = open:ELEMENT_OPEN ^ attributes:Attribute* (TAG_EMPTY / TAG_END content:MarkupContent CONTENT_END close:TAG_CLOSE)
+    Component = open:COMPONENT_OPEN ^ arguments:ComponentArgument* (TAG_EMPTY / TAG_END content:MarkupContent CONTENT_END close:TAG_CLOSE)
     Attribute = LISTENER_OPEN event:STRING "," NEWLINE* listener:Expression NEWLINE* ")"
         / event:EVENT "=" listener:MarkupValue
         / name:ATTRIBUTE ("=" (text:ATTRIBUTE_TEXT / value:MarkupValue))?
