@@ -1,0 +1,89 @@
+// First difference from the workbench, or "".
+import Workbench.CompiledGrammar.{CompiledGrammar};
+import Workbench.Declaration.{TokenDeclaration};
+import Workbench.FastLexer.{FastTokens};
+import Workbench.FlatTree.{FlatTree};
+import Workbench.WorkbenchLexer.{WorkbenchToken, WorkbenchTokenKind, LexedDocument};
+import Workbench.WorkbenchParser.{CstNode, CstElement};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+fun sameToken(grammar: CompiledGrammar, source: SourceText, token: WorkbenchToken, kind: Int, start: Int, end: Int): String {
+    if (token.name != grammar.kindNames[kind] || token.span.start != start || token.span.end() != end) {
+        return "${token.name} ${token.span.start}-${token.span.end()}, fast ${grammar.kindNames[kind]} ${start}-${end}";
+    }
+    if (source.getText(TextSpan.fromBounds(start, end)) != token.text || (grammar.kindTexts[kind] != "" && grammar.kindTexts[kind] != token.text)) {
+        return "text of " + token.name;
+    }
+    if (kind == 0) {
+        return if (token.kind == WorkbenchTokenKind.EndOfFile) "" else "unexpected EOF";
+    }
+    if (!grammar.isDeclared(kind)) {
+        return if (token.kind == WorkbenchTokenKind.Froglet) "" else "unexpected Froglet hole";
+    }
+    TokenDeclaration declared = grammar.kindTokens[kind] as TokenDeclaration;
+    return if (token.kind == WorkbenchTokenKind.Declared && token.semanticType == declared.semanticType) "" else "declaration of " + token.name;
+}
+
+/// Before parsing: the workbench colours contextual words once it knows which rule read them.
+export fun compareTokens(grammar: CompiledGrammar, source: SourceText, lexed: LexedDocument, fast: FastTokens): String {
+    Int count = lexed.tokens.length;
+    if (count != fast.count() || count != fast.ends.length || count + 1 != fast.kinds.length || fast.kinds[count] != 0) {
+        return "${count} tokens including EOF, fast ${fast.count()} with ${fast.kinds.length} kinds";
+    }
+    for (i in 0..count) {
+        String found = sameToken(grammar, source, lexed.tokens[i], fast.kinds[i], fast.starts[i], fast.ends[i]);
+        if (found != "") { return "token ${i}: " + found; }
+    }
+    if (lexed.trivia.length * 3 != fast.trivia.length) { return "${lexed.trivia.length} trivia, fast ${fast.trivia.length / 3}"; }
+    for (i in 0..lexed.trivia.length) {
+        String found = sameToken(grammar, source, lexed.trivia[i], fast.trivia[i * 3], fast.trivia[i * 3 + 1], fast.trivia[i * 3 + 2]);
+        if (found != "") { return "trivia ${i}: " + found; }
+    }
+    return "";
+}
+
+/// A chain of operators may be deeper than the call stack.
+export fun compareTree(root: CstNode, tokens: List<WorkbenchToken>, tree: FlatTree): String {
+    if (tree.isToken(tree.root) || tree.label(tree.root) != "" || tree.firstToken(tree.root) != 0 || tree.endToken(tree.root) != tokens.length - 1) {
+        return "expected an unlabelled root covering every token before EOF";
+    }
+    List<CstNode> nodes = [root];
+    List<Int> places = [tree.root];
+    while (nodes.length > 0) {
+        CstNode node = nodes.pop();
+        Int place = places.pop();
+        TextSpan span = tree.span(place);
+        if (node.rule != tree.rule(place) || node.span.start != span.start || node.span.length != span.length) {
+            return "node ${node.rule} ${node.span.start}+${node.span.length}, fast ${tree.rule(place)} ${span.start}+${span.length}";
+        }
+        List<Int> children = tree.children(place);
+        if (children.length != node.children.length) { return "${node.children.length} children of ${node.rule} at ${span.start}, fast ${children.length}"; }
+        var next = tree.firstToken(place);
+        for (i in 0..children.length) {
+            CstElement child = node.children[i];
+            Int element = children[i];
+            if (tree.firstToken(element) != next) { return "expected child ${i} of ${node.rule} to start at token ${next}"; }
+            next = tree.endToken(element);
+            if ((child.label ?? "") != tree.label(element)) { return "label ${child.label} in ${node.rule} at ${span.start}, fast ${tree.label(element)}"; }
+            CstNode? below = child.node;
+            if (below == null) {
+                if (!tree.isToken(element) || tree.token(element) != child.tokenIndex || next != child.tokenIndex + 1) {
+                    return "expected token ${child.tokenIndex} in ${node.rule}";
+                }
+                if (tree.word(element) != child.word) { return "word ${child.word}, fast ${tree.word(element)}"; }
+                WorkbenchToken token = tokens[child.tokenIndex];
+                TextSpan read = tree.span(element);
+                if (read.start != token.span.start || read.length != token.span.length || tree.text(element) != token.text) {
+                    return "range or text of token ${child.tokenIndex} in ${node.rule}";
+                }
+            } else {
+                if (tree.isToken(element)) { return "expected ${below.rule}, fast token ${tree.token(element)}"; }
+                nodes.add(below);
+                places.add(element);
+            }
+        }
+        if (tree.endToken(place) != next) { return "expected ${node.rule} to end before token ${next}"; }
+    }
+    return "";
+}

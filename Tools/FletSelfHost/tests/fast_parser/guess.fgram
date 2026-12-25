@@ -1,0 +1,17 @@
+language guess { start = File }
+tokens {
+    skip SPACE = /[ \t\n]+/
+    token WORD = /[a-z]+/
+    token BANG = "!"
+    token ASK = "?"
+    token SEMI = ";"
+}
+rules {
+    File = (A / B / Test) EOF
+    A = BANG Item* BANG
+    B = BANG WORD* ASK
+    Item = WORD SEMI
+    recover Item until SEMI
+    Test = ASK &Words read:Words BANG
+    Words = WORD+
+}

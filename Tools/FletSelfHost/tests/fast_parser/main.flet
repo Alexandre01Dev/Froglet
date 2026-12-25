@@ -1,0 +1,213 @@
+// The workbench and the fast parser on the same declarations and texts (fast_parser.sh).
+import Same.{compareTokens, compareTree};
+import Host.Files.{readAllText, FileText};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Workbench.Catalog.{localGrammar, GrammarFile};
+import Workbench.CompiledGrammar.{CompiledGrammar};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.FastLexer.{FastTokens, lexFast};
+import Workbench.FastParser.{FastParser};
+import Workbench.FlatTree.{FlatTree, parseFast};
+import Workbench.TextTools.{splitAt};
+import Workbench.TokenAutomaton.{TokenAutomaton};
+import Workbench.WorkbenchLexer.{WorkbenchLexer, WorkbenchDiagnostic, LexedDocument};
+import Workbench.WorkbenchParser.{WorkbenchParser, CstNode};
+include std.env as env;
+
+fun readFile(path: String): String {
+    FileText? file = readAllText(path);
+    if (file == null) { throw Error("Parity", "cannot read " + path); }
+    return file.text;
+}
+
+fun compiled(folder: String, file: String, extension: String): CompiledGrammar {
+    GrammarFile grammar = localGrammar(folder, file, [extension]);
+    LanguageDeclaration? language = grammar.language;
+    if (language == null) { throw Error("Parity", file + ": " + grammar.problem); }
+    CompiledGrammar made = CompiledGrammar(language, WorkbenchParser.maximumDepth, WorkbenchParser.maximumFrames);
+    if (!made.isUsable) { throw Error("Parity", "cannot compile " + file); }
+    return made;
+}
+
+fun diagnostics(problems: List<WorkbenchDiagnostic>): String {
+    List<String> lines = [];
+    for (item in problems) {
+        lines.add("${item.code} ${item.span.start}+${item.span.length} ${item.message}");
+    }
+    return lines.join("\n");
+}
+
+class Proof {
+    var passed: Int = 0;
+    var failed: Int = 0;
+
+    fun check(name: String, difference: String) {
+        if (difference == "") {
+            this.passed += 1;
+        } else {
+            print("FAIL " + name + ": " + difference);
+            this.failed += 1;
+        }
+    }
+
+    /// Only cases marked `mustDefer` may hand a lexically clean text back to the engine without deciding.
+    fun compare(grammar: CompiledGrammar, source: SourceText, accepts: Bool, mustDefer: Bool, expected: String): String {
+        List<WorkbenchDiagnostic> problems = [];
+        LexedDocument lexed = WorkbenchLexer.lexDocument(grammar.language, source, problems);
+        Bool lexical = problems.length > 0;
+        CstNode? root = WorkbenchParser.parseDocument(grammar.language, lexed.tokens, problems);
+        if ((problems.length == 0) != accepts || (accepts && root == null)) {
+            return "expected acceptance ${accepts}, workbench: " + diagnostics(problems);
+        }
+        if (expected != "" && diagnostics(problems) != expected) { return "expected " + expected + ", got " + diagnostics(problems); }
+        FastTokens? fast = lexFast(grammar, source);
+        if ((fast == null) != lexical) { return "lexers disagree: " + diagnostics(problems); }
+        if (fast != null) {
+            FastParser parser = FastParser(grammar, fast);
+            Int said = parser.parse();
+            Int wanted = if (mustDefer) -1 else if (accepts) 1 else 0;
+            if (said != wanted) { return "fast parser returned ${said}, expected ${wanted}"; }
+            if (said == 1 && root != null) {
+                String difference = compareTree(root, lexed.tokens, FlatTree(grammar, source, fast, parser.cells, parser.top));
+                if (difference != "") { return difference; }
+            }
+        }
+        // Parse again with the decisions and short matches learned on the first pass.
+        FlatTree? tree = parseFast(grammar, source);
+        List<WorkbenchDiagnostic> again = [];
+        LexedDocument replay = WorkbenchLexer.lexDocument(grammar.language, source, again);
+        if (fast != null) {
+            String tokens = compareTokens(grammar, source, replay, fast);
+            if (tokens != "") { return tokens; }
+        }
+        if (accepts && !mustDefer) {
+            if (tree == null || root == null) { return "parseFast gave up"; }
+            String tokens = compareTokens(grammar, source, replay, tree.tokens);
+            if (tokens != "") { return "parseFast: " + tokens; }
+            return compareTree(root, lexed.tokens, tree);
+        }
+        if (tree != null) { return "parseFast should have left this text to the workbench"; }
+        CstNode? retried = WorkbenchParser.parseDocument(grammar.language, replay.tokens, again);
+        if ((retried == null) != (root == null) || diagnostics(again) != diagnostics(problems)) {
+            return "workbench after fallback: " + diagnostics(again) + ", before: " + diagnostics(problems);
+        }
+        return "";
+    }
+
+    fun run(grammar: CompiledGrammar, name: String, text: String, accepts: Bool, mustDefer: Bool = false, expected: String = "") {
+        this.check(name, this.compare(grammar, SourceText.from(text, name), accepts, mustDefer, expected));
+    }
+
+    /// Both lexers can share the hole reader, so also pin the expression and closing token to the input.
+    fun holes(grammar: CompiledGrammar, opener: String, close: String, token: String, rest: String) {
+        String before = opener + "  \t";
+        for (value in ["x + 1", "f({ a: 1 })", "\"" + close + "\"", "x /* " + close + " */", "x // " + close]) {
+            String name = "hole until " + close + ": " + value;
+            String space = if (value.contains("//")) "\n  " else " \t ";
+            String text = before + value + space + close + rest;
+            FastTokens? fast = lexFast(grammar, SourceText.from(text, name));
+            Int end = before.length + value.length;
+            Int at = end + space.length;
+            if (fast == null || fast.count() < 4 || grammar.kindNames[fast.kinds[1]] != "froglet.expression" ||
+                fast.starts[1] != before.length || fast.ends[1] != end ||
+                grammar.kindNames[fast.kinds[2]] != token || fast.starts[2] != at || fast.ends[2] != at + 1) {
+                this.check(name, "expected '${value}' at ${before.length}-${end} and ${token} at ${at}");
+            } else {
+                this.run(grammar, name, text, true);
+            }
+        }
+        String error = "FLW1001 ${opener.length - 1}+1 ";
+        this.run(grammar, "empty hole before " + close, opener + close + rest, false, false, error + "a Froglet expression is expected here");
+        this.run(grammar, "blank hole before " + close, before + close + rest, false, false, error + "a Froglet expression is expected here");
+        String missing = opener + " f({ a: 1 })";
+        this.run(grammar, "missing " + close, missing, false, false,
+            error + "the Froglet opened by '" + opener + "' is not closed by '" + close + "'\n" +
+            "FLW1002 ${missing.length - 1}+1 unexpected the end of the file; expected " + token);
+    }
+
+    fun froglet(grammar: CompiledGrammar, file: String, accepts: Bool) {
+        var name = "";
+        List<String> lines = [];
+        var count = 0;
+        for (line in splitAt(readFile(file) + "\n==== ", 10)) {
+            if (!line.startsWith("==== ")) { lines.add(line); continue; }
+            if (name != "") {
+                this.run(grammar, name, lines.join("\n") + "\n", accepts);
+                count += 1;
+            }
+            name = line.substring(5);
+            lines = List<String>();
+        }
+        if (count == 0) { throw Error("Parity", "no cases in " + file); }
+    }
+}
+
+fun copies(text: String, count: Int): String {
+    List<String> parts = [];
+    parts.resize(count, text);
+    return parts.join("");
+}
+
+fun main(): Int {
+    String tests = env.get("FAST_TESTS") ?? "";
+    String folder = tests + "/fast_parser";
+    Proof proof = Proof();
+    CompiledGrammar dummy = compiled(folder, "dummy.fgram", ".dummy");
+    proof.run(dummy, "recipe", readFile(folder + "/main.dummy"), true);
+    proof.run(dummy, "unknown name in a hole", "say unknown;", true);
+    proof.holes(dummy, "say", ";", "SEMI", "");
+    proof.holes(dummy, "if", ":", "COLON", " say x; end");
+    proof.holes(dummy, "{", "}", "CLOSE", "");
+    proof.run(dummy, "unclosed hole", "if double(2) > 1\nsay 1;\nend", false);
+    proof.run(dummy, "missing assignment", "keep x;", false, false, "FLW1002 6+1 unexpected ';'; expected EQUAL");
+    proof.run(dummy, "trailing token", "say x; end", false);
+    proof.run(dummy, "no steps", "", false);
+    CompiledGrammar shallow = CompiledGrammar(dummy.language, 18, WorkbenchParser.maximumFrames);
+    proof.run(shallow, "depth guard", copies("if x: ", 10) + "say x;" + copies(" end", 10), true, true);
+
+    CompiledGrammar guess = compiled(folder, "guess.fgram", ".x");
+    proof.run(guess, "items", "! x; y; !", true);
+    proof.run(guess, "recovery", "! x y; !", false, true, "FLW1002 4+1 unexpected 'y'; expected SEMI");
+    proof.run(guess, "recovery in a discarded alternative", "! x ?", true, true);
+    proof.run(guess, "a long match shared with a lookahead", "? " + copies("word ", 64) + "!", true);
+
+    CompiledGrammar calc = compiled(folder, "calc.fgram", ".x");
+    proof.run(calc, "operator precedence", "2^-3^4!!; (1+2)*3-4-5; 1?2?3:4:5; 1<2+3;", true);
+    proof.run(calc, "non-associative operator", "1<2<3;", false);
+    proof.run(calc, "missing operand", "1+2*;", false);
+
+    String cases = tests + "/froglet_grammar";
+    for (name in ["pond", "still", "brook"]) {
+        String path = "languages/" + name;
+        proof.run(compiled(cases, path + ".fgram", ".txt"), name, readFile(cases + "/" + path + ".txt"), true);
+    }
+    CompiledGrammar froglet = compiled(env.get("FAST_GRAMMAR") ?? "", "froglet.fgram", ".flet");
+    proof.run(froglet, "empty module", "", true);
+    proof.froglet(froglet, cases + "/accepted.cases", true);
+    proof.froglet(froglet, cases + "/refused.cases", false);
+    proof.run(froglet, "mode depth guard", copies("\"\${", WorkbenchLexer.maximumModeDepth), false);
+
+    Int depth = WorkbenchParser.maximumDepth;
+    WorkbenchParser.maximumDepth = 16;
+    proof.run(compiled(folder, "loop.fgram", ".x"), "recursion through EOF", "", false, true);
+    WorkbenchParser.maximumDepth = depth;
+
+    // The 'k' already matches NAME when the automaton runs out of room for 'ke'.
+    CompiledGrammar small = compiled(folder, "dummy.fgram", ".dummy");
+    Int limit = TokenAutomaton.maximumStates;
+    TokenAutomaton.maximumStates = 3;
+    FastTokens? tokens = lexFast(small, SourceText.from("keep x = 1;", "state limit"));
+    TokenAutomaton.maximumStates = limit;
+    TokenAutomaton mode = small.modes[small.defaultMode];
+    proof.check("state limit", if (tokens == null && mode.isFull && mode.states.length == 3) "" else "expected fallback");
+
+    LanguageDeclaration data = localGrammar(folder, "interop.csv", [".csv"]).language as LanguageDeclaration;
+    CompiledGrammar unused = CompiledGrammar(data, WorkbenchParser.maximumDepth, WorkbenchParser.maximumFrames);
+    SourceText csv = SourceText.from("x,y", "data.csv");
+    proof.check("data language", if (!unused.isUsable && lexFast(unused, csv) == null && parseFast(unused, csv) == null) "" else "expected fallback");
+
+    if (proof.failed > 0) { print("fast_parser: ${proof.failed} failed"); return 1; }
+    print("fast_parser: ok (${proof.passed} cases)");
+    return 0;
+}

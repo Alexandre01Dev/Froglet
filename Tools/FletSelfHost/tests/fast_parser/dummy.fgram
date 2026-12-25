@@ -1,0 +1,27 @@
+language dummy { forms = module start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    skip COMMENT = /#[^\n]*/ as comment
+    token RECIPE = "recipe" as keyword
+    token OF = "of" as keyword
+    token GIVES = "gives" as keyword push froglet.expression until ";"
+    token KEEP = "keep" as keyword
+    token EQUAL = "=" push froglet.expression until ";"
+    token SAY = "say" as keyword push froglet.expression until ";"
+    token IF = "if" as keyword push froglet.expression until ":"
+    token OPEN = "{" push froglet.expression until "}"
+    token CLOSE = "}"
+    token END = "end" as keyword
+    token NAME = /[a-z]+/ as variable
+    token COLON = ":"
+    token SEMI = ";"
+}
+rules {
+    File = steps:Step+ EOF
+    Step = Recipe / Keep / Say / If / Braced
+    Recipe = RECIPE name:NAME OF arg:NAME GIVES body:froglet.expression SEMI
+    Keep = KEEP name:NAME EQUAL value:froglet.expression SEMI
+    Say = SAY value:froglet.expression SEMI
+    If = IF test:froglet.expression COLON steps:Step+ END
+    Braced = OPEN value:froglet.expression CLOSE
+}
