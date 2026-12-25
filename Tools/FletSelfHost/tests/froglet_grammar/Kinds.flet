@@ -135,7 +135,7 @@ export class GrammarLister {
             if (words[0] == "pass" || words[0] == "look") {
                 for (i in 1..words.length) { this.rows[words[i]] = Row(words[0], []); }
             } else {
-                this.rows[words[1]] = Row(words[0], words[2:]);
+                this.rows[words[1].replace("_", " ")] = Row(words[0], words[2:]);
             }
         }
     }
@@ -191,16 +191,6 @@ export class GrammarLister {
             this.walkChildren(node, start);
         } else if (how == "fold") {
             this.walkChildren(node, start);
-        } else if (how == "binary") {
-            var first = true;
-            for (child in node.children) {
-                CstNode? below = child.node;
-                if (below == null) { continue; }
-                Row? row = this.rows.get(below.rule);
-                if (!first && (row == null || row.how != "left")) { this.out.add("BinaryExpression", start, below.span.end()); }
-                first = false;
-                this.walk(below, start, node.rule);
-            }
         } else {
             this.special(node, left, parent);
         }

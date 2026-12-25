@@ -5,9 +5,11 @@ tokens {
     keywords "?" "."
     keywords "is" "as" as keyword
 }
+operators Binary /= {
+    like "<"         suffix "is" type:Type name:Name?
+    tighter than "*" suffix "as" "?"? NEWLINE* (type:Type / PlainType)
+}
 rules {
-    IsType = "is" type:Type name:Name?
-    AsType = "as" "?"? NEWLINE* (type:Type / PlainType)
     // `value as Int < limit` compares: the `<` opens no type arguments.
     PlainType = Name ("." Name)*
 }

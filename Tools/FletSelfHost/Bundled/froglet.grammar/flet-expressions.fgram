@@ -28,6 +28,4 @@ include "flet-await.fgram" {
     Operand = HeaderOperand   Primary = HeaderPrimary   Suffix = HeaderSuffix
     AwaitPostfix = HeaderAwaitPostfix   Await = HeaderAwait   AwaitedPostfix = HeaderAwaitedPostfix
 }
-include "flet-throw-expression.fgram" { Operand = HeaderOperand   Binary = HeaderBinary   ThrowExpression = HeaderThrow }
 include "flet-move.fgram" { Operand = HeaderOperand   Postfix = HeaderPostfix   Move = HeaderMove }
-include "flet-reference.fgram" { Operand = HeaderOperand   Reference = HeaderReference }
