@@ -1,0 +1,306 @@
+// Opt-in comparison of mapped trees (structure.sh). Only the two traversals determine each key's children.
+import Kinds.{Listing, GrammarLister, listSyntax};
+import Host.Files.{readAllText, FileText};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxNodes.{SyntaxNode, StatementSyntax, ExpressionSyntax, CompilationUnitSyntax, VariableDeclarationSyntax, ParameterSyntax, TypeReferenceSyntax, AnnotationStatementSyntax, AnnotationArgumentSyntax, WhenPlatformArmSyntax, UsingStatementSyntax, BlockStatementSyntax, ReturnStatementSyntax, ExpressionStatementSyntax, CallExpressionSyntax};
+import Workbench.Catalog.{localGrammar, GrammarFile};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.Engine.{lowerDocument};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchToken};
+import Workbench.WorkbenchParser.{CstNode, CstElement};
+import Workbench.TextTools.{splitAt};
+include std.env as env;
+
+class Branch {
+    var key: Int;
+    var children: List<Branch> = [];
+    init(key: Int) { this.key = key; }
+
+    fun difference(other: Branch, path: String, names: Listing): String {
+        if (this.key != other.key) {
+            return path + ": parser " + describe(this.key, names) + ", grammar " + describe(other.key, names);
+        }
+        if (this.children.length != other.children.length) {
+            return path + ": parser ${this.children.length} children, grammar ${other.children.length}";
+        }
+        for (i in 0..this.children.length) {
+            Branch child = this.children[i];
+            String problem = child.difference(other.children[i], path + "/${i}:" + names.kindOf(child.key), names);
+            if (problem != "") { return problem; }
+        }
+        return "";
+    }
+
+    fun preorder(keys: List<Int>) {
+        if (this.key != -1) { keys.add(this.key); }
+        for (child in this.children) { child.preorder(keys); }
+    }
+}
+
+fun describe(key: Int, names: Listing): String {
+    return names.kindOf(key) + " ${Listing.startOf(key)}..${Listing.endOf(key)}";
+}
+
+// listSyntax emits a key on entering each retained node. Follow actual syntax children in the same order, skipping
+// the synthesized wrappers that have no key. Check that every key is consumed by a node of its own kind.
+class SyntaxWalk {
+    var out: Listing;
+    var index: Int = 0;
+    init(out: Listing) { this.out = out; }
+
+    fun walk(node: SyntaxNode, parent: Branch) {
+        if (node is CompilationUnitSyntax unit) {
+            for (statement in unit.statements) { this.walk(statement, parent); }
+            return;
+        }
+        if (node is VariableDeclarationSyntax variable) {
+            SyntaxToken? keyword = variable.keyword;
+            if (keyword != null && keyword.span().length == 0) { return; }
+        }
+        var skip = false;
+        if (node is UsingStatementSyntax scoped) { skip = scoped.usingKeyword.span().length == 0; }
+        if (node is BlockStatementSyntax block) { skip = block.openBraceToken.span().length == 0; }
+        if (skip) {
+            for (child in node.getChildren()) { this.walk(child, parent); }
+            return;
+        }
+        var kind = str(node.kind());
+        if (node is ReturnStatementSyntax returned) {
+            if (returned.returnKeyword.span().length == 0) { kind = "ExpressionStatement"; }
+        }
+        Int key = this.out.keys[this.index];
+        this.index += 1;
+        if (this.out.kindOf(key) != kind) { throw Error("Shape", "unexpected syntax node " + kind + " for " + describe(key, this.out)); }
+        Branch branch = Branch(key);
+        parent.children.add(branch);
+        if (node is AnnotationStatementSyntax annotation) {
+            String name = annotation.qualifiedName();
+            if (name != "platform" && name != "target") {
+                for (argument in annotation.arguments) { this.walk(argument.value, branch); }
+            }
+        } else if (node is WhenPlatformArmSyntax arm) {
+            this.walk(arm.result(), branch);
+        } else if (node is ParameterSyntax parameter) {
+            TypeReferenceSyntax? type = parameter.type;
+            if (type != null) { this.walk(if (parameter.readonlyKeyword == null) type else type.typeArguments[0], branch); }
+            if (parameter.countType != null) { this.walk(parameter.countType as TypeReferenceSyntax, branch); }
+            if (parameter.defaultValue != null) { this.walk(parameter.defaultValue as ExpressionSyntax, branch); }
+        } else {
+            for (child in node.getChildren()) { this.walk(child, branch); }
+        }
+    }
+}
+
+class Frame {
+    var firstChild: Int? = null;
+    var nodes: List<Branch> = [];
+}
+
+// Keep the rule stack while GrammarLister maps the CST. A rule emits its own keys before it visits any child.
+class GrammarWalk extends GrammarLister {
+    var frame: Frame;
+    var compute: Branch? = null;
+    var folds: Set<String>;
+    init(table: String, out: Listing) {
+        super(table, out);
+        this.frame = Frame();
+        this.folds = Set<String>();
+        for (line in splitAt(load(table), 10)) {
+            if (line.startsWith("fold ")) { this.folds.add(line.substring(5)); }
+        }
+    }
+
+    override fun walk(node: CstNode, left: Int, parent: String) {
+        Int first = this.out.keys.length;
+        Frame above = this.frame;
+        if (above.firstChild == null) { above.firstChild = first; }
+        Frame here = Frame();
+        this.frame = here;
+        super.walk(node, left, parent);
+        this.frame = above;
+        Int stop = here.firstChild ?? this.out.keys.length;
+        this.attach(node, first, stop, here.nodes, above.nodes);
+    }
+
+    fun attach(node: CstNode, first: Int, stop: Int, children: List<Branch>, into: List<Branch>) {
+        String rule = node.rule;
+        if (rule == "ComputeFunction") {
+            // The annotation precedes the whole declaration, even `export compute fun`.
+            this.compute = Branch(this.out.keys[first]);
+            for (child in children) { into.add(child); }
+            return;
+        }
+        if (rule == "ModuleItem" && this.compute != null) {
+            into.add(this.compute as Branch);
+            this.compute = null;
+        }
+        if (this.folds.contains(rule)) {
+            // Each suffix takes the preceding expression as its first child.
+            Branch receiver = children[0];
+            for (i in 1..children.length) {
+                Branch suffix = children[i];
+                List<Branch> parts = [receiver];
+                for (child in suffix.children) { parts.add(child); }
+                suffix.children = parts;
+                receiver = suffix;
+            }
+            into.add(receiver);
+        } else if ((rule == "Export" || rule == "ModuleExport") && this.externBlock(node) != null) {
+            // The parser expands the block and wraps each member that lacks its own export.
+            var index = first;
+            for (member in children) {
+                if (this.out.kindOf(member.key) == "ExportDeclaration") { into.add(member); continue; }
+                Branch exported = Branch(this.out.keys[index]);
+                index += 1;
+                exported.children.add(member);
+                into.add(exported);
+            }
+            if (index != stop) { throw Error("Shape", "unexpected extern members"); }
+        } else if (rule == "InterpolatedString") {
+            // GrammarLister emits all text runs first. Put them between holes in CST order.
+            Branch string = Branch(this.out.keys[first]);
+            var text = false;
+            var index = first + 1;
+            var hole = 0;
+            for (i in 1..node.children.length - 1) {
+                if (node.children[i].isToken()) {
+                    if (!text) { string.children.add(Branch(this.out.keys[index])); index += 1; }
+                    text = true;
+                } else {
+                    string.children.add(children[hole]);
+                    hole += 1;
+                    text = false;
+                }
+            }
+            if (index != stop || hole != children.length) { throw Error("Shape", "unexpected string parts"); }
+            into.add(string);
+        } else {
+            // A pass rule contributes only its children. Multiple keys wrap one another, e.g. NamedArgument > ChildBlock.
+            var target = into;
+            for (i in first..stop) {
+                Branch branch = Branch(this.out.keys[i]);
+                target.add(branch);
+                target = branch.children;
+            }
+            for (child in children) { target.add(child); }
+        }
+    }
+}
+
+fun same(a: List<Int>, b: List<Int>): Bool {
+    if (a.length != b.length) { return false; }
+    for (i in 0..a.length) { if (a[i] != b[i]) { return false; } }
+    return true;
+}
+
+class Check {
+    var language: LanguageDeclaration;
+    var out: Listing;
+    var grammar: GrammarWalk;
+    var nodes: Int = 0;
+    init(language: LanguageDeclaration, table: String) {
+        this.language = language;
+        this.out = Listing();
+        this.grammar = GrammarWalk(table, this.out);
+    }
+
+    fun compare(path: String, text: String, change: String = ""): String {
+        SourceText source = SourceText.from(text, path);
+        var tree = SyntaxTree.parse(source);
+        var document = lowerDocument(this.language, source);
+        if (tree.diagnostics.length > 0 || document.root == null) { return "input refused"; }
+        for (problem in document.diagnostics) { if (problem.code != "FLW1103") { return problem.message; } }
+        if (document.isClean() && document.froglet != text) { return "lowered text differs"; }
+
+        if (change != "") {
+            // f(g(a), b): moving b into g leaves even the preorder list of keys unchanged.
+            var call = (tree.root.statements[0] as ExpressionStatementSyntax).expression as CallExpressionSyntax;
+            if (change == "order") {
+                var first = call.arguments[0];
+                call.arguments[0] = call.arguments[1];
+                call.arguments[1] = first;
+            } else {
+                var inner = call.arguments[0] as CallExpressionSyntax;
+                inner.arguments.add(call.arguments.pop());
+            }
+        }
+        listSyntax(tree.root, this.out);
+        Branch parsed = Branch(-1);
+        SyntaxWalk syntax = SyntaxWalk(this.out);
+        syntax.walk(tree.root, parsed);
+        List<Int> expected = this.out.take();
+        if (syntax.index != expected.length) { return "missing parser nodes"; }
+        this.grammar.frame = Frame();
+        this.grammar.list(document.root as CstNode, document.tokens);
+        for (unknown in this.grammar.unknown) { return "unknown rule " + unknown; }
+        if (this.grammar.compute != null) { return "unattached compute annotation"; }
+        List<Int> actual = this.out.take();
+        if (!same(expected, actual)) { return "sorted keys differ"; }
+        Branch read = Branch(-1);
+        read.children = this.grammar.frame.nodes;
+        List<Int> keys = [];
+        read.preorder(keys);
+        if (change == "parent") {
+            List<Int> before = [];
+            parsed.preorder(before);
+            if (!same(before, keys)) { return "the reparenting control changed preorder"; }
+        }
+        keys.sort();
+        if (!same(keys, actual)) { return "lost grammar nodes"; }
+        String difference = parsed.difference(read, "root", this.out);
+        if (change != "") {
+            if (difference == "") { return "missed " + change; }
+            print("caught " + change + (if (change == "parent") " (same preorder)" else " (same sorted keys)") + ": " + difference);
+            return "";
+        }
+        this.nodes += expected.length;
+        return difference;
+    }
+}
+
+fun load(path: String): String {
+    var file = readAllText(path);
+    if (file == null) { throw Error("File", path); }
+    return file.text;
+}
+
+fun main(): Int {
+    String root = env.get("PROOF_ROOT") ?? "";
+    String folder = root + "/Tools/FletSelfHost/tests/froglet_grammar";
+    var file = localGrammar(root + "/Tools/FletSelfHost/Bundled/froglet.grammar", "froglet.fgram", [".flet"]);
+    if (file.language == null) { print(file.problem); return 2; }
+    Check check = Check(file.language as LanguageDeclaration, folder + "/kinds.txt");
+    var wrong = 0;
+    var count = 0;
+    var name = "";
+    List<String> lines = [];
+    for (line in splitAt(load(folder + "/accepted.cases") + "\n==== ", 10)) {
+        if (!line.startsWith("==== ")) { lines.add(line); continue; }
+        if (name != "") {
+            String problem = check.compare(name, lines.join("\n") + "\n");
+            if (problem != "") { print("FAIL " + name + ": " + problem); wrong += 1; }
+            count += 1;
+        }
+        name = line.substring(5);
+        lines = List<String>();
+    }
+    var files = 0;
+    for (path in ["Examples/FrogletMobileHaptics/haptics.ios.flet", "Examples/Froglet/extern_package/tally/tally.flet",
+            "Tools/FletSelfHost/tests/backends/probes/enum-nested-pattern.flet", "Tools/FletSelfHost/tests/backends/probes/class-type-test.flet",
+            "Tools/FletSelfHost/tests/backends/probes/list-slice.flet", "Examples/modular/resources/main.flet",
+            "Tests/Froglet.Corpus/programs/example-error-handling.flet", "Examples/FrogletJava/params/settings.flet"]) {
+        String problem = check.compare(path, load(root + "/" + path));
+        if (problem != "") { print("FAIL " + path + ": " + problem); wrong += 1; }
+        files += 1;
+    }
+    for (change in ["order", "parent"]) {
+        String problem = check.compare(change, if (change == "order") "f(a, b)" else "f(g(a), b)", change);
+        if (problem != "") { print("FAIL " + change + ": " + problem); wrong += 1; }
+    }
+    print("structure: ${count} cases, ${files} files, ${check.nodes} nodes, ${wrong} failures");
+    return if (wrong == 0 && count > 0) 0 else 1;
+}
