@@ -1,12 +1,8 @@
-// With markup, `<` and a letter open a tag, but not where the `<` touches a name: `List<Node>`, `a<b`. Read before flet-name.fgram.
+// In code, `<` may compare two values (`n <limit`) or open a type argument (`List<Node>`).
+// Leave `)` out: a tag may follow the condition in `{if (ready) <b/>}`.
+needs IDENT, NUMBER, UNIT_NUMBER, PERCENTAGE, STRING, STRING_END
+
 tokens {
-    // `not` any other character than `<`: only the names that a `<` touches.
-    token NAME_BEFORE_LESS = /[\p{L}_][\p{L}\p{Nd}_]*/ not before /[^<]/ as variable push touching
-}
-mode touching {
-    token TOUCHING_LESS = "<" as operator pop
-    token TOUCHING_LESS_OR_EQUALS = "<=" as operator pop
-}
-rules {
-    Name /= NAME_BEFORE_LESS
+    token ELEMENT_OPEN = /<[a-z][A-Za-z0-9_:-]*/ not after IDENT, NUMBER, UNIT_NUMBER, PERCENTAGE, STRING, STRING_END, "]", "}", "true", "false", "null", "this", "super", ">", "?" as type push element
+    token COMPONENT_OPEN = /<([A-Z][A-Za-z0-9_]*|[a-z][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*)(\.[A-Za-z_][A-Za-z0-9_]*)*/ not after IDENT, NUMBER, UNIT_NUMBER, PERCENTAGE, STRING, STRING_END, "]", "}", "true", "false", "null", "this", "super", ">", "?" as class push component
 }

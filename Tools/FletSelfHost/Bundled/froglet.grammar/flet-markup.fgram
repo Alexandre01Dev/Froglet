@@ -1,10 +1,8 @@
 // Markup, a value: `<p class="note" id={id} onClick={save}>Hello {name}</p>`, `<br/>`, and the call of a component, whose name starts
 // with an upper-case letter or holds a dot: `<ui.Button label="Save" wide/>`. MarkupHole takes other forms than a value.
-needs Expression, NEWLINE, STRING
+needs Expression, NEWLINE, STRING, ELEMENT_OPEN, COMPONENT_OPEN
 
 tokens {
-    token ELEMENT_OPEN = /<[a-z][A-Za-z0-9_:-]*/ as type push element
-    token COMPONENT_OPEN = /<([A-Z][A-Za-z0-9_]*|[a-z][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*)(\.[A-Za-z_][A-Za-z0-9_]*)*/ as class push component
     keywords "," ")" "}"
 }
 // From the name of an element to its `>`, and in its closing tag, after the `<`.

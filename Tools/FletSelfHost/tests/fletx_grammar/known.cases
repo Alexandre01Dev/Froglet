@@ -1,13 +1,7 @@
 Texts that they do not read alike, and why. `R` the grammar refuses what the parser accepts, `A` the grammar accepts what the parser
 refuses, `T` two trees. "Compiles": the program works today, so the grammar has to follow before it replaces the lexer.
-==== R compiles: a `<` that touches what is after it, not the name before it (no token of the format looks at the one before it)
-const a = n <limit;
-==== R compiles: the same after a number
-const a = 5<limit;
-==== R compiles: the same after a call
+==== R compiles: after `)` a tag may also start the body of a markup `if` or `for`
 const a = f(x)<limit;
-==== R compiles: the same in a string
-const a = "${n <limit}"
 ==== R compiles: a line break before an operator, in what an if shows (the lexer drops the line breaks there)
 const a = <p>{if (ready) first
     + second}</p>

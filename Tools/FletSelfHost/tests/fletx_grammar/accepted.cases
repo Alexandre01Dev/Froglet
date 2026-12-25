@@ -82,6 +82,13 @@ store var x: Int = 0
 var a = List<Int>()
 var b = x < y && x<y && i<=n
 fun f(a: Map<String, List<Int>>): List<Node> { return [<b/>] }
+==== comparing a value with a name that touches the less-than sign
+const a = n <limit;
+const b = 5<limit;
+const c = "${n <limit}"
+const d = items[0] <Limit
+const e = n /* skip */ <ui.limit
+const h = <p>{n <limit}</p>
 ==== headers
 include std.dom;
 include "app.moss" as s;
