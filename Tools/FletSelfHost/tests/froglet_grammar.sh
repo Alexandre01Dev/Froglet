@@ -2,6 +2,7 @@
 # Froglet's own grammar (Bundled/froglet.grammar/froglet.fgram) reads the language of Parser.flet, to the same tree: both run
 # in one program, and the lists of (kind, start, end) of their nodes are compared.
 #   froglet_grammar/accepted.cases  texts of every form, that must read alike; every rule of the grammar must serve in one
+#                                   the parser must also end on each with a token less, twice or last
 #   froglet_grammar/refused.cases   texts that both must refuse
 #   froglet_grammar/known.cases     the differences there are, each with its reason
 #   froglet_grammar/library.cases   what the pieces that froglet.fgram leaves out add to it
@@ -37,10 +38,31 @@ PAD
 done) > "$work/files.txt"
 cd "$work/src"
 export PROOF_CASES="$here/froglet_grammar" PROOF_KINDS="$here/froglet_grammar/kinds.txt" PROOF_ROOT="$root" PROOF_LIST="$work/files.txt"
+export PROOF_LAST="$work/last.flet"
 export PROOF_GRAMMAR="${GRAMMAR_FOLDER:-$root/Tools/FletSelfHost/Bundled/froglet.grammar}/froglet.fgram"
+# Runs the driver, and stops it with all it started when it holds more than 1,000 MB or uses more than 100 s of processor time: a
+# parser that never ends fills the memory of the machine in less than a minute.
+guarded() {
+    set -m
+    (ulimit -t 100 2> /dev/null || true; PROOF=$1 exec $frog --entry main main.flet > "$work/$1.txt" 2> "$work/errors.txt") &
+    local group=$! held
+    set +m
+    while kill -0 "$group" 2> /dev/null; do
+        held=$(ps -axo pgid=,rss= | awk -v group="$group" '$1 == group { sum += $2 } END { print int(sum / 1024) }')
+        if [ "$held" -gt 1000 ]; then kill -9 -- "-$group" 2> /dev/null || true; fi
+        sleep 0.5
+    done
+    wait "$group" 2> /dev/null
+}
 status=0
 for proof in cases check; do
-    PROOF=$proof $frog --entry main main.flet > "$work/$proof.txt" 2> "$work/errors.txt" || status=1
+    ended=0
+    guarded "$proof" || ended=$?
+    [ "$ended" = 0 ] || status=1
+    if [ "$ended" -gt 128 ]; then
+        echo "FAIL $proof: stopped, too long or too large. Does the parser end on this text?"
+        cat "$PROOF_LAST"
+    fi
     grep -A5 '^error' "$work/errors.txt" | head -60 || true
     grep -v '^[=-]	' "$work/$proof.txt" | grep -v '^[0-9]*$' || status=1
 done

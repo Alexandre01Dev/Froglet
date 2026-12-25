@@ -1,14 +1,19 @@
 // Froglet's parser and Froglet's grammar on the same files, in one program (froglet_grammar.sh).
-//   PROOF       check (what each says of the file, the text lowered, the two trees), cases (the same on *.cases, each with its
-//               verdict), mutate (the same on broken copies of the files), time (each alone, repeated), show (the two lists of
-//               one file, side by side)
+//   PROOF       check   what each says of the file, the text lowered, the two trees
+//               cases   the same on *.cases, each with its verdict; the parser must also end on the accepted ones with a token
+//                       less, twice or last
+//               mutate  the same on copies of the files with one token removed, doubled or moved
+//               hang    the parser alone on copies broken worse, to find where it never ends
+//               time    each alone, repeated          show  the two lists of one file, side by side
 //   PROOF_LIST  one path per line, under PROOF_ROOT      PROOF_GRAMMAR  froglet.fgram      PROOF_KINDS  kinds.txt
 //   PROOF_CASES the folder of the cases
-//   PROOF_COUNT mutations per file, or repetitions       PROOF_SEED     of the mutations   PROOF_ONLY   parser or grammar (time)
+//   PROOF_LAST  each text is written to this file before it is parsed, for whoever stops a parser that does not end
+//   PROOF_COUNT mutations per file (hang: 0 for each single change at each place), or repetitions
+//   PROOF_SEED  of the mutations                         PROOF_ONLY     parser or grammar (time)
 // Lines: `=` both accept, same tree. `T` both accept, two trees. `L` lowered to another text. `R` the grammar refuses what
 // the parser accepts. `A` the grammar accepts what the parser refuses. `-` both refuse. `!` one of them threw.
 import Kinds.{Listing, GrammarLister, listSyntax};
-import Host.Files.{readAllText, FileText};
+import Host.Files.{readAllText, writeAllText, FileText};
 import Host.FileSystem.{getFullPath, getDirectoryName, getFileName};
 import Host.Chars.{codeUnitsOf};
 import Text.SourceText.{SourceText};
@@ -40,6 +45,12 @@ fun flat(text: String): String {
 fun placeOf(source: SourceText, at: Int): String {
     TextPosition place = source.getPosition(at);
     return "${place.line}:${place.column}";
+}
+
+/// Writes a text to PROOF_LAST before the parser gets it.
+fun noteText(text: String) {
+    String last = env.get("PROOF_LAST") ?? "";
+    if (last != "") { writeAllText(last, text); }
 }
 
 class Verdict {
@@ -116,6 +127,7 @@ class Prover {
     }
 
     fun judged(source: SourceText, lower: Bool): Verdict {
+        noteText(source.toString());
         try {
             return this.judge(source, lower);
         } catch (e: Error) {
@@ -134,17 +146,66 @@ class Chance {
     }
 }
 
-fun isFieldModifier(text: String): Bool { return text == "private" || text == "readonly" || text == "static"; }
+/// Texts thrown among the tokens of a file: those that open, close or start something.
+const thrown = ["{", "}", "(", ")", "[", "]", "?[", "<", ">", ",", ":", ";", "\n", ".", "@", "=", "=>", "->", "..", "?", "\"", "\"$" + "{",
+    "private", "readonly", "static", "abstract", "override", "async", "ref", "clone", "var", "const", "fun", "class", "record",
+    "enum", "interface", "extern \"m\"", "init", "if", "else", "for", "in", "while", "try", "catch", "finally", "match", "when platform",
+    "with", "with {", "is", "as", "throw", "await", "using", "import", "include", "on", "event", "emit", "export", "type"];
 
-/// Froglet's parser never ends on a field modifier written twice.
-fun repeatsModifier(texts: List<String>): Bool {
-    Set<String> run = Set<String>();
-    for (text in texts) {
-        if (!isFieldModifier(text)) { run = Set<String>(); continue; }
-        if (run.contains(text)) { return true; }
-        run.add(text);
+/// One text given to Froglet's parser alone.
+fun parseOnly(path: String, broken: String) {
+    noteText(broken);
+    var started = now();
+    try {
+        SyntaxTree tree = SyntaxTree.parse(SourceText.from(broken, path));
+    } catch (e: Error) {
+        print("!\t" + path + "\t" + flat(e.code + " " + e.message) + "\t" + flat(broken));
     }
-    return false;
+    Float took = milliseconds(started, now());
+    if (took > 1000.0) { print("slow\t" + path + "\t${took}\t" + flat(broken)); }
+}
+
+/// Copies of a file for Froglet's parser alone. A `count` of 0: each token removed, alone or with the one to three after
+/// it, doubled, followed by each of `words`, or the last one of the file. Otherwise `count` copies of two or three such changes, close to each other.
+fun hunt(prover: Prover, path: String, source: SourceText, count: Int, chance: Chance, words: List<String>) {
+    List<WorkbenchDiagnostic> problems = [];
+    List<WorkbenchToken> tokens = WorkbenchLexer.lexDocument(prover.language, source, problems).tokens;
+    if (tokens.length < 2) { return; }
+    String text = source.toString();
+    // Each token with what stands before it.
+    List<String> whole = [];
+    var from = 0;
+    for (token in tokens) {
+        whole.add(text.substring(from, token.span.end() - from));
+        from = token.span.end();
+    }
+    if (count == 0) {
+        for (at in 0..whole.length - 1) {
+            String before = whole[:at].join("");
+            String after = whole[at + 1:].join("");
+            parseOnly(path, before + after);
+            for (more in 2..5) {
+                if (at + more <= whole.length) { parseOnly(path, before + whole[at + more:].join("")); }
+            }
+            parseOnly(path, before + whole[at]);
+            parseOnly(path, before + whole[at] + " " + whole[at] + after);
+            for (one in words) { parseOnly(path, before + whole[at] + " " + one + " " + after); }
+        }
+        return;
+    }
+    for (n in 0..count) {
+        List<String> parts = whole[:];
+        Int near = chance.below(parts.length);
+        for (change in 0..2 + chance.below(2)) {
+            Int at = min(parts.length - 1, near + chance.below(6));
+            Int way = chance.below(6);
+            if (way == 0) { parts[at] = ""; }
+            else if (way == 1) { parts[at] = parts[at] + " " + parts[at]; }
+            else if (way == 2 && change == 0) { parts = parts[:at + 1]; }
+            else { parts[at] = parts[at] + " " + words[chance.below(words.length)] + " "; }
+        }
+        parseOnly(path, parts.join(""));
+    }
 }
 
 fun mutate(prover: Prover, path: String, source: SourceText, count: Int, chance: Chance, totals: Map<String, Int>) {
@@ -163,15 +224,6 @@ fun mutate(prover: Prover, path: String, source: SourceText, count: Int, chance:
         String before = text.substring(0, start);
         String broken = "";
         String what = "";
-        List<String> around = [];
-        for (i in max(0, at - 4)..min(last, at + 6)) {
-            if (way == 0 && i == at) { continue; }
-            if (way == 2 && i == at) { around.add(next.text); continue; }
-            if (way == 2 && i == at + 1) { around.add(token.text); continue; }
-            around.add(tokens[i].text);
-            if (way == 1 && i == at) { around.add(token.text); }
-        }
-        if (repeatsModifier(around)) { continue; }
         if (way == 0) {
             broken = before + text.substring(end, text.length - end);
             what = "removed '" + token.text + "'";
@@ -213,7 +265,9 @@ fun runCases(prover: Prover, folder: String, file: String, mark: String): Int {
     if (cases == null) { print("cannot read " + file); return 1; }
     var wrong = 0;
     for (item in casesOf(cases.text)) {
-        Verdict verdict = prover.judged(SourceText.from(item[1], item[0]), true);
+        SourceText source = SourceText.from(item[1], item[0]);
+        Verdict verdict = prover.judged(source, true);
+        if (mark == "=") { hunt(prover, item[0], source, 0, Chance(1), []); }
         String expected = if (mark == "") item[0].substring(0, 1) else mark;
         if (verdict.mark != expected) {
             wrong += 1;
@@ -300,6 +354,8 @@ fun main(): Int {
             print(verdict.mark + "\t" + path + "\t" + verdict.detail);
         } else if (how == "mutate") {
             mutate(prover, path, source, count, chance, totals);
+        } else if (how == "hang") {
+            hunt(prover, path, source, count, chance, thrown);
         } else if (how == "show") {
             SyntaxTree tree = SyntaxTree.parse(source);
             for (item in tree.diagnostics) { print("parser " + item.code + " ${item.position.line}:${item.position.column} " + item.message); }
