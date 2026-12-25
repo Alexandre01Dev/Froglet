@@ -196,4 +196,14 @@ assert merged["Read"]["doc"] == "Look up the entry."
 messages = "\n".join(combined["checks"])
 assert "recover Item until NL" in messages and "FLW1101" in messages and "FLW1102" in messages
 print("ok   omitted pieces, added alternatives, overrides, binding diagnostics and recovery")
+
+bundled = root / "Tools/FletSelfHost/Bundled/froglet.grammar"
+for name in ("froglet", "fletx", "moss"):
+    page = json.loads(run("doc", bundled / (name + ".fgram"), "--json", "--check"))
+    assert page["language"] == name and page["doc"] and not page["undocumented"], name
+    for group in ("forms", "operators"):
+        assert page[group] and all(item["doc"].strip() for item in page[group]), (name, group)
+    if name == "froglet":
+        assert page["examplesCompiled"] >= 3 and page["outputsChecked"] >= 1
+print("ok   Froglet, Fletx and Moss document every form and operator")
 PY
