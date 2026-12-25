@@ -309,7 +309,8 @@ export class FletBytecodeReader {
                     throw formatError("FLET6001", "unknown value kind tag ${operand}.", operandOffset);
                 }
             }
-            this.ops.add(op);
+            // Pop 2 and 3: CompletedFuture's (BytecodeCompiler.executorEnding).
+            this.ops.add(if (op == 57 && operand != 0) 78 else op);
             this.operands.add(operand);
             this.operands2.add(operand2);
             this.sourceIndexes.add(index);

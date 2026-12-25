@@ -1,4 +1,6 @@
-// Port of Froglet/Compilation/FletFutureSynthesis.cs. Both compilers append the same LF-delimited code.
+// `Future.all`, `Future.any` and `Future.withTimeout` are functions of std.future
+// (Tools/FletSelfHost/Bundled/std.future/future.flet): a file that calls one gets the module's include. The C# compiler
+// appends the functions of the first two (FletFutureSynthesis.cs).
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Text.SourceText.{SourceText};
@@ -9,7 +11,7 @@ export class FletFutureSynthesis {
         if (call.target is MemberAccessExpressionSyntax member) {
             if (member.receiver is NameExpressionSyntax receiver) {
                 String name = member.nameToken.text;
-                if (receiver.identifierToken.text == "Future" && (name == "all" || name == "any")) {
+                if (receiver.identifierToken.text == "Future" && (name == "all" || name == "any" || name == "withTimeout")) {
                     return name;
                 }
             }
@@ -19,7 +21,8 @@ export class FletFutureSynthesis {
 
     /// The handle glue must stay last so its source spans still identify the declaring handles.
     static fun appendBeforeGlue(tree: SyntaxTree, glue: String?): String? {
-        if (!tree.text.toString().contains("Future.a")) {
+        String text = tree.text.toString();
+        if (!text.contains("Future.") || !(text.contains("Future.a") || text.contains("Future.withTimeout"))) {
             return glue;
         }
         for (node in tree.root.descendantsAndSelf()) {
@@ -34,77 +37,8 @@ export class FletFutureSynthesis {
         return glue;
     }
 
+    /// The library is reached through a name no program writes, as std.parallel's `pool` reaches its own.
     static fun generate(): String {
-        return "\n" +
-            "// Future.all and Future.any, written by the compiler (FletFutureSynthesis).\n" +
-            "fun __future_all<T>(futures: List<Future<T>>): Future<List<T>> {\n" +
-            "    return Future.from(fun(complete: fun(Result<List<T>, Error>): Void) {\n" +
-            "        var count = futures.length;\n" +
-            "        Map<Int, T> values = {};\n" +
-            "        var settled = false;\n" +
-            "        if (count == 0) {\n" +
-            "            List<T> none = [];\n" +
-            "            complete(Ok(none));\n" +
-            "            return;\n" +
-            "        }\n" +
-            "        for (index in 0..count) {\n" +
-            "            const at = index;\n" +
-            "            futures[at].then(fun(outcome: Result<T, Error>) {\n" +
-            "                if (settled) {\n" +
-            "                    return;\n" +
-            "                }\n" +
-            "                match (outcome) {\n" +
-            "                    Ok(value) => {\n" +
-            "                        values[at] = value;\n" +
-            "                        if (values.length == count) {\n" +
-            "                            settled = true;\n" +
-            "                            List<T> ordered = [];\n" +
-            "                            for (i in 0..count) {\n" +
-            "                                ordered.add(values[i]);\n" +
-            "                            }\n" +
-            "                            complete(Ok(ordered));\n" +
-            "                        }\n" +
-            "                    },\n" +
-            "                    Err(error) => {\n" +
-            "                        settled = true;\n" +
-            "                        complete(Err(error));\n" +
-            "                    }\n" +
-            "                }\n" +
-            "            });\n" +
-            "        }\n" +
-            "    });\n" +
-            "}\n" +
-            "fun __future_any<T>(futures: List<Future<T>>): Future<T> {\n" +
-            "    return Future.from(fun(complete: fun(Result<T, Error>): Void) {\n" +
-            "        var count = futures.length;\n" +
-            "        Map<Int, Error> errors = {};\n" +
-            "        var settled = false;\n" +
-            "        if (count == 0) {\n" +
-            "            complete(Err(Error(\"FutureEmpty\", \"Future.any needs at least one Future.\")));\n" +
-            "            return;\n" +
-            "        }\n" +
-            "        for (index in 0..count) {\n" +
-            "            const at = index;\n" +
-            "            futures[at].then(fun(outcome: Result<T, Error>) {\n" +
-            "                if (settled) {\n" +
-            "                    return;\n" +
-            "                }\n" +
-            "                match (outcome) {\n" +
-            "                    Ok(value) => {\n" +
-            "                        settled = true;\n" +
-            "                        complete(Ok(value));\n" +
-            "                    },\n" +
-            "                    Err(error) => {\n" +
-            "                        errors[at] = error;\n" +
-            "                        if (errors.length == count) {\n" +
-            "                            settled = true;\n" +
-            "                            complete(Err(errors[0]));\n" +
-            "                        }\n" +
-            "                    }\n" +
-            "                }\n" +
-            "            });\n" +
-            "        }\n" +
-            "    });\n" +
-            "}\n";
+        return "\n// Future.all, any and withTimeout are std.future's (FletFutureSynthesis).\ninclude std.future as __future;\n";
     }
 }

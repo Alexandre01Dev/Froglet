@@ -39,6 +39,8 @@ import Extensions.FletPackageSyntaxReader.{FletPackageSyntaxReader};
 ///         extensions = ["flint/froglet-package.json"]
 ///         features { flint.strict = [declarative] }
 ///     }
+///
+/// `flint.results` needs no descriptor: `features { flint.results = [declarative] }` is what `frog new` writes.
 export class FletValidationPolicy {
     static var unusedImportCode: String = "FROG2201";
 
@@ -124,6 +126,7 @@ export class FletValidationPolicy {
                     break;
                 }
             }
+            found = found ?? FletValidationPolicy.builtIn(authorization.name);
             if (found == null) {
                 if (host.tryGetFeatureManifest(authorization.name) == null && !FletValidationPolicy.isBundledFeature(authorization.name)) {
                     missing.add(FletValidationPolicy.diagnosticAt("FLET1601", "Feature manifest '${authorization.name}' is not installed in this host.", authorization.source, authorization.span));
@@ -163,6 +166,16 @@ export class FletValidationPolicy {
         return policy;
     }
 
+    /// The profile the compiler has of its own, which a project's descriptor of the same name replaces.
+    static fun builtIn(name: String): FletValidationFeature? {
+        if (name != "flint.results") {
+            return null;
+        }
+        FletValidationFeature feature = FletValidationFeature(name);
+        feature.validationRules = ["must-use-result"];
+        return feature;
+    }
+
     /// A feature of a package bundled with Froglet (`std.*`, `froglet.*`), which this compiler does not read as a
     /// descriptor and therefore cannot say is missing.
     static fun isBundledFeature(name: String): Bool {
@@ -191,7 +204,8 @@ export class FletValidationPolicy {
     /// code and span.
     fun checkSyntax(tree: SyntaxTree): List<Diagnostic> {
         List<Diagnostic> found = [];
-        if (this.isEmpty()) {
+        // The two rules left out here read types, not the tree.
+        if (this.syntax.length == 0 && this.rules.all(rule -> rule == "must-use-result" || rule == "no-implicit-numeric-conversions")) {
             return found;
         }
         DiagnosticBag bag = DiagnosticBag();

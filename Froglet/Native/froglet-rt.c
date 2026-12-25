@@ -2821,7 +2821,8 @@ FROGLET_RT_API bool froglet_check_accepts_result(const FrogletResultCheck *check
  * --------------------------------------------------------------------------------------------------------- */
 
 static const uint16_t froglet_future_references[] = {
-    (uint16_t)offsetof(FrogletFuture, result), (uint16_t)offsetof(FrogletFuture, waiting)
+    (uint16_t)offsetof(FrogletFuture, result), (uint16_t)offsetof(FrogletFuture, waiting),
+    (uint16_t)offsetof(FrogletFuture, wait)
 };
 static const uint16_t froglet_future_link_references[] = {
     (uint16_t)offsetof(FrogletFutureLink, callback), (uint16_t)offsetof(FrogletFutureLink, next)
@@ -2829,7 +2830,7 @@ static const uint16_t froglet_future_link_references[] = {
 
 /* Cyclic both: a continuation's closure can capture the Future it waits for. */
 FROGLET_RT_API const FrogletClassDef froglet_future_class = {
-    "Future", (uint16_t)sizeof(FrogletFuture), 2, true, froglet_future_references, NULL, NULL, NULL, 0, 0, NULL, NULL, 0,
+    "Future", (uint16_t)sizeof(FrogletFuture), 3, true, froglet_future_references, NULL, NULL, NULL, 0, 0, NULL, NULL, 0,
     FROGLET_NUMBERED(FUTURE)
 };
 FROGLET_RT_API const FrogletClassDef froglet_future_link_class = {
@@ -2955,12 +2956,15 @@ FROGLET_RT_API FrogletValue froglet_future_new(FrogletStatus *status) {
     if (froglet_failed(status))
         return froglet_null();
     FrogletFuture *future = froglet_as_future(value);
+    future->task = NULL;
     future->last = NULL;
     future->parallel_layout = NULL;
     future->identity = froglet_next_future_identity++;
     future->completed = false;
     future->observed = false;
     future->timer = false;
+    future->asked = FROGLET_ASK_NONE;
+    future->host = false;
     return value;
 }
 
@@ -3028,20 +3032,53 @@ static bool froglet_failed_futures_reserve(void) {
     return froglet_failed_count < froglet_failed_capacity;
 }
 
+static bool froglet_result_is_cancelled(FrogletValue result) {
+    if (froglet_definition_of(froglet_as_record(result)) != &froglet_result_variants[froglet_result_err])
+        return false;
+    FrogletStatus ignored = FROGLET_OK;
+    const char *code = froglet_error_unbox(froglet_enum_payload(result, 0), &ignored).code;
+    return code != NULL && strcmp(code, "Cancelled") == 0;
+}
+
+/* The async function `task` waited for `value`, which completes: it runs, and a request made of it through this Future is used
+ * by the error Cancelled, or is its own when the Future ended without using it. */
+static inline void froglet_future_wake(FrogletFuture *task, FrogletValue value) {
+    (*froglet_references_of(value))--; /* its wait: the caller still holds this Future */
+    task->wait = froglet_from_bool(true);
+    if (task->asked == FROGLET_ASK_BELOW)
+        task->asked = froglet_result_is_cancelled(froglet_as_future(value)->result) ? FROGLET_ASK_TOLD :
+            froglet_as_future(value)->asked == FROGLET_ASK_NEXT ? FROGLET_ASK_NEXT : FROGLET_ASK_NONE;
+}
+
 /* Completes a pending Future and posts what waited for it, in the order it was attached. */
 static void froglet_future_settle_with(FrogletValue value, FrogletValue result, FrogletStatus *status) {
     FrogletFuture *future = froglet_as_future(value);
+    FrogletValue first = future->result;
     future->completed = true;
     future->timer = false;
     future->result = froglet_retain(result);
+    froglet_release(&future->wait);
+    if (future->observed == FROGLET_FUTURE_CANCELLED)
+        future->observed = froglet_result_is_cancelled(result);
     if (future->parallel_layout != NULL) {
         froglet_parallel_adapt(future, status);
-        if (froglet_failed(status))
+        if (froglet_failed(status)) {
+            froglet_release(&first);
             return;
+        }
     }
     if (froglet_definition_of(froglet_as_record(result)) == &froglet_result_variants[froglet_result_err] &&
             froglet_failed_futures_reserve())
         froglet_failed_futures[froglet_failed_count++] = froglet_retain(value);
+    if (first.kind == FROGLET_FUNCTION) {
+        FrogletFuture *task = future->task;
+        if (!froglet_post(first, froglet_retain(future->result), status))
+            return;
+        if (task != NULL)
+            froglet_future_wake(task, value);
+    }
+    if (future->last == NULL)
+        return;
     FrogletValue chain = future->waiting;
     future->waiting = froglet_null();
     future->last = NULL;
@@ -3050,6 +3087,8 @@ static void froglet_future_settle_with(FrogletValue value, FrogletValue result, 
         FrogletFutureLink *cell = (FrogletFutureLink *)link.payload.reference;
         if (!froglet_post(froglet_retain(cell->callback), froglet_retain(future->result), status))
             break;
+        if (cell->task != NULL)
+            froglet_future_wake(cell->task, value);
     }
     froglet_release(&chain);
 }
@@ -3080,7 +3119,8 @@ FROGLET_RT_API void froglet_future_complete(FrogletValue future, FrogletValue re
         return;
     }
     if (froglet_as_future(future)->completed) {
-        froglet_fail(status, "FLET2031", "This Future is already complete; its completer can complete it only once.");
+        if (froglet_as_future(future)->asked != FROGLET_ASK_ENDED)
+            froglet_fail(status, "FLET2031", "This Future is already complete; its completer can complete it only once.");
         return;
     }
     if (!froglet_is_result_value(result)) {
@@ -3090,7 +3130,18 @@ FROGLET_RT_API void froglet_future_complete(FrogletValue future, FrogletValue re
     froglet_future_settle_with(future, result, status);
 }
 
+FROGLET_RT_API void froglet_future_waits(FrogletValue future, FrogletValue what, bool lists) {
+    if (!froglet_as_future(future)->completed && (what.kind == FROGLET_FUNCTION || (lists && what.kind == FROGLET_LIST)))
+        froglet_assign(&froglet_as_future(future)->wait, what);
+}
+
+static void froglet_future_stop(FrogletValue start, FrogletStatus *status);
+
 FROGLET_RT_API void froglet_future_then(FrogletValue value, FrogletValue callback, FrogletStatus *status) {
+    froglet_future_await(value, callback, froglet_null(), status);
+}
+
+FROGLET_RT_API void froglet_future_await(FrogletValue value, FrogletValue callback, FrogletValue task, FrogletStatus *status) {
     if (!froglet_is_future(value)) {
         froglet_fail(status, "FLET2033", "await and then need a Future.");
         return;
@@ -3101,20 +3152,38 @@ FROGLET_RT_API void froglet_future_then(FrogletValue value, FrogletValue callbac
     }
     FrogletFuture *future = froglet_as_future(value);
     future->observed = true;
+    FrogletFuture *waiting = task.kind == FROGLET_OBJECT ? froglet_as_future(task) : NULL;
+    if (waiting != NULL && waiting->asked == FROGLET_ASK_TOLD)
+        waiting->asked = FROGLET_ASK_NONE;
     if (future->completed) {
+        if (waiting != NULL)
+            waiting->wait = froglet_from_bool(true);
         froglet_post(froglet_retain(callback), froglet_retain(future->result), status);
         return;
     }
-    FrogletValue link = froglet_object_new(&froglet_future_link_class, status);
-    if (froglet_failed(status))
+    if (future->result.kind == FROGLET_NULL && future->last == NULL) {
+        future->result = froglet_retain(callback);
+        future->task = waiting;
+    } else {
+        FrogletValue link = froglet_object_new(&froglet_future_link_class, status);
+        if (froglet_failed(status))
+            return;
+        FrogletFutureLink *cell = (FrogletFutureLink *)link.payload.reference;
+        cell->callback = froglet_retain(callback);
+        cell->task = waiting;
+        if (future->last == NULL)
+            future->waiting = link;
+        else
+            future->last->next = link;
+        future->last = cell;
+    }
+    if (waiting == NULL)
         return;
-    FrogletFutureLink *cell = (FrogletFutureLink *)link.payload.reference;
-    cell->callback = froglet_retain(callback);
-    if (future->last == NULL)
-        future->waiting = link;
-    else
-        future->last->next = link;
-    future->last = cell;
+    waiting->wait = froglet_retain(value);
+    if (waiting->asked == FROGLET_ASK_NEXT) {
+        waiting->asked = FROGLET_ASK_NONE;
+        froglet_future_stop(task, status);
+    }
 }
 
 static void froglet_timer_remove(size_t index) {
@@ -3123,17 +3192,190 @@ static void froglet_timer_remove(size_t index) {
     froglet_release(&future);
 }
 
-FROGLET_RT_API bool froglet_future_cancel(FrogletValue value, FrogletStatus *status) {
-    (void)status;
-    if (!froglet_is_future(value) || !froglet_as_future(value)->timer)
-        return false;
-    froglet_as_future(value)->timer = false;
+static void froglet_timer_stop(FrogletValue value) {
+    froglet_as_future(value)->timer = FROGLET_TIMER_STOPPED;
     for (size_t index = 0; index < froglet_timer_count; index++) {
         if (froglet_timers[index].future.payload.reference == value.payload.reference) {
             froglet_timer_remove(index);
             break;
         }
     }
+}
+
+/* ---- cancel() ----------------------------------------------------------------------------------------------
+ *
+ * What is cancelled is the deepest Future that only the cancelled one waits for: it fails with the Error Cancelled, and
+ * each async function above it sees that error at its own await, runs its cleanup and ends. A Future that something else
+ * waits for too goes on: only the wait ends. A value that came already is delivered, and the request then waits for the
+ * next Future that is not complete. */
+
+/* The Result of a Future that is cancelled. */
+static FrogletValue froglet_cancelled_result(FrogletStatus *status) {
+    froglet_error_value error = { "Cancelled", "This Future was cancelled.", -1, 0, 0, true, NULL, NULL };
+    FrogletValue payload = froglet_error_box(error, status);
+    FrogletValue result = froglet_enum_new(&froglet_result_variants[froglet_result_err], status);
+    if (!froglet_failed(status) && !froglet_record_init_field(result, 0, payload, status))
+        froglet_release(&result);
+    froglet_release(&payload);
+    return result;
+}
+
+/* Ends the wait of `task` for `future`, which goes on: its continuation, taken off, gets `result`. */
+static void froglet_future_detach(FrogletFuture *future, FrogletFuture *task, FrogletValue result, FrogletStatus *status) {
+    if (future->result.kind == FROGLET_FUNCTION && future->task == task) {
+        froglet_post(future->result, froglet_retain(result), status);
+        future->result = froglet_null();
+        future->task = NULL;
+    } else {
+        FrogletFutureLink *before = NULL;
+        FrogletValue *slot = &future->waiting;
+        while (((FrogletFutureLink *)slot->payload.reference)->task != task) {
+            before = (FrogletFutureLink *)slot->payload.reference;
+            slot = &before->next;
+        }
+        FrogletValue link = *slot;
+        FrogletFutureLink *cell = (FrogletFutureLink *)link.payload.reference;
+        *slot = cell->next;
+        cell->next = froglet_null();
+        if (future->last == cell)
+            future->last = before;
+        froglet_post(froglet_retain(cell->callback), froglet_retain(result), status);
+        froglet_release(&link);
+    }
+    froglet_move(&task->wait, froglet_from_bool(true));
+    task->asked = FROGLET_ASK_TOLD;
+}
+
+/* How many continuations wait for a pending Future. */
+static int64_t froglet_future_waits_count(const FrogletFuture *future) {
+    int64_t count = future->result.kind == FROGLET_FUNCTION;
+    for (FrogletValue link = future->waiting; link.kind == FROGLET_OBJECT;
+         link = ((FrogletFutureLink *)link.payload.reference)->next)
+        count++;
+    return count;
+}
+
+typedef struct FrogletStops {
+    FrogletValue *items;
+    size_t count;
+    size_t capacity;
+} FrogletStops;
+
+static void froglet_stops_add(FrogletStops *stops, FrogletValue future, FrogletStatus *status) {
+    if (stops->count == stops->capacity) {
+        size_t capacity = stops->capacity == 0 ? 16 : stops->capacity * 2;
+        FrogletValue *grown = (FrogletValue *)realloc(stops->items, capacity * sizeof *grown);
+        if (grown == NULL) {
+            froglet_fail(status, FROGLET_OUT_OF_MEMORY, "The Futures to cancel could not be kept.");
+            return;
+        }
+        stops->items = grown;
+        stops->capacity = capacity;
+    }
+    stops->items[stops->count++] = froglet_retain(future);
+}
+
+/* Adds the Futures `list` holds that only the Future made of them waits for, the first one last. False when another is
+ * pending: that Future then has to end without it. */
+static bool froglet_stops_add_all(FrogletStops *stops, const FrogletList *list, FrogletValue start, FrogletStatus *status) {
+    bool alone = true;
+    for (int64_t index = list->count - 1; index >= 0 && list->definition->holds_references && !froglet_failed(status); index--) {
+        FrogletValue value = froglet_list_lent(list, index);
+        if (!froglet_is_future(value) || froglet_as_future(value)->completed)
+            continue;
+        FrogletFuture *future = froglet_as_future(value);
+        int64_t waits = froglet_future_waits_count(future);
+        int64_t first = index;
+        for (int64_t other = 0; waits > 1 && other < list->count; other++) {
+            if (froglet_list_lent(list, other).payload.reference == value.payload.reference) {
+                if (other < first)
+                    first = other;
+                if (other != index)
+                    waits--;
+            }
+        }
+        if (first < index)
+            continue;
+        if (waits > 1 || future->host || value.payload.reference == start.payload.reference)
+            alone = false;
+        else
+            froglet_stops_add(stops, value, status);
+    }
+    return alone;
+}
+
+static void froglet_future_stop(FrogletValue start, FrogletStatus *status) {
+    FrogletValue result = froglet_cancelled_result(status);
+    FrogletStops stops = { NULL, 0, 0 };
+    froglet_stops_add(&stops, start, status);
+    while (stops.count > 0) {
+        FrogletValue value = stops.items[--stops.count];
+        FrogletFuture *future = froglet_as_future(value);
+        if (froglet_failed(status) || future->completed) {
+            froglet_release(&value);
+            continue;
+        }
+        bool ends = false;
+        if (future->wait.kind == FROGLET_OBJECT) {
+            FrogletFuture *below = froglet_as_future(future->wait);
+            if (below->host) {
+                future->asked = FROGLET_ASK_NEXT;
+            } else if (below == froglet_as_future(start) || froglet_future_waits_count(below) > 1) {
+                froglet_future_detach(below, future, result, status);
+            } else {
+                future->asked = FROGLET_ASK_BELOW;
+                froglet_stops_add(&stops, future->wait, status);
+            }
+        } else if (future->wait.kind == FROGLET_LIST) {
+            future->asked = FROGLET_ASK_NEXT;
+            ends = !froglet_stops_add_all(&stops, froglet_as_list(future->wait), start, status);
+        } else if (future->wait.kind == FROGLET_BOOL) {
+            if (future->asked != FROGLET_ASK_TOLD)
+                future->asked = FROGLET_ASK_NEXT;
+        } else {
+            ends = true;
+        }
+        if (ends) {
+            if (future->timer == FROGLET_TIMER_WAITS)
+                froglet_timer_stop(value);
+            FrogletValue ending = froglet_retain(future->wait);
+            future->asked = FROGLET_ASK_ENDED;
+            froglet_future_settle_with(value, result, status);
+            FrogletClosure *closure = ending.kind == FROGLET_FUNCTION ? froglet_function_target(ending, 0, status) : NULL;
+            if (closure != NULL) {
+                FrogletValue returned = closure->definition->invoke(closure, NULL, status);
+                froglet_release(&returned);
+            }
+            froglet_release(&ending);
+        }
+        froglet_release(&value);
+    }
+    free(stops.items);
+    froglet_release(&result);
+}
+
+FROGLET_RT_API bool froglet_future_cancel(FrogletValue value, FrogletStatus *status) {
+    if (!froglet_is_future(value))
+        return false;
+    FrogletFuture *future = froglet_as_future(value);
+    if (future->timer == FROGLET_TIMER_WAITS) {
+        froglet_timer_stop(value);
+        return true;
+    }
+    if (future->completed || future->timer == FROGLET_TIMER_STOPPED || future->host || future->asked == FROGLET_ASK_NEXT ||
+            future->asked == FROGLET_ASK_TOLD)
+        return false;
+    if (!future->observed)
+        future->observed = FROGLET_FUTURE_CANCELLED;
+    if (future->task != NULL && future->task->asked == FROGLET_ASK_BELOW)
+        future->task->asked = FROGLET_ASK_NONE;
+    for (FrogletValue link = future->waiting; link.kind == FROGLET_OBJECT;
+         link = ((FrogletFutureLink *)link.payload.reference)->next) {
+        FrogletFuture *task = ((FrogletFutureLink *)link.payload.reference)->task;
+        if (task != NULL && task->asked == FROGLET_ASK_BELOW)
+            task->asked = FROGLET_ASK_NONE;
+    }
+    froglet_future_stop(value, status);
     return true;
 }
 
@@ -3153,7 +3395,7 @@ FROGLET_RT_API FrogletValue froglet_std_sleep(double seconds, FrogletStatus *sta
     FrogletValue future = froglet_future_new(status);
     if (froglet_failed(status))
         return froglet_null();
-    froglet_as_future(future)->timer = true;
+    froglet_as_future(future)->timer = FROGLET_TIMER_WAITS;
     FrogletTimer *timer = &froglet_timers[froglet_timer_count++];
     timer->deadline = froglet_clock_now() + seconds;
     timer->sequence = froglet_next_timer_sequence++;
@@ -5901,6 +6143,7 @@ FROGLET_RT_API FrogletValue froglet_channel_send(FrogletValue channel_value, Fro
         channel->references++;
     froglet_unlock(&channel->lock);
     if (outcome == FROGLET_SEND_WAITING) {
+        froglet_as_future(future)->host = true;
         froglet_waiter_own(waiter);
         froglet_pending_external++;
         return future;
@@ -5986,6 +6229,7 @@ FROGLET_RT_API FrogletValue froglet_channel_receive(FrogletValue channel_value, 
     }
     froglet_unlock(&channel->lock);
     if (waiting) {
+        froglet_as_future(future)->host = true;
         froglet_waiter_own(waiter);
         froglet_pending_external++;
         return future;
@@ -6794,6 +7038,7 @@ FROGLET_RT_API FrogletValue froglet_worker_join(FrogletValue worker_value, Frogl
     }
     froglet_unlock(&worker->lock);
     if (!ended) {
+        froglet_as_future(future)->host = true;
         froglet_waiter_own(waiter);
         froglet_pending_external++;
         return future;

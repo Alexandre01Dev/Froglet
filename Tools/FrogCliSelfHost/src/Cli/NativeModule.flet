@@ -283,6 +283,8 @@ fun convertCode(module: BytecodeModule, host: FletHost, out: Module) {
     Map<String, Int> tagByText = {};
     Int callNative = tagByName["CallNative"];
     Int createCollection = tagByName["CreateCollection"];
+    Int pop = tagByName["Pop"];
+    Int completedFuture = tagByName["CompletedFuture"];
     Int kindCount = valueKindNames().length;
     Map<Int, Int> nativeIds = {};
     for (instruction in module.instructions) {
@@ -316,6 +318,9 @@ fun convertCode(module: BytecodeModule, host: FletHost, out: Module) {
             if (operand < 0 || operand >= kindCount) {
                 throw Error("CCMEL03", "FletValueKind ${operand} has no tag in the bytecode file format.");
             }
+        } else if (tag == pop && operand != 0) {
+            // BytecodeCompiler.executorEnding
+            tag = completedFuture;
         }
         if (instruction.given != 0) {
             out.given[out.ops.length] = instruction.given;

@@ -27,6 +27,10 @@ validator execution.
 `flint.safe` enables `no-any`, `unused-imports` and `must-use-result`, without requiring
 explicit types or changing the permitted declaration style. Profiles combine additively.
 
+`flint.results` enables `must-use-result` alone. The native frog knows it without a descriptor, so it needs no
+`extensions` line: `frog new` and `frog init` write `features { flint.results = [declarative] }` in the `project.pad` they
+make. Delete the line to allow an ignored `Result`; add it to have the rule in a project that has none.
+
 ## Strict rules
 
 | Rule | Requirement |
@@ -36,7 +40,7 @@ explicit types or changing the permitted declaration style. Profiles combine add
 | `explicit-mutability` | Mutable variables must use `var`; `const` and `readonly` remain available |
 | `no-ref` | No reference declarations, parameters or expressions |
 | `unused-imports` | Unused direct imports and individual grouped names are build errors |
-| `must-use-result` | A `Result` expression cannot be discarded as an expression statement |
+| `must-use-result` | A `Result` cannot be thrown away: read it (`match`), propagate it (`?`), or ignore it on purpose with `var _ = save();` |
 | `no-implicit-numeric-conversions` | Numeric assignments, arguments and returns require the same numeric type; write an explicit conversion such as `Float(value)` otherwise |
 | `explicit-interop` | Each import of a file of another language names it on its own line: `import physics.{step} using interop.c;` (`FLINT1007`). Of the frog written in Froglet; not in `flint.strict`: `flint/interop.json` has it, as `flint.interop` |
 
@@ -97,6 +101,14 @@ restriction, broken and kept. What it does differently:
 - An enabled `std.*` or `froglet.*` feature that no descriptor declares is not FLET1601: the bundled packages are
   not read as descriptors.
 - A file that writes std.parallel's `pool` is checked after `pool` is lowered.
+- `no-any` reads what an expression alone does not say of its type from the type expected of it: `Ok(1)` where a
+  `Result<Int, String>` is declared, returned or taken, `[]` where a `List<Int>` is, the branches of an `if` or a
+  `match`, a value of a generic record or enum. When nothing expects a type, only the known half of an `Ok` or an `Err`
+  is checked. C# reports `Result<Int, Any>` and `List<Any>` there. An `Any` that the value itself holds is refused by
+  both.
+- `must-use-result` also refuses a `Result` thrown away by `await save();`, by `defer save();`, by a lambda whose value
+  nothing reads (`rows.forEach(row -> save(row))`, or one given where `fun(Row): Void` is expected), and a `Future` of a
+  `Result` that nothing awaits. An assignment, `last = save();`, throws nothing away; C# reports it.
 - `no-any` does not report the few expressions the C# compiler makes itself: C# reports a `Map<String, Any>`
   parameter passed whole to `print` a second time, at the parameter.
 

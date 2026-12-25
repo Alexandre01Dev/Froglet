@@ -1,0 +1,16 @@
+all [slow, quick, ready]
+ended: quick slow
+any early
+ended: early late
+all of none []
+any of none failed: FutureEmpty
+all failed: FIRST lost FIRST
+ended: FIRST SECOND kept
+any backup
+ended: DOWN backup
+any of failures failed: LAST
+ended: SOONER LAST
+inside [a, c]
+ended: a c b
+by its module [d] e
+many 1000 0 999

@@ -101,9 +101,12 @@ errors of this kind, so `defer` and `finally` run on the way out and a `catch` c
 
 A `Future<T>` completes once, with a `Result<T, Error>`. `Future.resolved(value)`, `Future.failed(error)` and
 `Future.from(executor)` build one; `then(callback)` registers a callback, `detach()` lets it run without being
-awaited, and `cancel()` stops a pending `sleep`. `Future.all(futures)` completes with every value in the order of
-the list, or the first failure; `Future.any(futures)` with the first value to arrive. A callback, and the code after an `await`, always runs on the
-scheduler, never inline. The full rules are in the spec, §10.1 and §10.3.
+awaited, and `cancel()` stops it: a `sleep` never completes, and an async function gets the error `Cancelled` at the
+`await` it is at, so that its cleanup runs. `Future.all(futures)` completes with every value in the order of the list, or
+the first failure; `Future.any(futures)` with the first value to arrive; `Future.withTimeout(future, limit)` with the
+Future's value, or the error `TimedOut`. These three are functions of the library std.future, which the compiler
+includes where a file writes one of them. A callback, and the code after an `await`, always runs on the scheduler, never
+inline. The full rules are in the spec, §10.1 and §10.3.
 
 ## Workers
 

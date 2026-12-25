@@ -128,11 +128,17 @@ fun instructionPops(module: BytecodeModule, op: Int, operand: Int, operand2: Int
     if (op == 2 || op == 4 || op == 32 || op == 56 || op == 57 || op == 62) {
         return 1;
     }
-    if (op == 7 || op == 8 || op == 10 || op == 13 || op == 14 || op == 15 || op == 16 || op == 22 || op == 23 || op == 30 || op == 38 || op == 46 || op == 49 || op == 54 || op == 68 || op == 69 || op == 71 || op == 72 || op == 78 || op == 80) {
+    if (op == 7 || op == 8 || op == 10 || op == 13 || op == 14 || op == 15 || op == 16 || op == 22 || op == 23 || op == 30 || op == 38 || op == 46 || op == 49 || op == 54 || op == 68 || op == 69 || op == 71 || op == 72 || op == 80) {
         return 1;
     }
-    if (op == 9 || op == 11 || op == 12 || (op >= 17 && op <= 21) || (op >= 24 && op <= 29) || op == 39 || op == 40 || op == 43 || op == 47 || op == 59 || op == 73 || op == 77 || op == 79) {
+    if (op == 78) {
+        return if (operand > 1) 2 else 1;
+    }
+    if (op == 9 || op == 11 || op == 12 || (op >= 17 && op <= 21) || (op >= 24 && op <= 29) || op == 39 || op == 40 || op == 43 || op == 47 || op == 59 || op == 73 || op == 77) {
         return 2;
+    }
+    if (op == 79) {
+        return 2 + operand;
     }
     if (op == 44 || op == 48 || op == 81) {
         return 3;

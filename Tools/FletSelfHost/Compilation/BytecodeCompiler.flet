@@ -28,7 +28,7 @@ import Compilation.Semantics.TypeAnalysisFacts.{TypeAnalysisFacts};
 import Compilation.SourceModuleGraph.{ConstantModuleBinding, ResolvedModuleImport, SourceModuleGraph, SourceModule};
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticEdit, FletDiagnosticFix, FletDiagnosticSeverity};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
-import Diagnostics.Hints.{Hint, ArgumentFacts, memberHint, argumentHint, unknownTypeHint, undefinedNameHint, stdModulesOf, fieldNameHint, nearestNames, deniedShortcutHint, lateFailureHint, rewriteSpan};
+import Diagnostics.Hints.{Hint, ArgumentFacts, memberHint, argumentHint, unknownTypeHint, undefinedNameHint, stdModulesOf, fieldNameHint, nearestNames, deniedShortcutHint, lateFailureHint, ignoredResultHint, rewriteSpan};
 import Host.FileSystem.{getFileName, lastIndexOf};
 import Host.Chars.{codeUnitsOf, isLetterOrDigit, isLetter};
 import Host.IntroSort.{introSort, introSortInts};
@@ -863,6 +863,8 @@ export class BytecodeCompiler {
     var validationPolicy: FletValidationPolicy? = null;
     /// _validationFindings: the FLINT1002 already reported, by file and span.
     var validationFindings: Map<String, Bool> = {};
+    /// The type expected of an expression that is compiled without it, "" for none, for `no-any` (validationPart).
+    var validationExpectations: Map<ExpressionSyntax, String> = {};
 
     /// ActiveValidationPolicy: the project's profiles in one of its own modules (SourceModule.validationTree), outside
     /// a function its synthesized glue declares; null elsewhere.
@@ -882,14 +884,14 @@ export class BytecodeCompiler {
         return policy;
     }
 
-    /// CheckValidationType: under `no-any`, FLINT1002 for an expression of the module as written whose inferred type
-    /// contains Any, once per place.
-    fun checkValidationType(expression: ExpressionSyntax) {
+    /// CheckValidationType: under `no-any`, FLINT1002 for an expression of the module as written whose type contains Any
+    /// (validationTypeOf), once per place.
+    fun checkValidationType(expression: ExpressionSyntax, expectedType: String?) {
         FletValidationPolicy? policy = this.activeValidationPolicy();
         if (policy == null || !(policy as FletValidationPolicy).has("no-any")) {
             return;
         }
-        String type = this.inferExpressionType(expression);
+        String type = this.validationTypeOf(expression, this.validationExpectations.get(expression) ?? expectedType ?? "");
         SyntaxTree tree = this.currentModule.source.validationTree as SyntaxTree;
         TextSpan span = expression.span();
         if (span.end() > tree.text.length() || !FletValidationPolicy.containsAny(type)) {
@@ -901,6 +903,131 @@ export class BytecodeCompiler {
         }
         this.validationFindings[key] = true;
         this.report("FLINT1002", "Expression type '${type}' contains Any; this profile requires a statically known type.", span);
+    }
+
+    /// The type `no-any` judges `expression` by. Some expressions say nothing of a part of their type, which
+    /// inferExpressionType calls Any: the other half of an Ok or an Err, the elements of an empty literal, the result
+    /// of a lambda. That part is the one of the type `expected` ("": none); without one, the half of a Result is Never.
+    fun validationTypeOf(expression: ExpressionSyntax, expected: String): String {
+        String type = this.inferExpressionType(expression);
+        if (!FletValidationPolicy.containsAny(type)) {
+            return type;
+        }
+        String wanted = FletTypeFacts.getNonNullableTypeName(expected);
+        if (expression is ParenthesizedExpressionSyntax parenthesized) {
+            return this.validationPart(parenthesized.expression, expected);
+        }
+        // Each branch is checked where it is.
+        if (expression is IfExpressionSyntax conditional) {
+            this.validationExpectations[conditional.thenExpression] = expected;
+            this.validationExpectations[conditional.elseExpression] = expected;
+            return FletTypeFacts.never;
+        }
+        if (expression is MatchExpressionSyntax match) {
+            for (arm in match.arms) {
+                ExpressionSyntax? value = arm.value;
+                if (value != null) {
+                    this.validationExpectations[value] = expected;
+                }
+            }
+            return FletTypeFacts.never;
+        }
+        if (expression is AnonymousFunctionExpressionSyntax lambda) {
+            Bool typed = lambda.parameters.all(parameter -> parameter.type != null);
+            return if (typed && FletTypeFacts.isFunctionType(expected)) expected else type;
+        }
+        if (expression is ListExpressionSyntax list) {
+            return FletTypeFacts.makeListType(this.validationElementType(list.elements, FletTypeFacts.tryGetListElementType(wanted) ?? ""));
+        }
+        if (expression is MapExpressionSyntax map) {
+            List<String> entry = FletTypeFacts.tryGetMapTypes(wanted) ?? ["", ""];
+            return FletTypeFacts.makeMapType(this.validationElementType(map.entries.map(each -> each.key), entry[0]),
+                this.validationElementType(map.entries.map(each -> each.value), entry[1]));
+        }
+        if (expression is CallExpressionSyntax call) {
+            Int? variant = this.tryGetResultConstructorVariant(call);
+            if (variant != null && call.arguments.length > 0) {
+                List<String> halves = FletTypeFacts.tryGetResultTypes(wanted) ?? ["", FletTypeFacts.never];
+                String payload = this.validationPart(call.arguments[0], halves[if (halves[0] == "") 0 else variant]);
+                String other = if (halves[0] == "") FletTypeFacts.never else halves[1 - variant];
+                return if (variant == 0) FletTypeFacts.makeResultType(payload, other) else FletTypeFacts.makeResultType(other, payload);
+            }
+            return if (this.isValidConstruction(call, wanted)) expected else type;
+        }
+        return type;
+    }
+
+    /// The same for a part of an expression, which is compiled without the type that the whole expects of it.
+    fun validationPart(part: ExpressionSyntax, expected: String): String {
+        this.validationExpectations[part] = expected;
+        return this.validationTypeOf(part, expected);
+    }
+
+    /// The type of the elements of a literal: the one expected of them, unless one of them is an Any of its own.
+    fun validationElementType(elements: List<ExpressionSyntax>, expected: String): String {
+        String common = expected;
+        var unknown = "";
+        for (element in elements) {
+            String type = this.validationPart(element, expected);
+            if (FletValidationPolicy.containsAny(type)) {
+                unknown = type;
+            } else if (expected == "") {
+                common = if (common == "") type else BytecodeCompiler.findCommonListElementType(common, type);
+            }
+        }
+        return if (unknown != "") unknown else if (common == "") FletTypeFacts.any else common;
+    }
+
+    /// Whether `call` makes a value of a generic record or enum of which `wanted` is a type, out of values that hold no Any
+    /// of their own. Each value is given the type that it has in `wanted`, none when `wanted` is another type.
+    fun isValidConstruction(call: CallExpressionSyntax, wanted: String): Bool {
+        RecordBuilder? record = null;
+        EnumBuilder? enumBuilder = null;
+        var variantIndex = 0;
+        if (call.target is NameExpressionSyntax name) {
+            record = this.tryResolveRecord(name.identifierToken.text);
+        } else if (call.target is MemberAccessExpressionSyntax member) {
+            String? qualifiedName = this.tryGetQualifiedModuleMemberName(member);
+            record = if (qualifiedName == null) null else this.tryResolveRecord(qualifiedName);
+            GetEnumVariantResult? variant = this.tryGetEnumVariant(member);
+            if (variant != null) {
+                enumBuilder = variant.enumBuilder;
+                variantIndex = variant.variantIndex;
+            }
+        }
+        List<String> parameters = record?.typeParameters ?? enumBuilder?.typeParameters ?? List<String>();
+        if (parameters.length == 0) {
+            return false;
+        }
+        var valid = GenericTypeNames.tryParse(wanted)?.name == GenericTypeNames.tryParse(this.inferExpressionType(call))?.name;
+        Bool known = valid;
+        for (index in 0..call.arguments.length) {
+            ExpressionSyntax argument = call.arguments[index];
+            var type = "";
+            if (known && record != null) {
+                Int? field = if (argument is NamedArgumentSyntax) this.tryGetRecordField(record, (argument as NamedArgumentSyntax).name()) else null;
+                type = if (field == null) "" else this.getRecordFieldType(record, field, wanted);
+            } else if (known && enumBuilder != null && index < enumBuilder.variants[variantIndex].payloadTypes.length) {
+                type = GenericTypeNames.substitute(this.getEnumPayloadDeclaredType(enumBuilder, enumBuilder.variants[variantIndex], index),
+                    BytecodeCompiler.getInstanceTypeArguments(parameters, wanted, FletTypeFacts.any));
+            }
+            if (FletValidationPolicy.containsAny(this.validationPart(BytecodeCompiler.unwrapNamedArgument(argument), type))) {
+                valid = false;
+            }
+        }
+        return valid;
+    }
+
+    /// The same for the value a call puts in a collection, `rows.add([])`: the type of its elements.
+    fun noteValidationElement(call: CallExpressionSyntax, memberAccess: MemberAccessExpressionSyntax) {
+        if (call.arguments.length == 0 || !(this.activeValidationPolicy()?.has("no-any") ?? false) ||
+            !["add", "insert", "push", "pushBack", "pushFront", "resize", "set"].contains(memberAccess.nameToken.text)) {
+            return;
+        }
+        String collection = FletTypeFacts.getNonNullableTypeName(this.inferExpressionType(memberAccess.receiver));
+        String? element = FletTypeFacts.tryGetListElementType(collection) ?? FletTypeFacts.tryGetElementCollectionType(collection)?[1] ??
+            FletTypeFacts.tryGetKeyedCollectionType(collection)?[2];
+        this.validationExpectations[call.arguments[call.arguments.length - 1]] = element ?? "";
     }
 
     fun compile(): FletCompilationResult {
@@ -2466,17 +2593,15 @@ export class BytecodeCompiler {
     }
 
     fun compileExpressionStatement(statement: ExpressionStatementSyntax) {
-        FletValidationPolicy? validation = this.activeValidationPolicy();
-        if (validation != null && (validation as FletValidationPolicy).has("must-use-result") &&
-            FletTypeFacts.tryGetResultTypes(this.inferExpressionType(statement.expression)) != null) {
-            this.report("FLINT1006", "A Result must be handled or propagated, not discarded.", statement.expression.span());
-        }
+        Bool ignoresResult = this.reportIgnoredResult(statement.expression);
         if (this.childAccumulator != null) {
             this.compileChildExpression(statement);
             return;
         }
         this.validateDiscardedPersistentUpdate(statement);
-        this.reportIgnoredFuture(statement.expression);
+        if (!ignoresResult) {
+            this.reportIgnoredFuture(statement.expression);
+        }
         ExpressionSyntax expression = statement.expression;
         if (expression is AssignmentExpressionSyntax assignment) {
             this.compileAssignmentExpression(assignment, false);
@@ -2511,6 +2636,7 @@ export class BytecodeCompiler {
                 this.report("FLET1308", "Import name '${name}' conflicts with another symbol.", variable.identifier.span());
             } else {
                 this.report("FLET1201", "Variable '${name}' is already declared.", variable.identifier.span());
+                this.attachHint("FLET1201", variable.identifier.span(), this.ignoredAgainHint(variable, currentScope[name]));
             }
             this.compileVariableInitializer(variable);
             this.emitOp(OpCode.Pop, variable.span());
@@ -2738,6 +2864,7 @@ export class BytecodeCompiler {
                 this.report("FLET1308", "Import name '${name}' conflicts with another symbol.", variable.identifier.span());
             } else {
                 this.report("FLET1201", "Variable '${name}' is already declared.", variable.identifier.span());
+                this.attachHint("FLET1201", variable.identifier.span(), this.ignoredAgainHint(variable, currentScope[name]));
             }
             this.compileExpression(initializer);
             this.emitOp(OpCode.Pop, initializer.span());
@@ -4180,6 +4307,9 @@ export class BytecodeCompiler {
             this.emitOp(OpCode.LoadConstant, this.addConstant(FletValue.nullValue()), returnStatement.span());
         } else {
             this.noteExpectedType(returnExpression, this.currentReturnTypeName());
+            if ((this.currentFunction as FunctionBuilder).discardsValue) {
+                this.reportIgnoredResult(returnExpression);
+            }
             String expressionType = this.inferExpressionType(returnExpression);
             untyped = FletTypeFacts.getNonNullableTypeName(expressionType) == FletTypeFacts.any ||
                 (!declares && (expressionType == FletTypeFacts.nullType || expressionType == FletTypeFacts.void || expressionType.endsWith("?")));
@@ -4238,7 +4368,9 @@ export class BytecodeCompiler {
     }
 
     fun compileDeferStatement(deferStatement: DeferStatementSyntax) {
-        this.reportIgnoredFuture(deferStatement.expression);
+        if (!this.reportIgnoredResult(deferStatement.expression, "defer")) {
+            this.reportIgnoredFuture(deferStatement.expression);
+        }
         this.deferredScopes[this.deferredScopes.length - 1].add(deferStatement.expression);
     }
 
@@ -5043,7 +5175,7 @@ export class BytecodeCompiler {
         }
         this.noteExpectedType(expression, expectedType);
         if (this.validationPolicy != null) {
-            this.checkValidationType(expression);
+            this.checkValidationType(expression, expectedType);
         }
         if (expression is LiteralExpressionSyntax literal) {
             if (literal.literalToken.kind == SyntaxKind.StringToken) {
@@ -5057,6 +5189,7 @@ export class BytecodeCompiler {
             this.compileNameExpression(name);
         } else if (expression is AnonymousFunctionExpressionSyntax anonymous) {
             this.compileAnonymousFunction(anonymous);
+            this.functionBuilders[this.functionBuilders.length - 1].discardsValue = this.discardsValue(expectedType);
         } else if (expression is NamedArgumentSyntax named) {
             this.compileStrayNamedArgument(named);
         } else if (expression is ChildBlockSyntax childBlock) {
@@ -8563,6 +8696,7 @@ export class BytecodeCompiler {
         }
 
         this.compileExpression(memberAccess.receiver);
+        this.noteValidationElement(call, memberAccess);
         this.compileNativeArguments(call, callable?.memberInterface);
 
         if (candidates.length == 0) {
@@ -12067,6 +12201,58 @@ export class BytecodeCompiler {
     }
 
     // ------------------------------------------------------------------------------------------------------------
+    // Ignored Results
+    // ------------------------------------------------------------------------------------------------------------
+
+    /// Flint's `must-use-result`: FLINT1006 for an expression whose value is thrown away and is a Result, or a Future of
+    /// one. Whether it reported. `form`: how it is written, for ignoredResultHint.
+    fun reportIgnoredResult(expression: ExpressionSyntax, form: String = ""): Bool {
+        FletValidationPolicy? validation = this.activeValidationPolicy();
+        if (validation == null || !validation.has("must-use-result") || expression is AssignmentExpressionSyntax ||
+            expression is MemberAssignmentExpressionSyntax || expression is IndexAssignmentExpressionSyntax) {
+            return false;
+        }
+        return this.reportIgnoredResultOf(this.inferExpressionType(expression), expression, form);
+    }
+
+    /// The same for a value of the type `type`, that of `expression` or of the function it names.
+    fun reportIgnoredResultOf(type: String, expression: ExpressionSyntax, form: String = ""): Bool {
+        FletValidationPolicy? validation = this.activeValidationPolicy();
+        if (validation == null || !validation.has("must-use-result")) {
+            return false;
+        }
+        String? awaited = FletTypeFacts.tryGetFutureType(FletTypeFacts.getNonNullableTypeName(type));
+        List<String>? halves = FletTypeFacts.tryGetResultTypes(FletTypeFacts.getNonNullableTypeName(awaited ?? type));
+        if (halves == null) {
+            return false;
+        }
+        TextSpan span = expression.span();
+        this.report("FLINT1006", if (awaited == null) "A Result must be handled or propagated, not discarded."
+            else "The Result of this Future must be awaited, then handled or propagated, not discarded.", span);
+        List<String>? returned = FletTypeFacts.tryGetResultTypes(FletTypeFacts.getNonNullableTypeName(this.currentFunction?.returnType?.name() ?? ""));
+        TextSpan written = this.authorSpan(span);
+        this.attachHint("FLINT1006", span, ignoredResultHint(this.authorText(), written.start, written.end(),
+            if (awaited != null) "future" else if (expression is AwaitExpressionSyntax) "await" else form, returned != null && this.isTypeAssignableTo(halves[1], returned[1])));
+        return true;
+    }
+
+    /// The hint of a second `var _ = save();` in one block: `_ = save();`. Certain when neither says a type.
+    fun ignoredAgainHint(variable: VariableDeclarationSyntax, earlier: VariableSymbol): Hint? {
+        SyntaxToken? keyword = variable.keyword;
+        if (variable.identifier.text != "_" || keyword == null || variable.isTypeFirst()) {
+            return null;
+        }
+        TextSpan written = this.authorSpan(TextSpan.fromBounds(keyword.span().start, (variable.type?.span() ?? variable.identifier.span()).end()));
+        return lateFailureHint(this.authorText(), written.start, written.end(), "This block has its `_` already: write _ = ...; from the second one on.",
+            "_", earlier.typeName == null && variable.type == null);
+    }
+
+    /// Whether a function given where `type` is expected has a value that nothing reads: `fun(Int): Void`.
+    fun discardsValue(type: String?): Bool {
+        return type != null && FletTypeFacts.tryGetFunctionType(FletTypeFacts.getNonNullableTypeName(type))?[0] == FletTypeFacts.void;
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
     // Ignored Futures
     // ------------------------------------------------------------------------------------------------------------
 
@@ -12243,10 +12429,13 @@ export class BytecodeCompiler {
     fun compileLoweredAwait(node: LoweredAwaitStatementSyntax) {
         String awaited = this.getAwaitedType(this.inferExpressionType(node.future), node.future.span(), true);
         this.awaitedValueTypes["${this.currentModule.source.sourceIndex}\n${node.rawValueName}"] = awaited;
+        // The Future of the function that awaits, so that cancel() finds it at this await (FROGLET_SPEC.md §10.3). It is
+        // below the two others: the C# virtual machine, which runs the same bytecode, leaves it there and the return drops it.
+        this.emitLoad(this.lookupLoweredName(node.taskName), node.awaitSpan);
         this.compileExpression(node.future);
         List<String?> continuationTypes = [BytecodeCompiler.makeFutureResultType(awaited)];
         this.compileAnonymousFunction(node.continuation, continuationTypes);
-        this.emitOp(OpCode.FutureThen, node.awaitSpan);
+        this.emitOp(OpCode.FutureThen, 1, node.awaitSpan);
     }
 
     fun compileLoweredTypedDeclaration(node: LoweredTypedDeclarationSyntax) {
@@ -12260,12 +12449,18 @@ export class BytecodeCompiler {
         }
 
         this.declareLoweredLocal(node.identifier.text, type, node.span());
+        if (node.discarded != null) {
+            this.reportIgnoredResultOf(type, node.discarded as ExpressionSyntax);
+        }
     }
 
     fun compileLoweredAwaitedValue(node: LoweredAwaitedValueStatementSyntax) {
         String type = this.awaitedValueTypes.get("${this.currentModule.source.sourceIndex}\n${node.rawName}") ?? FletTypeFacts.any;
         this.emitLoad(this.lookupLoweredName(node.rawName), node.span());
         this.declareLoweredLocal(node.name, type, node.span());
+        if (node.discarded != null) {
+            this.reportIgnoredResultOf(type, node.discarded as ExpressionSyntax);
+        }
     }
 
     fun declareLoweredLocal(name: String, type: String, span: TextSpan) {
@@ -16470,7 +16665,7 @@ export class BytecodeCompiler {
 
     fun futureCombinator(call: CallExpressionSyntax): String? {
         String? name = FletFutureSynthesis.nameOf(call);
-        if (name == null || this.tryLookupVariable("Future") != null || this.tryResolveFunction("__future_" + name) == null) {
+        if (name == null || this.tryLookupVariable("Future") != null || this.tryResolveFunction("__future." + name) == null) {
             return null;
         }
         return name;
@@ -16480,9 +16675,9 @@ export class BytecodeCompiler {
         String? combinator = this.futureCombinator(call);
         if (combinator != null) {
             String inner = FletTypeFacts.any;
-            if (call.arguments.length == 1) {
+            if (call.arguments.length > 0) {
                 String argument = this.inferExpressionType(BytecodeCompiler.unwrapNamedArgument(call.arguments[0]));
-                String? element = FletTypeFacts.tryGetListElementType(argument);
+                String? element = if (combinator == "withTimeout") argument else FletTypeFacts.tryGetListElementType(argument);
                 if (element != null && !FletTypeFacts.isNullableType(element)) {
                     inner = FletTypeFacts.tryGetFutureType(element) ?? FletTypeFacts.any;
                 }
@@ -16521,10 +16716,14 @@ export class BytecodeCompiler {
     fun tryCompileFutureCall(call: CallExpressionSyntax, expectedType: String?): Bool {
         String? combinator = this.futureCombinator(call);
         if (combinator != null) {
-            if (call.arguments.length != 1 || call.arguments[0] is NamedArgumentSyntax) {
+            if (combinator == "withTimeout") {
+                if (call.arguments.length != 2 || call.arguments[0] is NamedArgumentSyntax || call.arguments[1] is NamedArgumentSyntax) {
+                    this.report("FLET1205", "Future.withTimeout takes two arguments, a Future and a Duration.", call.span());
+                }
+            } else if (call.arguments.length != 1 || call.arguments[0] is NamedArgumentSyntax) {
                 this.report("FLET1205", "Future.${combinator} takes one argument, a List of Futures.", call.span());
             }
-            String name = "__future_" + combinator;
+            String name = "__future." + combinator;
             this.compileRedirectedCall(call, this.tryResolveFunction(name) as FunctionBuilder, name, expectedType);
             return true;
         }
@@ -16628,7 +16827,8 @@ export class BytecodeCompiler {
 
     /// `Future.from(executor)`: makes a pending future, calls the executor at once with a completer, and yields the
     /// future. The completer is an ordinary function value, `fun(Result<T, Error>): Void`; completing it twice fails
-    /// (FLET2031). An exception the executor itself throws propagates to the caller of `Future.from`.
+    /// (FLET2031). An exception the executor itself throws propagates to the caller of `Future.from`. A function the
+    /// executor returns is called when the future is cancelled; a List is of the Futures this one is made of (std.future).
     fun compileFutureFrom(executor: ExpressionSyntax, awaitedType: String, span: TextSpan) {
         String futureType = FletTypeFacts.makeFutureType(awaitedType);
         String resultType = BytecodeCompiler.makeFutureResultType(awaitedType);
@@ -16663,6 +16863,10 @@ export class BytecodeCompiler {
         this.emitOp(OpCode.CreateFuture, span);
         this.emitStore(future, span);
 
+        Int ending = this.executorEnding(executor, executorType);
+        if (ending != 0) {
+            this.emitLoad(future, span);
+        }
         if (executor is AnonymousFunctionExpressionSyntax lambda) {
             List<String?> executorParameterTypes = [completerType];
             this.compileAnonymousFunction(lambda, executorParameterTypes);
@@ -16673,9 +16877,56 @@ export class BytecodeCompiler {
         List<String?> completerParameterTypes = [resultType];
         this.compileAnonymousFunction(BytecodeCompiler.createCompleterLambda(futureName, span), completerParameterTypes);
         this.instructions.add(Instruction(OpCode.CallValue, 0, 1, span, this.currentModule.source.sourceIndex));
-        this.emitOp(OpCode.Pop, span);
-        this.emitLoad(future, span);
+        this.emitOp(OpCode.Pop, ending, span);
+        if (ending == 0) {
+            this.emitLoad(future, span);
+        }
         this.popScope();
+    }
+
+    /// What cancel() does with what the executor returns, the operand of the Pop that drops it: 0, nothing; 2, it calls the
+    /// function, or stops the List of Futures; 3, only the run tells whether it is a function. A backend reads such a Pop
+    /// as a CompletedFuture of that operand, which takes the Future below as well and gives it back; for the C# virtual
+    /// machine, which runs the same bytecode, it is a Pop.
+    fun executorEnding(executor: ExpressionSyntax, executorType: String): Int {
+        var given = FletTypeFacts.any;
+        if (executor is AnonymousFunctionExpressionSyntax lambda) {
+            TypeReferenceSyntax? declared = lambda.returnType;
+            if (declared != null) {
+                given = this.resolveVisibleTypeName(this.currentModule, declared.name());
+            } else if (lambda.body != null && !BytecodeCompiler.returnsValue(lambda.body as BlockStatementSyntax)) {
+                return 0;
+            }
+        } else {
+            List<String>? parts = FletTypeFacts.tryGetFunctionType(executorType);
+            if (parts != null) {
+                given = parts[0];
+            }
+        }
+        if (FletTypeFacts.isFunctionType(given)) {
+            return 2;
+        }
+        String? element = FletTypeFacts.tryGetListElementType(given);
+        if (element != null) {
+            return if (FletTypeFacts.isFutureTypeName(element) && !FletTypeFacts.isNullableType(given)) 2 else 0;
+        }
+        String value = FletTypeFacts.getNonNullableTypeName(given);
+        return if (value == FletTypeFacts.any || value.startsWith("(fun(")) 3 else 0;
+    }
+
+    static fun returnsValue(node: SyntaxNode): Bool {
+        if (node is ReturnStatementSyntax returned) {
+            return returned.expression != null;
+        }
+        if (node is AnonymousFunctionExpressionSyntax || node is FunctionDeclarationSyntax) {
+            return false;
+        }
+        for (child in node.getChildren()) {
+            if (BytecodeCompiler.returnsValue(child)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static fun createCompleterLambda(futureName: String, span: TextSpan): AnonymousFunctionExpressionSyntax {
@@ -24827,7 +25078,10 @@ export class BytecodeCompiler {
             }
             ChainFunction function = this.readChainFunction(call.arguments[0], input.length, stage, report);
             stage.function = function;
-            this.inferChainFunctionResult(function, input, report);
+            String result = this.inferChainFunctionResult(function, input, report);
+            if (report) {
+                this.reportIgnoredResultOf(result, function.inlineBody ?? function.argument, if (function.inlineBody == null) "function" else "");
+            }
             return true;
         }
         return false;
@@ -25534,6 +25788,7 @@ export class BytecodeCompiler {
                         }
                     }
                     this.compileAnonymousFunction(lambda, types);
+                    this.functionBuilders[this.functionBuilders.length - 1].discardsValue = stage.link.name == "forEach";
                 } else {
                     this.compileExpression(function.argument);
                 }
@@ -26253,6 +26508,8 @@ class CopyShape {
 }
 
 class FunctionBuilder {
+    /// A lambda whose value nothing reads, for `must-use-result`.
+    var discardsValue: Bool = false;
     var copySpan: TextSpan? = null;
     var copyOwner: ClassBuilder? = null;
     var exactCopy: Bool = false;

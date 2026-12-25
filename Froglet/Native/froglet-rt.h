@@ -5249,26 +5249,45 @@ typedef struct FrogletFutureLink FrogletFutureLink;
 
 typedef struct FrogletFuture {
     FrogletObject header;
-    /* The Result once complete, null before. */
+    /* The Result once complete. Before, the first continuation waiting, or null: most Futures have one, and `task` is its
+     * FrogletFutureLink.task. */
     FrogletValue result;
-    /* The first link of the continuations waiting, or null; `last` is the chain's end, not counted. */
+    struct FrogletFuture *task;
+    /* The first link of the other continuations waiting, or null; `last` is the chain's end, not counted. */
     FrogletValue waiting;
+    /* What cancel() has to stop for it to end: null; true, an async function that runs; the Future that function awaits;
+     * the List of the Futures it is made of (Future.all); the function its executor gave (Future.from). */
+    FrogletValue wait;
     FrogletFutureLink *last;
     /* A fresh scalar list produced by a generic parallel operation, otherwise NULL. */
     const FrogletListDef *parallel_layout;
     int64_t identity;
     bool completed;
-    /* Whether a continuation was ever attached: a failed Future nothing observed is reported. */
-    bool observed;
-    /* A sleep's Future while its timer waits: cancel() stops it, and it then never completes. */
-    bool timer;
+    /* Whether a continuation was ever attached: a failed Future nothing observed is reported. FROGLET_FUTURE_CANCELLED:
+     * none was, but the program cancelled it, and what it fails with for that is not. */
+    uint8_t observed;
+    /* A sleep's Future while its timer waits, FROGLET_TIMER_STOPPED once cancel() stopped it: it then never completes. */
+    uint8_t timer;
+    /* Where a request to cancel it is (FROGLET_ASK_*). */
+    uint8_t asked;
+    /* Another thread completes it (a worker, a WorkerChannel): it cannot be interrupted. */
+    bool host;
 } FrogletFuture;
 
 struct FrogletFutureLink {
     FrogletObject header;
     FrogletValue callback;
     FrogletValue next;
+    /* The Future of the async function this continuation is of, or NULL; not counted: the callback holds it. */
+    FrogletFuture *task;
 };
+
+/* FrogletFuture.observed, .timer and .asked. A request to cancel is delivered at the next Future its async function waits for
+ * (NEXT), is on its way as the Error Cancelled (TOLD), was made to the Future it waits for (BELOW), or ended a Future that is not
+ * an async function's, whose completer may still come (ENDED). */
+enum { FROGLET_FUTURE_CANCELLED = 2 };
+enum { FROGLET_TIMER_WAITS = 1, FROGLET_TIMER_STOPPED };
+enum { FROGLET_ASK_NONE, FROGLET_ASK_NEXT, FROGLET_ASK_TOLD, FROGLET_ASK_BELOW, FROGLET_ASK_ENDED };
 
 FROGLET_RT_DATA const FrogletClassDef froglet_future_class;
 FROGLET_RT_DATA const FrogletClassDef froglet_future_link_class;
@@ -5287,9 +5306,17 @@ FROGLET_RT_API void froglet_parallel_future_layout(FrogletValue value, const Fro
 FROGLET_RT_API FrogletValue froglet_future_completed(FrogletValue payload, bool is_error, FrogletStatus *status);
 /* CompleteFuture: completes a pending Future with a Result; both borrowed. FLET2031 when it is already complete. */
 FROGLET_RT_API void froglet_future_complete(FrogletValue future, FrogletValue result, FrogletStatus *status);
+/* CompletedFuture 2 and 3: what the executor of Future.from returned, for cancel(); both borrowed. A function, or with `lists`
+ * the List of the Futures it waits for, is its FrogletFuture.wait; anything else is of no use. */
+FROGLET_RT_API void froglet_future_waits(FrogletValue future, FrogletValue what, bool lists);
 /* FutureThen and the native then: posts callback with the Result once the Future completes; both borrowed. */
 FROGLET_RT_API void froglet_future_then(FrogletValue future, FrogletValue callback, FrogletStatus *status);
-/* cancel(): stops a sleep that has not fired, which then never completes; false for any other Future. */
+/* FutureThen 1, an await: the same, for the async function whose Future is `task`, below both on the stack; cancel() then
+ * finds it there. */
+FROGLET_RT_API void froglet_future_await(FrogletValue future, FrogletValue callback, FrogletValue task, FrogletStatus *status);
+/* cancel(): stops a sleep that has not fired, which then never completes; ends any other pending Future with the Error
+ * Cancelled, an async function's at the await it is at or at its next one. False when there was nothing to stop: it is
+ * complete, already asked to stop, or another thread's. */
 FROGLET_RT_API bool froglet_future_cancel(FrogletValue future, FrogletStatus *status);
 /* std.sleep(duration): a Future that completes with Ok(null) once `seconds` have passed on the runtime's clock. */
 FROGLET_RT_API FrogletValue froglet_std_sleep(double seconds, FrogletStatus *status);

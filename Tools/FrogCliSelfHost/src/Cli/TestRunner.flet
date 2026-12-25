@@ -14,7 +14,7 @@
 //
 // A run in which no test ran is a failure (exit code 1): the C# frog ends with 0 when it finds no test file.
 import Host.Files.{listDir};
-import Host.FileSystem.{combine, currentDirectory, fileExists, getDirectoryName, getFileName, getFileNameWithoutExtension, getFullPath, isDirectory, lastIndexOf};
+import Host.FileSystem.{combine, currentDirectory, fileExists, getDirectoryName, getFileNameWithoutExtension, getFullPath, isDirectory, lastIndexOf};
 import Host.Numbers.{tryParseInt};
 import Hosting.FletHost.{FletHost};
 import Bytecode.BytecodeModule.{BytecodeModule};
@@ -32,18 +32,13 @@ import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildN
 import Cli.ProjectManifest.{findProjectRoot, warnOldManifest};
 import Diagnostics.FixTable.{splitOn};
 import ProjectSystem.FletDependencyLock.{FletPathDependencies};
+import ProjectSystem.FletModularity.{isTestFile};
 import Cli.Tools.{runTool, toolOutput};
 include std.cli as cli;
 
 /// How long one test may last, in seconds, unless --max-seconds says otherwise: enough for real work, short enough that a
 /// loop that never ends fails instead of hanging the run.
 fun defaultMaxSeconds(): Int { return 120; }
-
-/// FletTestConventions.IsTestFile: `<name>_test.flet`.
-export fun isTestFile(path: String): Bool {
-    String name = getFileName(path).toLower();
-    return name.endsWith("_test.flet") && name.length > "_test.flet".length;
-}
 
 /// FletTestConventions.IsTestFunctionName: `test`, `testGreet`, `test_greet` and `test2` are test names; `testament` is
 /// not.

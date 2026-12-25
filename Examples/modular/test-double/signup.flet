@@ -1,0 +1,9 @@
+// The code under test. It includes the mailer by its name, and knows nothing of the tests.
+import mailer.{Mail, send};
+
+export fun signup(name: String): String {
+    return match (send(Mail(to: name, text: "Welcome, ${name}!"))) {
+        Ok(count) => "${name} has mail ${count}",
+        Err(problem) => "${name} has no mail: ${problem}"
+    };
+}

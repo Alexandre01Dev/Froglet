@@ -1,0 +1,68 @@
+one function
+true false
+  one cleans up
+one fails: Cancelled
+false
+the deepest first
+true
+  deep cleans up
+  outer defer
+nested fails: Cancelled
+nobody waits: nothing is said of it
+  alone cleans up
+a Future that two wait for
+true
+left fails: Cancelled
+  shared goes on
+right gives shared
+a function that catches it goes on
+  stubborn caught Cancelled
+kept gives stubborn ends
+asked again during its cleanup
+true
+  cleanup interrupted
+twice fails: Cancelled
+from inside
+  cancels itself: true false
+  a ready value still comes
+inside fails: Cancelled
+a value on its way
+true
+  got a value
+receiver fails: Cancelled
+a value on its way to the function below
+true
+  below goes on
+  got below
+above fails: Cancelled
+two that wait for each other
+true
+first fails: Cancelled
+second fails: Cancelled
+a loop
+loop gives left the loop: Cancelled
+a long chain
+true Cancelled
+Futures of no async function
+true false false
+true false
+made fails: Cancelled
+  told to end
+ending fails: Cancelled
+true
+  dynamic cleans up
+a group
+true
+  a cleans up
+  b cleans up
+all fails: Cancelled
+true
+  same cleans up
+  other cleans up
+any fails: Cancelled
+true
+  d cleans up
+part fails: Cancelled
+  elsewhere goes on
+elsewhere gives elsewhere
+end

@@ -81,6 +81,7 @@ project ada.pond {
     license = "MIT"
     startup = "main.flet"
     include std
+    features { flint.results = [declarative] }  // A Result that nothing reads is an error (FLINT1006); delete this line to allow it.
 }
 = end
 $ frog new ada.nets --kind lib --license none --description Nets and "knots"
@@ -172,6 +173,7 @@ project ada.nets {
     froglet = "0.1"
     description = "Nets and \"knots\""
     include std
+    features { flint.results = [declarative] }  // A Result that nothing reads is an error (FLINT1006); delete this line to allow it.
 }
 = end
 $ frog new My Game --kind game --targets vm,native --platforms desktop --forbid net,process --ui
@@ -332,6 +334,7 @@ project my_game {
     startup = "main.flet"
     include std
     forbid net, process
+    features { flint.results = [declarative] }  // A Result that nothing reads is an error (FLINT1006); delete this line to allow it.
 }
 = end
 $ cat My Game/./ui/app.fletx
@@ -519,6 +522,8 @@ project ada.site {
     targets web
     startup = "main.flet"
     include std
+    capability net "localhost:8080"  // What the program may reach when it runs; frog refuses the rest (FLET3006).
+    features { flint.results = [declarative] }  // A Result that nothing reads is an error (FLINT1006); delete this line to allow it.
 }
 = end
 $ frog new ada.kit --kind pack --license Apache-2.0
@@ -681,6 +686,7 @@ project ada.toy {
     description = "A language for editors, served by froglet-lsp"
     license = "MIT"
     include std
+    features { flint.results = [declarative] }  // A Result that nothing reads is an error (FLINT1006); delete this line to allow it.
 }
 = end
 $ frog new ada.pond --kind app
@@ -908,6 +914,7 @@ project ada.form {
     description = "By a form"
     targets vm, native
     include std
+    features { flint.results = [declarative] }  // A Result that nothing reads is an error (FLINT1006); delete this line to allow it.
 }
 = end
 $ frog new here --from-json --base-dir sub --json
@@ -1032,6 +1039,8 @@ project one {
     // Native modules available in every file.
     include std
 
+    features { flint.results = [declarative] }  // A Result that nothing reads is an error (FLINT1006); delete this line to allow it.
+
     // What 'frog run' starts.
     startup = "main.flet"
 
@@ -1081,6 +1090,8 @@ project three {
 
     // Native modules available in every file.
     include std
+
+    features { flint.results = [declarative] }  // A Result that nothing reads is an error (FLINT1006); delete this line to allow it.
 
     // Dependencies, added by 'frog add <package>':
     dependencies { }
@@ -1170,6 +1181,8 @@ project four {
     // Native modules available in every file.
     include std
 
+    features { flint.results = [declarative] }  // A Result that nothing reads is an error (FLINT1006); delete this line to allow it.
+
     // Dependencies, added by 'frog add <package>':
     dependencies { }
 }
@@ -1209,6 +1222,8 @@ project five {
 
     // Native modules available in every file.
     include std
+
+    features { flint.results = [declarative] }  // A Result that nothing reads is an error (FLINT1006); delete this line to allow it.
 
     // What 'frog run' starts.
     startup = "main.flet"

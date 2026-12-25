@@ -861,10 +861,17 @@ export class BodyWriter {
             newObject(c, this.pool, rt("FFuture"));
             c.op(op.dup, 1);
             invokeSpecial(c, this.pool, rt("FFuture"), "<init>", "()V");
+        } else if (code == op.completedFuture && operand > 1) {
+            this.coerceAny(2);
+            pushInt(c, this.pool, operand);
+            this.call(rt("FFuture"), "waits", "(${objectLetter}${objectLetter}I)Ldev/froglet/rt/FFuture;");
         } else if (code == op.completedFuture) {
             this.coerceAny(1);
             pushInt(c, this.pool, operand);
             this.call(rt("FFuture"), "completed", "(${objectLetter}Z)Ldev/froglet/rt/FFuture;");
+        } else if (code == op.futureThen && operand != 0) {
+            this.coerceAny(3);
+            this.call(rt("FFuture"), "await", "(${objectLetter}${objectLetter}${objectLetter})V");
         } else if (code == op.completeFuture || code == op.futureThen) {
             this.coerceAny(2);
             this.call(rt("FFuture"), if (code == op.futureThen) "then" else "complete", "(${objectLetter}${objectLetter})V");

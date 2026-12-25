@@ -17,6 +17,7 @@ import Text.SourceText.{SourceText};
 import Hosting.FletHost.{FletHost, NativeFunctionDescriptor};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.Instruction.{Instruction};
+import Bytecode.OpCode.{OpCode};
 import Bytecode.FletFunction.{FletFunction, FletCapture, FletParameterInfo, FletRecordDefinition, FletRecordFieldDefinition, FletEnumDefinition, FletEnumVariantDefinition, FletEventHandler};
 import Bytecode.FletClass.{FletClass, FletField, FletMethod};
 import Runtime.FletValue.{FletValue, FletLength};
@@ -284,7 +285,10 @@ export fun reachedFunctions(mod: BytecodeModule, opNames: List<String>, firstEnt
 export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, usage: PageUsage): String {
     Int n = mod.instructions.length;
     List<String> ops = [];
-    for (instruction in mod.instructions) { ops.add(lastName(str(instruction.opCode))); }
+    for (instruction in mod.instructions) {
+        // A Pop with an operand: BytecodeCompiler.executorEnding.
+        ops.add(if (instruction.opCode == OpCode.Pop && instruction.operand != 0) "CompletedFuture" else lastName(str(instruction.opCode)));
+    }
     // Where each function ends: at the next function's entry, the last one at the end of the code; the top-level code
     // runs from 0 to the first entry.
     List<Int> entries = [];

@@ -1,0 +1,4 @@
+// A second value ignored on purpose in one block.
+fun save(): Result<Int, String> { return Ok(1); }
+var _ = save();
+var _ = save();

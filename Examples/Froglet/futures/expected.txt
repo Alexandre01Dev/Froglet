@@ -1,0 +1,10 @@
+within its limit
+  received a
+  closed the connection to a
+the text of a
+too slow: the download is stopped
+  closed the connection to b
+  no text: TimedOut
+cancelled by the program
+  cancel: true
+  the last draft is saved (Cancelled)

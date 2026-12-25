@@ -1,6 +1,7 @@
 // The files of a new project, as the C# frog writes them (Froglet.Packages/FrogTemplates.cs, FrogProjectCreator.cs): %name%
 // is the package's name, %short% its last part.
 import Cli.LanguageTemplate.{NewFile};
+import Cli.ManifestEdit.{resultsLine};
 
 /// The files of a kind but its manifest, in the order they are listed.
 export fun templateFiles(kind: String): List<NewFile> {
@@ -492,7 +493,7 @@ export fun windowFiles(): List<NewFile> {
 /// start; `serves`: the site's grant for its server.
 export fun initManifest(description: String, starts: Bool, serves: Bool): String {
     return "// project.pad — the manifest of '%name%' (Docs/MANIFEST.md).\nproject %name% {\n    version     = \"0.1.0\"\n    froglet     = \"0.1\"\n    description = \"" + description +
-        "\"\n    license     = \"MIT\"\n\n    // Native modules available in every file.\n    include std\n\n" +
+        "\"\n    license     = \"MIT\"\n\n    // Native modules available in every file.\n    include std\n\n" + resultsLine() + "\n" +
         (if (starts) "    // What 'frog run' starts.\n    startup = \"main.flet\"\n\n" else "") +
         (if (serves) "    // What the program may reach when it runs; frog refuses the rest (FLET3006).\n    capability net \"localhost:8080\"\n\n" else "") +
         "    // Dependencies, added by 'frog add <package>':\n    dependencies { }\n}\n";
