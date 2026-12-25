@@ -2,22 +2,29 @@
 // WorkbenchParser.flet, as a list of numbers (Workbench/FlatTree.flet), and no message. A text it refuses, or is not
 // sure of, is for WorkbenchParser.flet to read.
 //
-// One loop, whatever the text nests. `stack` holds eight numbers for each thing under way: a rule, a choice with
+// One loop, whatever the text nests. `stack` holds four numbers for each thing under way: a rule, a choice with
 // alternatives left, a turn of a repetition, a lookahead, a cut, an operator. A failure goes down it to what can go on.
 // What was read in vain and was long is remembered, so that no part of a text is read more than a few times.
-import Workbench.CompiledGrammar.{CompiledGrammar, cellPlace, cellRule, linkRule, skipRule, opFail, opGiveUp, opAccept, opCall, opReturn, opToken, opTokens, opEnd, opChoose, opLeave, opRepeat, opOnce, opAgain, opPeek, opLook, opLookEnd, opCut, opCutEnd, opTable, opOperandEnd, opFormEnd, opPrefixEnd, opAtEnd, opLookAfter, opJump};
+//
+// `parse` keeps what it works on in local variables, and leaves to other functions what is seldom done: the native
+// compiler puts the variables of a function in registers only below 1500 bytecode instructions (native-codegen.md).
+import Workbench.CompiledGrammar.{CompiledGrammar, cellPlace, cellRule, markToken, linkRule, skipRule, opFail, opAccept, opCall, opReturn, opToken, opTokens, opEnd, opChoose, opLeave, opRepeat, opOnce, opAgain, opPeek, opLook, opLookEnd, opCut, opCutEnd, opTable, opOperandEnd, opFormEnd, opPrefixEnd, opAtEnd, opLookAfter, opJump};
 import Workbench.FastLexer.{FastTokens};
 
-// What an entry of the stack is, its last number; from 16 on, a choice, its number added.
-//                       0            1         2             3            4           5            6
-// rule                  return to    cell      frames        -            token       place        work
-// turn, look            when failed  matched   -             -            token       place        work
-// cut                   -
-// table                 return to    table     operand from  its token    least level -            -
-// pending operator      operator     -         right from    its token    left token  left from    entry of the table
-// operator being read   next one *   operator  right from    its token    token       place        entry of the table
-// prefix being read     next one     operator  table         -            token       place        work
-// * times cellRule, plus the level of the last operator that this one, or one tried before it here, made complete, plus 1.
+// An entry of the stack ends with what it is; from 16 on, a choice, its number added. A mark is a token times markToken,
+// plus how much of the tree was written before it.
+//                       0                          1                 2
+// rule                  where to return            its mark          work before it
+// turn                  where to go when it fails  its mark          work before it
+// look                  the lookahead's place      its mark          work before it
+// cut
+// table                 where to return            mark of operand   table * cellRule + least level
+// operator that waits   operator * markToken *     mark of left      mark of right
+// operator being read   operator * markToken *     its mark          next one * cellRule + level made complete before **
+// its right operand     -                          its mark
+// prefix being read     operator * markToken *     its mark          next one * markToken + work before it
+// *  plus the entry of its table, or the table for a prefix.
+// ** the level of the last operator that this one, or one tried before it here, made complete, plus 1.
 const inRule = 1;
 const inTurn = 2;
 const inLook = 3;
@@ -27,9 +34,13 @@ const inOperator = 6;
 const inInfix = 7;
 const inPrefix = 8;
 const inLookAfter = 9;
+const inRight = 10;
 
 /// Rules and turns read before what a rule gives is worth remembering.
-const longWork = 16;
+const longWork = 48;
+
+/// What the functions beside `parse` answer when it goes on.
+const goesOn = 2;
 
 export class FastParser {
     var grammar: CompiledGrammar;
@@ -38,8 +49,28 @@ export class FastParser {
     var count: Int = 0;
     /// The tree: see FlatTree. `top` is how much of it is written.
     var cells: List<Int> = [];
-    var top: Int = 0;
     var stack: List<Int> = [];
+    /// Up to there in the stack, a rule may start with no check.
+    var safe: Int = 0;
+
+    // What `parse` shares with the other functions.
+    var place: Int = 0;
+    var at: Int = 0;
+    var top: Int = 0;
+    var sp: Int = 0;
+    /// The furthest token that was looked at.
+    var far: Int = 0;
+    /// 1 when what was tried does not match, 2 when it had passed a cut; and in a table, an operand to read (-1), one that
+    /// was read (-2), what stands after one (-3).
+    var failed: Int = 0;
+    /// The rules under way * cellRule, plus the expressions that the engine would be matching in them.
+    var level: Int = 0;
+    /// Rules and turns read.
+    var work: Int = 0;
+    /// How many things under way may read again from where they started.
+    var returning: Int = 0;
+    /// Of `work`, what was read in vain.
+    var wasted: Int = 0;
 
     // What is remembered: for each token the last entry about it, and entries of four numbers: the rule, where it ends (-1 or
     // -2 when it failed), the place of its node in `cells`, the entry before.
@@ -54,9 +85,10 @@ export class FastParser {
         this.grammar = grammar;
         this.kinds = tokens.kinds;
         this.count = tokens.count();
-        this.cells.resize(this.count * 4 + 64, 0);
+        this.cells.resize(this.count * 6 + 256, 0);
         this.stack.resize(4096, 0);
         this.memory.resize(4, 0);
+        this.safe = 4 * min(grammar.maximumDepth, grammar.maximumFrames / grammar.mostFrames);
     }
 
     /// 1 when the text is one of the language, 0 when it is not, -1 when the engine must tell.
@@ -64,39 +96,34 @@ export class FastParser {
         if (this.count >= cellPlace) {
             return -1;
         }
-        CompiledGrammar grammar = this.grammar;
-        List<Int> code = grammar.code;
-        List<Int> table = grammar.table;
+        List<Int> code = this.grammar.code;
+        List<Int> table = this.grammar.table;
         List<Int> kinds = this.kinds;
         List<Int> cells = this.cells;
         List<Int> stack = this.stack;
-        var place = grammar.start;
+        var place = this.grammar.start;
         var at = 0;
         var kind = kinds[0];
         var top = 0;
         var sp = 0;
-        // The furthest token that was looked at.
         var far = 0;
-        // 1 when what was tried does not match, 2 when it had passed a cut.
         var failed = 0;
-        var depth = 0;
-        var frames = 0;
+        var level = 0;
         var work = 0;
-        // What was read in vain, and how many things under way may read again from where they started.
-        var wasted = 0;
         var returning = 0;
+        var wasted = 0;
         while (true) {
+            var op = opFail;
             if (failed == 0) {
-                Int op = code[place];
+                op = code[place];
                 if (op == opCall) {
-                    Int known = table[code[place + 1] + kind];
-                    var shape = 0;
-                    if (known > 0) {
-                        shape = known;
-                        far = max(far, at);
-                    } else if (known < 0) {
-                        shape = table[kinds[at + 1] - known];
-                        far = max(far, at + 1);
+                    var shape = table[code[place + 1] + kind];
+                    if (shape != 0) {
+                        far = if (at > far) at else far;
+                        if (shape < 0) {
+                            shape = table[kinds[at + 1] - shape];
+                            far = if (at >= far) at + 1 else far;
+                        }
                     }
                     if (shape > 0) {
                         work += 1;
@@ -109,525 +136,533 @@ export class FastParser {
                         if (top + last - shape >= cells.length) {
                             cells.resize(cells.length * 2 + last - shape, 0);
                         }
+                        Int mark = at * markToken + top;
                         Int shift = at * cellPlace;
-                        Int from = top * cellPlace;
                         var next = shape + 2;
                         while (next < last) {
                             Int cell = table[next];
-                            if (cell < 0) {
-                                cells[top] = cell - shift;
-                                top += 1;
-                                next += 1;
-                            } else {
-                                cells[top] = cell + from + at;
-                                cells[top + 1] = table[next + 1] + shift;
-                                top += 2;
-                                next += 2;
-                            }
+                            Int made = if (cell < 0) cell - shift else if (cell % 2 == 1) cell / 2 + shift else cell / 2 + mark;
+                            cells[top] = made;
+                            top += 1;
+                            next += 1;
                         }
                         at += taken;
-                        cells[top] = from + at;
-                        cells[top + 1] = shift + code[place + 2];
+                        cells[top] = mark;
+                        cells[top + 1] = at * cellPlace + code[place + 2];
                         top += 2;
                         kind = kinds[at];
                         place += 6;
                         continue;
                     }
-                    Int rule = code[place + 5];
-                    if (code[place + 1] == 0) {
-                        code[place + 1] = grammar.ruleRows[rule];
-                    }
                     if (at < this.horizon) {
-                        Int entry = this.recall(rule, at);
-                        if (entry > 0) {
-                            Int end = this.memory[entry + 1];
-                            if (end < 0) {
-                                failed = -end;
-                                continue;
-                            }
-                            if (top + 2 >= cells.length) {
-                                cells.resize(cells.length * 2, 0);
-                            }
-                            cells[top] = this.memory[entry + 2] * cellPlace + end;
-                            cells[top + 1] = at * cellPlace + linkRule * cellRule + code[place + 2] % cellRule;
+                        Int end = this.recall(code[place + 5], at, top, code[place + 2] % cellRule);
+                        if (end >= 0) {
                             top += 2;
                             at = end;
                             kind = kinds[at];
                             place += 6;
                             continue;
                         }
+                        if (end > -3) {
+                            failed = -end;
+                            continue;
+                        }
                     }
-                    depth += 1;
-                    frames += code[place + 3];
+                    if (code[place + 1] == 0) {
+                        code[place + 1] = this.grammar.ruleRows[code[place + 5]];
+                    }
+                    level += code[place + 3];
                     work += 1;
-                    if (depth > grammar.maximumDepth || frames > grammar.maximumFrames) {
+                    if (sp >= this.safe && !this.isSafe(level, sp)) {
                         return -1;
                     }
-                    if (sp + 2048 > stack.length) {
-                        stack.resize(stack.length * 2, 0);
-                    }
                     stack[sp] = place + 6;
-                    stack[sp + 1] = code[place + 2];
-                    stack[sp + 2] = code[place + 3];
-                    stack[sp + 4] = at;
-                    stack[sp + 5] = top;
-                    stack[sp + 6] = work;
-                    stack[sp + 7] = inRule;
-                    sp += 8;
+                    stack[sp + 1] = at * markToken + top;
+                    stack[sp + 2] = work;
+                    stack[sp + 3] = inRule;
+                    sp += 4;
                     place = code[place + 4];
-                } else if (op == opToken) {
-                    far = max(far, at);
-                    if (kind != code[place + 1]) {
+                    continue;
+                }
+                if (op == opToken) {
+                    far = if (at > far) at else far;
+                    if (kind == code[place + 1]) {
+                        if (top >= cells.length) {
+                            cells.resize(cells.length * 2, 0);
+                        }
+                        cells[top] = 0 - at * cellPlace - code[place + 2];
+                        top += 1;
+                        at += 1;
+                        kind = kinds[at];
+                        place += 3;
+                    } else {
                         failed = 1;
-                        continue;
                     }
-                    if (top >= cells.length) {
-                        cells.resize(cells.length * 2, 0);
-                    }
-                    cells[top] = -(at * cellPlace + code[place + 2]);
-                    top += 1;
-                    at += 1;
-                    kind = kinds[at];
-                    place += 3;
-                } else if (op == opReturn) {
-                    sp -= 8;
-                    Int first = stack[sp + 4];
-                    Int cell = stack[sp + 1];
+                    continue;
+                }
+                if (op == opReturn) {
+                    sp -= 4;
+                    Int mark = stack[sp + 1];
+                    place = stack[sp];
                     if (top + 2 >= cells.length) {
                         cells.resize(cells.length * 2, 0);
                     }
-                    cells[top] = stack[sp + 5] * cellPlace + at;
-                    cells[top + 1] = first * cellPlace + cell;
+                    cells[top] = mark;
+                    cells[top + 1] = at * cellPlace + code[place - 4];
                     top += 2;
-                    if (far <= first + 1) {
-                        this.learn(cell / cellRule, first, far <= first, at - first, stack[sp + 5], top - 2);
-                    } else if (work - stack[sp + 6] > longWork && (returning > 0 || wasted > this.count)) {
-                        this.remember(cell / cellRule, first, at, top);
+                    level -= code[place - 3];
+                    if (work - stack[sp + 2] > longWork) {
+                        if (returning > 0 || wasted > this.count) {
+                            this.remember(code[place - 1], mark / markToken, at, top);
+                        }
+                    } else if (far <= mark / markToken + 1) {
+                        this.learn(place - 6, mark, far, at, top - 2);
                     }
-                    depth -= 1;
-                    frames -= stack[sp + 2];
-                    place = stack[sp];
-                } else if (op == opChoose) {
+                    continue;
+                }
+                if (op == opChoose || op == opRepeat) {
                     var way = table[code[place + 1] + kind];
-                    far = max(far, at);
+                    far = if (at > far) at else far;
                     if (way <= 0) {
                         if (way < 0) {
                             way = table[kinds[at + 1] - way];
                         }
+                        far = if (at >= far) at + 1 else far;
                         if (way == 0) {
-                            way = grammar.decide(place, kind, kinds[at + 1]);
+                            way = this.grammar.decide(place, kind, kinds[at + 1]);
                         }
-                        far = max(far, at + 1);
                     }
-                    if (table[way + 1] != 0) {
+                    if (op == opRepeat) {
+                        if (way == 1) {
+                            place = code[place + 3];
+                            continue;
+                        }
+                        stack[sp] = code[place + 3];
+                        stack[sp + 3] = inTurn;
+                        place += 4;
+                    } else {
+                        if (table[way + 1] == 0) {
+                            place = table[way];
+                            continue;
+                        }
                         stack[sp] = way + 1;
-                        stack[sp + 4] = at;
-                        stack[sp + 5] = top;
-                        stack[sp + 6] = work;
-                        stack[sp + 7] = 16 + code[place + 2];
-                        sp += 8;
+                        stack[sp + 3] = 16 + code[place + 2];
                         returning += 1;
+                        place = table[way];
                     }
-                    place = table[way];
-                } else if (op == opLeave) {
+                    stack[sp + 1] = at * markToken + top;
+                    stack[sp + 2] = work;
+                    sp += 4;
+                    continue;
+                }
+                if (op == opLeave) {
                     if (stack[sp - 1] == code[place + 1]) {
-                        sp -= 8;
+                        sp -= 4;
                         returning -= 1;
                     }
                     place = code[place + 2];
-                } else if (op == opRepeat) {
-                    var way = table[code[place + 1] + kind];
-                    far = max(far, at);
-                    if (way <= 0) {
-                        if (way < 0) {
-                            way = table[kinds[at + 1] - way];
-                        }
-                        if (way == 0) {
-                            way = grammar.decide(place, kind, kinds[at + 1]);
-                        }
-                        far = max(far, at + 1);
-                    }
-                    if (way == 1) {
-                        place = code[place + 3];
-                    } else {
-                        stack[sp] = code[place + 3];
-                        stack[sp + 4] = at;
-                        stack[sp + 5] = top;
-                        stack[sp + 6] = work;
-                        stack[sp + 7] = inTurn;
-                        sp += 8;
-                        place += 4;
-                    }
-                } else if (op == opAgain) {
-                    sp -= 8;
+                    continue;
+                }
+                if (op == opAgain) {
+                    sp -= 4;
                     work += 1;
-                    if (at == stack[sp + 4]) {
-                        top = this.back(top, stack[sp + 5]);
+                    if (at == stack[sp + 1] / markToken) {
+                        top = this.back(top, stack[sp + 1] % markToken);
                         place = stack[sp];
                     } else {
                         place = code[place + 1];
                     }
-                } else if (op == opTokens) {
-                    far = max(far, at);
-                    if (table[code[place + 1] + kind] == 0) {
-                        failed = 1;
-                        continue;
-                    }
-                    if (top >= cells.length) {
-                        cells.resize(cells.length * 2, 0);
-                    }
-                    cells[top] = -(at * cellPlace + code[place + 2]);
-                    top += 1;
-                    at += 1;
-                    kind = kinds[at];
-                    place += 3;
-                } else if (op == opPeek) {
-                    far = max(far, at);
-                    if (table[code[place + 1] + kind] != code[place + 2]) {
-                        failed = 1;
-                    }
-                    place += 3;
-                } else if (op == opTable) {
-                    stack[sp] = place + 2;
-                    stack[sp + 1] = code[place + 1];
-                    stack[sp + 2] = top;
-                    stack[sp + 3] = at;
-                    stack[sp + 4] = 0;
-                    stack[sp + 7] = inTable;
-                    sp += 8;
-                    failed = -1;
-                } else if (op == opOperandEnd) {
-                    failed = -2;
-                } else if (op == opFormEnd) {
-                    Int entry = sp - 8;
-                    if (at <= stack[entry + 4]) {
-                        failed = 1;
-                        continue;
-                    }
-                    Int operator_ = stack[entry + 1];
-                    if (stack[entry + 7] == inPrefix) {
-                        stack[sp] = grammar.prefixEnd;
-                        stack[sp + 1] = stack[entry + 2];
-                        stack[sp + 2] = top;
-                        stack[sp + 3] = at;
-                        stack[sp + 4] = grammar.operatorLevels[operator_] + 1;
-                        stack[sp + 7] = inTable;
-                        sp += 8;
-                        failed = -1;
-                        continue;
-                    }
-                    stack[entry + 2] = top;
-                    stack[entry + 3] = at;
-                    if (grammar.operatorKinds[operator_] != 4) {
-                        failed = -1;
-                        continue;
-                    }
-                    // A suffix takes the operand before it at once.
-                    this.labelLast(stack[entry + 5], grammar.valueLabel);
-                    cells = this.room(top);
-                    cells[top] = stack[entry - 6] * cellPlace + at;
-                    cells[top + 1] = stack[entry - 5] * cellPlace + grammar.operatorCells[operator_];
-                    top += 2;
-                    sp -= 8;
-                    returning -= 1;
-                    failed = -3;
-                } else if (op == opPrefixEnd) {
-                    Int entry = sp - 8;
-                    Int operator_ = stack[entry + 1];
-                    this.labelLast(top, grammar.valueLabel);
-                    cells = this.room(top);
-                    cells[top] = stack[entry + 5] * cellPlace + at;
-                    cells[top + 1] = stack[entry + 4] * cellPlace + grammar.operatorCells[operator_];
-                    top += 2;
-                    if (work - stack[entry + 6] > longWork && (returning > 1 || wasted > this.count)) {
-                        this.remember(-1 - stack[entry + 2], stack[entry + 4], at, top);
-                    }
-                    sp -= 8;
-                    returning -= 1;
-                    depth -= 1;
-                    failed = -2;
-                } else if (op == opLook || op == opLookAfter) {
-                    if (op == opLookAfter) {
-                        // Asked again from the place where it is being asked: the engine answers without looking.
-                        var entry = sp - 1;
-                        while (entry > 0) {
-                            if (stack[entry] == inLookAfter && stack[entry - 3] == at) {
-                                return -1;
-                            }
-                            entry -= 8;
-                        }
-                    }
-                    stack[sp] = code[place + 1];
-                    stack[sp + 1] = code[place + 2];
-                    stack[sp + 4] = at;
-                    stack[sp + 5] = top;
-                    stack[sp + 6] = work;
-                    stack[sp + 7] = if (op == opLook) inLook else inLookAfter;
-                    sp += 8;
-                    returning += 1;
-                    place += 3;
-                } else if (op == opLookEnd) {
-                    sp -= 8;
-                    returning -= 1;
-                    place = if (stack[sp + 7] == inLookAfter && at == stack[sp + 4]) stack[sp] else stack[sp + 1];
-                    at = stack[sp + 4];
-                    kind = kinds[at];
-                    top = this.back(top, stack[sp + 5]);
-                } else if (op == opCut) {
-                    stack[sp + 7] = inCut;
-                    sp += 8;
-                    place += 1;
-                } else if (op == opCutEnd) {
-                    sp -= 8;
-                    place += 1;
-                } else if (op == opEnd) {
-                    far = max(far, at);
-                    if (kind != 0) {
-                        failed = 1;
-                    }
-                    place += 1;
-                } else if (op == opJump) {
-                    place = code[place + 1];
-                } else if (op == opOnce) {
-                    stack[sp] = code[place + 2];
-                    stack[sp + 4] = at;
-                    stack[sp + 5] = top;
-                    stack[sp + 6] = work;
-                    stack[sp + 7] = inTurn;
-                    sp += 8;
-                    place = code[place + 1];
-                } else if (op == opAtEnd) {
-                    far = max(far, at);
-                    place = if (kind == 0) code[place + 1] else place + 2;
-                } else if (op == opFail) {
-                    failed = 1;
-                } else if (op == opAccept) {
-                    this.top = top;
-                    return if (at >= this.count - 1) 1 else 0;
-                } else {
-                    return -1;
-                }
-                continue;
-            }
-            if (failed < 0) {
-                // An operand to read (-1), one that was read (-2), what stands after one (-3).
-                if (failed == -1) {
-                    failed = 0;
-                    Int number = stack[sp - 7];
-                    // The table of the operator being read, or this one.
-                    Int owner = if (stack[sp - 1] == inInfix) stack[stack[sp - 2] + 1] else number;
-                    var next = table[grammar.prefixRows[owner] + kind];
-                    far = max(far, at);
-                    if (next == 0) {
-                        next = grammar.startedBy(owner, true, kind);
-                    }
-                    if (next > 0) {
-                        Int entry = if (at < this.horizon) this.recall(-1 - owner, at) else 0;
-                        if (entry > 0) {
-                            Int end = this.memory[entry + 1];
-                            if (end == -2) {
-                                failed = 2;
-                                continue;
-                            }
-                            if (end >= 0) {
-                                cells = this.room(top);
-                                cells[top] = this.memory[entry + 2] * cellPlace + end;
-                                cells[top + 1] = at * cellPlace + linkRule * cellRule;
-                                top += 2;
-                                at = end;
-                                kind = kinds[at];
-                                failed = -2;
-                                continue;
-                            }
-                        } else {
-                            depth += 1;
-                            work += 1;
-                            if (depth > grammar.maximumDepth) {
-                                return -1;
-                            }
-                            if (sp + 2048 > stack.length) {
-                                stack.resize(stack.length * 2, 0);
-                            }
-                            stack[sp] = next + 1;
-                            stack[sp + 1] = table[next];
-                            stack[sp + 2] = owner;
-                            stack[sp + 4] = at;
-                            stack[sp + 5] = top;
-                            stack[sp + 6] = work;
-                            stack[sp + 7] = inPrefix;
-                            sp += 8;
-                            returning += 1;
-                            place = grammar.operatorForms[table[next]];
-                            continue;
-                        }
-                    }
-                    place = grammar.operandStarts[owner];
                     continue;
                 }
-                var entry = sp - 8;
-                var from = 0;
-                if (failed == -2 && stack[entry + 7] == inInfix) {
-                    // The right operand is there: the operator waits for what binds tighter.
-                    this.labelLast(stack[entry + 5], grammar.leftLabel);
-                    stack[entry] = stack[entry + 1];
-                    stack[entry + 4] = stack[entry - 5];
-                    stack[entry + 5] = stack[entry - 6];
-                    stack[entry + 7] = inOperator;
+                if (op == opTokens || op == opPeek) {
+                    far = if (at > far) at else far;
+                    if (op == opPeek) {
+                        failed = if (table[code[place + 1] + kind] == code[place + 2]) 0 else 1;
+                    } else if (table[code[place + 1] + kind] == 0) {
+                        failed = 1;
+                    } else {
+                        if (top >= cells.length) {
+                            cells.resize(cells.length * 2, 0);
+                        }
+                        cells[top] = 0 - at * cellPlace - code[place + 2];
+                        top += 1;
+                        at += 1;
+                        kind = kinds[at];
+                    }
+                    place += 3;
+                    continue;
+                }
+                if (op == opJump) {
+                    place = code[place + 1];
+                    continue;
+                }
+                if (op == opFail) {
+                    failed = 1;
+                    continue;
+                }
+            } else {
+                // Down to what can go on.
+                if (sp == 0) {
+                    return 0;
+                }
+                sp -= 4;
+                Int type = stack[sp + 3];
+                Int mark = stack[sp + 1];
+                if (type >= 16) {
                     returning -= 1;
-                }
-                // Which operator follows the operand that ends here.
-                Int owner = if (stack[entry + 7] == inTable) entry else stack[entry + 6];
-                far = max(far, at);
-                from = table[grammar.followingRows[stack[owner + 1]] + kind];
-                if (from == 0) {
-                    from = grammar.startedBy(stack[owner + 1], false, kind);
-                }
-                failed = 0;
-                if (from > 0) {
-                    this.sp = sp;
-                    this.at = at;
-                    this.top = top;
-                    if (this.startInfix(from, owner, 0)) {
-                        cells = this.cells;
-                        sp = this.sp;
-                        top = this.top;
-                        returning += 1;
-                        place = grammar.operatorForms[stack[sp - 7]];
-                        if (sp + 2048 > stack.length) {
-                            stack.resize(stack.length * 2, 0);
+                    if (failed == 1) {
+                        Int next = stack[sp];
+                        at = mark / markToken;
+                        kind = kinds[at];
+                        top = this.back(top, mark % markToken);
+                        wasted += work - stack[sp + 2];
+                        place = table[next];
+                        if (table[next + 1] != 0) {
+                            stack[sp] = next + 1;
+                            stack[sp + 2] = work;
+                            sp += 4;
+                            returning += 1;
                         }
-                        continue;
+                        failed = 0;
                     }
-                    sp = this.sp;
-                    top = this.top;
+                    continue;
                 }
-                // None: the operators that wait have their right operand.
-                while (sp - 8 > owner) {
-                    top = this.closeOperator(sp - 8, top, at);
-                    sp -= 8;
-                }
-                cells = this.cells;
-                sp = owner;
-                place = stack[owner];
-                continue;
-            }
-
-            // Down to what can go on.
-            if (sp == 0) {
-                return 0;
-            }
-            sp -= 8;
-            Int type = stack[sp + 7];
-            if (type >= 16) {
-                returning -= 1;
-                if (failed == 1) {
-                    Int next = stack[sp];
-                    at = stack[sp + 4];
-                    kind = kinds[at];
-                    top = this.back(top, stack[sp + 5]);
-                    wasted += work - stack[sp + 6];
-                    place = table[next];
-                    if (table[next + 1] != 0) {
-                        stack[sp] = next + 1;
-                        stack[sp + 6] = work;
-                        sp += 8;
-                        returning += 1;
-                    }
-                    failed = 0;
-                }
-            } else if (type == inRule) {
-                Int first = stack[sp + 4];
-                Int rule = stack[sp + 1] / cellRule;
-                if (far <= first + 1) {
-                    this.learn(rule, first, far <= first, -failed, 0, 0);
-                } else if (work - stack[sp + 6] > longWork && (returning > 0 || wasted > this.count)) {
-                    this.remember(rule, first, -failed, 0);
-                }
-                depth -= 1;
-                frames -= stack[sp + 2];
-            } else if (type == inTurn || type == inLook || type == inLookAfter) {
-                returning -= if (type == inTurn) 0 else 1;
-                at = stack[sp + 4];
-                kind = kinds[at];
-                top = this.back(top, stack[sp + 5]);
-                wasted += work - stack[sp + 6];
-                place = stack[sp];
-                failed = 0;
-            } else if (type == inCut) {
-                failed = 2;
-            } else if (type == inPrefix) {
-                returning -= 1;
-                depth -= 1;
-                if (failed == 1) {
-                    Int owner = stack[sp + 2];
-                    at = stack[sp + 4];
-                    kind = kinds[at];
-                    top = this.back(top, stack[sp + 5]);
-                    wasted += work - stack[sp + 6];
-                    Int next = stack[sp];
-                    failed = 0;
-                    if (table[next] != 0) {
-                        stack[sp] = next + 1;
-                        stack[sp + 1] = table[next];
-                        sp += 8;
-                        returning += 1;
-                        depth += 1;
-                        place = grammar.operatorForms[table[next]];
-                    } else {
-                        if (work - stack[sp + 6] > longWork) {
-                            this.remember(-1 - owner, at, -1, 0);
+                if (type == inRule) {
+                    place = stack[sp];
+                    level -= code[place - 3];
+                    if (work - stack[sp + 2] > longWork) {
+                        if (returning > 0 || wasted > this.count) {
+                            this.remember(code[place - 1], mark / markToken, -failed, 0);
                         }
-                        place = grammar.operandStarts[owner];
+                    } else if (far <= mark / markToken + 1) {
+                        this.learn(place - 6, mark, far, -failed, 0);
                     }
-                } else if (work - stack[sp + 6] > longWork) {
-                    this.remember(-1 - stack[sp + 2], stack[sp + 4], -2, 0);
+                    continue;
                 }
-            } else if (type == inInfix) {
-                returning -= 1;
-                if (failed == 1) {
-                    Int owner = stack[sp + 6];
-                    at = stack[sp + 4];
+                if (type == inTurn) {
+                    at = mark / markToken;
                     kind = kinds[at];
-                    top = this.back(top, stack[sp + 5]);
-                    Int next = stack[sp] / cellRule;
-                    Int closed = stack[sp] % cellRule;
-                    this.sp = sp;
-                    this.at = at;
-                    this.top = top;
+                    top = this.back(top, mark % markToken);
+                    wasted += work - stack[sp + 2];
+                    place = stack[sp];
                     failed = 0;
-                    Bool isStarted = this.startInfix(next, owner, closed);
-                    cells = this.cells;
-                    sp = this.sp;
-                    top = this.top;
-                    if (isStarted) {
-                        returning += 1;
-                        place = grammar.operatorForms[stack[sp - 7]];
-                    } else {
-                        while (sp - 8 > owner) {
-                            top = this.closeOperator(sp - 8, top, at);
-                            sp -= 8;
-                        }
-                        cells = this.cells;
-                        sp = owner;
-                        place = stack[owner];
-                    }
+                    continue;
                 }
             }
-            // A table and an operator that waits have nothing else to try.
+            this.place = place;
+            this.at = at;
+            this.top = top;
+            this.sp = sp;
+            this.far = far;
+            this.level = level;
+            this.work = work;
+            this.returning = returning;
+            this.wasted = wasted;
+            this.failed = failed;
+            Int said = if (failed == 0) this.matchOther(op) else this.failOther();
+            if (said != goesOn) {
+                return said;
+            }
+            place = this.place;
+            at = this.at;
+            kind = kinds[at];
+            top = this.top;
+            sp = this.sp;
+            far = this.far;
+            level = this.level;
+            work = this.work;
+            returning = this.returning;
+            wasted = this.wasted;
+            failed = this.failed;
         }
         return -1;
     }
 
-    // What the loop shares with the functions below about operators.
-    var sp: Int = 0;
-    var at: Int = 0;
-
-    /// `cells` with room for a node at `top`.
-    fun room(top: Int): List<Int> {
-        if (top + 2 >= this.cells.length) {
-            this.cells.resize(this.cells.length * 2, 0);
+    /// Whether a rule may start: the engine would not find that the text nests too deep, and the stack has room.
+    fun isSafe(level: Int, sp: Int): Bool {
+        if (sp + 1024 > this.stack.length) {
+            this.stack.resize(this.stack.length * 2, 0);
         }
-        return this.cells;
+        return level / cellRule <= this.grammar.maximumDepth && level % cellRule <= this.grammar.maximumFrames;
+    }
+
+    /// An instruction that `parse` leaves here.
+    fun matchOther(op: Int): Int {
+        CompiledGrammar grammar = this.grammar;
+        List<Int> code = grammar.code;
+        List<Int> stack = this.stack;
+        Int place = this.place;
+        Int at = this.at;
+        Int sp = this.sp;
+        Int mark = at * markToken + this.top;
+        if (op == opTable) {
+            this.openTable(place + 2, code[place + 1], 0);
+        } else if (op == opOperandEnd) {
+            this.failed = -2;
+        } else if (op == opFormEnd) {
+            this.endForm();
+        } else if (op == opPrefixEnd) {
+            Int entry = sp - 4;
+            Int operator_ = stack[entry] / markToken;
+            this.labelLast(this.top, grammar.valueLabel);
+            this.addNode(stack[entry + 1], grammar.operatorCells[operator_]);
+            if (this.work - stack[entry + 2] % markToken > longWork && (this.returning > 1 || this.wasted > this.count)) {
+                this.remember(-1 - stack[entry] % markToken, stack[entry + 1] / markToken, at, this.top);
+            }
+            this.sp = entry;
+            this.returning -= 1;
+            this.level -= cellRule;
+            this.failed = -2;
+        } else if (op == opLook || op == opLookAfter) {
+            if (op == opLookAfter) {
+                // Asked again from the place where it is being asked: the engine answers without looking.
+                var entry = sp - 4;
+                while (entry >= 0) {
+                    if (stack[entry + 3] == inLookAfter && stack[entry + 1] / markToken == at) {
+                        return -1;
+                    }
+                    entry -= 4;
+                }
+            }
+            stack[sp] = place;
+            stack[sp + 1] = mark;
+            stack[sp + 2] = this.work;
+            stack[sp + 3] = if (op == opLook) inLook else inLookAfter;
+            this.sp = sp + 4;
+            this.returning += 1;
+            this.place = place + 3;
+        } else if (op == opLookEnd) {
+            Int entry = sp - 4;
+            Int first = stack[entry + 1] / markToken;
+            this.sp = entry;
+            this.returning -= 1;
+            // One that reads nothing says nothing of what may stand after a repetition.
+            this.place = code[stack[entry] + (if (stack[entry + 3] == inLookAfter && at == first) 1 else 2)];
+            this.at = first;
+            this.top = this.back(this.top, stack[entry + 1] % markToken);
+        } else if (op == opCut) {
+            stack[sp + 3] = inCut;
+            this.sp = sp + 4;
+            this.place = place + 1;
+        } else if (op == opCutEnd) {
+            this.sp = sp - 4;
+            this.place = place + 1;
+        } else if (op == opEnd) {
+            this.far = max(this.far, at);
+            this.failed = if (this.kinds[at] == 0) 0 else 1;
+            this.place = place + 1;
+        } else if (op == opOnce) {
+            stack[sp] = code[place + 2];
+            stack[sp + 1] = mark;
+            stack[sp + 2] = this.work;
+            stack[sp + 3] = inTurn;
+            this.sp = sp + 4;
+            this.place = code[place + 1];
+        } else if (op == opAtEnd) {
+            this.far = max(this.far, at);
+            this.place = if (this.kinds[at] == 0) code[place + 1] else place + 2;
+        } else if (op == opAccept) {
+            return if (at >= this.count - 1) 1 else 0;
+        } else {
+            return -1;
+        }
+        return if (this.failed < 0) this.runTable() else goesOn;
+    }
+
+    /// A failure in what stands at the top of the stack, popped, that `parse` leaves here.
+    fun failOther(): Int {
+        List<Int> stack = this.stack;
+        Int entry = this.sp;
+        Int type = stack[entry + 3];
+        Int mark = stack[entry + 1];
+        if (type == inCut) {
+            this.failed = 2;
+        } else if (type == inLook || type == inLookAfter) {
+            this.returning -= 1;
+            this.goBack(mark, stack[entry + 2]);
+            this.place = this.grammar.code[stack[entry] + 1];
+        } else if (type == inPrefix) {
+            Int owner = stack[entry] % markToken;
+            Int before = stack[entry + 2] % markToken;
+            this.returning -= 1;
+            this.level -= cellRule;
+            if (this.failed == 2) {
+                if (this.work - before > longWork) {
+                    this.remember(-1 - owner, mark / markToken, -2, 0);
+                }
+                return goesOn;
+            }
+            this.goBack(mark, before);
+            Int next = stack[entry + 2] / markToken;
+            if (this.grammar.table[next] != 0) {
+                return this.startPrefix(next, owner, before);
+            }
+            if (this.work - before > longWork) {
+                this.remember(-1 - owner, this.at, -1, 0);
+            }
+            this.place = this.grammar.operandStarts[owner];
+        } else if (type == inInfix) {
+            this.returning -= 1;
+            if (this.failed == 1) {
+                Int owner = stack[entry] % markToken;
+                Int rest = stack[entry + 2];
+                this.goBack(mark, this.work);
+                if (!this.startInfix(rest / cellRule, owner, rest % cellRule)) {
+                    this.closeTable(owner);
+                }
+            }
+        }
+        // A table, an operator that waits and a right operand have nothing else to try.
+        return goesOn;
+    }
+
+    /// Goes on from a mark, after what was tried there failed.
+    fun goBack(mark: Int, before: Int) {
+        this.at = mark / markToken;
+        this.top = this.back(this.top, mark % markToken);
+        this.wasted += this.work - before;
+        this.failed = 0;
+    }
+
+    // ---------------------------------------------------------------- operators
+
+    fun openTable(place: Int, number: Int, least: Int) {
+        Int sp = this.sp;
+        this.stack[sp] = place;
+        this.stack[sp + 1] = this.at * markToken + this.top;
+        this.stack[sp + 2] = number * cellRule + least;
+        this.stack[sp + 3] = inTable;
+        this.sp = sp + 4;
+        this.failed = -1;
+    }
+
+    /// Goes on in a table until something is to be matched.
+    fun runTable(): Int {
+        CompiledGrammar grammar = this.grammar;
+        List<Int> stack = this.stack;
+        while (this.failed < 0) {
+            Int entry = this.sp - 4;
+            Int at = this.at;
+            Int kind = this.kinds[at];
+            this.far = max(this.far, at);
+            // The entry of the table under way.
+            Int owner = if (stack[entry + 3] == inTable) entry else stack[if (stack[entry + 3] == inRight) entry - 4 else entry] % markToken;
+            Int number = stack[owner + 2] / cellRule;
+            if (this.failed == -1) {
+                this.failed = 0;
+                var next = grammar.table[grammar.prefixRows[number] + kind];
+                if (next == 0) {
+                    next = grammar.startedBy(number, true, kind);
+                }
+                if (next > 0) {
+                    Int end = if (at < this.horizon) this.recall(-1 - number, at, this.top, 0) else -3;
+                    if (end == -3) {
+                        return this.startPrefix(next, number, this.work);
+                    }
+                    if (end == -2) {
+                        this.failed = 2;
+                        return goesOn;
+                    }
+                    if (end >= 0) {
+                        this.top += 2;
+                        this.at = end;
+                        this.failed = -2;
+                        continue;
+                    }
+                }
+                this.place = grammar.operandStarts[number];
+                return goesOn;
+            }
+            if (this.failed == -2 && stack[entry + 3] == inRight) {
+                // The right operand is there: the operator waits for what binds tighter.
+                Int infix = entry - 4;
+                this.labelLast(stack[infix + 1] % markToken, grammar.leftLabel);
+                stack[infix + 1] = this.markBefore(infix);
+                stack[infix + 2] = stack[entry + 1];
+                stack[infix + 3] = inOperator;
+                this.sp = entry;
+                this.returning -= 1;
+            }
+            // Which operator follows the operand that ends here.
+            this.failed = 0;
+            var next = grammar.table[grammar.followingRows[number] + kind];
+            if (next == 0) {
+                next = grammar.startedBy(number, false, kind);
+            }
+            if (next < 0 || !this.startInfix(next, owner, 0)) {
+                this.closeTable(owner);
+            }
+        }
+        return goesOn;
+    }
+
+    fun startPrefix(first: Int, number: Int, before: Int): Int {
+        Int sp = this.sp;
+        Int operator_ = this.grammar.table[first];
+        this.level += cellRule;
+        this.work += 1;
+        if (!this.isSafe(this.level, sp)) {
+            return -1;
+        }
+        this.stack[sp] = operator_ * markToken + number;
+        this.stack[sp + 1] = this.at * markToken + this.top;
+        this.stack[sp + 2] = (first + 1) * markToken + before;
+        this.stack[sp + 3] = inPrefix;
+        this.sp = sp + 4;
+        this.returning += 1;
+        this.place = this.grammar.operatorForms[operator_];
+        return goesOn;
+    }
+
+    /// The words of an operator are read.
+    fun endForm() {
+        CompiledGrammar grammar = this.grammar;
+        List<Int> stack = this.stack;
+        Int entry = this.sp - 4;
+        Int operator_ = stack[entry] / markToken;
+        if (this.at <= stack[entry + 1] / markToken) {
+            this.failed = 1;
+            return;
+        }
+        if (stack[entry + 3] == inPrefix) {
+            this.openTable(grammar.prefixEnd, stack[entry] % markToken, grammar.operatorLevels[operator_] + 1);
+            return;
+        }
+        if (grammar.operatorKinds[operator_] != 4) {
+            stack[entry + 5] = this.at * markToken + this.top;
+            stack[entry + 7] = inRight;
+            this.sp = entry + 8;
+            this.failed = -1;
+            return;
+        }
+        // A suffix takes the operand before it at once.
+        this.labelLast(stack[entry + 1] % markToken, grammar.valueLabel);
+        this.addNode(this.markBefore(entry), grammar.operatorCells[operator_]);
+        this.sp = entry;
+        this.returning -= 1;
+        this.failed = -3;
+    }
+
+    /// The mark of the operand before an operator: the first of the table, or the right one of the operator that waits.
+    fun markBefore(entry: Int): Int {
+        return if (this.stack[entry - 1] == inTable) this.stack[entry - 3] else this.stack[entry - 2];
+    }
+
+    /// No operator follows: those that wait have their right operand.
+    fun closeTable(owner: Int) {
+        while (this.sp - 4 > owner) {
+            this.closeOperator();
+        }
+        this.sp = owner;
+        this.place = this.stack[owner];
+    }
+
+    /// The node of the operator at the top of the stack, whose right operand ends the tree.
+    fun closeOperator() {
+        Int entry = this.sp - 4;
+        this.labelLast(this.top, this.grammar.rightLabel);
+        this.addNode(this.stack[entry + 1], this.grammar.operatorCells[this.stack[entry] / markToken]);
+        this.sp = entry;
     }
 
     /// Starts to read the first operator of a list that may stand here, once those it makes complete are nodes; false
@@ -635,7 +670,7 @@ export class FastParser {
     fun startInfix(first: Int, owner: Int, closed: Int): Bool {
         CompiledGrammar grammar = this.grammar;
         List<Int> stack = this.stack;
-        Int least = stack[owner + 4];
+        Int least = stack[owner + 2] % cellRule;
         var next = first;
         var last = closed;
         while (grammar.table[next] != 0) {
@@ -645,24 +680,24 @@ export class FastParser {
             if (level < least || (grammar.operatorKinds[operator_] == 3 && (last == level + 1 || this.isUnchained(level, owner)))) {
                 continue;
             }
-            while (this.sp - 8 > owner) {
-                Int before = stack[this.sp - 8];
+            while (this.sp - 4 > owner) {
+                Int before = stack[this.sp - 4] / markToken;
                 Int levelBefore = grammar.operatorLevels[before];
                 if (levelBefore < level || (levelBefore == level && grammar.operatorKinds[before] == 2)) {
                     break;
                 }
-                this.top = this.closeOperator(this.sp - 8, this.top, this.at);
-                this.sp -= 8;
+                this.closeOperator();
                 last = levelBefore + 1;
             }
             Int entry = this.sp;
-            stack[entry] = next * cellRule + last;
-            stack[entry + 1] = operator_;
-            stack[entry + 4] = this.at;
-            stack[entry + 5] = this.top;
-            stack[entry + 6] = owner;
-            stack[entry + 7] = inInfix;
-            this.sp += 8;
+            this.isSafe(this.level, entry);
+            stack[entry] = operator_ * markToken + owner;
+            stack[entry + 1] = this.at * markToken + this.top;
+            stack[entry + 2] = next * cellRule + last;
+            stack[entry + 3] = inInfix;
+            this.sp = entry + 4;
+            this.returning += 1;
+            this.place = grammar.operatorForms[operator_];
             return true;
         }
         return false;
@@ -670,52 +705,73 @@ export class FastParser {
 
     /// Whether an operator of a level where they do not follow each other would follow one.
     fun isUnchained(level: Int, owner: Int): Bool {
-        var entry = this.sp - 8;
+        var entry = this.sp - 4;
         while (entry > owner) {
-            Int before = this.grammar.operatorLevels[this.stack[entry]];
+            Int before = this.grammar.operatorLevels[this.stack[entry] / markToken];
             if (before <= level) {
                 return before == level;
             }
-            entry -= 8;
+            entry -= 4;
         }
         return false;
     }
 
-    /// The node of an operator whose right operand ends at `top`; where the cells then end.
-    fun closeOperator(entry: Int, top: Int, at: Int): Int {
-        this.labelLast(top, this.grammar.rightLabel);
-        List<Int> cells = this.room(top);
-        cells[top] = this.stack[entry + 5] * cellPlace + at;
-        cells[top + 1] = this.stack[entry + 4] * cellPlace + this.grammar.operatorCells[this.stack[entry]];
-        return top + 2;
+    // ---------------------------------------------------------------- the tree
+
+    /// Writes the node of what stands from a mark on.
+    fun addNode(mark: Int, cell: Int) {
+        if (this.top + 2 >= this.cells.length) {
+            this.cells.resize(this.cells.length * 2, 0);
+        }
+        this.cells[this.top] = mark;
+        this.cells[this.top + 1] = this.at * cellPlace + cell;
+        this.top += 2;
     }
 
     /// Labels the element that ends at a place of the cells.
     fun labelLast(place: Int, label: Int) {
         var end = place;
         while (this.cells[end - 1] >= 0 && this.cells[end - 1] / cellRule % cellRule == skipRule) {
-            end = this.cells[end - 2] / cellPlace;
+            end = this.cells[end - 2] % markToken;
         }
-        this.cells[end - 1] += if (this.cells[end - 1] < 0) -label else label;
+        Int cell = this.cells[end - 1];
+        Int labeled = if (cell < 0) cell - label else cell + label;
+        this.cells[end - 1] = labeled;
     }
 
-    /// Where to write once what stands from `mark` on is given up: there, or past it when something remembered is in it.
-    fun back(top: Int, mark: Int): Int {
-        if (this.kept <= mark || top == mark) {
-            return mark;
+    /// Where to write once what stands from `from` on is given up: there, or past it when something remembered is in it.
+    fun back(top: Int, from: Int): Int {
+        if (this.kept <= from || top == from) {
+            return from;
         }
-        List<Int> cells = this.room(top);
-        cells[top] = mark * cellPlace;
-        cells[top + 1] = skipRule * cellRule;
+        if (top + 2 >= this.cells.length) {
+            this.cells.resize(this.cells.length * 2, 0);
+        }
+        this.cells[top] = from;
+        this.cells[top + 1] = skipRule * cellRule;
         return top + 2;
     }
 
-    fun recall(rule: Int, at: Int): Int {
+    /// What is remembered of a rule at a token: where it ends, -1 or -2 when it failed, -3 for nothing. Its node is written
+    /// at `top`.
+    fun recall(rule: Int, at: Int, top: Int, label: Int): Int {
+        List<Int> memory = this.memory;
         var entry = this.remembered[at];
-        while (entry > 0 && this.memory[entry] != rule) {
-            entry = this.memory[entry + 3];
+        while (entry > 0 && memory[entry] != rule) {
+            entry = memory[entry + 3];
         }
-        return entry;
+        if (entry == 0) {
+            return -3;
+        }
+        Int end = memory[entry + 1];
+        if (end >= 0) {
+            if (top + 2 >= this.cells.length) {
+                this.cells.resize(this.cells.length * 2, 0);
+            }
+            this.cells[top] = memory[entry + 2];
+            this.cells[top + 1] = end * cellPlace + linkRule * cellRule + label;
+        }
+        return end;
     }
 
     /// Remembers what a rule gave at a token: where it ends, and where its node does in the cells.
@@ -732,15 +788,21 @@ export class FastParser {
         this.kept = max(this.kept, top);
     }
 
-    /// Tells the grammar what a rule gave that looked at two tokens at most: the cells between two places.
-    fun learn(rule: Int, first: Int, byFirst: Bool, taken: Int, from: Int, top: Int) {
+    /// Tells the grammar what a rule gave that looked at two tokens at most: where it ends, or -1 or -2 when it failed. `place`
+    /// is that of its call, `mark` that of its start.
+    fun learn(place: Int, mark: Int, far: Int, end: Int, top: Int) {
+        Int first = mark / markToken;
         List<Int> shape = [];
-        this.copyCells(from, top, first * cellPlace, shape);
-        this.grammar.learn(rule, this.kinds[first], this.kinds[first + 1], byFirst, taken, shape);
+        if (end >= 0) {
+            this.copyCells(mark % markToken, top, first, shape);
+        }
+        this.grammar.learn(this.grammar.code[place + 5], this.kinds[first], this.kinds[first + 1], far <= first, if (end >= 0) end - first else end, shape);
+        this.grammar.code[place + 1] = this.grammar.ruleRows[this.grammar.code[place + 5]];
     }
 
-    /// The elements between two places, in order, without those to pass over, their places from 0 and their tokens from `shift`.
-    fun copyCells(from: Int, top: Int, shift: Int, copy: List<Int>) {
+    /// The elements between two places, in order, without those to pass over, their places from 0 and their tokens from
+    /// `first`. Of a node, the first number is doubled, and the second one too, plus 1.
+    fun copyCells(from: Int, top: Int, first: Int, copy: List<Int>) {
         List<Int> ends = [];
         var end = top;
         while (end > from) {
@@ -749,26 +811,25 @@ export class FastParser {
                 ends.add(end);
                 end -= 1;
             } else {
-                if (cell / cellRule % cellRule != skipRule) {
+                Int rule = cell / cellRule % cellRule;
+                if (rule != skipRule) {
                     ends.add(end);
                 }
-                end = if (cell / cellRule % cellRule == linkRule) end - 2 else this.cells[end - 2] / cellPlace;
+                end = if (rule == linkRule) end - 2 else this.cells[end - 2] % markToken;
             }
         }
         for (place in ends[::-1]) {
             Int cell = this.cells[place - 1];
             if (cell < 0) {
-                copy.add(cell + shift);
+                copy.add(cell + first * cellPlace);
                 continue;
             }
+            Int node = if (cell / cellRule % cellRule == linkRule) this.cells[place - 2] else place;
             Int start = copy.length;
-            var node = place;
-            if (cell / cellRule % cellRule == linkRule) {
-                node = this.cells[place - 2] / cellPlace;
-            }
-            this.copyCells(this.cells[node - 2] / cellPlace, node - 2, shift, copy);
-            copy.add(start * cellPlace + this.cells[node - 2] % cellPlace - shift / cellPlace);
-            copy.add(this.cells[node - 1] / cellRule * cellRule + cell % cellRule - shift);
+            Int mark = this.cells[node - 2];
+            this.copyCells(mark % markToken, node - 2, first, copy);
+            copy.add(2 * ((mark / markToken - first) * markToken + start));
+            copy.add(2 * (this.cells[node - 1] / cellRule * cellRule + cell % cellRule - first * cellPlace) + 1);
         }
     }
 }

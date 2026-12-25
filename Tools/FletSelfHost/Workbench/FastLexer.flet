@@ -153,8 +153,5 @@ fun readApart(lexer: WorkbenchLexer, automaton: TokenAutomaton, at: Int): Int {
         return 0;
     }
     Int index = automaton.mode.tokens.indexOf(token);
-    if (automaton.wordKinds[index].length == 0) {
-        return automaton.kinds[index];
-    }
-    return automaton.wordKinds[index].get(lexer.text.substring(at, lexer.bestLength)) ?? automaton.kinds[index];
+    return automaton.kindOf(index, if (automaton.wordKinds[index].length == 0) null else lexer.text.substring(at, lexer.bestLength));
 }

@@ -1,11 +1,11 @@
 // The syntax tree of a text as a list of numbers, the children before their node (Workbench/FastParser.flet), and the
 // functions that read it. An element is known by the place where its numbers end.
 //
-// A token is one number below 0: -1 - its label - its word * 4096 - its place in the tokens * 16777216. A node is two: where
-// its first child starts * 16777216 + the token after its last one, then its first token * 16777216 + its rule * 4096 + its
-// label. Two rules are no rule: one stands for a node written elsewhere, whose place is in place of the first child's; one
-// is what was given up, to be passed over.
-import Workbench.CompiledGrammar.{CompiledGrammar, cellPlace, cellRule, linkRule, skipRule};
+// A token is one number below 0: -1 - its label - its word * cellRule - its place in the tokens * cellPlace. A node is two:
+// its first token * markToken + where its first child starts, then the token after its last one * cellPlace + its rule *
+// cellRule + its label. Two rules are no rule: one stands for a node written elsewhere, whose place is the first number;
+// one is what was given up, to be passed over.
+import Workbench.CompiledGrammar.{CompiledGrammar, cellPlace, cellRule, markToken, linkRule, skipRule};
 import Workbench.FastLexer.{FastTokens, lexFast};
 import Workbench.FastParser.{FastParser};
 import Text.SourceText.{SourceText};
@@ -53,7 +53,7 @@ export class FlatTree {
 
     /// Where the numbers of a node are, which another part of the tree may share.
     fun node(element: Int): Int {
-        return if (this.cells[element - 1] / cellRule % cellRule == linkRule) this.cells[element - 2] / cellPlace else element;
+        return if (this.cells[element - 1] / cellRule % cellRule == linkRule) this.cells[element - 2] else element;
     }
 
     fun ruleNumber(element: Int): Int {
@@ -66,11 +66,11 @@ export class FlatTree {
 
     /// The first token of an element, and the one after its last.
     fun firstToken(element: Int): Int {
-        return if (this.isToken(element)) this.token(element) else this.cells[this.node(element) - 1] / cellPlace;
+        return if (this.isToken(element)) this.token(element) else this.cells[this.node(element) - 2] / markToken;
     }
 
     fun endToken(element: Int): Int {
-        return if (this.isToken(element)) this.token(element) + 1 else this.cells[this.node(element) - 2] % cellPlace;
+        return if (this.isToken(element)) this.token(element) + 1 else this.cells[element - 1] / cellPlace;
     }
 
     fun span(element: Int): TextSpan {
@@ -88,7 +88,7 @@ export class FlatTree {
     fun children(element: Int): List<Int> {
         Int node = this.node(element);
         List<Int> found = [];
-        Int first = this.cells[node - 2] / cellPlace;
+        Int first = this.cells[node - 2] % markToken;
         var end = node - 2;
         while (end > first) {
             Int cell = this.cells[end - 1];
@@ -101,7 +101,7 @@ export class FlatTree {
             if (rule != skipRule) {
                 found.add(end);
             }
-            end = if (rule == linkRule) end - 2 else this.cells[end - 2] / cellPlace;
+            end = if (rule == linkRule) end - 2 else this.cells[end - 2] % markToken;
         }
         return found[::-1];
     }

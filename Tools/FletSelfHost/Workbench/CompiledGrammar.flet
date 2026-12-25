@@ -14,7 +14,7 @@ export const opFail = 0;
 /// The engine must read the text: something would be skipped to go on after an error.
 export const opGiveUp = 1;
 export const opAccept = 2;
-/// The row of what is known of the rule, its cell, its frames, its first instruction, its number.
+/// The row of what is known of the rule, its cell, its frames + cellRule, its first instruction, its number.
 export const opCall = 3;
 export const opReturn = 4;
 /// A token of one kind: the kind, its cell.
@@ -50,9 +50,11 @@ export const opAtEnd = 22;
 export const opLookAfter = 23;
 export const opJump = 24;
 
-/// How the numbers of a cell share an Int: a place or a token above, then a rule or a word, then a label.
+/// How the numbers of a cell share an Int: a token above, then a rule or a word, then a label.
 export const cellPlace = 16777216;
 export const cellRule = 4096;
+/// A token above, then a place in the tree.
+export const markToken = 268435456;
 /// The rules of the cells that are not nodes: one that stands for a node written elsewhere, and one to pass over.
 export const linkRule = 4095;
 export const skipRule = 4094;
@@ -127,6 +129,8 @@ export class CompiledGrammar {
     /// tried here.
     var maximumDepth: Int = 0;
     var maximumFrames: Int = 0;
+    /// The most expressions that the engine is matching in a rule when it reads another.
+    var mostFrames: Int = 1;
 
     // By expression, what is asked of it once.
     var startMasks: Map<Int, Int> = {};
@@ -315,13 +319,11 @@ export class CompiledGrammar {
     // ---------------------------------------------------------------- instructions
 
     fun label(name: String): Int {
-        Int? known = this.labelNumbers.get(name);
-        if (known != null) {
-            return known;
+        if (!this.labelNumbers.containsKey(name)) {
+            this.labelNumbers[name] = this.labels.length;
+            this.labels.add(name);
         }
-        this.labelNumbers[name] = this.labels.length;
-        this.labels.add(name);
-        return this.labels.length - 1;
+        return this.labelNumbers[name];
     }
 
     fun writeRules() {
@@ -409,11 +411,9 @@ export class CompiledGrammar {
             }
         }
         String key = read.join(" ");
-        Int? known = this.setRows.get(key);
-        if (known != null) {
-            return known;
+        if (!this.setRows.containsKey(key)) {
+            this.setRows[key] = this.addToTable(row);
         }
-        this.setRows[key] = this.addToTable(row);
         return this.setRows[key];
     }
 
@@ -444,13 +444,14 @@ export class CompiledGrammar {
             code.add(if (this.lastCount == 1) this.lastKind else row);
             code.add(1 + CompiledGrammar.wordOf(terminals[0]) * cellRule + label);
         } else if (expression is ReferenceExpression reference) {
-            Int? rule = this.ruleNumbers.get(reference.name);
-            if (rule == null) {
+            if (!this.ruleNumbers.containsKey(reference.name)) {
                 code.add(opEnd);
                 return;
             }
+            Int rule = this.ruleNumbers[reference.name];
             this.calls.add(code.length);
-            for (number in [opCall, 0, rule * cellRule + label, frames, 0, rule]) {
+            this.mostFrames = max(this.mostFrames, frames);
+            for (number in [opCall, 0, rule * cellRule + label, cellRule + frames, 0, rule]) {
                 code.add(number);
             }
         } else if (expression is SequenceExpression sequence) {

@@ -89,8 +89,8 @@ export class TokenAutomaton {
 
     /// The state after a character from 128 on.
     fun after(row: Int, code: Int): Int {
-        Int? known = this.otherNext.get(row * 512 + code);
-        return known ?? this.step(row, code);
+        Int key = row * 512 + code;
+        return if (this.otherNext.containsKey(key)) this.otherNext[key] else this.step(row, code);
     }
 
     /// Works out the state after a character, -1 for none.
@@ -155,21 +155,18 @@ export class TokenAutomaton {
                 key.add("!");
             }
             String name = key.join(" ");
-            Int? known = this.stateByKey.get(name);
-            if (known != null) {
-                made = known;
-            } else {
+            if (!this.stateByKey.containsKey(name)) {
                 var accept = 0;
                 if (isApart) {
                     accept = -1;
                 } else if (literal >= 0) {
                     accept = this.kinds[literal];
                 } else if (read >= 0) {
-                    accept = if (word == null) this.kinds[read] else this.wordKinds[read].get(word) ?? this.kinds[read];
+                    accept = this.kindOf(read, word);
                 }
-                made = this.addState(left, accept);
-                this.stateByKey[name] = made;
+                this.stateByKey[name] = this.addState(left, accept);
             }
+            made = this.stateByKey[name];
         }
         if (code < 128) {
             this.next[row + code] = made;
@@ -177,6 +174,12 @@ export class TokenAutomaton {
             this.otherNext[row * 512 + code] = made;
         }
         return made;
+    }
+
+    /// The kind of a token that reads `word`, or no word that a rule asks for.
+    fun kindOf(token: Int, word: String?): Int {
+        Map<String, Int> kinds = this.wordKinds[token];
+        return if (word != null && kinds.containsKey(word)) kinds[word] else this.kinds[token];
     }
 
     /// Whether a match of `node` may start with a character, wherever its anchors hold.
