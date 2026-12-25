@@ -1,0 +1,7 @@
+// `@compact { … }`, also used for a theme or platform. A breakpoint cannot contain another.
+needs MossGap, MOSS_AT, MossQualifierBlock
+
+rules {
+    MossVariantMember /= MossBreakpoint
+    MossBreakpoint = name:MOSS_AT MossGap body:MossQualifierBlock
+}

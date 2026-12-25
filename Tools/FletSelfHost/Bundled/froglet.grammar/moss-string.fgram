@@ -1,0 +1,5 @@
+// A backslash quotes the next character, even a newline.
+tokens {
+    token MOSS_STRING = /"([^"\\\n]|\\[\s\S])*"/ as string named "a quoted string"
+    token MOSS_UNCLOSED_STRING = /"([^"\\\n]|\\[\s\S])*\\?/
+}

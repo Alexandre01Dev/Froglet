@@ -1,0 +1,12 @@
+// `html, body { … }`, `* { … }`, `::scrollbar { … }`. A selector list may wrap after a comma.
+needs MossGap, MossLines, MossLayout, MOSS_NAME, MossPageRuleMember
+
+tokens {
+    keywords "{" "}" ":" ","
+    keywords "*" as operator
+}
+rules {
+    MossPageRule = selectors:MossSelector % (MossGap "," MossLines) MossGap body:MossPageRuleBlock
+    MossSelector = "*" / (":" MossGap ":" MossGap)? name:MOSS_NAME
+    MossPageRuleBlock = "{" ^ MossLayout (members:MossPageRuleMember MossLayout)* "}"
+}

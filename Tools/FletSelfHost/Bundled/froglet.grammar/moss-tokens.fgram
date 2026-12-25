@@ -1,0 +1,8 @@
+// `tokens { color.ink: #123 }` or the values for a theme, `tokens @dark { … }`.
+needs MossGap, MOSS_AT, MossBlock
+
+tokens { words "tokens" as keyword }
+rules {
+    MossItem /= MossTokens
+    MossTokens = "tokens" MossGap (theme:MOSS_AT MossGap)? body:MossBlock
+}

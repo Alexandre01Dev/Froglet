@@ -1,0 +1,13 @@
+// A comment separates a name from `(` just as a space does. Only a newline outside a comment ends a declaration.
+tokens {
+    token MOSS_SPACE = /[ \t\r]+/ named "a space"
+    token MOSS_COMMENT = /\/\/[^\n]*|\/\*([^*]|\*+[^*\/])*\*+\// as comment named "a comment"
+    token MOSS_UNCLOSED_COMMENT = "/*"
+    token MOSS_NL = /\n([ \t]*[\r\n])*/ named "a line break"
+    keywords ";"
+}
+rules {
+    MossGap = (MOSS_SPACE / MOSS_COMMENT)*
+    MossLines = (MOSS_SPACE / MOSS_COMMENT / MOSS_NL)*
+    MossLayout = (MOSS_SPACE / MOSS_COMMENT / MOSS_NL / ";")*
+}

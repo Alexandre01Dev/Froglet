@@ -1,0 +1,13 @@
+// `variant selected { … }`. Its body is also the body of each choice option and of `when`.
+needs MossGap, MossLayout, MOSS_NAME, MossVariantMember
+
+tokens {
+    words "variant" as keyword
+    keywords "{" "}"
+}
+rules {
+    MossStyleMember /= MossVariant
+    MossVariant = "variant" MossGap name:MOSS_NAME MossGap body:MossVariantBlock
+        @node(outline: name, symbol: property, fold)
+    MossVariantBlock = "{" ^ MossLayout (members:MossVariantMember MossLayout)* "}"
+}

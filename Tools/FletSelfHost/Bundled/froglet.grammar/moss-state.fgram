@@ -1,0 +1,13 @@
+// `:hover { … }`. A state can hold declarations and pseudo-elements.
+needs MossGap, MossLayout, MossStateMember
+
+tokens {
+    words "hover" "focus" "active" "disabled" "focused" as keyword
+    keywords ":" "{" "}"
+}
+rules {
+    MossQualifierMember /= MossState
+    MossElementMember /= MossState
+    MossState = ":" name:("hover" / "focus" / "active" / "disabled" / "focused") MossGap body:MossStateBlock
+    MossStateBlock = "{" ^ MossLayout (members:MossStateMember MossLayout)* "}"
+}

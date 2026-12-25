@@ -1,0 +1,13 @@
+// `1-2` subtracts; `1 -2` has two components. Keep the space or comment as the preceding token.
+needs MOSS_NAME, MOSS_AT, MOSS_STRING, MOSS_COLOR
+
+tokens {
+    token MOSS_SIGN = /-/ not after MOSS_NAME, MOSS_AT, MOSS_STRING, MOSS_COLOR, MOSS_NUMBER, MOSS_DIMENSION, ")", "}", "[", "]", "=", "|" not before /[^0-9.]/ as number named "'-'"
+    token MOSS_MINUS = /-/ as operator named "'-'"
+    token MOSS_NUMBER = /([0-9]+(\.[0-9]+)?|\.[0-9]+)/ as number named "a number"
+    token MOSS_DIMENSION = /([0-9]+(\.[0-9]+)?|\.[0-9]+)(px|%|em|rem|vw|vh|ch|fr|ms|s|deg|rad|turn)/ as number named "a dimension"
+    token MOSS_BAD_UNIT = /([0-9]+(\.[0-9]+)?|\.[0-9]+)[a-zA-Z]+/
+}
+rules {
+    MossNumber = MOSS_SIGN? (MOSS_NUMBER / MOSS_DIMENSION)
+}

@@ -1,0 +1,10 @@
+// `[hidden]`, `[aria-current=true]`, `[title="Pond"]`. The same test may qualify an ancestor.
+needs MossGap, MOSS_NAME, MOSS_SIGN, MOSS_NUMBER, MOSS_STRING, MossQualifierBlock
+
+tokens { keywords "[" "]" "=" }
+rules {
+    MossQualifierMember /= MossAttributeBlock
+    MossAttributeBlock = attribute:MossAttribute MossGap body:MossQualifierBlock
+    MossAttribute = "[" MossGap name:MOSS_NAME MossGap ("=" MossGap value:MossAttributeValue MossGap)? "]"
+    MossAttributeValue = MOSS_NAME / MOSS_SIGN? MOSS_NUMBER / MOSS_STRING
+}

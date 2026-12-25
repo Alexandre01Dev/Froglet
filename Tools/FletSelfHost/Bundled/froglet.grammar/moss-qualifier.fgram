@@ -1,0 +1,7 @@
+// The shared body of a breakpoint, an attribute test or a structural condition.
+needs MossLayout, MossQualifierMember
+
+tokens { keywords "{" "}" }
+rules {
+    MossQualifierBlock = "{" ^ MossLayout (members:MossQualifierMember MossLayout)* "}"
+}

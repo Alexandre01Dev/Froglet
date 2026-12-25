@@ -1,0 +1,14 @@
+// `variant size: small | default medium | large { … }`. A line may break after `|`.
+needs MossGap, MossLines, MossLayout, MOSS_NAME, MossOptionBlock
+
+tokens {
+    words "variant" "default" as keyword
+    keywords ":" "|" "{" "}"
+}
+rules {
+    MossStyleMember /= MossChoice
+    MossChoice = "variant" MossGap name:MOSS_NAME MossGap ":" ^ MossGap options:MossOption % (MossGap "|" MossLines) MossGap body:MossChoiceBlock
+        @node(outline: name, symbol: property, fold)
+    MossOption = (mark:"default" MossGap &MOSS_NAME)? name:MOSS_NAME
+    MossChoiceBlock = "{" ^ MossLayout (members:MossOptionBlock MossLayout)* "}"
+}

@@ -1,0 +1,8 @@
+// `breakpoints { compact: 0px; wide: 900px }`.
+needs MossGap, MossBlock
+
+tokens { words "breakpoints" as keyword }
+rules {
+    MossItem /= MossBreakpoints
+    MossBreakpoints = "breakpoints" MossGap body:MossBlock
+}

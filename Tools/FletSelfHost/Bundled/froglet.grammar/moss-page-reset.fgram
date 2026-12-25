@@ -1,0 +1,11 @@
+// `page scoped` or `page global;`. A semicolon, if present, belongs to the reset.
+needs MossGap
+
+tokens {
+    words "page" "scoped" "global" as keyword
+    keywords ";"
+}
+rules {
+    MossItem /= MossPageReset
+    MossPageReset = "page" MossGap mode:("scoped" / "global") (MossGap ";")?
+}

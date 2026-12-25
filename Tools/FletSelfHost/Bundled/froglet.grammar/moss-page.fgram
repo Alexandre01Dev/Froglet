@@ -1,0 +1,12 @@
+// `page { body { … } }`.
+needs MossGap, MossLayout, MossPageRule
+
+tokens {
+    words "page" as keyword
+    keywords "{" "}"
+}
+rules {
+    MossItem /= MossPage
+    MossPage = "page" MossGap body:MossPageBlock
+    MossPageBlock = "{" ^ MossLayout (members:MossPageRule MossLayout)* "}"
+}

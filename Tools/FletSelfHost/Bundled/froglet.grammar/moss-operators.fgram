@@ -1,0 +1,13 @@
+// `-space.s + 2 * 3px`. A line cannot break after an operator.
+needs MossGap, MossPrimary, MOSS_MINUS
+
+tokens { keywords "+" "*" "/" as operator }
+rules {
+    MossSum = MossGap op:("+" / MOSS_MINUS) MossGap
+    MossProduct = MossGap op:("*" / "/") MossGap
+}
+operators MossExpression over MossPrimary {
+    left MossSum
+    left MossProduct
+    prefix MOSS_MINUS MossGap
+}

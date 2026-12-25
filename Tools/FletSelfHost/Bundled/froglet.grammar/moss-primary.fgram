@@ -1,0 +1,10 @@
+needs MossNumber, MossGap, MossExpression, MOSS_NAME, MOSS_COLOR, MOSS_STRING
+
+tokens { keywords "(" ")" }
+rules {
+    MossPrimary = MossNumber / MossIdentifier / MossColor / MossString / MossParenthesized
+    MossIdentifier = MOSS_NAME
+    MossColor = MOSS_COLOR
+    MossString = MOSS_STRING
+    MossParenthesized = "(" MossGap inner:MossExpression MossGap ")"
+}

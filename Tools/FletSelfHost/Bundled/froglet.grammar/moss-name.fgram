@@ -1,0 +1,7 @@
+// `title-2`, `color.panel`, `@dark`. A dot starts another name; a hyphen may also precede a digit.
+tokens {
+    token MOSS_NAME = /[a-zA-Z_]([a-zA-Z0-9_]|-[a-zA-Z0-9_]|\.[a-zA-Z_])*/ as variable named "a name"
+    token MOSS_AT = /@[a-zA-Z_]([a-zA-Z0-9_]|-[a-zA-Z0-9_]|\.[a-zA-Z_])*/ as keyword named "a name starting with @"
+}
+// Froglet keywords and names starting with __ are ordinary names in Moss.
+lower { MOSS_NAME = "{text}" }

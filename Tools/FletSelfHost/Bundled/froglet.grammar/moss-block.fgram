@@ -1,0 +1,7 @@
+// The body shared by tokens, breakpoints and individual keyframes holds declarations only.
+needs MossLayout, MossDeclaration
+
+tokens { keywords "{" "}" }
+rules {
+    MossBlock = "{" ^ MossLayout (members:MossDeclaration MossLayout)* "}"
+}

@@ -1,0 +1,5 @@
+// Keep a malformed colour whole: `#aaabz` cannot be a colour followed by a name.
+tokens {
+    token MOSS_COLOR = /#([a-fA-F0-9]{8}|[a-fA-F0-9]{6}|[a-fA-F0-9]{3,4})/ as number named "a hex colour"
+    token MOSS_BAD_COLOR = /#[a-zA-Z0-9]*/
+}
