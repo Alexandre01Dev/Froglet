@@ -1,0 +1,163 @@
+%%% case a kept layout writes the source
+%%% file grammar.fgram
+language mini {
+    start = File
+    layout = source
+}
+tokens {
+    skip ws = /[ \t\r\n]+/
+    skip comment = /\/\/[^\n]*/ as comment
+    keywords "if" "(" ")" "{" "}" ";"
+    token ID = /[a-z]+/
+}
+rules {
+    File = steps:Step* EOF
+    Step = If / Call / Empty ";"
+    If = "if" "(" test:ID ")" "{" steps:Step* "}"
+    Call = name:ID "(" ")" ";"
+    Empty = ID?
+}
+%%% input
+  // é, then a blank line
+
+if ( a ) {   // why
+	b ( ) ;
+}  ;
+c();   // end
+%%% lowered
+  // é, then a blank line
+
+if ( a ) {   // why
+	b ( ) ;
+}  ;
+c();   // end
+%%% map
+0+74 0+74 =
+%%% case a kept layout without a token
+%%% file grammar.fgram
+language mini { start = File layout = source }
+tokens {
+    skip ws = /[ \n]+/
+    token ID = /[a-z]+/
+}
+rules { File = ID* EOF }
+%%% input
+  
+
+%%% lowered
+  
+
+%%% case a kept layout around templates
+%%% file grammar.fgram
+language mini { start = File layout = source }
+tokens {
+    skip ws = /[ \n]+/
+    skip comment = /#[^\n]*/
+    keywords "say" "is" "."
+    token ID = /[a-z]+/
+}
+rules {
+    File = Step* EOF
+    Step = Say / Pair
+    Say = "say" name:ID "."
+    Pair = left:ID "is" right:ID "."
+}
+lower {
+    Say = "print({name});"
+    comment = "// {text:pascal}"
+}
+%%% input
+# one
+say a.  # two
+b  is # three
+   c .
+%%% lowered
+// # one
+print(a);  // # two
+b  is // # three
+   c .
+%%% case changed words in a kept layout
+%%% file grammar.fgram
+language mini { start = File layout = source }
+include "if.fgram" { "if" = "?"  "{" = "do"  "}" = "end"  "==" = "is"  "quote" = "'" }
+tokens {
+    skip ws = /[ \n]+/
+    token ID = /[a-z]+/
+    token NUMBER = /[0-9]+/
+    token MINUS = "-"
+}
+rules {
+    File = If* EOF
+    Value = MINUS? (ID / NUMBER)
+}
+%%% file if.fgram
+needs Value
+tokens {
+    keywords "if" "{" "}" "=="
+    keywords "quote"
+}
+rules { If = "if" left:Value "==" right:Value "{" "quote" If* "}" }
+%%% input
+?x is-1 do' ?1is y do'end end
+%%% lowered
+if x == -1 { quote if 1== y { quote } }
+%%% case a changed operator does not join its neighbour
+%%% file grammar.fgram
+language mini { start = File layout = source }
+include "sum.fgram" { "-" = "minus" }
+tokens {
+    skip ws = /[ \n]+/
+    token ID = /[a-z]/
+}
+rules { File = Sum EOF }
+%%% file sum.fgram
+tokens { token MINUS = "-" }
+rules { Sum = ID (MINUS+ ID)* }
+%%% input
+a minus minusb
+%%% lowered
+a - -b
+%%% case names are checked in a kept layout, words are not
+%%% file grammar.fgram
+language mini { start = File layout = source }
+tokens {
+    skip ws = /[ \n]+/
+    keywords "while" "return"
+    token ID = /[a-z]+/
+}
+rules { File = "while" "return" ID ID EOF }
+%%% input
+while return class x
+%%% problems
+FLW1103 1:14 'class' cannot be used as a name here: it is a Froglet keyword
+%%% case a Froglet hole that ends with a comment
+%%% file grammar.fgram
+language mini { start = File layout = source }
+tokens {
+    skip ws = /[ \n]+/
+    token SAY = "say" push froglet.expression until ";"
+    token KEEP = "keep" push froglet.expression until ";"
+    token END = ";"
+}
+rules {
+    File = (Say / Keep)* EOF
+    Say = SAY value:Value END
+    Keep = KEEP Value END
+    Value = froglet.expression
+}
+lower { Say = "print({value});" }
+%%% input
+keep a // b
+;
+say a // b
+; keep "//";
+%%% lowered
+keep a // b
+;
+print(a // b
+); keep "//";
+%%% case the layouts
+%%% file grammar.fgram
+language mini { start = File layout = lines }
+%%% problems
+1:39: unknown layout 'lines' (tokens, source)

@@ -65,7 +65,7 @@ export class WorkbenchCodes {
 
 export class LexedDocument {
     var tokens: List<WorkbenchToken> = [];
-    /// Skipped tokens that have a semantic type (comments).
+    /// Skipped tokens that have a semantic type (comments), or a template that a kept layout writes.
     var trivia: List<WorkbenchToken> = [];
 }
 
@@ -122,7 +122,7 @@ export class WorkbenchLexer {
             token.written = best.written;
             position += this.bestLength;
             if (best.skip) {
-                if (best.semanticType != null) {
+                if (best.semanticType != null || (this.language.keepsLayout && this.language.lowerings.containsKey(best.name))) {
                     lexed.trivia.add(token);
                 }
                 continue;

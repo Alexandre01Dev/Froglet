@@ -23,6 +23,8 @@ export class LanguageDeclaration {
     var version: String = "0.0.0";
     /// The rule a whole file must match.
     var start: String = "";
+    /// `layout = source`: what has no template is written as it was, with the text between its tokens.
+    var keepsLayout: Bool = false;
     /// The folder of the declaration (its language.json and .fgram).
     var folder: String = "";
     /// The absolute path of the Froglet runtime module the templates include, if any.

@@ -96,6 +96,7 @@ language dialogue {
     forms   = module           optional: only module is implemented (embedded is refused)
     start   = Script           required: the start rule
     runtime = "runtime/dialogue.flet"   optional: a .flet file inside the language's folder
+    layout  = source           optional, default tokens: what has no template keeps its text (§3.7)
 }
 ```
 
@@ -277,6 +278,19 @@ include "statements.fgram" without "flet-while.fgram", "flet-for.fgram"
   the two tokens do not do the same (`push`, `pop`, a template).
 
 A problem found in an included file says so: `flet-if.fgram:3:5: …`. A grammar is read again when one of its files changes.
+
+### 3.7 `layout = source`
+
+By default (`layout = tokens`) a node with no template is its tokens, one after the other. With `layout = source` it is
+written as it was, with what stood between its tokens: spaces, line breaks, comments. A file whose grammar has no
+template and no replaced word is then lowered to itself, to the character, and every part of it is mapped as written.
+This is for a language that is Froglet with other words or a few more forms: `if` + condition + block needs no template.
+
+- A template still writes what it says; the text between tokens is kept inside what has none.
+- A comment is Froglet's to read again. One that Froglet cannot read gets a template on its skipped token:
+  `lower { comment = "// {text}" }`.
+- A replaced word is set apart by a space where it would join its neighbour.
+- A word of the grammar (a literal token) is not checked as a name (`FLW1103`); a name still is.
 
 ## 4. Using a language from Froglet
 

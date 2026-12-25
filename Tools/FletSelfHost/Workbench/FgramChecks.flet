@@ -20,6 +20,8 @@ export class FgramParts {
     var runtimePath: String? = null;
     var embedded: Bool = false;
     var moduleForm: Bool = false;
+    /// `source` or `tokens`; "" when it is not given.
+    var layout: String = "";
 }
 
 /// Refuses what a declaration may not hold: left recursion, a repetition of something that can match nothing, a name

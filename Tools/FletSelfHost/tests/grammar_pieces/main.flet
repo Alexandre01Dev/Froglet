@@ -216,6 +216,26 @@ fun checkCaches(work: String, report: Report) {
     report.check("a grammar whose files did not change is not read again", "same", if (first == localGrammar(folder, "one.fgram", [".x"]).language) "same" else "read again");
 }
 
+/// With `layout = source` and no template, documents of every kind of line end and character come back as they are.
+fun checkKeptLayout(work: String, report: Report) {
+    String folder = work + "/layout";
+    writeFile(folder + "/words.fgram", "language words {\n    start = File\n    layout = source\n}\ntokens {\n    skip ws = /[ \\t\\r\\n]+/\n    skip comment = /\\/\\/[^\\n]*/ as comment\n    keywords \"(\" \")\" \",\"\n" +
+        "    token WORD = /[\\w]+/\n    token TEXT = /'[^']*'/\n}\nrules {\n    File = Item* EOF\n    Item = Group / WORD / TEXT\n    Group = \"(\" (Item (\",\" Item)*)? \")\" Mark?\n    Mark = &Item\n}\n");
+    List<String> documents = ["", " ", "a", "\r\n", "a\r\n\r\n  b // c\r\n(d ,e)\r\n", "// only a comment", "é 'ü — 😀 (' ( 'ß' , 日本 )\n\n\n", "(a)(b)( )\t(c,(d , e))  \n// é 😀", "\n\na\n\n"];
+    GrammarFile grammar = localGrammar(folder, "words.fgram", [".x"]);
+    LanguageDeclaration? language = grammar.language;
+    if (language == null) {
+        report.check("a kept layout", "a language", grammar.problem);
+        return;
+    }
+    for (document in documents) {
+        LoweredDocument lowered = lowerDocument(language, SourceText.from(document, folder + "/input.x"));
+        Int length = SourceText.from(document, "x").length();
+        report.check("a kept layout gives back " + shortened(document), document, if (lowered.isClean()) lowered.froglet ?? "" else shownDiagnostics(lowered));
+        report.check("its map, " + shortened(document), if (length == 0) "" else "0+${length} 0+${length} =", shownMap(lowered));
+    }
+}
+
 fun main(): Int {
     String folder = env.get("PIECES_CASES") ?? "";
     String recorded = env.get("WORKBENCH_CASES") ?? "";
@@ -224,7 +244,7 @@ fun main(): Int {
     String only = env.get("PIECES_ONLY") ?? "";
     Report report = Report();
     var number = 0;
-    for (file in ["pieces"]) {
+    for (file in ["pieces", "layout"]) {
         for (one in readCases(readFile(folder + "/" + file + ".cases"))) {
             number += 1;
             if (one.name.startsWith(only)) {
@@ -234,6 +254,7 @@ fun main(): Int {
     }
     if (only == "") {
         checkCaches(work, report);
+        checkKeptLayout(work, report);
         runThroughInclude(readFile(recorded + "/lowering.cases"), root, work, report);
     }
     print("${report.passed} passed, ${report.failed} failed");

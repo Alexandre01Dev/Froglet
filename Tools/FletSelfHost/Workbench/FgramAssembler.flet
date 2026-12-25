@@ -31,6 +31,7 @@ export fun readFgram(text: String, path: String, folder: String, extensions: Lis
     made.start = parts.start;
     made.embedded = parts.embedded;
     made.module = parts.moduleForm || !parts.embedded;
+    made.keepsLayout = parts.layout == "source";
     String? runtimePath = parts.runtimePath;
     if (runtimePath != null) {
         made.runtimePath = getFullPath(runtimePath);
@@ -358,6 +359,8 @@ class FgramAssembler {
             }
             parts.embedded = language.embedded;
             parts.moduleForm = language.moduleForm;
+            FgramName? layout = language.layout;
+            parts.layout = if (layout == null) "" else layout.text;
         }
         this.addFile(file, steps, parts);
         FgramInclude? base = file.base;
@@ -515,6 +518,9 @@ class FgramAssembler {
     fun putUnder(parts: FgramParts, base: FgramParts) {
         if (parts.start == "") {
             parts.start = base.start;
+        }
+        if (parts.layout == "") {
+            parts.layout = base.layout;
         }
         if (parts.runtime == null) {
             parts.runtime = base.runtime;

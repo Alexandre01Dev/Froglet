@@ -120,6 +120,7 @@ export class FgramLanguage {
     var moduleForm: Bool = false;
     var start: FgramName? = null;
     var runtime: FgramName? = null;
+    var layout: FgramName? = null;
 }
 
 /// A block of a .fgram file.
@@ -428,6 +429,13 @@ class FgramReader {
                 }
             } else if (key == "forms") {
                 this.readForms(language);
+            } else if (key == "layout") {
+                Int layoutAt = this.position;
+                String layout = this.readIdentifier("a layout (tokens, source)");
+                language.layout = FgramName(layout, layoutAt);
+                if (layout != "tokens" && layout != "source") {
+                    this.problemAt(layoutAt, "unknown layout '" + layout + "' (tokens, source)");
+                }
             } else if (key == "kernel") {
                 throw this.stopAt(keyAt, "the kernel key is not implemented by this version of the workbench");
             } else {
