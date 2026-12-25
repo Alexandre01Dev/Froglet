@@ -8,12 +8,13 @@ import Workbench.FgramReader.{FgramReading, FgramProblem, FgramBlock, FgramFile,
 import Workbench.ShippedPieces.{shippedPiece};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.FgramSource.{FgramSource};
-import Workbench.TextTools.{splitAt};
+import Workbench.TextTools.{relativeInclude, splitAt};
 import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchToken};
 import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
 import Text.FletSourceMap.{FletSourceMap, FletSourceMapSegment};
+import Workbench.FgramNames.{LanguageNames, WrittenName, FgramNameKind, FgramNameRole, languageNames};
 import Host.Files.{readAllText, writeAllText, createFolder, FileText};
 import CompileDriver.{compileSource, CompiledSource};
 import Dump.ModuleDump.{writeModuleDump};
@@ -130,6 +131,7 @@ fun shownSpans(problems: List<FgramProblem>): String {
 /// A case has the files of a grammar, `grammar.fgram` first, and an input with what it lowers to (`lowered`, `map`), its
 /// `colours`, or what is refused (`problems`; `spans`, the text each problem of the grammar is about). With a `program`, one of
 /// the files, that file is compiled as `frog check` does: `refused` is what is wrong with it.
+/// `names`: what an editor knows of the names of the grammar.
 fun runCase(one: TestCase, folder: String, report: Report) {
     if (one.sections.containsKey("call")) {
         runOperation(one, folder, report);
@@ -139,6 +141,11 @@ fun runCase(one: TestCase, folder: String, report: Report) {
         if (section.startsWith("file ")) {
             writeFile(folder + "/" + section.substring(5), one.sections[section]);
         }
+    }
+    String? names = one.sections.get("names");
+    if (names != null) {
+        report.check(one.name, names, shownNames(folder));
+        return;
     }
     String? program = one.sections.get("program");
     if (program != null) {
@@ -182,6 +189,30 @@ fun runCase(one: TestCase, folder: String, report: Report) {
     if (map != null) {
         report.check(one.name + ", map", map, shownMap(document));
     }
+}
+
+/// Every name of the grammar in `folder`, with where it is declared and used; of core, those that are cited.
+fun shownNames(folder: String): String {
+    String path = folder + "/grammar.fgram";
+    LanguageNames all = languageNames(readAllText(path)?.text ?? "", path, folder);
+    Map<String, List<String>> places = {};
+    for (name in all.names) {
+        if (name.source.isShipped && name.kind != FgramNameKind.Piece && !all.usesAt(name.source.path, name.start).any(fun(other: WrittenName): Bool => !other.source.isShipped)) {
+            continue;
+        }
+        String key = str(name.kind) + " " + (if (name.name.startsWith(folder)) relativeInclude(folder, name.name) else name.name);
+        if (!places.containsKey(key)) {
+            places[key] = List<String>();
+        }
+        Int line = name.source.lineOf(name.start);
+        String file = if (name.source.isShipped) name.source.path else relativeInclude(folder, name.source.path);
+        places[key].add((if (name.role == FgramNameRole.Used) "" else str(name.role).toLower() + " ") + (if (name.source.isShipped) file else "${file}:${line}:${name.start - name.source.lineStarts[line - 1] + 1}"));
+    }
+    List<String> lines = [];
+    for (key in places) {
+        lines.add(key + ": " + places[key].join(", "));
+    }
+    return lines.join("\n");
 }
 
 /// What a program compiles to, without the places in its text; or what is wrong with it.
@@ -411,7 +442,7 @@ fun main(): Int {
     String only = env.get("PIECES_ONLY") ?? "";
     Report report = Report();
     var number = 0;
-    for (file in ["pieces", "layout", "extends", "operators", "cut", "tokens", "lists", "words", "recover", "open", "core", "operations", "named", "modules"]) {
+    for (file in ["pieces", "layout", "extends", "operators", "cut", "tokens", "lists", "words", "recover", "open", "core", "operations", "named", "modules", "names"]) {
         for (one in readCases(readFile(folder + "/" + file + ".cases"))) {
             number += 1;
             if (one.name.startsWith(only)) {

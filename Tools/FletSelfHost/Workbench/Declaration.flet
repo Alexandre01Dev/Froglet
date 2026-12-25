@@ -318,6 +318,7 @@ export class OperatorIndex {
 
 /// An annotation after a rule.
 export abstract class GrammarAnnotation {
+    var at: Int = 0;
 }
 
 /// `@scope(name)`: the node opens a scope.
@@ -553,5 +554,10 @@ export class OperationDeclaration {
             shown.add(parameter.shown());
         }
         return this.fullName() + (if (shown.length == 0) "" else "(" + shown.join(", ") + ")");
+    }
+
+    /// The same, and what it makes: `core.loop(test: Expression, body: Statements): Statements`.
+    fun fullSignature(): String {
+        return this.signature() + (if (this.result == "") "" else ": " + this.result);
     }
 }

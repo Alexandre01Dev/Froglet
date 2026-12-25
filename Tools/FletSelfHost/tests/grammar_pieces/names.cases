@@ -1,0 +1,51 @@
+%%% case the names of a grammar and of its pieces
+%%% file grammar.fgram
+language own { start = File runtime = "tools.flet" }
+extends "base.fgram"
+include "pieces/if.fgram" { Condition = Calc  "if" = "when" }
+tokens {
+    token OPEN = "<" push text
+    token T_INT = "Int" as type
+}
+mode text {
+    token CLOSE = ">" pop
+}
+rules {
+    Statement = Say / If
+    Say = "say" what:Calc kind:T_INT? @define(say, what) @node(outline: what)
+    recover Statement until ";"
+    recover Say until CLOSE
+}
+operators Calc over Atom {
+    left plus:"+" = core.add(left, "{right}{plus}")
+}
+lower {
+    Say = own.say(what, times: core.Int)
+    File = """{each items sep "\n"}{items.what.name}{File.items}{unknown}{runtime}"""
+    T_INT = "Int"
+}
+operations own {
+    /// Says `what`.
+    /// Loudly.
+    say(what: Expression, times: Type?): Statements = "print({what}{times before ", "});"
+    twice(value: Expression) = own.say(core.add(value, value))
+    run(value: Expression) = from "tools.flet"
+}
+%%% file base.fgram
+language base { start = File }
+include "pieces/if.fgram" { Condition = Atom }
+tokens { keywords "say" "+" ";" token NAME = /[a-z]+/ }
+rules {
+    File = items:Statement* EOF
+    Statement = Say / If
+    Say = "say"
+    Atom = name:NAME
+}
+%%% file pieces/if.fgram
+needs Condition, Statement
+tokens { keywords "if" words "then" }
+rules { If = "if" test:Condition "then" body:Statement  Statement /= If }
+%%% file tools.flet
+export fun run(value: Int) { }
+%%% names
+?

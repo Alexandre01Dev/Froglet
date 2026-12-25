@@ -846,7 +846,7 @@ class FgramReader {
                 if (adds) {
                     this.problemAt(this.position, "an annotation goes with the rule's own '=', not with alternatives added to it");
                 }
-                annotations.add(this.parseAnnotation());
+                annotations.add(this.placedAnnotation());
             }
             if (!adds && this.ruleNames.contains(name)) {
                 this.problemAt(at, "the rule '" + name + "' is declared twice");
@@ -1284,7 +1284,7 @@ class FgramReader {
             if (this.current() != 64) {
                 break;
             }
-            operator_.annotations.add(this.parseAnnotation());
+            operator_.annotations.add(this.placedAnnotation());
         }
         if (this.takeCode(61)) {
             this.skipSpace();
@@ -1444,6 +1444,14 @@ class FgramReader {
         ReferenceExpression reference = ReferenceExpression(name);
         reference.at = at;
         return reference;
+    }
+
+    /// A name of its own: the code of a worker is found by the names of the methods it calls (FLET1983).
+    fun placedAnnotation(): GrammarAnnotation {
+        Int at = this.position;
+        GrammarAnnotation annotation = this.parseAnnotation();
+        annotation.at = at;
+        return annotation;
     }
 
     fun parseAnnotation(): GrammarAnnotation {
