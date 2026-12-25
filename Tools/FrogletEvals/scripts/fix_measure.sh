@@ -13,15 +13,22 @@ set -u
 root=$1; work=$2; shift 2
 F=$root/Tools/FrogCli/bin/Debug/net10.0/frog
 mkdir -p "$work"; work=$(cd "$work" && pwd)
-src=$work/src; mkdir -p "$src/Ccmel" "$src/Llvm/Bytecode" "$src/Llvm/Ir" "$work/cases"
-for d in "$root"/Tools/FletSelfHost/*/; do case $(basename "$d") in build|bin|obj|tests) ;; *) cp -R "$d" "$src/";; esac; done
-cp "$root"/Tools/FletSelfHost/CompileDriver.flet "$root"/Tools/FletSelfHost/Driver.flet "$src/"
-cp "$root"/Tools/Ccmel/src/Ccmel/ByteSink.flet "$root"/Tools/Ccmel/src/Ccmel/BytecodeWriter.flet "$src/Ccmel/"
-cp "$root"/Tools/Ccmel/src/Host/Numbers.flet "$src/Host/"
-for f in Bytecode/ByteSource.flet Bytecode/Module.flet Bytecode/OpCode.flet Ir/FullEmitter.flet; do
-  sed -e 's/import Bytecode\./import Llvm.Bytecode./g' -e 's/import Ir\./import Llvm.Ir./g' "$root/Tools/FletLlvm/$f" > "$src/Llvm/$f"; done
-cp -R "$root"/Tools/FrogCliSelfHost/src/* "$src/"; rm -f "$src/Bench.flet"
-sed -i 's/^    capability process .*/&\n    capability env CC, CCMEL_CWD, FROG_CWD, FROGLET_CC, FROG_REPO_ROOT, HOME, INCLUDE, PWD, USERPROFILE, WINDIR\n    capability fs "\/"/' "$src/project.pad"
+src=$work/src; mkdir -p "$work/cases"
+hosted=$root/Tools/FrogCliSelfHost/tests/hosted_sources.sh
+if [ -f "$hosted" ]; then
+  bash "$hosted" "$src" || exit 1
+else
+  # Older worktrees predate the shared assembly script.
+  mkdir -p "$src/Ccmel" "$src/Llvm/Bytecode" "$src/Llvm/Ir"
+  for d in "$root"/Tools/FletSelfHost/*/; do case $(basename "$d") in build|bin|obj|tests) ;; *) cp -R "$d" "$src/";; esac; done
+  cp "$root"/Tools/FletSelfHost/CompileDriver.flet "$root"/Tools/FletSelfHost/Driver.flet "$src/"
+  cp "$root"/Tools/Ccmel/src/Ccmel/ByteSink.flet "$root"/Tools/Ccmel/src/Ccmel/BytecodeWriter.flet "$src/Ccmel/"
+  cp "$root"/Tools/Ccmel/src/Host/Numbers.flet "$src/Host/"
+  for f in Bytecode/ByteSource.flet Bytecode/Module.flet Bytecode/OpCode.flet Ir/FullEmitter.flet; do
+    sed -e 's/import Bytecode\./import Llvm.Bytecode./g' -e 's/import Ir\./import Llvm.Ir./g' "$root/Tools/FletLlvm/$f" > "$src/Llvm/$f"; done
+  cp -R "$root"/Tools/FrogCliSelfHost/src/* "$src/"; rm -f "$src/Bench.flet"
+  sed -i 's/^    capability process .*/&\n    capability env CC, CCMEL_CWD, FROG_CWD, FROGLET_CC, FROG_REPO_ROOT, HOME, INCLUDE, PWD, USERPROFILE, WINDIR\n    capability fs "\/"/' "$src/project.pad"
+fi
 names=()
 {
   echo 'import Cli.Commands.{runCli};'
