@@ -1,0 +1,22 @@
+race gives quick
+  effects: quick wrote, quick cleaned, slow cleaned, slower cleaned
+a ready one gives ready
+  effects: asleep cleaned
+after a failure gives up
+  effects: up wrote, up cleaned
+only failures fails: LAST
+none fails: FutureEmpty
+a shared task gives winner
+  effects: winner wrote, winner cleaned
+elsewhere gives kept
+  effects: kept went on
+twice in the list gives once
+  effects: same cleaned
+a nested race gives c
+  effects: c wrote, c cleaned, a cleaned, b cleaned
+true
+a cancelled race fails: Cancelled
+  effects: d cleaned, e cleaned
+a permit nobody frees gives h
+  effects: h wrote, h cleaned
+still waiting for it: 0

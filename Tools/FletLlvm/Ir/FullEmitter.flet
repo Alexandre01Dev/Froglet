@@ -6807,7 +6807,7 @@ class FullWriter {
             String call = match (op) {
                 59 => "call void @fletllvm_append_children(ptr %s0, ptr %s1, ptr %status)",
                 77 => "call void @fletllvm_future_complete(ptr %s0, ptr %s1, ptr %status)",
-                _ => "call void @fletllvm_future_then(ptr %mod, ptr %s0, ptr %s1, ptr %status)"
+                _ => if (op1 == 0) "call void @fletllvm_future_then(ptr %mod, ptr %s0, ptr %s1, ptr %status)" else "call void @fletllvm_future_await(ptr %mod, ptr %s1, ptr %s2, ptr %s0, ptr %status)"
             };
             this.line(call);
             this.checkStatus(false);
@@ -6848,7 +6848,7 @@ class FullWriter {
             73 => "@fletllvm_update_record_field(ptr %mod, ptr %s0, i32 ${op1}, i32 ${a2}, ptr %s1, ptr %tmp, ptr %status)",
             75 => "@fletllvm_create_" + (if (op2 == 1) createdFrom(op1, 0) else "kind_${op1}(i32 0, ptr %tmp, ptr %status)"),
             76 => "@fletllvm_future_create(ptr %tmp, ptr %status)",
-            78 => "@fletllvm_future_completed(ptr %s0, i32 ${op1}, ptr %tmp, ptr %status)",
+            78 => if (op1 > 1) "@fletllvm_future_waits(ptr %s0, ptr %s1, i32 ${op1}, ptr %tmp, ptr %status)" else "@fletllvm_future_completed(ptr %s0, i32 ${op1}, ptr %tmp, ptr %status)",
             80 => "@fletllvm_cast_type(ptr %mod, ptr %s0, i32 ${a1}, ptr %tmp, ptr %status)",
             81 => "@fletllvm_iter_value(ptr %s0, ptr %s1, ptr %s2, ptr %tmp, ptr %status)",
             _ => ""
@@ -7697,8 +7697,10 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_append_children(ptr, ptr, ptr)");
     out.add("declare void @fletllvm_future_create(ptr, ptr)");
     out.add("declare void @fletllvm_future_complete(ptr, ptr, ptr)");
+    out.add("declare void @fletllvm_future_waits(ptr, ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_future_completed(ptr, i32, ptr, ptr)");
     out.add("declare void @fletllvm_future_then(ptr, ptr, ptr, ptr)");
+    out.add("declare void @fletllvm_future_await(ptr, ptr, ptr, ptr, ptr)");
     out.add("");
 }
 

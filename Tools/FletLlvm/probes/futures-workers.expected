@@ -1,0 +1,14 @@
+true false
+  the worker gave 7
+  the nap stops
+a function that joins fails: Cancelled
+false
+a join gives 8
+true
+  the nap stops
+a group with a join fails: Cancelled
+true
+  received 5
+a function that receives fails: Cancelled
+a limit on a join fails: TimedOut
+the winner and the worker 12 11

@@ -1,0 +1,136 @@
+// Future.withTimeout: a value in time, the error TimedOut, what the work does then, and what a cancelled wait leaves in
+// std.sync: no permit and no value goes to a task that no longer waits.
+import std.sync.{ Semaphore, Permit, Channel, Received }
+
+// Opened by main: what waits for it goes on then, however busy the machine is.
+const opened = Semaphore(0);
+
+async fun work(name: String, delay: Duration): String {
+    try {
+        await sleep(delay);
+        print("  " + name, "did it");
+        return name;
+    } catch (e) {
+        print("  " + name, "stops:", e.code);
+        throw e;
+    }
+}
+
+async fun fails(): String {
+    await sleep(1ms);
+    throw Error("BROKEN", "it broke");
+}
+
+async fun told(name: String, future: Future<Any>) {
+    try {
+        print(name, "gives", await future);
+    } catch (e) {
+        print(name, "fails:", e.code);
+    }
+}
+
+async fun gated(): String {
+    await opened.acquire();
+    print("  the gate opens");
+    return "gated";
+}
+
+async fun slowToStop(): String {
+    try {
+        await sleep(60min);
+    } finally {
+        await opened.acquire();
+        print("  its cleanup ends");
+    }
+    return "never";
+}
+
+async fun holds(gate: Semaphore, name: String) {
+    using var permit = await gate.acquire() {
+        print("  " + name, "holds the gate");
+        await opened.acquire();
+    }
+}
+
+async fun reads(queue: Channel, name: String) {
+    try {
+        print("  " + name, "reads", await queue.receive());
+    } catch (e) {
+        print("  " + name, "stops:", e.code);
+    }
+}
+
+async fun sends(queue: Channel, value: Int) {
+    try {
+        await queue.send(value);
+        print("  sent", value);
+    } catch (e) {
+        print("  not sent", value, e.code);
+    }
+}
+
+async fun main() {
+    await told("in time", Future.withTimeout(work("quick", 1ms), 60min));
+    await told("too long", Future.withTimeout(work("long", 60min), 5ms));
+    await told("ready", Future.withTimeout(Future.resolved("at once"), 0ms));
+    await told("broken", Future.withTimeout(fails(), 60min));
+    await told("its cleanup", Future.withTimeout(slowToStop(), 2ms));
+    opened.release();
+    await sleep(1ms);
+
+    Future<String> never = Future.from(fun(complete) {});
+    await told("never", Future.withTimeout(never, 2ms));
+
+    var shared = gated();
+    var other = told("the other", shared);
+    await told("shared", Future.withTimeout(shared, 2ms));
+    opened.release();
+    await other;
+
+    var limited = Future.withTimeout(work("limited", 60min), 60min);
+    print(limited.cancel());
+    await told("cancelled", limited);
+    await told("two limits", Future.withTimeout(Future.withTimeout(work("inner", 60min), 60min), 2ms));
+    var race = Future.race([work("left", 60min), work("right", 60min)]);
+    await told("a race out of time", Future.withTimeout(race, 2ms));
+
+    print("a gate");
+    const gate = Semaphore(1);
+    var first = holds(gate, "first");
+    var second = holds(gate, "second");
+    var third = holds(gate, "third");
+    print(gate.waiting(), second.cancel(), gate.waiting());
+    await told("second", second);
+    await told("impatient", Future.withTimeout(holds(gate, "impatient"), 2ms));
+    opened.release();
+    await first;
+    opened.release();
+    await third;
+    print(gate.permits(), gate.waiting());
+
+    print("a permit on its way");
+    const held = await gate.acquire();
+    var next = holds(gate, "next");
+    held.release();
+    print(next.cancel());
+    await told("next", next);
+    print(gate.permits(), gate.waiting());
+
+    print("a queue");
+    const queue = Channel(capacity: 1);
+    var gone = reads(queue, "gone");
+    var stays = reads(queue, "stays");
+    gone.cancel();
+    await queue.send(1);
+    await stays;
+    await gone;
+    await queue.send(2);
+    var dropped = sends(queue, 3);
+    var kept = sends(queue, 4);
+    dropped.cancel();
+    print("  read", await queue.receive(), await queue.receive());
+    await kept;
+    await dropped;
+    print(queue.size());
+}
+main().detach();

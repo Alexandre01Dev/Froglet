@@ -1274,16 +1274,32 @@ export class FletPersistentMap {
     }
 }
 
+/// FletFuture.asked: a request to cancel is delivered at the next Future its async function waits for (askNext), is on its
+/// way as the Error Cancelled (askTold), was made to the Future it waits for (askBelow), or ended a Future that is not an
+/// async function's, whose completer may still come (askEnded).
+export const askNext: Int = 1;
+export const askTold: Int = 2;
+export const askBelow: Int = 3;
+export const askEnded: Int = 4;
+
 /// FletFuture: a value that completes once with a Result<T, Error> (port of Froglet/Runtime/FletFuture.cs).
 export class FletFuture {
     var identity: Int;
     var completed: Bool = false;
     var observed: Bool = false;
     var result: Any? = null;
+    /// The continuations that wait, each followed by the Future of the async function it is of, or null.
     var pending: List<Any?> = [];
     /// The timer this Future waits on (made by sleep): its index in the machine's timer tables plus one, 0 for none (a
-    /// field default is a literal, and -1 is not one). Its cancel (C#'s Canceller) is the machine's cancelTimer.
+    /// field default is a literal, and -1 is not one). Its cancel (C#'s Canceller) is the machine's stopTimer.
     var timer: Int = 0;
+    /// For cancel(), as Froglet/Native/froglet-rt.h says them: what it waits for (null; true, an async function that runs; a
+    /// Future; the list of the Futures it is made of; a function), where the request is (askNext...), whether the program
+    /// cancelled it while nothing waited for it, and whether its timer was stopped.
+    var wait: Any? = null;
+    var asked: Int = 0;
+    var cancelled: Bool = false;
+    var stopped: Bool = false;
 
     init(identity: Int) {
         this.identity = identity;

@@ -341,7 +341,7 @@ export class AsyncLowerer {
             token(SyntaxKind.CloseBraceToken, "}", span));
         List<ParameterSyntax> parameters = [parameter(result, null, span)];
         AnonymousFunctionExpressionSyntax continuation = lambda(parameters, stmts1(this.wrap(stmts1(dispatch), inside, span)), span);
-        return stmts2(LoweredAwaitStatementSyntax(binding.future, continuation, raw, span), this.exit(context, span));
+        return stmts2(LoweredAwaitStatementSyntax(binding.future, continuation, raw, span, this.futureName), this.exit(context, span));
     }
 
     fun lowerIf(conditional: IfStatementSyntax, context: Context, next: Next): List<StatementSyntax> {

@@ -1,0 +1,7 @@
+project std.future {
+    bundled
+    description = "Wait for all Futures, take the first success, cancel the rest or set a time limit"
+    license     = "Froglet"
+    tiers         vm
+    modules       std.future
+}

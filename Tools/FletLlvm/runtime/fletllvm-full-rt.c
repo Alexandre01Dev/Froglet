@@ -5898,7 +5898,7 @@ static inline __attribute__((always_inline)) void fletllvm_method_known(FletLlvm
         froglet_move(out, froglet_dynamic_method(*receiver, m, args, argc, "The Deque has no method of that name.", status));
         return;
     }
-    /* Future methods, as the virtual machine has them: then, detach, and cancel (only a sleep timer cancels). */
+    /* Future methods, as the virtual machine has them: then, detach and cancel. */
     if (froglet_is_future(*receiver)) {
         if (id == FLETLLVM_M_detach && argc == 0) {
             froglet_move(out, froglet_null());
@@ -6100,9 +6100,20 @@ void fletllvm_future_completed(const FrogletValue *val, int32_t is_err, FrogletV
     froglet_move(out, froglet_future_completed(*val, is_err != 0, status));
 }
 
+void fletllvm_future_waits(const FrogletValue *future, const FrogletValue *what, int32_t how, FrogletValue *out, FrogletStatus *status) {
+    (void)status;
+    froglet_future_waits(*future, *what, how == 2);
+    froglet_move(out, froglet_retain(*future));
+}
+
 void fletllvm_future_then(FletLlvmModule *mod, const FrogletValue *future, const FrogletValue *cb, FrogletStatus *status) {
     fletllvm_active_mod = mod;
     froglet_future_then(*future, *cb, status);
+}
+
+void fletllvm_future_await(FletLlvmModule *mod, const FrogletValue *future, const FrogletValue *cb, const FrogletValue *task, FrogletStatus *status) {
+    fletllvm_active_mod = mod;
+    froglet_future_await(*future, *cb, *task, status);
 }
 
 /* ── Extern functions ────────────────────────────────────────────────────────────────────────────────────── */

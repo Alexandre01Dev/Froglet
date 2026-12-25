@@ -278,7 +278,9 @@ void fletllvm_append_children(const FrogletValue *parent, const FrogletValue *ch
 void fletllvm_future_create(FrogletValue *out, FrogletStatus *status);
 void fletllvm_future_complete(const FrogletValue *future, const FrogletValue *val, FrogletStatus *status);
 void fletllvm_future_completed(const FrogletValue *val, int32_t is_err, FrogletValue *out, FrogletStatus *status);
+void fletllvm_future_waits(const FrogletValue *future, const FrogletValue *what, int32_t how, FrogletValue *out, FrogletStatus *status);
 void fletllvm_future_then(FletLlvmModule *mod, const FrogletValue *future, const FrogletValue *cb, FrogletStatus *status);
+void fletllvm_future_await(FletLlvmModule *mod, const FrogletValue *future, const FrogletValue *cb, const FrogletValue *task, FrogletStatus *status);
 
 /* ── Program entry points emitted by FullEmitter.flet ────────────────────────────────────────────────────── */
 

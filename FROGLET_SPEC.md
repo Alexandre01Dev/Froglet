@@ -1728,14 +1728,22 @@ Diagnostics: `FLET1970` (`Future.failed` without an Error), `FLET1971` (an execu
 `Future.all(futures)` takes a `List<Future<T>>` and gives a `Future<List<T>>` that completes with every value in the
 order of the list once all have, or fails with the first failure to arrive; an empty list completes at once with `[]`.
 `Future.any(futures)` gives a `Future<T>` that completes with the first value to arrive and fails only when every Future
-failed, with the error of the first in the list, or at once with the error `FutureEmpty` for an empty list. Both are
-written in Froglet by the compiler for the module that calls them (as `__future_all` and `__future_any`, over
-`Future.from` and `then`), so every backend that runs Futures runs them. A list whose Future type is not known is
-`FLET1215`.
+failed, with the error of the first in the list, or at once with the error `FutureEmpty` for an empty list.
+`Future.race(futures)` takes the same list and gives the same value or error as `Future.any`. On the first success,
+`race` cancels the other pending Futures (§10.3) unless something else waits for them too. `any` leaves them running.
+`Future.withTimeout(future, limit)` gives what the Future gives if it comes within the Duration `limit`, else fails with
+the error `TimedOut`; the Future is then cancelled (§10.3), unless something else waits for it too.
+
+They are functions of the library `std.future`, written in Froglet over `Future.from` and `then`, so every backend that
+runs Futures runs them. The compiler includes it in the file that writes one of them, so there is nothing to import, and a
+program that writes none holds none of it; `include std.future as future;` also gives them as `future.all`, `future.any`,
+`future.race` and `future.withTimeout`. A list whose Future type is not known is `FLET1215`.
 
 ```flet
 var both = await Future.all([fetch("a"), fetch("b")]);      // ["a", "b"], in this order
 var first = await Future.any([mirror1(), mirror2()]);       // whichever succeeds first
+var text = await Future.race([mirror1(), mirror2()]);       // the first success, and stop the other download
+var page = await Future.withTimeout(fetch("a"), 2s);        // or the error TimedOut, and the fetch is stopped
 ```
 
 **Continuations never run synchronously.** A callback, and the code after an `await`, is always posted to the
@@ -1860,9 +1868,27 @@ timeout.cancel();                           // true: it never completes, and not
 - With a host scheduler (`UseScheduler`), a real timer arms a system timer that posts the firing to that scheduler
   when due; a test clock moves when the host calls `FletTestClock.Advance`, and `FletVirtualMachine.RunDueTimers()`
   fires what became due. `PendingTimerCount` tells how many wait.
-- `future.cancel()` stops the host operation behind a pending Future, which then never completes and no longer holds
-  the run; it returns whether it stopped one. Only `sleep` timers can be stopped today; any other Future, or one
-  already complete, returns `false` and is left as it is.
+- `future.cancel()` stops a pending Future and returns `true`; a Future that is complete, or that was already asked to
+  stop, returns `false` and is left as it is. What stops depends on the Future:
+  - A `sleep`: its timer stops, the Future never completes and no longer holds the run.
+  - An async function's: the error `Cancelled` arrives at the `await` the function is at, as if what it awaits had
+    failed. Its `catch`, `finally`, `defer` and `using` run, and may await; what the function then gives, or the error,
+    is what its Future completes with. When the function awaits another async function that nothing else waits for, that
+    one gets the error first, and so on down to the Future at the end, whose timer stops.
+  - One made by `Future.all`, `Future.any`, `Future.race` or `Future.withTimeout`: the Futures it is made of are
+    cancelled, those that nothing else waits for.
+  - One made by `Future.from`: it fails with `Cancelled`, and what its completer is given later is ignored. When the
+    executor returns a function, `cancel()` calls it, to stop the work behind the Future:
+    `Future.from(fun(complete): fun(): Void { ask(complete); return fun() { forget(complete); }; })`.
+- **What cancelling never does.** It does not stop a Future that something else waits for too: only the cancelled wait
+  ends. It does not lose a value: one that has already come is delivered, and the error arrives at the next `await` of a
+  Future that is not complete yet; a function that awaits no such Future ends normally. It does not interrupt code that
+  runs, nor another thread: a function that waits for a worker (`join`) or a `WorkerChannel` gets its answer, and the
+  error at its next `await`. `cancel()` on the Future of a `join`, a `send` or a `receive` is `false`.
+- A program that cancels a Future need not await it: the `Cancelled` it fails with is not `FLET2032`. A wait of std.sync
+  that is cancelled leaves its queue, so no permit and no value goes to it.
+- Cancelling is the Froglet-written compiler's (`frog`), natively, on the web and on Java; the C# toolchain still stops
+  only `sleep` timers.
 - `sleep` needs the VM's scheduler: called from typed IL it fails with `FLET2028`, and a module that awaits stays on
   the VM anyway (`FLETIL1407`).
 

@@ -1,0 +1,73 @@
+// cancel() and other threads: a function that waits for a worker or a WorkerChannel gets its answer, then the error
+// Cancelled at its next wait; what the other thread completes cannot be cancelled itself.
+
+async fun answer(n: Int): Int {
+    await sleep(20ms);
+    return n;
+}
+
+async fun slowAnswer(n: Int): Int {
+    await sleep(400ms);
+    return n;
+}
+
+async fun nap(): Int {
+    try {
+        await sleep(60min);
+        print("  never printed");
+    } finally {
+        print("  the nap stops");
+    }
+    return 0;
+}
+
+async fun waits(): Int {
+    var n = await Worker.spawn(answer, 7).join();
+    print("  the worker gave", n);
+    return await nap();
+}
+
+async fun reads(channel: WorkerChannel<Int>): Int {
+    var n = await channel.receive();
+    print("  received", n);
+    await sleep(60min);
+    return 0;
+}
+
+async fun told(name: String, future: Future<Any>) {
+    try {
+        print(name, "gives", await future);
+    } catch (e) {
+        print(name, "fails:", e.code);
+    }
+}
+
+async fun main() {
+    var waiting = waits();
+    print(waiting.cancel(), waiting.cancel());
+    await told("a function that joins", waiting);
+
+    var join = Worker.spawn(answer, 8).join();
+    print(join.cancel());
+    await told("a join", join);
+
+    var group = Future.all([Worker.spawn(answer, 9).join(), nap()]);
+    print(group.cancel());
+    try {
+        await group;
+    } catch (e) {
+        print("a group with a join fails:", e.code);
+    }
+
+    const channel = WorkerChannel<Int>(capacity: 1);
+    var reading = reads(channel);
+    print(reading.cancel());
+    await channel.send(5);
+    await told("a function that receives", reading);
+
+    await told("a limit on a join", Future.withTimeout(Worker.spawn(slowAnswer, 10).join(), 1ms));
+    var losing = Worker.spawn(answer, 11).join();
+    Int winner = await Future.race([Future.resolved(12), losing]);
+    print("the winner and the worker", winner, await losing);
+}
+main().detach();

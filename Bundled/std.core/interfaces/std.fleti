@@ -166,8 +166,8 @@ native type Float {
 
 native type Future {
 
-    /// Stops the host operation behind this pending Future, which then never completes; only a sleep can be stopped today. Returns whether one was stopped.
-    /// Real-time: safe. Allocation: none.
+    /// Stops this pending Future: a sleep never completes; an async function gets the error Cancelled at the await it is at, or at its next one when a value is on its way. Returns whether there was something to stop.
+    /// Real-time: unsafe. Allocation: possible.
     native fun cancel(): Bool;
 
     /// Lets this Future run without awaiting it. Its failure is still reported as an unhandled error.

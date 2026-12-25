@@ -1,0 +1,39 @@
+  quick did it
+in time gives quick
+  long stops: Cancelled
+too long fails: TimedOut
+ready gives at once
+broken fails: BROKEN
+its cleanup fails: TimedOut
+  its cleanup ends
+never fails: TimedOut
+shared fails: TimedOut
+  the gate opens
+the other gives gated
+true
+  limited stops: Cancelled
+cancelled fails: Cancelled
+  inner stops: Cancelled
+two limits fails: TimedOut
+  left stops: Cancelled
+  right stops: Cancelled
+a race out of time fails: TimedOut
+a gate
+2 true 1
+  first holds the gate
+second fails: Cancelled
+impatient fails: TimedOut
+  third holds the gate
+1 0
+a permit on its way
+true
+  next holds the gate
+next fails: Cancelled
+1 0
+a queue
+  gone stops: Cancelled
+  stays reads 1
+  not sent 3 Cancelled
+  sent 4
+  read 2 4
+0

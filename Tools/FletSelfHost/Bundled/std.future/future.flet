@@ -1,0 +1,154 @@
+// std.future: several Futures waited for as one, and the time one may take (FROGLET_SPEC.md §10.1). `Future.all(futures)`,
+// `Future.any(futures)`, `Future.race(futures)` and `Future.withTimeout(future, limit)` call this module, which the
+// compiler includes in a file that writes one of them. Its text is also in Tools/FrogCliSelfHost/surface/cli-host-surface.txt.
+//
+// The list an executor returns is of the Futures it waits for: cancel() stops those that nothing else waits for (§10.3).
+
+/// Every value, in the order of the list, once all have completed; the first failure to arrive instead if one fails.
+export fun all<T>(futures: List<Future<T>>): Future<List<T>> {
+    return Future.from(fun(complete: fun(Result<List<T>, Error>): Void): List<Future<T>> {
+        var count = futures.length;
+        Map<Int, T> values = {};
+        var settled = false;
+        if (count == 0) {
+            List<T> none = [];
+            complete(Ok(none));
+            return futures;
+        }
+        for (index in 0..count) {
+            const at = index;
+            futures[at].then(fun(outcome: Result<T, Error>) {
+                if (settled) {
+                    return;
+                }
+                match (outcome) {
+                    Ok(value) => {
+                        values[at] = value;
+                        if (values.length == count) {
+                            settled = true;
+                            List<T> ordered = [];
+                            for (i in 0..count) {
+                                ordered.add(values[i]);
+                            }
+                            complete(Ok(ordered));
+                        }
+                    },
+                    Err(error) => {
+                        settled = true;
+                        complete(Err(error));
+                    }
+                }
+            });
+        }
+        return futures;
+    });
+}
+
+/// The first value to arrive. Fails only when every Future failed, with the error of the first in the list, or with
+/// FutureEmpty for an empty list.
+export fun any<T>(futures: List<Future<T>>): Future<T> {
+    return Future.from(fun(complete: fun(Result<T, Error>): Void): List<Future<T>> {
+        var count = futures.length;
+        Map<Int, Error> errors = {};
+        var settled = false;
+        if (count == 0) {
+            complete(Err(Error("FutureEmpty", "Future.any needs at least one Future.")));
+            return futures;
+        }
+        for (index in 0..count) {
+            const at = index;
+            futures[at].then(fun(outcome: Result<T, Error>) {
+                if (settled) {
+                    return;
+                }
+                match (outcome) {
+                    Ok(value) => {
+                        settled = true;
+                        complete(Ok(value));
+                    },
+                    Err(error) => {
+                        errors[at] = error;
+                        if (errors.length == count) {
+                            settled = true;
+                            complete(Err(errors[0]));
+                        }
+                    }
+                }
+            });
+        }
+        return futures;
+    });
+}
+
+/// `future`, waited for by a function of its own: cancelling that one leaves the Future to whoever else waits for it.
+async fun waited<T>(future: Future<T>): T {
+    return await future;
+}
+
+/// `await Future.race([mirror1(), mirror2()])` gives the first success and cancels the other downloads unless something
+/// else waits for them. An empty list or a list of failures fails as `any` does.
+export async fun race<T>(futures: List<Future<T>>): T {
+    if (futures.length == 0) {
+        throw Error("FutureEmpty", "Future.race needs at least one Future.");
+    }
+    List<Future<T>> runners = [];
+    for (future in futures) {
+        runners.add(waited(future));
+    }
+    try {
+        return await any(runners);
+    } finally {
+        for (runner in runners) {
+            runner.cancel();
+        }
+    }
+}
+
+/// What `future` gives if it comes within `limit`, else the error TimedOut. The Future is then cancelled, unless something
+/// else waits for it.
+export fun withTimeout<T>(future: Future<T>, limit: Duration): Future<T> {
+    const work = waited(future);
+    const timer = sleep(limit);
+    return Future.from(fun(complete: fun(Result<T, Error>): Void): List<Future<T>> {
+        var settled = false;
+        var late = false;
+        fun timeOut() {
+            settled = true;
+            complete(Err(Error("TimedOut", "The Future took longer than its limit.")));
+        }
+        work.then(fun(outcome: Result<T, Error>) {
+            if (settled) {
+                return;
+            }
+            timer.cancel();
+            match (outcome) {
+                Ok(value) => {
+                    settled = true;
+                    complete(Ok(value));
+                },
+                Err(error) => {
+                    if (late && error.code == "Cancelled") {
+                        timeOut();
+                    } else {
+                        settled = true;
+                        complete(Err(error));
+                    }
+                }
+            }
+        });
+        timer.then(fun(_) {
+            if (settled) {
+                return;
+            }
+            late = true;
+            work.cancel();
+            // A value that was already on its way comes in this turn; a cleanup that waits does not hold the limit back.
+            sleep(0ms).then(fun(_) {
+                if (!settled) {
+                    timeOut();
+                }
+            });
+        });
+        return [work];
+    });
+}
