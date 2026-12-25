@@ -23,6 +23,20 @@ const {
 
 const trusted = { trusted: true };
 
+test("native packages start their own frog in Restricted Mode and respect a user override", (t) => {
+  const extensionPath = fs.mkdtempSync(path.join(os.tmpdir(), "frog-native-"));
+  t.after(() => fs.rmSync(extensionPath, { recursive: true, force: true }));
+  const frog = path.join(extensionPath, "server", process.platform === "win32" ? "frog.exe" : "frog");
+  fs.mkdirSync(path.dirname(frog));
+  fs.writeFileSync(frog, "");
+  const policy = { trusted: false, extensionPath };
+  const server = resolveServer("", { workspace: "/untrusted/frog" }, {}, "", policy);
+  assert.equal(server.command, frog);
+  assert.deepEqual(server.args, ["lsp", "--stdio"]);
+  assert.equal(server.folderChosen, false);
+  assert.equal(resolveServer("", "/opt/user/frog", {}, "", policy).command, "/opt/user/frog");
+});
+
 /** A folder holding Froglet.sln and a built server, as a clone of the repository (or a hostile copy) does. */
 function repositoryWithBuild(prefix) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
