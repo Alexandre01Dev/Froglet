@@ -7,6 +7,8 @@ import Cli.LspLowered.{LoweredSource};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Foreign.ForeignModel.{foreignLanguageOf};
 import Host.FileSystem.{combine, endsWithIgnoreCase, getExtension, getFileNameWithoutExtension, getFullPath};
+import Host.Files.{observesTheSame};
+import Host.InputLog.{Observation, noteInput, observeInto};
 import Hosting.FletHost.{FletHost, LanguageFinder};
 import ProjectSystem.FletModularity.{FletModularity};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
@@ -16,15 +18,41 @@ import Workbench.FgramReader.{FgramProblem};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Text.SourceText.{SourceText};
 
-/// The languages installed, found once for each project: reading what each says of itself takes longer than an answer.
+class SeenLanguages {
+    var entries: List<WorkbenchLanguageEntry> = [];
+    var observed: List<Observation> = [];
+}
+
+/// The languages installed, looked for once for each project: finding where this frog is installed starts `ps` on a Mac, which
+/// takes longer than an answer.
 export class KeptLanguages extends LanguageFinder {
-    var byProject: Map<String, List<WorkbenchLanguageEntry>> = {};
+    var byProject: Map<String, SeenLanguages> = {};
 
     fun languagesSeenFrom(projectRoot: String?): List<WorkbenchLanguageEntry> {
         String root = projectRoot ?? "";
-        List<WorkbenchLanguageEntry> found = this.byProject.get(root) ?? InstalledLanguages().languagesSeenFrom(projectRoot);
-        this.byProject[root] = found;
-        return found;
+        SeenLanguages? known = this.byProject.get(root);
+        if (known != null) {
+            // A check that asks depends on them as if it had looked itself.
+            for (one in known.observed) {
+                noteInput(one.kind, one.path, one.value);
+            }
+            return known.entries;
+        }
+        SeenLanguages made = SeenLanguages();
+        observeInto(made.observed, fun() { made.entries = InstalledLanguages().languagesSeenFrom(projectRoot); });
+        this.byProject[root] = made;
+        return made.entries;
+    }
+
+    /// Those that are not what they were are looked for again.
+    fun forgetChanged() {
+        Map<String, SeenLanguages> same = {};
+        for (root in this.byProject) {
+            if (!this.byProject[root].observed.any((one: Observation) => !observesTheSame(one))) {
+                same[root] = this.byProject[root];
+            }
+        }
+        this.byProject = same;
     }
 }
 
@@ -49,8 +77,13 @@ export fun isGrammar(path: String): Bool {
     return endsWithIgnoreCase(path, ".fgram");
 }
 
-/// The language that a file named `path` is of, or null: Froglet's own, those Froglet calls, a page and a sheet are not of
-/// one, unless the project says so.
+/// Whether Froglet reads the file `path` by itself, whatever language is installed: its own, those it calls, a page, a sheet.
+export fun isReadByFroglet(path: String, host: FletHost?): Bool {
+    return ["", ".flet", ".fletx", ".fleti", ".pad", ".fgram", ".html", ".htm", ".css", ".moss", ".dew"].contains(getExtension(path).toLower()) ||
+        foreignLanguageOf(path) != null || host?.languageOf(path) != null;
+}
+
+/// The language that a file named `path` is of, or null; a file that Froglet reads by itself is of one only when the project says so.
 export fun languageSeen(path: String, host: FletHost?, finder: LanguageFinder): LanguageSeen? {
     String extension = getExtension(path).toLower();
     if (["", ".flet", ".fletx", ".fleti", ".pad", ".fgram"].contains(extension)) {
@@ -63,7 +96,7 @@ export fun languageSeen(path: String, host: FletHost?, finder: LanguageFinder): 
         Bool isData = dataLanguages().contains(own);
         return LanguageSeen(if (isData) own else getFileNameWithoutExtension(own), localGrammar(root, own, [extension]), if (isData) "" else getFullPath(combine(root, own)), false);
     }
-    if ([".html", ".htm", ".css", ".moss", ".dew"].contains(extension) || foreignLanguageOf(path) != null || host?.languageOf(path) != null) {
+    if (isReadByFroglet(path, host)) {
         return null;
     }
     for (entry in finder.languagesSeenFrom(settings.projectDirectory)) {

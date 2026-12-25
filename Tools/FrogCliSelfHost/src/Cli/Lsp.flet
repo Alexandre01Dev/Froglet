@@ -54,6 +54,9 @@ fun hasFrogletTree(path: String): Bool {
     return isFrogletSource(path) || endsWithIgnoreCase(path, ".fleti");
 }
 
+/// How long an editor must have asked nothing before the server does what no answer waits for.
+const quietMillis = 200;
+
 export class LspServer {
     var documents: Map<String, LspDocument> = {};
     var host: FletHost? = null;
@@ -105,10 +108,14 @@ export class LspServer {
     var cancelled: List<String> = [];
     /// When the last edit came (now()), for the pause a slow check waits for.
     var lastEdit: Duration;
+    /// The folders whose languages are to be looked at once nothing has been asked for quietMillis.
+    var toFollow: List<String> = [];
+    var lastMessage: Duration;
 
     init() {
         this.workspace = LspWorkspace();
         this.lastEdit = now();
+        this.lastMessage = now();
     }
 
     fun fail(code: Int, message: String): String {
@@ -163,6 +170,7 @@ export class LspServer {
             this.drainInbox();
             if (!this.inputEnded && !this.exitAsked) {
                 this.checkDue();
+                this.followDue();
             }
         }
         delays.close();
@@ -203,6 +211,7 @@ export class LspServer {
         } else if (item == "t") {
             this.timerArmed = false;
         } else if (item.startsWith("m")) {
+            this.lastMessage = now();
             this.handle(item.substring(1));
         }
     }
@@ -583,10 +592,10 @@ export class LspServer {
     /// no diagnostics.
     fun languagesChanged() {
         this.workspace.forgetLanguages();
-        List<LspDocument> open = [];
+        List<String> open = [];
         for (uri in this.documents) {
             LspDocument doc = this.documents[uri];
-            open.add(doc);
+            open.add(getDirectoryName(doc.path) ?? "");
             if (isFrogletSource(doc.path) || isGrammar(doc.path)) {
                 continue;
             }
@@ -825,9 +834,9 @@ export class LspServer {
                 this.registerFiles();
             } else if (method == "textDocument/didOpen") {
                 this.didOpen(params);
-                LspDocument? opened = this.document(params);
-                if (opened != null) {
-                    this.followLanguages([opened]);
+                String folder = getDirectoryName(this.document(params)?.path ?? "") ?? "";
+                if (!this.toFollow.contains(folder)) {
+                    this.toFollow.add(folder);
                 }
             } else if (method == "textDocument/didChange") {
                 this.didChange(params);
@@ -890,7 +899,7 @@ export class LspServer {
         if (options != null) {
             this.applySettings(memberAt(options, ["froglet", "lsp"]) ?? options);
         }
-        this.host = checkHost();
+        this.host = checkHost(this.workspace.finder);
         this.workspace.loadLibrary(this.host as FletHost);
         String sync = jsonObject([boolField("openClose", true), intField("change", 2), jsonField("save", jsonObject([boolField("includeText", false)]))]);
         List<String> capabilities = [
@@ -926,25 +935,41 @@ export class LspServer {
             }
         }
         for (root in this.roots) {
-            this.endingsOf(root, others);
+            this.endingsOf(root, others, false);
+            this.toFollow.add(root);
         }
         this.follow(["flet", "fletx", "fleti", "pad", "lock", "moss"], others);
     }
 
     /// Adds the extensions, without their dot, of the languages with a grammar that a file of `folder` can name.
-    fun endingsOf(folder: String, endings: List<String>) {
-        for (ending in this.workspace.endingsFrom(folder)) {
+    fun endingsOf(folder: String, endings: List<String>, withInstalled: Bool = true) {
+        for (ending in this.workspace.endingsFrom(folder, withInstalled)) {
             if (!endings.contains(ending.substring(1))) {
                 endings.add(ending.substring(1));
             }
         }
     }
 
-    /// The projects of these files may have languages that the editor was not asked the files of.
-    fun followLanguages(open: List<LspDocument>) {
+    /// Once nothing is asked: looks at the languages of the folders seen since, so that no answer waits for it.
+    fun followDue() {
+        if (this.toFollow.length == 0 || this.dirty.length > 0 || this.inputWaiting()) {
+            return;
+        }
+        Int since = millisSince(this.lastMessage);
+        if (since < quietMillis) {
+            this.wakeIn(quietMillis - since);
+            return;
+        }
+        List<String> folders = this.toFollow;
+        this.toFollow = List<String>();
+        this.followLanguages(folders);
+    }
+
+    /// The projects of these folders may have languages that the editor was not asked the files of.
+    fun followLanguages(folders: List<String>) {
         List<String> endings = [];
-        for (doc in if (this.canWatch || this.canFollow) open else List<LspDocument>()) {
-            this.endingsOf(getDirectoryName(doc.path) ?? "", endings);
+        for (folder in folders) {
+            this.endingsOf(folder, endings);
         }
         List<String> more = [];
         for (ending in endings) {
@@ -952,7 +977,7 @@ export class LspServer {
                 more.add(ending);
             }
         }
-        if (more.length > 0) {
+        if (more.length > 0 && (this.canWatch || this.canFollow)) {
             this.follow([], more);
         }
     }
@@ -1339,7 +1364,7 @@ export class LspServer {
         if (known != null) {
             return known;
         }
-        FletHost made = checkHostFor(target);
+        FletHost made = checkHostFor(target, this.workspace.finder);
         this.targetHosts[target] = made;
         return made;
     }
@@ -1359,7 +1384,7 @@ export class LspServer {
             return;
         }
         if (this.host == null) {
-            this.host = checkHost();
+            this.host = checkHost(this.workspace.finder);
         }
         Duration started = now();
         LspAnalysis? made = null;

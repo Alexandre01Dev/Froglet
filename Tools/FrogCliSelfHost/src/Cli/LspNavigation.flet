@@ -13,7 +13,7 @@ import Foreign.ForeignUnit.{ForeignUnit, ForeignUnitSource};
 import Foreign.ForeignFiles.{foreignLibraryFiles};
 import Foreign.CPreprocessor.{CPlatform};
 import Cli.LspForeign.{stillObserved};
-import Cli.LspLanguageFiles.{KeptLanguages, LanguageSeen, languageSeen, languagesFor};
+import Cli.LspLanguageFiles.{KeptLanguages, LanguageSeen, isReadByFroglet, languageSeen, languagesFor};
 import Cli.LspLowered.{LoweredSource};
 import Workbench.Catalog.{GrammarFile};
 import Workbench.Declaration.{LanguageDeclaration};
@@ -295,27 +295,31 @@ export class LspWorkspace {
         if (this.languagesSeen.containsKey(key)) {
             return this.languagesSeen[key];
         }
-        // A language is looked for only where the project, or this frog, has one of files so named.
-        Bool isNamed = this.endingsFrom(getDirectoryName(path) ?? "").contains(getExtension(path).toLower());
+        // A language is looked for only where the project, or else this frog, has one of files so named.
+        String folder = getDirectoryName(path) ?? "";
+        String extension = getExtension(path).toLower();
+        Bool isNamed = this.endingsFrom(folder, false).contains(extension) || (!isReadByFroglet(path, this.host) && this.endingsFrom(folder).contains(extension));
         LanguageSeen? found = if (isNamed) languageSeen(path, this.host, this.finder) else null;
         this.languagesSeen[key] = found;
         return found;
     }
 
-    /// The extensions of the files of languages with a grammar that a file of `folder` can name, told once until a project changes.
-    fun endingsFrom(folder: String): List<String> {
-        List<String>? known = this.endingsByFolder.get(folder);
+    /// The extensions of the files of languages with a grammar that a file of `folder` can name, told once until a project changes:
+    /// those that its project names and, `withInstalled`, those of the languages installed.
+    fun endingsFrom(folder: String, withInstalled: Bool = true): List<String> {
+        String key = "${folder}\n${withInstalled}";
+        List<String>? known = this.endingsByFolder.get(key);
         if (known != null) {
             return known;
         }
         List<String> endings = [];
-        Map<String, List<String>> languages = languagesFor(combine(folder, "project.pad"), this.finder);
+        Map<String, List<String>> languages = languagesFor(combine(folder, "project.pad"), if (withInstalled) this.finder else LanguageFinder());
         for (id in languages) {
             for (extension in languages[id]) {
                 endings.add("." + extension.toLower());
             }
         }
-        this.endingsByFolder[folder] = endings;
+        this.endingsByFolder[key] = endings;
         return endings;
     }
 
@@ -323,7 +327,9 @@ export class LspWorkspace {
     fun forgetLanguages() {
         this.endingsByFolder = Map<String, List<String>>();
         this.languagesSeen = Map<String, LanguageSeen?>();
-        this.finder = KeptLanguages();
+        if (this.finder is KeptLanguages) {
+            (this.finder as KeptLanguages).forgetChanged();
+        }
         this.forgetProjectFiles();
     }
 

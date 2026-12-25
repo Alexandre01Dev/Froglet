@@ -1449,6 +1449,11 @@ def check_grammars(c, frog, work):
             <= {entry["id"]: entry["match"]["extensions"] for entry in known.get("languages", [])}.items(), known)
     followed = json.dumps([r["params"] for r in program.client.server_requests if r["method"] == "client/registerCapability"])
     c.check("the editor is asked for the files of these languages, and the grammars", all(ending in followed for ending in (",till", ",tale", ",fgram")), followed)
+    end = time.time() + 20
+    while time.time() < end and "dlg" not in json.dumps([r["params"] for r in program.client.server_requests]):
+        time.sleep(0.05)
+    later = json.dumps([r["params"] for r in program.client.server_requests if r["method"] == "client/registerCapability"])
+    c.check("and, once it is quiet, for those of the languages installed", "dlg" not in followed and "dlg" in later, later)
     told = [program.client.request("froglet/documentLanguage", {"uri": program.uri(name)}).get("result") for name in ("prices.till", "main.flet")]
     c.check("froglet/documentLanguage: a file of a language with a grammar, and one that is not", told == [{"workbench": True}, {"workbench": False}], told)
     for name in ("main.flet", "prices.till", "inn.tale", "till.fgram", "tale.fgram"):
@@ -1593,7 +1598,7 @@ def check_grammars(c, frog, work):
     program.write("project.pad", pad % '    languages {\n        tale = "tale.fgram"\n    }\n')
     d = program.errors("inn.tale", program.tell("project.pad", 2))
     c.check("a language named in project.pad while a file of it is open: the file is checked", h == "" and d == ["FLET1202"] and "fun inn(" in program.hover("inn.tale", "inn(guest", 0, 1), (h, d))
-    c.check("and its files are watched", "**/*.tale" in json.dumps([r["params"] for r in program.client.server_requests if r["method"] == "client/registerCapability"]),
+    c.check("and its files are watched", "tale" in json.dumps([r["params"] for r in program.client.server_requests if r["method"] == "client/registerCapability"]),
             [r["params"] for r in program.client.server_requests if r["method"] == "client/registerCapability"])
     program.write("project.pad", pad % "")
     d = program.errors("inn.tale", program.tell("project.pad", 2))

@@ -7,7 +7,7 @@ import Host.Files.{readAllText, FileText};
 import Host.FileSystem.{combine, getDirectoryName, getFileName};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
-import Hosting.FletHost.{FletHost};
+import Hosting.FletHost.{FletHost, LanguageFinder};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxNodes.{CompilationUnitSyntax, FileSelectionHeader};
 import Syntax.SyntaxToken.{SyntaxToken};
@@ -16,7 +16,6 @@ import Dew.DewSlangFile.{DewSlangTools};
 import Cli.DefaultHostSurface.{defaultHostSurfaceText};
 import Cli.AnalysisSession.{machinePlatform, targetJvm, targetWeb, claimSourceLanguages};
 import Cli.ForeignTools.{claimForeignFiles};
-import Cli.Languages.{InstalledLanguages};
 import Cli.LspForeign.{KeptForeignUnits};
 import Cli.Diagnostics.{hintedDiagnostics, withoutRepeats};
 import Diagnostics.Diagnostic.{Diagnostic};
@@ -25,7 +24,7 @@ import Cli.LspJson.{jsonObject, jsonField, jsonArray, stringField, intField};
 
 /// The host `frog check` compiles with (Commands.loadHost without --surface): the standard surface, and the .moss,
 /// .html and .css files claimed.
-export fun checkHost(): FletHost {
+export fun checkHost(finder: LanguageFinder): FletHost {
     FletHost host = FletHost.parse(defaultHostSurfaceText());
     host.platform = machinePlatform();
     host.mossProvider = true;
@@ -34,15 +33,15 @@ export fun checkHost(): FletHost {
     // And the files of other languages (Tools/FletSelfHost/Foreign): `import physics.{step}` reads physics.h.
     claimForeignFiles(host);
     claimSourceLanguages(host);
-    host.languageFinder = InstalledLanguages();
+    host.languageFinder = finder;
     host.foreignUnits = KeptForeignUnits(host);
     host.slang = DewSlangTools();
     return host;
 }
 
 /// That host for a program headed `target jvm` or `target web`.
-export fun checkHostFor(target: String): FletHost {
-    FletHost host = checkHost();
+export fun checkHostFor(target: String, finder: LanguageFinder): FletHost {
+    FletHost host = checkHost(finder);
     if (target == "jvm") {
         targetJvm(host);
     } else if (target == "web") {
