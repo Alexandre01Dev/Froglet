@@ -590,6 +590,7 @@ def run_checks(frog, repo, work):
     if c.passed != c.total and client.stderr:
         print("     server's standard error (last lines):\n       " + "\n       ".join(client.stderr[-15:]))
     check_modules(c, frog, work)
+    check_futures(c, frog, work)
     check_test_modules(c, frog, work)
     check_result_profile(c, frog, work)
     check_places(c, frog, work)
@@ -1020,6 +1021,88 @@ Body moved(
     Body body,
     double dt);
 """
+
+
+def check_futures(c, frog, work):
+    """The functions the compiler brings from std.future, their results and their source."""
+    text = """async fun one(): Int { return 1; }
+async fun main() {
+    List<Future<Int>> jobs = [one(), one()];
+    var both = await Future.all([one(), one()]);
+    var first = await Future.any(jobs);
+    var limited = await Future.withTimeout(one(), 1s);
+    var raced = await Future.race(jobs);
+    var pending = Future.race([one(), one()]);
+    var winner = await pending;
+    var words = [Future.resolved("one"), Future.resolved("two")];
+    var chosen = await Future.race(words);
+    var timed = await Future.withTimeout(Future.all(jobs), 1s);
+    print(both, first, limited, raced, winner, chosen, timed);
+}
+main().detach();
+"""
+    file = "main.flet"
+    program = Program(frog, work, "futures", {file: text})
+    errors = program.shown(file, program.open(file))
+    c.check("the four Future functions need no explicit import", errors == [], errors)
+    for valid, invalid, line in [("race(jobs)", "race()", 7), ("withTimeout(one(), 1s)", "withTimeout(one())", 6),
+                                 ("any(jobs)", "any(jobs, jobs)", 5), ("all([one(), one()])", "all()", 4)]:
+        errors = program.shown(file, program.edit(file, text.replace(valid, invalid)))
+        c.check("one arity diagnostic on Future." + invalid, errors is not None and len(errors) == 1
+                and errors[0][:3] == ("FLET1205", line, "Future." + invalid) and "__future" not in errors[0][3], errors)
+    errors = program.shown(file, program.edit(file, text))
+    c.check("restoring the arguments clears the diagnostic", errors == [], errors)
+    module = pathlib.Path(__file__).resolve().parents[2] / "FletSelfHost/Bundled/std.future/future.flet"
+    source = read_text(module)
+    items = program.complete(file, "Future.|", ".")
+    c.check("Future offers the exported functions, without the private helper or instance methods",
+            {"all", "any", "race", "withTimeout"} <= set(labels(items)) and
+            not {"waited", "then", "cancel", "detach"}.intersection(labels(items)), labels(items))
+    for name, comment in [("all", "in the order of the list"), ("any", "first value to arrive"),
+                          ("race", "cancels the other downloads"), ("withTimeout", "TimedOut")]:
+        params = ["future: Future<T>", "limit: Duration"] if name == "withTimeout" else ["futures: List<Future<T>>"]
+        result = "Future<List<T>>" if name == "all" else "Future<T>"
+        detail = "<T>(" + ", ".join(params) + "): " + result
+        item = next((i for i in items if i["label"] == name), {})
+        c.check("completion of Future." + name + ": signature and comment",
+                item.get("detail") == detail and comment in json.dumps(item.get("documentation")), item)
+        call = "Future." + name + "("
+        hover = program.hover(file, call, delta=8)
+        c.check("hover on Future." + name + ": the call type and the module's comment",
+                "fun " + name + detail in hover and comment in hover and "std.future" in hover, hover)
+        help_at = program.ask("signatureHelp", file, call, delta=len(call)) or {}
+        signature = (help_at.get("signatures") or [{}])[0]
+        c.check("signature help for Future." + name, signature.get("label") == name + detail
+                and [p["label"] for p in signature.get("parameters", [])] == params
+                and help_at.get("activeParameter") == 0 and comment in json.dumps(signature.get("documentation")), help_at)
+        hits = program.ask("definition", file, call, delta=8) or []
+        start = source.index("fun " + name + "<") + len("fun ")
+        c.check("definition of Future." + name + " is its name in the bundled module",
+                len(hits) == 1 and same_uri(hits[0]["uri"], uri_of(module)) and
+                hits[0]["range"] == {"start": utf16_position(source, start), "end": utf16_position(source, start + len(name))}, hits)
+    help_at = program.ask("signatureHelp", file, "1s);") or {}
+    c.check("the second argument of withTimeout is the limit", help_at.get("activeParameter") == 1, help_at)
+    for name, expected in [("both", "List<Int>"), ("first", "Int"), ("limited", "Int"), ("raced", "Int"),
+                           ("pending", "Future<Int>"), ("winner", "Int"), ("chosen", "String"), ("timed", "List<Int>")]:
+        hover = program.hover(file, name + " =", delta=1)
+        c.check("inferred type of " + name, "var " + name + ": " + expected + "\n" in hover, hover)
+    members = labels(program.offered(file, "    print(", "pending.|"))
+    c.check("a Future value has its instance methods", {"then", "detach", "cancel"} <= set(members)
+            and not {"all", "any", "race", "withTimeout"}.intersection(members), members)
+    program.open(str(module), "\n" + source)
+    hits = program.ask("definition", file, "race(jobs)", delta=1)
+    c.check("a different version of the library cannot supply a stale location", hits == [], hits)
+    program.close(str(module))
+    hits = program.ask("definition", file, "race(jobs)", delta=1)
+    c.check("closing the changed library restores its definition", len(hits or []) == 1 and same_uri(hits[0]["uri"], uri_of(module)), hits)
+    refused = program.rename(file, "race(jobs)", "choose", delta=1)
+    c.check("the bundled function cannot be renamed", isinstance(refused, str) and "library" in refused, refused)
+    program.edit(file, 'class Contest { fun race(): String { return "won"; } }\nvar Future = Contest();\nvar result = Future.race();\n')
+    hits = program.places("definition", file, "Future.race", delta=8)
+    hover = program.hover(file, "result")
+    c.check("a local Future keeps its own method and return type", hits == [(file, 1, "race")] and "result: String" in hover,
+            (hits, hover))
+    program.client.stop()
 
 
 def check_test_modules(c, frog, work):

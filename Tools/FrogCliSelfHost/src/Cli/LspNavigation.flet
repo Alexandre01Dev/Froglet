@@ -558,6 +558,13 @@ export class LspWorkspace {
         return if (cached != null && cached.text == text) cached else this.parse(name, text, codeUnitsOf(text));
     }
 
+    /// An embedded module, parsed on its first use, whether included explicitly or by the compiler.
+    fun embeddedModule(name: String): ParsedFile? {
+        FletHost? host = this.host;
+        String? source = if (host == null) null else host.generatedSources.get(name);
+        return if (source == null) null else this.parseText("<${name}>", source);
+    }
+
     /// The parse of the file `path`: the editor's text when it is open, else the file's; the Froglet it becomes, for a file of a
     /// language with a grammar.
     fun parseFile(path: String): ParsedFile? {

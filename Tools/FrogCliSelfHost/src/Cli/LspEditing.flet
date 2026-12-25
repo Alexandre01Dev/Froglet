@@ -27,7 +27,7 @@ import Cli.LspReplacements.{TestModules, testHeaderBefore, testPolicy, replaceme
 import Cli.Json.{JsonValue};
 import Cli.LspJson.{member, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
 import Cli.LspDocuments.{rangeJson, offsetIn};
-import Cli.LspSymbols.{Declaration, DeclarationKind, ModuleUse, overloadsOf, flatten, inScopeAt, pathTo, identifierAt, containsOffset};
+import Cli.LspSymbols.{Declaration, DeclarationKind, ModuleUse, isFunctionKind, overloadsOf, flatten, inScopeAt, pathTo, identifierAt, containsOffset};
 import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, isTypeKind, builtInTypes, hoverJson};
 import Cli.LspModules.{importFoldersOf, moduleNamed, modulesNamedBy, modulesSeenBy};
 import Cli.LspOverloads.{overloadFor, parameterName};
@@ -1091,7 +1091,7 @@ fun signaturesOf(target: NameTarget, file: ParsedFile, workspace: LspWorkspace, 
     }
     ParsedFile holder = item?.file ?? file;
     List<Declaration> called = [];
-    if (d.kind == DeclarationKind.Record || (d.detail ?? "").startsWith("(")) {
+    if (isFunctionKind(d.kind) || d.kind == DeclarationKind.Record || (d.detail ?? "").startsWith("(")) {
         called = overloadsOf(d, holder.declarations);
     }
     if (isTypeKind(d.kind)) {
