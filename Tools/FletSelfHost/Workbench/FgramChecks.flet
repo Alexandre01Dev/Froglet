@@ -372,7 +372,7 @@ export class FgramChecks {
         return false;
     }
 
-    /// The expression and everything in it, parents first.
+    /// The expression and everything in it, parents first; what a list repeats, once.
     static fun collectExpressions(expression: GrammarExpression, all: List<GrammarExpression>) {
         all.add(expression);
         if (expression is SequenceExpression sequence) {
@@ -384,7 +384,13 @@ export class FgramChecks {
                 FgramChecks.collectExpressions(alternative, all);
             }
         } else if (expression is RepeatExpression repetition) {
-            FgramChecks.collectExpressions(repetition.item, all);
+            GrammarExpression item = repetition.item;
+            if (item is SequenceExpression sequence) {
+                if (repetition.isList) {
+                    item = sequence.items[0];
+                }
+            }
+            FgramChecks.collectExpressions(item, all);
         } else if (expression is LookaheadExpression lookahead) {
             FgramChecks.collectExpressions(lookahead.item, all);
         } else if (expression is LabeledExpression labeled) {

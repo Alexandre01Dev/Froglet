@@ -1040,7 +1040,7 @@ class FgramReader {
             if (if (this.inTable) code == 61 || this.startsLevel() else FgramReader.isIdentifierStart(code) && this.startsNewRule()) {
                 break;
             }
-            items.add(this.parsePrefix());
+            items.add(this.parseList());
         }
         if (items.length == 0) {
             throw this.stopAt(this.position, "an expression is expected here");
@@ -1049,6 +1049,28 @@ class FgramReader {
             return items[0];
         }
         return SequenceExpression(items);
+    }
+
+    /// `A`, or a list of them, `A % ","`.
+    fun parseList(): GrammarExpression {
+        GrammarExpression item = this.parsePrefix();
+        var lists = 0;
+        while (true) {
+            this.skipSpace();
+            Int at = this.position;
+            if (!this.takeCode(37)) {
+                return item;
+            }
+            lists += 1;
+            if (lists > FgramLimits.maximumSuffixes) {
+                throw this.stopAt(at, "a list takes at most ${FgramLimits.maximumSuffixes} separators");
+            }
+            this.skipSpace();
+            RepeatExpression others = RepeatExpression(SequenceExpression([this.parseSuffix(), item]), 0, true);
+            others.isList = true;
+            item = SequenceExpression([item, others]);
+        }
+        return item;
     }
 
     fun parsePrefix(): GrammarExpression {

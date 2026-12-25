@@ -159,6 +159,7 @@ A rule is a parsing expression (PEG), parsed with memoisation (packrat):
 | `A B` | sequence |
 | `A / B` | ordered choice: the first that matches |
 | `A*` `A+` `A?` | zero or more, one or more, optional (greedy) |
+| `A % S` | a list: one A or more, S between them, as `A (S A)*`; `args:Argument % ","` labels each argument |
 | `(…)` | group |
 | `&A` `!A` | lookahead: A must / must not match here; consumes nothing |
 | `"text"` | a token whose text is exactly this (a keyword or a literal token) |
@@ -167,6 +168,9 @@ A rule is a parsing expression (PEG), parsed with memoisation (packrat):
 | `froglet.<entry>` | the Froglet token a `push froglet.<entry>` produced |
 | `label:A` | names what A matched, for annotations and templates |
 | `A ^ B` | a cut: after A, the form is chosen, and B must follow |
+
+A list may be empty in an optional group, and a last separator is read after it: `"(" (args:Argument % Comma Comma?)? ")"`,
+with `Comma = NEWLINE* "," NEWLINE*`. `Cell % "," % ";"` is a list of lists.
 
 Refused: left recursion (direct or indirect), a repetition of something that can match nothing, a name that no
 token or rule declares, a rule declared twice. Whether something can match nothing is decided over all the rules

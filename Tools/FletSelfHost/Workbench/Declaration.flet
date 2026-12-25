@@ -155,6 +155,8 @@ export class RepeatExpression extends GrammarExpression {
     var item: GrammarExpression;
     var minimum: Int = 0;
     var unbounded: Bool = false;
+    /// The end of a list, `A % ","` being `A ("," A)*`: what stands after the separator is what stands before the repetition.
+    var isList: Bool = false;
 
     init(item: GrammarExpression, minimum: Int, unbounded: Bool) {
         this.item = item;

@@ -840,7 +840,9 @@ class FgramAssembler {
             return ChoiceExpression(FgramAssembler.allWithLeaves(choice.alternatives, change));
         }
         if (expression is RepeatExpression repetition) {
-            return RepeatExpression(FgramAssembler.withLeaves(repetition.item, change), repetition.minimum, repetition.unbounded);
+            RepeatExpression made = RepeatExpression(FgramAssembler.withLeaves(repetition.item, change), repetition.minimum, repetition.unbounded);
+            made.isList = repetition.isList;
+            return made;
         }
         if (expression is LookaheadExpression lookahead) {
             return LookaheadExpression(FgramAssembler.withLeaves(lookahead.item, change), lookahead.positive);
