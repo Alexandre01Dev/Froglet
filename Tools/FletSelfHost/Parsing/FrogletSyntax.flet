@@ -1,0 +1,1030 @@
+// Experimental direct construction from froglet.fgram. Only complete supported trees are returned.
+// Parser.flet remains the reader of source files.
+import Parsing.FrogletTokens.{FrogletVocabulary, FrogletTokens};
+import Parsing.Parser.{Parser};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Lexing.InterpolatedStringTokenValue.{InterpolatedStringTokenValue, InterpolatedStringTokenPart, InterpolatedStringTextTokenPart, InterpolatedStringExpressionTokenPart};
+import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, StatementSyntax, ExpressionSyntax, BlockStatementSyntax, ExpressionStatementSyntax, ReturnStatementSyntax, ThrowStatementSyntax, BreakStatementSyntax, ContinueStatementSyntax, IfStatementSyntax, WhileStatementSyntax, VariableDeclarationSyntax, TypeReferenceSyntax};
+import Syntax.SyntaxNodes.{LiteralExpressionSyntax, NameExpressionSyntax, UnaryExpressionSyntax, BinaryExpressionSyntax, ParenthesizedExpressionSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NamedArgumentSyntax, IndexExpressionSyntax, ResultPropagationExpressionSyntax, ListExpressionSyntax, MapExpressionSyntax, MapEntrySyntax, IfExpressionSyntax, ReferenceExpressionSyntax, ThrowExpressionSyntax, AwaitExpressionSyntax, MoveExpressionSyntax};
+import Syntax.SyntaxNodes.{AssignmentExpressionSyntax, MemberAssignmentExpressionSyntax, IndexAssignmentExpressionSyntax, CastExpressionSyntax, IsExpressionSyntax};
+import Syntax.SyntaxNodes.{GenericConstructionExpressionSyntax, ForStatementSyntax, RangeExpressionSyntax};
+import Syntax.SyntaxNodes.{InterpolatedStringExpressionSyntax, InterpolatedStringPartSyntax, InterpolatedStringTextPartSyntax, InterpolatedStringExpressionPartSyntax, SliceExpressionSyntax};
+import Syntax.SyntaxNodes.{TypeParameterListSyntax, ParameterSyntax, FunctionDeclarationSyntax, AnonymousFunctionExpressionSyntax, ConstructorDeclarationSyntax, ExportDeclarationSyntax, RecordDeclarationSyntax, RecordFieldSyntax, EnumDeclarationSyntax, EnumVariantSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax};
+import Syntax.SyntaxNodes.{CatchClauseSyntax, FinallyClauseSyntax, TryStatementSyntax, DeferStatementSyntax};
+import Syntax.SyntaxNodes.{FileSelectionHeader, ImportDeclarationSyntax, IncludeDeclarationSyntax, ExcludeDeclarationSyntax, UseDeclarationSyntax, InteropDirectiveSyntax};
+import Syntax.SyntaxNodes.{MatchArmSyntax, MatchExpressionSyntax, MatchStatementSyntax, MatchPatternSyntax, MatchWildcardPatternSyntax, MatchLiteralPatternSyntax, MatchBindingPatternSyntax, EnumVariantPatternSyntax, RecordPatternSyntax, RecordFieldPatternSyntax, TypePatternSyntax};
+import Syntax.SyntaxNodes.{ContextualMemberAccessExpressionSyntax, RecordWithExpressionSyntax, NewtypeDeclarationSyntax, ChildBlockSyntax, UsingStatementSyntax, ForeignImportDeclarationSyntax};
+import Syntax.SyntaxNodes.{WhenPlatformArmSyntax, WhenPlatformExpressionSyntax, WhenPlatformStatementSyntax, EventContractDeclarationSyntax, EventDeclarationSyntax, EmitStatementSyntax, AnnotationStatementSyntax, AnnotationArgumentSyntax};
+import Syntax.SyntaxNodes.{ExternBlockSyntax, ExternConstantDeclarationSyntax, ExternHandleDeclarationSyntax};
+import Workbench.CompiledGrammar.{CompiledGrammar};
+import Workbench.Declaration.{LanguageDeclaration, OperatorDeclaration, OperatorFixity};
+import Workbench.FastLexer.{FastTokens};
+import Workbench.FlatTree.{FlatTree};
+
+/// Index the wrappers and operator forms once. Precedence and associativity are already in the flat tree.
+export class FrogletSyntax {
+    var vocabulary: FrogletVocabulary;
+    var actions: List<String> = [];
+
+    init(grammar: CompiledGrammar) {
+        this.vocabulary = FrogletVocabulary(grammar);
+        List<String> wrappers = [
+            "Statement", "Expression", "Binary", "Operand", "Postfix", "Primary", "Suffix",
+            "HeaderExpression", "HeaderBinary", "HeaderOperand", "HeaderPostfix", "HeaderPrimary", "HeaderSuffix",
+            "AwaitPostfix", "AwaitedPostfix", "HeaderAwaitPostfix", "HeaderAwaitedPostfix",
+            "AssignmentTarget", "Argument", "Arguments", "Declarator", "TypedDeclarator", "TypeArguments", "LeadingArguments",
+            "Name", "MemberName", "Separators", "Comma", "CommaOrLine", "ForItems", "HeaderForItems",
+            "FunctionModifier", "Parameters", "ParameterModifier", "LambdaBody", "ClassMember", "FieldModifier",
+            "RecordHead", "LibraryPath", "ImportedNames", "SyntaxChoice", "Pattern", "ArmPattern", "VariantValues",
+            "SignedNumber", "ChildStatement", "ResourceName", "WhenPlatformHead", "PlatformNames", "AnnotationArgument",
+            "AnnotationArguments", "PlatformAnnotation", "CodeAnnotation", "StackedAnnotations", "ModuleDeclaration",
+            "ExternBlock", "ExternMember"
+        ];
+        for (rule in grammar.ruleNames) {
+            var action = rule;
+            OperatorDeclaration? op = grammar.language.operators.get(rule);
+            if (op != null) {
+                action = match (op.fixity) {
+                    OperatorFixity.Prefix => "Prefix",
+                    OperatorFixity.Suffix => "TypeTest",
+                    _ => "Infix"
+                };
+            } else if (wrappers.indexOf(rule) >= 0) {
+                action = "";
+            } else if (rule == "ChildBody") {
+                action = "Block";
+            } else if (rule == "ChildFor") {
+                action = "For";
+            } else if (rule == "ChildIf") {
+                action = "If";
+            } else if (rule == "Condition" || rule == "ForHead" || rule == "MatchHead") {
+                action = "Header";
+            } else if (rule == "HeaderResource") {
+                action = "Resource";
+            } else if (rule == "ChildVariable") {
+                action = "Variable";
+            } else if (rule == "RecordUpdate") {
+                action = "NamedArgument";
+            } else if (rule == "PatternType") {
+                action = "Type";
+            }
+            this.actions.add(action);
+        }
+    }
+
+    /// Null also covers value errors. The caller must retry with the ordinary parser for diagnostics.
+    fun build(tree: FlatTree): CompilationUnitSyntax? {
+        if (tree.grammar != this.vocabulary.grammar || tree.source.filePath.toLower().endsWith(".fletx")) { return null; }
+        return Builder(this, tree).build();
+    }
+}
+
+class Builder {
+    var syntax: FrogletSyntax;
+    var tree: FlatTree;
+    var tokens: FrogletTokens;
+    // Completed children. Their ends locate the punctuation between them without asking a node for its span.
+    var nodes: List<SyntaxNode> = [];
+    var ends: List<Int> = [];
+    var strict: SyntaxToken? = null;
+    var headers: List<FileSelectionHeader> = [];
+    var failed: Bool = false;
+    var childBrace: Int = 0;
+    var externStarts: List<Int> = [];
+    var libraries: List<SyntaxToken> = [];
+    var compute: AnnotationStatementSyntax? = null;
+    var store: VariableDeclarationSyntax? = null;
+
+    init(syntax: FrogletSyntax, tree: FlatTree) {
+        this.syntax = syntax;
+        this.tree = tree;
+        this.tokens = FrogletTokens(syntax.vocabulary, tree.source, tree.tokens);
+    }
+
+    /// Enter a node at its positive index and finish it at its negative index. Even a long flat chain
+    /// of left-associative operators consumes no recursive calls.
+    fun build(): CompilationUnitSyntax? {
+        List<Int> pending = [this.tree.root];
+        List<Int> bases = [];
+        var header = false;
+        List<Bool> contexts = [];
+        while (pending.length > 0) {
+            var item = pending.pop();
+            if (item > 0) {
+                var action = this.syntax.actions[this.tree.ruleNumber(item)];
+                if (action != "") {
+                    if (action == "Extern") {
+                        var start = this.tree.firstToken(item);
+                        this.externStarts.add(start);
+                        this.libraries.add(this.token(start + 1));
+                    } else if (action == "Header" || action == "Resource" || action == "StringHole") {
+                        // A header reserves its block for the statement. A string hole starts its own expression.
+                        contexts.add(header);
+                        header = action != "StringHole";
+                    } else if (header && action == "CallWithChildren") {
+                        return null;
+                    }
+                    pending.add(-item);
+                    bases.add(this.nodes.length);
+                }
+                this.tree.pushChildren(item, pending, false);
+                continue;
+            }
+            var element = -item;
+            var rule = this.syntax.actions[this.tree.ruleNumber(element)];
+            var base = bases.pop();
+            if (rule == "Header" || rule == "StringHole") {
+                header = contexts.pop();
+                continue;
+            }
+            if (rule == "Resource") {
+                header = contexts.pop();
+                rule = "Variable";
+            }
+            var first = this.tree.firstToken(element);
+            var end = this.tree.endToken(element);
+            if (rule == "ModuleItem") {
+                // Module-only markers sit outside any export around the declaration.
+                if (this.compute != null) {
+                    var declaration = this.nodes.pop();
+                    this.nodes.add(this.compute as AnnotationStatementSyntax);
+                    this.nodes.add(declaration);
+                    this.ends.add(end);
+                    this.compute = null;
+                }
+                if (this.store != null) {
+                    this.nodes.add(this.store as VariableDeclarationSyntax);
+                    this.ends.add(end);
+                    this.store = null;
+                }
+                continue;
+            }
+            if (rule == "StrictHeader") {
+                this.strict = this.token(first);
+                continue;
+            }
+            if (rule == "FileHeader") {
+                List<SyntaxToken> names = [this.token(first + 1)];
+                var at = first + 2;
+                while (at < end && this.spelling(at) == ",") {
+                    names.add(this.token(at + 1));
+                    at += 2;
+                }
+                this.headers.add(FileSelectionHeader(this.token(first), names));
+                continue;
+            }
+            // A suffix consumes its preceding receiver, which belongs to the surrounding postfix.
+            if (rule == "Member" || rule == "Index" || rule == "Call" || rule == "Propagation" || rule == "Slice" ||
+                    rule == "CallWithChildren" || rule == "RecordWith") {
+                if (base == 0) { return null; }
+                base -= 1;
+            }
+            SyntaxNode? made = this.make(rule, base, first, end);
+            if (made == null || this.failed || this.tokens.diagnostics.count() != 0) { return null; }
+            while (this.nodes.length > base) {
+                this.nodes.pop();
+                this.ends.pop();
+            }
+            this.nodes.add(made);
+            this.ends.add(end);
+        }
+        return if (this.nodes.length == 1) this.nodes[0] as CompilationUnitSyntax else null;
+    }
+
+    fun token(i: Int): SyntaxToken {
+        var result = this.tokens.at(i);
+        if (result != null) { return result; }
+        // A failed conversion invalidates the whole tree, including any already built siblings.
+        this.failed = true;
+        return SyntaxToken(SyntaxKind.BadToken, this.tree.tokens.starts[i], "");
+    }
+    fun name(i: Int): SyntaxToken {
+        SyntaxToken token = this.token(i);
+        if (token.kind == SyntaxKind.OnKeyword) { return SyntaxToken(SyntaxKind.IdentifierToken, token.position, token.text); }
+        return token;
+    }
+    fun spelling(i: Int): String { return this.tree.grammar.kindTexts[this.tree.tokens.kinds[i]]; }
+    fun afterLines(i: Int): Int {
+        var next = i;
+        while (this.tree.grammar.kindNames[this.tree.tokens.kinds[next]] == "NEWLINE" || this.spelling(next) == ";") { next += 1; }
+        return next;
+    }
+    fun expression(i: Int): ExpressionSyntax { return this.nodes[i] as ExpressionSyntax; }
+    fun expressions(base: Int): List<ExpressionSyntax> {
+        List<ExpressionSyntax> result = [];
+        for (i in base..this.nodes.length) { result.add(this.expression(i)); }
+        return result;
+    }
+
+    fun make(rule: String, base: Int, first: Int, end: Int): SyntaxNode? {
+        var size = this.nodes.length - base;
+        if (rule == "Literal") { return LiteralExpressionSyntax(this.token(first)); }
+        if (rule == "InterpolatedString") { return this.interpolated(base, first, end); }
+        if (rule == "NameExpression") { return NameExpressionSyntax(this.name(first)); }
+        if (rule == "Infix") { return BinaryExpressionSyntax(this.expression(base), this.token(this.ends[base]), this.expression(base + 1)); }
+        if (rule == "Prefix") {
+            var op = this.token(first);
+            if (op.kind == SyntaxKind.ThrowKeyword) { return ThrowExpressionSyntax(op, this.expression(base)); }
+            if (op.kind == SyntaxKind.RefKeyword) { return ReferenceExpressionSyntax(op, this.expression(base)); }
+            return UnaryExpressionSyntax(op, this.expression(base));
+        }
+        if (rule == "Parenthesized") { return ParenthesizedExpressionSyntax(this.token(first), this.expression(base), this.token(end - 1)); }
+        if (rule == "Call") { return CallExpressionSyntax(this.expression(base), this.token(first), this.expressions(base + 1), this.token(end - 1)); }
+        if (rule == "ChildBlock") {
+            // The closing parenthesis is immediately before this brace. All nested calls are complete.
+            this.childBrace = first;
+            var block = this.nodes[base] as BlockStatementSyntax;
+            var brace = block.openBraceToken;
+            var name = SyntaxToken(SyntaxKind.IdentifierToken, brace.position, brace.text);
+            return NamedArgumentSyntax(name, SyntaxToken(SyntaxKind.ColonToken, brace.position, ""), ChildBlockSyntax(block));
+        }
+        if (rule == "CallWithChildren") {
+            return CallExpressionSyntax(this.expression(base), this.token(first), this.expressions(base + 1), this.token(this.childBrace - 1));
+        }
+        if (rule == "GenericCall") {
+            return GenericConstructionExpressionSyntax(this.nodes[base] as TypeReferenceSyntax, this.token(this.ends[base]),
+                this.expressions(base + 1), this.token(end - 1));
+        }
+        if (rule == "Member") { return MemberAccessExpressionSyntax(this.expression(base), this.token(first), this.name(first + 1)); }
+        if (rule == "ShortVariant") { return ContextualMemberAccessExpressionSyntax(this.token(first), this.name(first + 1)); }
+        if (rule == "RecordWith") {
+            List<NamedArgumentSyntax> updates = [];
+            for (i in (base + 1)..this.nodes.length) { updates.add(this.nodes[i] as NamedArgumentSyntax); }
+            var word = this.token(first);
+            var keyword = SyntaxToken(SyntaxKind.WithKeyword, word.position, word.text, word.value);
+            return RecordWithExpressionSyntax(this.expression(base), keyword, this.token(first + 1), updates, this.token(end - 1));
+        }
+        if (rule == "NamedArgument") { return NamedArgumentSyntax(this.name(first), this.token(first + 1), this.expression(base)); }
+        if (rule == "Index") { return IndexExpressionSyntax(this.expression(base), this.token(first), this.expression(base + 1), this.token(end - 1)); }
+        if (rule == "Slice") { return this.sliceNode(base, first, end); }
+        if (rule == "Propagation") { return ResultPropagationExpressionSyntax(this.expression(base), this.token(first)); }
+        if (rule == "Await" || rule == "HeaderAwait") { return AwaitExpressionSyntax(this.token(first), this.expression(base)); }
+        if (rule == "Move" || rule == "HeaderMove") { return MoveExpressionSyntax(this.token(first), this.expression(base)); }
+        if (rule == "List") { return ListExpressionSyntax(this.token(first), this.expressions(base), this.token(end - 1)); }
+        if (rule == "MapName") {
+            var key = this.token(first);
+            return LiteralExpressionSyntax(SyntaxToken(SyntaxKind.StringToken, key.position, key.text, key.text));
+        }
+        if (rule == "MapEntry") { return MapEntrySyntax(this.expression(base), this.token(this.ends[base]), this.expression(base + 1)); }
+        if (rule == "Map") {
+            List<MapEntrySyntax> entries = [];
+            for (i in base..this.nodes.length) { entries.add(this.nodes[i] as MapEntrySyntax); }
+            return MapExpressionSyntax(this.token(first), entries, this.token(end - 1));
+        }
+        if (rule == "Assignment") {
+            var target = this.expression(base);
+            var op = this.token(this.ends[base]);
+            var value = this.expression(base + 1);
+            if (target is NameExpressionSyntax name) { return AssignmentExpressionSyntax(name.identifierToken, op, value); }
+            if (target is MemberAccessExpressionSyntax member) { return MemberAssignmentExpressionSyntax(member, op, value); }
+            if (target is IndexExpressionSyntax index) { return IndexAssignmentExpressionSyntax(index, op, value); }
+            return null;
+        }
+        if (rule == "IfExpression") {
+            return IfExpressionSyntax(this.token(first), this.token(this.afterLines(first + 1)), this.expression(base),
+                this.token(this.afterLines(this.ends[base])), this.expression(base + 1),
+                this.token(this.afterLines(this.ends[base + 1])), this.expression(base + 2));
+        }
+        if (rule == "Type" || rule == "LeadingType" || rule == "PlainType") { return this.typeNode(base, first, end); }
+        if (rule == "TypeTest") {
+            var at = this.ends[base];
+            var type = this.nodes[base + 1] as TypeReferenceSyntax;
+            if (this.spelling(at) == "as") {
+                return CastExpressionSyntax(this.expression(base), this.token(at), if (this.spelling(at + 1) == "?") this.token(at + 1) else null, type);
+            }
+            return IsExpressionSyntax(this.expression(base), this.token(at), type, if (this.ends[base + 1] < end) this.token(end - 1) else null);
+        }
+        if (rule == "ExpressionStatement" || rule == "AwaitStatement") { return ExpressionStatementSyntax(this.expression(base)); }
+        if (rule == "Variable" || rule == "Field") { return this.variable(base, first, end); }
+        if (rule == "Parameter" || rule == "LambdaParameter" || rule == "LambdaName" || rule == "ExternParameter") {
+            return this.parameter(base, first, end);
+        }
+        if (rule == "TypeParameters") { return this.typeParameters(first, end); }
+        if (rule == "Function" || rule == "Constructor" || rule == "Lambda" || rule == "ShortLambda" || rule == "ExternFunction") {
+            return this.functionNode(rule, base, first);
+        }
+        if (rule == "Extern") {
+            this.externStarts.pop();
+            var library = this.libraries.pop();
+            if (this.spelling(first + 2) != "{") { return this.nodes[base]; }
+            List<StatementSyntax> members = [];
+            for (i in base..this.nodes.length) { members.add(this.nodes[i] as StatementSyntax); }
+            return ExternBlockSyntax(this.externWord(first), library, this.token(first + 2), members, this.token(end - 1));
+        }
+        if (rule == "ExternHandle") {
+            return ExternHandleDeclarationSyntax(this.token(first), this.token(first + 1), this.token(first + 2), this.token(first + 3),
+                this.libraries[this.libraries.length - 1]);
+        }
+        if (rule == "ExternConstant") {
+            return ExternConstantDeclarationSyntax(this.token(first), this.token(first + 1), this.token(first + 2),
+                this.nodes[base] as TypeReferenceSyntax, this.token(this.ends[base]), this.expression(base + 1),
+                this.libraries[this.libraries.length - 1]);
+        }
+        if (rule == "ComputeFunction") {
+            var word = this.token(first);
+            this.compute = AnnotationStatementSyntax(SyntaxToken(SyntaxKind.AtToken, word.position, ""), [word], null, [], null);
+            return this.nodes[base];
+        }
+        if (rule == "StoreVariable") {
+            VariableDeclarationSyntax? variable = this.variable(base, first + 1, end);
+            if (variable == null) { return null; }
+            VariableDeclarationSyntax declaration = variable as VariableDeclarationSyntax;
+            if (declaration.type == null) { return null; }
+            SyntaxToken name = declaration.identifier;
+            var type = declaration.type as TypeReferenceSyntax;
+            var text = this.tree.source.getText(type.span()).replace(" ", "").replace("\t", "");
+            this.store = VariableDeclarationSyntax(SyntaxToken(SyntaxKind.VarKeyword, name.position, ""),
+                SyntaxToken(SyntaxKind.IdentifierToken, name.position, "__store__" + name.text), null, null,
+                SyntaxToken(SyntaxKind.EqualsToken, name.position, ""), LiteralExpressionSyntax(SyntaxToken(SyntaxKind.StringToken, name.position, "", text)));
+            return declaration;
+        }
+        if (rule == "AsyncLambda") {
+            var lambda = this.nodes[base] as AnonymousFunctionExpressionSyntax;
+            lambda.asyncKeyword = this.token(first);
+            return lambda;
+        }
+        if (rule == "Export" || rule == "Internal" || rule == "ModuleExport" || rule == "ExternExport") {
+            return ExportDeclarationSyntax(this.token(first), this.nodes[base] as StatementSyntax);
+        }
+        if (rule == "Annotation") { return this.annotation(base, first, end); }
+        if (rule == "Newtype") {
+            var word = this.token(first);
+            var keyword = SyntaxToken(SyntaxKind.TypeKeyword, word.position, word.text, word.value);
+            return NewtypeDeclarationSyntax(keyword, this.token(first + 1), this.token(first + 2), this.nodes[base] as TypeReferenceSyntax);
+        }
+        if (rule == "RecordField") {
+            return RecordFieldSyntax(this.token(first), this.token(first + 1), this.nodes[base] as TypeReferenceSyntax);
+        }
+        if (rule == "EnumVariant") {
+            var name = this.name(first);
+            List<TypeReferenceSyntax> types = [];
+            for (i in base..this.nodes.length) { types.add(this.nodes[i] as TypeReferenceSyntax); }
+            // The historical span includes trivia before the separator only for a nonempty payload.
+            var stop = if (size == 0) name.span().end() else this.tree.tokens.starts[end];
+            return EnumVariantSyntax(name, types, TextSpan.fromBounds(name.position, stop));
+        }
+        if (rule == "Enum" || rule == "Record") { return this.dataType(rule, base, first, end); }
+        if (rule == "Class" || rule == "Interface") { return this.classNode(rule, base, first, end); }
+        if (rule == "Import" || rule == "Include" || rule == "Exclude" || rule == "Use") {
+            return this.library(rule, first, end);
+        }
+        if (rule == "Interop") { return InteropDirectiveSyntax(this.token(first), this.token(end - 1)); }
+        if (rule == "ForeignImport") {
+            return ForeignImportDeclarationSyntax(this.token(first), this.token(first + 1), this.token(first + 2),
+                if (end - first == 5) this.token(first + 3) else null, if (end - first == 5) this.token(first + 4) else null);
+        }
+        if (rule == "Emit" || rule == "EventHandler" || rule == "Event") { return this.eventNode(rule, base, first, end); }
+        if (rule == "Using") {
+            var i = this.nodes.length - 1;
+            var block = this.nodes[i] as BlockStatementSyntax;
+            // With several resources the innermost one is disposed of first.
+            while (i > base + 1) {
+                i -= 1;
+                var resource = this.nodes[i] as VariableDeclarationSyntax;
+                var start = resource.span().start;
+                var inner = UsingStatementSyntax(SyntaxToken(SyntaxKind.UsingKeyword, start, ""), resource, block);
+                block = BlockStatementSyntax(SyntaxToken(SyntaxKind.OpenBraceToken, start, ""), [inner],
+                    SyntaxToken(SyntaxKind.CloseBraceToken, block.span().end(), ""));
+            }
+            return UsingStatementSyntax(this.token(first), this.nodes[base] as VariableDeclarationSyntax, block);
+        }
+        if (rule == "Defer") { return DeferStatementSyntax(this.token(first), this.expression(base)); }
+        if (rule == "Catch") {
+            return CatchClauseSyntax(this.token(first), this.token(first + 1), this.nodes[base] as ParameterSyntax,
+                this.token(this.ends[base]), this.nodes[base + 1] as BlockStatementSyntax);
+        }
+        if (rule == "Finally") { return FinallyClauseSyntax(this.token(first), this.nodes[base] as BlockStatementSyntax); }
+        if (rule == "Try") {
+            List<CatchClauseSyntax> catches = [];
+            FinallyClauseSyntax? cleanup = null;
+            for (i in (base + 1)..this.nodes.length) {
+                if (this.nodes[i] is CatchClauseSyntax handler) { catches.add(handler); }
+                else { cleanup = this.nodes[i] as FinallyClauseSyntax; }
+            }
+            return TryStatementSyntax(this.token(first), this.nodes[base] as BlockStatementSyntax, catches, cleanup);
+        }
+        if (rule == "Range" || rule == "HeaderRange") {
+            return RangeExpressionSyntax(this.expression(base), this.token(this.ends[base]), this.expression(base + 1),
+                if (size == 3) this.token(this.ends[base + 1]) else null, if (size == 3) this.expression(base + 2) else null);
+        }
+        if (rule == "For") { return this.forLoop(base, first); }
+        if (rule == "Break") { return BreakStatementSyntax(this.token(first)); }
+        if (rule == "Continue") { return ContinueStatementSyntax(this.token(first)); }
+        if (rule == "Return") { return ReturnStatementSyntax(this.token(first), if (size == 0) null else this.expression(base)); }
+        if (rule == "Throw") { return ThrowStatementSyntax(this.token(first), if (size == 0) null else this.expression(base)); }
+        if (rule == "If" || rule == "While") {
+            var body = this.nodes[base + 1] as BlockStatementSyntax;
+            // Only a parenthesized header has a closing parenthesis outside the expression.
+            Bool bare = this.spelling(this.ends[base]) != ")";
+            if (rule == "While") {
+                var loop = WhileStatementSyntax(this.token(first), this.expression(base), body);
+                loop.bareCondition = bare;
+                return loop;
+            }
+            var branch = IfStatementSyntax(this.token(first), this.expression(base), body,
+                if (size == 3) this.token(this.afterLines(this.ends[base + 1])) else null,
+                if (size == 3) this.nodes[base + 2] as StatementSyntax else null);
+            branch.bareCondition = bare;
+            return branch;
+        }
+        if (rule == "Block" || rule == "Module") {
+            List<StatementSyntax> statements = [];
+            if (rule == "Module") {
+                for (i in base..this.nodes.length) {
+                    var statement = this.nodes[i] as StatementSyntax;
+                    if (statements.length > 0 && statements[statements.length - 1] is AnnotationStatementSyntax) {
+                        // Leave FLET1114 to the ordinary reader before expanding the block.
+                        if (statement is ExternBlockSyntax) { return null; }
+                        if (statement is ExportDeclarationSyntax exported) {
+                            if (exported.declaration is ExternBlockSyntax) { return null; }
+                        }
+                    }
+                    Parser.addModuleStatement(statements, statement);
+                }
+                return CompilationUnitSyntax(statements, this.token(end), this.strict, this.headers);
+            }
+            for (i in base..this.nodes.length) { statements.add(this.nodes[i] as StatementSyntax); }
+            return BlockStatementSyntax(this.token(first), statements, this.token(end - 1));
+        }
+        return this.patterns(rule, base, first, end);
+    }
+
+    fun patterns(rule: String, base: Int, first: Int, end: Int): SyntaxNode? {
+        if (rule == "Match" || rule == "MatchExpression") {
+            var close = this.afterLines(this.ends[base]);
+            var brace = this.afterLines(close + 1);
+            List<MatchArmSyntax> arms = [];
+            for (i in (base + 1)..this.nodes.length) { arms.add(this.nodes[i] as MatchArmSyntax); }
+            if (rule == "Match") {
+                return MatchStatementSyntax(this.token(first), this.token(first + 1), this.expression(base), this.token(close),
+                    this.token(brace), arms, this.token(end - 1));
+            }
+            return MatchExpressionSyntax(this.token(first), this.token(first + 1), this.expression(base), this.token(close),
+                this.token(brace), arms, this.token(end - 1));
+        }
+        if (rule == "MatchArm" || rule == "MatchValueArm") {
+            SyntaxToken? wildcard = null;
+            MatchPatternSyntax? pattern = null;
+            ExpressionSyntax? literal = null;
+            var at = first + 1;
+            var last = this.nodes.length - 1;
+            if (last == base) {
+                wildcard = this.token(first);
+            } else {
+                if (this.nodes[base] is MatchLiteralPatternSyntax item) { literal = item.expression; }
+                else { pattern = this.nodes[base] as MatchPatternSyntax; }
+                at = this.ends[base];
+            }
+            if (this.nodes[last] is BlockStatementSyntax body) {
+                return MatchArmSyntax(literal, wildcard, this.token(at), null, body, pattern);
+            }
+            return MatchArmSyntax(literal, wildcard, this.token(at), this.expression(last), null, pattern);
+        }
+        if (rule == "NamePattern") { return MatchBindingPatternSyntax(this.token(first)); }
+        if (rule == "Wildcard") { return MatchWildcardPatternSyntax(this.token(first)); }
+        if (rule == "LiteralPattern") {
+            var literal = LiteralExpressionSyntax(this.token(end - 1));
+            if (end - first == 1) { return MatchLiteralPatternSyntax(literal); }
+            return MatchLiteralPatternSyntax(UnaryExpressionSyntax(this.token(first), literal));
+        }
+        if (rule == "TypePattern") { return TypePatternSyntax(this.nodes[base] as TypeReferenceSyntax, this.token(end - 1)); }
+        if (rule == "VariantPattern") {
+            var at = first;
+            SyntaxToken? qualifier = null;
+            if (this.spelling(first) == ".") { at += 1; }
+            else if (this.spelling(first + 1) == ".") { qualifier = this.name(first); at += 2; }
+            List<MatchPatternSyntax> payload = [];
+            for (i in base..this.nodes.length) { payload.add(this.nodes[i] as MatchPatternSyntax); }
+            var start = if (qualifier == null) this.tree.tokens.starts[at] else qualifier.position;
+            return EnumVariantPatternSyntax(qualifier, this.name(at), payload, TextSpan.fromBounds(start, this.tree.tokens.ends[end - 1]));
+        }
+        if (rule == "FieldPattern") {
+            if (base == this.nodes.length) { return RecordFieldPatternSyntax(this.token(first), null, null); }
+            return RecordFieldPatternSyntax(this.token(first), this.token(first + 1), this.nodes[base] as MatchPatternSyntax);
+        }
+        if (rule == "RecordPattern") {
+            List<SyntaxToken> path = [this.token(first)];
+            var at = first + 1;
+            if (this.spelling(at) == ".") { path.add(this.token(at + 1)); at += 2; }
+            List<RecordFieldPatternSyntax> fields = [];
+            for (i in base..this.nodes.length) { fields.add(this.nodes[i] as RecordFieldPatternSyntax); }
+            return RecordPatternSyntax(path, this.token(at), fields, this.token(end - 1));
+        }
+        if (rule == "WhenPlatform" || rule == "WhenPlatformExpression") {
+            var brace = this.afterLines(first + 2);
+            List<WhenPlatformArmSyntax> arms = [];
+            for (i in base..this.nodes.length) { arms.add(this.nodes[i] as WhenPlatformArmSyntax); }
+            if (rule == "WhenPlatform") {
+                return WhenPlatformStatementSyntax(this.token(first), this.token(first + 1), this.token(brace), arms, this.token(end - 1));
+            }
+            return WhenPlatformExpressionSyntax(this.token(first), this.token(first + 1), this.token(brace), arms, this.token(end - 1));
+        }
+        if (rule == "PlatformArm" || rule == "PlatformValueArm") {
+            List<SyntaxToken> names = [];
+            SyntaxToken? wildcard = null;
+            var at = first + 1;
+            var name = this.token(first);
+            if (name.text == "_") { wildcard = name; }
+            else {
+                names.add(name);
+                while (this.spelling(at) == ",") { names.add(this.token(at + 1)); at += 2; }
+            }
+            if (this.nodes[base] is BlockStatementSyntax body) { return WhenPlatformArmSyntax(names, wildcard, this.token(at), null, body); }
+            return WhenPlatformArmSyntax(names, wildcard, this.token(at), this.expression(base), null);
+        }
+        return null;
+    }
+
+    fun eventNode(rule: String, base: Int, first: Int, end: Int): StatementSyntax {
+        List<SyntaxToken> path = [this.token(first + 1)];
+        var at = first + 2;
+        while (this.spelling(at) == ".") { path.add(this.token(at + 1)); at += 2; }
+        if (rule == "Emit") {
+            return EmitStatementSyntax(this.token(first), path, this.token(at), this.expressions(base), this.token(end - 1));
+        }
+        var stop = if (rule == "Event") this.nodes.length else this.nodes.length - 1;
+        List<ParameterSyntax> parameters = [];
+        for (i in base..stop) { parameters.add(this.nodes[i] as ParameterSyntax); }
+        if (rule == "Event") {
+            return EventContractDeclarationSyntax(this.token(first), path[0], this.token(at), parameters, this.token(end - 1));
+        }
+        var close = if (stop == base) at + 1 else this.ends[stop - 1];
+        if (this.spelling(close) == ",") { close += 1; }
+        var asyncWord = if (this.spelling(close + 1) == "async") this.token(close + 1) else null;
+        return EventDeclarationSyntax(this.token(first), path, parameters, this.nodes[stop] as BlockStatementSyntax, asyncWord);
+    }
+
+    fun annotation(base: Int, first: Int, end: Int): AnnotationStatementSyntax {
+        List<SyntaxToken> path = [this.token(first + 1)];
+        var at = first + 2;
+        while (at < end && this.spelling(at) == ".") { path.add(this.token(at + 1)); at += 2; }
+        List<AnnotationArgumentSyntax> args = [];
+        if (at == end) { return AnnotationStatementSyntax(this.token(first), path, null, args, null); }
+        var open = this.token(at);
+        at += 1;
+        var tag = if (path.length == 1) path[0].text else "";
+        if (tag == "platform" || tag == "target") {
+            while (at < end - 1) {
+                var name = this.token(at);
+                args.add(AnnotationArgumentSyntax(name, SyntaxToken(SyntaxKind.EqualsToken, name.position, ""), NameExpressionSyntax(name)));
+                at += 2;
+            }
+        } else {
+            for (i in base..this.nodes.length) {
+                var value = this.expression(i);
+                if (i == base && (tag == "allow" || tag == "symbol")) {
+                    var pos = value.span().start;
+                    var label = if (tag == "allow") "code" else "name";
+                    args.add(AnnotationArgumentSyntax(SyntaxToken(SyntaxKind.IdentifierToken, pos, label),
+                        SyntaxToken(SyntaxKind.EqualsToken, pos, ""), value));
+                } else {
+                    args.add(AnnotationArgumentSyntax(this.token(at), this.token(at + 1), value));
+                }
+                at = this.ends[i];
+                if (this.spelling(at) == ",") { at += 1; }
+            }
+        }
+        return AnnotationStatementSyntax(this.token(first), path, open, args, this.token(end - 1));
+    }
+
+    fun interpolated(base: Int, first: Int, end: Int): InterpolatedStringExpressionSyntax? {
+        var token = this.token(first);
+        if (token.kind != SyntaxKind.InterpolatedStringToken || this.tokens.next != end) { return null; }
+        var value = token.value as InterpolatedStringTokenValue;
+        List<InterpolatedStringPartSyntax> parts = [];
+        var child = base;
+        for (part in value.parts) {
+            if (part is InterpolatedStringTextTokenPart text) {
+                parts.add(InterpolatedStringTextPartSyntax(text.value, text.span));
+            } else if (part is InterpolatedStringExpressionTokenPart hole) {
+                if (child == this.nodes.length) { return null; }
+                parts.add(InterpolatedStringExpressionPartSyntax(this.expression(child), hole.span));
+                child += 1;
+            }
+        }
+        if (child != this.nodes.length) { return null; }
+        return InterpolatedStringExpressionSyntax(token, parts);
+    }
+
+    fun sliceNode(base: Int, first: Int, end: Int): SliceExpressionSyntax {
+        var child = base + 1;
+        var at = first + 1;
+        ExpressionSyntax? start = null;
+        ExpressionSyntax? stop = null;
+        SyntaxToken? second = null;
+        ExpressionSyntax? step = null;
+        if (this.spelling(at) != ":") {
+            start = this.expression(child);
+            at = this.ends[child];
+            child += 1;
+        }
+        var colon = this.token(at);
+        at += 1;
+        if (at < end - 1 && this.spelling(at) != ":") {
+            stop = this.expression(child);
+            at = this.ends[child];
+            child += 1;
+        }
+        if (at < end - 1) {
+            second = this.token(at);
+            if (child < this.nodes.length) { step = this.expression(child); }
+        }
+        return SliceExpressionSyntax(this.expression(base), this.token(first), start, colon, stop, second, step, this.token(end - 1));
+    }
+
+    fun typeParameters(first: Int, end: Int): TypeParameterListSyntax {
+        List<SyntaxToken> names = [];
+        List<SyntaxToken> commas = [];
+        for (i in (first + 1)..(end - 1)) {
+            if (this.spelling(i) == ",") { commas.add(this.token(i)); }
+            else { names.add(this.token(i)); }
+        }
+        return TypeParameterListSyntax(this.token(first), names, commas, this.token(end - 1));
+    }
+
+    fun parameter(base: Int, first: Int, end: Int): ParameterSyntax? {
+        SyntaxToken? reference = null;
+        SyntaxToken? copy = null;
+        SyntaxToken? read = null;
+        var at = first;
+        while (at + 1 < end) {
+            var word = this.spelling(at);
+            if (word == "ref" && reference == null) { reference = this.token(at); }
+            else if (word == "readonly" && read == null) { read = this.token(at); }
+            else if (word == "clone" && copy == null && this.spelling(at + 1) != ":" && this.spelling(at + 1) != "=") {
+                copy = this.token(at);
+            } else { break; }
+            at += 1;
+        }
+        var name = this.name(at);
+        at += 1;
+        SyntaxToken? colon = null;
+        TypeReferenceSyntax? type = null;
+        SyntaxToken? equals = null;
+        ExpressionSyntax? value = null;
+        SyntaxToken? countWord = null;
+        TypeReferenceSyntax? countType = null;
+        if (at < end && this.spelling(at) == ":") {
+            colon = this.token(at);
+            var declared = this.nodes[base] as TypeReferenceSyntax;
+            type = declared;
+            if (read != null) {
+                // The same synthetic Read<T> and positions as Parser.wrapInRead.
+                var span = declared.span();
+                type = TypeReferenceSyntax(SyntaxToken(SyntaxKind.IdentifierToken, read.position, "Read"),
+                    SyntaxToken(SyntaxKind.LessToken, span.start, "<"), [declared], [],
+                    SyntaxToken(SyntaxKind.GreaterToken, span.end() - 1, ">"));
+            }
+            at = this.ends[base];
+            if (at < end && this.spelling(at) == "count") {
+                countWord = this.token(at);
+                countType = this.nodes[base + 1] as TypeReferenceSyntax;
+                at = this.ends[base + 1];
+            }
+        }
+        if (at < end) {
+            if (this.spelling(at) != "=") { return null; }
+            equals = this.token(at);
+            value = this.expression(this.nodes.length - 1);
+        }
+        return ParameterSyntax(name, colon, type, reference, equals, value, countWord, countType, copy, read);
+    }
+
+    fun externWord(first: Int): SyntaxToken {
+        var word = this.token(first);
+        return SyntaxToken(SyntaxKind.ExternKeyword, word.position, word.text, word.value);
+    }
+
+    /// Functions, constructors and lambdas share the parameter and return type boundaries.
+    fun functionNode(rule: String, base: Int, first: Int): SyntaxNode? {
+        var at = first;
+        var child = base;
+        SyntaxToken? overriding = null;
+        SyntaxToken? abstractWord = null;
+        SyntaxToken? staticWord = null;
+        SyntaxToken? asyncWord = null;
+        if (rule == "Function") {
+            // A repeated modifier keeps the last token, as in Parser.parseFunctionDeclaration.
+            while (this.spelling(at) != "fun") {
+                if (at - first >= 3) { return null; }
+                var word = this.token(at);
+                if (word.text == "override") { overriding = word; }
+                else if (word.text == "abstract") { abstractWord = word; }
+                else if (word.text == "static") { staticWord = word; }
+                else if (word.text == "async" && asyncWord == null) { asyncWord = word; }
+                else { return null; }
+                at += 1;
+            }
+        }
+        var shortForm = rule == "ShortLambda";
+        var keyword = if (shortForm) SyntaxToken(SyntaxKind.FunKeyword, this.tree.tokens.starts[at], "") else this.token(at);
+        if (!shortForm) { at += 1; }
+        SyntaxToken? name = null;
+        if (rule == "Function" || rule == "ExternFunction" || (rule == "Constructor" && this.spelling(at) != "(")) {
+            name = this.token(at);
+            at += 1;
+        }
+        TypeParameterListSyntax? typeParameters = null;
+        if (child < this.nodes.length && this.nodes[child] is TypeParameterListSyntax) {
+            typeParameters = this.nodes[child] as TypeParameterListSyntax;
+            at = this.ends[child];
+            child += 1;
+        }
+        var bare = shortForm && this.spelling(at) != "(";
+        var open = if (bare) SyntaxToken(SyntaxKind.OpenParenthesisToken, keyword.position, "") else this.token(at);
+        if (!bare) { at += 1; }
+        List<ParameterSyntax> parameters = [];
+        while (child < this.nodes.length && this.nodes[child] is ParameterSyntax) {
+            parameters.add(this.nodes[child] as ParameterSyntax);
+            at = this.ends[child];
+            child += 1;
+            if (this.spelling(at) == ",") { at += 1; }
+        }
+        var close = if (bare) SyntaxToken(SyntaxKind.CloseParenthesisToken, this.tree.tokens.ends[at - 1], "") else this.token(at);
+        if (!bare) { at += 1; }
+        SyntaxToken? colon = null;
+        TypeReferenceSyntax? result = null;
+        if (child < this.nodes.length && this.nodes[child] is TypeReferenceSyntax) {
+            colon = this.token(at);
+            result = this.nodes[child] as TypeReferenceSyntax;
+            at = this.ends[child];
+            child += 1;
+        }
+        BlockStatementSyntax? body = null;
+        if (child < this.nodes.length && this.nodes[child] is BlockStatementSyntax) { body = this.nodes[child] as BlockStatementSyntax; }
+        if (rule == "Function") {
+            return FunctionDeclarationSyntax(overriding, abstractWord, staticWord, keyword, name as SyntaxToken, open, parameters,
+                close, colon, result, body, typeParameters: typeParameters, asyncKeyword: asyncWord);
+        }
+        if (rule == "ExternFunction") {
+            var outer = this.externStarts[this.externStarts.length - 1];
+            var word = if (first == outer + 2) this.externWord(outer) else SyntaxToken(SyntaxKind.ExternKeyword, keyword.position, "");
+            SyntaxToken? asWord = null;
+            SyntaxToken? symbol = null;
+            SyntaxToken? freeWord = null;
+            SyntaxToken? release = null;
+            if (this.spelling(at) == "as") { asWord = this.token(at); symbol = this.token(at + 1); at += 2; }
+            if (this.spelling(at) == "free") { freeWord = this.token(at); release = this.token(at + 1); }
+            return FunctionDeclarationSyntax(null, null, null, keyword, name as SyntaxToken, open, parameters,
+                close, colon, result, body, word, this.libraries[this.libraries.length - 1], asWord, symbol,
+                externFreeKeyword: freeWord, externFreeSymbol: release);
+        }
+        if (rule == "Constructor") {
+            return ConstructorDeclarationSyntax(keyword, open, parameters, close, body as BlockStatementSyntax, name);
+        }
+        SyntaxToken? arrow = null;
+        ExpressionSyntax? value = null;
+        if (body == null) {
+            arrow = this.token(at);
+            value = this.expression(child);
+        } else if (this.spelling(at) == "->") {
+            arrow = this.token(at);
+            var statements = body.statements;
+            var last = statements.length - 1;
+            if (last >= 0 && statements[last] is ExpressionStatementSyntax) {
+                var tail = statements[last] as ExpressionStatementSyntax;
+                statements[last] = ReturnStatementSyntax(SyntaxToken(SyntaxKind.ReturnKeyword, tail.span().start, ""), tail.expression);
+            }
+        }
+        return AnonymousFunctionExpressionSyntax(keyword, open, parameters, close, colon, result, body, arrow, value);
+    }
+
+    fun dataType(rule: String, base: Int, first: Int, end: Int): StatementSyntax {
+        var at = first + 2;
+        var child = base;
+        TypeParameterListSyntax? parameters = null;
+        if (child < this.nodes.length && this.nodes[child] is TypeParameterListSyntax) {
+            parameters = this.nodes[child] as TypeParameterListSyntax;
+            at = this.ends[child];
+            child += 1;
+        }
+        var keyword = this.token(first);
+        if (rule == "Record") {
+            List<RecordFieldSyntax> fields = [];
+            for (i in child..this.nodes.length) { fields.add(this.nodes[i] as RecordFieldSyntax); }
+            var recordWord = SyntaxToken(SyntaxKind.RecordKeyword, keyword.position, keyword.text, keyword.value);
+            return RecordDeclarationSyntax(recordWord, this.token(first + 1), this.token(at), fields, this.token(end - 1), parameters);
+        }
+        List<EnumVariantSyntax> variants = [];
+        for (i in child..this.nodes.length) { variants.add(this.nodes[i] as EnumVariantSyntax); }
+        return EnumDeclarationSyntax(keyword, this.token(first + 1), this.token(at), variants, this.token(end - 1), parameters);
+    }
+
+    fun classNode(rule: String, base: Int, first: Int, end: Int): StatementSyntax {
+        var at = first;
+        var child = base;
+        SyntaxToken? abstractWord = null;
+        if (this.spelling(at) == "abstract") { abstractWord = this.token(at); at += 1; }
+        var keyword = this.token(at);
+        var name = this.token(at + 1);
+        at += 2;
+        SyntaxToken? extendsWord = null;
+        TypeReferenceSyntax? parent = null;
+        if (this.spelling(at) == "extends") {
+            extendsWord = this.token(at);
+            parent = this.nodes[child] as TypeReferenceSyntax;
+            at = this.ends[child];
+            child += 1;
+        }
+        SyntaxToken? colon = null;
+        List<TypeReferenceSyntax> interfaces = [];
+        List<SyntaxToken> commas = [];
+        if (this.spelling(at) == ":") {
+            colon = this.token(at);
+            at += 1;
+            while (child < this.nodes.length && this.nodes[child] is TypeReferenceSyntax) {
+                interfaces.add(this.nodes[child] as TypeReferenceSyntax);
+                at = this.ends[child];
+                child += 1;
+                if (this.spelling(at) == ",") { commas.add(this.token(at)); at += 1; }
+            }
+        }
+        List<StatementSyntax> members = [];
+        for (i in child..this.nodes.length) { members.add(this.nodes[i] as StatementSyntax); }
+        if (rule == "Interface") {
+            return InterfaceDeclarationSyntax(keyword, name, colon, interfaces, commas, this.token(at), members, this.token(end - 1));
+        }
+        return ClassDeclarationSyntax(abstractWord, keyword, name, extendsWord, parent, colon, interfaces, commas,
+            this.token(at), members, this.token(end - 1));
+    }
+
+    fun library(rule: String, first: Int, end: Int): StatementSyntax? {
+        var keyword = this.token(first);
+        var at = first + 1;
+        List<SyntaxToken> path = [];
+        List<SyntaxToken> dots = [];
+        SyntaxToken? literal = null;
+        var head = this.token(at);
+        if (head.kind == SyntaxKind.StringToken) { literal = head; }
+        else { path.add(head); }
+        at += 1;
+        while (at < end && this.spelling(at) == ".") {
+            dots.add(this.token(at));
+            at += 1;
+            if (this.spelling(at) == "{" || this.spelling(at) == "*") { break; }
+            path.add(this.token(at));
+            at += 1;
+        }
+        if (rule == "Use") { return UseDeclarationSyntax(keyword, path, dots); }
+        if (rule == "Exclude") { return ExcludeDeclarationSyntax(keyword, path, dots); }
+        SyntaxToken? open = null;
+        SyntaxToken? close = null;
+        SyntaxToken? star = null;
+        List<SyntaxToken> names = [];
+        List<SyntaxToken> commas = [];
+        if (at < end && this.spelling(at) == "*") { star = this.token(at); at += 1; }
+        else if (at < end && this.spelling(at) == "{") {
+            open = this.token(at);
+            at = this.afterLines(at + 1);
+            while (at < end && this.spelling(at) != "}") {
+                if (this.spelling(at) == ",") { commas.add(this.token(at)); }
+                else { names.add(this.token(at)); }
+                at = this.afterLines(at + 1);
+            }
+            close = this.token(at);
+            at += 1;
+        }
+        SyntaxToken? usingWord = null;
+        List<SyntaxToken> reader = [];
+        if (at < end && this.spelling(at) == "using") {
+            usingWord = this.token(at);
+            reader.add(this.token(at + 1));
+            at += 2;
+            while (at < end && this.spelling(at) == ".") {
+                reader.add(this.token(at));
+                reader.add(this.token(at + 1));
+                at += 2;
+            }
+        }
+        SyntaxToken? asWord = null;
+        SyntaxToken? alias = null;
+        if (at < end && this.spelling(at) == "as") { asWord = this.token(at); alias = this.token(at + 1); at += 2; }
+        SyntaxToken? choice = null;
+        SyntaxToken? syntaxWord = null;
+        if (at < end) {
+            if (literal != null || at + 2 != end || this.spelling(at + 1) != "syntax") { return null; }
+            choice = this.token(at);
+            syntaxWord = this.token(at + 1);
+        }
+        if (rule == "Include") {
+            var included = IncludeDeclarationSyntax(keyword, path, dots, asWord, alias, literal);
+            included.usingKeyword = usingWord;
+            included.readerTokens = reader;
+            included.withKeyword = choice;
+            included.syntaxKeyword = syntaxWord;
+            return included;
+        }
+        var imported = ImportDeclarationSyntax(keyword, path, dots, open, names, commas, close, star);
+        imported.usingKeyword = usingWord;
+        imported.readerTokens = reader;
+        imported.withKeyword = choice;
+        imported.syntaxKeyword = syntaxWord;
+        return imported;
+    }
+
+    fun forLoop(base: Int, first: Int): ForStatementSyntax? {
+        var at = first + 1;
+        SyntaxToken? wait = null;
+        if (this.spelling(at) == "await" && this.spelling(at + 1) != "in" && this.spelling(at + 1) != ",") {
+            wait = this.token(at);
+            at += 1;
+        }
+        Bool bare = this.spelling(at) != "(";
+        var open = if (bare) SyntaxToken(SyntaxKind.OpenParenthesisToken, this.tree.tokens.starts[first + 1], "") else this.token(at);
+        if (!bare) { at += 1; }
+        var name = this.token(at);
+        at += 1;
+        List<SyntaxToken> commas = [];
+        List<SyntaxToken> additional = [];
+        if (this.spelling(at) == ",") {
+            var value = this.token(at + 1);
+            // Parser.validateSeveralNames supplies FLET1473 on these inputs.
+            if (wait != null || value.text == name.text || this.nodes[base] is RangeExpressionSyntax) { return null; }
+            commas.add(this.token(at));
+            additional.add(value);
+            at += 2;
+        }
+        var stop = this.ends[base];
+        var close = if (bare) SyntaxToken(SyntaxKind.CloseParenthesisToken, this.tree.tokens.ends[stop - 1], "") else this.token(stop);
+        var loop = ForStatementSyntax(this.token(first), open, name, this.token(at), this.expression(base), close,
+            this.nodes[base + 1] as BlockStatementSyntax, wait, commas, additional);
+        loop.bareCondition = bare;
+        return loop;
+    }
+
+    fun variable(base: Int, first: Int, end: Int): VariableDeclarationSyntax? {
+        var at = first;
+        SyntaxToken? privateWord = null;
+        SyntaxToken? readonlyWord = null;
+        SyntaxToken? staticWord = null;
+        while (at < end) {
+            var word = this.spelling(at);
+            if (word == "private" && privateWord == null) { privateWord = this.token(at); }
+            else if (word == "readonly" && readonlyWord == null) { readonlyWord = this.token(at); }
+            else if (word == "static" && staticWord == null) { staticWord = this.token(at); }
+            else if (word == "private" || word == "readonly" || word == "static") { return null; }
+            else { break; }
+            at += 1;
+        }
+        SyntaxToken? reference = null;
+        SyntaxToken? keyword = null;
+        SyntaxToken? colon = null;
+        TypeReferenceSyntax? type = null;
+        SyntaxToken? equals = null;
+        ExpressionSyntax? value = null;
+        if (this.spelling(at) == "ref") { reference = this.token(at); at += 1; }
+        if (this.spelling(at) == "var" || this.spelling(at) == "const") { keyword = this.token(at); at += 1; }
+        if (this.nodes.length > base && this.nodes[base] is TypeReferenceSyntax) {
+            type = this.nodes[base] as TypeReferenceSyntax;
+            if (this.spelling(at + 1) == ":") { colon = this.token(at + 1); }
+            else { at = this.ends[base]; }
+        }
+        var identifier = this.token(at);
+        at = if (colon == null) at + 1 else this.ends[base];
+        if (at < end) {
+            equals = this.token(at);
+            value = this.expression(this.nodes.length - 1);
+        }
+        return VariableDeclarationSyntax(keyword, identifier, colon, type, equals, value, reference, privateWord, readonlyWord, staticWord);
+    }
+
+    fun typeNode(base: Int, first: Int, end: Int): TypeReferenceSyntax {
+        var at = first;
+        SyntaxToken? worker = null;
+        if (this.spelling(at) == "worker" && this.spelling(at + 1) == "fun") { worker = this.token(at); at += 1; }
+        var name = this.token(at);
+        var function = name.kind == SyntaxKind.FunKeyword;
+        List<SyntaxToken> names = [name];
+        List<SyntaxToken> dots = [];
+        at += 1;
+        while (at < end && this.spelling(at) == ".") {
+            dots.add(this.token(at));
+            names.add(this.token(at + 1));
+            at += 2;
+        }
+        SyntaxToken? question = if (this.spelling(end - 1) == "?") this.token(end - 1) else null;
+        if (!function && (at == end || this.spelling(at) != "<")) {
+            return TypeReferenceSyntax(name, questionToken: question, pathSegments: names, dotTokens: dots);
+        }
+        var open = this.token(at);
+        at += 1;
+        List<TypeReferenceSyntax> args = [];
+        List<SyntaxToken> commas = [];
+        var stop = if (function) this.nodes.length - 1 else this.nodes.length;
+        for (i in base..stop) {
+            args.add(this.nodes[i] as TypeReferenceSyntax);
+            at = this.ends[i];
+            if (this.spelling(at) == ",") { commas.add(this.token(at)); at += 1; }
+        }
+        if (function) {
+            return TypeReferenceSyntax(name, typeArguments: args, commaTokens: commas, functionOpenToken: open,
+                functionCloseToken: this.token(at), functionColonToken: this.token(at + 1),
+                functionReturnType: this.nodes[stop] as TypeReferenceSyntax, workerToken: worker);
+        }
+        return TypeReferenceSyntax(name, open, args, commas, this.token(at), question, names, dots);
+    }
+}

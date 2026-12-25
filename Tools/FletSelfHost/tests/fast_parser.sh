@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Compare the fast lexer and flat tree with the workbench, including the cases where it must take over.
 # Also compare compiler tokens against Lexer.flet. Optionally set PROOF_LIST to a list of paths under PROOF_INPUT.
+# PROOF_NODES requires complete compiler trees for every listed path. PROOF_INVALID requires deferral
+# to the existing diagnostics for every listed invalid file. Both lists contain paths under PROOF_INPUT.
 #   FROG="<command that runs a .flet file>" bash Tools/FletSelfHost/tests/fast_parser.sh [work folder]
 set -euo pipefail
 frog=${FROG:-${CSFROG:?set FROG to a command that runs a .flet file, or CSFROG to the C# frog} run --vm}

@@ -86,14 +86,20 @@ export class FlatTree {
 
     /// The elements of a node, in order.
     fun children(element: Int): List<Int> {
-        Int node = this.node(element);
         List<Int> found = [];
+        this.pushChildren(element, found, true);
+        return found[::-1];
+    }
+
+    /// Append to a visitor's stack, last child first, without allocating a list at every node.
+    fun pushChildren(element: Int, found: List<Int>, includeTokens: Bool) {
+        Int node = this.node(element);
         Int first = this.cells[node - 2] % markToken;
         var end: Int = node - 2;
         while (end > first) {
             Int cell = this.cells[end - 1];
             if (cell < 0) {
-                found.add(end);
+                if (includeTokens) { found.add(end); }
                 end -= 1;
                 continue;
             }
@@ -103,7 +109,6 @@ export class FlatTree {
             }
             end = if (rule == linkRule) end - 2 else this.cells[end - 2] % markToken;
         }
-        return found[::-1];
     }
 }
 

@@ -1,0 +1,224 @@
+// The direct builder must produce the compiler's actual nodes. Compare all properties in their canonical dump.
+import Dump.TreeDump.{dumpTree};
+import Host.Files.{FileText, readAllText};
+import Parsing.FrogletSyntax.{FrogletSyntax};
+import Parsing.FrogletTokens.{FrogletVocabulary};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, SyntaxNode, FileSelectionHeader};
+import Syntax.SyntaxNodes.{AnnotationStatementSyntax, AnnotationArgumentSyntax, ExpressionSyntax};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Text.SourceText.{SourceText};
+import Workbench.CompiledGrammar.{CompiledGrammar};
+import Workbench.FlatTree.{parseFast};
+import Workbench.TextTools.{splitAt};
+include std.env as env;
+
+// Flags used by compilation that do not occur in properties().
+fun sameFlags(left: SyntaxNode, right: SyntaxNode): Bool {
+    // AnnotationArgumentSyntax is a value object, not a SyntaxNode in the canonical dump.
+    if (left is AnnotationStatementSyntax annotation) {
+        var other = right as AnnotationStatementSyntax;
+        if (annotation.arguments.length != other.arguments.length) { return false; }
+        for (i in 0..annotation.arguments.length) {
+            var a = annotation.arguments[i];
+            var b = other.arguments[i];
+            if (a.nameToken.kind != b.nameToken.kind || a.nameToken.position != b.nameToken.position || a.nameToken.text != b.nameToken.text ||
+                a.equalsToken.kind != b.equalsToken.kind || a.equalsToken.position != b.equalsToken.position || a.equalsToken.text != b.equalsToken.text ||
+                dumpTree(a.value, []) != dumpTree(b.value, []) || !sameFlags(a.value, b.value)) { return false; }
+        }
+    }
+    if (left is CompilationUnitSyntax unit) {
+        var other = right as CompilationUnitSyntax;
+        if (unit.selectionHeaders.length != other.selectionHeaders.length) { return false; }
+        for (i in 0..unit.selectionHeaders.length) {
+            var a = unit.selectionHeaders[i];
+            var b = other.selectionHeaders[i];
+            if (a.keyword.text != b.keyword.text || a.keyword.position != b.keyword.position || a.names.length != b.names.length) { return false; }
+            for (j in 0..a.names.length) {
+                if (a.names[j].text != b.names[j].text || a.names[j].position != b.names[j].position) { return false; }
+            }
+        }
+    }
+    if (left is IfStatementSyntax branch) {
+        if (branch.bareCondition != (right as IfStatementSyntax).bareCondition) { return false; }
+    } else if (left is WhileStatementSyntax loop) {
+        if (loop.bareCondition != (right as WhileStatementSyntax).bareCondition) { return false; }
+    } else if (left is ForStatementSyntax each) {
+        if (each.bareCondition != (right as ForStatementSyntax).bareCondition) { return false; }
+    }
+    var a = left.getChildren();
+    var b = right.getChildren();
+    if (a.length != b.length) { return false; }
+    for (i in 0..a.length) {
+        if (!sameFlags(a[i], b[i])) { return false; }
+    }
+    return true;
+}
+
+fun compare(syntax: FrogletSyntax, path: String, text: String): Bool {
+    SourceText source = SourceText.from(text, path);
+    var tree = parseFast(syntax.vocabulary.grammar, source);
+    if (tree == null) { throw Error("Parity", "grammar refused " + path); }
+    CompilationUnitSyntax? made = syntax.build(tree);
+    if (made == null) { return false; }
+    var reference = SyntaxTree.parse(source);
+    if (reference.diagnostics.length != 0) { throw Error("Parity", "parser refused " + path); }
+    var expected = dumpTree(reference.root, []);
+    var actual = dumpTree(made, []);
+    if (actual != expected) {
+        var before = splitAt(expected, 10);
+        var after = splitAt(actual, 10);
+        for (i in 0..before.length) {
+            if (i >= after.length) { throw Error("Parity", path + ": missing " + before[i]); }
+            if (before[i] != after[i]) { throw Error("Parity", "${path}: expected ${before[i]}, got ${after[i]}"); }
+        }
+        throw Error("Parity", path + ": extra properties");
+    }
+    if (!sameFlags(reference.root, made)) { throw Error("Parity", path + ": compiler flags"); }
+    return true;
+}
+
+fun load(path: String): String {
+    var file = readAllText(path);
+    if (file == null) { throw Error("Parity", "cannot read " + path); }
+    return file.text;
+}
+
+fun controls(syntax: FrogletSyntax) {
+    var source = SourceText.from("if ready { f(1, 2) }", "flags.flet");
+    var tree = parseFast(syntax.vocabulary.grammar, source);
+    if (tree == null) { throw Error("Parity", "no control tree"); }
+    CompilationUnitSyntax? made = syntax.build(tree);
+    if (made == null) { throw Error("Parity", "no control nodes"); }
+    var expected = SyntaxTree.parse(source).root;
+    var branch = made.statements[0] as IfStatementSyntax;
+    branch.bareCondition = false;
+    if (sameFlags(expected, made)) { throw Error("Parity", "missed a changed condition flag"); }
+    made.endOfFileToken.position -= 1;
+    if (dumpTree(expected, []) == dumpTree(made, [])) { throw Error("Parity", "missed a shifted EOF"); }
+    var markup = parseFast(syntax.vocabulary.grammar, SourceText.from("f(1)", "view.FLETX"));
+    if (markup == null || syntax.build(markup) != null) { throw Error("Parity", "markup must defer"); }
+}
+
+fun checkInvalid(syntax: FrogletSyntax, input: String, list: String) {
+    var rejected = 0;
+    var deferred = 0;
+    for (line in splitAt(load(list), 10)) {
+        String path = line.trim();
+        if (path == "") { continue; }
+        SourceText source = SourceText.from(load(input + "/" + path), path);
+        var reference = SyntaxTree.parse(source);
+        if (reference.diagnostics.length == 0) { throw Error("Parity", "no reference diagnostics: " + path); }
+        var tree = parseFast(syntax.vocabulary.grammar, source);
+        if (tree == null) { rejected += 1; }
+        else {
+            if (syntax.build(tree) != null) { throw Error("Parity", "lost diagnostics: " + path); }
+            deferred += 1;
+        }
+        print("invalid\t" + path);
+    }
+    if (rejected + deferred == 0) { throw Error("Parity", "empty list " + list); }
+    print("compiler nodes: ${rejected} invalid inputs stopped by grammar, ${deferred} by conversion");
+}
+
+export fun checkCompilerNodes(grammar: CompiledGrammar, folder: String) {
+    FrogletSyntax syntax = FrogletSyntax(grammar);
+    controls(syntax);
+    List<String> cases = [
+        "", "strict;\n\n", "print(1 + 2 * 3 - 4)", "x = y = (a - b) / -c",
+        "var x = 1\nconst b = x == 2 || !ready && z", "a += 1",
+        "var x: Map<Key, List<Int?>> = { name: [1, 2], \"other\": [] }",
+        "var List<geo.Point?> points = []", "var f: worker fun(Int, Bool,): Int?",
+        "ref var x = y", "var a: Int = -1\nInt b = a +\n  2", "box.on(x, width: 3px,)\nitems?[0]?.name",
+        "f(\n  1,\n  g(2, 3),\n)", "a.b.c = x\nitems[1] += 3", "await load(1)?", "var b = move a",
+        "print(ref x, a ?? throw error)", "var result = if (a) b else c", "var x = a as? Int",
+        "if (a is Int x) { print(x) } else if b { return 2 } else { throw e }",
+        "if (a) || b { while ready { break } }", "while (f()) { if x { continue }; return }",
+        "for i in 0..10 step 2 { print(i) }", "for (key, value in data) { print(key, value) }",
+        "for await (item in stream) { consume(item) }", "for await in list { print(await) }",
+        "var s = Set<Int>()\nprint(json.decode<Point>(text))",
+        "var limit = 9223372036854775807", "print(true, false, null, \"\", \"\\t\", 3ms)",
+        "strict;\nplatform ios, android\ntarget web\ninterop c\nusing interop.c",
+        "print(xs[::-1], xs[:last], xs[start::step], xs[0:2:1])",
+        "var hello = \"\${name}, age \${age + 1}!\"", "print(\"x\${f(\"y\${a}\", b)}z\")",
+        "if (show(\"\${box() { text(1) }}\")) { box() { text(2) } }",
+        "export fun choose<T, U,>(a: T, b: U, c: Bool = true,): T\n{ return a }",
+        "static static fun f() {}\nabstract abstract fun g(): T", "async fun go() { return await load() }",
+        "fun change(ref x: Int, clone y, readonly data: List<Int>, on, clone: String) { x += 1 }",
+        "var add = (x: Int, y: Int) -> x + y\nvar f = ref a -> { a += 1; a }",
+        "var task = async fun(x) => x + 1\nvar read = fun(): Int { return 1 }\nvar f = () -> 42",
+        "record Pair<T> { x: T, y: List<T?> }\nenum Answer<T> { Yes(T)  , No, on, Empty() }",
+        "interface Named: Printable, Cloneable, { fun name(): String }",
+        "abstract class Child extends Parent: Named { private readonly var x: Int; init(x: Int) { this.x = x }; override fun name() { return this.x } }",
+        "struct Pair { static const name = \"pair\"; Int a; init empty() {} }",
+        "import shapes.{\n Circle,\n Square,\n}\nimport a.b.*\ninclude std.math as math\nexclude std.text\nuse app.syntax",
+        "include \"colors.csv\" using std.csv as colors\nimport math.{sum} using interop.c with syntax\ninclude lib without syntax",
+        "defer file.close()\ntry { f() } catch (e: Error) { throw e } catch (next) { throw } finally { cleanup() }",
+        "var result = if (on != null) on else sharedPool", "enum Switch { on, off }\nvar s = .on",
+        "var result = match (x) { -1 => 42, Some(.Ready(v), _, 3) => v, .None => null, _ => 2 }",
+        "match (shape) { Shape.Rect(w, h) => { print(w * h) }, geo.Point { x, y: 0 } => x, List<Int?> xs => xs, _ => {} }",
+        "when platform { ios, android => { print(1) }, _ => f() }\nvar id = when target { web => 1, _ => 2 }",
+        "type Id = Int\nvar moved = point with { x: point.x + 1, y: 0 }",
+        "column(title: x) { text(a); if ready { row() { text(b) } } else { for (i in items) { text(i) } } }",
+        "using (var a = open(); b = open()) { f() }\nusing file = read() { print(file) }",
+        "import python \"tools.py\" as tools\ninternal fun f() {}",
+        "event Saved(path: String)\non save.done(x) async { emit item.Saved(x) }",
+        "@platform(ios, android) @deprecated\n@allow(FLET2801, reason: \"legacy\")\n@route.path(name = \"x\")\nfun old() {}",
+        "export compute fun twice(x: Int): Int { return x + x }\ncompute fun() => 1",
+        "store var a: List< Int > = []\nexport store var Int n = 2",
+        "extern \"lib\" fun read(data: List<Byte> count UInt32): String as \"load\" free \"release\"",
+        "export extern \"db\" { handle DB close done; export fun open(): DB; const OK: Int = 1 }",
+        "extern \"one\" { fun a(): Int { extern \"two\" fun b(); return 1 }; fun c() }"
+    ];
+    for (text in cases) {
+        if (!compare(syntax, "case: " + text, text)) { throw Error("Parity", "unexpected deferral: " + text); }
+    }
+    var name = "";
+    var accepted = 0;
+    List<String> lines = [];
+    for (line in splitAt(load(folder + "/accepted.cases") + "\n==== ", 10)) {
+        if (!line.startsWith("==== ")) { lines.add(line); continue; }
+        if (name != "") {
+            if (!compare(syntax, name, lines.join("\n") + "\n")) { throw Error("Parity", "unexpected deferral: " + name); }
+            accepted += 1;
+        }
+        name = line.substring(5);
+        lines = List<String>();
+    }
+    if (accepted == 0) { throw Error("Parity", "missing accepted fixtures"); }
+    List<String> invalidCases = [
+        "print(9223372036854775808)", "@deprecated\nextern \"lib\" { fun old() }", "var x = \"\${9223372036854775808}\"",
+        "for (a, a in data) { }", "if (f() { g() }) { }", "while (f() { g() }) { }", "for (a in f() { g() }) { }",
+        "match (f() { g() }) { _ => 1 }", "using (a = f() { g() }) { }", "class A { readonly private readonly var x: Int = 1 }",
+        "fun f(ref readonly ref a: Int) { }", "var a = \"\${f(b,\n c)}\""
+    ];
+    for (text in invalidCases) {
+        if (SyntaxTree.parseText(text).diagnostics.length == 0) { throw Error("Parity", "expected reference error: " + text); }
+        if (compare(syntax, "invalid: " + text, text)) { throw Error("Parity", "expected deferral: " + text); }
+    }
+    var chain = SourceText.from("1" + " + 1".repeat(5000), "long.flet");
+    var flat = parseFast(grammar, chain);
+    if (flat == null || syntax.build(flat) == null) { throw Error("Parity", "long operator chain"); }
+    print("compiler nodes: ${cases.length} complete trees, ${accepted} grammar fixtures, ${invalidCases.length} deferrals and a long chain");
+    String input = env.get("PROOF_INPUT") ?? "";
+    String invalid = env.get("PROOF_INVALID") ?? "";
+    if (invalid != "") { checkInvalid(syntax, input, invalid); }
+    String list = env.get("PROOF_NODES") ?? "";
+    if (list == "") { return; }
+    var made = 0;
+    var deferred = 0;
+    for (line in splitAt(load(list), 10)) {
+        String path = line.trim();
+        if (path == "") { continue; }
+        if (compare(syntax, path, load(input + "/" + path))) {
+            made += 1;
+            print("built\t" + path);
+        } else {
+            deferred += 1;
+            print("deferred\t" + path);
+        }
+    }
+    if (made == 0) { throw Error("Parity", "no complete trees from " + list); }
+    print("compiler nodes: ${made} complete trees, ${deferred} deferred");
+    if (deferred > 0) { throw Error("Parity", "incomplete conversion: ${deferred} files"); }
+}

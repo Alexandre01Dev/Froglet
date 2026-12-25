@@ -1,6 +1,7 @@
 // The workbench and the fast parser on the same declarations and texts (fast_parser.sh).
 import Same.{compareTokens, compareTree};
 import CompilerTokens.{checkCompilerTokens};
+import CompilerNodes.{checkCompilerNodes};
 import Host.Files.{readAllText, FileText};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
@@ -196,6 +197,7 @@ fun main(): Int {
     proof.froglet(froglet, cases + "/accepted.cases", true);
     proof.froglet(froglet, cases + "/refused.cases", false);
     checkCompilerTokens(froglet, cases);
+    checkCompilerNodes(froglet, cases);
     proof.run(froglet, "mode depth guard", copies("\"\${", WorkbenchLexer.maximumModeDepth), false);
 
     Int depth = WorkbenchParser.maximumDepth;
