@@ -129,12 +129,6 @@ store var a: Int
 emit saved
 ==== a handler without a block
 on start()
-==== a child block that returns
-column() { return 1 }
-==== a child variable without a value
-column() { var x }
-==== a child block under a while
-column() { while (a) { b() } }
 ==== when platform without braces
 when platform ios => 1
 ==== a lambda without a body
@@ -148,10 +142,6 @@ fun f(ref ref a: Int) { }
 ==== an assignment that ends its line
 a =
 print(a)
-==== a child block that throws
-column() { throw a }
-==== a child block that matches
-column() { match (a) { 1 => 2 } }
 ==== an empty @allow
 @allow()
 fun f() { }

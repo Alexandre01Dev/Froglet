@@ -9,7 +9,7 @@ tokens {
 rules {
     Primary /= Lambda / ShortLambda
     Lambda = "fun" Parameters (":" type:Type)? (body:Block / LambdaBody)
-    ShortLambda = (LambdaName / "(" (LambdaParameter ("," LambdaParameter)*)? ")") LambdaBody
+    ShortLambda = (LambdaName / "(" (LambdaParameter % ",")? ")") LambdaBody
     LambdaName = "ref"? name:Name
     LambdaParameter = "ref"? name:Name (":" type:Type)?
     LambdaBody = "->" body:Block / ("=>" / "->" !"{") value:Expression

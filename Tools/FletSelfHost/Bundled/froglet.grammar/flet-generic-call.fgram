@@ -8,5 +8,5 @@ tokens {
 rules {
     Primary /= GenericCall
     HeaderPrimary /= GenericCall
-    GenericCall = &(Name ("." Name)* "<") type:Type "(" (arguments:Argument ("," arguments:Argument)* ","?)? ")"
+    GenericCall = &(Name ("." Name)* "<") type:Type "(" (arguments:Argument % "," ","?)? ")"
 }

@@ -7,6 +7,16 @@ accepted.cases or refused.cases.
 include ""
 ==== A FLET1111: a type pattern that may be null (a check, with its own advice)
 match (x) { Int? n => 1 }
+==== A FLET1110: a child block that returns (a check of what the block holds)
+column() { return 1 }
+==== A FLET1110: a child variable without a value (a check of what the block holds)
+column() { var x }
+==== A FLET1110: a child block under a while (a check of what the block holds)
+column() { while (a) { b() } }
+==== A FLET1110: a child block that throws (a check of what the block holds)
+column() { throw a }
+==== A FLET1110: a child block that matches (a check of what the block holds)
+column() { match (a) { 1 => 2 } }
 ==== A FLET1473: one name twice in a for (a check of names)
 for (a, a in m) { }
 ==== A FLET1003: a line break in a string's hole (a mode less one token)
@@ -24,10 +34,6 @@ class A {
 fun f(ref readonly ref a: Int) { }
 ==== A FLET1101: a trailing comma in the type of a variable written first
 List<Int,> a = b
-==== R a modulo without spaces (no token that looks at the next character yet)
-var a = 5%2
-==== R a step without a space before it (the same)
-for (i in 0..10step 2) { }
 ==== R type arguments that are not there (never compiles: FLET1225)
 fun f(a: List<>) { }
 ==== T when platform, its brace on the next line (the parser reads a variable `platform` of type `when`)

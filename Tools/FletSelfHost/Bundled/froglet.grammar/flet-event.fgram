@@ -8,10 +8,9 @@ tokens {
 mode contextual { keywords "async" as keyword }
 rules {
     Statement /= EventHandler / Event / Emit
-    StatementStart /= "on"
     MemberName /= "on"
     NameExpression /= "on"
-    EventHandler = "on" path:Name ("." path:Name)* Parameters "async"? Separators? body:Block
+    EventHandler = "on" ^ path:Name ("." path:Name)* Parameters "async"? Separators? body:Block
     Event = "event" name:Name Parameters
     Emit = "emit" path:Name ("." path:Name)* Arguments
 }

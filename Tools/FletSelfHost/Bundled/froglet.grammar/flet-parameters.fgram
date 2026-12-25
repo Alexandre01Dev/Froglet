@@ -8,7 +8,7 @@ tokens {
 }
 mode contextual { keywords "clone" as keyword }
 rules {
-    Parameters = "(" (parameters:Parameter ("," parameters:Parameter)* ","?)? ")"
+    Parameters = "(" (parameters:Parameter % "," ","?)? ")"
     Parameter = ParameterModifier* name:MemberName (":" type:Type)? ("=" default:Binary)?
     ParameterModifier = "ref" !"ref" / "readonly" !"readonly" / "clone" !"clone" &Name
 }

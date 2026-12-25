@@ -247,7 +247,7 @@ export class GrammarLister {
             var last = (node.children[0].node as CstNode).span.end();
             for (child in node.children) {
                 CstNode? below = child.node;
-                if (below != null) { last = below.span.end(); }
+                if (below != null && below.rule != "Comma") { last = below.span.end(); }
             }
             this.out.add("EnumVariant", start, last);
             this.walkChildren(node, start);

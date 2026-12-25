@@ -1,17 +1,16 @@
 // `class Cat extends Animal: Named, Sized { … }` and `struct`: fields, methods and constructors (`init(…) { … }`). ClassMember
 // takes other members.
 needs Function, FunctionClause, Declarator, TypedDeclarator, Parameters, Type, Name, Block, Separators
-include "flet-braces.fgram"
 
 tokens {
     keywords "class" "struct" "abstract" "extends" "init" "private" "readonly" "static" "var" "const" "this" "super" as keyword
-    keywords ":" ","
+    keywords ":" "," "{" "}"
 }
 rules {
     Statement /= Class / Constructor
     NameExpression /= "this" / "super"
-    Class = "abstract"? ("class" / "struct") name:Name ("extends" base:Type)? (":" (interfaces:Type ("," interfaces:Type)* ","?)?)?
-            "{" Separators? (members:ClassMember (Separators / &"}"))* "}"
+    Class = "abstract"? ("class" / "struct") name:Name ("extends" base:Type)? (":" (interfaces:Type % "," ","?)?)?
+            "{" Separators? (members:ClassMember % Separators Separators?)? "}"
     ClassMember = Function / Constructor / Field
     Field = (FieldModifier+ ("var" / "const")? / "var" / "const") Declarator / TypedDeclarator
     FieldModifier = "private" !"private" / "readonly" !"readonly" / "static" !"static"
