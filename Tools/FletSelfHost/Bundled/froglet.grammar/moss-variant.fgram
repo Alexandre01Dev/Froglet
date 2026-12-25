@@ -7,7 +7,9 @@ tokens {
 }
 rules {
     MossStyleMember /= MossVariant
+    /// Declare an on/off variant with `variant selected { background: #ddddee }`. It stays off until the element enables it.
     MossVariant = "variant" MossGap name:MOSS_NAME MossGap body:MossVariantBlock
         @node(outline: name, symbol: property, fold)
+    /// Group the changes that apply together, including states such as `:hover`. Keep other `variant` and `when` blocks at style level.
     MossVariantBlock = "{" ^ MossLayout (members:MossVariantMember MossLayout)* "}"
 }

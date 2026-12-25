@@ -4,5 +4,6 @@ needs Expression
 tokens { keywords "defer" as keyword }
 rules {
     Statement /= Defer
+    /// Runs a call when the block ends, even on return or error. For example, `defer file.close()` closes the file.
     Defer = "defer" value:Expression
 }

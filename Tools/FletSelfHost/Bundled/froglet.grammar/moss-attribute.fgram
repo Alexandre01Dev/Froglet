@@ -4,7 +4,10 @@ needs MossGap, MOSS_NAME, MOSS_SIGN, MOSS_NUMBER, MOSS_STRING, MossQualifierBloc
 tokens { keywords "[" "]" "=" }
 rules {
     MossQualifierMember /= MossAttributeBlock
+    /// Apply changes to elements with a matching attribute: `[aria-current=true] { font-weight: 600 }`.
     MossAttributeBlock = attribute:MossAttribute MossGap body:MossQualifierBlock
+    /// Test for presence with `[open]` or an exact value with `[title="Pond"]`. The same test can follow an ancestor name.
     MossAttribute = "[" MossGap name:MOSS_NAME MossGap ("=" MossGap value:MossAttributeValue MossGap)? "]"
+    /// Use a name, a unitless number or a quoted string. Leave a space before a negative number: `[index= -2]`.
     MossAttributeValue = MOSS_NAME / MOSS_SIGN? MOSS_NUMBER / MOSS_STRING
 }

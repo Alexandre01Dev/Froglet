@@ -6,7 +6,10 @@ tokens {
     keywords "*" as operator
 }
 rules {
+    /// Share a rule across selectors with commas: `html, body { margin: 0 }`. The list can wrap after a comma.
     MossPageRule = selectors:MossSelector % (MossGap "," MossLines) MossGap body:MossPageRuleBlock
+    /// Choose a lowercase tag such as `button`, `*` for every element, or a page pseudo-element such as `::scrollbar`.
     MossSelector = "*" / (":" MossGap ":" MossGap)? name:MOSS_NAME
+    /// Put declarations and their conditions inside the selector's braces: `a { :hover { text-decoration: underline } }`.
     MossPageRuleBlock = "{" ^ MossLayout (members:MossPageRuleMember MossLayout)* "}"
 }

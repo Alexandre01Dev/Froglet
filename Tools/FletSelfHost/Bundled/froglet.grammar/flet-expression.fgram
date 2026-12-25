@@ -5,10 +5,16 @@ needs Binary, Literal, Name
 tokens { keywords "(" ")" }
 rules {
     open Suffix
+    /// A value or computation, such as `price * count`. Other pieces can add forms such as assignments.
     Expression = Binary
+    /// One input to an operator, such as `count` in `count + 1`.
     Operand = Postfix
+    /// Applies any available suffixes to a primary from left to right, as in Froglet's `items[0].name`.
     Postfix = Primary Suffix*
+    /// The starting value of an expression, such as `42`, `count` or `(a + b)`.
     Primary = Literal / NameExpression / Parenthesized
+    /// Refers to a value by name, for example a variable or a function.
     NameExpression = Name
+    /// Groups an expression so it binds as a unit: `(a + b) * c`.
     Parenthesized = "(" value:Expression ")"
 }

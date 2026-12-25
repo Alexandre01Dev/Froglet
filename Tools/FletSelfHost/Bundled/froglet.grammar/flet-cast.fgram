@@ -6,7 +6,9 @@ tokens {
     keywords "is" "as" as keyword
 }
 operators Binary /= {
+    /// Tests a value's type. `shape is Circle c` also binds `c` as a `Circle` when the test succeeds.
     like "<"         suffix "is" type:Type name:Name?
+    /// Casts a value without converting it. On failure `value as Int` raises an error and `value as? Int` gives `null`.
     tighter than "*" suffix "as" "?"? NEWLINE* (&FunctionTypeHead type:Type / type:LeadingType / !TypeHead type:Type / PlainType)
 }
 rules {
@@ -14,5 +16,6 @@ rules {
     open TypeHead
     open LeadingType
     // `value as Int < limit` compares: the `<` opens no type arguments.
+    /// A simple or qualified type name, such as `geo.Point`, when a comparison follows the cast.
     PlainType = Name ("." Name)*
 }

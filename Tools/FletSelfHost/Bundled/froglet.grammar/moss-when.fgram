@@ -4,5 +4,7 @@ needs MossGap, MossTerm, MossAncestor, MossVariantBlock
 tokens { words "when" "and" as keyword }
 rules {
     MossPageRuleMember /= MossWhen
+    /// Apply changes when every test holds: `when selected and size.small { font-weight: 600 }`.
+    /// To test several ancestors, list them outermost first, as in `when in pane and in row`.
     MossWhen = "when" MossGap conditions:(MossAncestor / MossTerm) % (MossGap "and" MossGap) MossGap body:MossVariantBlock
 }

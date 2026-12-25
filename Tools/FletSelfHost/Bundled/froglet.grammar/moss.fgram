@@ -1,4 +1,6 @@
 // The syntax of a Moss style sheet. Property, token and style resolution follow parsing.
+/// A Moss sheet defines reusable styles for elements. Give a value a name with `tokens { space.m: 12px }`
+/// and use it in a style such as `style card { padding: space.m }`.
 language moss {
     start = MossFile
     layout = source
@@ -32,5 +34,6 @@ include "moss-state.fgram"
 include "moss-element.fgram"
 
 rules {
+    /// Write top-level blocks side by side in a `.moss` file. Keep each opening brace on the line with its header.
     MossFile = MossLayout (items:MossItem MossLayout)* EOF
 }

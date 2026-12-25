@@ -7,5 +7,6 @@ tokens {
 }
 rules {
     Primary /= IfExpression
+    /// Selects one of two values: `if (ready) start() else wait()`. Only the selected branch runs.
     IfExpression = "if" NEWLINE* "(" NEWLINE* test:Expression NEWLINE* ")" NEWLINE* then:Expression NEWLINE* "else" NEWLINE* other:Expression
 }

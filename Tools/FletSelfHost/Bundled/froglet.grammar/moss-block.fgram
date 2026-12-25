@@ -3,5 +3,6 @@ needs MossLayout, MossDeclaration
 
 tokens { keywords "{" "}" }
 rules {
+    /// Token lists, breakpoint lists and individual keyframes take declarations only, as in `from { opacity: 0 }`.
     MossBlock = "{" ^ MossLayout (members:MossDeclaration MossLayout)* "}"
 }

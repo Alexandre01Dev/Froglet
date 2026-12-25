@@ -4,6 +4,8 @@ needs MossGap, MossLayout, MOSS_NAME, MossElementMember
 tokens { keywords ":" "{" "}" }
 rules {
     MossStateMember /= MossElement
+    /// Style a pseudo-element by attaching its name to `::`, as in `::before { content: "→" }`.
     MossElement = ":" ":" name:MOSS_NAME MossGap body:MossElementBlock
+    /// The declarations inside the braces affect only that part of the element, as in `::placeholder { color: #777 }`.
     MossElementBlock = "{" ^ MossLayout (members:MossElementMember MossLayout)* "}"
 }

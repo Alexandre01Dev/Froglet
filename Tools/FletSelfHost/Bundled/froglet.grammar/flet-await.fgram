@@ -8,8 +8,11 @@ tokens {
 rules {
     Operand /= AwaitPostfix
     // `await load()?`: the `?` is for what was waited for.
+    /// Applies trailing suffixes to the result of waiting. `await load()?` means `(await load())?`.
     AwaitPostfix = Await Suffix*
     // A `(` starts the operand. Without the cut, `await (a, b)` would be tried again as a call.
+    /// Waits for a future and gives its value. Start the operand on the same line as `await`.
     Await = "await" (&"(" ^ value:AwaitedPostfix / !("." / "{") value:(Await / AwaitedPostfix))
+    /// The expression that supplies the future, including calls and member access up to the first standalone `?`.
     AwaitedPostfix = Primary (!"?" Suffix)*
 }

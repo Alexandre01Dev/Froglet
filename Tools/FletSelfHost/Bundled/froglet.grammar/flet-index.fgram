@@ -5,6 +5,8 @@ tokens { keywords "[" "?[" "]" ":" }
 rules {
     Suffix /= Index / Slice
     HeaderSuffix /= Index / Slice
+    /// Looks up an item by index or key. `items?[0]` gives `null` when `items` is null.
     Index = ("[" / "?[") index:Expression "]"
+    /// Selects a range with an exclusive end: `xs[1:4]` takes indices 1, 2 and 3. `xs[::2]` takes every other item.
     Slice = "[" start:Expression? ":" end:Expression? (":" step:Expression?)? "]"
 }

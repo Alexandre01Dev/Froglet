@@ -10,9 +10,14 @@ rules {
     open TypeHead
     open LeadingType
     Primary /= Lambda / ShortLambda
+    /// Defines an anonymous function with an optional result type: `fun(n: Int): Int { return n + 1 }`.
     Lambda = "fun" Parameters (":" type:Type)? (body:Block / LambdaBody)
+    /// Defines a function by placing parameters before an arrow: `n -> n + 1` or `(a, b) -> a + b`.
     ShortLambda = (LambdaName / "(" (LambdaParameter % ",")? ")") LambdaBody
+    /// A single parameter without parentheses. `ref x` lets the function write through the reference.
     LambdaName = "ref"? name:Name
+    /// One parameter in parentheses, optionally passed by reference or given a type, as in `(ref x: Int)`.
     LambdaParameter = "ref"? name:Name (":" (type:LeadingType / !TypeHead type:Type))?
+    /// Both arrows accept a result expression. Use `->` before a statement block, as in `x -> { print(x) }`.
     LambdaBody = "->" body:Block / ("=>" / "->" !"{") value:Expression
 }

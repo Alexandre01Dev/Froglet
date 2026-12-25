@@ -3,5 +3,6 @@ needs Expression, HeaderExpression, NEWLINE, Separators
 
 tokens { keywords "(" ")" "{" }
 rules {
+    /// A test before a block. Write `ready` or `(ready)`; use parentheses to keep braces inside the test.
     Condition = "(" test:Expression ")" &(Separators? "{") / test:HeaderExpression &(NEWLINE* "{")
 }

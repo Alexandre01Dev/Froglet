@@ -13,10 +13,16 @@ rules {
     ClassMember /= Invariant
     FunctionClause /= ContractClause
     // `requires amount > 0`, on the signature's line or on one of its own.
+    /// Adds an entry check (`requires`), a result check (`ensures`) or a named contract (`uses`) before the body.
     ContractClause = NEWLINE* ("requires" / "ensures" / "uses") condition:HeaderCondition ";"?
+    /// A condition before a function body. Lines may break around `implies`, `&&` and `||`.
     HeaderCondition = HeaderExpression (NEWLINE* ("implies" / "&&" / "||") NEWLINE* HeaderExpression)*
+    /// Declares a reusable check. With `contract Percent(p: Int) { p >= 0; p <= 100 }`, `Percent(n)` tests both bounds.
     Contract = "contract" name:Name &"(" ^ Parameters Separators? "{" Separators? (conditions:ContractLine % Separators Separators?)? "}"
+    /// One condition in a named contract. When a function uses the contract, an unlabeled line counts as `requires`.
     ContractLine = (("requires" / "ensures") &ContractCondition)? ContractCondition
+    /// Checks a condition such as `invariant this.balance >= 0` after constructors and instance methods.
     Invariant = "invariant" &ContractCondition condition:ContractCondition
+    /// A test inside a named contract or invariant. In `a implies b`, the check evaluates `b` only if `a` is true.
     ContractCondition = Expression (NEWLINE* ("implies" / "&&" / "||") NEWLINE* Expression)*
 }

@@ -5,6 +5,8 @@ tokens { keywords "export" as keyword }
 rules {
     Statement /= Export
     ModuleDeclaration /= ModuleExport
+    /// Makes a declaration available for import by other modules, as in `export const LIMIT = 7`.
     Export = "export" declaration:Statement
+    /// Exports a declaration that can appear only at file scope, such as `export store var shown: Bool = true`.
     ModuleExport = "export" declaration:ModuleDeclaration
 }

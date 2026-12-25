@@ -4,5 +4,7 @@ needs MossGap, MossBlock
 tokens { words "breakpoints" as keyword }
 rules {
     MossItem /= MossBreakpoints
+    /// List the minimum widths of successive ranges in increasing order: `breakpoints { compact: 0px; wide: 900px }`.
+    /// Without this block, `@compact`, `@medium` and `@wide` start at `0px`, `768px` and `1200px` respectively.
     MossBreakpoints = "breakpoints" MossGap body:MossBlock
 }

@@ -9,5 +9,7 @@ tokens {
     token MOSS_BAD_UNIT = /([0-9]+(\.[0-9]+)?|\.[0-9]+)[a-zA-Z]+/
 }
 rules {
+    /// A number such as `.5`, optionally signed with `-`. Attach the unit directly, as in `-2px`, `50%` or `0.2s`.
+    /// Units are `px`, `%`, `em`, `rem`, `vw`, `vh`, `ch`, `fr`, `ms`, `s`, `deg`, `rad` and `turn`.
     MossNumber = MOSS_SIGN? (MOSS_NUMBER / MOSS_DIMENSION)
 }

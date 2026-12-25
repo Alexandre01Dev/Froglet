@@ -7,5 +7,6 @@ tokens {
 }
 rules {
     Statement /= Interface
+    /// Declares methods that a type implements. List base interfaces after `:`, as in `interface Named: Printable`.
     Interface = "interface" name:Name (":" (bases:Type % "," ","?)?)? "{" Separators? (members:Function % Separators Separators?)? "}"
 }

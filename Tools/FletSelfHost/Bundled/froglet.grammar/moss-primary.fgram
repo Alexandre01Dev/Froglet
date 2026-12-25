@@ -2,9 +2,15 @@ needs MossNumber, MossGap, MossExpression, MOSS_NAME, MOSS_COLOR, MOSS_STRING
 
 tokens { keywords "(" ")" }
 rules {
+    /// Start a value with a number, name, colour, string, call or group. Use numeric values for arithmetic.
     MossPrimary = MossNumber / MossIdentifier / MossColor / MossString / MossParenthesized
+    /// Use a bare name for a keyword such as `flex` or a token such as `color.ink`.
     MossIdentifier = MOSS_NAME
+    /// Write a hex colour as `#abc` or `#1b2130`. For opacity, append one digit to the short form (`#abcf`)
+    /// or two to the long form (`#1b213080`).
     MossColor = MOSS_COLOR
+    /// Use double quotes for text such as `"SF Mono"`. Escape a quote with `\"` and a backslash with `\\`.
     MossString = MOSS_STRING
+    /// Evaluate one expression first: `(2px + 3px) * 2` gives `10px`.
     MossParenthesized = "(" MossGap inner:MossExpression MossGap ")"
 }
