@@ -1,0 +1,127 @@
+// `recover Line until NEWLINE` where the lines end their rule, `Room = "room" NAME NEWLINE Line*`: what the parser tries
+// to know that they are over. Not a port of a C# file.
+import Workbench.Declaration.{LanguageDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, OperatorsExpression, OperatorDeclaration};
+import Workbench.FgramChecks.{FgramChecks};
+
+/// A place in a rule: what may be read after it, there, and whether the rule may end there.
+class PlaceInRule {
+    var rule: String = "";
+    var after: List<GrammarExpression> = [];
+    var endsRule: Bool = false;
+
+    init(rule: String, after: List<GrammarExpression>, endsRule: Bool) {
+        this.rule = rule;
+        this.after = after;
+        this.endsRule = endsRule;
+    }
+
+    fun followedBy(first: GrammarExpression): PlaceInRule {
+        List<GrammarExpression> after = [first];
+        for (expression in this.after) {
+            after.add(expression);
+        }
+        return PlaceInRule(this.rule, after, this.endsRule);
+    }
+}
+
+/// Finds the repetitions that recover with nothing sure to stand after them, and what may.
+export class Following {
+    var language: LanguageDeclaration;
+    var checks: FgramChecks;
+    var repetitions: List<RepeatExpression> = [];
+    var places: List<PlaceInRule> = [];
+    /// Where each rule is read.
+    var readAt: Map<String, List<PlaceInRule>> = {};
+
+    init(language: LanguageDeclaration, checks: FgramChecks) {
+        this.language = language;
+        this.checks = checks;
+    }
+
+    /// The rules that hold such a repetition.
+    fun rulesToFill(): List<String> {
+        this.repetitions.clear();
+        this.places.clear();
+        this.readAt.clear();
+        List<String> found = [];
+        for (name in this.language.rules) {
+            Int before = this.repetitions.length;
+            this.visit(this.language.rules[name].body, PlaceInRule(name, List<GrammarExpression>(), true), false);
+            if (this.repetitions.length > before) {
+                found.add(name);
+            }
+        }
+        return found;
+    }
+
+    /// Gives each repetition what may follow it, in its rule and in those that read the rule at their own end.
+    fun fill() {
+        this.rulesToFill();
+        for (index in 0..this.repetitions.length) {
+            List<GrammarExpression> after = this.places[index].after[:];
+            Set<String> seen = Set<String>();
+            List<String> ended = [];
+            if (this.places[index].endsRule) {
+                ended.add(this.places[index].rule);
+            }
+            while (ended.length > 0) {
+                String rule = ended.pop();
+                if (seen.contains(rule)) {
+                    continue;
+                }
+                seen.add(rule);
+                for (place in this.readAt.get(rule) ?? List<PlaceInRule>()) {
+                    for (expression in place.after) {
+                        after.add(expression);
+                    }
+                    if (place.endsRule) {
+                        ended.add(place.rule);
+                    }
+                }
+            }
+            this.repetitions[index].after = after;
+        }
+    }
+
+    /// `isFollowed`: something that is there stands right after the expression, and the parser tries that.
+    fun visit(expression: GrammarExpression, place: PlaceInRule, isFollowed: Bool) {
+        if (expression is SequenceExpression sequence) {
+            for (index in 0..sequence.items.length) {
+                if (index + 1 == sequence.items.length) {
+                    this.visit(sequence.items[index], place, false);
+                    continue;
+                }
+                GrammarExpression next = sequence.items[index + 1];
+                GrammarExpression rest = SequenceExpression(sequence.items[index + 1:]);
+                PlaceInRule here = if (this.checks.isNullable(rest)) place.followedBy(rest) else PlaceInRule(place.rule, [rest], false);
+                this.visit(sequence.items[index], here, next is LookaheadExpression || !this.checks.isNullable(next));
+            }
+        } else if (expression is ChoiceExpression choice) {
+            for (alternative in choice.alternatives) {
+                this.visit(alternative, place, false);
+            }
+        } else if (expression is LabeledExpression labeled) {
+            this.visit(labeled.item, place, isFollowed && labeled.item is RepeatExpression);
+        } else if (expression is CutExpression rest) {
+            this.visit(rest.item, place, false);
+        } else if (expression is RepeatExpression repetition) {
+            if (repetition.unbounded && !isFollowed && this.language.recoveryFor(repetition.item) != null) {
+                this.repetitions.add(repetition);
+                this.places.add(place);
+            }
+            this.visit(repetition.item, if (repetition.unbounded) place.followedBy(repetition) else place, false);
+        } else if (expression is ReferenceExpression reference) {
+            List<PlaceInRule>? known = this.readAt.get(reference.name);
+            if (known == null) {
+                this.readAt[reference.name] = [place];
+            } else {
+                known.add(place);
+            }
+        } else if (expression is OperatorsExpression table) {
+            List<GrammarExpression> forms = table.operators.map(fun(operator_: OperatorDeclaration): GrammarExpression => operator_.form);
+            if (forms.length > 0) {
+                this.visit(table.operand, place.followedBy(ChoiceExpression(forms)), false);
+            }
+        }
+    }
+}

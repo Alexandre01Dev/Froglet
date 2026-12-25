@@ -204,7 +204,9 @@ something on each side of it.
 error, skips to `TOKEN` (included) and goes on with the next item, so one bad line does not hide the rest of the
 file. Without a `recover` line the first error ends the parse. A recovery is reported only when its error node is
 part of the final tree: a recovery tried inside an alternative that failed later says nothing about the file. A
-labelled repetition (`lines:Line*`) recovers as an unlabelled one does.
+labelled repetition (`lines:Line*`) recovers as an unlabelled one does. The items are over when what stands after them
+in the rule is there; when they end their rule, as in `Room = "room" name:NAME NEWLINE lines:Line*`, when what may follow
+the rule is: another `Room`, or the end of the file.
 
 ### 3.4 Annotations
 
@@ -292,6 +294,9 @@ include "statements.fgram" without "flet-while.fgram", "flet-for.fgram"
 - `Rule /= A / B` adds alternatives to a rule that another file may declare. They are tried before those of the rule's own
   `=`, in the order they are read: a general fallback stays last. With no `=` anywhere, the additions are the rule.
   Annotations go with the `=`.
+- `open Suffix`, in `rules`, says that other files add to `Suffix`: until one does, the rule is there and matches nothing, so
+  `Value = NAME Suffix*` is read alone. Several files may say it, and a `Suffix = …` closes it. These are the places where a
+  language is made to be extended.
 - The path is relative to the including file, written with `/`, and stays inside the project's folder (the language's own
   folder for a language with a manifest). When no such file exists, a plain file name is that of a piece shipped with
   frog (`Tools/FletSelfHost/Bundled/froglet.grammar/`); a shipped piece includes only shipped ones.
