@@ -117,7 +117,9 @@ In a `.fgram`:
 - definition and references follow `include` and `extends` in the grammars named by `project.pad` or `language.json` and in open
   grammars. They use unsaved edits to the pieces. With `include "show.fgram" { Value = Sum }`, `needs Value` in the piece leads
   to `Sum` in the grammar, and references to `Sum` include both sides of the binding. An `open` rule leads to its additions too.
-  Words, operator tables, operations and their parameters have definitions and references of their own;
+  Closing a piece restores the positions on disk. In a grammar on its own, a rule or token with a single declaration
+  is found directly in the current buffer's index. Words, operator tables, operations and their parameters have
+  definitions and references of their own;
 - rename follows rules, tokens, keywords, labels (in the annotations and templates too), kinds and modes in the current file;
 - completion offers what goes there: rules and tokens in a rule, the labels of the rule in its template, Froglet around them, the
   colours after `as`. On a `token` or `skip` line it offers the remaining conditions after `not`, and names of tokens from all

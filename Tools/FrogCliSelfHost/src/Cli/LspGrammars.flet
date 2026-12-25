@@ -175,8 +175,24 @@ fun shippedPath(source: FgramSource): String? {
     return if (readTextAlone(path) == source.text) path else null;
 }
 
+/// A single declaration in an ordinary, self-contained grammar is already in the editor's index. A piece, an
+/// extension or an operator table can give the same spelling a different meaning or further declarations.
+fun localDefinition(index: FgramIndex, path: String, offset: Int): ProjectHit? {
+    String text = index.source.toString();
+    if (text.contains("include") || text.contains("extends") || text.contains("operators") || text.contains("operations") ||
+            text.contains("needs") || text.contains("/=") || !index.blocks.any(block -> block.kind == "language")) {
+        return null;
+    }
+    List<FgramName> names = index.namesAt(offset);
+    if (names.length != 1 || (names[0].kind != FgramKind.Rule && names[0].kind != FgramKind.Token)) {
+        return null;
+    }
+    List<FgramName>? declarations = index.declared.get(names[0].key());
+    return if (declarations != null && declarations.length == 1) ProjectHit(path, index.source, declarations[0].span) else null;
+}
+
 /// Navigation in the grammars reads open pieces as typed. A file of the language still uses the saved grammar.
-export fun grammarPlaces(index: FgramIndex, path: String, offset: Int, documents: Map<String, LspDocument>, definitions: Bool, withDeclaration: Bool): List<ProjectHit> {
+export fun grammarPlaces(index: FgramIndex, path: String, offset: Int, documents: Map<String, LspDocument>, definitions: Bool, withDeclaration: Bool, standaloneGrammars: Map<String, Bool>): List<ProjectHit> {
     Map<String, String> open = {};
     for (uri in documents) {
         LspDocument doc = documents[uri];
@@ -184,7 +200,16 @@ export fun grammarPlaces(index: FgramIndex, path: String, offset: Int, documents
             open[doc.path] = doc.text;
         }
     }
+    // Only the absence of other manifest roots survives an edit. Never keep bindings, locations or a closed buffer.
+    ProjectHit? local = if (definitions && open.length == 1) localDefinition(index, path, offset) else null;
+    if (local != null && standaloneGrammars.containsKey(path)) {
+        return [local];
+    }
     Map<String, String> roots = grammarsFor(path, open);
+    if (local != null && (roots.length == 0 || (roots.length == 1 && roots.containsKey(path)))) {
+        standaloneGrammars[path] = true;
+        return [local];
+    }
     Bool standalone = !roots.containsKey(path);
     if (standalone) {
         roots[path] = getDirectoryName(path) ?? ".";

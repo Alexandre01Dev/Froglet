@@ -81,6 +81,8 @@ export class LspServer {
     var followed: List<String> = [];
     /// The names of the open grammars (grammarOf).
     var grammars: Map<String, FgramIndex> = {};
+    /// Open grammars for which the manifests name no other grammar. Other open buffers are checked at each request.
+    var standaloneGrammars: Map<String, Bool> = {};
     /// How the editor shows a completion that cannot be used struck out (LspEditing.CompletionAsked).
     var strikes = 0;
     /// Whether it shows the other places an error speaks of.
@@ -430,7 +432,7 @@ export class LspServer {
         }
         if (method == "textDocument/definition" || method == "textDocument/references" || method == "textDocument/documentHighlight") {
             Bool withDeclaration = method != "textDocument/references" || (boolMember(member(params, "context"), "includeDeclaration") ?? true);
-            List<ProjectHit> hits = grammarPlaces(index, doc.path, offset, this.documents, method == "textDocument/definition", withDeclaration);
+            List<ProjectHit> hits = grammarPlaces(index, doc.path, offset, this.documents, method == "textDocument/definition", withDeclaration, this.standaloneGrammars);
             if (method != "textDocument/documentHighlight") {
                 return this.locations(hits);
             }
@@ -592,6 +594,9 @@ export class LspServer {
                 this.markStale(doc);
             }
         }
+        if (this.standaloneGrammars.length > 0 && endsWithIgnoreCase(path, "froglet.fletproj")) {
+            this.standaloneGrammars.clear();
+        }
         if (endsWithIgnoreCase(path, ".pad") || endsWithIgnoreCase(path, ".lock") || getFileName(path) == "language.json") {
             this.languagesChanged();
         }
@@ -600,6 +605,7 @@ export class LspServer {
     /// A project may name other languages: the open files that are of one now are checked, and those that are of none any more have
     /// no diagnostics.
     fun languagesChanged() {
+        this.standaloneGrammars.clear();
         this.workspace.forgetLanguages();
         List<String> open = [];
         for (uri in this.documents) {
@@ -1209,6 +1215,7 @@ export class LspServer {
         LspDocument doc = found as LspDocument;
         this.documents.remove(doc.uri);
         this.grammars.remove(doc.uri);
+        this.standaloneGrammars.remove(doc.path);
         this.workspace.languageFiles.remove(doc.path);
         setOpenText(doc.path, null);
         List<String> next = [];

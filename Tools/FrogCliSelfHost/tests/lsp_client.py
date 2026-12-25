@@ -1900,6 +1900,8 @@ operations own { negate(n: Expression): Expression = "(-{n})" }
             r == [("base.fgram", 13, "Atom"), ("base.fgram", 17, "Atom"), ("calc.fgram", 4, "Atom"), ("show.fgram", 6, "Atom")], (p, r))
     program.close("show.fgram")
     del program.texts["show.fgram"]
+    p = program.places("definition", "calc.fgram", '"say"', delta=2)
+    c.check("closing the edited piece restores its declaration on disk", p == [("show.fgram", 2, '"show"')], p)
     p = program.places("references", "calc.fgram", "operators Sum", delta=11)
     c.check("closing a piece restores the references on disk", ("show.fgram", 5, "Value") in p, p)
     d = program.shown("sample.calc", program.open("sample.calc"))
@@ -1934,6 +1936,39 @@ operations own { negate(n: Expression): Expression = "(-{n})" }
         c.check("syntax errors in bundled core remain visible", errors and "FLW1000" in errors, errors)
     finally:
         program.client.stop()
+
+    # A local answer must not hide an override in a newly opened or newly registered parent.
+    base = 'language base { start = File }\nrules {\n    File = Item EOF\n    Item = "a"\n}\n'
+    parent = 'language child { start = File }\nextends "base.fgram"\nrules { Item = "b" }\n'
+    plain = "project local {\n    include std\n}\n"
+    program = Program(frog, work, "local-grammar", {
+        "project.pad": plain, "base.fgram": base, "child.fgram": parent, "extra.fgram": 'rules { Item /= "c" }\n',
+    })
+    program.open("base.fgram")
+
+    def item_at(label, *expected):
+        places = sorted(program.places("definition", "base.fgram", "Item EOF", delta=1))
+        c.check(label, places == sorted(expected), places)
+
+    local = ("base.fgram", 4, "Item")
+    override = ("child.fgram", 3, "Item")
+    item_at("a local rule in a grammar on its own", local)
+    program.edit("base.fgram", "\n" + base)
+    item_at("an unsaved local declaration moves", ("base.fgram", 5, "Item"))
+    program.edit("base.fgram", base + 'include "extra.fgram"\n')
+    item_at("an unsaved include adds another declaration", local, ("extra.fgram", 1, "Item"))
+    program.edit("base.fgram", base)
+    program.open("child.fgram")
+    item_at("opening a grammar adds its override", local, override)
+    program.edit("child.fgram", "\n" + parent)
+    item_at("the open override moves with its buffer", local, ("child.fgram", 4, "Item"))
+    program.close("child.fgram")
+    del program.texts["child.fgram"]
+    item_at("closing an unregistered parent leaves the local definition", local)
+    program.write("project.pad", plain.replace("}", '    languages { child = "child.fgram" }\n}'))
+    program.tell("project.pad", 2)
+    item_at("a newly registered parent also contributes its override", local, override)
+    program.client.stop()
 
 
 def check_token_conditions(c, frog, work):
