@@ -590,6 +590,8 @@ def run_checks(frog, repo, work):
     if c.passed != c.total and client.stderr:
         print("     server's standard error (last lines):\n       " + "\n       ".join(client.stderr[-15:]))
     check_modules(c, frog, work)
+    check_test_modules(c, frog, work)
+    check_result_profile(c, frog, work)
     check_places(c, frog, work)
     check_life(c, frog, work)
     check_languages(c, frog, work)
@@ -1018,6 +1020,108 @@ Body moved(
     Body body,
     double dt);
 """
+
+
+def check_test_modules(c, frog, work):
+    """Same import, same folder, different providers. Keep both clients of the module open."""
+    ordinary = "import mailer.{send};\nprint(send());\n"
+    test = "replace { mailer = fake }\n" + ordinary
+    real = "export fun send(): Int { return 1; }\n"
+    fake = "// Test mail.\nexport fun send(): Int { return 2; }\n"
+    entry = "mail_test.flet"
+    program = Program(frog, work, "providers", {
+        "project.pad": "project example {\n    include std\n}\n", "main.flet": ordinary, entry: test,
+        "mailer.flet": real, "fake.flet": fake, "mocks/one.flet": fake,
+        "inner/project.pad": "project inner {\n    include std\n}\n", "inner/main.flet": ordinary, "inner/mailer.flet": real,
+    })
+    program.open("main.flet")
+    d = program.errors(entry, program.open(entry))
+    c.check("a test with a replacement checks against its module", d == [], d)
+    program.open("inner/main.flet")
+
+    def points_to(name, needle, path, line, shown):
+        hits = program.ask("definition", name, needle, delta=1) or []
+        hover = program.hover(name, needle, delta=1)
+        c.check("definition and hover: %s %s -> %s:%d" % (name, needle, path, line),
+                len(hits) == 1 and same_uri(hits[0]["uri"], program.uri(path)) and
+                hits[0]["range"]["start"]["line"] == line - 1 and shown in hover, (hits, hover))
+
+    points_to("main.flet", "send()", "mailer.flet", 1, "*mailer.flet*")
+    points_to(entry, "send()", "fake.flet", 2, "*fake.flet*")
+    points_to(entry, "send}", "fake.flet", 2, "fun send(): Int")
+    points_to(entry, "mailer.", "fake.flet", 1, "*fake.flet*")
+    points_to(entry, "mailer =", "mailer.flet", 1, "*mailer.flet*")
+    points_to(entry, "fake }", "fake.flet", 1, "*fake.flet*")
+    points_to("inner/main.flet", "send()", "inner/mailer.flet", 1, "*mailer.flet*")
+    h = program.hover(entry, "replace", delta=2)
+    c.check("hover explains the scope of a test replacement", "same project" in h and "signatures" in h, h)
+    for prefix, wanted in [("rep", "replace"), ("replace{", "mailer"), ("replace { mailer = ", "fake"),
+                           ("replace { other = fake, ", "mailer"), ("replace { mailer = mocks.", "one")]:
+        program.edit(entry, prefix + "\n" + ordinary)
+        trigger = prefix[-1] if prefix[-1] in "{ ." else None
+        context = {"triggerKind": 2, "triggerCharacter": trigger} if trigger else {"triggerKind": 1}
+        result = program.ask("completion", entry, prefix, delta=len(prefix), context=context) or {}
+        got = labels(result.get("items", []))
+        c.check("only project modules in a test header: " + prefix, wanted in got and "inner.mailer" not in got, got)
+    program.edit(entry, test.replace("fake", "mocks.one"))
+    points_to(entry, "one }", "mocks/one.flet", 1, "*one.flet*")
+    points_to(entry, "send()", "mocks/one.flet", 2, "*one.flet*")
+    for explicit in [test.replace("{send};", "{send} from mailer;"), "use mailer mailer;\n" + test]:
+        program.edit(entry, explicit)
+        points_to(entry, "send()", "mailer.flet", 1, "*mailer.flet*")
+    program.edit(entry, test.replace("import mailer.{send};", "include mailer as m;").replace("print(send", "print(m.send"))
+    points_to(entry, "send()", "fake.flet", 2, "*fake.flet*")
+    program.edit(entry, test)
+    program.open("fake.flet")
+    program.edit("fake.flet", "\n" + fake.replace("send()", "send(count: Int)").replace("return 2", "return count"))
+    points_to(entry, "send()", "fake.flet", 3, "count: Int")
+    d = program.errors_now(entry)
+    c.check("an unsaved edit of the provider breaks the test's import contract", "FLET1764" in (d or []), d)
+    points_to("main.flet", "send()", "mailer.flet", 1, "*mailer.flet*")
+    program.edit(entry, ordinary)
+    points_to(entry, "send()", "mailer.flet", 1, "*mailer.flet*")
+    for name, after in [("main.flet", ""), (entry, "import mailer.{send};")]:
+        items = labels(program.offered(name, after, "\nrep|\n"))
+        c.check("replace is offered only at the head of a test: " + name, "replace" not in items, items)
+    d = program.shown(entry, program.edit(entry, test.replace("mailer =", "maielr =")))
+    c.check("an unused replacement is underlined at the role", any(e[:3] == ("FLET1763", 1, "maielr") for e in d or []), d)
+    program.client.stop()
+
+
+def check_result_profile(c, frog, work):
+    """The built-in profile, its diagnostics and the fixes carried by the server's own diagnostics."""
+    pad = "project.pad"
+    save = "fun save(): Result<Int, String> { return Ok(1); }\n"
+    name = "save.flet"
+    program = Program(frog, work, "results", {
+        pad: "project results {\n    include std\n    features { flint.results = [declarative] }\n}\n",
+        name: save + "fun run(): Result<Int, String> {\n    save();\n    return Ok(1);\n}\n",
+    })
+    program.open(pad)
+    h = program.hover(pad, "flint.results", delta=8)
+    c.check("project.pad: flint.results explains FLINT1006", "FLINT1006" in h and "Result" in h, h)
+    manifest = program.texts[pad]
+    program.edit(pad, manifest.replace("flint.results = [declarative]", ""))
+    for needle, typed, wanted in [("features { ", "|", "flint.results"), ("features { ", "flint.|", "results"),
+                                  ("project results {", " |", None)]:
+        items = program.offered(pad, needle, typed)
+        writes = {i["label"]: i.get("insertText") for i in items}
+        c.check("project.pad completion after " + needle + typed,
+                (writes.get(wanted) == wanted + " = [declarative]" if wanted else "flint.results" not in writes), writes)
+    program.edit(pad, manifest)
+    for text, code, edit, preferred in [(None, "FLINT1006", "save()?;", False),
+                                        (save + "var _ = save();\nvar _ = save();\n", "FLET1201", "_ = save();", True),
+                                        (save + "const _ = save();\nvar _ = save();\n", "FLET1201", None, False)]:
+        since = program.open(name) if text is None else program.edit(name, text)
+        found = program.client.diagnostics(program.uri(name), since) or []
+        ds = [d for d in found if d["code"] == code]
+        actions = program.client.request("textDocument/codeAction", {"textDocument": {"uri": program.uri(name)},
+            "range": ds[0]["range"] if ds else {}, "context": {"diagnostics": ds}}).get("result") or []
+        edits = [(e["newText"], a.get("isPreferred", False)) for a in actions for e in
+                 a.get("edit", {}).get("changes", {}).get(program.uri(name), [])]
+        c.check("%s: %s" % (code, edit or "no assignment to const _"), len(ds) == 1 and
+                ((edit, preferred) in edits if edit else not edits), (found, edits))
+    program.client.stop()
 
 
 def check_places(c, frog, work):
