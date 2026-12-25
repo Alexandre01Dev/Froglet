@@ -1,0 +1,135 @@
+// Compiler tokens for the compiled froglet.fgram. The grammar supplies token boundaries and keeps the
+// source intact. Decoding a value (including a number that overflows) belongs to Froglet.
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Host.Numbers.{tryParseInt};
+import Lexing.Lexer.{Lexer};
+import Syntax.SyntaxFacts.{SyntaxFacts};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Text.SourceText.{SourceText};
+import Workbench.CompiledGrammar.{CompiledGrammar};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.FastLexer.{FastTokens};
+
+/// Built once per compiled Froglet grammar. A fixed spelling has the same kind and value at every occurrence.
+export class FrogletVocabulary {
+    var grammar: CompiledGrammar;
+    var fixed: List<SyntaxToken?> = [];
+
+    init(grammar: CompiledGrammar) {
+        this.grammar = grammar;
+        if (!grammar.isUsable || grammar.language.id != "froglet") {
+            throw Error("Grammar", "Expected the compiled Froglet grammar.");
+        }
+        this.fixed.add(SyntaxToken(SyntaxKind.EndOfFileToken, 0, ""));
+        for (i in 1..grammar.kindNames.length) {
+            String text = grammar.kindTexts[i];
+            String name = grammar.kindNames[i];
+            if (text == "" || name == "STRING_START" || name == "STRING_END" || name == "HOLE_START" || name == "STRING_DOLLAR") {
+                this.fixed.add(null);
+                continue;
+            }
+            Lexer lexer = Lexer(SourceText.from(text, "word.flet"));
+            SyntaxToken token = lexer.lex();
+            this.fixed.add(if (token.text == text && lexer.diagnostics.items.length == 0) token else null);
+        }
+    }
+}
+
+/// Read a token by its index in the flat tree. `next` skips the contents of a quoted interpolation,
+/// which are carried by the compiler token itself. Null asks the caller to use the ordinary reader.
+export class FrogletTokens {
+    var source: SourceText;
+    var tokens: FastTokens;
+    var vocabulary: FrogletVocabulary;
+    var diagnostics: DiagnosticBag;
+    var next: Int = 0;
+    private var text: String;
+
+    init(vocabulary: FrogletVocabulary, source: SourceText, tokens: FastTokens) {
+        this.vocabulary = vocabulary;
+        this.source = source;
+        this.diagnostics = DiagnosticBag();
+        this.text = source.toString();
+        this.tokens = tokens;
+    }
+
+    fun at(index: Int): SyntaxToken? {
+        var kind = this.tokens.kinds[index];
+        var start = this.tokens.starts[index];
+        this.next = index + 1;
+        SyntaxToken? fixed = this.vocabulary.fixed[kind];
+        if (fixed != null) { return SyntaxToken(fixed.kind, start, fixed.text, fixed.value); }
+
+        var end = this.tokens.ends[index];
+        var name = this.vocabulary.grammar.kindNames[kind];
+        if (name == "IDENT" || name == "GENERATED_NAME") {
+            var word = this.text.substring(start, end - start);
+            return SyntaxToken(SyntaxFacts.getKeywordKind(word), start, word);
+        }
+        if (name == "NUMBER") {
+            var digits = this.text.substring(start, end - start);
+            if (digits.indexOf(".") < 0) {
+                Int? value = tryParseInt(digits);
+                if (value != null) { return SyntaxToken(SyntaxKind.NumberToken, start, digits, value); }
+            }
+        } else if (name == "STRING") {
+            var quoted = this.text.substring(start, end - start);
+            if (quoted.indexOf("\\") < 0) {
+                return SyntaxToken(SyntaxKind.StringToken, start, quoted, quoted.substring(1, end - start - 2));
+            }
+        } else if (name == "STRING_START") {
+            // Match the grammar's closing quote, including nested strings inside holes.
+            var depth = 1;
+            while (depth > 0) {
+                if (this.next >= this.tokens.count() - 1) { return null; }
+                var nested = this.vocabulary.grammar.kindNames[this.tokens.kinds[this.next]];
+                if (nested == "STRING_START") { depth += 1; }
+                if (nested == "STRING_END") { depth -= 1; }
+                this.next += 1;
+            }
+            end = this.tokens.ends[this.next - 1];
+        } else if (name != "UNIT_NUMBER" && name != "PERCENTAGE") {
+            return null;
+        }
+        // Reuse the compiler's normalization, escapes, interpolation depth and diagnostic spans.
+        Lexer decoder = Lexer.range(this.source, start, end);
+        SyntaxToken result = if (name == "STRING" || name == "STRING_START") decoder.lexString() else decoder.lexNumber();
+        if (start + result.text.length != end) { return null; }
+        this.diagnostics.addRange(decoder.diagnostics.items);
+        return result;
+    }
+
+    /// One NEWLINE in the grammar can cover several blank lines, including indentation.
+    fun all(): List<SyntaxToken>? {
+        if (this.source.filePath.toLower().endsWith(".fletx")) { return null; }
+        List<SyntaxToken> made = [];
+        var codes = this.source.codeUnits();
+        var index = 0;
+        while (index < this.tokens.count()) {
+            if (this.vocabulary.grammar.kindNames[this.tokens.kinds[index]] == "NEWLINE") {
+                var pos = this.tokens.starts[index];
+                var end = this.tokens.ends[index];
+                while (pos < end) {
+                    var code = codes[pos];
+                    if (code == 13 && pos + 1 < end && codes[pos + 1] == 10) {
+                        made.add(SyntaxToken(SyntaxKind.NewLineToken, pos, "\r\n"));
+                        pos += 2;
+                        continue;
+                    }
+                    if (code == 10 || code == 13) {
+                        made.add(SyntaxToken(SyntaxKind.NewLineToken, pos, if (code == 10) "\n" else "\r"));
+                    }
+                    pos += 1;
+                }
+                index += 1;
+            } else {
+                SyntaxToken? token = this.at(index);
+                if (token == null) { return null; }
+                made.add(token);
+                index = this.next;
+            }
+        }
+        return made;
+    }
+}

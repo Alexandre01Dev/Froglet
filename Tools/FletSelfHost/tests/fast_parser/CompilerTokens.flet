@@ -1,0 +1,162 @@
+// Compare the objects consumed by the compiler. The grammar token comparison in Same.flet also checks
+// trivia, labels and the pieces of interpolated strings before they are grouped into compiler tokens.
+import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Host.Files.{readAllText, FileText};
+import Lexing.Lexer.{Lexer};
+import Lexing.UnitLiteralTokenValue.{UnitLiteralTokenValue};
+import Lexing.InterpolatedStringTokenValue.{InterpolatedStringTokenValue, InterpolatedStringTokenPart, InterpolatedStringExpressionTokenPart, InterpolatedStringTextTokenPart};
+import Parsing.FrogletTokens.{FrogletVocabulary, FrogletTokens};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
+import Workbench.CompiledGrammar.{CompiledGrammar};
+import Workbench.FastLexer.{lexFast};
+import Workbench.TextTools.{splitAt};
+include std.env as env;
+
+fun sameValue(a: Any?, b: Any?): Bool {
+    if (a == null || b == null) { return a == b; }
+    if (a is UnitLiteralTokenValue x) {
+        if (b is UnitLiteralTokenValue y) {
+            return x.unit == y.unit && x.dimension == y.dimension && x.originalValue == y.originalValue &&
+                x.normalizedValue == y.normalizedValue;
+        }
+        return false;
+    }
+    if (a is InterpolatedStringTokenValue left) {
+        if (b is InterpolatedStringTokenValue right) {
+            if (left.parts.length != right.parts.length) { return false; }
+            for (i in 0..left.parts.length) {
+                var part = left.parts[i];
+                var other = right.parts[i];
+                if (part.span.start != other.span.start || part.span.length != other.span.length) { return false; }
+                if (part is InterpolatedStringTextTokenPart text) {
+                    if (other is InterpolatedStringTextTokenPart read) {
+                        if (text.value == read.value) { continue; }
+                    }
+                } else if (part is InterpolatedStringExpressionTokenPart hole) {
+                    if (other is InterpolatedStringExpressionTokenPart value) {
+                        if (hole.expressionSpan.start == value.expressionSpan.start && hole.expressionSpan.length == value.expressionSpan.length &&
+                            difference(hole.tokens, value.tokens) == "") { continue; }
+                    }
+                }
+                return false;
+            }
+            return true;
+        }
+        return false;
+    }
+    return typeOf(a) == typeOf(b) && a == b;
+}
+
+fun difference(expected: List<SyntaxToken>, got: List<SyntaxToken>): String {
+    for (i in 0..expected.length) {
+        var a = expected[i];
+        if (i >= got.length) { return "missing token ${i} at ${a.position}"; }
+        var b = got[i];
+        if (a.position != b.position || a.kind != b.kind || a.text != b.text || !sameValue(a.value, b.value)) {
+            return "token ${i}: expected ${a.kind} '${a.text}' at ${a.position} (${a.value}), got ${b.kind} '${b.text}' at ${b.position} (${b.value})";
+        }
+    }
+    return if (expected.length == got.length) "" else "extra token ${expected.length}";
+}
+
+class TokenCheck {
+    var vocabulary: FrogletVocabulary;
+    var total: Int = 0;
+    init(grammar: CompiledGrammar) { this.vocabulary = FrogletVocabulary(grammar); }
+
+    fun controls() {
+        SourceText source = SourceText.from("1", "one.flet");
+        var tokens = lexFast(this.vocabulary.grammar, source);
+        if (tokens == null) { throw Error("Parity", "missing control tokens"); }
+        var actual = FrogletTokens(this.vocabulary, source, tokens).all();
+        if (actual == null) { throw Error("Parity", "missing control objects"); }
+        var expected = Lexer(source).lexAll();
+        actual[0].value = 2;
+        if (difference(expected, actual) == "") { throw Error("Parity", "missed a changed value"); }
+        actual[0].value = 1;
+        actual[0].position += 1;
+        if (difference(expected, actual) == "") { throw Error("Parity", "missed a shifted number"); }
+        if (FrogletTokens(this.vocabulary, SourceText.from("1", "one.fletx"), tokens).all() != null) {
+            throw Error("Parity", "markup needs its own conversion");
+        }
+        var open = SourceText.from("\"\${x}", "unclosed.flet");
+        var incomplete = lexFast(this.vocabulary.grammar, open);
+        if (incomplete != null && FrogletTokens(this.vocabulary, open, incomplete).all() != null) {
+            throw Error("Parity", "an unfinished interpolation should defer");
+        }
+    }
+
+    fun compare(path: String, text: String, code: String = "") {
+        SourceText source = SourceText.from(text, path);
+        var tokens = lexFast(this.vocabulary.grammar, source);
+        if (tokens == null) { throw Error("Parity", path + ": no grammar tokens"); }
+        var reader = FrogletTokens(this.vocabulary, source, tokens);
+        var got = reader.all();
+        if (got == null) { throw Error("Parity", path + ": compiler token conversion stopped at ${reader.next}"); }
+        var lexer = Lexer(source);
+        var expected = lexer.lexAll();
+        String error = difference(expected, got);
+        if (error != "") { throw Error("Parity", path + ": " + error); }
+        var errors = lexer.diagnostics.items;
+        if (errors.length != reader.diagnostics.count() || errors.length != (if (code == "") 0 else 1)) {
+            throw Error("Parity", path + ": diagnostic counts ${errors.length} and ${reader.diagnostics.count()}");
+        }
+        for (i in 0..errors.length) {
+            var a = errors[i];
+            var b = reader.diagnostics.items[i];
+            if (a.code != code || a.code != b.code || a.message != b.message || a.filePath != b.filePath ||
+                a.span.start != b.span.start || a.span.length != b.span.length || a.position.line != b.position.line ||
+                a.position.column != b.position.column || a.severity != b.severity || a.origin != b.origin) {
+                throw Error("Parity", path + ": ${a.code} ${a.message} vs ${b.code} ${b.message}");
+            }
+        }
+        this.total += expected.length;
+    }
+}
+
+fun load(path: String): String {
+    var file = readAllText(path);
+    if (file == null) { throw Error("Parity", "cannot read " + path); }
+    return file.text;
+}
+
+export fun checkCompilerTokens(grammar: CompiledGrammar, cases: String) {
+    TokenCheck check = TokenCheck(grammar);
+    check.controls();
+    check.compare("empty.flet", "");
+    check.compare("lines.flet", "\r\n  \n\t\r \r\n// comment\r\n/*\r\n*/\n   ");
+    check.compare("words.flet", "true false null this super record async match __name café \"\" \"\\t\\n\" \"🐸\"");
+    check.compare("numbers.flet", "0 1.0 3px 4% 4%3 4%(2) 1.25s 250ms 1min 45deg 0.5turn 3rad 9223372036854775807");
+    check.compare("nested.flet", "print(\"a\${f(\"b\${x}\", { c: 1 })}d\")");
+    check.compare("overflow.flet", "// above Int\nprint(9223372036854775808)", "FLET1002");
+    check.compare("unit-overflow.flet", "9223372036854775808px", "FLET1002");
+    check.compare("hole-overflow.flet", "\"\${9223372036854775808}\"", "FLET1002");
+    var name = "";
+    List<String> lines = [];
+    for (line in splitAt(load(cases + "/accepted.cases") + "\n==== ", 10)) {
+        if (!line.startsWith("==== ")) { lines.add(line); continue; }
+        if (name != "") { check.compare(name, lines.join("\n") + "\n"); }
+        name = line.substring(5);
+        lines = List<String>();
+    }
+    print("compiler tokens: ${check.total} in fixtures");
+    String list = env.get("PROOF_LIST") ?? "";
+    if (list == "") { return; }
+    String input = env.get("PROOF_INPUT") ?? "";
+    Int before = check.total;
+    var count = 0;
+    for (line in splitAt(load(list), 10)) {
+        String path = line.trim();
+        if (path == "") { continue; }
+        check.compare(path, load(input + "/" + path));
+        print("ok\t" + path);
+        count += 1;
+    }
+    if (count == 0) { throw Error("Parity", "empty list " + list); }
+    print("compiler tokens: ${check.total - before} in ${count} files");
+}
