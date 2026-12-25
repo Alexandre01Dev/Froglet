@@ -125,11 +125,18 @@ export fun lexFast(grammar: CompiledGrammar, source: SourceText): FastTokens? {
             brackets = grammar.brackets[kind];
             open = 0;
         } else if (action == 5) {
+            TokenDeclaration opener = grammar.kindTokens[kind] as TokenDeclaration;
+            Int stop = simpleHole(codes, at, opener.until ?? "", starts, ends);
+            if (stop >= 0) {
+                kinds.add(grammar.targets[kind]);
+                at = stop;
+                continue;
+            }
             if (slow == null) {
                 slow = WorkbenchLexer(grammar.language, source, List<WorkbenchDiagnostic>());
             }
             List<WorkbenchToken> read = [];
-            at = (slow as WorkbenchLexer).readFroglet(grammar.kindTokens[kind] as TokenDeclaration, at, read);
+            at = (slow as WorkbenchLexer).readFroglet(opener, at, read);
             if ((slow as WorkbenchLexer).diagnostics.length > 0) {
                 return null;
             }
@@ -151,6 +158,50 @@ export fun lexFast(grammar: CompiledGrammar, source: SourceText): FastTokens? {
     starts.add(size);
     ends.add(size);
     return lexed;
+}
+
+/// Short embedded expressions only need their trimmed bounds. These delimiters stand alone outside strings,
+/// comments and `?` operators. Leave those and longer texts to readFroglet without writing any bounds.
+fun simpleHole(codes: List<Int>, start: Int, until: String, starts: List<Int>, ends: List<Int>): Int {
+    Int closing = if (until == ";") 59 else if (until == ":") 58 else if (until == "}") 125 else -1;
+    if (closing < 0) {
+        return -1;
+    }
+    var depth: Int = 0;
+    var first: Int = start;
+    var last: Int = start;
+    Int limit = min(codes.length, start + 128);
+    for (at in start..limit) {
+        Int c = codes[at];
+        if (c == 32 || c == 9) {
+            if (first == at) {
+                first += 1;
+            }
+            continue;
+        }
+        if (c == closing && depth == 0) {
+            if (first >= last) {
+                return -1;
+            }
+            starts.add(first);
+            ends.add(last);
+            return at;
+        }
+        if (c < 32 || c > 126 || c == 34 || c == 47 || c == 63) {
+            return -1;
+        }
+        if (c == 40 || c == 91 || c == 123) {
+            depth += 1;
+        }
+        if (c == 41 || c == 93 || c == 125) {
+            depth -= 1;
+            if (depth < 0) {
+                return -1;
+            }
+        }
+        last = at + 1;
+    }
+    return -1;
 }
 
 /// The kind of the token at a place where the tokens must be read one by one, 0 when there is none.
