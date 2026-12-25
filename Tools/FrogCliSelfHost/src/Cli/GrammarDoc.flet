@@ -1,0 +1,275 @@
+// `frog doc x.fgram`: write only after the grammar and every marked example have passed.
+import Cli.CliArgs.{CliArguments};
+import Cli.GrammarExamples.{GrammarExamples};
+import Cli.Json.{JsonValue};
+import Cli.JsonTree.{jsonObject, jsonList, jsonText, jsonNumber, jsonTexts, jsonIndented, putJson};
+import Cli.Said.{counted, sayRefused, sayUsage};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Hosting.FletPlatforms.{targetNames};
+import Host.Files.{createFolder, readTextAlone, writeAllText};
+import Host.FileSystem.{combine, fileExists, getDirectoryName, getFullPath};
+import ProjectSystem.FletModularity.{FletModularity};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings, FletSyntaxSetting};
+import Workbench.Catalog.{WorkbenchLanguageEntry, readLanguageEntry};
+import Workbench.Declaration.{LanguageDeclaration, OperationDeclaration};
+import Workbench.FgramAssembler.{readFgram, FgramDetails};
+import Workbench.FgramDocs.{GrammarPage, GrammarItem};
+import Workbench.FgramReader.{FgramReading, FgramProblem};
+import Workbench.FgramSource.{FgramSource};
+import Workbench.TextTools.{splitAt};
+import Workbench.WorkbenchLexer.{WorkbenchCodes};
+include std.cli as cli;
+
+/// `frog doc tally.fgram [--json] [--output path] [--check]`.
+export fun grammarDoc(args: CliArguments): Int {
+    if (args.positionals.length != 1) {
+        return sayUsage("doc", "frog doc language.fgram [--json] [--output path] [--check]");
+    }
+    String file = args.positionals[0];
+    String path = getFullPath(file);
+    String folder = getDirectoryName(path) ?? "";
+    String? text = readTextAlone(path);
+    if (text == null) { return sayRefused("Cannot read '${file}'."); }
+    FletSyntaxSettings settings = FletSyntaxSettings.discover(path, DiagnosticBag());
+    String project = settings.projectDirectory ?? folder;
+    List<String> extensions = [];
+    for (extension in settings.modularity.languages) {
+        if (getFullPath(combine(project, settings.modularity.languages[extension])) == path) { extensions.add(extension); }
+    }
+    // Only a grammar the project actually declares has the project's wider include boundary.
+    String root = if (extensions.length == 0) folder else project;
+    if (extensions.length == 0) {
+        WorkbenchLanguageEntry? entry = readLanguageEntry(combine(folder, "language.json"));
+        if (entry != null && entry.grammarPath == path) { extensions = entry.extensions; }
+    }
+    FgramDetails details = FgramDetails();
+    FgramReading reading = readFgram(text, path, folder, extensions, root, details);
+    LanguageDeclaration? language = reading.declaration;
+    if (language == null) {
+        for (problem in reading.problems) {
+            String where = if (problem.file == "") file else problem.file;
+            cli.eprint("error ${WorkbenchCodes.declaration}: ${where}:${problem.line}:${problem.column}: ${problem.message}");
+        }
+        return 1;
+    }
+    for (setting in settings.entries) {
+        if (setting.deny && (setting.name == language.id || extensions.contains("." + setting.name))) {
+            cli.eprint("error FLET1759: language '${language.id}' is disabled by the project.");
+            return 1;
+        }
+    }
+    GrammarPage page = GrammarPage(reading, details);
+    GrammarExamples examples = GrammarExamples(language);
+    for (source in page.comments) {
+        Map<Int, String> lines = page.comments[source];
+        for (line in lines) {
+            examples.checkComment(lines[line], source, line);
+            if (examples.problem != "") { return refused(examples.problem); }
+        }
+    }
+    String? output = args.getValue("output");
+    Bool json = args.hasFlag("json");
+    if (args.hasFlag("check")) {
+        if (page.missing.length > 0) {
+            for (name in page.missing) { refused("missing /// for: " + name); }
+            return 1;
+        }
+        if (output == null && !json) {
+            print(language.id + ": " + counted(page.forms.length, "form", "forms") + ", " +
+                counted(page.operators.length, "operator", "operators") + ", " + exampleSummary(examples) + ".");
+            return 0;
+        }
+    }
+    if (output == null) {
+        cli.writeText(if (json) model(page, examples) else markdown(page, examples));
+        return 0;
+    }
+    String target = getFullPath(output);
+    if (json || target.toLower().endsWith(".md")) {
+        if (target.toLower().endsWith(".fgram") || fileExists(target)) {
+            return sayRefused("Choose a new documentation file as --output.");
+        }
+        if (!writeAllText(target, if (json) model(page, examples) else markdown(page, examples))) { return sayRefused("Cannot write '${output}'."); }
+    } else {
+        String index = combine(target, "index.md");
+        String data = combine(target, "grammar.json");
+        if (fileExists(index) || fileExists(data)) { return sayRefused("Choose a folder without index.md or grammar.json."); }
+        if ((!fileExists(target) && !createFolder(target)) || !writeAllText(data, model(page, examples)) || !writeAllText(index, markdown(page, examples))) {
+            return sayRefused("Cannot write documentation in '${output}'.");
+        }
+    }
+    print("Wrote ${output}.");
+    return 0;
+}
+
+fun refused(message: String): Int {
+    cli.eprint("error ${WorkbenchCodes.declaration}: ${message}");
+    return 1;
+}
+
+fun exampleSummary(examples: GrammarExamples): String {
+    return counted(examples.count, "example", "examples") + " compiled, " +
+        counted(examples.compared, "output", "outputs") + " checked statically";
+}
+
+fun formsOf(language: LanguageDeclaration): List<String> {
+    List<String> forms = [];
+    if (language.module) { forms.add("module"); }
+    if (language.embedded) { forms.add("embedded"); }
+    return forms;
+}
+
+fun items(entries: List<GrammarItem>, samples: Map<String, String>): JsonValue {
+    JsonValue list = jsonList();
+    for (entry in entries) {
+        JsonValue item = jsonObject();
+        putJson(item, "name", jsonText(entry.name));
+        putJson(item, "shape", jsonText(entry.shape));
+        putJson(item, "doc", jsonText(entry.doc));
+        putJson(item, "origins", jsonTexts(entry.origins));
+        if (entry.mode != "") {
+            putJson(item, "mode", jsonText(entry.mode));
+            putJson(item, "use", jsonText(entry.category));
+        }
+        if (entry.table != "") {
+            putJson(item, "table", jsonText(entry.table));
+            putJson(item, "priority", jsonNumber(entry.priority));
+            putJson(item, "fixity", jsonText(entry.fixity));
+        }
+        if (entry.result != "") { putJson(item, "result", jsonText(entry.result)); }
+        if (entry.lowering != "") { putJson(item, "lowering", jsonText(entry.lowering)); }
+        if (entry.calls.length > 0) { putJson(item, "calls", jsonTexts(entry.calls)); }
+        if (samples.containsKey(entry.name)) { putJson(item, "example", jsonText(samples[entry.name])); }
+        list.items.add(item);
+    }
+    return list;
+}
+
+fun model(page: GrammarPage, examples: GrammarExamples): String {
+    LanguageDeclaration language = page.language;
+    JsonValue root = jsonObject();
+    putJson(root, "format", jsonText("frog-grammar-doc/1"));
+    putJson(root, "language", jsonText(language.id));
+    putJson(root, "version", jsonText(language.version));
+    putJson(root, "doc", jsonText(page.summary));
+    putJson(root, "start", jsonText(language.start));
+    putJson(root, "layout", jsonText(if (language.keepsLayout) "source" else "tokens"));
+    putJson(root, "extensions", jsonTexts(language.extensions));
+    putJson(root, "accepts", jsonTexts(formsOf(language)));
+    putJson(root, "pieces", jsonTexts(page.pieces));
+    putJson(root, "words", items(page.words, {}));
+    putJson(root, "forms", items(page.forms, examples.samples));
+    putJson(root, "operators", items(page.operators, examples.samples));
+    putJson(root, "operations", items(page.operations, {}));
+    putJson(root, "types", jsonTexts(page.types));
+    putJson(root, "imports", jsonTexts(page.imports));
+    putJson(root, "checks", jsonTexts(page.checks));
+    putJson(root, "compilerTargets", jsonTexts(targetNames()));
+    putJson(root, "undocumented", jsonTexts(page.missing));
+    putJson(root, "examplesCompiled", jsonNumber(examples.count));
+    putJson(root, "outputsChecked", jsonNumber(examples.compared));
+    return jsonIndented(root, false) + "\n";
+}
+
+fun code(raw: String): String {
+    String text = raw.replace("\n", "\\n").replace("\r", "\\r");
+    if (!text.contains("`")) { return "`" + text + "`"; }
+    var ticks = "``";
+    while (text.contains(ticks)) { ticks += ticks; }
+    return ticks + " " + text + " " + ticks;
+}
+
+// Keep code fences and inline code. Treat prose from the grammar as text, including HTML and image links.
+fun prose(text: String): String {
+    List<String> lines = [];
+    var fenced = false;
+    for (line in splitAt(text, 10)) {
+        if (line.trim().startsWith("```")) {
+            if (fenced && line.trim().replace("`", "") == "") { fenced = false; }
+            else if (!fenced && !line.trim().substring(3).contains("`")) { fenced = true; }
+            lines.add(line.trim().replace("<", "&lt;").replace("[", "&#91;"));
+        } else if (fenced) { lines.add(line); }
+        else { lines.add(line.replace("&", "&amp;").replace("<", "&lt;").replace("[", "&#91;")); }
+    }
+    if (fenced) { lines.add("```"); }
+    return lines.join("\n");
+}
+
+fun wordHeading(category: String): String {
+    return match (category) {
+        "keyword" => "Keywords", "contextual" => "Contextual words", "operator" => "Operators", "comment" => "Comments",
+        "number" => "Numbers", "string" => "Strings", "type" => "Types", "literal" => "Literals", "skipped" => "Skipped text",
+        _ => "Tokens marked " + code(category)
+    };
+}
+
+fun listOf(lines: List<String>, heading: String, values: List<String>) {
+    if (values.length == 0) { return; }
+    lines.add("## " + heading + "\n");
+    for (value in values) { lines.add("- " + code(value)); }
+    lines.add("");
+}
+
+fun describe(lines: List<String>, entry: GrammarItem, page: GrammarPage, examples: GrammarExamples) {
+    if (entry.doc != "") { lines.add(prose(entry.doc) + "\n"); }
+    String? sample = examples.samples.get(entry.name);
+    if (sample != null && !entry.doc.contains("```" + page.language.id)) { lines.add("Example: " + code(sample) + "\n"); }
+    if (entry.lowering != "") { lines.add("Lowering: " + code(entry.lowering) + "\n"); }
+    for (name in entry.calls) {
+        OperationDeclaration operation = page.details.operations[name];
+        // An operation's examples and long descriptions appear once, under Operations.
+        String text = page.comment(operation.source, operation.at);
+        if (text.length > 512 || text.contains("\n")) { text = ""; }
+        lines.add(code(operation.fullSignature()) + (if (text == "") "" else " — " + prose(text)) + "\n");
+    }
+    if (entry.origins.length > 0) { lines.add("Source: " + code(entry.origins.join(", ")) + "\n"); }
+}
+
+fun markdown(page: GrammarPage, examples: GrammarExamples): String {
+    LanguageDeclaration language = page.language;
+    List<String> lines = ["# " + language.id + "\n"];
+    if (page.summary != "") { lines.add(prose(page.summary) + "\n"); }
+    lines.add("Version " + code(language.version) + " · " + formsOf(language).join(", ") + " · start " + code(language.start) +
+        " · layout " + code(if (language.keepsLayout) "source" else "tokens") + "\n");
+    if (language.extensions.length > 0) { lines.add("Files: " + code(language.extensions.join(", ")) + "\n"); }
+    if (page.pieces.length > 0) { lines.add("Pieces: " + code(page.pieces.join(", ")) + "\n"); }
+    lines.add("## Words\n");
+    Map<String, List<String>> groups = {};
+    for (word in page.words) {
+        if (!groups.containsKey(word.category)) { groups[word.category] = List<String>(); }
+        String mode = if (word.mode == "default") "" else " (" + code(word.mode) + " mode)";
+        String lowering = if (word.lowering == "") "" else " → " + code(word.lowering);
+        String description = if (word.doc == "") "" else (if (word.doc.contains("\n")) "\n\n" else " — ") + prose(word.doc);
+        groups[word.category].add("- " + code(word.shape) + mode + lowering + description);
+    }
+    for (category in groups) {
+        lines.add("### " + wordHeading(category) + "\n");
+        lines.add(groups[category].join("\n") + "\n");
+    }
+    lines.add("## Forms\n");
+    for (form in page.forms) {
+        lines.add("### " + form.name + "\n");
+        lines.add(code(form.name + " = " + form.shape) + "\n");
+        describe(lines, form, page, examples);
+    }
+    if (page.operators.length > 0) { lines.add("## Operators (highest priority first)\n"); }
+    for (op in page.operators) {
+        lines.add("### " + op.table + " · " + str(op.priority) + " · " + code(op.fixity + " " + op.shape) + "\n");
+        describe(lines, op, page, examples);
+    }
+    if (page.operations.length > 0) { lines.add("## Operations\n"); }
+    for (operation in page.operations) {
+        lines.add("### " + code(operation.shape) + "\n");
+        describe(lines, operation, page, examples);
+    }
+    listOf(lines, "Types", page.types);
+    listOf(lines, "Imports", page.imports);
+    listOf(lines, "Checks and messages", page.checks);
+    lines.add("## Targets\n");
+    lines.add("Compiler targets: " + code(targetNames().join(", ")) + ". The grammar declares no target restrictions. " +
+        "Availability depends on the lowered program and its imports. This page does not check target support.\n");
+    if (examples.count > 0) {
+        lines.add(exampleSummary(examples) + ". No example was run.\n");
+    }
+    return lines.join("\n");
+}
