@@ -1,0 +1,157 @@
+// A replacement belongs to the test being asked about. A request in another file starts with its own imports again.
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Extensions.FletModulePolicy.{FletModulePolicy};
+import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
+import Lexing.Lexer.{Lexer};
+import ProjectSystem.FletModularity.{isTestFile};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Text.FletSourceMap.{FletSourceMap, FletSourceMapSegment};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+export fun replacementHelp(): String {
+    return "`replace { mailer = fake_mailer }` selects a module for this test and the files it imports in the same project. The original module gives the required signatures. A file's `use` or an import's `from` takes precedence.";
+}
+
+export fun testPolicy(path: String): FletModulePolicy {
+    FletModulePolicy policy = FletModulePolicy(FletSyntaxPolicy(FletSyntaxSettings.discover(path, DiagnosticBag())));
+    policy.entryPath = path;
+    return policy;
+}
+
+/// Names on either side of `=` lead to the files as written, even when the test imports the replacement.
+export class HeaderName {
+    var name: String;
+    var span: TextSpan;
+
+    init(name: String, span: TextSpan) {
+        this.name = name;
+        this.span = span;
+    }
+}
+
+export class TestModules {
+    var policy: FletModulePolicy;
+    var header: List<HeaderName> = [];
+    var reached: Set<String>;
+    var byPath: Map<String, Map<Int, String>> = {};
+
+    init(source: SourceText) {
+        this.policy = testPolicy(source.filePath);
+        this.reached = Set<String>();
+        this.reached.add(source.filePath);
+        this.providers(source);
+        if (this.policy.testReplacements.length == 0) {
+            return;
+        }
+        Map<Int, String> roles = {};
+        for (role in this.policy.testReplacementSpans) {
+            roles[this.policy.testReplacementSpans[role].start] = role;
+        }
+        List<SyntaxToken> tokens = Lexer(source).lexAll().filter(token -> token.kind != SyntaxKind.NewLineToken);
+        for (i in 0..tokens.length) {
+            SyntaxToken token = tokens[i];
+            if (token.text == "replace" && i + 1 < tokens.length && tokens[i + 1].text == "{") {
+                this.header.add(HeaderName("", token.span()));
+            }
+            String? role = roles.get(token.position);
+            if (role == null) {
+                continue;
+            }
+            String provider = this.policy.testReplacements[role];
+            Int end = nameEnd(tokens, i);
+            if (end + 1 >= tokens.length) {
+                break;
+            }
+            this.header.add(HeaderName(role, TextSpan.fromBounds(token.position, tokens[end - 1].span().end())));
+            this.header.add(HeaderName(provider, TextSpan.fromBounds(tokens[end + 1].position, tokens[nameEnd(tokens, end + 1) - 1].span().end())));
+            roles.remove(token.position);
+            if (roles.length == 0) {
+                break;
+            }
+        }
+    }
+
+    /// Let the compiler select providers, including `use` and `from`. Keep the editor's original tree and offsets.
+    fun providers(source: SourceText): Map<Int, String>? {
+        String path = source.filePath;
+        Map<Int, String>? known = this.byPath.get(path);
+        if (known != null) {
+            return known;
+        }
+        if (!this.reached.contains(path) || !this.policy.inTestProject(path)) {
+            return null;
+        }
+        Map<Int, String> selected = {};
+        SourceText prepared = this.policy.prepare(source, DiagnosticBag());
+        FletSourceMap? map = this.policy.maps.get(path);
+        for (part in map?.segments ?? List<FletSourceMapSegment>()) {
+            if (!part.verbatim && part.source.length > 0 && this.policy.contractAt(prepared, part.generated.start) != null) {
+                selected[part.source.start] = prepared.getText(part.generated);
+            }
+        }
+        this.byPath[path] = selected;
+        return selected;
+    }
+
+    fun nameAt(path: String, offset: Int): HeaderName? {
+        if (path == this.policy.entryPath) {
+            for (one in this.header) {
+                if (one.span.start <= offset && offset <= one.span.end()) {
+                    return one;
+                }
+            }
+        }
+        return null;
+    }
+}
+
+fun nameEnd(tokens: List<SyntaxToken>, start: Int): Int {
+    var at = start + 1;
+    while (at + 1 < tokens.length && tokens[at].text == "." && tokens[at + 1].kind == SyntaxKind.IdentifierToken) {
+        at += 2;
+    }
+    return at;
+}
+
+export fun testModulesOf(source: SourceText): TestModules? {
+    if (!isTestFile(source.filePath) || !source.toString().contains("replace")) {
+        return null;
+    }
+    TestModules modules = TestModules(source);
+    return if (modules.policy.testReplacements.length == 0) null else modules;
+}
+
+/// Before the word being typed: the unfinished `replace` block, [] where a header may start, null in the program.
+export fun testHeaderBefore(source: SourceText, offset: Int): List<SyntaxToken>? {
+    Lexer lexer = Lexer(source);
+    List<SyntaxToken> words = [];
+    var directive = false;
+    while (true) {
+        SyntaxToken token = lexer.lex();
+        if (token.position >= offset || token.kind == SyntaxKind.EndOfFileToken) {
+            return if (directive) null else words;
+        }
+        if (directive) {
+            directive = token.kind != SyntaxKind.NewLineToken && token.text != ";";
+        } else if (token.kind == SyntaxKind.NewLineToken) {
+            continue;
+        } else if (words.length == 0) {
+            if (token.text == "use" || token.text == "disable") {
+                directive = true;
+            } else if (token.text == "replace") {
+                words.add(token);
+            } else if (token.text != ";") {
+                return null;
+            }
+        } else if (words.length == 1 && token.text != "{") {
+            return null;
+        } else if (token.text == "}") {
+            words.clear();
+        } else {
+            words.add(token);
+        }
+    }
+}

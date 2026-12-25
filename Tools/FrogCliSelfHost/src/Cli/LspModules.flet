@@ -4,6 +4,7 @@
 // one the host implements is a list of functions (LspWorkspace.moduleFunctions).
 import Cli.LspSymbols.{ModuleUse, Declaration, DeclarationKind};
 import Cli.LspNavigation.{ParsedFile, NamedModule, LspWorkspace, projectRootOf};
+import Cli.LspReplacements.{TestModules};
 import Compilation.SourceModuleGraph.{DefaultPlatformSelection};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Diagnostics.FixTable.{splitOn};
@@ -165,7 +166,7 @@ export fun pathFile(file: ParsedFile, named: ModuleUse, workspace: LspWorkspace)
 }
 
 /// What an import or an include of `file` names.
-export fun moduleNamed(file: ParsedFile, named: ModuleUse, workspace: LspWorkspace): NamedModule {
+export fun moduleNamed(file: ParsedFile, named: ModuleUse, workspace: LspWorkspace, provider: String? = null): NamedModule {
     NamedModule found = NamedModule(named);
     if (named.isPath) {
         String? path = pathFile(file, named, workspace);
@@ -178,9 +179,11 @@ export fun moduleNamed(file: ParsedFile, named: ModuleUse, workspace: LspWorkspa
         }
         return found;
     }
+    // The shared folder/name cache holds the module actually read, never a test-specific meaning of the original name.
+    String selected = provider ?? named.written;
     FletHost? host = workspace.host;
     if (host != null) {
-        String name = host.canonicalModuleName(named.written);
+        String name = host.canonicalModuleName(selected);
         String? source = host.generatedSources.get(name);
         if (source != null) {
             found.module = workspace.parseText("<${name}>", source);
@@ -191,7 +194,7 @@ export fun moduleNamed(file: ParsedFile, named: ModuleUse, workspace: LspWorkspa
             return found;
         }
     }
-    String? path = moduleFile(file, named.written, workspace);
+    String? path = moduleFile(file, selected, workspace);
     if (path != null) {
         found.module = workspace.includedModule(path);
     }
@@ -205,8 +208,15 @@ export fun modulesNamedBy(file: ParsedFile, workspace: LspWorkspace): List<Named
         return known;
     }
     List<NamedModule> all = [];
+    TestModules? test = workspace.testModules;
+    Map<Int, String>? providers = test?.providers(file.source);
     for (named in file.uses) {
-        all.add(moduleNamed(file, named, workspace));
+        NamedModule one = moduleNamed(file, named, workspace, providers?.get(named.writtenSpan.start));
+        all.add(one);
+        ParsedFile? module = one.module;
+        if (test != null && providers != null && module != null && module.generatedFrom == null && !module.path.startsWith("<")) {
+            test.reached.add(module.path);
+        }
     }
     workspace.namedBy[file.path] = all;
     return all;

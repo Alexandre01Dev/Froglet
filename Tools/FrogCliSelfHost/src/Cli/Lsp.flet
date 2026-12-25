@@ -21,12 +21,13 @@ import Cli.LspDocuments.{LspDocument, uriToPath, pathToUri, offsetIn, rangeJson}
 import Cli.LspNavigation.{LanguageFile, NamedModule, LspWorkspace, ParsedFile, ProjectHit, documentSymbolsJson, foldingRangesJson, semanticTokensJson, semanticTokensLegendJson, locationJson};
 import Cli.LspNames.{NameTarget, targetAt, hoverAnswer, definitionsAt, typeDefinitionsAt, usesOf, placesOfItem};
 import Cli.LspModules.{importRootOf, modulesNamedBy, modulesSeenBy, namesBrought, pathFile};
+import Cli.LspReplacements.{testModulesOf};
 import Cli.LspTypes.{MemberItem, offeredBy};
 import Cli.LspGrammars.{grammarCompletion, grammarDiagnostics, grammarFolds, grammarHover, grammarPlaces, grammarRename, grammarRenameRefusal, grammarSymbols, grammarTokens};
 import Cli.LspLanguageFiles.{LanguageSeen, isGrammar, languagesFor};
 import Cli.LspLanguages.{declaresAt, languageCompletion, languageDefinitions, languageFolds, languageHover, languageRename, languageRenameRefusal, languageSignature, languageSymbols, languageTokens, languageTypeDefinitions, languageUses, languageWord};
 import Cli.LspRename.{LanguageRename, RenameEdit, renameEdits, renameTargetRefusal, renameWord};
-import Cli.LspEditing.{CompletionAsked, isCompletionWanted, completionJson, signatureHelpJson, codeActionsJson};
+import Cli.LspEditing.{CompletionAsked, isCompletionWanted, completionJson, signatureHelpJson, codeActionsJson, resultProfile};
 import Cli.LspPages.{isIncludedSheet, sheetHover, sheetDefinition, sheetCompletion, sheetDiagnostics};
 import Cli.LspSymbols.{Declaration, ModuleUse, flatten, renameRefusal, tokenTypeLegend};
 import Workbench.Catalog.{GrammarFile};
@@ -329,6 +330,12 @@ export class LspServer {
         if (isGrammar(found.path)) {
             return this.answerGrammar(method, params, found);
         }
+        if (endsWithIgnoreCase(found.path, ".pad") && getFileName(found.path) == "project.pad" &&
+                (method == "textDocument/hover" || method == "textDocument/completion")) {
+            JsonValue? place = member(params, "position");
+            Int at = offsetIn(found.source, intMember(place, "line") ?? 0, intMember(place, "character") ?? 0);
+            return resultProfile(found.source, at, method == "textDocument/completion");
+        }
         LanguageFile? written = null;
         if (this.workspace.languageOf(found.path) != null) {
             JsonValue? place = member(params, "position");
@@ -346,10 +353,11 @@ export class LspServer {
         LspDocument doc = found as LspDocument;
         JsonValue? position = member(params, "position");
         Int offset = offsetIn(doc.source, intMember(position, "line") ?? 0, intMember(position, "character") ?? 0);
-        if (method == "textDocument/completion" && !isCompletionWanted(doc.text, offset, this.completionAsked(params).trigger)) {
+        if (method == "textDocument/completion" && !isCompletionWanted(doc.source, offset, this.completionAsked(params).trigger)) {
             return "null";
         }
         ParsedFile file = this.workspace.parse(doc.path, doc.text, doc.codes);
+        this.workspace.testModules = testModulesOf(file.source);
         if (method == "textDocument/hover") {
             return hoverAnswer(file, offset, this.workspace) ?? "null";
         }
