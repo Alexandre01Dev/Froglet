@@ -264,7 +264,7 @@ include "statements.fgram" without "flet-while.fgram", "flet-for.fgram"
   Annotations go with the `=`.
 - The path is relative to the including file, written with `/`, and stays inside the project's folder (the language's own
   folder for a language with a manifest). When no such file exists, a plain file name is that of a piece shipped with
-  frog; a shipped piece includes only shipped ones.
+  frog (`Tools/FletSelfHost/Bundled/froglet.grammar/`); a shipped piece includes only shipped ones.
 - Between braces, `Name = Name` replaces the name of a rule or a token, and `"word" = "word"` the text that a token
   reads, in that file and in all it includes. Labels are not replaced. A word replaced this way is written, where no
   template says otherwise, as the piece's own: `when` lowers to `if`. It is no name of the author's, so `FLW1103` does

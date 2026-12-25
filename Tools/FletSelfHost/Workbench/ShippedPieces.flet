@@ -5,3 +5,8 @@
 export fun shippedPiece(name: String): String? {
     return null;
 }
+
+/// The names of the pieces, sorted.
+export fun shippedPieceNames(): List<String> {
+    return List<String>();
+}

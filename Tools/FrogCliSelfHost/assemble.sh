@@ -34,6 +34,28 @@ cp -R "$root/Tools/FletSelfHost/Bundled/interop.typescript/front" "$out/TypeScri
     printf '";\n}\n'
 } > "$out/TypeScript/TsRuntimeText.flet"
 
+# 1c. The pieces of grammar shipped with frog (Bundled/froglet.grammar/), as texts, in place of the module that holds none.
+{
+    echo "// Written by Tools/FrogCliSelfHost/assemble.sh from Bundled/froglet.grammar/."
+    names=""
+    echo "/// The text of the piece \`name\` (\`flet-if.fgram\`), or null."
+    echo "export fun shippedPiece(name: String): String? {"
+    for piece in "$root"/Tools/FletSelfHost/Bundled/froglet.grammar/*.fgram; do
+        [ -f "$piece" ] || continue
+        names="$names${names:+, }\"$(basename "$piece")\""
+        printf '    if (name == "%s") {\n        return "' "$(basename "$piece")"
+        sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\$/\\$/g' -e 's/$/\\n/' "$piece" | tr -d '\n'
+        printf '";\n    }\n'
+    done
+    echo "    return null;"
+    echo "}"
+    echo "/// The names of the pieces, sorted."
+    echo "export fun shippedPieceNames(): List<String> {"
+    echo "    List<String> names = [$names];"
+    echo "    return names;"
+    echo "}"
+} > "$out/Workbench/ShippedPieces.flet"
+
 # 2. CCMEL's bytecode writer and its pure-Froglet Host/Numbers.flet.
 mkdir -p "$out/Ccmel" "$out/Host"
 cp "$root/Tools/Ccmel/src/Ccmel/ByteSink.flet" "$root/Tools/Ccmel/src/Ccmel/BytecodeWriter.flet" "$out/Ccmel/"
