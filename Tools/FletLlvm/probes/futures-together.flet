@@ -1,15 +1,18 @@
 // Future.all and Future.any: the order of the values, which failure is told, and what happens when the others end later.
 include std.future as together;
 
+// What ends is noted and printed once all has ended: a busy machine may end two sleeps in one turn.
+const List<String> ended = [];
+
 async fun after(name: String, delay: Duration): String {
     await sleep(delay);
-    print("ends", name);
+    ended.add(name);
     return name;
 }
 
 async fun fails(code: String, delay: Duration): String {
     await sleep(delay);
-    print("fails", code);
+    ended.add(code);
     throw Error(code, "lost " + code);
 }
 
@@ -21,10 +24,19 @@ async fun told(name: String, future: Future<String>) {
     }
 }
 
+async fun rest(count: Int) {
+    while (ended.length < count) {
+        await sleep(1ms);
+    }
+    print("ended:", ended.join(" "));
+    ended.clear();
+}
+
 async fun main() {
     print("all", await Future.all([after("slow", 20ms), after("quick", 5ms), Future.resolved("ready")]));
+    await rest(2);
     await told("any", Future.any([after("late", 20ms), after("early", 5ms)]));
-    await sleep(30ms);
+    await rest(2);
 
     List<Future<String>> none = [];
     print("all of none", await Future.all(none));
@@ -35,12 +47,14 @@ async fun main() {
     } catch (e) {
         print("all failed:", e.code, e.message);
     }
-    await sleep(30ms);
+    await rest(3);
     await told("any", Future.any([fails("DOWN", 5ms), after("backup", 10ms)]));
+    await rest(2);
     await told("any of failures", Future.any([fails("LAST", 10ms), fails("SOONER", 5ms)]));
+    await rest(2);
 
     print("inside", await Future.all([Future.any([after("a", 5ms), after("b", 10ms)]), after("c", 7ms)]));
-    await sleep(10ms);
+    await rest(3);
     print("by its module", await together.all([after("d", 1ms)]), await together.any([after("e", 1ms)]));
 
     List<Future<Int>> many = [];

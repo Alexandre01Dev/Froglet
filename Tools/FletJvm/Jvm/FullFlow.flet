@@ -788,7 +788,7 @@ export class Flow {
             this.materialType(this.take());
             this.take();
         } else if (code == op.appendChildren || code == op.completeFuture || code == op.futureThen) {
-            this.takeAll(2);
+            this.takeAll(if (code == op.futureThen) 2 + operand else 2);
         } else if (code != op.freshLocal && code != op.freshGlobal) {
             given = this.result(ip, code, operand, operand2);
             this.pushType(given);
@@ -965,7 +965,7 @@ export class Flow {
         }
         if (code == op.createFuture) { return types.named("Future"); }
         if (code == op.completedFuture) {
-            this.materialType(this.take());
+            this.takeAll(if (operand > 1) 2 else 1);
             return types.named("Future");
         }
         throw Error("FLETJVM1001", "an instruction this back end does not know (${code}) in ${this.bodyName(this.body)}");

@@ -322,8 +322,11 @@ fun readJavaExterns(module: Module, source: ByteSource) {
 fun readCode(module: Module, source: ByteSource) {
     Int count = source.readCount();
     for (i in 0..count) {
-        module.ops.add(source.readIndex());
-        module.operands.add(source.readLong());
+        Int op = source.readIndex();
+        Int operand = source.readLong();
+        // Pop 2 and 3: CompletedFuture's (BytecodeCompiler.executorEnding).
+        module.ops.add(if (op == 57 && operand != 0) 78 else op);
+        module.operands.add(operand);
         module.operands2.add(source.readLong());
         // The source index, then the span when the file carries the source text.
         source.readIndex();

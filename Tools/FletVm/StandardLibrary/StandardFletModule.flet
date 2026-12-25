@@ -1545,15 +1545,14 @@ export class StandardFletModule : IFletHostModule {
         if (id == 1400) {
             Any? cb = arguments[1];
             if (cb is FletClosure) {
-                vm.attachContinuation(future, cb);
-                return null;
+                FletRuntimeError? failure = vm.attachContinuation(future, cb, null);
+                return if (failure == null) null else vm.fail(failure.code, failure.message);
             }
             return vm.fail("FLET2028", "then needs a function of the runtime that runs it.");
         }
         if (id == 1401) {
             return null;
         }
-        // Future.cancel: C#'s TryCancel, whose only Canceller is a timer's.
-        return vm.cancelTimer(future);
+        return vm.cancelFuture(future);
     }
 }

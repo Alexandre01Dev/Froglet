@@ -1,0 +1,246 @@
+// cancel() on the Future of an async function: where the error Cancelled arrives, what still runs, and what does not.
+import std.sync.{ Semaphore, Permit }
+
+// Opened by main: what waits for it goes on then, however busy the machine is.
+const opened = Semaphore(0);
+
+async fun nap(name: String, delay: Duration): String {
+    try {
+        await sleep(delay);
+        print("  " + name, "goes on after its sleep");
+        return name;
+    } finally {
+        print("  " + name, "cleans up");
+    }
+}
+
+async fun outer(name: String): String {
+    defer print("  outer defer");
+    var inner = await nap(name, 60min);
+    print("  never printed");
+    return "outer " + inner;
+}
+
+async fun told(name: String, future: Future<String>) {
+    try {
+        print(name, "gives", await future);
+    } catch (e) {
+        print(name, "fails:", e.code);
+    }
+}
+
+async fun stubborn(): String {
+    try {
+        await sleep(60min);
+    } catch (e) {
+        print("  stubborn caught", e.code);
+    }
+    await sleep(2ms);
+    return "stubborn ends";
+}
+
+async fun slowCleanup(): String {
+    try {
+        await sleep(60min);
+    } finally {
+        try {
+            await sleep(60min);
+            print("  never printed");
+        } finally {
+            print("  cleanup interrupted");
+        }
+    }
+    return "never";
+}
+
+async fun gated(name: String): String {
+    await opened.acquire();
+    print("  " + name, "goes on");
+    return name;
+}
+
+class Holder {
+    var future: Future<String>? = null;
+    var other: Future<String>? = null;
+    var turns: Int = 0;
+}
+
+const holder = Holder();
+
+fun mine(): Future<String> {
+    return holder.future as Future<String>;
+}
+
+async fun cancelsItself(): String {
+    await sleep(1ms);
+    print("  cancels itself:", mine().cancel(), mine().cancel());
+    var ready = await Future.resolved("a ready value still comes");
+    print("  " + ready);
+    await sleep(60min);
+    return "never";
+}
+
+async fun waitsForOther(): String {
+    await sleep(1ms);
+    return await (holder.other as Future<String>);
+}
+
+async fun waitsForMine(): String {
+    await sleep(1ms);
+    return await mine();
+}
+
+async fun loops(): String {
+    while (true) {
+        try {
+            await sleep(1ms);
+            holder.turns += 1;
+        } catch (e) {
+            return "left the loop: " + e.code;
+        }
+    }
+    return "never";
+}
+
+async fun link(next: Future<Int>): Int {
+    return 1 + await next;
+}
+
+async fun last(): Int {
+    await sleep(60min);
+    return 0;
+}
+
+async fun deepCode(future: Future<Int>): String {
+    try {
+        return str(await future);
+    } catch (e) {
+        return e.code;
+    }
+}
+
+async fun afterwards(value: Future<String>): String {
+    print("  got", await value);
+    await sleep(60min);
+    return "never";
+}
+
+async fun main() {
+    print("one function");
+    var one = nap("one", 60min);
+    print(one.cancel(), one.cancel());
+    await told("one", one);
+    print(one.cancel());
+
+    print("the deepest first");
+    var nested = outer("deep");
+    await sleep(1ms);
+    print(nested.cancel());
+    await told("nested", nested);
+
+    print("nobody waits: nothing is said of it");
+    nap("alone", 60min).cancel();
+    await sleep(1ms);
+
+    print("a Future that two wait for");
+    var shared = gated("shared");
+    var left = told("left", shared);
+    var right = told("right", shared);
+    print(left.cancel());
+    await left;
+    opened.release();
+    await right;
+
+    print("a function that catches it goes on");
+    var kept = stubborn();
+    kept.cancel();
+    await told("kept", kept);
+
+    print("asked again during its cleanup");
+    var twice = slowCleanup();
+    twice.cancel();
+    await sleep(1ms);
+    print(twice.cancel());
+    await told("twice", twice);
+
+    print("from inside");
+    holder.future = cancelsItself();
+    await told("inside", mine());
+
+    print("a value on its way");
+    List<fun(Result<String, Error>): Void> completers = [];
+    Future<String> coming = Future.from(fun(complete) { completers.add(complete); });
+    var receiver = afterwards(coming);
+    completers[0](Ok("a value"));
+    print(receiver.cancel());
+    await told("receiver", receiver);
+
+    print("a value on its way to the function below");
+    var above = afterwards(gated("below"));
+    opened.release();
+    print(above.cancel());
+    await told("above", above);
+
+    print("two that wait for each other");
+    holder.future = waitsForOther();
+    holder.other = waitsForMine();
+    await sleep(3ms);
+    print(mine().cancel());
+    await told("first", mine());
+    await told("second", holder.other as Future<String>);
+
+    print("a loop");
+    var looping = loops();
+    while (holder.turns < 3) {
+        await sleep(1ms);
+    }
+    looping.cancel();
+    await told("loop", looping);
+
+    print("a long chain");
+    var chain = last();
+    for (i in 0..5000) {
+        chain = link(chain);
+    }
+    print(chain.cancel(), await deepCode(chain));
+
+    print("Futures of no async function");
+    var timer = sleep(60min);
+    print(timer.cancel(), timer.cancel(), Future.resolved(1).cancel());
+    Future<String> made = Future.from(fun(complete) { completers.add(complete); });
+    print(made.cancel(), made.cancel());
+    completers[1](Ok("too late"));
+    await told("made", made);
+    Future<String> ending = Future.from(fun(complete): fun(): Void {
+        return fun() { print("  told to end"); };
+    });
+    var waiter = told("ending", ending);
+    waiter.cancel();
+    await waiter;
+    Any dynamic = nap("dynamic", 60min);
+    print(dynamic.cancel());
+    await sleep(1ms);
+
+    print("a group");
+    var group = Future.all([nap("a", 60min), nap("b", 60min), Future.resolved("c")]);
+    print(group.cancel());
+    await told("all", joined(group));
+    var twiceIn = nap("same", 60min);
+    var firstOf = Future.any([twiceIn, twiceIn, nap("other", 60min)]);
+    print(firstOf.cancel());
+    await told("any", firstOf);
+    var elsewhere = gated("elsewhere");
+    var part = Future.all([nap("d", 60min), elsewhere]);
+    var watcher = told("elsewhere", elsewhere);
+    print(part.cancel());
+    await told("part", joined(part));
+    opened.release();
+    await watcher;
+    print("end");
+}
+
+async fun joined(group: Future<List<String>>): String {
+    return (await group).join(" ");
+}
+
+main().detach();

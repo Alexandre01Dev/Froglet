@@ -174,6 +174,7 @@ public final class FWorker extends Native {
     private Object join() {
         final Loop loop = Loop.current();
         final FFuture future = new FFuture();
+        future.isHost = true;
         Runnable joiner = () -> Family.post(loop, () -> {
             loop.awaited--;
             Object answer;

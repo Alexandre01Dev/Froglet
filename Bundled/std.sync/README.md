@@ -76,6 +76,9 @@ block, awaits and errors included.
 | `size(): Int` | how many values are buffered |
 | `isClosed(): Bool` | whether `close()` was called |
 
+A task that is cancelled (`cancel()`, or `Future.withTimeout`) while it waits leaves the queue at once: no permit and no
+value goes to it.
+
 After `close()`, `send` fails with `ChannelClosed`, and `receive` drains the buffered values, then fails with
 `ChannelClosed`. A Channel carries `Any` values until classes can take type parameters.
 

@@ -200,17 +200,36 @@ const $tq=v=>v instanceof $Q?v.q:v instanceof $Y?v.f===undefined?"LengthUnit":"L
 const $tb=v=>v instanceof $Q?QF.n(v)>0:v instanceof $W||$t(v);
 const $qd=(c,d,cycle)=>{const q=c.q,b=/Set$|Map$/.test(q)&&q!="SlotMap",o=q+(b?"{":"["),z=b?"}":"]",pair=e=>$ds(e[0],d+1)+$da(": ")+(q=="PriorityQueue"?$da($fs(e[1])):$ds(e[1],d+1));
 return cycle?o+"..."+z:q=="SortedMap"?$dl(c,o,c.l.map((k,i)=>[k,c.x[i]]),z,d,pair):q=="PersistentMap"?$dl(c,o,$pe(c),z,d,pair):q=="PriorityQueue"?$dl(c,o,c.l.slice().sort((a,b)=>a[1]-b[1]||a[2]-b[2]),z,d,pair):$dl(c,o,$qs(c),z,d)};
-// A Future: r its Result once it is complete, w the functions that wait for it, t the timer it is of. What waits runs
-// after the code that completes it has ended, in the order it asked, as the virtual machine runs its tasks.
-class $W{constructor(){this.r=null;this.w=[];this.t=0}}
-const $wc=(f,r)=>{f.r=r;for(const g of f.w)$wt(g,r);if(r.k==1&&!f.w.length)$wu(f);f.w=[]};
+// A Future: r its Result once it is complete, g the function that waits for it and k the Future of the async function g is
+// of, or null, w the others that wait, in twos as well, or null, t the timer it is of, -1 once it is stopped. What waits runs
+// after the code that completes it has ended, in the order it asked, as the virtual machine runs its tasks. For cancel(), as
+// froglet-rt.h says it: c what it waits for (1 for an async function that runs), a where the request is (1 for its next wait,
+// 2 on its way, 3 asked of c, 4 it ended so), o whether something waited for it (2: nothing did, but the program cancelled it).
+class $W{constructor(){this.r=this.g=this.k=this.w=this.c=null;this.t=this.a=0;this.o=false}}
+let $wz=null;
+const $wc=(f,r)=>{const g=f.g,k=f.k,w=f.w;f.r=r;if($wz)$wz.c(f,r);f.c=null;if(g){f.g=f.k=null;$wt(g,r);if(k)k.c=1}else if(r.k==1)$wu(f);
+if(w){f.w=null;for(let i=0;i<w.length;i+=2){$wt(w[i],r);if(w[i+1])w[i+1].c=1}}};
 // A failure nothing waits for is said once no sleep is left that could end in an await of it (FLET2032).
 let SLEEPS=0;const LOST=[];const $wu=f=>{LOST.push(f);setTimeout($wl)};
 const $wl=()=>{if(!SLEEPS)for(const f of LOST.splice(0))if(!f.o){const m="A Future failed and nothing awaited it: "+$msg(f.r.v[0]);console.error("froglet: FLET2032: "+m);const e=new Error(m);e.code="FLET2032";throw e}};
 const $wt=(g,r)=>queueMicrotask(()=>{try{g(r)}catch(x){console.error("froglet: "+$msg($te(x)));throw x}});
 let RESULT={n:"Result",k:["Ok","Err"]};
 const $wd=(ok,v)=>new $N(RESULT,ok?0:1,[v]);
-const $wa=(f,g)=>{if(!(f instanceof $W))$E("FLET2033",`await and then need a Future, but found ${$tn(f)}.`);f.o=true;if(f.r)$wt(g,f.r);else f.w.push(g);return null};
+const $wa=(f,g,k)=>{if(!(f instanceof $W))$E("FLET2033",`await and then need a Future, but found ${$tn(f)}.`);f.o=true;const r=f.r;
+if(r)$wt(g,r);else if(f.g)(f.w||(f.w=[])).push(g,k);else{f.g=g;f.k=k}if(k){k.c=r?1:f;if(k.a)$wz.a(k)}return null};
+const $wq=f=>{clearTimeout(f.t);f.t=-1;SLEEPS--;if(LOST.length)setTimeout($wl)};
+// cancel(), in $wz once a program calls it: s stops a Future (froglet-rt.c's froglet_future_stop, in its order), c is told of
+// each Future that completes, a of each async function that was asked to stop and waits again. $wn: all that waits, in twos.
+const $wn=f=>f.g?[f.g,f.k,...f.w||[]]:[];
+const $wy={s(s){const r=$wd(false,$er("Cancelled","This Future was cancelled.")),q=[s];while(q.length){const f=q.pop(),c=f.c;if(f.r)continue;
+if(c instanceof $W){if(c!==s&&!c.w){f.a=3;q.push(c)}else{const w=$wn(c);$wt(w.splice(w.indexOf(f)-1,2)[0],r);[c.g=null,c.k=null]=w;c.w=w.length>2?w.slice(2):null;f.c=1;f.a=2}continue}
+if(c===1){if(f.a!=2)f.a=1;continue}
+if(Array.isArray(c)){let alone=true;f.a=1;for(let i=c.length;i--;){const x=c[i];if(!(x instanceof $W)||x.r||c.indexOf(x)<i)continue;
+if(x===s||$wn(x).length/2>c.filter(y=>y===x).length)alone=false;else q.push(x)}if(alone)continue}
+if(f.t&&f.t!==-1)$wq(f);f.a=4;$wc(f,r);if(typeof c=="function")c()}},
+c(f,r){const e=r.k==1&&$is(r.v[0],"Error")?r.v[0]:null,no=e&&(e.e===1?e.c:e.f[e.c.fn.indexOf("code")])=="Cancelled";if(f.o==2)f.o=no;
+for(const k of $wn(f))if(k&&k.a==3)k.a=no?2:f.a==1?1:0},
+a(k){if(k.a==2)k.a=0;else if(k.a==1&&k.c!==1){k.a=0;$wy.s(k)}}};
 const $ws=d=>{const s=$fn(d);if(s===undefined)$E("FLET3002","sleep needs a Duration such as 250ms.");if(!Number.isFinite(s))$E("FLET3002","sleep needs a finite Duration.");
 const f=new $W;SLEEPS++;f.t=setTimeout(()=>{SLEEPS--;f.t=0;$wc(f,$wd(true,null));if(LOST.length)setTimeout($wl)},Math.max(0,s*1000));return f};
 // The value a place of this type holds: an Int given to a Float place is a Float (the virtual machine's StoreAs).
@@ -450,8 +469,10 @@ else if(o instanceof $R){const i=o.d.f.indexOf(n);if(i>=0&&prop)return o.v[i]}
 else if(o instanceof $O){const i=o.c.fn.indexOf(n);if(i>=0&&prop)return o.f[i];const m=o.c.m[n];if(m!==undefined)return m(o,...a)}
 else if(o instanceof $Q)return QF.m(o,n,a,prop);
 else if(o instanceof $Y&&prop&&(n=="value"||n=="unit"))return n=="value"?new $F(o.f):new $Y(undefined,o.u);
-else if(o instanceof $W)switch(n){case"then":return $wa(o,typeof a[0]=="function"?a[0]:$E("FLET2028","then needs a function of the runtime that runs it."));
-case"cancel":{if(!o.t||o.r)return false;clearTimeout(o.t);SLEEPS--;o.t=0;return true}default:return null}
+else if(o instanceof $W)switch(n){
+case"cancel":{if(o.t&&o.t!==-1){$wq(o);return true}if(o.r||o.t||o.a==1||o.a==2)return false;if(!o.o)o.o=2;for(const k of $wn(o))if(k&&k.a==3)k.a=0;
+$wz=$wy;$wy.s(o);return true}
+case"then":return $wa(o,typeof a[0]=="function"?a[0]:$E("FLET2028","then needs a function of the runtime that runs it."),null);default:return null}
 else if(o===null||o===undefined)$E("FLET3004",`Type 'Null' has no ${prop?"property":"method"} '${n}'.`);
 else if(o.e===1&&prop&&(n=="code"||n=="message"))return n=="code"?o.c:o.m;
 else if(ArrayBuffer.isView(o))switch(n){
@@ -496,8 +517,8 @@ CD.forEach((c,i)=>{const ms=M.classes[i][3];for(const k in ms){const id=ms[k];c.
 c.f=()=>c.fd.map(d=>d[2]==1?[]:d[2]==2?new Map:d[2]>2?NATIVE["froglet.collection"](d[2]-3):$kv(d[1]))});
 const NT=[];for(const id in M.natives){const n=M.natives[id];NT[id]=NATIVE[n]||((...a)=>$E("FLET3301",`${n} is not in the page written by this frog yet.`))}
 const FV=[];
-const mk=(fid,cs)=>{const F=FN[fid];if(!cs.length&&FV[fid])return FV[fid];const f=(...a)=>exec(fid,a,cs);
-Object.defineProperty(f,"length",{value:F.p});if(!cs.length)FV[fid]=f;return f};
+const mk=(fid,cs)=>{const F=FN[fid];if(!cs.length&&FV[fid])return FV[fid];const f=F.p==1?x=>exec(fid,[x],cs):(...a)=>exec(fid,a,cs);
+if(F.p>1)Object.defineProperty(f,"length",{value:F.p});if(!cs.length)FV[fid]=f;return f};
 const exec=(fid,args,cs)=>frame(FN[fid],args,cs);
 const frame=(F,args,cs)=>{
 const L=new Array(F.l);for(let i=0;i<F.l;i++)L[i]=i<args.length?args[i]===undefined?null:args[i]:null;
@@ -582,9 +603,9 @@ case 73:{const v=S.pop(),r=$rv(S.pop(),b);S.push($ru(r,a,r.d.fl.includes(a)?$fa(
 case 80:{const t=K[a],v=S[S.length-1];if(!$is(v,t)){const n=$ty(v);$E("FLET2012",v===null?`Cannot cast null to '${$dn(t)}'.`:`Cannot cast ${"AEIOU".includes(n[0])?"an":"a"} '${n}' to '${$dn(t)}'.`)}break}
 case 75:{const c=$qz(a-17);if(b==1){const s=S.pop();if(s instanceof $Q&&s.q==c.q){S.push(s);break}if(a==20)c.l=Array.isArray(s)?s.slice():s instanceof $Q&&(s.q=="Set"||s.q=="Deque")?$qs(s).slice():$E("FLET2503",`A PersistentList cannot be built from a value of type '${$tq(s)}'.`);else if(s instanceof Map)for(const[k,x]of s)c.k.set($hk(k),[k,x]);else $E("FLET2503",`A PersistentMap cannot be built from a value of type '${$tq(s)}'.`)}S.push(c);break}
 case 76:S.push(new $W);break;
-case 77:{const r=S.pop(),f=S.pop();if(!(f instanceof $W))$E("FLET9040","COMPLETE_FUTURE expects a Future.");if(f.r)$E("FLET2031","This Future is already complete; its completer can complete it only once.");if(!(r instanceof $N)||r.d.n!="Result"||r.v.length!=1)$E("FLET2033",`A Future is completed with a Result, but received ${$tq(r)}.`);$wc(f,r);break}
-case 78:{const v=S.pop();if(a==1&&!$is(v,"Error"))$E("FLET2033",`Future.failed needs an Error, but received ${$tq(v)}.`);const f=new $W;f.r=$wd(a!=1,v);if(a==1)$wu(f);S.push(f);break}
-case 79:{const g=S.pop(),f=S.pop();if(typeof g!="function")$E("FLET2028","The continuation is not a function belonging to this runtime.");$wa(f,g);break}
+case 77:{const r=S.pop(),f=S.pop();if(!(f instanceof $W))$E("FLET9040","COMPLETE_FUTURE expects a Future.");if(f.a==4)break;if(f.r)$E("FLET2031","This Future is already complete; its completer can complete it only once.");if(!(r instanceof $N)||r.d.n!="Result"||r.v.length!=1)$E("FLET2033",`A Future is completed with a Result, but received ${$tq(r)}.`);$wc(f,r);break}
+case 78:{const v=S.pop();if(a>1){const f=S[S.length-1];if(!f.r&&(typeof v=="function"||a==2&&Array.isArray(v)))f.c=v;break}if(a==1&&!$is(v,"Error"))$E("FLET2033",`Future.failed needs an Error, but received ${$tq(v)}.`);const f=new $W;f.r=$wd(a!=1,v);if(a==1)$wu(f);S.push(f);break}
+case 79:{const g=S.pop(),f=S.pop(),k=a?S.pop():null;if(typeof g!="function")$E("FLET2028","The continuation is not a function belonging to this runtime.");$wa(f,g,k);break}
 case 81:{const v=S.pop(),i=S.pop(),c=S.pop();S.push(c instanceof $Q&&(c.q=="SortedMap"||c.q=="PersistentMap")?c.v!==v?$ic(c,v):c.q=="SortedMap"?c.x[i]:$pe(c)[i][1]:c instanceof Map?$iw(c,i,v):$E("FLET2503",`Type '${$ty(c)}' has no values to iterate: for (key, value in …) takes a Map, SortedMap or PersistentMap.`));break}
 default:$E("FLET3301",`The operation ${OPS[o]} is not in the page written by this frog yet.`)}}}
 catch(x){if(!H||!H.length)throw x;const v=$te(x);let h=null;

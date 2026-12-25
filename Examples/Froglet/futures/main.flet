@@ -1,0 +1,42 @@
+// Work that a program no longer needs: a limit on how long it waits, and a task it cancels.
+//
+//   frog run Examples/Froglet/futures/main.flet
+
+async fun download(name: String, delay: Duration): String {
+    defer print("  closed the connection to", name);
+    await sleep(delay);
+    print("  received", name);
+    return "the text of " + name;
+}
+
+/// Saves a draft every 10 ms, until it is cancelled; what is not saved yet is saved then.
+async fun autosave() {
+    var drafts = 0;
+    try {
+        while (true) {
+            await sleep(10ms);
+            drafts += 1;
+        }
+    } catch (e) {
+        print("  the last draft is saved (${e.code})");
+    }
+}
+
+async fun main() {
+    print("within its limit");
+    print(await Future.withTimeout(download("a", 1ms), 1s));
+
+    print("too slow: the download is stopped");
+    try {
+        print(await Future.withTimeout(download("b", 10s), 5ms));
+    } catch (e) {
+        print("  no text:", e.code);
+    }
+
+    print("cancelled by the program");
+    var saving = autosave();
+    await sleep(25ms);
+    print("  cancel:", saving.cancel());
+    await saving;
+}
+main().detach();

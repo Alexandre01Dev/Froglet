@@ -9,7 +9,7 @@ A value that is not ready yet, such as what an async function returns: await it 
 
 Examples next to a member are usage examples whose solution names this type and writes `.member` (a text match, not a type check).
 
-- `fun cancel(): Bool`: Stops the host operation behind this pending Future, which then never completes; only a sleep can be stopped today. Returns whether one was stopped. Examples: `async-cancel-timer`.
+- `fun cancel(): Bool`: Stops this pending Future: a sleep never completes; an async function gets the error Cancelled at the await it is at, or at its next one when a value is on its way. Returns whether there was something to stop. Examples: `async-cancel-timer`.
 - `fun detach(): Void`: Lets this Future run without awaiting it. Its failure is still reported as an unhandled error.
 - `fun then(callback: Any): Void`: Calls callback with this Future's Result<T, Error> once it completes. The callback is always queued on the host scheduler, never run inline, even when the Future is already complete. @param callback A fun(Result<T, Error>): Void. Examples: `async-cancel-timer`.
 

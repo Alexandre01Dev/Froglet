@@ -2676,12 +2676,15 @@ export class LoweredAwaitStatementSyntax extends StatementSyntax {
     var continuation: AnonymousFunctionExpressionSyntax;
     var rawValueName: String;
     var awaitSpan: TextSpan;
+    // The variable that holds the Future of the function that awaits. The C# node has none: not in properties().
+    var taskName: String;
 
-    init(future: ExpressionSyntax, continuation: AnonymousFunctionExpressionSyntax, rawValueName: String, awaitSpan: TextSpan) {
+    init(future: ExpressionSyntax, continuation: AnonymousFunctionExpressionSyntax, rawValueName: String, awaitSpan: TextSpan, taskName: String) {
         this.future = future;
         this.continuation = continuation;
         this.rawValueName = rawValueName;
         this.awaitSpan = awaitSpan;
+        this.taskName = taskName;
     }
 
     override fun kind(): SyntaxKind { return SyntaxKind.LoweredAsyncNode; }

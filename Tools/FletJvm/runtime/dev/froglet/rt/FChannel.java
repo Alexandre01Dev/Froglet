@@ -170,6 +170,7 @@ public final class FChannel extends Native {
                 future.settle(Result.ok(null));
             } else {
                 Waiting waiting = new Waiting(loop, future, false);
+                future.isHost = true;
                 waiting.value = SENDER;
                 wait(loop);
                 sent.add(held(value));
@@ -188,6 +189,7 @@ public final class FChannel extends Native {
             } else if (isClosed) {
                 waiting.future.settle(waiting.answer(null, true));
             } else {
+                waiting.future.isHost = true;
                 wait(loop);
                 receivers.add(waiting);
             }

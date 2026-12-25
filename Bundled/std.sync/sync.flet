@@ -2,7 +2,19 @@
 //
 // Nothing here blocks and nothing here locks. A task that has to wait suspends on a Future, and whoever frees
 // what it waits for completes that Future; the continuation then runs on the scheduler, never inline. Waiters
-// are served first in, first out.
+// are served first in, first out. A wait that is cancelled leaves its queue at once (what its executor returns, §10.3),
+// so no permit and no value goes to a task that no longer waits.
+
+/// Takes out of `queue` the entry of the wait that `complete` would have ended.
+fun forget(queue: Deque, complete) {
+    for (i in 0..queue.length) {
+        var next = queue.popFront();
+        var waiter = if (next is List) next[1] else next;
+        if (waiter != complete) {
+            queue.pushBack(next);
+        }
+    }
+}
 
 /// One step of an asynchronous source: a value, or the end. `for await (item in source)` reads `done` and
 /// `value` from what `source.next()` yields.
@@ -54,7 +66,10 @@ export class Semaphore {
             return Future.resolved(Permit(this));
         }
         var waiters = this.waiters;
-        return Future.from(fun(complete) { waiters.pushBack(complete); });
+        return Future.from(fun(complete): fun(): Void {
+            waiters.pushBack(complete);
+            return fun() { forget(waiters, complete); };
+        });
     }
 
     /// A Permit if one is free right now, else null; never waits.
@@ -125,7 +140,10 @@ export class Channel {
             return Future.resolved(null);
         }
         var senders = this.senders;
-        return Future.from(fun(complete) { senders.pushBack([value, complete]); });
+        return Future.from(fun(complete): fun(): Void {
+            senders.pushBack([value, complete]);
+            return fun() { forget(senders, complete); };
+        });
     }
 
     /// Puts a value in if there is room or a receiver waiting right now; never waits.
@@ -151,7 +169,10 @@ export class Channel {
             return Future.resolved(Received(value: null, done: true));
         }
         var receivers = this.receivers;
-        return Future.from(fun(complete) { receivers.pushBack(complete); });
+        return Future.from(fun(complete): fun(): Void {
+            receivers.pushBack(complete);
+            return fun() { forget(receivers, complete); };
+        });
     }
 
     /// The next value; fails with ChannelClosed once the Channel is closed and empty. Left unannotated so a

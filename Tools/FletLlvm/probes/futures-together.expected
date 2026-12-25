@@ -1,26 +1,16 @@
-ends quick
-ends slow
 all [slow, quick, ready]
-ends early
+ended: quick slow
 any early
-ends late
+ended: early late
 all of none []
 any of none failed: FutureEmpty
-fails FIRST
 all failed: FIRST lost FIRST
-fails SECOND
-ends kept
-fails DOWN
-ends backup
+ended: FIRST SECOND kept
 any backup
-fails SOONER
-fails LAST
+ended: DOWN backup
 any of failures failed: LAST
-ends a
-ends c
+ended: SOONER LAST
 inside [a, c]
-ends b
-ends d
-ends e
+ended: a c b
 by its module [d] e
 many 1000 0 999

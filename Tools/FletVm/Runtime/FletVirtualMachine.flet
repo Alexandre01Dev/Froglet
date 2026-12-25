@@ -12,7 +12,7 @@ import Bytecode.FletFunction.{FletFunction, FletParameterInfo, FletCapture};
 import Bytecode.FletClass.{FletClass, FletField, FletMethod};
 import Bytecode.FletEnum.{FletEnumDefinition, FletEnumVariantDefinition, FletRecordDefinition, FletRecordFieldDefinition, FletEventHandler};
 import Bytecode.OpCode.{opCodeName};
-import Runtime.Values.{FletList, FletMap, FletSet, FletDeque, FletPriorityQueue, FletSlotMap, FletSortedSet, FletSortedMap, FletPersistentList, FletPersistentMap, FletFuture, FletScheduledTask, FletObject, FletEnumValue, FletRecordValue, FletReferenceCell, FletClosure, FletReference, FletRuntimeError, CallFrame, ExceptionHandler, FletThrownError, DisplayContext, FletHostValue, referenceLocal, referenceGlobal, referenceObjectField, referenceIndex, referenceExternal, isOrderableKey, areKeysComparable, compareSortedKeys};
+import Runtime.Values.{FletList, FletMap, FletSet, FletDeque, FletPriorityQueue, FletSlotMap, FletSortedSet, FletSortedMap, FletPersistentList, FletPersistentMap, FletFuture, askNext, askTold, askBelow, askEnded, FletScheduledTask, FletObject, FletEnumValue, FletRecordValue, FletReferenceCell, FletClosure, FletReference, FletRuntimeError, CallFrame, ExceptionHandler, FletThrownError, DisplayContext, FletHostValue, referenceLocal, referenceGlobal, referenceObjectField, referenceIndex, referenceExternal, isOrderableKey, areKeysComparable, compareSortedKeys};
 import Runtime.Length.{FletLength, FletLengthUnit, lengthUnitText};
 import Runtime.FletTypeFacts.{typeNameOf, describeFailedCast, isFunctionType, functionTypeParts, isNullableType, nonNullableTypeName, resultTypes, numericType, FletNumericType, isTypeAssignableTo, displayRuntimeTypeName};
 import Runtime.FastProgram.{FastProgram, compileFastProgram};
@@ -2360,7 +2360,7 @@ export class FletVirtualMachine {
             76 => { return this.executeCreateFuture(); }
             77 => { return this.executeCompleteFuture(); }
             78 => { return this.executeCompletedFuture(operand); }
-            79 => { return this.executeFutureThen(); }
+            79 => { return this.executeFutureThen(operand); }
             81 => { return this.executeGetIterationValue(); }
             _ => {
                 if (op >= 0 && op <= 81) {
@@ -8157,8 +8157,19 @@ export class FletVirtualMachine {
     fun completeFutureValue(future: FletFuture, result: Any?) {
         future.completed = true;
         future.result = result;
-        for (cb in future.pending) {
-            this.scheduledTasks.add(FletScheduledTask(cb, result));
+        future.wait = null;
+        if (future.cancelled && this.isCancelledResult(result)) {
+            future.observed = true;
+        }
+        for (i in 0..future.pending.length step 2) {
+            this.scheduledTasks.add(FletScheduledTask(future.pending[i], result));
+            Any? waiting = future.pending[i + 1];
+            if (waiting is FletFuture task) {
+                task.wait = true;
+                if (task.asked == askBelow) {
+                    task.asked = if (this.isCancelledResult(result)) askTold else if (future.asked == askNext) askNext else 0;
+                }
+            }
         }
         future.pending.clear();
         if (result is FletEnumValue ev) {
@@ -8203,17 +8214,153 @@ export class FletVirtualMachine {
         return future;
     }
 
-    /// Future.cancel (TryCancel): stops the timer the Future waits on, once; false for any other Future, a timer that
-    /// fired, or one already cancelled.
-    fun cancelTimer(future: FletFuture): Bool {
-        Int index = future.timer - 1;
-        if (index < 0 || future.completed || this.timerDone[index]) {
+    /// Future.cancel (TryCancel, which stops only a timer): stops the timer the Future waits on, which then never
+    /// completes, or ends any other pending Future with the Error Cancelled (froglet_future_cancel); false when there was
+    /// nothing to stop.
+    fun cancelFuture(future: FletFuture): Any? {
+        if (future.timer > 0) {
+            this.stopTimer(future);
+            return true;
+        }
+        if (future.completed || future.stopped || future.asked == askNext || future.asked == askTold) {
             return false;
         }
-        this.timerDone[index] = true;
+        future.cancelled = true;
+        for (i in 1..future.pending.length step 2) {
+            Any? waiting = future.pending[i];
+            if (waiting is FletFuture task) {
+                if (task.asked == askBelow) {
+                    task.asked = 0;
+                }
+            }
+        }
+        FletRuntimeError? failure = this.stopFuture(future);
+        if (failure != null) {
+            return this.fail(failure.code, failure.message);
+        }
+        return true;
+    }
+
+    fun stopTimer(future: FletFuture) {
+        this.timerDone[future.timer - 1] = true;
         this.liveTimerCount -= 1;
         future.timer = 0;
-        return true;
+        future.stopped = true;
+    }
+
+    fun isCancelledResult(result: Any?): Bool {
+        if (result is FletEnumValue ev) {
+            if (ev.variantName == "Err" && this.isValueAssignableTo(ev.payload[0], "Error")) {
+                return this.createThrownError(ev.payload[0]).runtimeError.code == "Cancelled";
+            }
+        }
+        return false;
+    }
+
+    /// Stops what `start` waits for, or `start` itself: froglet_future_stop, in its order.
+    fun stopFuture(start: FletFuture): FletRuntimeError? {
+        List<Any?> payload = [this.error("Cancelled", "This Future was cancelled.")];
+        FletEnumValue result = FletEnumValue("Result", "Err", payload, this.takeSerial());
+        List<FletFuture> stops = [start];
+        while (stops.length > 0) {
+            FletFuture future = stops[stops.length - 1];
+            stops.removeAt(stops.length - 1);
+            if (future.completed) {
+                continue;
+            }
+            Any? wait = future.wait;
+            if (wait is FletFuture below) {
+                if (below.identity != start.identity && below.pending.length == 2) {
+                    future.asked = askBelow;
+                    stops.add(below);
+                } else {
+                    this.detachTask(below, future, result);
+                }
+                continue;
+            }
+            if (wait is Bool) {
+                if (future.asked != askTold) {
+                    future.asked = askNext;
+                }
+                continue;
+            }
+            if (wait is FletList children) {
+                future.asked = askNext;
+                if (this.addStops(stops, children, start)) {
+                    continue;
+                }
+            }
+            if (future.timer > 0) {
+                this.stopTimer(future);
+            }
+            future.asked = askEnded;
+            this.completeFutureValue(future, result);
+            if (wait is FletClosure closure) {
+                List<Any?> none = [];
+                FletRuntimeError? failure = this.invokeClosure(closure, none).error;
+                if (failure != null) {
+                    return failure;
+                }
+            }
+        }
+        return null;
+    }
+
+    /// Ends the wait of `task` for `future`, which goes on: its continuation, taken off, gets `result`.
+    fun detachTask(future: FletFuture, task: FletFuture, result: FletEnumValue) {
+        for (i in 1..future.pending.length step 2) {
+            Any? waiting = future.pending[i];
+            if (waiting is FletFuture other) {
+                if (other.identity == task.identity) {
+                    this.scheduledTasks.add(FletScheduledTask(future.pending[i - 1], result));
+                    future.pending.removeAt(i);
+                    future.pending.removeAt(i - 1);
+                    break;
+                }
+            }
+        }
+        task.wait = true;
+        task.asked = askTold;
+    }
+
+    /// Adds the pending Futures of `children` that only the Future made of them waits for, the first one last. False when
+    /// another is pending: that Future then has to end without it.
+    fun addStops(stops: List<FletFuture>, children: FletList, start: FletFuture): Bool {
+        var alone = true;
+        var index = children.items.length - 1;
+        while (index >= 0) {
+            Any? item = children.items[index];
+            if (item is FletFuture future) {
+                if (!future.completed) {
+                    var waits = future.pending.length / 2;
+                    var first = index;
+                    if (waits > 1) {
+                        for (i in 0..children.items.length) {
+                            Any? other = children.items[i];
+                            if (other is FletFuture same) {
+                                if (same.identity == future.identity) {
+                                    if (i < first) {
+                                        first = i;
+                                    }
+                                    if (i != index) {
+                                        waits -= 1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (first == index) {
+                        if (waits > 1 || future.identity == start.identity) {
+                            alone = false;
+                        } else {
+                            stops.add(future);
+                        }
+                    }
+                }
+            }
+            index -= 1;
+        }
+        return alone;
     }
 
     /// AwaitNextTimer: waits on the host clock for the earliest live timer, then fires every timer due by then, in
@@ -8272,13 +8419,29 @@ export class FletVirtualMachine {
         return true;
     }
 
-    fun attachContinuation(future: FletFuture, callback: Any?) {
+    /// `task`: the Future of the async function that awaits, which cancel() finds there; null for `then`.
+    fun attachContinuation(future: FletFuture, callback: Any?, task: FletFuture?): FletRuntimeError? {
         future.observed = true;
-        if (!future.completed) {
-            future.pending.add(callback);
-            return;
+        if (task != null) {
+            task.wait = true;
+            if (task.asked == askTold) {
+                task.asked = 0;
+            }
         }
-        this.scheduledTasks.add(FletScheduledTask(callback, future.result));
+        if (future.completed) {
+            this.scheduledTasks.add(FletScheduledTask(callback, future.result));
+            return null;
+        }
+        future.pending.add(callback);
+        future.pending.add(task);
+        if (task != null) {
+            task.wait = future;
+            if (task.asked == askNext) {
+                task.asked = 0;
+                return this.stopFuture(task);
+            }
+        }
+        return null;
     }
 
     fun executeCreateFuture(): FletRuntimeError? {
@@ -8286,9 +8449,21 @@ export class FletVirtualMachine {
         return null;
     }
 
-    fun executeCompletedFuture(isErrorFlag: Int): FletRuntimeError? {
+    /// `what` 0, `Future.completed`; 1, `Future.failed`; 2 and 3, the value is what the executor of the Future below it
+    /// returned, for cancel() (froglet_future_waits).
+    fun executeCompletedFuture(what: Int): FletRuntimeError? {
         Any? payload = this.pop();
-        Bool isError = isErrorFlag == 1;
+        if (what > 1) {
+            Any? target = this.pop();
+            if (target is FletFuture pending) {
+                if (!pending.completed && (payload is FletClosure || what == 2 && payload is FletList)) {
+                    pending.wait = payload;
+                }
+            }
+            this.push(target);
+            return null;
+        }
+        Bool isError = what == 1;
         if (isError && !this.isValueAssignableTo(payload, "Error")) {
             return this.error("FLET2033", "Future.failed needs an Error, but received ${typeNameOf(payload)}.");
         }
@@ -8309,6 +8484,9 @@ export class FletVirtualMachine {
         Any? target = this.pop();
         if (target is FletFuture future) {
             if (future.completed) {
+                if (future.asked == askEnded) {
+                    return null;
+                }
                 return this.error("FLET2031", "This Future is already complete; its completer can complete it only once.");
             }
             if (result is FletEnumValue ev) {
@@ -8322,13 +8500,14 @@ export class FletVirtualMachine {
         return this.error("FLET9040", "COMPLETE_FUTURE expects a Future.");
     }
 
-    fun executeFutureThen(): FletRuntimeError? {
+    /// An await (`awaits` 1) also gives the Future of its async function, below the two others.
+    fun executeFutureThen(awaits: Int): FletRuntimeError? {
         Any? callback = this.pop();
         Any? target = this.pop();
+        Any? task = if (awaits == 1) this.pop() else null;
         if (target is FletFuture future) {
             if (callback is FletClosure) {
-                this.attachContinuation(future, callback);
-                return null;
+                return this.attachContinuation(future, callback, if (task is FletFuture) task else null);
             }
             return this.error("FLET2028", "The continuation is not a function belonging to this runtime.");
         }
