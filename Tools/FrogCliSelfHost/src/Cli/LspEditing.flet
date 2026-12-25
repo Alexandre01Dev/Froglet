@@ -560,7 +560,7 @@ fun filesUnder(file: ParsedFile, found: Completions, extensions: List<String>, t
 
 /// 0 in code, 1 in a string, 2 in a comment, at `offset`: the line is read from its start (a string's `${…}` is
 /// code), and a block comment opened before and not closed.
-fun codeContext(text: String, offset: Int): Int {
+export fun codeContext(text: String, offset: Int): Int {
     Int opened = lastOf(text, "/*", offset);
     if (opened >= 0 && lastOf(text, "*/", offset) < opened) {
         return 2;
@@ -753,7 +753,9 @@ fun snippets(): List<List<String>> {
 fun valuesInScope(file: ParsedFile, offset: Int, workspace: LspWorkspace, found: Completions, statementStart: Bool, typed: String) {
     // Locals and parameters first, then the file's own names.
     for (d in inScopeAt(file.declarations, offset)) {
-        if (d.kind == DeclarationKind.Constructor) {
+        // A variable is not there yet in its own value.
+        TextSpan? value = d.value?.span();
+        if (d.kind == DeclarationKind.Constructor || (value != null && value.start <= offset && offset <= value.end() && offset > d.nameSpan.end())) {
             continue;
         }
         MemberItem? named = if (d.kind == DeclarationKind.Import) classBehind(file, d.name, workspace) else null;

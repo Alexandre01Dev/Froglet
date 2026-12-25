@@ -1845,8 +1845,8 @@ export fun placeOfProblem(index: FgramIndex, problem: FgramProblem): TextSpan {
             }
         }
         if (problem.column == 1 || problem.message.startsWith("in the lowering of")) {
-            // The first word of the message is the rule itself, when it starts with it.
-            List<String> words = if (quoted.length > 1) quoted[1:] else quoted;
+            // The first word of the message is often the rule itself.
+            List<String> words = if (quoted.length > 1 && quoted[0] == around.name) quoted[1:] else quoted;
             for (word in words) {
                 for (name in index.names) {
                     if (around.span.start <= name.span.start && name.span.end() <= around.span.end() && name.name == word && (!name.isKnown || name.kind == FgramKind.Label || words.length < quoted.length)) {

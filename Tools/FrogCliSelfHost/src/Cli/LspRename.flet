@@ -180,8 +180,8 @@ export fun renameWord(module: ParsedFile, d: Declaration, newName: String, isOfN
         NameTarget target = NameTarget(one.declaration.name, one.declaration.nameSpan);
         target.local = one.declaration;
         for (hit in usesOf(module, target, files, workspace)) {
-            LanguageFile? written = if (workspace.languageOf(hit.path) == null) null else workspace.languageFile(hit.path);
-            LoweredDocument? document = written?.document;
+            LanguageFile? file = if (workspace.languageOf(hit.path) == null) null else workspace.languageFile(hit.path);
+            LoweredDocument? document = file?.document;
             // In its own file, the word itself; the name that the grammar makes of it everywhere else.
             String text = if (hit.path == home && hit.source.getText(hit.span) == written) word else name;
             String? refused = if (document == null) null else newNameProblem(document, hit.span, text);

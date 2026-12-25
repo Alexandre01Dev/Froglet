@@ -680,6 +680,11 @@ export class LspServer {
             renameWord(holder, d, newName, true, this.filesFor(doc), this.workspace, made);
             return if (made.problem != null) this.fail(-32803, made.problem ?? "") else this.workspaceEdit(made.edits);
         }
+        for (guess in if (d == null && target.isUnknownMember) definitionsAt(file, offset, this.filesFor(doc), this.workspace) else List<ProjectHit>()) {
+            if (this.workspace.languageOf(guess.path) != null) {
+                return this.fail(-32803, "What '${target.name}' is a member of is not known here: rename it in ${getFileName(guess.path)}, which declares one.");
+            }
+        }
         return this.workspaceEdit(renameEdits(file, target, newName, this.filesFor(doc), this.workspace));
     }
 

@@ -30,7 +30,9 @@ error.
 | hover, definition, signature help on a function that shares its name | the one that the call gives its arguments to: by how many there are, their names, their types when they show |
 | `textDocument/signatureHelp` | the function, the `init`, the record or the enum variant that a call names, from any file, and the argument the caret is in, given by its place or by its name; the comment's line about each parameter |
 | `textDocument/codeAction` | `frog fix`'s repairs, the certain ones preferred, and the `import` of a name that another file offers: a Froglet file's, a header's |
+| all of these in a file of a language with a grammar, and in the `.fgram` itself | below |
 | `froglet/introspect/document`, `froglet/introspect/analysis`, `froglet/contractAccess` | as the C# server answers them |
+| `froglet/languages`, `froglet/documentLanguage` | the languages with a grammar of the open projects, with their extensions, and whether a file is of one of them: the VS Code and Neovim extensions ask it, then treat such a file as they do Froglet's |
 
 Positions are UTF-16 (`positionEncoding: "utf-16"`).
 
@@ -62,6 +64,51 @@ my-game/
 - `frog doc physics.h` prints the same thing in a terminal: the names, their comments, and those left out with the reason.
   `frog doc sqlite3.h open` prints only the names that hold `open`.
 
+## Languages with a grammar
+
+A language written as a `.fgram` (`Docs/LANG-WORKBENCH.md`), of the project or installed, has a full editor with nothing else to
+write. `prices.till` is known by the `languages` block of `project.pad`:
+
+```text
+shop/
+  project.pad    languages { till = "till.fgram" }
+  till.fgram     token NAME = /[a-z]+/ as variable   ...   Function = "define" name:NAME "(" ...
+  prices.till    # What some articles cost.
+                 define total(article: Article, extra: Int) as Int ...
+  main.flet      include "prices.till" as prices;
+```
+
+Two things answer for it: the grammar (what may be written where, what each word is), and the Froglet that the file is lowered to
+(the types, the names), each place of which leads back to the word that wrote it.
+
+| In `prices.till` | Answer |
+|---|---|
+| diagnostics | the language's, all of them where the grammar says `recover`; once it reads, Froglet's on what it is lowered to, at the word that wrote it |
+| hover | Froglet's type of the name, and the comment above it in the file; of a name of `@define` or `@ref`, its kind |
+| completion | the words that the grammar takes there; where a name may go, the names in scope with their types, those of the kind of a `@ref`, and after a dot the members; in a hole of Froglet, Froglet's. Only what the token there can read is offered |
+| signature help | on a call that is written as one, `total(bread, `, finished or not |
+| definition, references | across files both ways: from `prices.total` in `main.flet` to the word in `prices.till`, and back |
+| rename | the word in every file. A name made of it follows (`inn` gives `InnRoom`). Refused, with the reason: a word that the language does not read as a name, a keyword of Froglet, a name already there |
+| symbols, folding | `@node`; without any, what the file declares in Froglet |
+| colours | the `as` of each token, made exact by Froglet: a parameter, a type, a function; Froglet's own in a hole |
+
+While the file does not read, its names stay as they last did.
+
+In a `.fgram`:
+
+- every mistake shows at its place, though the compiler stops at the first; so does a template that does not write Froglet, a
+  warning: the shortest file that uses it is made from the grammar and lowered. A mistake shows in the grammar even when only a file
+  of its language is open;
+- hover on a rule shows its text, its comment and what it is lowered to; on a token, its line; on a word of the format, what it
+  does;
+- definition, references and rename follow rules, tokens, keywords, labels (in the annotations and the templates too), kinds and
+  modes;
+- completion offers what goes there: rules and tokens in a rule, the labels of the rule in its template, Froglet around them, the
+  colours after `as`.
+
+The files of a language use its grammar as it was last saved: saving it checks again those that are open, and the programs that
+include one. A grammar that is refused shows its error in them, and their names stay known by the last that was not.
+
 ### When a file changes
 
 Each check keeps the list of what it looked at: files read, files looked for and not found, folders listed. When one of them
@@ -81,7 +128,8 @@ they last read until the file is saved, so the program does not fill with errors
 At the start it asks two things (`client/registerCapability`), if the editor can do them:
 
 - to watch `.flet`, `.fletx`, `.fleti`, `.pad`, `.lock`, `.moss`, `.html`, `.css`, `.dew` and the files of every language that frog
-  reads (`.h`, `.c`, `.rs`, `.py`, `.java`, `.cs`);
+  reads (`.h`, `.c`, `.rs`, `.py`, `.java`, `.cs`), `.fgram`, and the extensions of the languages with a grammar, once their project is
+  seen;
 - to send it the text of those that are open and are not Froglet. It answers nothing about them: clangd, rust-analyzer and the
   others go on serving them.
 

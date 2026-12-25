@@ -594,6 +594,7 @@ def run_checks(frog, repo, work):
     check_life(c, frog, work)
     check_languages(c, frog, work)
     check_typescript(c, frog, work)
+    check_grammars(c, frog, work)
     check_unfinished(c, frog, work)
     check_named(c, frog, work)
     check_every_rename(c, frog, work)
@@ -707,8 +708,9 @@ class Program:
         text_document = {"synchronization": {"dynamicRegistration": True},
                          "publishDiagnostics": {"versionSupport": True, "relatedInformation": True},
                          "completion": {"completionItem": {"tagSupport": {"valueSet": [1]}, "documentationFormat": ["markdown"]}}}
-        self.client.request("initialize", {"processId": os.getpid(), "rootUri": uri_of(self.folder), "capabilities": capabilities or {
+        answer = self.client.request("initialize", {"processId": os.getpid(), "rootUri": uri_of(self.folder), "capabilities": capabilities or {
             "workspace": {"configuration": True, "didChangeWatchedFiles": {"dynamicRegistration": True}}, "textDocument": text_document}})
+        self.legend = answer["result"]["capabilities"]["semanticTokensProvider"]["legend"]["tokenTypes"] if "result" in answer else []
         self.client.notify("initialized", {})
         self.version = 1
 
@@ -788,6 +790,37 @@ class Program:
             "textDocument": {"uri": self.uri(name)}, "position": utf16_position(text, len(kept) + line.index("|")), "context": context}).get("result")
         self.edit(name, kept)
         return sorted((answer or {}).get("items", []), key=lambda item: item.get("sortText", item["label"]))
+
+    def asked_after(self, method, name, needle, typed, **more):
+        """What `method` answers at the `|` of `typed`, written after the first `needle` of the file, which is then put back."""
+        kept = self.texts[name]
+        at = kept.index(needle) + len(needle)
+        text = kept[:at] + typed.replace("|", "", 1) + kept[at:]
+        self.edit(name, text)
+        answer = self.client.request("textDocument/" + method, {
+            "textDocument": {"uri": self.uri(name)}, "position": utf16_position(text, at + typed.index("|")), **more}).get("result")
+        self.edit(name, kept)
+        return answer
+
+    def offered(self, name, needle, typed):
+        """The completions there, in the order shown."""
+        answer = self.asked_after("completion", name, needle, typed, context={"triggerKind": 1})
+        return sorted((answer or {}).get("items", []), key=lambda item: item.get("sortText", item["label"]))
+
+    def save(self, name):
+        since = self.client.mark()
+        self.write(name, self.texts[name])
+        self.client.notify("textDocument/didSave", {"textDocument": {"uri": self.uri(name)}})
+        return since
+
+    def shown(self, name, since, timeout=60):
+        """The diagnostics published for a file from `since` on, as (code, line from 1, text underlined, message)."""
+        found = self.client.diagnostics(self.uri(name), since, timeout)
+        if found is None:
+            return None
+        lines = (self.texts.get(name) or read_text(self.path(name))).split("\n")
+        return [(d["code"], d["range"]["start"]["line"] + 1, lines[d["range"]["start"]["line"]][d["range"]["start"]["character"]:d["range"]["end"]["character"]
+                 if d["range"]["end"]["line"] == d["range"]["start"]["line"] else None], d["message"]) for d in found]
 
     def rename(self, name, needle, new_name, occurrence=0, delta=0):
         """Applies a rename to the open texts; the number of edits by file, or the error."""
@@ -1258,6 +1291,380 @@ NAMED = {
 }
 
 
+TILL_FGRAM = r'''// Sums of prices: every word is the grammar's, and Froglet is not seen.
+language till {
+    version = "0.1.0"
+    forms = module
+    start = File
+}
+
+tokens {
+    skip  ws     = /[ \t\r\n]+/
+    skip  note   = /#[^\n]*/             as comment
+    keywords "item" "define" "as" "let" "give" "end" as keyword
+    token INT    = "Int"                as type
+    token NUMBER = /[0-9]+/              as number
+    token NAME   = /[a-z][A-Za-z0-9]*/   as variable
+    token KIND   = /[A-Z][A-Za-z0-9]*/   as type
+    token LPAREN = "("
+    token RPAREN = ")"
+    token COMMA  = ","
+    token COLON  = ":"
+    token DOT    = "."
+    token IS     = "="
+    token PLUS   = "+"                   as operator
+}
+
+rules {
+    File     = parts:(Item / Function)* EOF
+    Item     = "item" name:KIND "(" fields:Field ("," fields:Field)* ")"
+    // What a program calls.
+    Function = "define" name:NAME "(" (fields:Field ("," fields:Field)*)? ")" "as" type:Type steps:Let* "give" value:Sum "end"
+    Field    = name:NAME ":" type:Type
+    Type     = INT / KIND
+    Let      = "let" name:NAME "=" value:Sum
+    Sum      = Add / Value
+    Add      = left:Value "+" right:Sum
+    Value    = Call / Member / NUMBER / NAME
+    Call     = name:NAME "(" (values:Sum ("," values:Sum)*)? ")"
+    Member   = owner:NAME "." name:NAME
+}
+
+lower {
+    File     = """{each parts sep "\n"}"""
+    Item     = """export record {name} { {each fields sep ", "} }"""
+    Function = """
+        export fun {name}({each fields sep ", "}): {type} {
+            {each steps sep "\n"}
+            return {value};
+        }
+    """
+    Field    = "{name}: {type}"
+    Let      = "var {name} = {value};"
+    Add      = "({left} + {right})"
+    Call     = """{name}({each values sep ", "})"""
+    Member   = "{owner}.{name}"
+}
+'''
+
+TALE_FGRAM = r'''// Rooms and the doors between them, with Froglet in the braces.
+language tale {
+    version = "0.1.0"
+    forms = module
+    start = Tale
+}
+
+tokens {
+    skip  ws      = /[ \t]+/
+    skip  note    = /#[^\n]*/          as comment
+    token NEWLINE = /\r?\n/
+    keywords "tale" "room" "door" "says" "end" as keyword
+    token NAME    = /[a-z][a-z0-9]*/   as variable
+    token LPAREN  = "("                push froglet.parameters until ")"
+    token RPAREN  = ")"
+    token OPEN    = "{"                push froglet.expression until "}"
+    token CLOSE   = "}"
+}
+
+rules {
+    Tale = NEWLINE* "tale" name:NAME LPAREN params:froglet.parameters RPAREN NEWLINE (NEWLINE / rooms:Room)* EOF
+           @scope(file)
+    Room = "room" name:NAME NEWLINE (NEWLINE / lines:Line)* "end" NEWLINE?
+           @define(room, name, unique)
+           @node(outline: name, symbol: function, fold)
+    Line = Door / Says
+    Door = "door" target:NAME NEWLINE
+           @ref(room, target)
+    Says = "says" OPEN text:froglet.expression CLOSE NEWLINE
+
+    recover Line until NEWLINE
+}
+
+lower {
+    Tale = """
+        export enum {name:pascal}Room { {each rooms.name sep ", "} }
+
+        export fun {name}({params}): List<String> {
+            List<String> __said = [];
+            {each rooms sep "\n"}
+            return __said;
+        }
+    """
+    Room = """{each lines sep "\n"}"""
+    Door = "__said.add(str({Tale.name:pascal}Room.{target}));"
+    Says = "__said.add({text: String});"
+}
+'''
+
+PRICES = """# One thing on a shelf.
+item Article(cost: Int, count: Int)
+
+# What some articles cost,
+# before any discount.
+define total(article: Article, extra: Int) as Int
+    let sum = twice(article.cost) + extra
+    give sum + article.count
+end
+
+define twice(n: Int) as Int
+    give n + n
+end
+"""
+
+INN = """# A short tale.
+tale inn(guest: String, coins: Int)
+
+# Where everyone comes in.
+room hall
+    says {"Welcome, " + guest}
+    door cellar
+end
+
+room cellar
+    says {if (coins > 2) "Wine." else "Water."}
+    door hall
+end
+"""
+
+SHOP = """include "prices.till" as prices;
+include "inn.tale" as inn;
+
+var bread = prices.Article(cost: 3, count: 2);
+print(prices.total(bread, 1));
+print(inn.inn("Ada", bread.count));
+print(inn.InnRoom.hall);
+"""
+
+
+def check_grammars(c, frog, work):
+    """A project with two languages of its own, told by their grammars alone, a program that includes a file of each, and a wrong grammar."""
+    program = Program(frog, work, "grammars", {
+        "project.pad": 'project shop {\n    include std\n    languages {\n        till = "till.fgram"\n        tale = "tale.fgram"\n        torn = "torn.fgram"\n    }\n}\n',
+        "till.fgram": TILL_FGRAM, "tale.fgram": TALE_FGRAM, "torn.fgram": TILL_FGRAM.replace("till", "torn").replace("Add / Value", "Add / Vlaue").replace("{left}", "{lfet}"),
+        "prices.till": PRICES, "inn.tale": INN, "one.torn": PRICES, "main.flet": SHOP},
+        {"workspace": {"configuration": True, "didChangeWatchedFiles": {"dynamicRegistration": True}, "semanticTokens": {"refreshSupport": True}},
+         "textDocument": {"synchronization": {"dynamicRegistration": True}, "publishDiagnostics": {"versionSupport": True, "relatedInformation": True}}})
+    known = program.client.request("froglet/languages", {}).get("result") or {}
+    c.check("froglet/languages: those of the project, by their extensions", {"till": [".till"], "tale": [".tale"]}.items()
+            <= {entry["id"]: entry["match"]["extensions"] for entry in known.get("languages", [])}.items(), known)
+    followed = json.dumps([r["params"] for r in program.client.server_requests if r["method"] == "client/registerCapability"])
+    c.check("the editor is asked for the files of these languages, and the grammars", all(ending in followed for ending in (",till", ",tale", ",fgram")), followed)
+    told = [program.client.request("froglet/documentLanguage", {"uri": program.uri(name)}).get("result") for name in ("prices.till", "main.flet")]
+    c.check("froglet/documentLanguage: a file of a language with a grammar, and one that is not", told == [{"workbench": True}, {"workbench": False}], told)
+    for name in ("main.flet", "prices.till", "inn.tale", "till.fgram", "tale.fgram"):
+        d = program.errors(name, program.open(name))
+        c.check("%s: no diagnostic" % name, d == [], d)
+
+    # What the names are, and where.
+    h = program.hover("main.flet", "prices.total", 0, 8)
+    c.check("hover on a function of a .till, from Froglet: its type, its comment, its file", "fun total(article: Article, extra: Int): Int" in h
+            and "What some articles cost,\nbefore any discount." in h and "prices.till" in h, h)
+    for name, needle, delta, shown in [("prices.till", "twice(article", 1, "fun twice(n: Int): Int"), ("prices.till", "sum + article", 1, "var sum: Int"), ("prices.till", "extra\n", 1, "parameter extra: Int"),
+                                       ("prices.till", "article.count", 9, "field count: Int"), ("prices.till", "Article, extra", 1, "record Article(cost: Int, count: Int)"),
+                                       ("inn.tale", "guest}", 1, "parameter guest: String"), ("inn.tale", "inn(guest", 1, "fun inn(guest: String, coins: Int): List<String>"),
+                                       ("main.flet", "InnRoom", 1, "enum InnRoom")]:
+        h = program.hover(name, needle, 0, delta)
+        c.check("hover in %s on %s: %s" % (name, needle.strip(), shown), shown in h, h)
+    h = program.hover("prices.till", "extra\n", 0, 1)
+    c.check("hover on a parameter: not the comment of its function", "articles" not in h, h)
+    h = program.hover("inn.tale", "door hall", 0, 6)
+    c.check("hover on a name of a @ref: its kind and the comment above its definition", "**room** `hall`" in h and "Where everyone comes in." in h, h)
+    for name, needle, delta, wanted in [
+            ("main.flet", "prices.total", 8, ("prices.till", 6, "total")), ("main.flet", "prices.Article", 8, ("prices.till", 2, "Article")), ("main.flet", "bread.count", 7, ("prices.till", 2, "count")),
+            ("main.flet", "InnRoom.hall", 9, ("inn.tale", 5, "hall")), ("main.flet", "InnRoom", 1, ("inn.tale", 2, "inn")),
+            ("prices.till", "twice(article", 1, ("prices.till", 11, "twice")), ("prices.till", "article.cost", 9, ("prices.till", 2, "cost")), ("prices.till", "article.cost", 1, ("prices.till", 6, "article")),
+            ("inn.tale", "door cellar", 6, ("inn.tale", 10, "cellar")), ("inn.tale", "coins > 2", 1, ("inn.tale", 2, "coins"))]:
+        p = program.places("definition", name, needle, 0, delta)
+        c.check("definition in %s of %s: %s:%d" % (name, needle, wanted[0], wanted[1]), p == [wanted], p)
+    p = program.places("typeDefinition", "prices.till", "article.cost", 0, 1)
+    c.check("typeDefinition in a .till", p == [("prices.till", 2, "Article")], p)
+    wanted = [("main.flet", 5, "total"), ("prices.till", 6, "total")]
+    p = sorted(program.places("references", "prices.till", "total(article", 0, 1))
+    q = sorted(program.places("references", "main.flet", "prices.total", 0, 8))
+    c.check("references of a function: the same from the .till and from Froglet", p == wanted and q == wanted, (p, q))
+    p = sorted(program.places("references", "inn.tale", "room hall", 0, 6))
+    c.check("references of a room: the doors, and the enum in Froglet", p == [("inn.tale", 5, "hall"), ("inn.tale", 12, "hall"), ("main.flet", 7, "hall")], p)
+    p = program.ask("documentHighlight", "prices.till", "n + n", 0, 0) or []
+    c.check("documentHighlight in a .till", len(p) == 3, p)
+
+    # What may be written.
+    items = program.offered("prices.till", "+ extra\n", "    let more = |\n")
+    c.check("completion of a value in a .till: the names in scope with their types, and nothing of Froglet's own",
+            [(i["label"], i.get("detail")) for i in items if i["kind"] != 24] == [("article", "Article"), ("extra", "Int"), ("sum", "Int"), ("total", "(article: Article, extra: Int): Int"), ("twice", "(n: Int): Int")], items)
+    items = program.offered("prices.till", "+ extra\n", "    let more = article.|\n")
+    c.check("completion after a dot in a .till: the fields", [(i["label"], i.get("detail")) for i in items] == [("cost", "Int"), ("count", "Int")], items)
+    items = labels(program.offered("prices.till", "+ extra\n", "    |\n"))
+    c.check("completion where a step starts: the words that may follow", {"let", "give"} <= set(items) and not {"define", "end", "sum"} & set(items), items)
+    items = labels(program.offered("prices.till", "before any discount.\n", "define more(a: |) as Int give a end\n"))
+    c.check("completion where a type goes: the types", set(items) == {"Article", "Int"}, items)
+    items = [(i["label"], i.get("detail")) for i in program.offered("inn.tale", "door cellar\n", "    door |\n")]
+    c.check("completion of a @ref: the names of its kind", items == [("cellar", "room"), ("hall", "room")], items)
+    program.edit("inn.tale", INN.replace("room cellar", "rom cellar"))
+    items = labels(program.offered("inn.tale", "door cellar\n", "    door |\n"))
+    program.edit("inn.tale", INN)
+    c.check("completion of a @ref in a file that does not read further on: the names of when it did", items == ["cellar", "hall"], items)
+    items = labels(program.offered("inn.tale", "door cellar\n", "    says {gu|}\n"))
+    c.check("completion in braces: Froglet's, with the parameters, and no name of the lowering", {"guest", "coins", "max"} <= set(items) and not [i for i in items if i.startswith("__")], items)
+    items = labels(program.offered("inn.tale", "door cellar\n", "    says {guest.|}\n"))
+    c.check("completion after a dot in braces: the members of the type", {"length", "toUpper"} <= set(items), items)
+    items = labels(program.complete("main.flet", "prices.|", "."))
+    c.check("completion after prices. in Froglet", items == ["Article", "total", "twice"], items)
+    items = labels(program.complete("main.flet", 'include "|"', '"'))
+    c.check('completion in include "|": the files of these languages too', {"prices.till", "inn.tale"} <= set(items), items)
+
+    def signature(answer):
+        return ((answer or {}).get("signatures") or [{}])[0].get("label"), (answer or {}).get("activeParameter")
+
+    s = [signature(program.asked_after("signatureHelp", "prices.till", "+ extra\n", "    let more = total(article, |\n")), signature(program.ask("signatureHelp", "prices.till", "article.cost", 0, 0)),
+         signature(program.asked_after("signatureHelp", "inn.tale", "door cellar\n", "    says {max(coins, |}\n")), signature(program.ask("signatureHelp", "main.flet", "bread, 1", 0, 7))]
+    c.check("signatureHelp in a .till, the call finished or not, in braces, and in Froglet", s[0] == ("total(article: Article, extra: Int): Int", 1) and s[1] == ("twice(n: Int): Int", 0)
+            and str(s[2][0]).startswith("max(") and s[2][1] == 1 and s[3] == s[0], s)
+
+    # Outline, folding, colours.
+    symbols = program.client.request("textDocument/documentSymbol", {"textDocument": {"uri": program.uri("prices.till")}}).get("result") or []
+    c.check("documentSymbol of a grammar that says no outline: what the file declares", [s["name"] for s in symbols] == ["Article", "total", "twice"], symbols)
+    symbols = program.client.request("textDocument/documentSymbol", {"textDocument": {"uri": program.uri("inn.tale")}}).get("result") or []
+    c.check("documentSymbol of a grammar that says it", [(s["name"], s["kind"]) for s in symbols] == [("hall", 12), ("cellar", 12)], symbols)
+    folds = program.client.request("textDocument/foldingRange", {"textDocument": {"uri": program.uri("prices.till")}}).get("result") or []
+    c.check("foldingRange of a .till", {(5, 8), (10, 12)} <= {(f["startLine"], f["endLine"]) for f in folds}, folds)
+
+    def colours(name):
+        legend = program.legend
+        data = (program.client.request("textDocument/semanticTokens/full", {"textDocument": {"uri": program.uri(name)}}).get("result") or {}).get("data", [])
+        found, line, column = [], 0, 0
+        for at in range(0, len(data), 5):
+            line, column = line + data[at], data[at + 1] + (0 if data[at] else column)
+            found.append((line + 1, program.texts[name].split("\n")[line][column:column + data[at + 2]], legend[data[at + 3]]))
+        return found
+
+    found = colours("prices.till")
+    c.check("semanticTokens of a .till: the grammar's types, and what each name is", {(1, "# One thing on a shelf.", "comment"), (6, "define", "keyword"), (6, "Int", "type"), (6, "article", "parameter"),
+            (7, "sum", "variable")} <= set(found) and (7, "twice", "variable") not in found, found)
+    found = colours("inn.tale")
+    c.check("semanticTokens in braces: Froglet's", {(6, "guest", "parameter"), (11, "if", "keyword"), (11, "2", "number")} <= set(found), found)
+
+    # Rename, and what it refuses.
+    for name, needle, delta, new_name, reason in [
+            ("prices.till", "twice(n", 1, "give", "NAME"), ("prices.till", "twice(n", 1, "Twice", "NAME"), ("prices.till", "twice(n", 1, "while", "Froglet"), ("prices.till", "twice(n", 1, "total", "already"),
+            ("prices.till", "extra: Int", 1, "sum", "already"), ("inn.tale", "room hall", 6, "cellar", "already"), ("main.flet", "InnRoom", 1, "Rooms", "made from 'inn' in inn.tale"), ("prices.till", "define twice", 1, "x", "nothing")]:
+        r = program.rename(name, needle, new_name, 0, delta)
+        c.check("rename in %s of %s to %s is refused" % (name, needle, new_name), isinstance(r, str) and reason in r, r)
+    for name, needle, delta, new_name, wanted in [
+            ("prices.till", "twice(article", 1, "double", {"prices.till": 2}), ("main.flet", "prices.total", 8, "price", {"prices.till": 1, "main.flet": 1}), ("prices.till", "article.count", 9, "amount", {"prices.till": 2, "main.flet": 2}),
+            ("inn.tale", "inn(guest", 1, "tavern", {"inn.tale": 1, "main.flet": 2}), ("inn.tale", "door hall", 6, "lobby", {"inn.tale": 2, "main.flet": 1}), ("inn.tale", "coins > 2", 1, "gold", {"inn.tale": 2})]:
+        r = program.rename(name, needle, new_name, 0, delta)
+        d = [program.errors_now(one) for one in ("prices.till", "inn.tale", "main.flet")]
+        c.check("rename in %s of %s to %s: every place, and the program still compiles" % (name, needle, new_name), r == wanted and d == [[], [], []], (r, d))
+    c.check("a name made of the word renamed follows it", "print(inn.TavernRoom.lobby);" in program.texts["main.flet"], program.texts["main.flet"])
+    for name, text in (("main.flet", SHOP), ("prices.till", PRICES), ("inn.tale", INN)):
+        program.edit(name, text)
+    program.errors_now("main.flet")
+
+    # Mistakes.
+    d = program.shown("prices.till", program.edit("prices.till", PRICES.replace("article.cost", "article.csot").replace("give n + n", 'give n + total')))
+    c.check("Froglet's errors in a .till: each at its word", d is not None and [e[:3] for e in d][:1] == [("FLET1271", 7, "csot")] and all(e[1] in (7, 12) for e in d), d)
+    since = program.edit("prices.till", PRICES.replace("let sum =", "let sum"))
+    d = program.shown("prices.till", since)
+    c.check("a word that the grammar does not take there", d is not None and [e[:3] for e in d] == [("FLW1002", 7, "twice")], d)
+    d = program.shown("main.flet", since)
+    c.check("the program that includes it: said at the include", d is not None and d[0][:3] == ("FLW1002", 1, '"prices.till"') and "prices.till:7" in d[0][3], d)
+    h = program.hover("prices.till", "extra\n", 0, 1)
+    c.check("while the file does not read, its names are still known", "parameter extra: Int" in h, h)
+    program.edit("prices.till", PRICES)
+    d = program.shown("inn.tale", program.edit("inn.tale", INN.replace("door cellar", "dor cellar").replace("door hall", "door hall hall")))
+    c.check("the errors of a whole .tale, by its recover", d is not None and [e[:3] for e in d] == [("FLW1002", 7, "dor"), ("FLW1002", 12, "hall")], d)
+    d = program.shown("inn.tale", program.edit("inn.tale", INN.replace("door hall", "door attic").replace("+ guest", "+ gest")))
+    c.check("a @ref to nothing", d is not None and ("FLW1101", 12, "attic") in [e[:3] for e in d], d)
+    d = program.shown("inn.tale", program.edit("inn.tale", INN.replace("+ guest", "+ gest")))
+    c.check("an error of Froglet in braces, at its word", d is not None and [e[:3] for e in d] == [("FLET1202", 6, "gest")], d)
+    program.edit("inn.tale", INN)
+    program.errors_now("main.flet")
+    check_grammar_files(c, program)
+    program.client.stop()
+
+    # A language installed with frog, which no project names.
+    corpus = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "Editors", "Languages", "dialogue", "corpus")
+    program = Program(frog, work, "installed", {"tavern.dlg": read_text(os.path.join(corpus, "tavern.dlg")),
+        "main.flet": 'include "tavern.dlg" as tavern;\n\nvar evening = tavern.Tavern("Ada", 7);\nprint(evening.run(tavern.TavernScene.intro, [0]));\n'})
+    d = [program.errors(name, program.open(name)) for name in ("tavern.dlg", "main.flet")]
+    c.check("a language installed with frog: no diagnostic, in its file nor in the program", d == [[], []], d)
+    p = [program.places("definition", "main.flet", "TavernScene.intro", 0, 13), sorted(program.places("references", "tavern.dlg", "scene bar", 0, 7))]
+    c.check("definition and references through its file", p == [[("tavern.dlg", 5, "intro")], [("tavern.dlg", 7, "bar"), ("tavern.dlg", 11, "bar")]], p)
+    h = program.hover("tavern.dlg", "{gold}", 0, 1)
+    c.check("hover in a hole of its texts", "parameter gold: Int" in h, h)
+    r = program.rename("tavern.dlg", "tavern(name", "inn", 0, 1)
+    d = [program.errors_now(name) for name in ("tavern.dlg", "main.flet")]
+    c.check("rename of its file's name, which makes two in Froglet", r == {"tavern.dlg": 1, "main.flet": 2} and d == [[], []] and "tavern.Inn(" in program.texts["main.flet"], (r, d, program.texts["main.flet"]))
+    program.client.stop()
+
+
+def check_grammar_files(c, program):
+    """The .fgram files themselves, and what a saved one does to the files of its language."""
+    h = program.hover("till.fgram", "/ Function)", 0, 3)
+    c.check("hover on a rule: its text, its comment, what it is lowered to", 'Function = "define" name:NAME' in h and "What a program calls." in h and "export fun {name}" in h, h)
+    h = program.hover("till.fgram", "name:NAME \":\"", 0, 6)
+    c.check("hover on a token: its line", "token NAME   = /[a-z][A-Za-z0-9]*/   as variable" in h, h)
+    for needle, delta, shown in [("{each parts", 2, "every element"), ("skip  ws", 1, "left out"), ("as variable", 1, "colours")]:
+        h = program.hover("till.fgram", needle, 0, delta)
+        c.check("hover in a grammar on %s" % needle, shown in h, h)
+    h = program.hover("tale.fgram", "@define", 0, 2)
+    c.check("hover in a grammar on @define", "new name" in h, h)
+    for name, needle, delta, wanted in [
+            ("till.fgram", "/ Function)", 3, (29, "Function")), ("till.fgram", 'name:NAME ":"', 6, (14, "NAME")), ("till.fgram", '"let" name', 2, (11, '"let"')), ("till.fgram", "{value};\n        }", 2, (29, "value")),
+            ("till.fgram", "start = File", 9, (26, "File")), ("tale.fgram", "@ref(room", 6, (24, "room")), ("tale.fgram", "@ref(room, target", 12, (27, "target")), ("tale.fgram", "{Tale.name", 6, (21, "name")),
+            ("tale.fgram", "rooms.name sep", 6, (23, "name"))]:
+        p = program.places("definition", name, needle, 0, delta)
+        c.check("definition in a grammar of %s" % needle.split("\n")[0], p == [(name, *wanted)], p)
+    p = program.places("references", "tale.fgram", "Tale.name", 0, 6)
+    c.check("references of a label: the templates, and the path from another rule", [(line, text) for _, line, text in p] == [(21, "name"), (36, "name"), (38, "name"), (45, "name")], p)
+    for needle, delta, new_name, reason in [("Let      = ", 1, "Sum", "already"), ("Let      = ", 1, "step", "upper-case"), ('"let" name', 2, "var", "not a name"), ("EOF", 1, "END", "every grammar")]:
+        r = program.rename("till.fgram", needle, new_name, 0, delta)
+        c.check("rename in a grammar of %s to %s is refused" % (needle.strip(), new_name), isinstance(r, str) and reason in r, r)
+    for name, needle, delta, new_name, count in [("till.fgram", "Let      = ", 1, "Step", 3), ("till.fgram", "NAME   =", 1, "WORD", 8), ("tale.fgram", "Tale.name", 6, "title", 4), ("tale.fgram", "@ref(room", 6, "place", 2)]:
+        r = program.rename(name, needle, new_name, 0, delta)
+        d = program.errors_now(name)
+        c.check("rename in a grammar of %s to %s: every place, and it is still right" % (needle.strip(), new_name), r == {name: count} and d == [], (r, d))
+    program.edit("till.fgram", TILL_FGRAM)
+    program.edit("tale.fgram", TALE_FGRAM)
+
+    for name, needle, typed, wanted, unwanted in [
+            ("till.fgram", "Add / Value", " / |", {"Call", "NAME", '"let"', "EOF"}, {"as", "each"}), ("till.fgram", "token DOT    = \".\"", " |", {"as", "push", "pop"}, {"Call"}),
+            ("till.fgram", "token DOT    = \".\"", " as |", {"keyword", "comment", "variable"}, {"push"}), ("till.fgram", "{owner}", "{|}", {"owner", "name", "each", "escape"}, {"values"}),
+            ("till.fgram", "{owner}", "{each |}", {"owner", "name"}, {"each"}), ("till.fgram", "    Field    = \"", "ret|", {"return", "String"}, {"owner", "______"}),
+            ("tale.fgram", "Line = Door / Says\n", "           @|\n", {"define", "ref", "node", "scope"}, {"Door"}), ("tale.fgram", "@ref(room, target)", " @node(outline: |)", {"target"}, {"name", "Door"}),
+            ("tale.fgram", "@ref(room, target)", " @ref(|)", {"room"}, {"target"}), ("tale.fgram", "{target}", "{Tale.|}", {"name", "params", "rooms"}, {"target"}),
+            ("tale.fgram", "{target}", "{Tale.rooms.|}", {"name", "lines"}, {"rooms"}), ("tale.fgram", "{target}", "{target:|}", {"pascal", "camel"}, {"target"}), ("tale.fgram", "}\n", "|", {"rules", "mode", "lower"}, {"Door"})]:
+        items = set(labels(program.offered(name, needle, typed)))
+        c.check("completion in a grammar after %s%s" % (needle.strip(), typed.strip()), wanted <= items and not unwanted & items, sorted(items))
+    symbols = program.client.request("textDocument/documentSymbol", {"textDocument": {"uri": program.uri("tale.fgram")}}).get("result") or []
+    c.check("documentSymbol of a grammar: its blocks, and the rules and tokens in them", [s["name"] for s in symbols] == ["language tale", "tokens", "rules", "lower"]
+            and [s["name"] for s in symbols[2]["children"]] == ["Tale", "Room", "Line", "Door", "Says"], symbols)
+
+    # Every mistake at its place, though the reader stops at the first.
+    wrong = TILL_FGRAM.replace("[0-9]+/", "[0-9+/").replace("Add / Value", "Add / Vlaue").replace("as operator", "as operator pusch x").replace("{owner}", "{owned}").replace('(values:Sum ("," values:Sum)*)?', '(values:Sum ("," values:Sum)*?')
+    d = program.shown("till.fgram", program.edit("till.fgram", wrong))
+    c.check("the mistakes of a grammar being typed: all, each at its word", d is not None and [(line, text) for _, line, text, _ in d] == [(13, "/[0-9+/"), (22, "pusch"), (33, "Vlaue"), (36, '")"'), (53, "owned")], d)
+    d = program.shown("till.fgram", program.edit("till.fgram", TILL_FGRAM.replace('Let      = "var {name} = {value};"', 'Let      = "var {name} = = {value};"')))
+    c.check("a template that is not Froglet", d is not None and [e[1:3] for e in d] == [(50, "Let")] and "not Froglet" in d[0][3], d)
+
+    # The files of a language follow its grammar once it is saved.
+    d = program.errors_now("prices.till")
+    c.check("a grammar edited, not saved: the files of its language stay as they are", d == [], d)
+    program.edit("till.fgram", TILL_FGRAM.replace('"give"', '"gives"'))
+    since = program.save("till.fgram")
+    d = [program.shown("prices.till", since), program.shown("main.flet", since)]
+    c.check("saved: they are checked again, and the program that includes one", None not in d and [e[:3] for e in d[0]] == [("FLW1002", 8, "give")] and d[1][0][:3] == ("FLW1002", 1, '"prices.till"'), d)
+    c.check("saved: the editor asks for the colours again", "workspace/semanticTokens/refresh" in [r["method"] for r in program.client.server_requests])
+    program.edit("till.fgram", TILL_FGRAM)
+    since = program.save("till.fgram")
+    d = [program.errors("prices.till", since), program.errors("main.flet", since)]
+    c.check("mended and saved: right again", d == [[], []], d)
+    since = program.open("one.torn")
+    d = [program.shown("one.torn", since), program.shown("torn.fgram", since)]
+    c.check("a file whose grammar is wrong: said there, and in the grammar, which is not open", None not in d and [e[0] for e in d[0]] == ["FLW1000"]
+            and [(line, text) for _, line, text, _ in d[1]] == [(33, "Vlaue"), (51, "lfet")], d)
+
+
 def children_time():
     """What the programs started here, and ended, took of the processor, in ms (0 on Windows, which does not tell)."""
     now = os.times()
@@ -1503,6 +1910,11 @@ def run_memory(frog, repo, work, edits):
     client.notify("textDocument/didOpen", {"textDocument": {"uri": mid_uri, "languageId": "froglet", "version": 1, "text": mid_text}})
     client.diagnostics(mid_uri, since, timeout=300)
     broken = main_text.replace("page.more", "page.mroe")
+    # A file of a language with a grammar, read and lowered again at each edit.
+    dialogue_path = os.path.join(repo, "Editors", "Languages", "dialogue", "corpus", "tavern.dlg")
+    dialogue_text = read_text(dialogue_path)
+    dialogue_uri = uri_of(dialogue_path)
+    client.notify("textDocument/didOpen", {"textDocument": {"uri": dialogue_uri, "languageId": "dialogue", "version": 1, "text": dialogue_text}})
     hover_at = position_of(main_text, "count += 1")
     samples = []
     started = time.perf_counter()
@@ -1519,6 +1931,11 @@ def run_memory(frog, repo, work, edits):
             return 1
         client.request("textDocument/hover", {"textDocument": {"uri": main_uri}, "position": hover_at})
         client.request("textDocument/definition", {"textDocument": {"uri": main_uri}, "position": hover_at})
+        since = client.mark()
+        client.notify("textDocument/didChange", {"textDocument": {"uri": dialogue_uri, "version": edit + 1},
+                                                 "contentChanges": [{"text": dialogue_text.replace("{gold}", "{gond}") if edit % 2 else dialogue_text}]})
+        client.diagnostics(dialogue_uri, since)
+        client.request("textDocument/completion", {"textDocument": {"uri": dialogue_uri}, "position": position_of(dialogue_text, "-> bar", 0, 3)})
         if edit % 10 == 5:
             wrong_uri = uri_of(wrong_path)
             since = client.mark()

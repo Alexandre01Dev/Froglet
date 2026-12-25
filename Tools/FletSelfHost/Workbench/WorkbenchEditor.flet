@@ -317,8 +317,8 @@ export fun expectedAt(document: LoweredDocument, offset: Int): List<ExpectedTerm
 }
 
 /// The texts and the names that may be written at `offset`: the tokens with one text, and, where a terminal is the label of
-/// a `@ref`, the names of its kind in scope.
-export fun completionsAt(document: LoweredDocument, offset: Int, expected: List<ExpectedTerminal>): List<WorkbenchCompletion> {
+/// a `@ref`, the names of its kind in scope: those of `known`, where that place is at `there`, when the document does not read.
+export fun completionsAt(document: LoweredDocument, offset: Int, expected: List<ExpectedTerminal>, known: LoweredDocument?, there: Int): List<WorkbenchCompletion> {
     List<WorkbenchCompletion> found = [];
     Set<String> seen = Set<String>();
     LanguageDeclaration language = document.language;
@@ -333,7 +333,7 @@ export fun completionsAt(document: LoweredDocument, offset: Int, expected: List<
             continue;
         }
         for (kind in referredKinds(language, terminal)) {
-            for (name in visibleAt(document, offset, kind)) {
+            for (name in if (document.root == null && known != null) visibleAt(known, there, kind) else visibleAt(document, offset, kind)) {
                 if (!seen.contains("name:" + name)) {
                     seen.add("name:" + name);
                     found.add(WorkbenchCompletion(name, true, kind));
