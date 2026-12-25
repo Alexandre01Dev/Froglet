@@ -135,6 +135,7 @@ words "<word>" "<word>" … [as <type>] [named "<words>"]
   of a file there is no previous token. For example, `token TAG = /<[a-z]+/ not after NAME` can read `<p` in
   `return <p/>` when `return` is a keyword, but leaves `<` to the comparison operator in `n <limit`.
   The two conditions can appear in either order. If a condition fails, the other tokens still compete as usual.
+  Try `frog run Examples/modular/temperatures/main.temp`: `-5-3` subtracts three, `-5--3` subtracts negative three.
 - `skip` tokens (white space, comments) are dropped from the grammar but kept for colouring and for hover's
   "comment above". A skipped token cannot change the mode.
 - `as <type>` is the LSP semantic token type used to colour it (`keyword`, `type`, `variable`, `string`,

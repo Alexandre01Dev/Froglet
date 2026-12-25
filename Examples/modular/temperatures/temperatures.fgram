@@ -1,0 +1,20 @@
+// Temperatures can be negative. After a temperature the next minus sign starts a subtraction.
+language temp { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "show" "-"
+    token SIGNED = /-[0-9]+/ not after NUMBER, SIGNED as number
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = lines:Show+ EOF
+    Show = "show" value:Difference
+    Temperature = NUMBER / SIGNED
+}
+operators Difference over Temperature {
+    left "-" = core.subtract(left, right)
+}
+lower {
+    File = core.module(lines)
+    Show = core.print(value)
+}

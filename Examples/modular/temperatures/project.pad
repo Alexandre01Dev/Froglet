@@ -1,0 +1,6 @@
+project temperatures {
+    include std
+    languages {
+        temp = "temperatures.fgram"
+    }
+}
