@@ -8,17 +8,24 @@ tokens {
     words "worker" as keyword
 }
 rules {
+    /// Write a named type (`geo.Point`), a generic type (`List<Int>`), or a function type (`fun(Int): Bool`).
+    /// A trailing `?` allows a named type to hold null.
     Type = "worker"? "fun" "(" (parameters:Type % "," ","?)? ")" ":" result:Type
         / Name ("." Name)* (TypeArguments / !"<") "?"?
+    /// Supply types in angle brackets. After an explicit type marker the type checker validates the argument count.
     TypeArguments = "<" (arguments:Type % "," ","?)? ">"
 
     // Where a type distinguishes two forms, every comma must precede an argument. In `var x: List<>`
     // the colon already chose a type, so Type above leaves the argument count to the type checker.
     // Pieces with a local Type may use it alone. At a Froglet type head they must never fall back to
     // Type when LeadingType fails: `f<>()` and `List<Int,> xs` are not a call and a declaration.
+    /// Recognize the start of a named or function type before deciding whether a declaration can follow.
     TypeHead = Name / "fun"
+    /// Recognize `fun` or `worker fun` at the start of a function type in a cast.
     FunctionTypeHead = "worker"? "fun"
+    /// At the start of a declaration, read the type before its variable name. For example, `List<Int> ids` declares `ids`.
     LeadingType = "fun" "(" (parameters:LeadingType % ",")? ")" ":" result:LeadingType
                 / Name ("." Name)* (LeadingArguments / !"<") "?"?
+    /// Where `<` could also mean comparison, require at least one type and another type after every comma.
     LeadingArguments = "<" arguments:LeadingType % "," ">"
 }

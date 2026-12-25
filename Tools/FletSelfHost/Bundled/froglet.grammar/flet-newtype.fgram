@@ -7,5 +7,6 @@ tokens {
 }
 rules {
     Statement /= Newtype
+    /// Define a distinct type backed by an existing one, for example `type UserId = Int`.
     Newtype = "type" name:Name "=" ^ type:Type
 }

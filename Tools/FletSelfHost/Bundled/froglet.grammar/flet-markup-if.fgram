@@ -7,5 +7,6 @@ tokens {
 }
 rules {
     MarkupHole /= MarkupIf
+    /// Choose what to show inside braces. In `{if (busy) <i>Saving</i>}` the false branch renders nothing.
     MarkupIf = "if" ^ "(" NEWLINE* test:Expression NEWLINE* ")" NEWLINE* then:Expression (NEWLINE* "else" NEWLINE* other:Expression)?
 }

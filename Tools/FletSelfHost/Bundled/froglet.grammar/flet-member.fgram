@@ -3,7 +3,10 @@ needs MemberName
 
 tokens { keywords "." "?." }
 rules {
+    /// A step after a value. In `cart.items[0]`, the member access and the index are successive steps.
     Suffix /= Member
+    /// A step after a value in a statement header. The following block belongs to the statement.
     HeaderSuffix /= Member
+    /// Read a member with `.`, or use `?.` to return null when the receiver is null.
     Member = ("." / "?.") name:MemberName
 }

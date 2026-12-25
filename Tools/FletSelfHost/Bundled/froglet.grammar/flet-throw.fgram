@@ -5,5 +5,6 @@ tokens { keywords "throw" as keyword }
 rules {
     Statement /= Throw
     NonChildStatement /= "throw"
+    /// Raise the given error. Inside a `catch`, a bare `throw` propagates the caught error again.
     Throw = "throw" ^ error:Expression?
 }

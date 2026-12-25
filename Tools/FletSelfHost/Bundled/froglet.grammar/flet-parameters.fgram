@@ -8,7 +8,10 @@ tokens {
     words "clone" as keyword
 }
 rules {
+    /// Enclose the parameters in parentheses, including `()` when there are none. A trailing comma is allowed.
     Parameters = "(" (parameters:Parameter % "," ","?)? ")"
+    /// A parameter can have a type after `:` and a default after `=`, for example `step: Int = 1`.
     Parameter = ParameterModifier* name:MemberName (":" type:Type)? ("=" default:Binary)?
+    /// Write `ref`, `readonly` or `clone` before the parameter name to specify how the argument is passed or used.
     ParameterModifier = "ref" !"ref" / "readonly" !"readonly" / "clone" !"clone" &Name
 }

@@ -5,6 +5,8 @@ tokens {
     token IDENT = /[\p{L}_][\p{L}\p{Nd}_]*/ as variable
 }
 rules {
+    /// Start a name with a letter or underscore. Digits may follow. Contextual words can still be names.
     Name = IDENT / GENERATED_NAME
+    /// A field, method or other member name, as in `length` in `items.length`.
     MemberName = Name
 }

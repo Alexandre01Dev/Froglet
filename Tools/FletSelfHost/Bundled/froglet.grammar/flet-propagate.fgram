@@ -3,5 +3,6 @@ tokens { keywords "?" }
 rules {
     Suffix /= Propagation
     HeaderSuffix /= Propagation
+    /// Append `?` to use a successful value or pass the error or absence back to the caller, as in `load()?`.
     Propagation = "?"
 }

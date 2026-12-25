@@ -11,9 +11,14 @@ rules {
     Statement /= Match
     NonChildStatement /= MatchHead
     Primary /= MatchExpression
+    /// Test a value against patterns in order and run the first matching arm. A statement arm can contain a block.
     Match = MatchHead ^ (arms:MatchArm % CommaOrLine CommaOrLine?)? "}"
+    /// Select a value with an expression in every arm, as in `match (n) { 1 => "one", _ => "many" }`.
     MatchExpression = MatchHead (arms:MatchValueArm % CommaOrLine CommaOrLine?)? "}"
+    /// The first pattern and arrow distinguish a match from an ordinary call to a function named `match`.
     MatchHead = "match" "(" NEWLINE* value:Expression NEWLINE* ")" NEWLINE* "{" Separators? &(ArmPattern ("=>" / "->"))
+    /// A pattern followed by `=>` or `->` and the code to run when it matches.
     MatchArm = ArmPattern ("=>" / "->") NEWLINE* (body:Block / value:Expression)
+    /// The expression after the arrow supplies the result and can use names bound by the pattern.
     MatchValueArm = ArmPattern ("=>" / "->") NEWLINE* value:Expression
 }

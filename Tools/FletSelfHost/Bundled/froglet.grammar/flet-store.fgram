@@ -8,7 +8,10 @@ tokens {
 }
 rules {
     ModuleItem /= Store
+    /// Group shared state at file scope. `store { rows: Int = 0 }` exposes `rows()` and `setRows(...)`.
     Store = "store" "{" ^ StoreSeparators? (fields:StoreField % StoreSeparators StoreSeparators?)? "}"
+    /// Give each stored field a name, an explicit type and an initial value.
     StoreField = name:Name ":" type:Type "=" value:Expression
+    /// Separate stored fields with commas, line breaks or semicolons. A trailing separator is allowed.
     StoreSeparators = (Separators / ",")+
 }

@@ -7,7 +7,17 @@ tokens {
 }
 rules {
     Statement /= Record
+    /// Declare a value with named fields. A comma or line break separates the fields.
+    ///
+    /// ```froglet
+    /// record Point { x: Int, y: Int }
+    /// var start = Point(x: 1, y: 2);
+    /// var next = start with { x: 3 };
+    /// print(next.x);
+    /// ```
     Record = RecordHead ^ Separators? (fields:RecordField % CommaOrLine CommaOrLine?)? "}"
+    /// Place any type parameters after the record name, before the opening brace.
     RecordHead = "record" name:Name TypeParameters? "{"
+    /// A record field has a name and a required type, for example `x: Int`.
     RecordField = name:Name ":" type:Type
 }

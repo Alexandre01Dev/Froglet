@@ -4,5 +4,6 @@ needs Expression
 tokens { keywords "return" as keyword }
 rules {
     Statement /= Return
+    /// Leave the current function. Supply an expression when the function returns a value.
     Return = "return" value:Expression?
 }

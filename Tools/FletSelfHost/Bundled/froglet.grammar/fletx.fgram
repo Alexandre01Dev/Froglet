@@ -1,4 +1,6 @@
 // Froglet with markup (`.fletx` files): elements and components as values, state that the screen follows.
+/// Fletx adds markup and reactive state to Froglet. An element such as `<p>{title}</p>`
+/// is an expression. Its braces switch from text to Froglet code.
 language fletx { }
 extends "froglet.fgram"
 

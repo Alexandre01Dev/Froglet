@@ -7,5 +7,6 @@ tokens {
 }
 rules {
     Operand /= Move
+    /// Transfer a value with `move source`. The target begins with a name or `this` and can include member access.
     Move = "move" &(Name / "this") target:Postfix
 }

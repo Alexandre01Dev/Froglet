@@ -1,3 +1,4 @@
 // `name ?? throw error`: a value that never comes. All that follows is the error's.
 tokens { keywords "throw" as keyword }
+/// Raise an error in an expression, for example `name ?? throw error` when `name` is null.
 operators Binary /= { loosest prefix "throw" }

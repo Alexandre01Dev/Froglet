@@ -9,12 +9,19 @@ tokens {
 rules {
     // At the start of a statement, `when platform` alone on a line declares a variable of type `when`.
     Statement /= !("when" Name NEWLINE) WhenPlatform
+    /// These statement starts prevent a child block from treating a statement as an ordinary child expression.
     NonChildStatement /= WhenPlatformHead
     Primary /= WhenPlatformExpression
+    /// Choose a statement branch for the platform or target. Each branch can run a block of code.
     WhenPlatform = WhenPlatformHead ^ (arms:PlatformArm % CommaOrLine CommaOrLine?)? "}"
+    /// Select a value for the current build, as in `when platform { ios => "iOS", _ => "Other" }`.
     WhenPlatformExpression = WhenPlatformHead (arms:PlatformValueArm % CommaOrLine CommaOrLine?)? "}"
+    /// Start the selection with `when platform` or `when target` followed by the opening brace.
     WhenPlatformHead = "when" ("platform" / "target") NEWLINE* "{" Separators?
+    /// Associate one or more names with a block or expression using `=>` or `->`.
     PlatformArm = PlatformNames ("=>" / "->") NEWLINE* (body:Block / value:Expression)
+    /// In a value selection, the expression after the arrow gives the result for the listed names.
     PlatformValueArm = PlatformNames ("=>" / "->") NEWLINE* value:Expression
+    /// Group names with commas (`ios, android`) or use `_` for the fallback.
     PlatformNames = "_" / names:Name % ","
 }

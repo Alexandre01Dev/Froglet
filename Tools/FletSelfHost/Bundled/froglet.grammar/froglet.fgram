@@ -1,5 +1,14 @@
 // Froglet, made of the pieces beside this file. Each piece is one form, which another language may read alone, with other
 // words; these five are groups of them. The syntaxes that a library or a project turns on are not here.
+/// A Froglet file is a module. You can put declarations and statements in the same file.
+/// Start with `Module` for the file structure or `Expression` for values and operators.
+///
+/// ```froglet
+/// print(2 + 5 * 8);
+/// ```
+/// ```output
+/// 42
+/// ```
 language froglet {
     start = Module
     layout = source
