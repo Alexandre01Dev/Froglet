@@ -1,9 +1,10 @@
 // A grammar and the .fgram files it reads, put together: `include` with its replaced names and words, `without`,
 // `Rule /= …`, `extends`. Not a port of a C# file; `readFgram` has the name and the answers of FgramReader.cs's Read.
-import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, Template, TemplatePart, SplicePart, EachPart};
+import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, Template, TemplatePart, SplicePart, EachPart};
 import Workbench.FgramChecks.{FgramChecks, FgramParts};
-import Workbench.FgramReader.{FgramReading, FgramProblem, FgramLimits, FgramFile, FgramName, FgramLanguage, FgramBlock, FgramTokens, FgramRules, FgramLower, FgramInclude, FgramBinding, RecoverLine, problemIn, readFgramFile};
+import Workbench.FgramReader.{FgramReading, FgramProblem, FgramLimits, FgramFile, FgramName, FgramLanguage, FgramBlock, FgramTokens, FgramRules, FgramLower, FgramInclude, FgramBinding, FgramOperators, FgramLevel, FgramOperator, RecoverLine, problemIn, readFgramFile};
 import Workbench.FgramSource.{FgramSource};
+import Workbench.Operators.{OperatorTable, operatorRules, operandLabels, indexOperators};
 import Workbench.ShippedPieces.{shippedPiece};
 import Workbench.TextTools.{relativeInclude, splitAt};
 import Host.Chars.{codeUnitsOf, utf8Bytes};
@@ -18,7 +19,7 @@ export fun readFgram(text: String, path: String, folder: String, extensions: Lis
     FgramReading reading = FgramReading(path, null, List<FgramProblem>());
     FgramFile grammar = readFgramFile(text, path);
     reading.files.add(grammar);
-    FgramAssembler assembler = FgramAssembler(reading, grammar.source, getFullPath(root ?? folder));
+    FgramAssembler assembler = FgramAssembler(reading, grammar.source, root ?? folder);
     FgramParts parts = assembler.partsOf(grammar, folder, List<IncludeStep>());
     assembler.finish(parts);
     FgramLanguage? language = grammar.language;
@@ -37,6 +38,16 @@ export fun readFgram(text: String, path: String, folder: String, extensions: Lis
         made.runtimePath = getFullPath(runtimePath);
     }
     made.rules = parts.rules;
+    made.words = parts.words;
+    for (name in parts.tables) {
+        GrammarExpression body = parts.rules[name].body;
+        if (body is OperatorsExpression table) {
+            indexOperators(table, parts.rules);
+            for (operator_ in table.operators) {
+                made.operators[operator_.name] = operator_;
+            }
+        }
+    }
     for (rule in parts.recovers) {
         made.recovers[rule] = parts.recovers[rule].until;
     }
@@ -199,7 +210,9 @@ class FgramAssembler {
     var reading: FgramReading;
     var problems: List<FgramProblem>;
     var grammar: FgramSource;
+    /// As given, then its full path once an include asks.
     var root: String = "";
+    var isRootFull: Bool = false;
     /// Each file already added, with what its names became: the same reading twice is one.
     var added: Set<String>;
     /// Each file followed, with what the includes around it change, and what of them it used.
@@ -287,6 +300,10 @@ class FgramAssembler {
         if (!path.endsWith(".fgram") || path.startsWith("/") || path.contains("\\") || path.contains(":")) {
             this.problemAt(source, line.path.at, "\"" + path + "\" is not the path of a .fgram file, written with / from the folder of this one");
             return null;
+        }
+        if (!this.isRootFull) {
+            this.root = getFullPath(this.root);
+            this.isRootFull = true;
         }
         String full = getFullPath(combine(getDirectoryName(source.path) ?? "", path));
         if (splitAt(relativeInclude(this.root, full), 47)[0] == "..") {
@@ -429,6 +446,8 @@ class FgramAssembler {
                 this.addTokens(tokens, parts);
             } else if (block is FgramRules rules) {
                 this.addRules(rules, parts);
+            } else if (block is FgramOperators table) {
+                this.addTable(table, parts);
             } else if (block is FgramLower lower) {
                 for (template in lower.templates) {
                     Template? other = parts.lowerings.get(template.owner);
@@ -576,6 +595,21 @@ class FgramAssembler {
         }
     }
 
+    fun addTable(table: FgramOperators, parts: FgramParts) {
+        if (table.adds) {
+            parts.tableLayers[parts.tableLayers.length - 1].add(table);
+            return;
+        }
+        for (name in table.names) {
+            FgramOperators? other = parts.tables.get(name.text);
+            if (other != null) {
+                this.declaredTwice("the table of operators '" + name.text + "' is declared", table.source, name.at, other.source);
+            } else {
+                parts.tables[name.text] = table;
+            }
+        }
+    }
+
     static fun addAlternatives(parts: FgramParts, rule: RuleDeclaration) {
         List<RuleDeclaration>? known = parts.additions.get(rule.name);
         if (known == null) {
@@ -618,15 +652,28 @@ class FgramAssembler {
             }
         }
         for (name in base.additions) {
-            if (!parts.rules.containsKey(name)) {
+            if (!parts.rules.containsKey(name) && !parts.tables.containsKey(name)) {
                 for (rule in base.additions[name]) {
                     FgramAssembler.addAlternatives(parts, rule);
                 }
             }
         }
         for (name in base.rules) {
-            if (!parts.rules.containsKey(name)) {
+            if (!parts.rules.containsKey(name) && !parts.tables.containsKey(name)) {
                 parts.rules[name] = base.rules[name];
+            }
+        }
+        List<List<FgramOperators>> layers = [];
+        for (layer in base.tableLayers) {
+            layers.add(layer.filter(fun(added: FgramOperators): Bool => !parts.tables.containsKey(added.names[0].text)));
+        }
+        for (layer in parts.tableLayers) {
+            layers.add(layer);
+        }
+        parts.tableLayers = layers;
+        for (name in base.tables) {
+            if (!parts.rules.containsKey(name) && !parts.tables.containsKey(name)) {
+                parts.tables[name] = base.tables[name];
             }
         }
         for (rule in base.recovers) {
@@ -669,6 +716,8 @@ class FgramAssembler {
                     made.templates.add(FgramAssembler.replacedTemplate(file, template, FgramAssembler.labelsOfRule(file, template.owner), replacements));
                 }
                 blocks.add(made);
+            } else if (block is FgramOperators table) {
+                blocks.add(this.replacedTable(file, table, replacements));
             } else {
                 blocks.add(block);
             }
@@ -713,6 +762,42 @@ class FgramAssembler {
         made.adds = rule.adds;
         made.source = rule.source;
         made.at = rule.at;
+        return made;
+    }
+
+    fun replacedTable(file: FgramFile, table: FgramOperators, replacements: Replacements): FgramOperators {
+        FgramOperators made = FgramOperators(table.source);
+        made.adds = table.adds;
+        for (name in table.names) {
+            made.names.add(FgramName(replacements.nameOf(name.text), name.at));
+        }
+        for (operand in table.operands) {
+            made.operands.add(FgramName(replacements.nameOf(operand.text), operand.at));
+        }
+        for (level in table.levels) {
+            FgramLevel changed = FgramLevel(level.source);
+            changed.place = level.place;
+            changed.isWord = level.isWord;
+            changed.anchorFixity = level.anchorFixity;
+            FgramName? anchor = level.anchor;
+            if (anchor != null) {
+                changed.anchor = FgramName(if (level.isWord) replacements.wordOf(anchor.text) else replacements.referenceIn(file, anchor.text), anchor.at);
+            }
+            for (operator_ in level.operators) {
+                FgramOperator own = FgramOperator(operator_.fixity, FgramAssembler.replacedExpression(file, operator_.form, replacements), operator_.source, operator_.line, operator_.at);
+                own.annotations = operator_.annotations;
+                Template? template = operator_.template;
+                if (template != null) {
+                    Set<String> labels = FgramChecks.labelsOf(operator_.form);
+                    for (label in operandLabels(operator_.fixity)) {
+                        labels.add(label);
+                    }
+                    own.template = FgramAssembler.replacedTemplate(file, template, labels, replacements);
+                }
+                changed.operators.add(own);
+            }
+            made.levels.add(changed);
+        }
         return made;
     }
 
@@ -762,6 +847,13 @@ class FgramAssembler {
             LabeledExpression made = LabeledExpression(labeled.label, FgramAssembler.withLeaves(labeled.item, change));
             made.at = labeled.at;
             return made;
+        }
+        if (expression is OperatorsExpression table) {
+            List<OperatorDeclaration> operators = [];
+            for (operator_ in table.operators) {
+                operators.add(OperatorDeclaration(operator_.name, operator_.fixity, operator_.level, FgramAssembler.withLeaves(operator_.form, change)));
+            }
+            return OperatorsExpression(table.name, FgramAssembler.withLeaves(table.operand, change), operators);
         }
         return change(expression);
     }
@@ -846,6 +938,9 @@ class FgramAssembler {
             made.parts = written;
             parts.rules[name] = made;
         }
+        if (this.problems.length == 0) {
+            this.addTables(parts);
+        }
         if (this.problems.length > 0) {
             return;
         }
@@ -881,6 +976,44 @@ class FgramAssembler {
         }
         if (this.problems.length == 0 && this.reading.files.length > 1) {
             this.joinTokens(parts);
+        }
+    }
+
+    /// Puts each table of operators together, and makes its rules.
+    fun addTables(parts: FgramParts) {
+        for (layer in parts.tableLayers) {
+            for (added in layer) {
+                FgramName name = added.names[0];
+                if (!parts.tables.containsKey(name.text)) {
+                    this.problemAt(added.source, name.at, "no table of operators is named '" + name.text + "': one is declared with operators " + name.text + " over Operand { … }");
+                }
+            }
+        }
+        for (name in parts.tables) {
+            FgramOperators table = parts.tables[name];
+            RuleDeclaration? rule = parts.rules.get(name);
+            if (rule != null) {
+                this.problemAt(rule.source ?? this.grammar, rule.at, "'" + name + "' is a table of operators: add to it with operators " + name + " /= { … }, or to '" + table.operands[0].text + "' what stands between them");
+            }
+        }
+        if (this.problems.length > 0) {
+            return;
+        }
+        for (name in parts.tables) {
+            FgramOperators table = parts.tables[name];
+            if (table.names[0].text != name) {
+                continue;
+            }
+            // A piece adds to a table under any of its names.
+            List<List<FgramOperators>> layers = [];
+            for (layer in parts.tableLayers) {
+                layers.add(layer.filter(fun(added: FgramOperators): Bool => parts.tables.get(added.names[0].text) == table));
+            }
+            OperatorTable whole = OperatorTable(table, fun(source: FgramSource, at: Int, message: String): Void { this.problemAt(source, at, message); }, fun(what: String, source: FgramSource, at: Int, other: FgramSource): Void { this.declaredTwice(what, source, at, other); });
+            whole.addLayers(layers);
+            for (made in operatorRules(table, whole.levels, parts.lowerings)) {
+                parts.rules[made.name] = made;
+            }
         }
     }
 
@@ -958,10 +1091,20 @@ class FgramAssembler {
                 if (leaf is ReferenceExpression reference) {
                     TokenDeclaration? first = readAs.get(reference.name);
                     String? word = if (isAnyChanged) reference.written ?? words.get(reference.name) else null;
-                    return if (first == null && word == null) leaf else FgramAssembler.referenceTo(first?.name ?? reference.name, reference.at, word);
+                    if (first == null && word == null) {
+                        return leaf;
+                    }
+                    ReferenceExpression place = FgramAssembler.referenceTo(first?.name ?? reference.name, reference.at, word);
+                    place.word = parts.wordNumber(word);
+                    return place;
                 }
                 if (leaf is LiteralExpression literal) {
-                    return if (isAnyChanged) FgramAssembler.literalOf(literal.text, literal.at, literal.written ?? literal.text) else leaf;
+                    if (!isAnyChanged) {
+                        return leaf;
+                    }
+                    LiteralExpression place = FgramAssembler.literalOf(literal.text, literal.at, literal.written ?? literal.text);
+                    place.word = parts.wordNumber(place.written);
+                    return place;
                 }
                 return leaf;
             }), rule.annotations, rule.line);
