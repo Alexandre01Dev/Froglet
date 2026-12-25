@@ -12,6 +12,8 @@ import Host.FileSystem.{fileExists};
 export class FgramParts {
     var modes: Map<String, List<TokenDeclaration>> = {};
     var rules: Map<String, RuleDeclaration> = {};
+    /// The rules of the `open` lines.
+    var opened: Set<String>;
     /// `Rule /= …`, by rule, in the order they are read.
     var additions: Map<String, List<RuleDeclaration>> = {};
     var recovers: Map<String, RecoverLine> = {};
@@ -35,6 +37,7 @@ export class FgramParts {
 
     init() {
         this.words = [""];
+        this.opened = Set<String>();
         this.tableLayers.add(List<FgramOperators>());
     }
 

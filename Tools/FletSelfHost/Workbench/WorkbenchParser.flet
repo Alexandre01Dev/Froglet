@@ -124,6 +124,8 @@ export class WorkbenchParser {
     /// By rule and place, for the rules that failed after a `^`: tried again there, they fail with the same error.
     var cutErrors: Map<String, CutError> = {};
     var isReplaying: Bool = false;
+    /// Where it is being asked whether a repetition is over.
+    var tryingAfter: Set<Int>;
 
     init(language: LanguageDeclaration, tokens: List<WorkbenchToken>, diagnostics: List<WorkbenchDiagnostic>) {
         this.language = language;
@@ -131,6 +133,7 @@ export class WorkbenchParser {
         this.diagnostics = diagnostics;
         this.farthest = -1;
         this.farthestExpected = Set<String>();
+        this.tryingAfter = Set<Int>();
     }
 
     /// Parses the tokens from the start rule; null when the text does not match.
@@ -430,9 +433,7 @@ export class WorkbenchParser {
             return this.evaluate(labeled.item, position, output, labeled.label);
         }
         if (expression is LookaheadExpression lookahead) {
-            List<CstElement> unused = [];
-            Int end = this.evaluate(lookahead.item, position, unused, label);
-            return if ((end >= 0) == lookahead.positive) position else -1;
+            return if ((this.wouldMatch(lookahead.item, position, label) >= 0) == lookahead.positive) position else -1;
         }
         if (expression is CutExpression rest) {
             return this.matchCut(rest, position, output, label);
@@ -745,8 +746,8 @@ export class WorkbenchParser {
                 break;
             }
 
-            String? until = this.recoveryFor(repetition.item);
-            if (until == null || follow == null || this.tokens[current].kind == WorkbenchTokenKind.EndOfFile || this.follows(follow, current, label)) {
+            String? until = this.language.recoveryFor(repetition.item);
+            if (until == null || this.tokens[current].kind == WorkbenchTokenKind.EndOfFile || this.isOver(repetition, follow, current, label)) {
                 break;
             }
 
@@ -755,7 +756,7 @@ export class WorkbenchParser {
             var skip = current;
             List<CstElement> skipped = [];
             while (skip < this.tokens.length - 1) {
-                if (skip > current && this.follows(follow, skip, label)) {
+                if (skip > current && this.isOver(repetition, follow, skip, label)) {
                     break;
                 }
                 WorkbenchToken token = this.tokens[skip];
@@ -778,9 +779,34 @@ export class WorkbenchParser {
     }
 
     /// Whether what follows a repetition matches at a token.
-    fun follows(follow: GrammarExpression, position: Int, label: String?): Bool {
+    /// Whether what stands after a repetition is there; one that ends its rule tries what may follow the rule.
+    fun isOver(repetition: RepeatExpression, follow: GrammarExpression?, position: Int, label: String?): Bool {
+        List<GrammarExpression>? after = repetition.after;
+        if (after == null) {
+            return follow == null || this.wouldMatch(follow, position, label) >= 0;
+        }
+        if (this.tryingAfter.contains(position)) {
+            return true;
+        }
+        this.tryingAfter.add(position);
+        var isFound = false;
+        for (expression in after) {
+            isFound = isFound || this.wouldMatch(expression, position, null) > position;
+        }
+        this.tryingAfter.remove(position);
+        return isFound;
+    }
+
+    /// Where `expression` would end, for one that says nothing about the text: its cut leaves the error found before.
+    fun wouldMatch(expression: GrammarExpression, position: Int, label: String?): Int {
+        Int savedFarthest = this.farthest;
+        Set<String> savedExpected = this.farthestExpected;
         List<CstElement> unused = [];
-        return this.evaluate(follow, position, unused, label) >= 0;
+        Int end = this.evaluate(expression, position, unused, label);
+        if (end == -2) {
+            this.mergeFarthest(savedFarthest, savedExpected);
+        }
+        return end;
     }
 
     fun mergeFarthest(savedFarthest: Int, savedExpected: Set<String>) {
@@ -794,26 +820,4 @@ export class WorkbenchParser {
         }
     }
 
-    /// The closing token of the first recoverable rule a repetition's body may start with.
-    fun recoveryFor(body: GrammarExpression): String? {
-        if (body is ReferenceExpression reference) {
-            return this.language.recovers.get(reference.name);
-        }
-        if (body is LabeledExpression labeled) {
-            return this.recoveryFor(labeled.item);
-        }
-        if (body is ChoiceExpression choice) {
-            for (alternative in choice.alternatives) {
-                String? until = this.recoveryFor(alternative);
-                if (until != null) {
-                    return until;
-                }
-            }
-            return null;
-        }
-        if (body is SequenceExpression sequence) {
-            return this.recoveryFor(sequence.items[0]);
-        }
-        return null;
-    }
 }

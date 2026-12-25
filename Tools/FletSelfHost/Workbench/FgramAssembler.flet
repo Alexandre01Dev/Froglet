@@ -1,10 +1,11 @@
 // A grammar and the .fgram files it reads, put together: `include` with its replaced names and words, `without`,
 // `Rule /= …`, `extends`. Not a port of a C# file; `readFgram` has the name and the answers of FgramReader.cs's Read.
-import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, Template, TemplatePart, SplicePart, EachPart};
+import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, GrammarAnnotation, Template, TemplatePart, SplicePart, EachPart};
 import Workbench.FgramChecks.{FgramChecks, FgramParts};
 import Workbench.FgramReader.{FgramReading, FgramProblem, FgramLimits, FgramFile, FgramName, FgramLanguage, FgramBlock, FgramTokens, FgramRules, FgramLower, FgramInclude, FgramBinding, FgramOperators, FgramLevel, FgramOperator, RecoverLine, problemIn, readFgramFile};
 import Workbench.FgramSource.{FgramSource};
 import Workbench.Operators.{OperatorTable, operatorRules, operandLabels, indexOperators};
+import Workbench.Recovery.{Following};
 import Workbench.ShippedPieces.{shippedPiece};
 import Workbench.TextTools.{relativeInclude, splitAt};
 import Host.Chars.{codeUnitsOf, utf8Bytes};
@@ -50,6 +51,18 @@ export fun readFgram(text: String, path: String, folder: String, extensions: Lis
     }
     for (rule in parts.recovers) {
         made.recovers[rule] = parts.recovers[rule].until;
+    }
+    if (made.recovers.length > 0) {
+        Following following = Following(made, FgramChecks(parts, grammar.source, reading.problems));
+        List<String> names = following.rulesToFill();
+        for (name in names) {
+            // A piece's rule may be read in several languages: this one has its own.
+            RuleDeclaration rule = made.rules[name];
+            made.rules[name] = rule.withBody(FgramAssembler.withLeaves(rule.body, fun(leaf: GrammarExpression): GrammarExpression => leaf));
+        }
+        if (names.length > 0) {
+            following.fill();
+        }
     }
     made.lowerings = parts.lowerings;
     for (mode in parts.modes) {
@@ -600,6 +613,9 @@ class FgramAssembler {
                 parts.rules[rule.name] = rule;
             }
         }
+        for (name in block.opened) {
+            parts.opened.add(name.text);
+        }
         for (recover in block.recovers) {
             RecoverLine? other = parts.recovers.get(recover.rule);
             if (other != null && other.source != recover.source && other.until != recover.until) {
@@ -666,6 +682,9 @@ class FgramAssembler {
                 }
             }
         }
+        for (name in base.opened) {
+            parts.opened.add(name);
+        }
         for (name in base.additions) {
             if (!parts.rules.containsKey(name) && !parts.tables.containsKey(name)) {
                 for (rule in base.additions[name]) {
@@ -690,6 +709,13 @@ class FgramAssembler {
             if (!parts.rules.containsKey(name) && !parts.tables.containsKey(name)) {
                 parts.tables[name] = base.tables[name];
             }
+        }
+        for (mode in base.asked) {
+            Set<String> own = Set<String>();
+            for (word in parts.asked.get(mode) ?? List<TokenDeclaration>()) {
+                own.add(word.name);
+            }
+            this.addTokensTo(parts.asked, mode, base.asked[mode].filter(fun(word: TokenDeclaration): Bool => !own.contains(word.name)));
         }
         for (rule in base.recovers) {
             if (!parts.recovers.containsKey(rule)) {
@@ -722,6 +748,9 @@ class FgramAssembler {
                 FgramRules made = FgramRules();
                 for (rule in rules.rules) {
                     made.rules.add(this.replacedRule(file, rule, replacements));
+                }
+                for (name in rules.opened) {
+                    made.opened.add(FgramName(replacements.nameOf(name.text), name.at));
                 }
                 for (recover in rules.recovers) {
                     String until = if (recover.isWord) replacements.wordOf(recover.until) else replacements.referenceIn(file, recover.until);
@@ -965,6 +994,11 @@ class FgramAssembler {
             made.parts = written;
             parts.rules[name] = made;
         }
+        for (name in parts.opened) {
+            if (!parts.rules.containsKey(name) && !parts.tables.containsKey(name)) {
+                parts.rules[name] = RuleDeclaration(name, ChoiceExpression(List<GrammarExpression>()), List<GrammarAnnotation>(), 0);
+            }
+        }
         if (this.problems.length == 0) {
             this.addTables(parts);
         }
@@ -1122,7 +1156,7 @@ class FgramAssembler {
         Map<String, RuleDeclaration> rules = {};
         for (name in parts.rules) {
             RuleDeclaration rule = parts.rules[name];
-            RuleDeclaration made = RuleDeclaration(name, FgramAssembler.withLeaves(rule.body, fun(leaf: GrammarExpression): GrammarExpression {
+            rules[name] = rule.withBody(FgramAssembler.withLeaves(rule.body, fun(leaf: GrammarExpression): GrammarExpression {
                 if (leaf is ReferenceExpression reference) {
                     TokenDeclaration? first = readAs.get(reference.name);
                     String? word = if (isAnyChanged) reference.written ?? words.get(reference.name) else null;
@@ -1142,11 +1176,7 @@ class FgramAssembler {
                     return place;
                 }
                 return leaf;
-            }), rule.annotations, rule.line);
-            made.parts = rule.writtenParts();
-            made.source = rule.source;
-            made.at = rule.at;
-            rules[name] = made;
+            }));
         }
         parts.rules = rules;
         Map<String, RecoverLine> recovers = {};

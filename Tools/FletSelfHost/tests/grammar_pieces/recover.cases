@@ -1,0 +1,214 @@
+%%% case lines that end their rule recover
+%%% file grammar.fgram
+language rooms { start = File }
+tokens {
+    skip SPACE = / +/
+    token NEWLINE = /\n/
+    keywords "room" "=" "end"
+    token NAME = /[a-z]+/
+    token NUMBER = /[0-9]+/
+}
+rules {
+    File = rooms:Room* EOF
+    Room = "room" name:NAME NEWLINE lines:Line*
+    Line = name:NAME "=" value:NUMBER NEWLINE
+    recover Line until NEWLINE
+}
+lower {
+    File = "{each rooms sep \" \"}"
+    Room = "{name}[{each lines sep \" \"}]"
+    Line = "{name}{value}"
+}
+%%% input
+room hall
+a = 1
+b = = 2
+room kitchen
+c = room d
+d 4
+e = 5
+
+%%% problems
+FLW1002 3:5 unexpected '='; expected NUMBER
+FLW1002 5:5 unexpected 'room'; expected NUMBER
+FLW1002 6:3 unexpected '4'; expected '='
+%%% case lines that end their rule, with nothing wrong
+%%% file grammar.fgram
+language rooms { start = File }
+tokens {
+    skip SPACE = / +/
+    token NEWLINE = /\n/
+    keywords "room" "=" "end"
+    token NAME = /[a-z]+/
+    token NUMBER = /[0-9]+/
+}
+rules {
+    File = rooms:Room* EOF
+    Room = "room" name:NAME NEWLINE lines:Line*
+    Line = name:NAME "=" value:NUMBER NEWLINE
+    recover Line until NEWLINE
+}
+lower {
+    File = "{each rooms sep \" \"}"
+    Room = "{name}[{each lines sep \" \"}]"
+    Line = "{name}{value}"
+}
+%%% input
+room hall
+a = 1
+room kitchen
+room cellar
+c = 3
+d = 4
+
+%%% lowered
+hall[a1] kitchen[] cellar[c3 d4]
+%%% case what may follow is looked for in the rules around
+%%% file grammar.fgram
+language deep { start = File layout = source }
+tokens {
+    skip SPACE = / +/
+    token NEWLINE = /\n/
+    keywords "=" "." "-" "!" "{" "}"
+    token NAME = /[a-z]+/
+    token NUMBER = /[0-9]+/
+}
+rules {
+    File = Part Close? EOF
+    Part = ("-" NAME NEWLINE Lines "!"? NEWLINE?)+
+    Lines = "{" Section* "}" NEWLINE / Section*
+    Section = NAME "." NEWLINE Body
+    Body = ("=" NEWLINE)? (Line / NEWLINE)*
+    Line = NAME "=" NUMBER NEWLINE
+    Close = "." NAME NEWLINE
+    recover Line until NEWLINE
+}
+%%% input
+- a
+{ b.
+b = 1
+b = b
+c.
+= 
+c = 2
+c
+}
+- d
+e.
+. = 3
+e = - 4
+!
+- f
+g.
+g = 4 !
+. end
+
+%%% problems
+FLW1002 4:5 unexpected 'b'; expected NUMBER
+FLW1002 8:2 unexpected '\n'; expected '='
+FLW1002 12:1 unexpected '.'; expected '=', NAME, NEWLINE
+FLW1002 13:5 unexpected '-'; expected NUMBER
+FLW1002 17:7 unexpected '!'; expected NEWLINE
+%%% case lines to the end of the file
+%%% file grammar.fgram
+language flat { start = File layout = source }
+tokens {
+    skip SPACE = / +/
+    token NEWLINE = /\n/
+    keywords "="
+    token NAME = /[a-z]+/
+}
+rules {
+    File = Line+
+    Line = NAME "=" NAME NEWLINE
+    recover Line until NEWLINE
+}
+%%% input
+a = b
+a b
+b = = c
+%%% problems
+FLW1002 2:3 unexpected 'b'; expected '='
+FLW1002 3:5 unexpected '='; expected NAME
+%%% case a file read twice at the same place
+%%% file grammar.fgram
+language twice { start = File layout = source }
+tokens {
+    skip SPACE = / +/
+    token NEWLINE = /\n/
+    keywords "="
+    token NAME = /[a-z]+/
+}
+rules {
+    File = Lines Lines EOF
+    Lines = Line*
+    Line = NAME "=" NAME NEWLINE
+    recover Line until NEWLINE
+}
+%%% input
+a = b
+a b
+b = c
+
+%%% problems
+FLW1002 2:3 unexpected 'b'; expected '='
+%%% case one piece whose lines end differently in two languages
+%%% file grammar.fgram
+language one { start = File layout = source }
+include "lines.fgram"
+tokens { keywords "end" }
+rules { File = Lines "end" EOF }
+%%% file lines.fgram
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords "=" ";" "stop"
+    token NAME = /[a-z]+/
+}
+rules {
+    Lines = Line*
+    Line = NAME "=" NAME ";"
+    recover Line until ";"
+}
+%%% input
+a = b; stop c; stop end
+%%% problems
+FLW1002 1:8 unexpected 'stop'; expected 'end', NAME
+FLW1002 1:16 unexpected 'stop'; expected 'end', NAME
+%%% case the other of the two
+%%% file grammar.fgram
+language other { start = File layout = source }
+include "lines.fgram"
+rules { File = Lines "stop" EOF }
+%%% file lines.fgram
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords "=" ";" "stop"
+    token NAME = /[a-z]+/
+}
+rules {
+    Lines = Line*
+    Line = NAME "=" NAME ";"
+    recover Line until ";"
+}
+%%% input
+a = b; end c; stop
+%%% problems
+FLW1002 1:12 unexpected 'c'; expected '='
+%%% case a grammar and the one it extends share the words that are names
+%%% file grammar.fgram
+language more { start = File }
+extends "base.fgram"
+%%% file base.fgram
+language base { start = File layout = source }
+tokens {
+    skip SPACE = /[ \n]+/
+    words "match"
+    token IDENT = /[a-z]+/ as variable
+}
+rules { File = "match" IDENT EOF }
+%%% input
+match match
+%%% lowered
+match match
+%%% colours
+match keyword, match variable

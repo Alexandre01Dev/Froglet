@@ -54,6 +54,29 @@ export class LanguageDeclaration {
         this.extensions = extensions;
         this.literalTexts = Set<String>();
     }
+
+    /// The closing token of the first recoverable rule a repetition's body may start with.
+    fun recoveryFor(body: GrammarExpression): String? {
+        if (body is ReferenceExpression reference) {
+            return this.recovers.get(reference.name);
+        }
+        if (body is LabeledExpression labeled) {
+            return this.recoveryFor(labeled.item);
+        }
+        if (body is ChoiceExpression choice) {
+            for (alternative in choice.alternatives) {
+                String? until = this.recoveryFor(alternative);
+                if (until != null) {
+                    return until;
+                }
+            }
+            return null;
+        }
+        if (body is SequenceExpression sequence) {
+            return this.recoveryFor(sequence.items[0]);
+        }
+        return null;
+    }
 }
 
 /// A lexer mode: the tokens it can read.
@@ -133,6 +156,14 @@ export class RuleDeclaration {
     fun writtenParts(): List<RuleDeclaration> {
         return if (this.parts.length == 0) [this] else this.parts;
     }
+
+    fun withBody(body: GrammarExpression): RuleDeclaration {
+        RuleDeclaration made = RuleDeclaration(this.name, body, this.annotations, this.line);
+        made.parts = this.writtenParts();
+        made.source = this.source;
+        made.at = this.at;
+        return made;
+    }
 }
 
 /// A PEG expression.
@@ -162,6 +193,8 @@ export class RepeatExpression extends GrammarExpression {
     var unbounded: Bool = false;
     /// The end of a list, `A % ","` being `A ("," A)*`: what stands after the separator is what stands before the repetition.
     var isList: Bool = false;
+    /// For a repetition that recovers and that nothing sure stands after in its rule: what may follow it, to know its end.
+    var after: List<GrammarExpression>? = null;
 
     init(item: GrammarExpression, minimum: Int, unbounded: Bool) {
         this.item = item;
