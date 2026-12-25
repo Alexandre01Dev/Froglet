@@ -1,0 +1,11 @@
+Texts that both must refuse.
+==== not closed
+const a = <p>text
+==== a brace in text
+const a = <p>a } b</p>
+==== a less in text
+const a = <p>a < b</p>
+==== an unknown entity
+const a = <p>&copy;</p>
+==== a fragment
+const a = <>text</>

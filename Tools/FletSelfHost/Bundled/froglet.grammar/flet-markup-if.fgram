@@ -1,0 +1,11 @@
+// `{if (ready) <b>yes</b> else <i>no</i>}` in markup, where `else` may be left out.
+needs Expression, NEWLINE
+
+tokens {
+    keywords "if" "else" as keyword
+    keywords "(" ")"
+}
+rules {
+    MarkupHole /= MarkupIf
+    MarkupIf = "if" "(" NEWLINE* test:Expression NEWLINE* ")" NEWLINE* then:Expression (NEWLINE* "else" NEWLINE* other:Expression)?
+}

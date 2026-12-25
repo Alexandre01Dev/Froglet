@@ -1,0 +1,12 @@
+// With markup, `<` and a letter open a tag, but not where the `<` touches a name: `List<Node>`, `a<b`. Read before flet-name.fgram.
+tokens {
+    // `not` any other character than `<`: only the names that a `<` touches.
+    token NAME_BEFORE_LESS = /[\p{L}_][\p{L}\p{Nd}_]*/ not before /[^<]/ as variable push touching
+}
+mode touching {
+    token TOUCHING_LESS = "<" as operator pop
+    token TOUCHING_LESS_OR_EQUALS = "<=" as operator pop
+}
+rules {
+    Name /= NAME_BEFORE_LESS
+}

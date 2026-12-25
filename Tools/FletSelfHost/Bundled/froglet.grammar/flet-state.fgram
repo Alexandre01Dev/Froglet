@@ -1,0 +1,14 @@
+// `state count = 0`: a variable whose readers run again when it changes. `derived double = count * 2`: a value computed again when what it
+// reads changes. Both stay names elsewhere.
+needs Expression, Type, Name
+
+tokens {
+    keywords "=" as operator
+    keywords ":"
+}
+mode contextual { keywords "state" "derived" as keyword }
+rules {
+    Statement /= State
+    StatementStart /= ("state" / "derived") Name (":" / "=")
+    State = ("state" / "derived") name:Name (":" type:Type)? "=" value:Expression
+}

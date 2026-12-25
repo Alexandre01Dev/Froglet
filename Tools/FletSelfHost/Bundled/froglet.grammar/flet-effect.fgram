@@ -1,0 +1,10 @@
+// `effect { … }`: run now, then again each time a state that it read has changed.
+needs Block
+include "flet-braces.fgram"
+
+mode contextual { keywords "effect" as keyword }
+rules {
+    Statement /= Effect
+    StatementStart /= "effect" "{"
+    Effect = "effect" body:Block
+}

@@ -1,0 +1,13 @@
+// Froglet with markup (`.fletx` files): elements and components as values, state that the screen follows.
+language fletx { }
+extends "froglet.fgram"
+
+tokens { }
+
+include "flet-markup-less.fgram"
+include "flet-markup-if.fgram"
+include "flet-markup-for.fgram"
+include "flet-markup.fgram"
+include "flet-state.fgram"
+include "flet-effect.fgram"
+include "flet-store.fgram"

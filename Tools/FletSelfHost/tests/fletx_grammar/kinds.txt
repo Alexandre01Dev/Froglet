@@ -1,0 +1,12 @@
+# The rules of markup and state, added to froglet_grammar/kinds.txt.
+pass Markup MarkupValue MarkupContent MarkupTextPart MarkupHole MarkupIf MarkupFor StoreSeparators
+code Element
+code Component
+code Attribute
+code ComponentArgument
+code MarkupText
+code MarkupBraces
+code State
+code Effect
+code Store
+code StoreField

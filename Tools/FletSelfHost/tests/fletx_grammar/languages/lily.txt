@@ -1,0 +1,16 @@
+// The pond, seen by the frog.
+screen App {
+    hold flies: Int = 2
+    hold names = ["Ada", "Bo"]
+    count double = flies * 2
+    show <main id="pond" class={"blue"}>
+        <button id="more" onClick={fun(e: Event) { flies += 1; }}>One more</button>
+        <p>{flies} flies &amp; {double} wings, it's "enough"</p>
+        {when (flies > 2) <b>A feast</b> otherwise <i>Hungry</i>}
+        <ul>{each (name in names) key(name) <Frog name={name}/>}</ul>
+    </main>
+}
+
+screen Frog(name: String) {
+    show <li>{name}, a frog</li>
+}
