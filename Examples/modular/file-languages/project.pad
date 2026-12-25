@@ -1,0 +1,8 @@
+project weather {
+    include std
+    languages {
+        "*.temp", degrees    = "grammars/weather/standard.fgram"
+        "legacy/**/*.temp"   = "grammars/weather/legacy.fgram"
+        "legacy/report.temp" = "grammars/reports/report.fgram"
+    }
+}

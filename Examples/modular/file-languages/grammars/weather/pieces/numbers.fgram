@@ -1,0 +1,12 @@
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "show"
+    token NUMBER = /-?[0-9]+/ as number
+}
+
+rules {
+    /// Print a temperature in whole degrees. A minus sign belongs to the number.
+    Reading = "show" degrees:NUMBER
+}
+
+lower { Reading = core.print(degrees) }

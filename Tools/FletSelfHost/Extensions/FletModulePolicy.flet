@@ -278,7 +278,7 @@ export class FletModulePolicy {
             errors.report(WorkbenchCodes.declaration, "Unknown data language '${reader ?? ""}'.", source, start);
             return null;
         }
-        String extension = extensionOf(source.filePath);
+        String extension = extensionOf(source.filePath).toLower();
         GrammarFile file = localGrammar(root, selected as String, [extension]);
         LanguageDeclaration? found = file.language;
         if (found == null) {

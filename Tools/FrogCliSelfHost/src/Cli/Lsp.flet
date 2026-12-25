@@ -1031,21 +1031,27 @@ export class LspServer {
             places.add(this.documents[uri].path);
         }
         Map<String, List<String>> known = {};
+        Map<String, List<String>> scoped = {};
         for (place in places) {
             Map<String, List<String>> languages = languagesFor(place, this.workspace.finder);
             for (id in languages) {
                 List<String> extensions = known.get(id) ?? List<String>();
-                for (extension in languages[id]) {
-                    if (!extensions.contains(lspQuote("." + extension))) {
-                        extensions.add(lspQuote("." + extension));
+                List<String> patterns = scoped.get(id) ?? List<String>();
+                for (pattern in languages[id]) {
+                    if (pattern.startsWith("*.")) {
+                        String extension = lspQuote(pattern.substring(1));
+                        if (!extensions.contains(extension)) { extensions.add(extension); }
+                    } else if (!patterns.contains(lspQuote(pattern))) {
+                        patterns.add(lspQuote(pattern));
                     }
                 }
                 known[id] = extensions;
+                scoped[id] = patterns;
             }
         }
         List<String> entries = [];
         for (id in known) {
-            String match = jsonObject([jsonField("extensions", jsonArray(known[id])), jsonField("filenames", "[]"), jsonField("patterns", "[]")]);
+            String match = jsonObject([jsonField("extensions", jsonArray(known[id])), jsonField("filenames", "[]"), jsonField("patterns", jsonArray(scoped[id]))]);
             entries.add(jsonObject([stringField("id", id), stringField("kind", "language"), stringField("displayName", id), jsonField("aliases", "[]"), jsonField("match", match), stringField("editorLanguage", id),
                 stringField("analyzer", "workbench"), jsonField("options", "{}"), jsonField("brackets", "[]"), stringField("grammar", "none"), jsonField("semanticTokenTypes", "[]"), stringField("source", "workspace")]));
         }

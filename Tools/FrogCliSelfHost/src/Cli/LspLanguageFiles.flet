@@ -116,22 +116,22 @@ export fun languageSeen(path: String, host: FletHost?, finder: LanguageFinder): 
     return null;
 }
 
-/// The languages that the files of the project of `path` may be of: their ids, and the extensions of each, without the dot.
+/// Project-relative selectors, grouped by language. Keep narrower rules intact for the editor.
 export fun languagesFor(path: String, finder: LanguageFinder): Map<String, List<String>> {
     Map<String, List<String>> found = {};
     FletSyntaxSettings settings = FletSyntaxSettings.discover(path, DiagnosticBag());
-    for (extension in settings.modularity.languages) {
-        String module = settings.modularity.languages[extension];
+    for (pattern in settings.modularity.languages) {
+        String module = settings.modularity.languages[pattern];
         String id = if (dataLanguages().contains(module)) module.substring(8) else getFileNameWithoutExtension(module);
         List<String> known = found.get(id) ?? List<String>();
-        known.add(extension.substring(1));
+        known.add(pattern);
         found[id] = known;
     }
     for (entry in finder.languagesSeenFrom(settings.projectDirectory)) {
         List<String> known = found.get(entry.id) ?? List<String>();
         for (extension in entry.extensions) {
             if (![".html", ".htm", ".css", ".moss"].contains(extension.toLower())) {
-                known.add(extension.substring(1));
+                known.add("*" + extension);
             }
         }
         if (known.length > 0) {

@@ -23,8 +23,11 @@ export class FgramDetails {
 /// may not hold: an unknown block or key, a pattern that would need backtracking, left recursion, a repetition of
 /// something that can match nothing, a name nothing declares, more than the caps allow. The files it reads are inside
 /// `root`, or shipped with frog; `folder`, the language's, is taken when there is no root.
-export fun readFgram(text: String, path: String, folder: String, extensions: List<String>, root: String? = null, details: FgramDetails? = null): FgramReading {
+export fun readFgram(text: String, path: String, folder: String, extensions: List<String>, root: String? = null, details: FgramDetails? = null, open: Map<String, String>? = null): FgramReading {
     FgramReading reading = FgramReading(path, null, List<FgramProblem>());
+    if (open != null) {
+        for (name in open) { reading.texts[name] = open[name]; }
+    }
     FgramFile grammar = readFgramFile(text, path);
     reading.files.add(grammar);
     FgramAssembler assembler = FgramAssembler(reading, grammar.source, root ?? folder);

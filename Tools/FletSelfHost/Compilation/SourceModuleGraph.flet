@@ -4225,7 +4225,7 @@ export class SourceModuleGraphBuilder {
         }
         FletModulePolicy? policy = this.modulePolicy();
         if (grammar != null && policy != null && package == null && !external) {
-            String suffix = getExtension(modulePath);
+            String suffix = getExtension(modulePath).toLower();
             for (deny in (policy as FletModulePolicy).denials(includingModule.syntaxTree.text.filePath)) {
                 if (deny.name == (grammar as String) || "." + deny.name == suffix) {
                     this.report("FLET1759", "Language '${grammar as String}' is disabled for this include.", includingModule, includeValue.span());
@@ -5012,8 +5012,10 @@ export class SourceModuleGraphBuilder {
         if (owner == null && policy != null) {
             String stem = combine(root, combineAll(segments));
             List<String> matches = [];
-            for (extension in (policy as FletModulePolicy).modularity.languages) {
-                if (fileExists(stem + extension)) { matches.add(stem + extension); }
+            var mappings = (policy as FletModulePolicy).modularity;
+            for (extension in mappings.languageExtensions) {
+                String candidate = stem + extension;
+                if (fileExists(candidate) && mappings.languageOf(candidate) != null) { matches.add(candidate); }
             }
             sortOrdinal(matches);
             if (matches.length > 1) {

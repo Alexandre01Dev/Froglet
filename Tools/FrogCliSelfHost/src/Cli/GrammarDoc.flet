@@ -8,7 +8,7 @@ import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Hosting.FletPlatforms.{targetNames};
 import Host.Files.{createFolder, readTextAlone, writeAllText};
 import Host.FileSystem.{combine, fileExists, getDirectoryName, getFullPath};
-import ProjectSystem.FletModularity.{FletModularity};
+import ProjectSystem.FletModularity.{FletModularity, extensionOf};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings, FletSyntaxSetting};
 import Workbench.Catalog.{WorkbenchLanguageEntry, readLanguageEntry};
 import Workbench.Declaration.{LanguageDeclaration, OperationDeclaration};
@@ -33,9 +33,16 @@ export fun grammarDoc(args: CliArguments): Int {
     FletSyntaxSettings settings = FletSyntaxSettings.discover(path, DiagnosticBag());
     String project = settings.projectDirectory ?? folder;
     List<String> extensions = [];
-    for (extension in settings.modularity.languages) {
-        if (getFullPath(combine(project, settings.modularity.languages[extension])) == path) { extensions.add(extension); }
+    List<String> selectors = [];
+    var scoped = false;
+    for (pattern in settings.modularity.languages) {
+        if (getFullPath(combine(project, settings.modularity.languages[pattern])) != path) { continue; }
+        selectors.add(pattern);
+        if (!pattern.startsWith("*.")) { scoped = true; }
+        String extension = extensionOf(pattern);
+        if (!extensions.contains(extension)) { extensions.add(extension); }
     }
+    if (!scoped) { selectors = List<String>(); }
     // Only a grammar the project actually declares has the project's wider include boundary.
     String root = if (extensions.length == 0) folder else project;
     if (extensions.length == 0) {
@@ -81,7 +88,7 @@ export fun grammarDoc(args: CliArguments): Int {
         }
     }
     if (output == null) {
-        cli.writeText(if (json) model(page, examples) else markdown(page, examples));
+        cli.writeText(if (json) model(page, examples, selectors) else markdown(page, examples, selectors));
         return 0;
     }
     String target = getFullPath(output);
@@ -89,12 +96,12 @@ export fun grammarDoc(args: CliArguments): Int {
         if (target.toLower().endsWith(".fgram") || fileExists(target)) {
             return sayRefused("Choose a new documentation file as --output.");
         }
-        if (!writeAllText(target, if (json) model(page, examples) else markdown(page, examples))) { return sayRefused("Cannot write '${output}'."); }
+        if (!writeAllText(target, if (json) model(page, examples, selectors) else markdown(page, examples, selectors))) { return sayRefused("Cannot write '${output}'."); }
     } else {
         String index = combine(target, "index.md");
         String data = combine(target, "grammar.json");
         if (fileExists(index) || fileExists(data)) { return sayRefused("Choose a folder without index.md or grammar.json."); }
-        if ((!fileExists(target) && !createFolder(target)) || !writeAllText(data, model(page, examples)) || !writeAllText(index, markdown(page, examples))) {
+        if ((!fileExists(target) && !createFolder(target)) || !writeAllText(data, model(page, examples, selectors)) || !writeAllText(index, markdown(page, examples, selectors))) {
             return sayRefused("Cannot write documentation in '${output}'.");
         }
     }
@@ -145,7 +152,7 @@ fun items(entries: List<GrammarItem>, samples: Map<String, String>): JsonValue {
     return list;
 }
 
-fun model(page: GrammarPage, examples: GrammarExamples): String {
+fun model(page: GrammarPage, examples: GrammarExamples, selectors: List<String>): String {
     LanguageDeclaration language = page.language;
     JsonValue root = jsonObject();
     putJson(root, "format", jsonText("frog-grammar-doc/1"));
@@ -155,6 +162,7 @@ fun model(page: GrammarPage, examples: GrammarExamples): String {
     putJson(root, "start", jsonText(language.start));
     putJson(root, "layout", jsonText(if (language.keepsLayout) "source" else "tokens"));
     putJson(root, "extensions", jsonTexts(language.extensions));
+    if (selectors.length > 0) { putJson(root, "selectors", jsonTexts(selectors)); }
     putJson(root, "accepts", jsonTexts(formsOf(language)));
     putJson(root, "pieces", jsonTexts(page.pieces));
     putJson(root, "words", items(page.words, {}));
@@ -225,13 +233,14 @@ fun describe(lines: List<String>, entry: GrammarItem, page: GrammarPage, example
     if (entry.origins.length > 0) { lines.add("Source: " + code(entry.origins.join(", ")) + "\n"); }
 }
 
-fun markdown(page: GrammarPage, examples: GrammarExamples): String {
+fun markdown(page: GrammarPage, examples: GrammarExamples, selectors: List<String>): String {
     LanguageDeclaration language = page.language;
     List<String> lines = ["# " + language.id + "\n"];
     if (page.summary != "") { lines.add(prose(page.summary) + "\n"); }
     lines.add("Version " + code(language.version) + " · " + formsOf(language).join(", ") + " · start " + code(language.start) +
         " · layout " + code(if (language.keepsLayout) "source" else "tokens") + "\n");
-    if (language.extensions.length > 0) { lines.add("Files: " + code(language.extensions.join(", ")) + "\n"); }
+    if (selectors.length > 0) { lines.add("Files: " + code(selectors.join(", ")) + "\n"); }
+    else if (language.extensions.length > 0) { lines.add("Files: " + code(language.extensions.join(", ")) + "\n"); }
     if (page.pieces.length > 0) { lines.add("Pieces: " + code(page.pieces.join(", ")) + "\n"); }
     lines.add("## Words\n");
     Map<String, List<String>> groups = {};

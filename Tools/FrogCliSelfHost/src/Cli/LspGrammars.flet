@@ -25,7 +25,8 @@ import Workbench.FgramEditor.{FgramBlock, FgramColour, FgramFault, FgramFroglet,
 import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.FgramAssembler.{readFgram};
 import Workbench.FgramNames.{FgramNameKind, FgramNameRole, LanguageNames, WrittenName, languageNames};
-import Workbench.FgramReader.{FgramReading};
+import Workbench.FgramReader.{FgramReading, FgramFile, FgramProblem};
+import Workbench.FgramEditor.{placeOfProblem};
 import Workbench.FgramSource.{FgramSource};
 import Workbench.TemplateCheck.{TemplateFault, templateFaults};
 import Workbench.TextTools.{relativeInclude};
@@ -36,10 +37,32 @@ import Workbench.WorkbenchLexer.{WorkbenchCodes};
 export fun grammarDiagnostics(index: FgramIndex, path: String, withWarnings: Bool): List<String> {
     List<String> items = [];
     String folder = getDirectoryName(path) ?? ".";
-    for (fault in faultsOf(index, path, folder)) {
+    Map<String, String> open = {};
+    Map<String, String> roots = grammarsFor(path, open);
+    String? root = roots.get(path);
+    if (root == null && !index.blocks.any(block -> block.kind == "language") && roots.length > 0) {
+        // A shared piece may have different bindings in each language. Only a reader that actually
+        // reached this file can tell which names are valid here. Keep the editor text off disk.
+        open[path] = index.source.toString();
+        var included = false;
+        for (grammar in roots) {
+            String? text = readTextAlone(grammar);
+            if (text == null || (!text.contains("include") && !text.contains("extends"))) { continue; }
+            FgramReading reading = readFgram(text, grammar, getDirectoryName(grammar) ?? ".", [], roots[grammar], null, open);
+            if (!reading.files.any(file -> file.source.path == path)) { continue; }
+            included = true;
+            for (problem in reading.problems) {
+                if (problem.source?.path != path) { continue; }
+                String item = diagnosticJson(problemAt(index, path, placeOfProblem(index, problem), problem.message), index.source, []);
+                if (!items.contains(item)) { items.add(item); }
+            }
+        }
+        if (included) { return items; }
+    }
+    for (fault in faultsOf(index, path, folder, root)) {
         items.add(diagnosticJson(problemAt(index, path, fault.span, fault.message), index.source, []));
     }
-    LanguageDeclaration? language = if (items.length > 0 || !withWarnings) null else readFgram(index.source.toString(), path, folder, []).declaration;
+    LanguageDeclaration? language = if (items.length > 0 || !withWarnings) null else readFgram(index.source.toString(), path, folder, [], root).declaration;
     for (fault in if (language == null) List<TemplateFault>() else templateFaults(language)) {
         for (item in index.items("lower")) {
             if (item.name == fault.owner) {
@@ -70,8 +93,8 @@ fun grammarsFor(path: String, open: Map<String, String>): Map<String, String> {
     FletSyntaxSettings settings = FletSyntaxSettings.discover(path, DiagnosticBag());
     String? project = settings.projectDirectory;
     if (project != null) {
-        for (extension in settings.modularity.languages) {
-            String grammar = getFullPath(combine(project, settings.modularity.languages[extension]));
+        for (pattern in settings.modularity.languages) {
+            String grammar = getFullPath(combine(project, settings.modularity.languages[pattern]));
             if (isGrammar(grammar) && !relativeInclude(project, grammar).startsWith("../")) {
                 found[grammar] = project;
             }

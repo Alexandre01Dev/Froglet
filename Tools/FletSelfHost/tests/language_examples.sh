@@ -18,5 +18,10 @@ check "language-logic, a program in the language" "$(printf '1024\n42')" "$($fro
 check "language-logic, the same functions from Froglet" 91 "$($frog run "$examples/language-logic/main.flet" 2>&1)"
 check "temperatures, signed numbers and subtraction" "$(printf '%s\n' -8 2 -2)" "$($frog run "$examples/temperatures/main.temp" 2>&1)"
 check "grammar-doc, the example in the reference" 42 "$($frog run "$examples/grammar-doc/answer.tally" 2>&1)"
+weather="$examples/file-languages"
+check "weather, default syntax" 12 "$($frog run "$weather/today.temp" 2>&1)"
+check "weather, second extension" 8 "$($frog run "$weather/morning.degrees" 2>&1)"
+check "weather, archived readings" -5 "$($frog run "$weather/legacy/winter/night.temp" 2>&1)"
+check "weather, exact report path" "$(printf '8\n12')" "$($frog run "$weather/legacy/report.temp" 2>&1)"
 echo "$passed passed, $failed failed"
 [ "$failed" -eq 0 ]

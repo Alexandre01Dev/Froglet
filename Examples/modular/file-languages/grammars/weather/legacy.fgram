@@ -1,0 +1,9 @@
+/// Archived station readings use `read` in place of `show`.
+language legacy { start = File }
+include "pieces/numbers.fgram" { "show" = "read" }
+
+rules {
+    /// Read a single measurement from the archive.
+    File = value:Reading EOF
+}
+lower { File = core.module(value) }

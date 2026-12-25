@@ -4,6 +4,7 @@
 // one the host implements is a list of functions (LspWorkspace.moduleFunctions).
 import Cli.LspSymbols.{ModuleUse, Declaration, DeclarationKind};
 import Cli.LspNavigation.{ParsedFile, NamedModule, LspWorkspace, projectRootOf};
+import Cli.LspLanguageFiles.{LanguageSeen};
 import Cli.LspReplacements.{TestModules};
 import Compilation.SourceModuleGraph.{DefaultPlatformSelection};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
@@ -25,11 +26,22 @@ import Text.TextSpan.{TextSpan};
 
 /// The file that is the module `stem`: `stem.flet` or the one of this machine's platform, else a component, a shader, a file
 /// of another language: with a tools.ts beside a tools.py, the first when `takesHosted`. Null when there is none.
-fun fileOfModule(stem: String, platform: String, host: FletHost?, takesHosted: Bool = true): String? {
+fun fileOfModule(stem: String, platform: String, host: FletHost?, takesHosted: Bool = true, project: LspWorkspace? = null): String? {
     List<String> ambiguous = [];
     String? own = DefaultPlatformSelection.forPlatform(platform).resolveModuleFile(stem + ".flet", fun(text: SourceText): SyntaxTree => SyntaxTree.parse(text), ambiguous);
     if (own != null && fileExists(own)) {
         return own;
+    }
+    // As in tryLocateModule, a named import considers only project mappings that match this path.
+    if (project != null) {
+        String? mapped = null;
+        for (extension in project.endingsFrom(getDirectoryName(stem) ?? "", false)) {
+            String candidate = stem + extension;
+            if (!fileExists(candidate) || project.languageOf(candidate)?.isInstalled != false) { continue; }
+            if (mapped != null) { return null; }
+            mapped = candidate;
+        }
+        if (mapped != null) { return mapped; }
     }
     for (extension in [".fletx", dewExtension]) {
         if (fileExists(stem + extension)) {
@@ -105,7 +117,8 @@ export fun importRootOf(file: ParsedFile, workspace: LspWorkspace): String? {
             continue;
         }
         String relative = named.written.replace(".", separator());
-        if (fileOfModule(getFullPath(combine(folders[0], relative)), platform, workspace.host) == null && fileOfModule(getFullPath(combine(folders[1], relative)), platform, workspace.host) != null) {
+        if (fileOfModule(getFullPath(combine(folders[0], relative)), platform, workspace.host, true, workspace) == null &&
+                fileOfModule(getFullPath(combine(folders[1], relative)), platform, workspace.host, true, workspace) != null) {
             return folders[1];
         }
     }
@@ -126,7 +139,7 @@ export fun moduleFile(file: ParsedFile, name: String, workspace: LspWorkspace): 
     for (start in if (name == "") List<String>() else importFoldersOf(file)) {
         String stem = getFullPath(combine(start, relative));
         String? hosted = if (found == null) workspace.host?.languageFileNamed(stem) else null;
-        found = found ?? fileOfModule(stem, platform, workspace.host, hosted == null || saysInterop(file, hosted));
+        found = found ?? fileOfModule(stem, platform, workspace.host, hosted == null || saysInterop(file, hosted), workspace);
     }
     if (found == null && name != "") {
         List<String> segments = splitOn(name, ".");

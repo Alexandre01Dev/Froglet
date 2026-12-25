@@ -597,6 +597,7 @@ def run_checks(frog, repo, work):
     check_languages(c, frog, work)
     check_typescript(c, frog, work)
     check_grammars(c, frog, work)
+    check_language_selectors(c, frog, work)
     check_grammar_navigation(c, frog, work)
     check_token_conditions(c, frog, work)
     check_unfinished(c, frog, work)
@@ -1540,6 +1541,88 @@ print(prices.total(bread, 1));
 print(inn.inn("Ada", bread.count));
 print(inn.InnRoom.hall);
 """
+
+
+def check_language_selectors(c, frog, work):
+    """Two files in the same folder with the same suffix require different readers, even within one request."""
+    manifest = '''project shop {
+    include std
+    languages {
+        "stories/prices.txt", "stories/*.bill" = "till.fgram"
+        "stories/**/*.txt" = "tale.fgram"
+        "*.txt", till = "till.fgram"
+    }
+}
+'''
+    program = Program(frog, work, "selectors", {
+        "project.pad": manifest, "till.fgram": TILL_FGRAM, "tale.fgram": TALE_FGRAM,
+        "stories/prices.txt": PRICES, "stories/inn.txt": INN, "stories/sub/inn.txt": INN,
+        "outside.txt": PRICES, "outside.bill": "unrelated", "stories/one.bill": PRICES,
+        "consumer.flet": "import outside.{twice}\nprint(twice(21));\n",
+        "main.flet": SHOP.replace("prices.till", "stories/prices.txt").replace("inn.tale", "stories/inn.txt")})
+    try:
+        known = program.client.request("froglet/languages", {}).get("result") or {}
+        matches = {row["id"]: row["match"] for row in known.get("languages", [])}
+        c.check("workspace languages: extension defaults and path selectors stay separate",
+                set(matches.get("till", {}).get("extensions", [])) == {".till", ".txt"}
+                and set(matches["till"]["patterns"]) == {"stories/prices.txt", "stories/*.bill"}
+                and matches.get("tale", {}).get("patterns") == ["stories/**/*.txt"]
+                and not matches["tale"]["extensions"], matches)
+        for name, expected in [("outside.bill", False), ("stories/one.bill", True), ("stories/sub/a.bill", False),
+                               ("stories/inn.txt", True), ("stories/prices.txt", True), ("outside.txt", True)]:
+            result = program.client.request("froglet/documentLanguage", {"uri": program.uri(name)}).get("result")
+            c.check("document language of " + name, result == {"workbench": expected}, result)
+        for name in ("main.flet", "stories/inn.txt", "stories/prices.txt", "stories/sub/inn.txt", "outside.txt"):
+            errors = program.errors(name, program.open(name))
+            c.check("path mapping: " + name, errors == [], errors)
+        for needle, delta, shown in [("prices.total", 8, "fun total("), ("inn.InnRoom.hall", 6, "enum InnRoom")]:
+            hover = program.hover("main.flet", needle, 0, delta)
+            c.check("hover across mappings: " + needle, shown in hover, hover)
+        offered = labels(program.offered("stories/inn.txt", "door cellar\n", "    door |\n"))
+        c.check("recursive mapping offers the rooms", offered == ["cellar", "hall"], offered)
+        offered = labels(program.offered("stories/prices.txt", "+ extra\n", "    |\n"))
+        c.check("file mapping offers the steps", {"let", "give"} <= set(offered), offered)
+        offered = labels(program.complete("main.flet", 'include "|stories/prices.txt'))
+        c.check("include completion omits files outside the mapped folder", "outside.txt" in offered and "outside.bill" not in offered, offered)
+        errors = program.errors("consumer.flet", program.open("consumer.flet"))
+        c.check("named import only counts files in scope", errors == [], errors)
+        definition = program.ask("definition", "consumer.flet", "twice(21)", 0, 1) or []
+        c.check("named import resolves the selected grammar", len(definition) == 1 and
+                definition[0]["uri"] == program.uri("outside.txt") and definition[0]["range"]["start"]["line"] == 10, definition)
+        program.write("project.pad", manifest.replace("stories/*.bill", "*.bill"))
+        program.tell("project.pad", 2)
+        result = program.client.request("froglet/documentLanguage", {"uri": program.uri("outside.bill")}).get("result")
+        c.check("changed mappings invalidate the project cache", result == {"workbench": True}, result)
+    finally:
+        program.client.stop()
+
+    weather = pathlib.Path(__file__).resolve().parents[3] / "Examples/modular/file-languages"
+    files = {path.relative_to(weather).as_posix(): read_text(path) for path in weather.rglob("*")
+             if path.suffix in (".fgram", ".temp", ".degrees", ".pad")}
+    program = Program(frog, work, "weather", files)
+    try:
+        piece = "grammars/weather/pieces/numbers.fgram"
+        for name in ("today.temp", "legacy/winter/night.temp", "legacy/report.temp",
+                     "grammars/weather/standard.fgram", "grammars/reports/report.fgram", piece):
+            errors = program.errors(name, program.open(name))
+            c.check("nested grammar: " + name, errors == [], errors)
+        for name in ("grammars/weather/standard.fgram", "grammars/reports/report.fgram"):
+            hits = program.ask("definition", name, "Reading", 0, 1) or []
+            c.check("shared reading from " + name, len(hits) == 1 and hits[0]["uri"] == program.uri(piece)
+                    and hits[0]["range"]["start"] == position_of(files[piece], "Reading =", 0, 0), hits)
+        bad = files[piece].replace("degrees:NUMBER", "degrees:MISSING")
+        notes = program.client.diagnostics(program.uri(piece), program.edit(piece, bad), 10)
+        c.check("one error at the unsaved shared rule", notes is not None and len(notes) == 1 and
+                notes[0]["code"] == "FLW1000" and "MISSING" in notes[0]["message"]
+                and notes[0]["range"]["start"] == position_of(bad, "MISSING", 0, 0), notes)
+        errors = program.errors(piece, program.edit(piece, files[piece]))
+        c.check("repairing the shared piece clears its error", errors == [], errors)
+        name = "grammars/reports/report.fgram"
+        escape = files[name].replace("../weather/pieces/numbers.fgram", "../../../outside.fgram")
+        notes = program.client.diagnostics(program.uri(name), program.edit(name, escape), 10)
+        c.check("includes cannot leave the project", notes and any("outside the folder" in d["message"] for d in notes), notes)
+    finally:
+        program.client.stop()
 
 
 def check_grammars(c, frog, work):

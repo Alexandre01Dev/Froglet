@@ -1,0 +1,9 @@
+/// A weather station writes one reading per file.
+language standard { start = File }
+include "pieces/numbers.fgram"
+
+rules {
+    /// Use `show` for new readings.
+    File = value:Reading EOF
+}
+lower { File = core.module(value) }
