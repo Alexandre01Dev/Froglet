@@ -1,6 +1,6 @@
 // Tables of operators (`operators Sum over Atom { … }`): what the files of a grammar add to one, put in its place, and the
 // rules that a table makes. Not a port of a C# file. Workbench/WorkbenchParser.flet reads a text with them.
-import Workbench.Declaration.{RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, OperatorIndex, Template};
+import Workbench.Declaration.{RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, OperatorIndex, Template};
 import Workbench.FgramReader.{FgramOperators, FgramOperator, FgramLevel, FgramName};
 import Workbench.FgramSource.{FgramSource};
 
@@ -324,6 +324,9 @@ class Firsts {
         }
         if (expression is LabeledExpression labeled) {
             return this.addFrom(labeled.item);
+        }
+        if (expression is CutExpression rest) {
+            return this.addFrom(rest.item);
         }
         if (expression is OperatorsExpression table) {
             for (operator_ in table.operators) {

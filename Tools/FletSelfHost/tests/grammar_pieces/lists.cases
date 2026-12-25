@@ -1,0 +1,93 @@
+%%% case lists and what separates them
+%%% file grammar.fgram
+language lists { start = File }
+include "call.fgram" { "," = ";" }
+tokens {
+    skip SPACE = / +/
+    token NEWLINE = /\n/
+    token ID = /[a-z]+/
+    token NUMBER = /[0-9]+/
+    keywords "[" "]" "," "|" "<" ">"
+}
+rules {
+    File = steps:Step+ EOF
+    Step = Call NEWLINE / Rows NEWLINE / Open NEWLINE
+    Argument = ID / NUMBER
+    Rows = "[" rows:Row % (NEWLINE* "|" NEWLINE*) "]"
+    Row = cells:Argument % ","
+    Open = "<" (first:ID / NUMBER) % "," % "|" ">"
+}
+lower {
+    File = "{each steps sep \"\n\"}"
+    Rows = "rows({each rows sep \"; \"})"
+    Row = "{each cells sep \"-\"}"
+    Open = "open({each first sep \" \" or \"none\"})"
+    NEWLINE = ""
+}
+%%% file call.fgram
+tokens { keywords "(" ")" "," }
+rules {
+    Call = name:ID "(" (args:Argument % Comma Comma?)? ")"
+    Comma = NEWLINE* "," NEWLINE*
+}
+lower { Call = "{name}({each args sep \", \"})" }
+%%% input
+f()
+f(a)
+f(a; 2; c)
+f(a;
+b
+; c ;
+)
+[a, b | 1
+|
+
+c]
+<a, 1, b | 2 | c>
+<1>
+
+%%% lowered
+f()
+f(a)
+f(a, 2, c)
+f(a, b, c)
+rows(a-b; 1; c)
+open(a b c)
+open(none)
+%%% case a list wants something after each separator
+%%% file grammar.fgram
+language lists { start = File layout = source }
+tokens {
+    skip SPACE = /[ \n]+/
+    token ID = /[a-z]+/
+    keywords ","
+}
+rules { File = ID % "," EOF }
+%%% input
+a, b,
+%%% problems
+FLW1002 1:5 unexpected the end of the file; expected ID
+%%% case a list of nothing, and a name that is not there
+%%% file grammar.fgram
+language lists { start = File }
+tokens {
+    token ID = /[a-z]+/
+    keywords ","
+}
+rules { File = ID? % ","? Missing % Gone EOF }
+%%% problems
+6:1: in rule 'File': a repetition of something that can match nothing would never end
+6:1: in rule 'File': 'Missing' is neither a rule nor a token
+6:1: in rule 'File': 'Gone' is neither a rule nor a token
+%%% case a list without a separator
+%%% file grammar.fgram
+language lists { start = File }
+rules { File = ID % EOF Other = ID % / "a" }
+%%% problems
+2:38: unexpected '/' in a rule
+%%% case a separator without a list
+%%% file grammar.fgram
+language lists { start = File }
+rules { File = % "," }
+%%% problems
+2:16: unexpected '%' in a rule

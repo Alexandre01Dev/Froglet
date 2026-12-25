@@ -593,6 +593,11 @@ export class Pattern {
         this.root = this.nodes.nodeOf(tree);
     }
 
+    /// Whether it reads one character of a set, whatever the text.
+    fun isOneCharacter(): Bool {
+        return this.root.kind == MatchKind.Set;
+    }
+
     /// The length of the match in `codes` from `position` on, the text before `position` being unseen; 0 for none.
     fun matchLength(codes: List<Int>, position: Int): Int {
         var start = position;

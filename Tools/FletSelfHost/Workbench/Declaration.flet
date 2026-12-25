@@ -83,10 +83,15 @@ export class TokenDeclaration {
     var action: ModeAction;
     /// The mode pushed (Push) or the Froglet entry (PushFroglet).
     var target: String? = null;
-    /// For PushFroglet: the text that closes the Froglet at nesting depth zero.
+    /// For PushFroglet: the text that closes the Froglet at nesting depth zero. For Push: the token that ends the mode.
     var until: String? = null;
+    /// For Push: what `until` answers inside the mode, `{` for `}`; null for nothing.
+    var opening: String? = null;
     /// The /pattern/ as written.
     var patternText: String = "";
+    /// `not before /[…]/`: the character that may not follow it.
+    var notBefore: Pattern? = null;
+    var notBeforeText: String = "";
     /// The piece's own word when an include reads another one: `if` for a token read as `when`.
     var written: String? = null;
     var source: FgramSource? = null;
@@ -153,11 +158,22 @@ export class RepeatExpression extends GrammarExpression {
     var item: GrammarExpression;
     var minimum: Int = 0;
     var unbounded: Bool = false;
+    /// The end of a list, `A % ","` being `A ("," A)*`: what stands after the separator is what stands before the repetition.
+    var isList: Bool = false;
 
     init(item: GrammarExpression, minimum: Int, unbounded: Bool) {
         this.item = item;
         this.minimum = minimum;
         this.unbounded = unbounded;
+    }
+}
+
+/// What follows a `^`, the last item of its sequence: when it fails, no other alternative is tried.
+export class CutExpression extends GrammarExpression {
+    var item: GrammarExpression;
+
+    init(item: GrammarExpression) {
+        this.item = item;
     }
 }
 

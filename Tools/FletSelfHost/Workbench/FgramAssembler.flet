@@ -1,6 +1,6 @@
 // A grammar and the .fgram files it reads, put together: `include` with its replaced names and words, `without`,
 // `Rule /= …`, `extends`. Not a port of a C# file; `readFgram` has the name and the answers of FgramReader.cs's Read.
-import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, Template, TemplatePart, SplicePart, EachPart};
+import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, Template, TemplatePart, SplicePart, EachPart};
 import Workbench.FgramChecks.{FgramChecks, FgramParts};
 import Workbench.FgramReader.{FgramReading, FgramProblem, FgramLimits, FgramFile, FgramName, FgramLanguage, FgramBlock, FgramTokens, FgramRules, FgramLower, FgramInclude, FgramBinding, FgramOperators, FgramLevel, FgramOperator, RecoverLine, problemIn, readFgramFile};
 import Workbench.FgramSource.{FgramSource};
@@ -566,7 +566,7 @@ class FgramAssembler {
 
     static fun isSameToken(one: TokenDeclaration, other: TokenDeclaration): Bool {
         // Two words of a piece may be read as one: each place says which it writes.
-        return one.literal == other.literal && one.patternText == other.patternText && (one.isKeyword || one.written == other.written) && one.skip == other.skip &&
+        return one.literal == other.literal && one.patternText == other.patternText && one.notBeforeText == other.notBeforeText && (one.isKeyword || one.written == other.written) && one.skip == other.skip &&
             one.semanticType == other.semanticType && one.completionLanguage == other.completionLanguage && FgramAssembler.isSameAction(one, other);
     }
 
@@ -734,7 +734,7 @@ class FgramAssembler {
         if (name == token.name && read == literal && closing == until) {
             return token;
         }
-        if (closing != null && closing.length != 1) {
+        if (closing != null && closing.length != 1 && token.action == ModeAction.PushFroglet) {
             this.problemAt(replacements.steps[0].source, replacements.steps[0].line.path.at, "'" + name + "' of " + this.shownName(token.source ?? this.grammar) + " reads Froglet until \"" + (until ?? "") + "\", which only another character can replace, not \"" + closing + "\"");
         }
         TokenDeclaration made = TokenDeclaration(name, read, token.pattern);
@@ -745,7 +745,11 @@ class FgramAssembler {
         made.action = token.action;
         made.target = token.target;
         made.until = closing;
+        String? opening = token.opening;
+        made.opening = if (opening == null) null else replacements.wordOf(opening);
         made.patternText = token.patternText;
+        made.notBefore = token.notBefore;
+        made.notBeforeText = token.notBeforeText;
         made.written = if (read == literal) null else literal;
         made.source = token.source;
         made.at = token.at;
@@ -838,10 +842,15 @@ class FgramAssembler {
             return ChoiceExpression(FgramAssembler.allWithLeaves(choice.alternatives, change));
         }
         if (expression is RepeatExpression repetition) {
-            return RepeatExpression(FgramAssembler.withLeaves(repetition.item, change), repetition.minimum, repetition.unbounded);
+            RepeatExpression made = RepeatExpression(FgramAssembler.withLeaves(repetition.item, change), repetition.minimum, repetition.unbounded);
+            made.isList = repetition.isList;
+            return made;
         }
         if (expression is LookaheadExpression lookahead) {
             return LookaheadExpression(FgramAssembler.withLeaves(lookahead.item, change), lookahead.positive);
+        }
+        if (expression is CutExpression rest) {
+            return CutExpression(FgramAssembler.withLeaves(rest.item, change));
         }
         if (expression is LabeledExpression labeled) {
             LabeledExpression made = LabeledExpression(labeled.label, FgramAssembler.withLeaves(labeled.item, change));

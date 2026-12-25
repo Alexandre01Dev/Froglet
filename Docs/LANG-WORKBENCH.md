@@ -110,8 +110,8 @@ in a template is the include path of that file.
 In `tokens { … }` and `mode <name> { … }`, one declaration per line:
 
 ```text
-skip  <NAME> = <pattern> [as <type>]
-token <NAME> = <pattern> [as <type>] [push <mode> | pop | push froglet.<entry> until "<c>"]
+skip  <NAME> = <pattern> [not before /[…]/] [as <type>]
+token <NAME> = <pattern> [not before /[…]/] [as <type>] [push <mode> [until "<text>"] | pop | push froglet.<entry> until "<c>"]
 keywords "<word>" "<word>" … [as <type>]
 ```
 
@@ -122,6 +122,8 @@ keywords "<word>" "<word>" … [as <type>]
   (backreferences, lookarounds, atomic groups) is refused. A literal is not empty.
 - At each position the lexer tries the current mode's declarations and takes the **longest** match. On a tie a
   literal (a keyword or a `"…"` token) wins over a pattern; between two of the same kind, the first declared.
+- `not before /[…]/` looks at the one character after the match, without reading it: with
+  `token UNIT = /[0-9]+(px|%)/ not before /[\p{L}\p{Nd}_(]/`, `10%` is a unit and `10%3` starts with a number.
 - `skip` tokens (white space, comments) are dropped from the grammar but kept for colouring and for hover's
   "comment above". A skipped token cannot change the mode.
 - `as <type>` is the LSP semantic token type used to colour it (`keyword`, `type`, `variable`, `string`,
@@ -129,6 +131,10 @@ keywords "<word>" "<word>" … [as <type>]
 - `push <mode>` enters a declared mode after the token, `pop` returns to the previous one. Modes nest 64 levels
   at most: a push past that is a lexical error (`FLW1001`), the lexer stays in the mode it is in and ignores the
   pop that answers the refused push, and the rest of the file is still read.
+- `push <mode> until "<text>"` enters a mode that ends at a token of its own: `token HOLE = "${" push default until "}"` reads
+  the language inside a text, up to the hole's `}`. With `}`, `)` or `]`, the tokens that open the same bracket (`{`, or a
+  quoted text that ends with it) are counted, and only the one left over ends the mode: `{` and `}` stay plain tokens, which
+  other rules and other pieces use. The token that ends the mode is read by the grammar like any other.
 - `push froglet.<entry> until "<c>"` hands the text after the token to Froglet's own lexer until the character
   `<c>` at nesting depth zero (brackets and strings counted). `<entry>` is what that text is: `expression`,
   `type`, `parameters`, `statements` or `block`. The Froglet text becomes one token whose content the lowering
@@ -155,6 +161,7 @@ A rule is a parsing expression (PEG), parsed with memoisation (packrat):
 | `A B` | sequence |
 | `A / B` | ordered choice: the first that matches |
 | `A*` `A+` `A?` | zero or more, one or more, optional (greedy) |
+| `A % S` | a list: one A or more, S between them, as `A (S A)*`; `args:Argument % ","` labels each argument |
 | `(…)` | group |
 | `&A` `!A` | lookahead: A must / must not match here; consumes nothing |
 | `"text"` | a token whose text is exactly this (a keyword or a literal token) |
@@ -162,6 +169,10 @@ A rule is a parsing expression (PEG), parsed with memoisation (packrat):
 | `Rule` | another rule |
 | `froglet.<entry>` | the Froglet token a `push froglet.<entry>` produced |
 | `label:A` | names what A matched, for annotations and templates |
+| `A ^ B` | a cut: after A, the form is chosen, and B must follow |
+
+A list may be empty in an optional group, and a last separator is read after it: `"(" (args:Argument % Comma Comma?)? ")"`,
+with `Comma = NEWLINE* "," NEWLINE*`. `Cell % "," % ";"` is a list of lists.
 
 Refused: left recursion (direct or indirect), a repetition of something that can match nothing, a name that no
 token or rule declares, a rule declared twice. Whether something can match nothing is decided over all the rules
@@ -170,6 +181,19 @@ the parser matching more than 2048 expressions at once, is a syntax error.
 
 When the text does not match, the error is reported where the parse got farthest, with the tokens expected there
 (`FLW1002`).
+
+`Newtype = "type" name:NAME "=" ^ of:NAME`: once what stands before the `^` has matched, `type id = 3` is a wrong `Newtype`,
+and not a text to try otherwise. When what follows the `^` in its sequence fails, the other alternatives are not tried:
+those of the rule, and those of the rules that tried it. It stops there:
+
+- at a repetition or an optional part (`A*`, `A+`, `A?`) that holds it, in its rule or around it: it ends as it does when its
+  content does not match, and what stands after it is tried. So a wrong statement ends the list of statements, and the
+  error is the one found inside the statement;
+- at a lookahead (`&A`, `!A`): it only says whether A matches;
+- at the end of its own sequence: `("type" ^ NAME) "="` cuts nothing after the `)`.
+
+The error is the one found after the `^`, even when an alternative tried before went further. One `^` in a sequence, with
+something on each side of it.
 
 `recover Rule until TOKEN`: inside a repetition, when an item that starts with `Rule` fails, the parser reports the
 error, skips to `TOKEN` (included) and goes on with the next item, so one bad line does not hide the rest of the

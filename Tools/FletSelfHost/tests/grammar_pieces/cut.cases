@@ -1,0 +1,210 @@
+%%% case past a cut no other alternative is tried
+%%% file grammar.fgram
+language cut { start = File layout = source }
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords "type" "=" ";"
+    token NUMBER = /[0-9]+/
+    token IDENT = /[a-z]+/
+}
+rules {
+    File = (Statement ";")* EOF
+    Statement = Newtype / Variable
+    Newtype = "type" name:IDENT "=" ^ of:IDENT
+    Variable = type:(IDENT / "type") name:IDENT "=" value:(NUMBER / IDENT)
+}
+%%% input
+int id = 3; type id = 3;
+%%% problems
+FLW1002 1:23 unexpected '3'; expected IDENT
+%%% case before a cut the others are, and after one that matched
+%%% file grammar.fgram
+language cut { start = File layout = source }
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords "type" "=" ";" "+"
+    token NUMBER = /[0-9]+/
+    token IDENT = /[a-z]+/
+}
+rules {
+    File = (Statement ";")* EOF
+    Statement = Newtype "+" / Newtype / Variable
+    Newtype = "type" name:IDENT "=" ^ of:IDENT
+    Variable = type:(IDENT / "type") name:IDENT ("=" value:NUMBER)?
+}
+%%% input
+type id = a; type id; type id = a +;
+%%% lowered
+type id = a; type id; type id = a +;
+%%% case a cut goes through the rules that tried it, up to a repetition
+%%% file grammar.fgram
+language cut { start = File }
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords "a" "b" "c" "d" ";"
+}
+rules {
+    File = Item* Rest? EOF
+    Item = Deep ";" / "a" "c" ";"
+    Deep = Deeper / "a" "d"
+    Deeper = "a" ^ "b"
+    Rest = "a" "c" ";"
+}
+lower { Rest = "rest" Item = "item " }
+%%% input
+a b; a c;
+%%% lowered
+item rest
+%%% case a cut stops at an optional part and at a lookahead
+%%% file grammar.fgram
+language cut { start = File }
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords "a" "b" "c" ";" "!"
+}
+rules {
+    File = (One / Two / Three)* EOF
+    Pair = "a" ^ "b"
+    One = ";" optional:Pair? "a" "c"
+    Two = !Pair "a" "c"
+    Three = "!" &Pair "a" "b" / "!" "a" "c"
+}
+lower { One = "1" Two = "2" Three = "3" }
+%%% input
+; a c a c ! a b ! a c
+%%% lowered
+1233
+%%% case a rule tried again at the same place after a cut
+%%% file grammar.fgram
+language cut { start = File layout = source }
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords "type" "=" ";" "!"
+    token NUMBER = /[0-9]+/
+    token IDENT = /[a-z]+/
+}
+rules {
+    File = Statement ";" EOF
+    Statement = !Newtype "!" / Newtype / Variable
+    Newtype = "type" name:IDENT "=" ^ of:IDENT
+    Variable = "type" name:IDENT "=" value:NUMBER
+}
+%%% input
+type id = 3;
+%%% problems
+FLW1002 1:11 unexpected '3'; expected IDENT
+%%% case the error is the one after the cut, not one found further before
+%%% file grammar.fgram
+language cut { start = File layout = source }
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords "a" "b" "c" "d" "e"
+}
+rules {
+    File = Item EOF
+    Item = "a" "b" "c" "d" "e" / "a" ^ "c"
+}
+%%% input
+a b c d d
+%%% problems
+FLW1002 1:3 unexpected 'b'; expected 'c'
+%%% case the error of a rule that had failed there before the cut
+%%% file grammar.fgram
+language cut { start = File layout = source }
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords "a" "b" "c" "d" "e" "x"
+}
+rules {
+    File = Item EOF
+    Item = "a" Part "e" / "a" "b" "c" "x" "x" "d" "e" / "a" ^ (Part / "e")
+    Part = "b" "c" "d"
+}
+%%% input
+a b c x x x
+%%% problems
+FLW1002 1:7 unexpected 'x'; expected 'd'
+%%% case a cut inside a line that recovers
+%%% file grammar.fgram
+language cut { start = File layout = source }
+tokens {
+    skip SPACE = / +/
+    token NEWLINE = /\n/
+    keywords "set" "="
+    token NUMBER = /[0-9]+/
+    token IDENT = /[a-z]+/
+}
+rules {
+    File = Line* EOF
+    Line = "set" ^ IDENT "=" NUMBER NEWLINE / ("set" / IDENT) IDENT* NEWLINE
+    recover Line until NEWLINE
+}
+%%% input
+set a b
+set a = 1
+set b = c
+say it
+
+%%% problems
+FLW1002 1:7 unexpected 'b'; expected '='
+FLW1002 3:9 unexpected 'c'; expected NUMBER
+%%% case a cut in an operator
+%%% file grammar.fgram
+language cut { start = File layout = source }
+tokens {
+    skip SPACE = / +/
+    keywords "as" "+" "-"
+    token IDENT = /[a-z]+/
+}
+rules {
+    File = (Sum / Sum "as" "+") EOF
+}
+operators Sum over IDENT {
+    left "+" / prefix "-" ^ "-"
+    suffix "as" ^ IDENT
+}
+%%% input
+a as +
+%%% problems
+FLW1002 1:6 unexpected '+'; expected IDENT
+%%% case a cut in a prefix
+%%% file grammar.fgram
+language cut { start = File layout = source }
+tokens {
+    skip SPACE = / +/
+    keywords "+" "-"
+    token IDENT = /[a-z]+/
+}
+rules {
+    File = (Sum / IDENT "+" "-" IDENT) EOF
+}
+operators Sum over IDENT { left "+" / prefix "-" ^ "-" }
+%%% input
+a + - a
+%%% problems
+FLW1002 1:7 unexpected 'a'; expected '-'
+%%% case a cut that starts a rule
+%%% file grammar.fgram
+language cut { start = File }
+rules { File = ^ "a" }
+%%% problems
+2:16: a ^ stands after what tells this form from the others
+%%% case a cut that ends a rule
+%%% file grammar.fgram
+language cut { start = File }
+rules { File = "a" ("b" ^) "c" }
+%%% problems
+2:26: an expression is expected here
+%%% case two cuts
+%%% file grammar.fgram
+language cut { start = File }
+rules { File = "a" ^ "b" ^ "c" / "a" ^ "c" }
+%%% problems
+2:26: one ^ is enough: it holds for all that follows
+%%% case a rule that reads itself after a cut only
+%%% file grammar.fgram
+language cut { start = File }
+tokens { keywords "a" }
+rules { File = Empty ^ File "a"   Empty = "a"? }
+%%% problems
+3:1: left recursion: File -> File (use * or an operator table)

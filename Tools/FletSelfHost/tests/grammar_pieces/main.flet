@@ -216,6 +216,30 @@ fun checkCaches(work: String, report: Report) {
     report.check("a grammar whose files did not change is not read again", "same", if (first == localGrammar(folder, "one.fgram", [".x"]).language) "same" else "read again");
 }
 
+/// Holes in texts in holes, up to the 64 modes there may be, and past them.
+fun checkDeepHoles(work: String, report: Report) {
+    writeFile(work + "/holes/holes.fgram", "language holes { start = Text layout = source }\ntokens { token QUOTE = \"'\" push text }\nmode text {\n    token OPEN = \"<\" push default until \">\"\n    token END = \"'\" pop\n}\nmode more { keywords \">\" }\nrules { Text = QUOTE (OPEN Text \">\")? END }\n".replace("tokens { token QUOTE", "tokens {\n    keywords \">\"\n    token QUOTE").replace("push text }", "push text\n}"));
+    LanguageDeclaration? language = localGrammar(work + "/holes", "holes.fgram", [".x"]).language;
+    if (language == null) {
+        report.check("holes", "a language", localGrammar(work + "/holes", "holes.fgram", [".x"]).problem);
+        return;
+    }
+    for (depth in [31, 32, 40]) {
+        List<String> parts = [];
+        for (number in 0..depth) {
+            parts.add("'<");
+        }
+        parts.add("''");
+        for (number in 0..depth) {
+            parts.add(">'");
+        }
+        String text = parts.join("");
+        LoweredDocument lowered = lowerDocument(language, SourceText.from(text, work + "/holes/in.x"));
+        String shown = if (lowered.isClean()) lowered.froglet ?? "" else splitAt(shownDiagnostics(lowered), 10)[0];
+        report.check("${depth} holes in holes", if (depth < 32) text else "FLW1001 1:64 modes nest deeper than 64", shown);
+    }
+}
+
 /// 5,000 operators in one expression, on one side and on the other, with and without templates.
 fun checkLongChains(work: String, report: Report) {
     String folder = work + "/chains";
@@ -287,7 +311,7 @@ fun main(): Int {
     String only = env.get("PIECES_ONLY") ?? "";
     Report report = Report();
     var number = 0;
-    for (file in ["pieces", "layout", "extends", "operators"]) {
+    for (file in ["pieces", "layout", "extends", "operators", "cut", "tokens", "lists"]) {
         for (one in readCases(readFile(folder + "/" + file + ".cases"))) {
             number += 1;
             if (one.name.startsWith(only)) {
@@ -300,6 +324,7 @@ fun main(): Int {
         checkKeptLayout(work, report);
         checkManyWays(work, report);
         checkLongChains(work, report);
+        checkDeepHoles(work, report);
         runThroughInclude(readFile(recorded + "/lowering.cases"), root, work, report);
     }
     print("${report.passed} passed, ${report.failed} failed");

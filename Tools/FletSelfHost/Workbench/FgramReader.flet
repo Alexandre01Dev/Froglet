@@ -6,7 +6,7 @@
 // - Left out: FgramSourceIndex, the exact ranges a visual editor reads.
 // - The few regular expressions the C# reads names and splices with are written out (GAPS.md §37).
 // - Not in the C#: `include`, `needs`, `extends` and `Rule /= …`.
-import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorFixity, GrammarAnnotation, ScopeAnnotation, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, TemplatePart, TextPart, SplicePart, EachPart};
+import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorFixity, GrammarAnnotation, ScopeAnnotation, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, TemplatePart, TextPart, SplicePart, EachPart};
 import Workbench.Pattern.{readPattern, PatternReading, Pattern};
 import Workbench.FgramSource.{FgramSource};
 import Workbench.TextTools.{isWhiteSpace, isAsciiLetter, isNameCode, isPlainName, trimmed, replaceLineEndings, splitAt};
@@ -293,6 +293,7 @@ class TokenOptions {
     var action: ModeAction;
     var target: String? = null;
     var until: String? = null;
+    var opening: String? = null;
 
     init() {
         this.action = ModeAction.NoChange;
@@ -656,6 +657,24 @@ class FgramReader {
         } else {
             throw this.stopAt(patternAt, "a token is a quoted text or a /pattern/");
         }
+        this.skipInlineSpace();
+        Pattern? notBefore = null;
+        var notBeforeText = "";
+        if (this.takeWord("not")) {
+            this.skipInlineSpace();
+            Bool isBefore = this.takeWord("before");
+            this.skipInlineSpace();
+            Int followingAt = this.position;
+            if (!isBefore || this.current() != 47) {
+                throw this.stopAt(followingAt, "not before /[…]/, the character that may not follow the token");
+            }
+            Pattern following = this.regularExpression(followingAt);
+            if (!following.isOneCharacter()) {
+                this.problemAt(followingAt, "not before looks at one character: a set, /[a-z(]/");
+            }
+            notBefore = following;
+            notBeforeText = this.text.substring(followingAt, this.position - followingAt);
+        }
         TokenOptions options = this.readTokenOptions();
         if (skip && options.completion != null) {
             this.problemAt(lineAt, "A skipped token cannot declare completion.");
@@ -667,12 +686,15 @@ class FgramReader {
         token.source = this.source;
         token.at = nameAt;
         token.patternText = patternText;
+        token.notBefore = notBefore;
+        token.notBeforeText = notBeforeText;
         token.skip = skip;
         token.semanticType = options.type;
         token.completionLanguage = options.completion;
         token.action = options.action;
         token.target = options.target;
         token.until = options.until;
+        token.opening = options.opening;
         return token;
     }
 
@@ -718,6 +740,13 @@ class FgramReader {
         options.target = pushed;
         if (!pushed.startsWith("froglet.")) {
             options.action = ModeAction.Push;
+            this.skipInlineSpace();
+            if (this.takeWord("until")) {
+                this.skipInlineSpace();
+                String closing = this.quotedString();
+                options.until = closing;
+                options.opening = if (closing == "}") "{" else if (closing == ")") "(" else if (closing == "]") "[" else null;
+            }
             return;
         }
         if (!["froglet.block", "froglet.expression", "froglet.parameters", "froglet.statements", "froglet.type"].contains(pushed)) {
@@ -1011,11 +1040,19 @@ class FgramReader {
         return ChoiceExpression(alternatives);
     }
 
-    fun parseSequence(): GrammarExpression {
+    fun parseSequence(isCut: Bool = false): GrammarExpression {
         List<GrammarExpression> items = [];
         while (true) {
             this.skipSpace();
             Int code = this.current();
+            if (code == 94) {
+                if (items.length == 0 || isCut) {
+                    throw this.stopAt(this.position, if (isCut) "one ^ is enough: it holds for all that follows" else "a ^ stands after what tells this form from the others");
+                }
+                this.position += 1;
+                items.add(CutExpression(this.parseSequence(true)));
+                break;
+            }
             // / ) } @
             if (this.atEnd() || code == 47 || code == 41 || code == 125 || code == 64) {
                 break;
@@ -1023,7 +1060,7 @@ class FgramReader {
             if (if (this.inTable) code == 61 || this.startsLevel() else FgramReader.isIdentifierStart(code) && this.startsNewRule()) {
                 break;
             }
-            items.add(this.parsePrefix());
+            items.add(this.parseList());
         }
         if (items.length == 0) {
             throw this.stopAt(this.position, "an expression is expected here");
@@ -1032,6 +1069,28 @@ class FgramReader {
             return items[0];
         }
         return SequenceExpression(items);
+    }
+
+    /// `A`, or a list of them, `A % ","`.
+    fun parseList(): GrammarExpression {
+        GrammarExpression item = this.parsePrefix();
+        var lists = 0;
+        while (true) {
+            this.skipSpace();
+            Int at = this.position;
+            if (!this.takeCode(37)) {
+                return item;
+            }
+            lists += 1;
+            if (lists > FgramLimits.maximumSuffixes) {
+                throw this.stopAt(at, "a list takes at most ${FgramLimits.maximumSuffixes} separators");
+            }
+            this.skipSpace();
+            RepeatExpression others = RepeatExpression(SequenceExpression([this.parseSuffix(), item]), 0, true);
+            others.isList = true;
+            item = SequenceExpression([item, others]);
+        }
+        return item;
     }
 
     fun parsePrefix(): GrammarExpression {
