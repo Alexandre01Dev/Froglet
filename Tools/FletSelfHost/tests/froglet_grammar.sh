@@ -5,7 +5,7 @@
 #   froglet_grammar/refused.cases   texts that both must refuse
 #   froglet_grammar/known.cases     the differences there are, each with its reason
 #   froglet_grammar/library.cases   what the pieces that froglet.fgram leaves out add to it
-#   froglet_grammar/languages/      two small languages made of the pieces, with the Froglet that they give
+#   froglet_grammar/languages/      three small languages made of the pieces, with the Froglet that they give
 #   and about 100 files of the repository, their text given back to the character
 # A form that changes in Parser.flet changes in its piece, and gets a case here.
 #

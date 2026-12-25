@@ -226,7 +226,7 @@ fun runCases(prover: Prover, folder: String, file: String, mark: String): Int {
 /// The languages of `folder`/languages made of Froglet's pieces: each lowers its text to the Froglet beside it.
 fun runLanguages(folder: String): Int {
     var wrong = 0;
-    for (name in ["pond", "still"]) {
+    for (name in ["pond", "still", "brook"]) {
         GrammarFile grammar = localGrammar(folder, "languages/" + name + ".fgram", [".txt"]);
         LanguageDeclaration? language = grammar.language;
         if (language == null) { print("FAIL languages/" + name + ".fgram: " + grammar.problem); wrong += 1; continue; }
