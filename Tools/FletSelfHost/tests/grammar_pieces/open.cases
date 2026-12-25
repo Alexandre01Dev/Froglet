@@ -6,10 +6,11 @@ tokens {
     token IDENT = /[a-z]+/
 }
 rules {
-    open Suffix
     Open = Value EOF
+    open Suffix
     Value = IDENT Suffix* Suffix?
-}
+    open Prefix // a comment
+    open Last }
 %%% input
 frog
 %%% lowered
@@ -109,3 +110,18 @@ rules {
 }
 %%% problems
 5:1: in rule 'Open': 'Sufix' is neither a rule nor a token
+%%% case a word that open lines cannot be told from
+%%% file grammar.fgram
+language open { start = Open }
+tokens {
+    keywords "open"
+    token open = "open!"
+    token IDENT = /[a-z]+/
+}
+rules {
+    open Suffix
+    Open = open IDENT Suffix* EOF
+    open Prefix
+}
+%%% problems
+10:5: is this the word of the rule above, or an open rule? write "open" for the word, or put the open lines first

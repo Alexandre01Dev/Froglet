@@ -1534,9 +1534,37 @@ class FgramReader {
         return this.text.substring(start, this.position - start);
     }
 
-    /// At an identifier: whether it starts a new rule (`Name =`, `Name /=`) or a recover line.
+    /// Whether `open Rule` stands here, alone on its line.
+    fun startsOpenLine(): Bool {
+        Int saved = this.position;
+        var before = saved - 1;
+        while (before >= 0 && (this.codes[before] == 32 || this.codes[before] == 9)) {
+            before -= 1;
+        }
+        var result = false;
+        if ((before < 0 || this.codes[before] == 10) && this.takeWord("open")) {
+            this.skipInlineSpace();
+            Int first = this.current();
+            while (isNameCode(this.current())) {
+                this.position += 1;
+            }
+            this.skipInlineSpace();
+            Int next = this.current();
+            result = first >= 65 && first <= 90 && (this.atEnd() || next == 10 || next == 13 || next == 125 || (next == 47 && this.peekCode(1) == 47));
+        }
+        this.position = saved;
+        return result;
+    }
+
+    /// At an identifier: whether it starts a new rule (`Name =`, `Name /=`), an open line or a recover line.
     fun startsNewRule(): Bool {
         Int saved = this.position;
+        if (this.startsOpenLine()) {
+            if (this.text.contains("\"open\"") || this.text.contains("token open ")) {
+                throw this.stopAt(saved, "is this the word of the rule above, or an open rule? write \"open\" for the word, or put the open lines first");
+            }
+            return true;
+        }
         while (isNameCode(this.current())) {
             this.position += 1;
         }
