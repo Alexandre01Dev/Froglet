@@ -30,6 +30,10 @@ if (process.env.FROG_NATIVE_SERVER) {
   const target = path.join(output, name);
   fs.copyFileSync(source, target);
   fs.chmodSync(target, 0o755);
+  // The LSP verifies the text against the embedded version before returning a location.
+  fs.cpSync(path.join(repositoryRoot, "Tools/FletSelfHost/Bundled/froglet.grammar"),
+    path.join(output, "froglet.grammar"), { recursive: true,
+      filter: file => fs.lstatSync(file).isDirectory() || (file.endsWith(".fgram") && fs.lstatSync(file).isFile()) });
   console.log(`Bundled native server: ${name} lsp --stdio`);
   process.exit(0);
 }

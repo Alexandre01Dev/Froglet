@@ -1913,8 +1913,27 @@ operations own { negate(n: Expression): Expression = "(-{n})" }
     program.edit("other.fgram", 'language other { }\ninclude "flet-if.fgram"\n')
     hits = program.ask("definition", "other.fgram", "flet-if.fgram", delta=3) or []
     c.check("a shipped short name opens its source in the family folder",
-            len(hits) == 1 and hits[0]["uri"].endswith("/Bundled/froglet.grammar/froglet/statements/flet-if.fgram"), hits)
+            len(hits) == 1 and hits[0]["uri"].endswith("/froglet.grammar/froglet/statements/flet-if.fgram"), hits)
+    edited = program.open("custom.fgram", 'language custom { start = File }\nrules { File = EOF }\noperations core { }\n')
+    notes = program.client.diagnostics(program.uri("custom.fgram"), edited, 10)
+    c.check("ordinary grammars cannot redefine core", notes and any("operations of core" in d["message"] for d in notes), notes)
     program.client.stop()
+
+    bundled = pathlib.Path(__file__).resolve().parents[3] / "Tools/FletSelfHost/Bundled/froglet.grammar"
+    files = {path.relative_to(bundled).as_posix(): read_text(path) for path in bundled.rglob("*.fgram")}
+    program = Program(frog, work, "froglet.grammar", files)
+    try:
+        branch = "froglet/statements/flet-if.fgram"
+        for name in ("core.fgram", branch, "fletx/markup/flet-markup.fgram", "moss/values/moss-function.fgram"):
+            errors = program.errors(name, program.open(name))
+            c.check("open bundled source without a manifest: " + name, errors == [], errors)
+        hits = program.ask("definition", branch, "test:Condition", delta=6) or []
+        c.check("a bundled rule finds its sibling without opening the entry point",
+                len(hits) == 1 and hits[0]["uri"] == program.uri("froglet/statements/flet-condition.fgram"), hits)
+        errors = program.errors("core.fgram", program.edit("core.fgram", 'operations core { broken( }'))
+        c.check("syntax errors in bundled core remain visible", errors and "FLW1000" in errors, errors)
+    finally:
+        program.client.stop()
 
 
 def check_token_conditions(c, frog, work):

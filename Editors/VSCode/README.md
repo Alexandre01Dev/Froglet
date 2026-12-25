@@ -1,5 +1,11 @@
 # Froglet Language for Visual Studio Code
 
+For a platform-specific package, set `FROG_NATIVE_SERVER` to an absolute path
+to the native `frog` built from this checkout, then run `npm run package -- --target darwin-arm64`
+for Apple Silicon. Start with an empty `server/` folder. This package runs
+`frog lsp --stdio` without .NET and includes the grammar sources for Go to
+Definition. Explicit server settings still take precedence.
+
 This extension provides incremental editor support for FrogEngine's `.flet` scripts and read-only `.fleti` native
 declarations. Its grammar, language
 configuration, snippets, keywords, native functions, and event names are generated from the shared metadata under

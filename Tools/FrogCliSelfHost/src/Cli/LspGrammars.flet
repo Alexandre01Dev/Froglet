@@ -12,7 +12,7 @@ import Cli.NativeToolchain.{findRepoRootFrom, frogFolder};
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Host.Chars.{codeUnitsOf};
-import Host.FileSystem.{combine, combineAll, fileExists, getDirectoryName, getFullPath};
+import Host.FileSystem.{combine, combineAll, fileExists, getDirectoryName, getFileName, getFullPath};
 import Host.Files.{environmentVariable, readTextAlone};
 import ProjectSystem.FletModularity.{FletModularity};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
@@ -26,7 +26,7 @@ import Workbench.FgramEditor.{FgramBlock, FgramColour, FgramFault, FgramFroglet,
 import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.FgramAssembler.{readFgram};
 import Workbench.FgramNames.{FgramNameKind, FgramNameRole, LanguageNames, WrittenName, languageNames};
-import Workbench.FgramReader.{FgramReading, FgramFile, FgramProblem};
+import Workbench.FgramReader.{FgramReading, FgramFile, FgramProblem, readFgramFile};
 import Workbench.FgramEditor.{placeOfProblem};
 import Workbench.FgramSource.{FgramSource};
 import Workbench.TemplateCheck.{TemplateFault, templateFaults};
@@ -60,6 +60,14 @@ export fun grammarDiagnostics(index: FgramIndex, path: String, withWarnings: Boo
         }
         if (included) { return items; }
     }
+    // Core and opt-in pieces have no enclosing language in the source tree.
+    if (root == null && bundledFolder(path) != null && !index.blocks.any(block -> block.kind == "language")) {
+        FgramFile piece = readFgramFile(index.source.toString(), path, getFileName(path) == "core.fgram");
+        for (problem in piece.problems) {
+            items.add(diagnosticJson(problemAt(index, path, placeOfProblem(index, problem), problem.message), index.source, []));
+        }
+        return items;
+    }
     for (fault in faultsOf(index, path, folder, root)) {
         items.add(diagnosticJson(problemAt(index, path, fault.span, fault.message), index.source, []));
     }
@@ -88,9 +96,34 @@ export fun grammarHover(index: FgramIndex, offset: Int): String {
     return jsonObject([jsonField("contents", jsonObject([stringField("kind", "markdown"), stringField("value", hover.text)])), jsonField("range", rangeJson(index.source, hover.span))]);
 }
 
+/// Recognize a bundled source tree even when only froglet.grammar is open in the editor.
+fun bundledFolder(path: String): String? {
+    String? relative = shippedPiecePath(getFileName(path));
+    if (relative == null) { return null; }
+    String? folder = getDirectoryName(path);
+    while (folder != null) {
+        if (getFileName(folder) == "froglet.grammar" && getFullPath(combine(folder, relative)) == path) {
+            return folder;
+        }
+        String? parent = getDirectoryName(folder);
+        if (parent == null || parent == folder) { break; }
+        folder = parent;
+    }
+    return null;
+}
+
 /// The grammars that can give a piece its bindings, each with the folder its includes must stay in.
 fun grammarsFor(path: String, open: Map<String, String>): Map<String, String> {
     Map<String, String> found = {};
+    String? bundled = bundledFolder(path);
+    if (bundled != null) {
+        if (getFileName(path) == "core.fgram") { return found; }
+        for (entry in ["froglet.fgram", "fletx.fgram", "moss.fgram"]) {
+            String grammar = combine(bundled, entry);
+            if (fileExists(grammar)) { found[grammar] = bundled; }
+        }
+        return found;
+    }
     FletSyntaxSettings settings = FletSyntaxSettings.discover(path, DiagnosticBag());
     String? project = settings.projectDirectory;
     if (project != null) {
@@ -129,11 +162,15 @@ fun grammarsFor(path: String, open: Map<String, String>): Map<String, String> {
 
 /// A shipped piece is embedded in frog. A location needs a real file with that very text.
 fun shippedPath(source: FgramSource): String? {
-    String? root = findRepoRootFrom(environmentVariable("FROG_REPO_ROOT")) ?? findRepoRootFrom(frogFolder());
+    String? bin = frogFolder();
     String? relative = shippedPiecePath(source.path);
-    if (root == null || relative == null) {
-        return null;
+    if (relative == null) { return null; }
+    if (bin != null) {
+        String bundled = combineAll([bin, "froglet.grammar", relative]);
+        if (readTextAlone(bundled) == source.text) { return bundled; }
     }
+    String? root = findRepoRootFrom(environmentVariable("FROG_REPO_ROOT")) ?? findRepoRootFrom(bin);
+    if (root == null) { return null; }
     String path = combineAll([root, "Tools", "FletSelfHost", "Bundled", "froglet.grammar", relative]);
     return if (readTextAlone(path) == source.text) path else null;
 }
