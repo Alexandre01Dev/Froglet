@@ -1,0 +1,34 @@
+tokens {
+    skip space = /[ \t\r\n]+/
+    /// A note to the end of the line.
+    skip note = /#[^\n]*/ as comment
+    keywords "show" as keyword
+    keywords "+" "*" as operator
+    /// A non-negative whole number.
+    token NUMBER = /[0-9]+/ as number named "a whole number"
+}
+
+rules {
+    /// Write the answer on a line of its own.
+    Show = "show" value:Calculation
+    /// A number in base ten.
+    Number = digits:NUMBER
+}
+
+/// A number, or several joined by operators.
+operators Calculation over Number {
+    /// Add the two values.
+    left "+" = core.add(left, right)
+    /// Multiply the two values.
+    left "*" = core.multiply(left, right)
+}
+
+operations arithmetic {
+    /// Display a calculation without a label.
+    answer(value: Expression): Statements = core.print(value)
+}
+
+lower {
+    Show = arithmetic.answer(value)
+    Number = core.number(digits)
+}

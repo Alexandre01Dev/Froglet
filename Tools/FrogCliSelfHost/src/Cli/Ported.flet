@@ -8,9 +8,11 @@ import Cli.DocPackage.{projectDoc};
 import Cli.ExamplesCheck.{runExamples};
 import Cli.ExplainCommand.{runExplain};
 import Cli.Facts.{runFacts};
+import Cli.GrammarDoc.{grammarDoc};
 import Cli.Lookup.{LookupAnswer, lookupDoc};
 import Cli.ProjectCreate.{newProject, initProject};
 import Cli.TraceReports.{runTrace};
+import Host.FileSystem.{getFullPath, isDirectory};
 
 /// The exit code of a command this file runs; null for one it leaves to Commands.flet. `runHere` runs a command line.
 export fun runPorted(args: CliArguments, runHere: fun(List<String>): Int): Int? {
@@ -26,6 +28,9 @@ export fun runPorted(args: CliArguments, runHere: fun(List<String>): Int): Int? 
     if (command == "trace") { return runTrace(args); }
     if (command == "info") { return infoOfBundled(args); }
     if (command == "doc") {
+        if (args.positionals.length > 0 && args.positionals[0].endsWith(".fgram") && !isDirectory(getFullPath(args.positionals[0]))) {
+            return grammarDoc(args);
+        }
         if (args.positionals.length > 0 && isBundledName(args.positionals[0])) {
             // The page of the AI folder first, which lists the members (frog doc std.math); the package's card without one.
             LookupAnswer page = lookupDoc(args.positionals.join(" "), args.hasFlag("all"));

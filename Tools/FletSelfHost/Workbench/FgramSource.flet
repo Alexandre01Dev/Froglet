@@ -77,8 +77,28 @@ export class FgramSource {
         return -1;
     }
 
-    /// The comment written above the line of `at`, without its slashes.
+    /// `operation.source.docAbove(operation.at)`: only adjacent `///` lines. Keep indentation and empty lines in examples.
+    fun docAbove(at: Int): String {
+        List<String> lines = [];
+        var line = this.lineOf(at) - 2;
+        while (line >= 0) {
+            var start = this.lineStarts[line];
+            Int end = this.lineStarts[line + 1] - 1;
+            if (end > start && this.codes[end - 1] == 13) { end -= 1; }
+            while (start < end && (this.codes[start] == 32 || this.codes[start] == 9)) { start += 1; }
+            if (end - start < 3 || this.text.substring(start, 3) != "///") { break; }
+            start += 3;
+            if (start < end && this.codes[start] == 32) { start += 1; }
+            lines.add(this.text.substring(start, end - start));
+            line -= 1;
+        }
+        return lines[::-1].join("\n");
+    }
+
+    /// The comment above `at`, preferring its documentation to any notes around it.
     fun commentAbove(at: Int): String {
+        String doc = this.docAbove(at);
+        if (doc != "") { return doc; }
         List<String> lines = [];
         var line = this.lineOf(at) - 2;
         while (line >= 0) {

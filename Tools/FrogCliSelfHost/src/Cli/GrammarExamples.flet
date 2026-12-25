@@ -1,0 +1,181 @@
+// `frog doc language.fgram`: examples are input to the compiler. No module resolution, project extensions or execution.
+import Cli.DefaultHostSurface.{defaultHostSurfaceText};
+import Compilation.BytecodeCompiler.{BytecodeCompiler, FletCompilationResult};
+import Compilation.SourceModuleGraph.{SourceModule, SourceModuleGraph};
+import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
+import Hosting.FletFeatureRegistry.{FletFeatureRegistry};
+import Hosting.FletHost.{FletHost};
+import Host.JsonEscapes.{jsonQuoted};
+import ProjectSystem.FletEdition.{FletEdition};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, SyntaxNode, IncludeDeclarationSyntax, ImportDeclarationSyntax, ForeignImportDeclarationSyntax, InteropDirectiveSyntax, UseDeclarationSyntax, ExternBlockSyntax, FunctionDeclarationSyntax, ExpressionStatementSyntax, ExpressionSyntax, CallExpressionSyntax, NameExpressionSyntax, LiteralExpressionSyntax, ParenthesizedExpressionSyntax, UnaryExpressionSyntax, BinaryExpressionSyntax};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Text.FletSourceMap.{FletSourceMap};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.Engine.{lowerDocument};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.TextTools.{splitAt};
+import Workbench.WorkbenchLexer.{WorkbenchDiagnostic};
+import Workbench.WorkbenchParser.{CstNode, CstElement};
+
+/// `examples.checkComment(comment, file, line)` checks the fenced examples above a declaration on `line`.
+export class GrammarExamples {
+    var language: LanguageDeclaration;
+    var host: FletHost? = null;
+    var count: Int = 0;
+    var compared: Int = 0;
+    var samples: Map<String, String> = {};
+    var problem: String = "";
+
+    init(language: LanguageDeclaration) {
+        this.language = language;
+    }
+
+    fun checkComment(comment: String, file: String, line: Int) {
+        if (this.problem != "" || !comment.contains("```")) { return; }
+        List<String> lines = splitAt(comment, 10);
+        Int first = line - lines.length;
+        var i = 0;
+        while (i < lines.length && this.problem == "") {
+            String opening = lines[i].trim();
+            i += 1;
+            if (!opening.startsWith("```")) { continue; }
+            String tag = opening.substring(3).trim();
+            Int start = i;
+            while (i < lines.length && lines[i].trim() != "```") { i += 1; }
+            if (tag == "output" && tag != this.language.id) {
+                this.problem = "${file}:${first + start - 1}: an output block needs a ${this.language.id} example before it";
+                return;
+            }
+            Bool own = tag == this.language.id;
+            if (own && (i == lines.length || i == start)) {
+                this.problem = "${file}:${first + start - 1}: empty or unclosed ${tag} example";
+                return;
+            }
+            String text = if (own) lines[start:i].join("\n") else "";
+            i += 1;
+            while (i < lines.length && lines[i].trim() == "") { i += 1; }
+            String? expected = null;
+            if (i < lines.length && lines[i].trim() == "```output") {
+                i += 1;
+                Int from = i;
+                while (i < lines.length && lines[i].trim() != "```") { i += 1; }
+                if (own && i == lines.length) {
+                    this.problem = "${file}:${first + from - 1}: unclosed output block";
+                    return;
+                }
+                expected = if (!own || from == i) "" else lines[from:i].join("\n") + "\n";
+                i += 1;
+            }
+            if (!own) { continue; }
+            this.count += 1;
+            this.problem = this.compileExample(text, expected, file, first + start);
+        }
+    }
+
+    fun compileExample(text: String, expected: String?, file: String, line: Int): String {
+        String place = "${file}:${line}: example: ";
+        if (this.count > 64 || text.length > 4096) { return place + "at most 64 examples of 4096 characters each"; }
+        LoweredDocument doc = lowerDocument(this.language, SourceText.from(text, "<example>"));
+        for (problem in doc.diagnostics) {
+            Int at = line + doc.source.getPosition(problem.span.start).line - 1;
+            return "${file}:${at}: example: ${problem.code}: ${problem.message}";
+        }
+        String? lowered = doc.froglet;
+        if (lowered == null || lowered.length > 4096) { return place + "expected at most 4096 characters of lowered Froglet"; }
+        SyntaxTree tree = SyntaxTree.parseText(lowered, doc.generatedPath);
+        for (error in tree.diagnostics) {
+            if (error.severity == FletDiagnosticSeverity.Error) { return placed(doc, error, file, line); }
+        }
+        for (node in tree.root.descendantsAndSelf()) {
+            if (node is IncludeDeclarationSyntax || node is ImportDeclarationSyntax || node is ForeignImportDeclarationSyntax ||
+                    node is InteropDirectiveSyntax || node is UseDeclarationSyntax || node is ExternBlockSyntax ||
+                    (node is FunctionDeclarationSyntax && (node as FunctionDeclarationSyntax).isExtern())) {
+                return place + "only self-contained examples can be checked (no imports, includes, extensions or externs)";
+            }
+        }
+        if (this.host == null) {
+            FletHost host = FletHost.parse(defaultHostSurfaceText());
+            host.takesExtern = false;
+            this.host = host;
+        }
+        // A graph with exactly one module: even the lowered text cannot ask frog to load another file or a toolchain.
+        SourceModule entry = SourceModule(tree, 0, true);
+        SourceModuleGraph graph = SourceModuleGraph(entry, [entry], [tree.text], false, FletFeatureRegistry.empty());
+        FletCompilationResult made = BytecodeCompiler(graph, this.host as FletHost, FletEdition.Gradual).compile();
+        for (error in made.diagnostics) {
+            if (error.severity == FletDiagnosticSeverity.Error) { return placed(doc, error, file, line); }
+        }
+        if (made.module == null) { return place + "the lowered example did not compile"; }
+        if (expected != null) {
+            String? actual = constantOutput(tree);
+            if (actual == null) { return place + "cannot verify output without execution; use only print of constant strings or small integers"; }
+            if (actual != expected) { return place + "output mismatch: expected ${jsonQuoted(expected)}, got ${jsonQuoted(actual)}"; }
+            this.compared += 1;
+        }
+        this.remember(doc.source, doc.root);
+        return "";
+    }
+
+    // A fragment in the reference is taken from an example the grammar actually read with this rule.
+    fun remember(source: SourceText, node: CstNode?) {
+        if (node == null) { return; }
+        if (node.span.length > 0 && node.span.length <= 160 && !this.samples.containsKey(node.rule)) {
+            this.samples[node.rule] = source.getText(node.span);
+        }
+        for (child in node.children) { this.remember(source, child.node); }
+    }
+}
+
+fun placed(doc: LoweredDocument, error: Diagnostic, file: String, line: Int): String {
+    Diagnostic moved = doc.map?.remap(error) ?? error;
+    return "${file}:${line + moved.position.line - 1}: example: ${error.code}: ${error.message}";
+}
+
+// Only whole programs of constant prints have a known output. Even one declaration could change what `print` means.
+fun constantOutput(tree: SyntaxTree): String? {
+    List<String> lines = [];
+    for (statement in tree.root.statements) {
+        if (!(statement is ExpressionStatementSyntax)) { return null; }
+        ExpressionSyntax expression = (statement as ExpressionStatementSyntax).expression;
+        if (!(expression is CallExpressionSyntax)) { return null; }
+        CallExpressionSyntax call = expression as CallExpressionSyntax;
+        if (!(call.target is NameExpressionSyntax) || (call.target as NameExpressionSyntax).identifierToken.text != "print" || call.arguments.length != 1) { return null; }
+        ExpressionSyntax argument = call.arguments[0];
+        if (argument is LiteralExpressionSyntax literal) {
+            if (literal.value() is String text) { lines.add(text + "\n"); continue; }
+        }
+        Int? value = smallInteger(argument);
+        if (value == null) { return null; }
+        lines.add("${value}\n");
+    }
+    return lines.join("");
+}
+
+// An intermediate is bounded too, so even two of them multiplied fit in an Int.
+fun smallInteger(expression: ExpressionSyntax): Int? {
+    var value = 0;
+    if (expression is ParenthesizedExpressionSyntax group) {
+        return smallInteger(group.expression);
+    } else if (expression is LiteralExpressionSyntax literal) {
+        if (!(literal.value() is Int)) { return null; }
+        value = literal.value() as Int;
+    } else if (expression is UnaryExpressionSyntax unary) {
+        Int? number = smallInteger(unary.operand);
+        if (number == null || unary.operatorToken.text != "-") { return null; }
+        value = -number;
+    } else if (expression is BinaryExpressionSyntax binary) {
+        Int? a = smallInteger(binary.left);
+        Int? b = smallInteger(binary.right);
+        if (a == null || b == null) { return null; }
+        String op = binary.operatorToken.text;
+        if (op == "+") { value = a + b; }
+        else if (op == "-") { value = a - b; }
+        else if (op == "*") { value = a * b; }
+        else { return null; }
+    } else { return null; }
+    return if (value < -1000000 || value > 1000000) null else value;
+}
