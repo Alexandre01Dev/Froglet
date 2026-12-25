@@ -18,6 +18,8 @@ import Host.StringBuilder.{StringBuilder};
 import Lexing.TemplateId.{templateId};
 import Lexing.FletMarkupFacts.{MarkupFacts};
 
+export const maxMarkupDepth = 128;
+
 class MarkupOperation {
     var method: String;
     var args: List<SyntaxToken>;
@@ -247,7 +249,7 @@ export class Lexer {
     }
 
     fun uiStatement(): Bool {
-        if (!Lexer.asciiLetter(this.current()) || this.markupDepth >= 128) { return false; }
+        if (!Lexer.asciiLetter(this.current()) || this.markupDepth >= maxMarkupDepth) { return false; }
         SyntaxKind prior = this.previousRaw;
         if (prior != SyntaxKind.ExportKeyword && prior != SyntaxKind.BadToken && prior != SyntaxKind.NewLineToken &&
             prior != SyntaxKind.SemicolonToken && prior != SyntaxKind.OpenBraceToken && prior != SyntaxKind.CloseBraceToken) {
@@ -416,8 +418,8 @@ export class Lexer {
         Int start = this.position;
         this.position += 1;
         String name = this.tagName();
-        if (this.markupDepth >= 128) {
-            this.markupError("FLET1911", "Markup is nested more than 128 levels deep.", start, 1);
+        if (this.markupDepth >= maxMarkupDepth) {
+            this.markupError("FLET1911", "Markup is nested more than ${maxMarkupDepth} levels deep.", start, 1);
             this.position = this.limit;
             this.glue(out, start, "null");
             return;

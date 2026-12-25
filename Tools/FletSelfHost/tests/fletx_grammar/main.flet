@@ -233,6 +233,58 @@ fun nestedIfs(): Int {
     return 1;
 }
 
+/// Count elements across holes and components. The tag and its content used to take two of the 64 modes.
+fun markupDepth(prover: Prover): Int {
+    var wrong = 0;
+    for (depth in [31, 32, 40, 127, 128]) {
+        String text = "const a = " + "<b>".repeat(depth - 1) + "<Card value={x}/><b>{y}</b>" + "</b>".repeat(depth - 1) + ";";
+        Verdict verdict = prover.judged(SourceText.from(text, "depth.fletx"), true);
+        if (verdict.mark != "=") {
+            print("FAIL ${depth} elements: " + verdict.mark + " " + verdict.detail);
+            wrong += 1;
+        }
+    }
+    // The compiler spends one level entering the component function as well.
+    String app = "export fun App(): Node { return " + "<b>".repeat(127) + "x" + "</b>".repeat(127) + "; }";
+    Verdict screen = prover.judged(SourceText.from(app, "app.fletx"), true);
+    if (screen.mark != "=") {
+        print("FAIL 127 elements in App: " + screen.mark + " " + screen.detail);
+        wrong += 1;
+    }
+    String start = "const a = " + "<b>".repeat(127) + "<Card>{";
+    SourceText source = SourceText.from(start + "<i/>}</Card>" + "</b>".repeat(127) + ";", "deep.fletx");
+    SyntaxTree tree = SyntaxTree.parse(source);
+    List<WorkbenchDiagnostic> problems = [];
+    List<WorkbenchToken> tokens = WorkbenchLexer.lexDocument(prover.language, source, problems).tokens;
+    WorkbenchToken last = tokens[tokens.length - 1];
+    if (tree.diagnostics.length == 0 || tree.diagnostics[0].code != "FLET1911" || tree.diagnostics[0].span.start != start.length ||
+        problems.length != 1 || problems[0].code != "FLW1001" || problems[0].span.start != start.length || problems[0].span.length != 1 ||
+        last.name != "EOF" || last.span.start != source.length()) {
+        print("FAIL 129 elements: expected both readers to stop at '<i/>' and the token list to end with EOF");
+        wrong += 1;
+    }
+    Verdict unclosed = prover.judged(SourceText.from("const a = " + "<b>".repeat(128), "unclosed.fletx"), true);
+    if (unclosed.mark != "-") {
+        print("FAIL unclosed tags: " + unclosed.mark + " " + unclosed.detail);
+        wrong += 1;
+    }
+    // A hole at every level fills the markup mode stack. Expressions still have the parser's own limit.
+    SourceText holes = SourceText.from("const a = " + "<b>{".repeat(128) + "x" + "}</b>".repeat(128) + ";", "holes.fletx");
+    problems.clear();
+    WorkbenchLexer reader = WorkbenchLexer(prover.language, holes, problems);
+    LexedDocument lexed = reader.lexAll();
+    if (problems.length != 0 || reader.modes.length != 1) {
+        print("FAIL 128 holes: expected to return to the default mode without a lexical error");
+        wrong += 1;
+    }
+    CstNode? root = WorkbenchParser.parseDocument(prover.language, lexed.tokens, problems);
+    if (root != null || problems.length != 1 || problems[0].code != "FLW1002" || !problems[0].message.contains("the parser allows")) {
+        print("FAIL 128 holes: expected the parser's depth guard");
+        wrong += 1;
+    }
+    return wrong;
+}
+
 /// The languages of `folder`/languages that take the pieces of markup: each lowers its text to the one beside it.
 fun runLanguages(folder: String): Int {
     var wrong = 0;
@@ -247,6 +299,13 @@ fun runLanguages(folder: String): Int {
         LoweredDocument document = lowerDocument(language, source);
         for (item in document.diagnostics) { wrong += 1; print("FAIL languages/" + name + ".txt:" + placeOf(source, item.span.start) + " " + item.message); }
         if ((document.froglet ?? "").trim() != wanted.text.trim()) { print("FAIL languages/" + name + ".txt lowers to another text:\n" + (document.froglet ?? "")); wrong += 1; }
+        // The same markup piece in another language still has the ordinary mode limit.
+        List<WorkbenchDiagnostic> problems = [];
+        WorkbenchLexer.lexDocument(language, SourceText.from("<b>".repeat(32), name + ".txt"), problems);
+        if (problems.length != 1 || problems[0].message != "modes nest deeper than 64" || problems[0].span.start != 95) {
+            print("FAIL languages/" + name + ": expected the 64-mode limit at tag 32");
+            wrong += 1;
+        }
     }
     return wrong;
 }
@@ -273,7 +332,7 @@ fun main(): Int {
     if (how == "cases") {
         String folder = env.get("PROOF_CASES") ?? "";
         var wrong = runCases(prover, folder, "accepted.cases", "=") + runCases(prover, folder, "refused.cases", "-") +
-            runCases(prover, folder, "known.cases", "") + runLanguages(folder) + nestedIfs();
+            runCases(prover, folder, "known.cases", "") + runLanguages(folder) + nestedIfs() + markupDepth(prover);
         for (rule in splitAt(env.get("PROOF_RULES") ?? "", 32)) {
             if (rule != "" && !prover.lister.seen.contains(rule)) {
                 wrong += 1;

@@ -36,6 +36,8 @@ export class LanguageDeclaration {
     /// The file extensions the language claims, dot included.
     var extensions: List<String> = [];
     var modes: Map<String, ModeDeclaration> = {};
+    /// The built-in .fletx grammar counts the modes of its markup piece in elements.
+    var markup: FgramSource? = null;
     var rules: Map<String, RuleDeclaration> = {};
     /// The operators of every table, by the name of their nodes.
     var operators: Map<String, OperatorDeclaration> = {};

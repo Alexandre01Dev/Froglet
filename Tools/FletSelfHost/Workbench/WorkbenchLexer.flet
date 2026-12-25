@@ -5,7 +5,7 @@ import Workbench.Pattern.{Pattern};
 import Workbench.TextTools.{isNameCode, isWhiteSpace, replaceLineEndings};
 import Text.TextSpan.{TextSpan};
 import Text.SourceText.{SourceText};
-import Lexing.Lexer.{Lexer};
+import Lexing.Lexer.{Lexer, maxMarkupDepth};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Host.Chars.{codeUnitsOf};
@@ -79,9 +79,11 @@ export class WorkbenchLexer {
     var codes: List<Int> = [];
     var diagnostics: List<WorkbenchDiagnostic>;
     var modes: List<String> = [];
-    /// For each mode, the token that entered it when it says `until`, and how many brackets are open since.
+    /// For each mode, the token that entered it for `until` or markup, and how many brackets are open since.
     var entered: List<TokenDeclaration?> = [];
     var open: List<Int> = [];
+    var markupModes: Int = 0;
+    var elements: Int = 0;
     var isDeep: Bool = false;
     var bestLength: Int = 0;
 
@@ -133,13 +135,23 @@ export class WorkbenchLexer {
 
             if (best.action == ModeAction.NoChange) {
                 TokenDeclaration? opener = this.entered[this.entered.length - 1];
-                if (opener != null) {
+                if (opener != null && opener.until != null) {
                     this.countBracket(best, opener);
                 }
             } else if (best.action == ModeAction.Push) {
-                // Past the cap the mode stays as it is, and the pop that answers the push is ignored: the rest is
-                // still lexed, and the tokens still end with EOF.
-                if (this.modes.length >= WorkbenchLexer.maximumModeDepth) {
+                // One element holds at most its tag, its content and a hole. At the first tag past
+                // the compiler's limit, stop at the same '<' and still give the parser EOF.
+                if (this.language.markup != null && best.source == this.language.markup) {
+                    Bool tag = WorkbenchLexer.opensElement(best);
+                    if ((tag && this.elements >= maxMarkupDepth) || this.markupModes >= 3 * maxMarkupDepth) {
+                        this.diagnostics.add(WorkbenchDiagnostic(WorkbenchCodes.lexical, "markup nests deeper than ${maxMarkupDepth} elements", TextSpan(span.start, 1)));
+                        break;
+                    }
+                    if (tag) { this.elements += 1; }
+                    this.markupModes += 1;
+                    this.enter(best.target ?? "", best);
+                } else if (this.modes.length - this.markupModes >= WorkbenchLexer.maximumModeDepth) {
+                    // Past the cap the mode stays as it is, and the pop that answers the push is ignored.
                     if (ignoredPushes == 0 && !this.isDeep) {
                         this.isDeep = best.until != null;
                         this.diagnostics.add(WorkbenchDiagnostic(WorkbenchCodes.lexical, "modes nest deeper than ${WorkbenchLexer.maximumModeDepth}", span));
@@ -170,7 +182,18 @@ export class WorkbenchLexer {
         this.open.add(0);
     }
 
+    static fun opensElement(token: TokenDeclaration): Bool {
+        return token.name == "ELEMENT_OPEN" || token.name == "COMPONENT_OPEN";
+    }
+
     fun leave() {
+        if (this.markupModes > 0) {
+            TokenDeclaration? opener = this.entered[this.entered.length - 1];
+            if (opener != null && opener.source == this.language.markup) {
+                if (WorkbenchLexer.opensElement(opener)) { this.elements -= 1; }
+                this.markupModes -= 1;
+            }
+        }
         this.modes.pop();
         this.entered.pop();
         this.open.pop();

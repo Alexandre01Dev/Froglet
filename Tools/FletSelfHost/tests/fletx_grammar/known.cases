@@ -17,8 +17,6 @@ store { a: Int = 1 } print(1)
 record Row { id: String } store { a: Int = 1 }
 ==== R compiles: a bracket too many in a store, that the lexer drops
 store { a: Int = 1 ] }
-==== R compiles: more than 31 levels, 128 today (an element takes two of the 64 modes)
-const a = <b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b><b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b></b>
 ==== R never compiles, two arguments of a call of __ui: a comma in a hole
 const a = <p>{first, second}</p>
 ==== R never compiles: a comma in what an if shows
