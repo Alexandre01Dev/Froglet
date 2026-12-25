@@ -7,6 +7,8 @@ tokens {
 }
 rules {
     MossItem /= MossKeyframes
+    /// Define an animation with `@keyframes rise { from { opacity: 0 } to { opacity: 1 } }`.
+    /// Use its name in a style: `animation: rise 200ms ease-out`.
     MossKeyframes = "@keyframes" MossGap name:MOSS_NAME MossGap "{" ^ MossLayout (frames:MossKeyframe MossLayout)* "}"
         @node(outline: name, symbol: function, fold)
 }

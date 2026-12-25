@@ -7,6 +7,7 @@ tokens {
 }
 rules {
     MossQualifierMember /= MossStructural
+    /// Test an element's position or condition, as in `:first-child { border-top: 0 }` or `:checked { color: #123 }`.
     MossStructural = ":" name:("checked" / "empty" / "first-child" / "focus-within" / "last-child" / "not-first" / "not-last" / "only-child" / "placeholder-shown")
         MossGap body:MossQualifierBlock
 }

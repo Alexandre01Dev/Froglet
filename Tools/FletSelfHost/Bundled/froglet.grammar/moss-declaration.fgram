@@ -3,5 +3,6 @@ needs MOSS_NAME, MOSS_NL, MossGap, MossValueList
 
 tokens { keywords ":" ";" "}" }
 rules {
+    /// Put `:` between a name and its value. End a declaration with a line break, `;` or the closing brace, as in `gap: 8px; padding: 12px`.
     MossDeclaration = name:MOSS_NAME MossGap ":" ^ MossGap value:MossValueList &(MossGap (MOSS_NL / ";" / "}" / EOF))
 }

@@ -4,7 +4,10 @@ needs MossExpression, MossGap, MossLines, MOSS_NAME
 tokens { keywords "(" ")" "," }
 rules {
     MossPrimary /= MossFunction
+    /// Start a call with `(` immediately after the name, as in `rgba(0, 0, 0, 0.3)`. A space or comment breaks the call.
     MossFunction = name:MOSS_NAME "(" ^ MossGap (arguments:MossArguments MossLines)? ")"
+    /// Separate arguments with commas. You can put each argument on its own line; omit the final comma.
     MossArguments = MossLines items:MossArgumentSequence % (MossLines "," MossLines)
+    /// Spaces or line breaks join components of a single argument, as in the four offsets in `rect(0 0 0 0)`.
     MossArgumentSequence = components:MossExpression % MossLines
 }

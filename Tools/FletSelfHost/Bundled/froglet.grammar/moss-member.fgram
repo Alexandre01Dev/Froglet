@@ -2,10 +2,17 @@
 needs MossDeclaration
 
 rules {
+    /// Only a named style can declare variants. Put `variant selected { background: #ddddee }` alongside the base declarations.
     MossStyleMember = MossPageRuleMember
+    /// A page rule can use declarations and conditional blocks. Its `when` tests ancestors only, as in `when in pane`.
     MossPageRuleMember = MossVariantMember
+    /// Inside a variant, option or `when`, you can limit a change to a width range, as in `@wide { padding: 24px }`.
     MossVariantMember = MossQualifierMember
+    /// Combine tests by nesting them: `[open] { :hover { color: #abc } }` requires both conditions on the same element.
     MossQualifierMember = MossStateMember
+    /// A state can change a property or a pseudo-element. Put separate states such as `:hover` and `:focus` side by side.
     MossStateMember = MossDeclaration
+    /// Give a pseudo-element its own declarations. Only scrollbar parts take states of their own:
+    /// `::scrollbar-thumb { :hover { background: #abc } }`.
     MossElementMember = MossDeclaration
 }

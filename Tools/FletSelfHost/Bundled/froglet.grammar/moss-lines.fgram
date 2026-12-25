@@ -7,7 +7,10 @@ tokens {
     keywords ";"
 }
 rules {
+    /// Optional spaces, tabs or comments. A line break inside `/* ... */` leaves the declaration open.
     MossGap = (MOSS_SPACE / MOSS_COMMENT)*
+    /// Spaces, comments and line breaks are optional here, for example after the comma in `font-family: Menlo, monospace`.
     MossLines = (MOSS_SPACE / MOSS_COMMENT / MOSS_NL)*
+    /// Between blocks or declarations, leave blank lines, add `//` comments or use `;` to keep items on one line.
     MossLayout = (MOSS_SPACE / MOSS_COMMENT / MOSS_NL / ";")*
 }

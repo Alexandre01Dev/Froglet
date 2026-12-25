@@ -7,6 +7,8 @@ tokens {
 }
 rules {
     MossItem /= MossPage
+    /// Style elements by selector without assigning a named style to each one: `page { body { margin: 0 } }`.
     MossPage = "page" MossGap body:MossPageBlock
+    /// Give each set of selectors its own rule inside the braces, as in `page { body { margin: 0 } a { color: inherit } }`.
     MossPageBlock = "{" ^ MossLayout (members:MossPageRule MossLayout)* "}"
 }

@@ -6,6 +6,8 @@ tokens {
     keywords "(" ")" ":"
 }
 rules {
+    /// Match an ancestor by its style, as in `in pane(focused)`. Attach any variant tests, state and attribute in that order
+    /// without spaces between them: `in row(selected):hover[open]`.
     MossAncestor = "in" MossGap style:MOSS_NAME
         ("(" MossGap terms:MossTerm % (MossGap "and" MossGap) MossGap ")")?
         (":" state:MOSS_NAME)? attribute:MossAttribute?

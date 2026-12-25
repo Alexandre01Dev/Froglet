@@ -3,11 +3,18 @@ needs MossGap, MossPrimary, MOSS_MINUS
 
 tokens { keywords "+" "*" "/" as operator }
 rules {
+    /// Put spaces around `+` and `-`. `8px - 2px` gives `6px`, while `8px -2px` supplies two values.
     MossSum = MossGap op:("+" / MOSS_MINUS) MossGap
+    /// Use `*` to multiply and `/` to divide. In `font: 13px 1.4 Inter`, a space separates size and line height.
     MossProduct = MossGap op:("*" / "/") MossGap
 }
+/// One component can be a calculation, as in `padding: space.m / 2`. Keep each operator and its operands on one line.
 operators MossExpression over MossPrimary {
+    /// Add or subtract like units from left to right: `12px - 4px + 2px` gives `10px`.
     left MossSum
+    /// Scale a length by a plain number before adding or subtracting: `2px + 3px * 2` gives `8px`.
+    /// Dividing like units cancels the unit: `12px / 4px` gives `3`.
     left MossProduct
+    /// Negate a numeric token or a group. `-(2px + 4px)` gives `-6px`.
     prefix MOSS_MINUS MossGap
 }

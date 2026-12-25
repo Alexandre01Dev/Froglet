@@ -3,6 +3,8 @@ needs MossGap, MOSS_AT, MossBlock
 
 tokens { words "tokens" as keyword }
 rules {
+    /// A top-level item starts with `tokens`, `breakpoints`, `style`, `page` or `@keyframes`.
     MossItem /= MossTokens
+    /// Name reusable values in `tokens { color.ink: #123 }`. Override them for a theme with `tokens @dark { color.ink: #eee }`.
     MossTokens = "tokens" MossGap (theme:MOSS_AT MossGap)? body:MossBlock
 }

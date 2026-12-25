@@ -3,5 +3,7 @@ needs MossLayout, MossQualifierMember
 
 tokens { keywords "{" "}" }
 rules {
+    /// Inside an `@` block, attribute test or structural condition, add declarations and narrower conditions.
+    /// For example, `@medium { :hover { padding: 18px } }` changes padding only on hover at medium widths.
     MossQualifierBlock = "{" ^ MossLayout (members:MossQualifierMember MossLayout)* "}"
 }

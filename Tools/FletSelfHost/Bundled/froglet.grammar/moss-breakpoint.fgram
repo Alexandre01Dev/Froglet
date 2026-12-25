@@ -3,5 +3,7 @@ needs MossGap, MOSS_AT, MossQualifierBlock
 
 rules {
     MossVariantMember /= MossBreakpoint
+    /// Limit changes to a width range (`@wide { padding: 24px }`), theme (`@dark`) or platform (`@mobile`).
+    /// Write these blocks side by side.
     MossBreakpoint = name:MOSS_AT MossGap body:MossQualifierBlock
 }

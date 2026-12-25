@@ -7,8 +7,11 @@ tokens {
 }
 rules {
     MossItem /= MossStyle
+    /// Name a reusable style. `style card extends box { padding: 10px }` inherits the declarations and variants of `box`
+    /// and sets its own padding.
     MossStyle = "style" MossGap name:MOSS_NAME MossGap ("extends" MossGap parent:MOSS_NAME MossGap)? body:MossStyleBlock
         @define(style, name)
         @node(outline: name, symbol: class, fold)
+    /// Write the base values directly in the body and nest changes under their conditions: `{ padding: 8px; :hover { padding: 12px } }`.
     MossStyleBlock = "{" ^ MossLayout (members:MossStyleMember MossLayout)* "}"
 }
