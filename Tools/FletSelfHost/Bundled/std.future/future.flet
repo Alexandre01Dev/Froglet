@@ -1,6 +1,6 @@
 // std.future: several Futures waited for as one, and the time one may take (FROGLET_SPEC.md §10.1). `Future.all(futures)`,
-// `Future.any(futures)` and `Future.withTimeout(future, limit)` call this module, which the compiler includes in a file
-// that writes one of them. Its text is also in the host surface (Tools/FrogCliSelfHost/surface/cli-host-surface.txt).
+// `Future.any(futures)`, `Future.race(futures)` and `Future.withTimeout(future, limit)` call this module, which the
+// compiler includes in a file that writes one of them. Its text is also in Tools/FrogCliSelfHost/surface/cli-host-surface.txt.
 //
 // The list an executor returns is of the Futures it waits for: cancel() stops those that nothing else waits for (§10.3).
 
@@ -83,6 +83,25 @@ export fun any<T>(futures: List<Future<T>>): Future<T> {
 /// `future`, waited for by a function of its own: cancelling that one leaves the Future to whoever else waits for it.
 async fun waited<T>(future: Future<T>): T {
     return await future;
+}
+
+/// `await Future.race([mirror1(), mirror2()])` gives the first success and cancels the other downloads unless something
+/// else waits for them. An empty list or a list of failures fails as `any` does.
+export async fun race<T>(futures: List<Future<T>>): T {
+    if (futures.length == 0) {
+        throw Error("FutureEmpty", "Future.race needs at least one Future.");
+    }
+    List<Future<T>> runners = [];
+    for (future in futures) {
+        runners.add(waited(future));
+    }
+    try {
+        return await any(runners);
+    } finally {
+        for (runner in runners) {
+            runner.cancel();
+        }
+    }
 }
 
 /// What `future` gives if it comes within `limit`, else the error TimedOut. The Future is then cancelled, unless something

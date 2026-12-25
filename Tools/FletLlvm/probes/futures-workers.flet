@@ -66,5 +66,8 @@ async fun main() {
     await told("a function that receives", reading);
 
     await told("a limit on a join", Future.withTimeout(Worker.spawn(slowAnswer, 10).join(), 1ms));
+    var losing = Worker.spawn(answer, 11).join();
+    Int winner = await Future.race([Future.resolved(12), losing]);
+    print("the winner and the worker", winner, await losing);
 }
 main().detach();

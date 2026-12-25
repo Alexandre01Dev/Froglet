@@ -1729,17 +1729,20 @@ Diagnostics: `FLET1970` (`Future.failed` without an Error), `FLET1971` (an execu
 order of the list once all have, or fails with the first failure to arrive; an empty list completes at once with `[]`.
 `Future.any(futures)` gives a `Future<T>` that completes with the first value to arrive and fails only when every Future
 failed, with the error of the first in the list, or at once with the error `FutureEmpty` for an empty list.
+`Future.race(futures)` takes the same list and gives the same value or error as `Future.any`. On the first success,
+`race` cancels the other pending Futures (§10.3) unless something else waits for them too. `any` leaves them running.
 `Future.withTimeout(future, limit)` gives what the Future gives if it comes within the Duration `limit`, else fails with
 the error `TimedOut`; the Future is then cancelled (§10.3), unless something else waits for it too.
 
 They are functions of the library `std.future`, written in Froglet over `Future.from` and `then`, so every backend that
 runs Futures runs them. The compiler includes it in the file that writes one of them, so there is nothing to import, and a
-program that writes none holds none of it; `include std.future as future;` also gives them as `future.all`, `future.any`
-and `future.withTimeout`. A list whose Future type is not known is `FLET1215`.
+program that writes none holds none of it; `include std.future as future;` also gives them as `future.all`, `future.any`,
+`future.race` and `future.withTimeout`. A list whose Future type is not known is `FLET1215`.
 
 ```flet
 var both = await Future.all([fetch("a"), fetch("b")]);      // ["a", "b"], in this order
 var first = await Future.any([mirror1(), mirror2()]);       // whichever succeeds first
+var text = await Future.race([mirror1(), mirror2()]);       // the first success, and stop the other download
 var page = await Future.withTimeout(fetch("a"), 2s);        // or the error TimedOut, and the fetch is stopped
 ```
 
@@ -1872,8 +1875,8 @@ timeout.cancel();                           // true: it never completes, and not
     failed. Its `catch`, `finally`, `defer` and `using` run, and may await; what the function then gives, or the error,
     is what its Future completes with. When the function awaits another async function that nothing else waits for, that
     one gets the error first, and so on down to the Future at the end, whose timer stops.
-  - One made by `Future.all`, `Future.any` or `Future.withTimeout`: the Futures it is made of are cancelled, those that
-    nothing else waits for.
+  - One made by `Future.all`, `Future.any`, `Future.race` or `Future.withTimeout`: the Futures it is made of are
+    cancelled, those that nothing else waits for.
   - One made by `Future.from`: it fails with `Cancelled`, and what its completer is given later is ignored. When the
     executor returns a function, `cancel()` calls it, to stop the work behind the Future:
     `Future.from(fun(complete): fun(): Void { ask(complete); return fun() { forget(complete); }; })`.

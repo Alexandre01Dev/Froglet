@@ -103,10 +103,11 @@ A `Future<T>` completes once, with a `Result<T, Error>`. `Future.resolved(value)
 `Future.from(executor)` build one; `then(callback)` registers a callback, `detach()` lets it run without being
 awaited, and `cancel()` stops it: a `sleep` never completes, and an async function gets the error `Cancelled` at the
 `await` it is at, so that its cleanup runs. `Future.all(futures)` completes with every value in the order of the list, or
-the first failure; `Future.any(futures)` with the first value to arrive; `Future.withTimeout(future, limit)` with the
-Future's value, or the error `TimedOut`. These three are functions of the library std.future, which the compiler
-includes where a file writes one of them. A callback, and the code after an `await`, always runs on the scheduler, never
-inline. The full rules are in the spec, §10.1 and §10.3.
+the first failure. `Future.any(futures)` gives the first success and lets the rest run. `Future.race(futures)` gives
+the same answer and cancels the others unless something else waits for them. `Future.withTimeout(future, limit)` gives
+the Future's value, or the error `TimedOut`. These are functions of the library std.future, which the compiler includes
+where a file writes one of them. A callback, and the code after an `await`, always runs on the scheduler, never inline.
+The full rules are in the spec, §10.1 and §10.3.
 
 ## Workers
 

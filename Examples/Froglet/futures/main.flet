@@ -1,4 +1,4 @@
-// Work that a program no longer needs: a limit on how long it waits, and a task it cancels.
+// Work that a program no longer needs: a slower mirror, a download that takes too long and a task it cancels.
 //
 //   frog run Examples/Froglet/futures/main.flet
 
@@ -23,6 +23,9 @@ async fun autosave() {
 }
 
 async fun main() {
+    print("the first mirror to answer");
+    print(await Future.race([download("west", 10s), download("east", 1ms)]));
+
     print("within its limit");
     print(await Future.withTimeout(download("a", 1ms), 1s));
 
