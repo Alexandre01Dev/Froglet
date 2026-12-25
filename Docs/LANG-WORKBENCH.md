@@ -74,6 +74,7 @@ mode <name> { … }        any number: other lexer modes
 rules { … }              required: the grammar
 lower { … }              the lowering templates
 include "<file>" …       any number: a piece of grammar, read here (§3.6)
+extends "<file>" …       optional, once, right after language: the grammar this one changes (§3.8)
 ```
 
 `layout { … }` and `checks { … }`, and the key `kernel` of the `language` block, are reserved: the reader refuses them
@@ -291,6 +292,24 @@ This is for a language that is Froglet with other words or a few more forms: `if
   `lower { comment = "// {text}" }`.
 - A replaced word is set apart by a space where it would join its neighbour.
 - A word of the grammar (a literal token) is not checked as a name (`FLW1103`); a name still is.
+
+### 3.8 `extends`
+
+```text
+language mylang { }
+extends "froglet.fgram" without "flet-while.fgram" { "if" = "when" }
+```
+
+A grammar may start from another one, whole language or piece, and say only what differs. `without` and the braces are
+those of an include. The base's `start`, `forms`, `runtime` and `layout` are kept unless the file's own `language` block
+gives them.
+
+- What the file declares, or a piece that it includes, replaces what the base declares under the same name: a token, a
+  template, a rule with `=` (the alternatives that the base adds to that rule go too).
+- `Rule /= …` adds in front of the base's alternatives.
+- The file's own tokens win over the base's when both read the same length.
+
+There is one `extends` at most, before every other block than `language`. A base may extend another grammar; a piece may not.
 
 ## 4. Using a language from Froglet
 

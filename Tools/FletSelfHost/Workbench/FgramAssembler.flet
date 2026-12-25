@@ -901,7 +901,7 @@ class FgramAssembler {
         }
         IncludeStep step = need.steps[0];
         String path = step.line.path.text;
-        String word = if (step.file == this.reading.files[0]) "extends" else "include";
+        String word = if (step.line == this.reading.files[0].base) "extends" else "include";
         String why = if (need.name == need.bound) ": declare it, or bind it with " + word + " \"" + path + "\" { " + need.name + " = … }" else ", replaced here by '" + need.bound + "', which nothing declares";
         this.problemAt(step.source, step.line.path.at, this.shownName(need.file) + " needs '" + need.name + "'" + why);
     }
