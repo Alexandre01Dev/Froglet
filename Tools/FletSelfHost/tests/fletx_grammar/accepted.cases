@@ -47,6 +47,9 @@ const a = <p>{if (ready) <b>yes</b>}{if (ready) "a" else "b"}{
     else
         <i/>
 }</p>
+==== nested ifs and expressions that start with markup
+const a = <main>{if (ready) <section>{if (open) <b>{show()}</b>}</section>}</main>
+const b = <p>{if (ready) <span>text</span>.textContent}{if (ready) <Label/>}</p>
 ==== for in markup
 const a = <ul>{for (x in xs) <li>{x}</li>}{for (i in 0..10 step 2) key(i) <li/>}{for (x in f(xs))
     key (

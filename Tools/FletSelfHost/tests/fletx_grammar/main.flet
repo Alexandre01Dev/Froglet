@@ -22,6 +22,7 @@ import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
 import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Workbench.Catalog.{localGrammar, GrammarFile};
@@ -213,6 +214,23 @@ fun runCases(prover: Prover, folder: String, file: String, mark: String): Int {
     return wrong;
 }
 
+// The tree comparison skips the copy of a body used only to type fx_nil. Count the tokens before that step:
+// with one copy per level the innermost call would occur 256 times.
+fun nestedIfs(): Int {
+    String text = "<p>{if (n > 2) ".repeat(8) + "<b>{show()}</b>" + "}</p>".repeat(8);
+    SourceText source = SourceText.from(text, "nested.fletx");
+    var conditions = 0;
+    var bodies = 0;
+    var at = -1;
+    for (token in Lexer(source).lexAll()) {
+        if (token.text == "n") { conditions += 1; }
+        if (token.text == "show") { bodies += 1; at = token.position; }
+    }
+    if (conditions == 8 && bodies == 1 && at == text.indexOf("show")) { return 0; }
+    print("FAIL nested ifs: expected 8 conditions and 1 body at its source position, found ${conditions} and ${bodies} at ${at}");
+    return 1;
+}
+
 /// The languages of `folder`/languages that take the pieces of markup: each lowers its text to the one beside it.
 fun runLanguages(folder: String): Int {
     var wrong = 0;
@@ -253,7 +271,7 @@ fun main(): Int {
     if (how == "cases") {
         String folder = env.get("PROOF_CASES") ?? "";
         var wrong = runCases(prover, folder, "accepted.cases", "=") + runCases(prover, folder, "refused.cases", "-") +
-            runCases(prover, folder, "known.cases", "") + runLanguages(folder);
+            runCases(prover, folder, "known.cases", "") + runLanguages(folder) + nestedIfs();
         for (rule in splitAt(env.get("PROOF_RULES") ?? "", 32)) {
             if (rule != "" && !prover.lister.seen.contains(rule)) {
                 wrong += 1;
