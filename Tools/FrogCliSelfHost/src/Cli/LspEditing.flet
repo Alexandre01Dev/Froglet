@@ -563,10 +563,7 @@ fun filesInString(file: ParsedFile, workspace: LspWorkspace, found: Completions,
                 extensions.add(extension);
             }
         }
-        for (ending in workspace.endingsFrom(getDirectoryName(file.path) ?? "")) {
-            extensions.add(ending);
-        }
-        filesUnder(file, found, extensions, before.substring(9));
+        filesUnder(file, found, extensions, before.substring(9), workspace);
         return;
     }
     for (language in foreignLanguages()) {
@@ -582,15 +579,28 @@ fun filesInString(file: ParsedFile, workspace: LspWorkspace, found: Completions,
 }
 
 /// The files of these extensions, and the folders, in the folder that `typed` names from the file's own.
-fun filesUnder(file: ParsedFile, found: Completions, extensions: List<String>, typed: String) {
+fun filesUnder(file: ParsedFile, found: Completions, extensions: List<String>, typed: String, workspace: LspWorkspace? = null) {
     String folder = getFullPath(combine(getDirectoryName(file.path) ?? ".", typed.substring(0, lastIndexOf(typed, "/") + 1)));
     List<String> none = [];
+    List<String> custom = if (workspace == null) none else workspace.endingsFrom(folder);
     for (name in listDir(folder) ?? none) {
+        if (combine(folder, name) == file.path) { continue; }
+        var offered = false;
         for (extension in extensions) {
-            if (endsWithIgnoreCase(name, extension) && combine(folder, name) != file.path) {
-                found.add(name, 17, null, null, "0" + name);
+            if (endsWithIgnoreCase(name, extension)) {
+                offered = true;
+                break;
             }
         }
+        if (!offered && workspace != null) {
+            for (ending in custom) {
+                if (endsWithIgnoreCase(name, ending)) {
+                    offered = !workspace.scopedEndings.contains("${folder}\n${ending}") || workspace.languageOf(combine(folder, name)) != null;
+                    break;
+                }
+            }
+        }
+        if (offered) { found.add(name, 17, null, null, "0" + name); }
         if (!name.contains(".")) {
             found.add(name + "/", 19, null, null, "2" + name);
         }

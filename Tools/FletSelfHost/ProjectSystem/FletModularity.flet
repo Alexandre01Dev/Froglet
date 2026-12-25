@@ -8,7 +8,8 @@
 //     profile = shader                       no allocation and no recursion in what the program compiles to
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Extensions.FletPackageLimits.{FletCoreKeywords};
-import Host.FileSystem.{getFileName};
+import Host.Chars.{codeUnitsOf};
+import Host.FileSystem.{getFileName, getFullPath, getDirectoryName, lastIndexOf};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 
@@ -19,8 +20,12 @@ export fun dataLanguages(): List<String> {
 }
 
 export class FletModularity {
-    /// ".monc" (lower case) to "minic.fgram" or a data language.
+    /// A project-relative selector to a grammar or data reader. Only the extension is case-insensitive.
+    /// Plain keys such as `monc` and `"*.monc"` have the same canonical spelling.
     var languages: Map<String, String> = {};
+    /// Unique extensions, with a flag for those that need a path lookup.
+    var languageExtensions: Map<String, Bool> = {};
+    private var languageRoot: String = "";
     var datasets: Map<String, String> = {};
     var keywords: Map<String, String> = {};
     var replacements: Map<String, String> = {};
@@ -35,16 +40,79 @@ export class FletModularity {
 
     /// Whether a name of `syntax.deny` means a keyword spelling or a language of the project.
     fun declaresSyntax(name: String): Bool {
-        if (this.keywords.containsKey(name) || this.languages.containsKey("." + name) || dataLanguages().contains(name)) { return true; }
-        for (extension in this.languages) {
-            if (this.languages[extension] == name) { return true; }
+        if (this.keywords.containsKey(name) || this.languageExtensions.containsKey("." + name) || dataLanguages().contains(name)) { return true; }
+        for (pattern in this.languages) {
+            if (this.languages[pattern] == name) { return true; }
         }
         return false;
     }
 
-    /// The grammar or data language of files named as `path` is, or null.
+    /// Resolve the file itself, its immediate directory, then recursive rules up to the project root.
+    /// Looking up an ordinary extension needs no path resolution or filesystem traversal.
     fun languageOf(path: String): String? {
-        return this.languages.get(extensionOf(path).toLower());
+        if (this.languages.length == 0) { return null; }
+        String extension = extensionOf(path).toLower();
+        if (!(this.languageExtensions.get(extension) ?? false)) { return this.languages.get("*" + extension); }
+        String file = getFullPath(path).replace("\\", "/");
+        if (file.startsWith(this.languageRoot)) {
+            String relative = file.substring(this.languageRoot.length);
+            String? exact = this.languages.get(relative.substring(0, relative.length - extension.length) + extension);
+            if (exact != null) { return exact; }
+            var slash = lastIndexOf(relative, "/");
+            if (slash >= 0) {
+                String? direct = this.languages.get(relative.substring(0, slash + 1) + "*" + extension);
+                if (direct != null) { return direct; }
+            }
+            while (slash >= 0) {
+                String? recursive = this.languages.get(relative.substring(0, slash + 1) + "**/*" + extension);
+                if (recursive != null) { return recursive; }
+                slash = lastIndexOf(relative.substring(0, slash), "/");
+            }
+        }
+        return this.languages.get("*" + extension);
+    }
+
+    /// Accept literal paths, dir/*.ext and dir/**/*.ext. No other wildcards or parent segments.
+    static fun languagePattern(key: String, quoted: Bool): String? {
+        if (!quoted && !isSourceIdentifier(key)) { return null; }
+        String pattern = if (quoted) key else "*." + key;
+        if (quoted && (!isProjectFile(pattern) || pattern.contains("\\") || pattern.contains("?") || pattern.contains("[") ||
+                pattern.contains("]") || pattern.contains("{") || pattern.contains("}") ||
+                codeUnitsOf(pattern).any((unit: Int) => unit < 32))) { return null; }
+        String extension = extensionOf(pattern);
+        if (extension.length < 2 || !isSourceIdentifier(extension.substring(1))) { return null; }
+        if ([".flet", ".fletx", ".fletproj", ".fleti", ".pad"].contains(extension.toLower())) { return null; }
+        String stem = pattern.substring(0, pattern.length - extension.length);
+        if (stem == "**/*") { return "*" + extension.toLower(); }
+        if (stem.contains("*") && stem != "*") {
+            Int suffix = if (stem.endsWith("/**/*")) 5 else (if (stem.endsWith("/*")) 2 else 0);
+            if (suffix == 0 || stem.substring(0, stem.length - suffix).contains("*")) { return null; }
+        }
+        return stem + extension.toLower();
+    }
+
+    /// Validate the whole group before making any of it visible to the compiler or the editor.
+    fun addLanguages(patterns: List<String>, spans: List<TextSpan>, value: String, source: SourceText, diagnostics: DiagnosticBag) {
+        var seen = Set<String>();
+        Bool valid = (dataLanguages().contains(value) || value.endsWith(".fgram")) && isProjectFile(value);
+        for (i in 0..patterns.length) {
+            String pattern = patterns[i];
+            if (!valid || pattern == "" || this.languages.containsKey(pattern) || seen.contains(pattern)) {
+                diagnostics.report("FLET1763", "Invalid or duplicate 'languages' setting. Use an extension, \"*.calc\", \"src/**/*.calc\" or \"src/file.calc\" followed by = \"calc.fgram\".", source, spans[i]);
+                return;
+            }
+            seen.add(pattern);
+        }
+        for (pattern in patterns) {
+            String extension = extensionOf(pattern);
+            Bool scoped = pattern != "*" + extension;
+            if (scoped && this.languageRoot == "") {
+                String folder = (getDirectoryName(getFullPath(source.filePath)) ?? "").replace("\\", "/");
+                this.languageRoot = if (folder.endsWith("/")) folder else folder + "/";
+            }
+            this.languageExtensions[extension] = scoped || (this.languageExtensions.get(extension) ?? false);
+            this.languages[pattern] = value;
+        }
     }
 
     /// One `key = value` of the block `kind`; FLET1763 when it is wrong or given twice.
@@ -53,11 +121,6 @@ export class FletModularity {
         if (kind == "datasets") {
             valid = isSourceIdentifier(key) && !FletCoreKeywords.isKeyword(key) && isProjectFile(value) && !this.datasets.containsKey(key);
             if (valid) { this.datasets[key] = value; }
-        } else if (kind == "languages") {
-            String extension = "." + key.toLower();
-            valid = isSourceIdentifier(key) && !["flet", "fletx", "fletproj", "fleti", "pad"].contains(key.toLower()) &&
-                (dataLanguages().contains(value) || value.endsWith(".fgram")) && isProjectFile(value) && !this.languages.containsKey(extension);
-            if (valid) { this.languages[extension] = value; }
         } else if (kind == "rename") {
             valid = isSourceIdentifier(key) && !FletCoreKeywords.isKeyword(key) && FletCoreKeywords.isKeyword(value) && !this.keywords.containsKey(key);
             if (valid) { this.keywords[key] = value; }

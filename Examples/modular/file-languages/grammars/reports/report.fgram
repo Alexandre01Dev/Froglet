@@ -1,0 +1,18 @@
+/// The report lists several temperatures in order.
+language report { start = File }
+include "../weather/pieces/numbers.fgram" { "show" = "report" }
+
+rules {
+    /// Start each reading with `report`.
+    ///
+    /// ```report
+    /// report 8
+    /// report 12
+    /// ```
+    /// ```output
+    /// 8
+    /// 12
+    /// ```
+    File = values:Reading+ EOF
+}
+lower { File = core.module(values) }

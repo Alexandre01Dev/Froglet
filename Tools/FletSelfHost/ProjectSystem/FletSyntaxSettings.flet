@@ -533,6 +533,10 @@ export class FletSyntaxSettings {
                 index += 1;
                 continue;
             }
+            if (kind == "languages") {
+                index = FletSyntaxSettings.readLanguageGroup(tokens, index, source, modularity, diagnostics);
+                continue;
+            }
             TextSpan at = tokens[index].span();
             Int keyEnd = FletSyntaxSettings.nameEnd(tokens, index);
             if (keyEnd == index) {
@@ -557,6 +561,35 @@ export class FletSyntaxSettings {
             modularity.readSetting(kind, key, value, source, at, diagnostics);
         }
         return if (index < tokens.length) index + 1 else index;
+    }
+
+    /// Commas before '=' group selectors. A comma after the reader starts the next setting.
+    static fun readLanguageGroup(tokens: List<SyntaxToken>, start: Int, source: SourceText, modularity: FletModularity, diagnostics: DiagnosticBag): Int {
+        var index = start;
+        List<ManifestWord> keys = [];
+        while (true) {
+            index = FletSyntaxSettings.readWord(tokens, index, keys);
+            if (index >= tokens.length || tokens[index].kind != SyntaxKind.CommaToken) { break; }
+            index += 1;
+            if (index >= tokens.length || tokens[index].kind == SyntaxKind.CloseBraceToken || tokens[index].kind == SyntaxKind.NewLineToken) {
+                break;
+            }
+        }
+        var value = "";
+        if (index + 1 < tokens.length && tokens[index].kind == SyntaxKind.EqualsToken &&
+                (tokens[index + 1].kind == SyntaxKind.StringToken || FletSyntaxSettings.isWordToken(tokens[index + 1]))) {
+            List<ManifestWord> reader = [];
+            index = FletSyntaxSettings.readWord(tokens, index + 1, reader);
+            value = reader[0].text;
+        }
+        List<String> patterns = [];
+        List<TextSpan> spans = [];
+        for (key in keys) {
+            patterns.add(FletModularity.languagePattern(key.text, key.quoted) ?? "");
+            spans.add(key.span);
+        }
+        modularity.addLanguages(patterns, spans, value, source, diagnostics);
+        return index;
     }
 
     /// `features { flint.strict = [declarative], acme.twice = [] }`: each property of the block whose value is a list,

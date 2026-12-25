@@ -39,16 +39,53 @@ and a small SELECT expression language. The second calls a .sum library using
 ordinary Froglet. The .sum file and the inline sum use one arithmetic grammar.
 There is no SQL connection. SELECT yields the expression and the caller prints it.
 
-In project.pad, `languages { sum = "arithmetic.fgram" }` maps a suffix without
-its dot to a grammar under the project root. The language server uses the same
-mapping. `rename { retourner = return }` adds a spelling in project code.
+In `project.pad`, `languages { sum = "arithmetic.fgram" }` maps a suffix without
+its dot to a grammar under the project root. The self-hosted compiler and its
+language server use the same rules. `sum` and `"*.sum"` mean the same thing.
+Several selectors separated by commas can share one reader:
+
+```pad
+project weather {
+    include std
+    languages {
+        "*.temp", degrees   = "temperatures.fgram"
+        "legacy/**/*.temp"  = "legacy.fgram"
+        "legacy/*.temp"     = "current.fgram"
+        "legacy/report.temp" = "report.fgram"
+        "data/*.cfg"        = "interop.json"
+        "data/defaults.cfg" = "interop.env"
+    }
+}
+```
+
+Paths start at the directory of `project.pad`. An exact file wins, followed
+by the rule for its immediate directory (`dir/*.temp`), the closest recursive
+rule (`dir/**/*.temp`), then the project-wide extension. Order does not matter.
+Here `legacy/report.temp` uses `report.fgram`, `legacy/a.temp` uses
+`current.fgram`, `legacy/sub/a.temp` uses `legacy.fgram` and `a.degrees`
+uses `temperatures.fgram`. A recursive rule also covers its own directory.
+
+Use `/` between literal path segments. Only the extension ignores case.
+The only wildcards are the forms above; `**/*.temp` is another spelling of
+`*.temp`. Repeating a selector, escaping the project with `..`, or claiming
+`.flet`, `.fletx`, `.fleti`, `.fletproj` or `.pad` reports `FLET1763`.
+`frog doc --json` lists distinct extensions and includes `selectors` when
+any mapping for that grammar is path-specific. A data mapping chooses how
+to read a file when included; it does not load data into the manifest.
+
+Grammars can live in subfolders. In the [weather example](../Examples/modular/file-languages/),
+`project.pad` maps `legacy/report.temp` to `grammars/reports/report.fgram`.
+That grammar includes `../weather/pieces/numbers.fgram` relative to its own
+folder. An include can reach a sibling folder inside the project boundary.
+
+`rename { retourner = return }` adds a spelling in project code.
 Strings, comments and qualified member names keep their spelling. A header such
 as `disable async` rejects both async declarations and await expressions. Project `syntax.deny = [for, while]`
 also rejects aliases. It checks user spellings in .flet files, leaving generated
 loops and dependency implementations alone.
 
 The compiler accepts embedded forms at the positions the package pattern
-declares. Use a separate extension for a different expression grammar. All
+declares. A file mapping selects its expression grammar. All
 generated declarations and calls are checked by Froglet.
 
 ## A C-like language

@@ -1787,7 +1787,7 @@ fun mostReadings(): Int {
 /// Every problem of the file at `source.filePath`, whose folder is `folder`. The reader stops at the first line it cannot read,
 /// and says nothing of what the lines name while one is wrong: that line is left out and the file is read again, until nothing
 /// new is found.
-export fun faultsOf(index: FgramIndex, path: String, folder: String): List<FgramFault> {
+export fun faultsOf(index: FgramIndex, path: String, folder: String, root: String? = null): List<FgramFault> {
     List<FgramFault> faults = [];
     String text = index.source.toString();
     List<FgramItem> all = [];
@@ -1798,7 +1798,7 @@ export fun faultsOf(index: FgramIndex, path: String, folder: String): List<Fgram
     }
     List<FgramItem> left = [];
     for (round in 0..mostReadings()) {
-        FgramReading reading = readFgram(text, path, folder, []);
+        FgramReading reading = readFgram(text, path, folder, [], root);
         var isNew = false;
         for (problem in reading.problems) {
             FgramItem? item = null;

@@ -30,6 +30,7 @@ import Html.HtmlModule.{htmlLoadModule, HtmlModuleResult};
 import Css.CssModule.{cssLoadModule, CssModuleResult};
 import Moss.MossModule.{mossLoadModule, MossModuleResult};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
+import ProjectSystem.FletModularity.{extensionOf};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Text.TextPosition.{TextPosition};
@@ -273,7 +274,7 @@ export class LspWorkspace {
     var testModules: TestModules? = null;
     var sources: Map<String, SourceText> = {};
 
-    /// The files of languages with a grammar, and, for the time of one request, the language of each folder's files of one extension.
+    /// Within one request only plain extension mappings can be shared by every file in a folder.
     var languageFiles: Map<String, LanguageFile> = {};
     /// The documents made to answer the last question.
     var asked: List<LoweredDocument> = [];
@@ -282,10 +283,12 @@ export class LspWorkspace {
     var grammars: Map<String, LanguageDeclaration> = {};
     var languagesSeen: Map<String, LanguageSeen?> = {};
     var endingsByFolder: Map<String, List<String>> = {};
+    var scopedEndings: Set<String>;
     var finder: LanguageFinder;
 
     init() {
         this.finder = KeptLanguages();
+        this.scopedEndings = Set<String>();
     }
 
     /// The language with a grammar that the file at `path` is of, or null.
@@ -293,14 +296,16 @@ export class LspWorkspace {
         if (isSourceName(path)) {
             return null;
         }
-        String key = "${getDirectoryName(path) ?? ""}\n${getExtension(path)}";
+        String folder = getDirectoryName(path) ?? "";
+        String extension = getExtension(path).toLower();
+        Bool local = this.endingsFrom(folder, false).contains(extension);
+        String group = "${folder}\n${extension}";
+        String key = if (this.scopedEndings.contains(group)) path else group;
         if (this.languagesSeen.containsKey(key)) {
             return this.languagesSeen[key];
         }
         // A language is looked for only where the project, or else this frog, has one of files so named.
-        String folder = getDirectoryName(path) ?? "";
-        String extension = getExtension(path).toLower();
-        Bool isNamed = this.endingsFrom(folder, false).contains(extension) || (!isReadByFroglet(path, this.host) && this.endingsFrom(folder).contains(extension));
+        Bool isNamed = local || (!isReadByFroglet(path, this.host) && this.endingsFrom(folder).contains(extension));
         LanguageSeen? found = if (isNamed) languageSeen(path, this.host, this.finder) else null;
         this.languagesSeen[key] = found;
         return found;
@@ -317,8 +322,10 @@ export class LspWorkspace {
         List<String> endings = [];
         Map<String, List<String>> languages = languagesFor(combine(folder, "project.pad"), if (withInstalled) this.finder else LanguageFinder());
         for (id in languages) {
-            for (extension in languages[id]) {
-                endings.add("." + extension.toLower());
+            for (pattern in languages[id]) {
+                String extension = extensionOf(pattern).toLower();
+                if (!endings.contains(extension)) { endings.add(extension); }
+                if (!pattern.startsWith("*.")) { this.scopedEndings.add("${folder}\n${extension}"); }
             }
         }
         this.endingsByFolder[key] = endings;
@@ -328,6 +335,7 @@ export class LspWorkspace {
     /// A project changed, or what is installed for it.
     fun forgetLanguages() {
         this.endingsByFolder = Map<String, List<String>>();
+        this.scopedEndings = Set<String>();
         this.languagesSeen = Map<String, LanguageSeen?>();
         if (this.finder is KeptLanguages) {
             (this.finder as KeptLanguages).forgetChanged();
@@ -358,7 +366,8 @@ export class LspWorkspace {
         }
         ParsedFile? earlier = known?.module;
         LoweredSource? lowered = earlier?.lowered;
-        if (file.module == null && earlier != null && lowered != null) {
+        if (file.module == null && earlier != null && lowered != null && known?.language?.grammarPath == language.grammarPath &&
+                known?.language?.id == language.id) {
             earlier.lowered = lowered.seenFrom(source);
             file.module = earlier;
         }

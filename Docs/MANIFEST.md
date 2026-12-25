@@ -60,6 +60,9 @@ WORD       = an identifier or a keyword token of the Froglet lexer, or a NUMBER 
 - Inside a **statement**, arguments run to the end of the line, `;` or `}`; a comma between two arguments is allowed
   and reads as a list (`forbid net, process`). Between entries, a newline, `;` or `,` separates
   (`{ url = "…", sha256 = "…" }`).
+- In the self-hosted compiler's `languages` block only, keys before `=` may share a reader:
+  `languages { "*.temp", degrees = "temperatures.fgram", "old/**/*.temp" = "old.fgram" }`.
+  See [Files, aliases and embedded languages](MODULAR.md#files-aliases-and-embedded-languages) for precedence.
 - Comments and blank lines may appear anywhere a token may; text after the closing `}` other than comments is an
   error.
 - Versions, ranges, paths and URLs are **strings** (`"0.1.0"`, `"^1.2.0"`, `"csrc"`). An unquoted `1.2.0` is
