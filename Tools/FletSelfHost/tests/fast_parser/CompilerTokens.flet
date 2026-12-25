@@ -52,12 +52,16 @@ fun sameValue(a: Any?, b: Any?): Bool {
     return typeOf(a) == typeOf(b) && a == b;
 }
 
+export fun sameToken(a: SyntaxToken, b: SyntaxToken): Bool {
+    return a.position == b.position && a.kind == b.kind && a.text == b.text && sameValue(a.value, b.value);
+}
+
 fun difference(expected: List<SyntaxToken>, got: List<SyntaxToken>): String {
     for (i in 0..expected.length) {
         var a = expected[i];
         if (i >= got.length) { return "missing token ${i} at ${a.position}"; }
         var b = got[i];
-        if (a.position != b.position || a.kind != b.kind || a.text != b.text || !sameValue(a.value, b.value)) {
+        if (!sameToken(a, b)) {
             return "token ${i}: expected ${a.kind} '${a.text}' at ${a.position} (${a.value}), got ${b.kind} '${b.text}' at ${b.position} (${b.value})";
         }
     }

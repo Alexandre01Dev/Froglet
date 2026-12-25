@@ -32,7 +32,7 @@ node Throw ThrowStatement
 node Return ReturnStatement
 node ExpressionStatement ExpressionStatement
 node AwaitStatement ExpressionStatement
-node Function FunctionDeclaration
+code Function
 code ComputeFunction
 node Parameter Parameter
 node LambdaParameter Parameter

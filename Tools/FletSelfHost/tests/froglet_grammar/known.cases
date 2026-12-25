@@ -16,8 +16,6 @@ class A {
 }
 ==== A FLET1101: a modifier twice, not side by side (once at most, in any order, is not said)
 fun f(ref readonly ref a: Int) { }
-==== T a modifier twice (the parser keeps the last one)
-abstract abstract fun f()
 ==== R a line break after `=` inside an `if` value (a rule read in a context: the grammar never lets one stand)
 var a = if (b) c =
     1 else 2

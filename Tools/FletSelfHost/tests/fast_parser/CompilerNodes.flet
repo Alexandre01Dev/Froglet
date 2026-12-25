@@ -1,11 +1,13 @@
 // The direct builder must produce the compiler's actual nodes. Compare all properties in their canonical dump.
 import Dump.TreeDump.{dumpTree};
+import CompilerTokens.{sameToken};
 import Host.Files.{FileText, readAllText};
 import Parsing.FrogletSyntax.{FrogletSyntax};
 import Parsing.FrogletTokens.{FrogletVocabulary};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxNodes.{CompilationUnitSyntax, IfStatementSyntax, WhileStatementSyntax, ForStatementSyntax, SyntaxNode, FileSelectionHeader};
-import Syntax.SyntaxNodes.{AnnotationStatementSyntax, AnnotationArgumentSyntax, ExpressionSyntax};
+import Syntax.SyntaxNodes.{AnnotationStatementSyntax, AnnotationArgumentSyntax, ExpressionSyntax, ImportDeclarationSyntax, FunctionDeclarationSyntax};
+import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Text.SourceText.{SourceText};
 import Workbench.CompiledGrammar.{CompiledGrammar};
@@ -15,6 +17,13 @@ include std.env as env;
 
 // Flags used by compilation that do not occur in properties().
 fun sameFlags(left: SyntaxNode, right: SyntaxNode): Bool {
+    if (left is ImportDeclarationSyntax imported) {
+        var other = right as ImportDeclarationSyntax;
+        if (imported.renames.length != other.renames.length) { return false; }
+        for (key in imported.renames) {
+            if (imported.renames[key] != other.renames.get(key)) { return false; }
+        }
+    }
     // AnnotationArgumentSyntax is a value object, not a SyntaxNode in the canonical dump.
     if (left is AnnotationStatementSyntax annotation) {
         var other = right as AnnotationStatementSyntax;
@@ -22,8 +31,7 @@ fun sameFlags(left: SyntaxNode, right: SyntaxNode): Bool {
         for (i in 0..annotation.arguments.length) {
             var a = annotation.arguments[i];
             var b = other.arguments[i];
-            if (a.nameToken.kind != b.nameToken.kind || a.nameToken.position != b.nameToken.position || a.nameToken.text != b.nameToken.text ||
-                a.equalsToken.kind != b.equalsToken.kind || a.equalsToken.position != b.equalsToken.position || a.equalsToken.text != b.equalsToken.text ||
+            if (!sameToken(a.nameToken, b.nameToken) || !sameToken(a.equalsToken, b.equalsToken) ||
                 dumpTree(a.value, []) != dumpTree(b.value, []) || !sameFlags(a.value, b.value)) { return false; }
         }
     }
@@ -33,9 +41,9 @@ fun sameFlags(left: SyntaxNode, right: SyntaxNode): Bool {
         for (i in 0..unit.selectionHeaders.length) {
             var a = unit.selectionHeaders[i];
             var b = other.selectionHeaders[i];
-            if (a.keyword.text != b.keyword.text || a.keyword.position != b.keyword.position || a.names.length != b.names.length) { return false; }
+            if (!sameToken(a.keyword, b.keyword) || a.names.length != b.names.length) { return false; }
             for (j in 0..a.names.length) {
-                if (a.names[j].text != b.names[j].text || a.names[j].position != b.names[j].position) { return false; }
+                if (!sameToken(a.names[j], b.names[j])) { return false; }
             }
         }
     }
@@ -98,6 +106,28 @@ fun controls(syntax: FrogletSyntax) {
     if (dumpTree(expected, []) == dumpTree(made, [])) { throw Error("Parity", "missed a shifted EOF"); }
     var markup = parseFast(syntax.vocabulary.grammar, SourceText.from("f(1)", "view.FLETX"));
     if (markup == null || syntax.build(markup) != null) { throw Error("Parity", "markup must defer"); }
+    var text = "platform ios\nimport math.{sum}\n@route(name = \"test\")\nstatic override static fun f() {}";
+    var original = SyntaxTree.parseText(text);
+    if (original.diagnostics.length != 0) { throw Error("Parity", "invalid control"); }
+    var changed = SyntaxTree.parseText(text).root;
+    var imported = changed.statements[0] as ImportDeclarationSyntax;
+    imported.renames["sum"] = "add";
+    if (sameFlags(original.root, changed)) { throw Error("Parity", "missed an import alias"); }
+    imported.renames = Map<String, String>();
+    var header = changed.selectionHeaders[0].names[0];
+    var kind = header.kind;
+    header.kind = SyntaxKind.BadToken;
+    if (sameFlags(original.root, changed)) { throw Error("Parity", "missed a changed header token"); }
+    header.kind = kind;
+    var annotation = changed.statements[1] as AnnotationStatementSyntax;
+    annotation.arguments[0].nameToken.position += 1;
+    if (sameFlags(original.root, changed)) { throw Error("Parity", "missed a shifted annotation argument"); }
+    annotation.arguments[0].nameToken.position -= 1;
+    if (!sameFlags(original.root, changed)) { throw Error("Parity", "controls not restored"); }
+    var function = changed.statements[2] as FunctionDeclarationSyntax;
+    var modifier = function.staticKeyword as SyntaxToken;
+    modifier.position = text.indexOf("static");
+    if (dumpTree(original.root, []) == dumpTree(changed, [])) { throw Error("Parity", "missed a repeated modifier"); }
 }
 
 fun checkInvalid(syntax: FrogletSyntax, input: String, list: String) {
@@ -190,7 +220,8 @@ export fun checkCompilerNodes(grammar: CompiledGrammar, folder: String) {
         "print(9223372036854775808)", "@deprecated\nextern \"lib\" { fun old() }", "var x = \"\${9223372036854775808}\"",
         "for (a, a in data) { }", "if (f() { g() }) { }", "while (f() { g() }) { }", "for (a in f() { g() }) { }",
         "match (f() { g() }) { _ => 1 }", "using (a = f() { g() }) { }", "class A { readonly private readonly var x: Int = 1 }",
-        "fun f(ref readonly ref a: Int) { }", "var a = \"\${f(b,\n c)}\""
+        "fun f(ref readonly ref a: Int) { }", "var a = \"\${f(b,\n c)}\"",
+        "static abstract static override fun tooMany() {}"
     ];
     for (text in invalidCases) {
         if (SyntaxTree.parseText(text).diagnostics.length == 0) { throw Error("Parity", "expected reference error: " + text); }

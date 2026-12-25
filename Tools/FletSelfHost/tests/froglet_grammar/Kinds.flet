@@ -237,6 +237,28 @@ export class GrammarLister {
                 }
             }
             this.walkChildren(node, start);
+        } else if (rule == "Function") {
+            // The CST retains all occurrences. Each compiler field holds the last token of its
+            // kind; the mapped declaration begins at the earliest of those surviving tokens.
+            var count = 0;
+            for (child in node.children) {
+                if (child.node == null || (child.node as CstNode).rule != "FunctionModifier") { break; }
+                count += 1;
+            }
+            var from = start;
+            if (count > 1) {
+                var seen = Set<String>();
+                while (count > 0) {
+                    count -= 1;
+                    var modifier = node.children[count].node as CstNode;
+                    var text = this.tokens[modifier.children[0].tokenIndex].text;
+                    if (seen.contains(text)) { continue; }
+                    seen.add(text);
+                    from = modifier.span.start;
+                }
+            }
+            this.out.add("FunctionDeclaration", from, end);
+            this.walkChildren(node, start);
         } else if (rule == "ComputeFunction") {
             this.out.add("AnnotationStatement", start, start + this.tokens[node.children[0].tokenIndex].span.length);
             this.walkChildren(node, start);

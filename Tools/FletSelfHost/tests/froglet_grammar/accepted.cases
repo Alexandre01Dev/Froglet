@@ -89,6 +89,12 @@ fun modes(ref a: Int, clone b: List<Int>, readonly c: List<Int>, clone: Int) {}
 async fun later() {}
 static fun s() {}
 fun typed(f: fun(Int, Int): Bool, g: worker fun(): Void, h: a.b.C<D>?) {}
+==== each function modifier keeps its last occurrence
+abstract abstract fun f()
+export static static fun origin() {}
+override static override fun method() {}
+static override static fun other() {}
+async static abstract override fun work() {}
 ==== classes
 class Empty {}
 abstract class Animal extends beings.Being : Named, Sized {

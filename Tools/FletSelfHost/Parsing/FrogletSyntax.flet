@@ -710,7 +710,9 @@ class Builder {
         if (rule == "Function") {
             // A repeated modifier keeps the last token, as in Parser.parseFunctionDeclaration.
             while (this.spelling(at) != "fun") {
-                if (at - first >= 3) { return null; }
+                // isFunctionDeclarationStart looks ahead three tokens. A leading async
+                // uses isAsyncFunctionDeclarationStart, which scans all following modifiers.
+                if (at - first >= 3 && (asyncWord == null || asyncWord.position != this.tree.tokens.starts[first])) { return null; }
                 var word = this.token(at);
                 if (word.text == "override") { overriding = word; }
                 else if (word.text == "abstract") { abstractWord = word; }
