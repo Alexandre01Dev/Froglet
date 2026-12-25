@@ -945,16 +945,24 @@ export class Lexer {
         return 0;
     }
 
-    fun holeBody(out: List<SyntaxToken>, stopElse: Bool): SyntaxKind {
+    fun holeBody(out: List<SyntaxToken>, stopElse: Bool, ref singleElement: Bool): SyntaxKind {
         Lexer sub = this.subLexer(this.position);
         Int depth = 0;
+        Int elementSize = -1;
         while (true) {
             SyntaxToken t = sub.lex();
             SyntaxKind k = t.kind;
             if (k == SyntaxKind.EndOfFileToken || (depth == 0 && (k == SyntaxKind.CloseBraceToken || (stopElse && k == SyntaxKind.ElseKeyword)))) {
                 this.diagnostics.addRange(sub.diagnostics.items);
                 this.position = sub.position;
+                singleElement = out.length == elementSize;
                 return k;
+            }
+            // The first token of an element comes with the whole call queued. A suffix such as .textContent
+            // changes its type, so the call must account for the entire body.
+            if (out.length == 0 && sub.taken == 1 && sub.pending.length > 2 && t.text == "__ui" &&
+                (sub.pending[2].text == "fx_root" || sub.pending[2].text == "fx_build")) {
+                elementSize = sub.pending.length;
             }
             if (Lexer.opens(k)) { depth += 1; }
             if (Lexer.closes(k)) { depth -= 1; }
@@ -1008,14 +1016,15 @@ export class Lexer {
             return this.holeProblem(at, if (loop) "Expected the items: {for (item in items) …}." else "Expected a condition: {if (condition) …}.");
         }
         List<SyntaxToken> body = [];
+        Bool singleElement = false;
         if (!loop) {
-            SyntaxKind end = this.holeBody(body, true);
+            SyntaxKind end = this.holeBody(body, true, ref singleElement);
             if (body.length == 0 || end == SyntaxKind.EndOfFileToken) {
                 return this.holeProblem(at, "Expected what the if shows: {if (condition) <b>…</b>}.");
             }
             List<SyntaxToken> other = [];
             if (end == SyntaxKind.ElseKeyword) {
-                if (this.holeBody(other, false) != SyntaxKind.CloseBraceToken || other.length == 0) {
+                if (this.holeBody(other, false, ref singleElement) != SyntaxKind.CloseBraceToken || other.length == 0) {
                     return this.holeProblem(at, "Expected what the else shows: {if (condition) … else …}.");
                 }
             }
@@ -1023,7 +1032,11 @@ export class Lexer {
             for (p in condition) { out.add(p); }
             this.glue(out, at, ") __ui.fx_opt(");
             for (p in body) { out.add(p); }
-            if (other.length == 0) {
+            if (other.length == 0 && singleElement) {
+                // fx_nil uses its argument only to pick an overload. Both element builders return Element,
+                // so use the same fx_nilN() directly instead of doubling the body at every level.
+                this.glue(out, at, ") else __ui.fx_nilN(");
+            } else if (other.length == 0) {
                 this.glue(out, at, ") else __ui.fx_nil(");
                 for (p in body) { out.add(p); }
             } else {
@@ -1044,7 +1057,7 @@ export class Lexer {
                 return this.holeProblem(at, "Expected the key: {for (item in items) key(item.id) …}.");
             }
         } else { this.position = probe; }
-        if (this.holeBody(body, false) != SyntaxKind.CloseBraceToken || body.length == 0) {
+        if (this.holeBody(body, false, ref singleElement) != SyntaxKind.CloseBraceToken || body.length == 0) {
             return this.holeProblem(at, "Expected what each item shows: {for (item in items) <li>…</li>}.");
         }
         String id = "__fx_l" + str(at);
