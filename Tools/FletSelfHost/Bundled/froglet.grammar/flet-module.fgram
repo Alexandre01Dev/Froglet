@@ -1,6 +1,6 @@
 // A file: its headers (`strict;`, `platform ios, android`), then its statements and what stands only there: `internal fun`,
 // `store var x: Int = 0`, `compute fun`, `interop c`, `using interop.c`.
-needs Statement, Function, Expression, ExpressionStatement, Type, LeadingType, Name, NEWLINE, Separators
+needs Statement, Function, Expression, Type, Name, NEWLINE, Separators
 
 tokens {
     keywords "var" "const" "using" "fun" "class" "struct" "abstract" "interface" "enum" as keyword
@@ -9,14 +9,26 @@ tokens {
     words "strict" "target" "platform" "internal" "store" "compute" "interop" "record" "type" "async" as keyword
 }
 rules {
+    open TypeHead
+    open LeadingType
+    open ExpressionStatement
+    /// A source file starts with any checking and platform headers, then lists its top-level items in order.
     Module = Separators? StrictHeader? FileHeader* (items:ModuleItem (Separators / &EOF))* EOF
+    /// Put `strict;` before the other headers to request strict checking for this file.
     StrictHeader = "strict" ";" Separators?
+    /// Limit the file to a comma-separated set of targets or platforms, for example `platform ios, android`.
     FileHeader = ("target" / "platform") names:Name % "," (Separators / &EOF)
+    /// A declaration, directive or statement at file scope. A line break or semicolon separates consecutive items.
     ModuleItem = Interop / ModuleDeclaration / Statement
+    /// Declarations with file-level modifiers, including `internal`, `store var` and `compute fun`.
     ModuleDeclaration = Internal / StoreVariable / ComputeFunction
+    /// Mark a declaration as internal by putting the modifier before it, as in `internal fun parse() {}`.
     Internal = "internal" &("fun" / "class" / "struct" / "abstract" / "interface" / "enum" / "const" / ("record" / "type" / "async" / "compute") &Name / "compute" / "async")
                declaration:(ModuleDeclaration / Statement)
-    StoreVariable = "store" "var" (type:LeadingType name:Name / name:Name ":" type:Type) "=" value:Expression
+    /// Declare a stored variable with both a type and initial value: `store var count: Int = 0`.
+    StoreVariable = "store" "var" ((type:LeadingType / !TypeHead type:Type) name:Name / name:Name ":" type:Type) "=" value:Expression
+    /// Mark a numeric function for WebAssembly compilation in a web build, as in `compute fun distance(...)`.
     ComputeFunction = "compute" &"fun" (Function / ExpressionStatement)
+    /// Select a foreign language for the file with `using interop.c` or `interop c`.
     Interop = ("interop" language:Name / "using" "interop" "." language:Name) &(NEWLINE / ";" / EOF)
 }

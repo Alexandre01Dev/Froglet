@@ -3,5 +3,6 @@ needs MossGap, MossIdentifier, MossNumber, MossBlock
 
 tokens { keywords "," }
 rules {
+    /// Set properties at `from`, `to` or a percentage from `0%` to `100%`. Group positions on one line: `from, 50% { opacity: 0 }`.
     MossKeyframe = selectors:(MossIdentifier / MossNumber) % (MossGap "," MossGap) MossGap body:MossBlock
 }

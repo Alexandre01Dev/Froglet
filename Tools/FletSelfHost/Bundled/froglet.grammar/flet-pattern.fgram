@@ -1,6 +1,7 @@
 // What a value is compared with: `_`, `1`, `Color.red`, `.circle(r)`, `Point { x, y: 0 }`, `Enemy e`. Inside another pattern a name
 // alone takes the value; on its own before an arrow (ArmPattern) it is a variant.
-needs LeadingType, LeadingArguments, Name, MemberName, NEWLINE, Separators, Comma, NUMBER, STRING
+needs Name, MemberName, NEWLINE, Separators, Comma, NUMBER, STRING
+include "flet-optional-type.fgram"
 
 tokens {
     keywords "true" "false" "null" as keyword
@@ -9,17 +10,31 @@ tokens {
     words "_" as keyword
 }
 rules {
+    open TypeHead
+    open LeadingType
+    open LeadingArguments
+    /// The test before an arm's arrow. A single name here denotes an enum variant.
     ArmPattern = "_" / TypePattern / RecordPattern / VariantPattern / LiteralPattern
+    /// Inside a variant or record, a single name binds the matched value. Prefix a variant with `.` to distinguish it.
     Pattern = Wildcard / RecordPattern / TypePattern / &("." / Name ("." / "(")) VariantPattern / LiteralPattern / NamePattern
+    /// Match any value without binding it. Use `_` as the final arm to cover the remaining cases.
     Wildcard = "_"
-    TypePattern = (type:PatternType / &"fun" type:LeadingType) name:Name
-    // A nullable argument or function result is allowed, a nullable pattern itself is not.
-    PatternType = Name ("." Name)* LeadingArguments?
+    /// Match by type and give the matched value a local name, as in `Circle c`.
+    TypePattern = (type:PatternType / !Name type:LeadingType / !TypeHead type:Type) name:Name
+    /// The outer type must be non-nullable. A nested argument can be nullable, as in `List<Int?>`.
+    PatternType = &LeadingType Name ("." Name)* LeadingArguments?
+    /// Match named fields of a record. `Point { x, y: 0 }` binds `x` and requires `y` to be zero.
     RecordPattern = Name ("." Name)? "{" Separators? (fields:FieldPattern % Comma Comma?)? NEWLINE* "}"
+    /// Name a field to bind it, or follow its name with `:` and another pattern to test its value.
     FieldPattern = name:Name (":" NEWLINE* pattern:Pattern)?
+    /// Match an enum variant by name, optionally qualifying it with the enum type and matching its payload.
     VariantPattern = ("." / Name ".")? variant:MemberName VariantValues?
+    /// Match the payload by position. In `.pair(first, _)`, only the first value gets a name.
     VariantValues = "(" NEWLINE* (values:Pattern % Comma Comma?)? NEWLINE* ")"
+    /// Match a particular number, string, Boolean or `null`.
     LiteralPattern = SignedNumber / NUMBER / STRING / "true" / "false" / "null"
+    /// In a pattern the sign belongs to the numeric value, as in `-1 => "missing"`.
     SignedNumber = ("-" / "+") NUMBER
+    /// Bind a nested value to a name that the arm can use, such as `r` in `.circle(r)`.
     NamePattern = Name
 }

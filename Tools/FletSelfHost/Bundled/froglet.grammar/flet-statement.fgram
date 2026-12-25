@@ -2,6 +2,12 @@
 needs Expression
 
 rules {
+    /// One instruction in a block or module. The grammar tries the statement forms supplied by the pieces before a plain expression.
     Statement = ExpressionStatement
+    /// Evaluate an expression for its effects, for example `print(name)`.
     ExpressionStatement = value:Expression
+    // With Froglet statements, commit to the restricted body at the opening brace, even when
+    // flet-child-block and flet-block are included individually, in either order.
+    open ChildBody
+    ChildBlock /= ChildBody
 }

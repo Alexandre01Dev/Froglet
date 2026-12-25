@@ -7,6 +7,8 @@ tokens {
 }
 rules {
     Suffix /= RecordWith
+    /// Copy a record with selected fields changed. `point with { x: 1 }` keeps every other field from `point`.
     RecordWith = "with" "{" Separators? (updates:RecordUpdate % CommaOrLine CommaOrLine?)? "}"
+    /// Put the field to change before `:` and the expression for its new value after it.
     RecordUpdate = name:Name ":" value:Expression
 }

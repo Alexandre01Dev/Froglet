@@ -9,13 +9,20 @@ tokens {
 }
 rules {
     Statement /= For
+    /// Runs a block for each item of a collection, entry of a map or integer in a range.
     For = "for" ForHead Separators? body:Block
     open ChildBody
     ChildStatement /= ChildFor
+    /// Produces children for each item. The loop body follows the same rules as the surrounding child block.
     ChildFor = "for" ForHead Separators? body:ChildBody
+    /// Gives the loop variables and source, with optional parentheses. Add `await` to read an asynchronous source.
     ForHead = "await"? "(" ForItems ")" / ("await" &Name)? HeaderForItems &(NEWLINE* "{")
+    /// Binds one name per item or two for a map's key and value inside a parenthesized loop header.
     ForItems = name:Name "in" (Range / items:Expression) / name:Name "," value:Name "in" items:Expression
+    /// An integer range with an exclusive end. `0..6 step 2` yields 0, 2 and 4.
     Range = start:Expression ".." end:Expression ("step" step:Expression)?
+    /// Binds one item or a key and value without parentheses. The first outer `{` starts the loop body.
     HeaderForItems = name:Name "in" (HeaderRange / items:HeaderExpression) / name:Name "," value:Name "in" items:HeaderExpression
+    /// A range in a loop without parentheses, as in `0..items.length`. The end is excluded.
     HeaderRange = start:HeaderExpression ".." end:HeaderExpression ("step" step:HeaderExpression)?
 }

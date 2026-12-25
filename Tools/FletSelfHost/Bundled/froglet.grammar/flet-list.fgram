@@ -5,5 +5,6 @@ tokens { keywords "[" "]" }
 rules {
     Primary /= List
     HeaderPrimary /= List
+    /// Builds a list from expressions in order, as in `[x, x + 1]`. The list may be empty or end with a comma.
     List = "[" NEWLINE* (items:Expression % Comma Comma?)? NEWLINE* "]"
 }

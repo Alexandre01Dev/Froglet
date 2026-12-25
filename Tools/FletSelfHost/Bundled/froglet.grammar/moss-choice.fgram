@@ -7,8 +7,12 @@ tokens {
 }
 rules {
     MossStyleMember /= MossChoice
+    /// Offer one choice from a list: `variant size: small | default medium | large { small { padding: 4px } }`.
+    /// A long list can wrap after `|`.
     MossChoice = "variant" MossGap name:MOSS_NAME MossGap ":" ^ MossGap options:MossOption % (MossGap "|" MossLines) MossGap body:MossChoiceBlock
         @node(outline: name, symbol: property, fold)
+    /// Mark at most one option with `default`, as in `default medium`. Otherwise the first option is the default.
     MossOption = (mark:"default" MossGap &MOSS_NAME)? name:MOSS_NAME
+    /// Give each option at most one block. Omit the block for an option that uses the base values unchanged.
     MossChoiceBlock = "{" ^ MossLayout (members:MossOptionBlock MossLayout)* "}"
 }

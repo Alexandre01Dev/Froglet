@@ -1,5 +1,5 @@
 // `var x = 1`, `const Int x = 1`, `var x: Int = 1`, `ref y = x`, and `Int x = 1`, whose type is first.
-needs Expression, Type, LeadingType, Name, NEWLINE
+needs Expression, Type, Name, NEWLINE
 
 tokens {
     keywords "var" "const" "ref" as keyword
@@ -7,11 +7,18 @@ tokens {
     keywords ":" ";" "}"
 }
 rules {
+    open TypeHead
+    open LeadingType
     Statement /= Variable
+    /// Declare a mutable variable with `var`, a constant with `const`, or a reference with `ref`.
+    /// A leading type also introduces a variable, as in `Int count = 0`.
     Variable = ("ref" ("var" / "const")? / "var" / "const") Declarator / TypedDeclarator
+    /// Give the name, an optional type and an optional initializer. `var count: Int = 0` states both.
     Declarator = TypedDeclarator / name:Name (":" type:Type)? ("=" value:Expression)?
-    TypedDeclarator = type:LeadingType name:Name &("=" / NEWLINE / ";" / "}" / EOF) ("=" value:Expression)?
+    /// With a type before the name, follow the name with an initializer or end the declaration there.
+    TypedDeclarator = (type:LeadingType / !TypeHead type:Type) name:Name &("=" / NEWLINE / ";" / "}" / EOF) ("=" value:Expression)?
     NonChildStatement /= "ref"
     ChildStatement /= ChildVariable
-    ChildVariable = ("var" / "const") (type:LeadingType name:Name / name:Name (":" type:Type)?) "=" value:Expression
+    /// A local `var` or `const` in a call's child block must have an initial value.
+    ChildVariable = ("var" / "const") ((type:LeadingType / !TypeHead type:Type) name:Name / name:Name (":" type:Type)?) "=" value:Expression
 }

@@ -7,6 +7,8 @@ tokens {
 }
 rules {
     Statement /= Enum
+    /// Declares a type with named alternatives, as in `enum Load<T> { Idle, Ready(T), Failed(String) }`.
     Enum = "enum" name:Name TypeParameters? "{" Separators? (variants:EnumVariant % CommaOrLine CommaOrLine?)? "}"
+    /// One alternative, with the types of any values it carries: `Idle` or `Ready(Int)`.
     EnumVariant = name:MemberName ("(" NEWLINE* (values:Type % Comma Comma?)? NEWLINE* ")")?
 }

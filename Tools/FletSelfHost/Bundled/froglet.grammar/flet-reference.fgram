@@ -5,4 +5,5 @@ tokens {
     keywords "ref" as keyword
     keywords "->" "=>" as operator
 }
+/// Pass a reference to a variable, as in `increment(ref count)`.
 operators Binary /= { like prefix "-" prefix "ref" !(Name ("->" / "=>")) }

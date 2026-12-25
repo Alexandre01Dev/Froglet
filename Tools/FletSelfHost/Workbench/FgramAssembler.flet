@@ -531,7 +531,7 @@ class FgramAssembler {
             } else if (block is FgramTokens tokens) {
                 this.addTokens(tokens, parts);
             } else if (block is FgramRules rules) {
-                this.addRules(rules, parts);
+                this.addRules(rules, parts, file.source);
             } else if (block is FgramOperators table) {
                 this.addTable(table, parts);
             } else if (block is FgramOperations declared) {
@@ -773,7 +773,7 @@ class FgramAssembler {
         return one.action == other.action && one.target == other.target && one.until == other.until;
     }
 
-    fun addRules(block: FgramRules, parts: FgramParts) {
+    fun addRules(block: FgramRules, parts: FgramParts, source: FgramSource) {
         for (rule in block.rules) {
             RuleDeclaration? other = parts.rules.get(rule.name);
             if (rule.adds) {
@@ -785,7 +785,11 @@ class FgramAssembler {
             }
         }
         for (name in block.opened) {
-            parts.opened.add(name.text);
+            if (parts.opened.containsKey(name.text)) { continue; }
+            RuleDeclaration empty = RuleDeclaration(name.text, ChoiceExpression(List<GrammarExpression>()), List<GrammarAnnotation>(), source.lineOf(name.at));
+            empty.source = source;
+            empty.at = name.at;
+            parts.opened[name.text] = empty;
         }
         for (recover in block.recovers) {
             RecoverLine? other = parts.recovers.get(recover.rule);
@@ -854,7 +858,7 @@ class FgramAssembler {
             }
         }
         for (name in base.opened) {
-            parts.opened.add(name);
+            if (!parts.opened.containsKey(name)) { parts.opened[name] = base.opened[name]; }
         }
         for (name in base.additions) {
             if (!parts.rules.containsKey(name) && !parts.tables.containsKey(name)) {
@@ -1221,7 +1225,7 @@ class FgramAssembler {
         }
         for (name in parts.opened) {
             if (!parts.rules.containsKey(name) && !parts.tables.containsKey(name)) {
-                parts.rules[name] = RuleDeclaration(name, ChoiceExpression(List<GrammarExpression>()), List<GrammarAnnotation>(), 0);
+                parts.rules[name] = parts.opened[name];
             }
         }
         if (this.problems.length == 0) {

@@ -4,8 +4,12 @@ needs HeaderBinary, Literal, NameExpression, Parenthesized
 
 rules {
     open HeaderSuffix
+    /// An expression before a block. The first `{` outside parentheses and brackets opens the block.
     HeaderExpression = HeaderBinary
+    /// One input to an operator before a block, such as `limit` in `count < limit`.
     HeaderOperand = HeaderPostfix
+    /// Applies suffixes that leave the opening brace for the block, such as the call in `ready() {`.
     HeaderPostfix = HeaderPrimary HeaderSuffix*
+    /// Starts a header operand. Parentheses let a full expression, including one with braces, appear here.
     HeaderPrimary = Literal / NameExpression / Parenthesized
 }

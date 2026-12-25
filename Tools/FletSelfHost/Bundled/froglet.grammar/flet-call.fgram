@@ -5,8 +5,12 @@ tokens { keywords "(" ")" ":" }
 rules {
     Suffix /= Call
     HeaderSuffix /= Call
+    /// Calls the preceding value, as in `area(width, height)` or `file.close()`.
     Call = Arguments
+    /// A parenthesized argument list, possibly empty. A final comma and line breaks around commas are allowed.
     Arguments = "(" NEWLINE* (arguments:Argument % Comma Comma?)? NEWLINE* ")"
+    /// Supplies a value by position or by parameter name.
     Argument = NamedArgument / Expression
+    /// Selects a parameter explicitly, as in `width: 80`.
     NamedArgument = name:MemberName ":" value:Expression
 }

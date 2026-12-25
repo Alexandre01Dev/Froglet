@@ -6,5 +6,6 @@ tokens {
     keywords "<" ">" as operator
 }
 rules {
+    /// Declare generic names in angle brackets, as in `record Pair<A, B>`. A trailing comma is allowed.
     TypeParameters = "<" names:Name % "," ","? ">"
 }

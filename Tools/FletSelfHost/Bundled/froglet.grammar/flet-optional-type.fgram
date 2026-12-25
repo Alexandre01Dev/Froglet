@@ -1,0 +1,3 @@
+// A call or a pattern on its own can use LeadingType alone. The groups omit this piece:
+// an open Type would also satisfy the needs of declarations that must have a Type.
+rules { open Type }

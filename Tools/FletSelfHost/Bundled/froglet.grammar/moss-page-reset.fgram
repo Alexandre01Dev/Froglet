@@ -7,5 +7,6 @@ tokens {
 }
 rules {
     MossItem /= MossPageReset
+    /// Choose where the page reset applies: `page scoped` limits it to `[data-lf-root]`, and `page global` covers the whole document.
     MossPageReset = "page" MossGap mode:("scoped" / "global") (MossGap ";")?
 }

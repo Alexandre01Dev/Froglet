@@ -1,5 +1,5 @@
 // `using (var file = open()) { … }`, `using file = open() { … }`: closed when the block ends.
-needs Expression, HeaderExpression, Type, LeadingType, Name, Block, NEWLINE, Separators
+needs Expression, HeaderExpression, Type, Name, Block, NEWLINE, Separators
 
 tokens {
     keywords "using" "var" "const" "ref" as keyword
@@ -7,9 +7,15 @@ tokens {
     keywords "(" ")" ":" ";"
 }
 rules {
+    open TypeHead
+    open LeadingType
     Statement /= Using
+    /// Dispose of resources when leaving the block, in reverse order. Separate multiple resources with semicolons inside parentheses.
     Using = "using" (HeaderResource / "(" NEWLINE* Resource NEWLINE* (";" NEWLINE* Resource NEWLINE*)* (";" NEWLINE*)? ")") Separators? body:Block
+    /// Bind one resource in the parenthesized list, for example `var input = open(path)`.
     Resource = ResourceName "=" value:Expression
+    /// A single binding can omit the parentheses. In `using input = open(path) { ... }` the block belongs to `using`.
     HeaderResource = ResourceName "=" value:HeaderExpression
-    ResourceName = ("ref" ("var" / "const")? / "var" / "const")? (type:LeadingType name:Name / name:Name (":" type:Type)?)
+    /// Give the resource a local name and optionally a type, such as `input: File`.
+    ResourceName = ("ref" ("var" / "const")? / "var" / "const")? ((type:LeadingType / !TypeHead type:Type) name:Name / name:Name (":" type:Type)?)
 }

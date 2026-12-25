@@ -44,19 +44,29 @@ mode content {
 }
 rules {
     Primary /= Markup
+    /// Use a tag wherever a value is expected, including as a child of another tag.
     Markup = Element / Component
+    /// Begin an element name with a lowercase letter. Close the tag immediately (`<br/>`) or after its children (`<p>Hi</p>`).
     Element = open:ELEMENT_OPEN ^ attributes:Attribute* (TAG_EMPTY / TAG_END content:MarkupContent CONTENT_END close:TAG_CLOSE)
+    /// Call a component by its capitalized or qualified name, for example `<Button/>` or `<ui.Button label="Save"/>`.
     Component = open:COMPONENT_OPEN ^ arguments:ComponentArgument* (TAG_EMPTY / TAG_END content:MarkupContent CONTENT_END close:TAG_CLOSE)
+    /// An element can have flags, text attributes, computed values and event listeners such as `onClick={save}`.
     Attribute = LISTENER_OPEN event:STRING "," NEWLINE* listener:Expression NEWLINE* ")"
         / event:EVENT "=" listener:MarkupValue
         / name:ATTRIBUTE ("=" (text:ATTRIBUTE_TEXT / value:MarkupValue))?
+    /// Pass a named argument as a flag, quoted text or a value in braces: `wide`, `label="Save"`, `count={n}`.
     ComponentArgument = name:ARGUMENT ("=" (text:ATTRIBUTE_TEXT / value:MarkupValue))?
+    /// Evaluate one expression between braces to supply an attribute or argument value.
     MarkupValue = VALUE_OPEN NEWLINE* value:Expression NEWLINE* "}"
+    /// Between the opening and closing tags, mix text, nested tags and expressions in braces.
     MarkupContent = (children:(MarkupText / Markup / MarkupBraces) / BLANK)*
-    // Blanks around a line break are layout, not text.
+    /// Adjacent text and entities form a text child. Indentation around a line break is layout.
     MarkupText = BLANK? MarkupTextPart (MarkupTextPart / BLANK)*
+    /// Write text directly or use an entity such as `&lt;` or `&#60;` to display a less-than sign.
     MarkupTextPart = TEXT / AMPERSAND / ENTITY
+    /// Switch to code inside a tag's content, as in `<p>Hello {name}</p>`. The braces can span lines.
     MarkupBraces = VALUE_OPEN NEWLINE* (hole:MarkupHole NEWLINE*)? "}"
+    /// Supply one child expression, a conditional child or a loop over children.
     MarkupHole = value:Expression
 }
 // As they are written: no name of Froglet's, so `class` may be one.

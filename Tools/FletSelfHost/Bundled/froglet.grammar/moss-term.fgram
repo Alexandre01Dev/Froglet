@@ -3,5 +3,6 @@ needs MossGap, MOSS_NAME
 
 tokens { words "not" as keyword }
 rules {
+    /// Test an on/off variant by name (`selected`) or a choice by option (`size.small`). Prefix either with `not` to invert the test.
     MossTerm = (negation:"not" MossGap &MOSS_NAME)? name:MOSS_NAME
 }

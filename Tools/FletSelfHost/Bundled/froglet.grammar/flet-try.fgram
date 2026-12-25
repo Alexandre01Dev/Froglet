@@ -7,7 +7,10 @@ tokens {
 }
 rules {
     Statement /= Try
+    /// Run a block with one or more error handlers, a cleanup block, or both.
     Try = "try" Separators? body:Block ((Separators? catches:Catch)+ (Separators? finally:Finally)? / Separators? finally:Finally)
+    /// Bind a caught error to the parameter in parentheses and run the handler block.
     Catch = "catch" "(" error:Parameter ")" Separators? body:Block
+    /// Run cleanup when leaving the protected code, including when an error propagates.
     Finally = "finally" Separators? body:Block
 }

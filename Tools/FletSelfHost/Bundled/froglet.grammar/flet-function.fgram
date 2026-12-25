@@ -7,8 +7,12 @@ tokens {
 }
 rules {
     // Between the signature and the body: Froglet has nothing of its own there.
+    /// A clause supplied by a language extension between a function or constructor signature and its body.
+    /// For example, `std.contracts` adds `requires amount > 0`.
     open FunctionClause
     Statement /= Function
+    /// Declares a named function with optional type parameters and result type: `fun first<T>(xs: List<T>): T`.
     Function = FunctionModifier* "fun" name:Name TypeParameters? Parameters (":" result:Type)? FunctionClause* (Separators? body:Block)?
+    /// Qualifies a declaration before `fun`, as in `static fun create()` or `abstract fun draw()`.
     FunctionModifier = "static" / "abstract" / "override"
 }

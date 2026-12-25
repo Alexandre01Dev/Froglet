@@ -9,14 +9,23 @@ tokens {
 }
 rules {
     Statement /= Extern
+    /// Names a native library and declares one function or a block of bindings: `extern "m" fun cos(x: Float): Float`.
     Extern = "extern" library:STRING ^ (ExternBlock / ExternFunction)
+    /// Groups declarations that share the library named after `extern`.
     ExternBlock = "{" Separators? (members:ExternMember % Separators Separators?)? "}"
+    /// A function, handle type or constant in a native library block, optionally marked `export`.
     ExternMember = ExternExport / ExternFunction / ExternHandle / ExternConstant
+    /// Makes one member of the block available to other modules.
     ExternExport = "export" member:ExternMember
+    /// Declares a native function. `as "sqrt"` selects its C symbol; `free "release"` names the function
+    /// that releases an owned string after Froglet copies it.
     ExternFunction = "fun" name:Name "(" (parameters:ExternParameter % "," ","?)? ")" (":" result:Type)?
                      ("as" symbol:STRING)? ("free" release:STRING)? body:Block?
     // `bytes: List<UInt8> count UInt32`: the C type of the count passed beside a list.
+    /// A native parameter. In `bytes: List<UInt8> count UInt32`, the library receives the length as a `UInt32`.
     ExternParameter = ("ref" !"ref" / "readonly" !"readonly" / "clone" !"clone" &Name)* name:MemberName (":" type:Type ("count" count:Type)?)? ("=" default:Expression)?
+    /// Declares an opaque handle and its release function, as in `handle Connection close sqlite3_close_v2`.
     ExternHandle = "handle" name:Name "close" release:Name
+    /// Gives a library constant a name, type and value: `const SQLITE_OK: Int32 = 0`.
     ExternConstant = "const" name:Name ":" type:Type "=" value:Expression
 }

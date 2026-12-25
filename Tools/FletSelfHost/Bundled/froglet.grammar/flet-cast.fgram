@@ -1,15 +1,21 @@
 // `shape is Circle`, `shape is Circle c`, `value as Int`, `value as? Int`.
-needs Type, LeadingType, Name, NEWLINE
+needs Type, Name, NEWLINE
 
 tokens {
     keywords "?" "."
     keywords "is" "as" as keyword
 }
 operators Binary /= {
+    /// Tests a value's type. `shape is Circle c` also binds `c` as a `Circle` when the test succeeds.
     like "<"         suffix "is" type:Type name:Name?
-    tighter than "*" suffix "as" "?"? NEWLINE* (&("fun" / "worker" "fun") type:Type / type:LeadingType / PlainType)
+    /// Casts a value without converting it. On failure `value as Int` raises an error and `value as? Int` gives `null`.
+    tighter than "*" suffix "as" "?"? NEWLINE* (&FunctionTypeHead type:Type / type:LeadingType / !TypeHead type:Type / PlainType)
 }
 rules {
+    open FunctionTypeHead
+    open TypeHead
+    open LeadingType
     // `value as Int < limit` compares: the `<` opens no type arguments.
+    /// A simple or qualified type name, such as `geo.Point`, when a comparison follows the cast.
     PlainType = Name ("." Name)*
 }

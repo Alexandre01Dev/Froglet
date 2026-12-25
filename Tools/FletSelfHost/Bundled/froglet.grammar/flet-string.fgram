@@ -17,7 +17,9 @@ rules {
     Literal /= STRING
     Primary /= InterpolatedString
     HeaderPrimary /= InterpolatedString
+    /// Mix text and values on one line, for example `"Hello ${name}"`.
     InterpolatedString = STRING_START (STRING_TEXT / STRING_DOLLAR / parts:StringHole)* STRING_END
+    /// The expression inside `${...}` can call a function, perform a calculation or contain another string.
     StringHole = HOLE_START value:Expression "}"
 }
 // In "is${name}" the letters before the hole are string content, even if they spell a keyword.

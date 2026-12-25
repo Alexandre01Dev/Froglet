@@ -4,7 +4,10 @@ needs Expression, Name, NEWLINE, Comma
 tokens { keywords ":" "{" "}" }
 rules {
     Primary /= Map
+    /// Build a map with comma-separated entries, for example `{north: 1, south: 2}`. A final comma is allowed.
     Map = "{" NEWLINE* (entries:MapEntry % Comma Comma?)? NEWLINE* "}"
+    /// Place the key before `:` and the value after it. Use `(key): value` to read the variable `key`.
     MapEntry = key:(MapName / Expression) ":" value:Expression
+    /// A bare name before `:` is a string key. `north: 1` and `"north": 1` use the same key.
     MapName = Name &":"
 }

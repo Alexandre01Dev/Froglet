@@ -1,14 +1,20 @@
 // `column() { text("a") }`: a block after a call, on the same line, whose statements are the call's children. Read before
 // flet-call.fgram, which reads the call alone. The pieces for variables, conditions and loops add their own child forms.
-needs Arguments, Separators, ExpressionStatement
+needs Arguments
+include "flet-optional-block.fgram"
 
 tokens { keywords "{" "}" }
 rules {
+    open ExpressionStatement
     Suffix /= CallWithChildren
+    /// Passes children after the arguments: `column() { text("a") }`. Keep `{` on the same line as `)`.
     CallWithChildren = Arguments children:ChildBlock
-    ChildBlock = ChildBody
+    /// The block supplied to a call as its children. A language can provide its own block syntax here.
+    ChildBlock = Block / ChildBody
+    /// A sequence of child statements in braces. Nested branches and loops use the same restrictions.
     ChildBody = "{" ^ Separators? (statements:ChildStatement % Separators Separators?)? "}"
     // A statement such as `throw e` may be an expression elsewhere, including inside an argument.
     open NonChildStatement
+    /// An expression such as `text(label)`. Froglet also accepts initialized `var` or `const` locals, `if` and `for`.
     ChildStatement = !("{" / NonChildStatement) ExpressionStatement
 }

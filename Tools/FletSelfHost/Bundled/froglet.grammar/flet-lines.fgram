@@ -1,13 +1,18 @@
 // Spaces mean nothing; a line break or a `;` ends a statement. Blank lines are one line break.
 tokens {
+    /// Skips spaces, tabs and form feeds between tokens.
     skip SPACE = /[ \t\f]+/
+    /// Groups a line break, any blank lines and the following indentation into one token.
     token NEWLINE = /(\r\n?|\n)([ \t\f]|\r\n?|\n)*/
     keywords ";" ","
 }
 rules {
+    /// Separates statements with one or more line breaks or semicolons.
     Separators = (NEWLINE / ";")+
     // Between the things of a list: a line may be broken around the comma.
+    /// Separates items with a comma. A line can break on either side of it.
     Comma = NEWLINE* "," NEWLINE*
     // Between things that stand one per line, or on a line with commas.
+    /// Separates entries such as enum variants with a comma, a line break or a semicolon.
     CommaOrLine = "," Separators? / Separators
 }

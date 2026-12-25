@@ -8,6 +8,8 @@ tokens {
 rules {
     MossQualifierMember /= MossState
     MossElementMember /= MossState
+    /// Attach the state name to `:`, as in `:hover { color: #000 }`. Use `:focus` for visible focus and `:focused` for any focus.
     MossState = ":" name:("hover" / "focus" / "active" / "disabled" / "focused") MossGap body:MossStateBlock
+    /// To change a pseudo-element when its owner enters a state, nest it inside that state: `:hover { ::after { display: none } }`.
     MossStateBlock = "{" ^ MossLayout (members:MossStateMember MossLayout)* "}"
 }

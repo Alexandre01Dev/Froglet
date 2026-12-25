@@ -9,5 +9,6 @@ tokens {
 }
 rules {
     Statement /= State
+    /// `state count = 0` holds a changing value. `derived twice = count * 2` recalculates when `count` changes.
     State = ("state" / "derived") name:Name (":" type:Type)? "=" ^ value:Expression
 }

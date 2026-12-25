@@ -8,5 +8,7 @@ tokens {
 }
 rules {
     MarkupHole /= MarkupFor
+    /// Render an expression for each item. In `{for (row in rows) key(row.id) <li>{row.name}</li>}`,
+    /// the key identifies the row when the list changes order.
     MarkupFor = "for" ^ "(" name:Name "in" items:(Range / Expression) ")" (NEWLINE* "key" "(" NEWLINE* key:Expression NEWLINE* ")")? NEWLINE* body:Expression
 }

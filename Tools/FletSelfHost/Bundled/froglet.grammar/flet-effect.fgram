@@ -4,5 +4,6 @@ needs Block
 tokens { words "effect" as keyword }
 rules {
     Statement /= Effect
+    /// Runs a block immediately and again when state it read changes, as in `effect { print(count) }`.
     Effect = "effect" body:Block
 }

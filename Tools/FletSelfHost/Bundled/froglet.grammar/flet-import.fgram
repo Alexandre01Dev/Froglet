@@ -9,7 +9,11 @@ tokens {
 }
 rules {
     Statement /= ForeignImport / Import
+    /// Imports names by path, selection (`import geometry.{Circle, Square}`) or wildcard (`import geometry.*`).
+    /// An optional `using` clause selects a reader.
     Import = "import" LibraryPath ("." ("*" / ImportedNames))? ("using" reader:LibraryPath)? SyntaxChoice?
+    /// Selects one or more exported names in braces. The list may span lines and end with a comma.
     ImportedNames = "{" NEWLINE* names:Name % Comma Comma? NEWLINE* "}"
+    /// Imports a file by language and path, optionally giving it a local name: `import python "tools.py" as tools`.
     ForeignImport = "import" language:Name path:STRING ("as" alias:Name)?
 }

@@ -6,12 +6,21 @@ needs Operand, HeaderOperand, NEWLINE
 tokens {
     keywords "||" "??" "&&" "==" "!=" "<" "<=" ">" ">=" "+" "-" "*" "/" "%" "!" as operator
 }
+/// Higher priorities bind more tightly. Operators on the same infix row group from left to right.
+/// You can continue an expression on the next line after an infix operator.
 operators Binary over Operand, HeaderBinary over HeaderOperand {
+    /// `||` tests alternatives. `??` supplies a fallback when the left value is null.
     left   "||" NEWLINE* / "??" NEWLINE*
+    /// Both conditions must hold. The right side is evaluated only when the left side is true.
     left   "&&" NEWLINE*
+    /// Compare two values for equality (`==`) or inequality (`!=`).
     left   "==" NEWLINE* / "!=" NEWLINE*
+    /// Compare the order of two values. The forms ending in `=` include equality.
     left   "<" NEWLINE* / "<=" NEWLINE* / ">" NEWLINE* / ">=" NEWLINE*
+    /// Add or subtract after multiplication and division. For example, `10 - 2 * 3` gives `4`.
     left   "+" NEWLINE* / "-" NEWLINE*
+    /// Multiply, divide or take the remainder. For example, `7 % 3` gives `1`.
     left   "*" NEWLINE* / "/" NEWLINE* / "%" NEWLINE*
+    /// Put a sign before a numeric operand, or negate a condition with `!`.
     prefix "-" / "!" / "+"
 }

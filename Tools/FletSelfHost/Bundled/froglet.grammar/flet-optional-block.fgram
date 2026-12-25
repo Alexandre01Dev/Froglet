@@ -1,0 +1,6 @@
+// A language taking just the call may supply its own Block instead of a list of child statements.
+// The expressions group always uses ChildBody: an ordinary Froglet block allows too much there.
+rules {
+    open Block
+    open Separators
+}

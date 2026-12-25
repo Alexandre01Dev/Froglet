@@ -9,7 +9,11 @@ tokens {
 }
 rules {
     Statement /= Include / Exclude / Use
+    /// Makes a module or file available, optionally under an alias. `include "items.csv" using interop.csv as items`
+    /// also selects the reader for the file.
     Include = "include" (!"\"\"" path:STRING / LibraryPath) ("using" reader:LibraryPath)? ("as" alias:Name)? SyntaxChoice?
+    /// Opts this file out of an automatic module inclusion, as in `exclude core`. Explicit imports still work.
     Exclude = "exclude" LibraryPath
+    /// Activates an installed syntax feature that the project permits, as in `use physics.syntax`.
     Use = "use" LibraryPath
 }

@@ -3,6 +3,8 @@ needs MossExpression, MossGap, MossLines
 
 tokens { keywords "," }
 rules {
+    /// Separate items with commas, as in `font-family: "SF Mono", Menlo, monospace`. A comma lets the list continue on the next line.
     MossValueList = items:MossSequence % (MossGap "," MossLines)
+    /// Separate the parts of one item with spaces. In `border: 1px solid #abc` they give the width, style and colour.
     MossSequence = components:MossExpression % MossGap
 }

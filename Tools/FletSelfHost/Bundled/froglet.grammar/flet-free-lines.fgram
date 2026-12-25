@@ -1,14 +1,19 @@
 // In place of flet-lines.fgram, for a language where a line break is a space: only `;` ends a statement. The other pieces
 // name NEWLINE where Froglet lets a line break stand; here nothing enters the mode that makes one.
 tokens {
+    /// Skips whitespace, including line breaks, between tokens.
     skip SPACE = /[ \t\f\r\n]+/
     keywords ";" ","
 }
 mode never {
+    /// Keeps rules that mention line breaks reusable here. The lexer stays outside this mode.
     token NEWLINE = "\n"
 }
 rules {
+    /// Separates statements with one or more semicolons. A line break alone is whitespace.
     Separators = ";"+
+    /// Separates items with a comma, even when they appear on different lines.
     Comma = ","
+    /// Separates entries with a comma or semicolons. Line breaks have no effect.
     CommaOrLine = "," / Separators
 }

@@ -4,5 +4,14 @@ needs Condition, Block, Separators
 tokens { keywords "while" as keyword }
 rules {
     Statement /= While
+    /// Test the condition before each iteration. A false initial condition skips the body.
+    ///
+    /// ```froglet
+    /// var remaining = 3;
+    /// while (remaining > 0) {
+    ///     print(remaining);
+    ///     remaining -= 1;
+    /// }
+    /// ```
     While = "while" test:Condition Separators? body:Block
 }
