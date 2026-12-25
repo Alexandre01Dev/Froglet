@@ -1,0 +1,4 @@
+// EOF is a terminal that reads no token.
+language loop { start = File }
+tokens { token WORD = /[a-z]+/ }
+rules { File = EOF File / WORD }

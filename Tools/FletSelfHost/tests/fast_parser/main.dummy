@@ -1,0 +1,8 @@
+recipe double of x gives x * 2;
+keep total = double(21);
+
+# A colon inside the map, semicolons inside a string, a function and a comment.
+if {"key": total}["key"] > 40:
+    say "large; ${total}";
+    say fun() { return total; }() /* ; */;
+end

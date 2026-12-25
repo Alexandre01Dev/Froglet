@@ -1,0 +1,19 @@
+language calc { start = File layout = source }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    token NUMBER = /[0-9]+/
+    keywords "+" "-" "*" "^" "!" "(" ")" ";" "<" "?" ":"
+}
+rules {
+    File = (results:Sum ";")* EOF
+    Atom = NUMBER / "(" inner:Sum ")"
+}
+operators Sum over Atom {
+    right "?" then:Sum ":"
+    none "<"
+    left "+" / "-"
+    left "*"
+    prefix "-"
+    right "^"
+    suffix "!"
+}
