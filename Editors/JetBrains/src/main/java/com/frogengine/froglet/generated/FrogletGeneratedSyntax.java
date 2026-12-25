@@ -1154,10 +1154,10 @@ public final class FrogletGeneratedSyntax {
             false,
             "std",
             "std.fleti",
+            false,
             true,
             false,
-            false,
-            "Stops the host operation behind this pending Future, which then never completes; only a sleep can be stopped today. Returns whether one was stopped."
+            "Stops this pending Future: a sleep never completes; an async function gets the error Cancelled at the await it is at, or at its next one when a value is on its way. Returns whether there was something to stop."
         ),
         new TypeMember(
             "Future",

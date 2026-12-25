@@ -226,6 +226,13 @@ function resolveServer(workspacePath, configured, environment, loginPath = "", p
     return found(commandFor(environment.FROGLET_LSP), "$FROGLET_LSP");
   }
 
+  if (policy.extensionPath) {
+    const native = path.join(policy.extensionPath, BUNDLED_FOLDER, process.platform === "win32" ? "frog.exe" : "frog");
+    if (isFile(native)) {
+      return found(commandFor(native), "native frog bundled with the extension");
+    }
+  }
+
   // The PATH before the repository build, as the comment above says and as the Neovim plugin does. The absolute path
   // is returned: a bare name would be searched again at start, and on Windows that search includes the current folder.
   const onPath = findServerOnPath(environment);

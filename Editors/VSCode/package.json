@@ -389,7 +389,8 @@
         ],
         "extensions": [
           ".fgram"
-        ]
+        ],
+        "configuration": "./fgram-language-configuration.json"
       },
       {
         "id": "moss",
@@ -426,6 +427,11 @@
         "language": "froglet-project",
         "scopeName": "source.froglet.project",
         "path": "./syntaxes/froglet-project.tmLanguage.json"
+      },
+      {
+        "language": "froglet-workbench",
+        "scopeName": "source.fgram",
+        "path": "./syntaxes/fgram.tmLanguage.json"
       },
       {
         "language": "moss",

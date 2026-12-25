@@ -10,6 +10,7 @@
   "comments": { "line": "//" },
   "brackets": [["{", "}"], ["(", ")"], ["[", "]"]],
   "quotes": ["\""],
-  "grammar": { "kind": "none" },
+  "grammar": { "kind": "provided", "file": "fgram.tmLanguage.json", "scopeName": "source.fgram" },
+  "editors": { "vscode": { "grammarPath": "fgram.tmLanguage.json", "configuration": "fgram-language-configuration.json" } },
   "analyzer": "fgram"
 }

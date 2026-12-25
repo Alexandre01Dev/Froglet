@@ -19,6 +19,21 @@ const repositoryRoot = path.resolve(extensionRoot, "..", "..");
 const project = path.join(repositoryRoot, "Tools", "FrogletLanguageServer", "FrogletLanguageServer.csproj");
 const output = path.join(extensionRoot, "server");
 
+// Target-specific VSIX: FROG_NATIVE_SERVER points to a self-hosted frog built for the target.
+if (process.env.FROG_NATIVE_SERVER) {
+  const source = path.resolve(process.env.FROG_NATIVE_SERVER);
+  const name = source.endsWith(".exe") ? "frog.exe" : "frog";
+  fs.mkdirSync(output, { recursive: true });
+  if (fs.readdirSync(output).some(entry => entry !== name)) {
+    throw new Error("Use a clean server directory for native packaging.");
+  }
+  const target = path.join(output, name);
+  fs.copyFileSync(source, target);
+  fs.chmodSync(target, 0o755);
+  console.log(`Bundled native server: ${name} lsp --stdio`);
+  process.exit(0);
+}
+
 if (!fs.existsSync(project)) {
   console.error(`bundle-server: ${project} not found; run this script from a froglet checkout.`);
   process.exit(1);

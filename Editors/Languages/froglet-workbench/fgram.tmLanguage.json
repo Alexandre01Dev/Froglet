@@ -1,0 +1,27 @@
+{
+  "name": "Froglet Workbench",
+  "scopeName": "source.fgram",
+  "patterns": [
+    { "name": "comment.line.documentation.fgram", "match": "///.*$" },
+    { "name": "comment.line.double-slash.fgram", "match": "//.*$" },
+    { "name": "string.quoted.triple.fgram", "begin": "\"\"\"", "end": "\"\"\"", "patterns": [{ "include": "#splice" }] },
+    { "name": "string.quoted.double.fgram", "begin": "\"", "end": "\"|$", "patterns": [
+      { "name": "constant.character.escape.fgram", "match": "\\\\." },
+      { "include": "#splice" }
+    ] },
+    { "name": "string.regexp.fgram", "begin": "(?<=[=\\s])(?<!/)/(?![=/\\s])(?=(?:\\\\.|[^/\\\\])+/)", "end": "/|$", "patterns": [
+      { "name": "constant.character.escape.fgram", "match": "\\\\." },
+      { "begin": "\\[", "end": "\\]|$", "patterns": [{ "match": "\\\\." }] }
+    ] },
+    { "name": "keyword.control.fgram", "match": "\\b(language|extends|include|without|needs|tokens|rules|operations|operators|lower|mode|open|recover|until|over|from|as|named|keywords|words|skip|token|push|pop|before|after|not|prefix|suffix|left|right|none|like|tighter|looser|than|loosest|tightest)\\b" },
+    { "name": "entity.name.function.fgram", "match": "\\b(?:core\\.)?[a-zA-Z_]\\w*(?=\\s*\\()" },
+    { "name": "entity.name.type.fgram", "match": "\\b[A-Z]\\w*(?=\\s*(?:named\\b|/?=))" },
+    { "name": "constant.language.fgram", "match": "\\b[A-Z][A-Z_0-9]*\\b" },
+    { "name": "support.type.fgram", "match": "\\b[A-Z]\\w*" },
+    { "name": "variable.parameter.fgram", "match": "\\b[a-z_]\\w*(?=\\s*:)" },
+    { "name": "keyword.operator.fgram", "match": "/=|[=/^*+?%&!]" }
+  ],
+  "repository": {
+    "splice": { "name": "variable.other.fgram", "match": "\\{[a-zA-Z_]\\w*\\}" }
+  }
+}
