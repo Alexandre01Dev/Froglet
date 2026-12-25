@@ -1,0 +1,7 @@
+/// Preserve the two operands as a fraction.
+language symbolic { start = File }
+include "ratio.fgram"
+operations math {
+    /// Build a Fraction without evaluating the quotient.
+    divide(a: Expression, b: Expression): Expression = from "fraction.flet"
+}

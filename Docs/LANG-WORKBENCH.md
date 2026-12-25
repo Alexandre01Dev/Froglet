@@ -487,6 +487,9 @@ operations robot {
 
 `Examples/modular/language-logic/` is a language whose operations are written in Froglet, in C and in another language.
 
+In [the division example](../Examples/modular/division/), three grammars share the same rule for `5 / 2`.
+Each defines `math.divide` independently. The result is `2`, `2.5` or a `Fraction(5, 2)` record.
+
 ## 4. Using a language from Froglet
 
 ```froglet

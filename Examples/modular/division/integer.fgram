@@ -1,0 +1,7 @@
+/// Integer division.
+language integer { start = File }
+include "ratio.fgram"
+operations math {
+    /// Keep the integer quotient.
+    divide(a: Expression, b: Expression): Expression = core.divide(a, b)
+}

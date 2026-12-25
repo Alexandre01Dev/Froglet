@@ -1,0 +1,8 @@
+project division {
+    include std
+    languages {
+        "integer/*.calc" = "integer.fgram"
+        "decimal/*.calc" = "decimal.fgram"
+        "symbolic/*.calc" = "symbolic.fgram"
+    }
+}

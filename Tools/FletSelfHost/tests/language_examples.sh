@@ -23,5 +23,11 @@ check "weather, default syntax" 12 "$($frog run "$weather/today.temp" 2>&1)"
 check "weather, second extension" 8 "$($frog run "$weather/morning.degrees" 2>&1)"
 check "weather, archived readings" -5 "$($frog run "$weather/legacy/winter/night.temp" 2>&1)"
 check "weather, exact report path" "$(printf '8\n12')" "$($frog run "$weather/legacy/report.temp" 2>&1)"
+division="$examples/division"
+cmp "$division/integer/example.calc" "$division/decimal/example.calc" || exit 1
+cmp "$division/integer/example.calc" "$division/symbolic/example.calc" || exit 1
+check "division, integer quotient" 2 "$($frog run "$division/integer/example.calc" 2>&1)"
+check "division, floating-point quotient" 2.5 "$($frog run "$division/decimal/example.calc" 2>&1)"
+check "division, unevaluated fraction" "Fraction(5, 2)" "$($frog run "$division/symbolic/example.calc" 2>&1)"
 echo "$passed passed, $failed failed"
 [ "$failed" -eq 0 ]

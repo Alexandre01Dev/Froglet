@@ -1,0 +1,6 @@
+export record Fraction { numerator: Int, denominator: Int }
+
+export fun divide(a: Int, b: Int): Fraction {
+    if (b == 0) { throw "Zero denominator"; }
+    return Fraction(numerator: a, denominator: b);
+}

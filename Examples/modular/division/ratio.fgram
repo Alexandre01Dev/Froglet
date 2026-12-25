@@ -1,0 +1,15 @@
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    token NUMBER = /[0-9]+/ as number named "a whole number"
+    keywords "/"
+}
+rules {
+    /// Divide two whole numbers and show the result.
+    File = value:Ratio EOF
+    /// One slash separates the numerator and denominator.
+    Ratio = numerator:NUMBER "/" denominator:NUMBER
+}
+lower {
+    Ratio = math.divide(numerator, denominator)
+    File = core.module(core.print(value))
+}

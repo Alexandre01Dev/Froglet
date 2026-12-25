@@ -1,0 +1,7 @@
+/// Floating-point division.
+language decimal { start = File }
+include "ratio.fgram"
+operations math {
+    /// Convert the numerator before dividing.
+    divide(a: Expression, b: Expression): Expression = core.divide(core.multiply(a, core.number("1.0")), b)
+}
