@@ -215,6 +215,8 @@ export class FgramLevel {
 /// `operators Sum /= { … }`, levels and operators added to one.
 export class FgramOperators extends FgramBlock {
     var names: List<FgramName> = [];
+    /// `named "…"`, for each name.
+    var shown: List<String?> = [];
     var operands: List<FgramName> = [];
     var adds: Bool = false;
     var levels: List<FgramLevel> = [];
@@ -303,6 +305,7 @@ class TokenOptions {
     var target: String? = null;
     var until: String? = null;
     var opening: String? = null;
+    var shown: String? = null;
 
     init() {
         this.action = ModeAction.NoChange;
@@ -638,6 +641,7 @@ class FgramReader {
             token.at = keyword.at;
             token.isKeyword = true;
             token.semanticType = options.type ?? "keyword";
+            token.shown = options.shown;
             tokens.add(token);
         }
     }
@@ -706,6 +710,7 @@ class FgramReader {
         token.target = options.target;
         token.until = options.until;
         token.opening = options.opening;
+        token.shown = options.shown;
         return token;
     }
 
@@ -734,6 +739,8 @@ class FgramReader {
                 if (!FgramReader.isTypeWord(type, false)) {
                     this.problemAt(typeAt, "'" + type + "' is not a semantic token type");
                 }
+            } else if (option == "named") {
+                options.shown = this.readShown();
             } else if (option == "pop") {
                 options.action = ModeAction.Pop;
             } else if (option == "push") {
@@ -816,10 +823,16 @@ class FgramReader {
                 this.problemAt(at, "'" + name + "' is not a rule name: rules start with an upper-case letter");
             }
             this.skipInlineSpace();
+            Int shownAt = this.position;
+            String? shown = if (this.takeWord("named")) this.readShown() else null;
+            this.skipInlineSpace();
             Bool adds = this.current() == 47 && this.peekCode(1) == 61;
             this.position += if (adds) 2 else 0;
             if (!adds) {
                 this.expectCode(61);
+            }
+            if (adds && shown != null) {
+                this.problemAt(shownAt, "the name shown goes with the rule's own '=', not with alternatives added to it");
             }
             GrammarExpression body = this.parseChoice();
             List<GrammarAnnotation> annotations = [];
@@ -838,6 +851,7 @@ class FgramReader {
             } else {
                 RuleDeclaration rule = RuleDeclaration(name, body, annotations, this.source.lineOf(at));
                 rule.adds = adds;
+                rule.shown = shown;
                 rule.source = this.source;
                 rule.at = at;
                 block.rules.add(rule);
@@ -1093,6 +1107,8 @@ class FgramReader {
                 table.adds = true;
                 break;
             }
+            table.shown.add(if (this.takeWord("named")) this.readShown() else null);
+            this.skipSpace();
             if (!this.takeWord("over")) {
                 throw this.stopAt(this.position, "operators Name over Operand { … }, or operators Name /= { … }");
             }
@@ -1839,10 +1855,38 @@ class FgramReader {
             this.skipInlineSpace();
             result = FgramReader.isIdentifierStart(this.current()) || this.equalsFollows();
         } else {
+            if (this.namedFollows()) {
+                this.skipInlineSpace();
+                this.position += 5;
+                this.skipInlineSpace();
+                this.position += this.source.lengthAt(this.position);
+            }
             result = this.equalsFollows();
         }
         this.position = saved;
         return result;
+    }
+
+    /// `named "…"`, after the name of a rule.
+    fun namedFollows(): Bool {
+        Int saved = this.position;
+        this.skipInlineSpace();
+        var result = this.takeWord("named");
+        this.skipInlineSpace();
+        result = result && this.current() == 34;
+        this.position = saved;
+        return result;
+    }
+
+    /// The quoted text after `named`.
+    fun readShown(): String {
+        this.skipInlineSpace();
+        Int at = this.position;
+        String shown = this.quotedString();
+        if (trimmed(shown) == "" || shown.contains("\n")) {
+            this.problemAt(at, "what a message shows is a few words: named \"a type\"");
+        }
+        return shown;
     }
 
     fun equalsFollows(): Bool {

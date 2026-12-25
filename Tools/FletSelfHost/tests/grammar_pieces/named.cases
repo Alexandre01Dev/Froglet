@@ -1,0 +1,76 @@
+%%% case messages with the names of tokens and rules
+%%% file grammar.fgram
+language named { start = File layout = source }
+tokens {
+    skip SPACE = / +/
+    token NEWLINE = /\n/ named "a line break"
+    token T_INT = "Int" as type named "a type"
+    keywords "List" "Map" as type named "a type"
+    words "var" named "'var'"
+    keywords "=" ":" "+" "(" ")"
+    token NAME = /[a-z]+/ as variable named "a name" // a comment
+    token NUMBER = /[0-9]+/
+}
+rules {
+    File = (Line NEWLINE)* EOF
+    Line = "var" NAME ":" Type "=" Sum / "=" (NAME / Value)
+    Type = T_INT / ("List" / "Map") Type
+    Value named "a value" = NUMBER / "(" Sum ")"
+    recover Line until NEWLINE
+}
+operators Sum named "a sum" over Value { left "+" }
+%%% input
+var a : b = 1
+var a : List = 1
+var a : Int = b
+var a : Int = 1 + b
+var a : Int = (1
+var : Int = 3
+var a b
+var a : Int
+= =
+b
+
+%%% problems
+FLW1002 1:9 unexpected 'b'; expected a type
+FLW1002 2:14 unexpected '='; expected a type
+FLW1002 3:15 unexpected 'b'; expected a sum
+FLW1002 4:19 unexpected 'b'; expected a value
+FLW1002 5:17 unexpected '\n'; expected ')', '+'
+FLW1002 6:5 unexpected ':'; expected a name
+FLW1002 7:7 unexpected 'b'; expected ':'
+FLW1002 8:12 unexpected '\n'; expected '='
+FLW1002 9:3 unexpected '='; expected a name, a value
+FLW1002 10:1 unexpected 'b'; expected '=', 'var', EOF
+%%% case names that go with their words, and a name on added alternatives
+%%% file grammar.fgram
+language named { start = File layout = source }
+include "piece.fgram" { "a" = "b" T = U Item = Thing }
+rules { File = Thing EOF }
+%%% file piece.fgram
+tokens {
+    keywords "a" named "the letter"
+    token T = "t" named "the other letter"
+}
+rules { Item named "an item" = "a" (T / "a") }
+%%% input
+bc
+%%% problems
+FLW1001 1:2 'c' is not a token of this language here (mode default)
+FLW1002 1:2 unexpected the end of the file; expected the letter, the other letter
+%%% case names written wrong
+%%% file grammar.fgram
+language named { start = File }
+tokens {
+    token A = "a" named ""
+    token named = "n"
+}
+rules {
+    File = A Named
+        named "x" EOF
+    Named = named "n"
+    File named "a file" /= A
+}
+%%% problems
+3:25: what a message shows is a few words: named "a type"
+10:10: the name shown goes with the rule's own '=', not with alternatives added to it

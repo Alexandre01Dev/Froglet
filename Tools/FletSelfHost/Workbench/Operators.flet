@@ -263,6 +263,7 @@ export fun operatorRules(declared: FgramOperators, levels: List<OperatorLevel>, 
         RuleDeclaration rule = RuleDeclaration(name.text, OperatorsExpression(name.text, operand, operators), [], declared.source.lineOf(name.at));
         rule.source = declared.source;
         rule.at = name.at;
+        rule.shown = declared.shown[index];
         rules.add(rule);
     }
     return rules;

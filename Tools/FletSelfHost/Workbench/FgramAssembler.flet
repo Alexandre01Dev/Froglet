@@ -76,11 +76,13 @@ export fun readFgram(text: String, path: String, folder: String, extensions: Lis
             if (literal != null) {
                 made.literalTexts.add(literal);
             }
+            FgramAssembler.showToken(made, token);
         }
     }
     for (mode in parts.asked) {
         for (word in parts.asked[mode]) {
             // A word that a keywords line reserves is a keyword everywhere.
+            FgramAssembler.showToken(made, word);
             if (!made.literalTexts.contains(word.name) && !made.asked.containsKey(word.name)) {
                 made.asked[word.name] = word.semanticType ?? "keyword";
             }
@@ -253,6 +255,20 @@ class FgramAssembler {
         this.added = Set<String>();
         this.reported = Set<String>();
         this.takeProblems(reading.files[0]);
+    }
+
+    static fun showToken(language: LanguageDeclaration, token: TokenDeclaration) {
+        String? shown = token.shown;
+        if (shown == null) {
+            return;
+        }
+        String? literal = token.literal;
+        if (literal != null) {
+            language.shownTokens["'" + literal + "'"] = shown;
+        }
+        if (!token.isKeyword) {
+            language.shownTokens[token.name] = shown;
+        }
     }
 
     // ---------------------------------------------------------------- problems
@@ -640,7 +656,7 @@ class FgramAssembler {
 
     static fun isSameToken(one: TokenDeclaration, other: TokenDeclaration): Bool {
         // Two words of a piece may be read as one: each place says which it writes.
-        return one.literal == other.literal && one.patternText == other.patternText && one.notBeforeText == other.notBeforeText && (one.isKeyword || one.written == other.written) && one.skip == other.skip &&
+        return one.literal == other.literal && one.patternText == other.patternText && one.notBeforeText == other.notBeforeText && (one.isKeyword || one.written == other.written) && one.skip == other.skip && one.shown == other.shown &&
             one.semanticType == other.semanticType && one.completionLanguage == other.completionLanguage && FgramAssembler.isSameAction(one, other);
     }
 
@@ -848,6 +864,7 @@ class FgramAssembler {
         made.patternText = token.patternText;
         made.notBefore = token.notBefore;
         made.notBeforeText = token.notBeforeText;
+        made.shown = token.shown;
         made.written = if (read == literal) null else literal;
         made.source = token.source;
         made.at = token.at;
@@ -862,6 +879,7 @@ class FgramAssembler {
         }
         RuleDeclaration made = RuleDeclaration(name, FgramAssembler.replacedExpression(file, rule.body, replacements), rule.annotations, rule.line);
         made.adds = rule.adds;
+        made.shown = rule.shown;
         made.source = rule.source;
         made.at = rule.at;
         return made;
@@ -870,6 +888,7 @@ class FgramAssembler {
     fun replacedTable(file: FgramFile, table: FgramOperators, replacements: Replacements): FgramOperators {
         FgramOperators made = FgramOperators(table.source);
         made.adds = table.adds;
+        made.shown = table.shown;
         for (name in table.names) {
             made.names.add(FgramName(replacements.nameOf(name.text), name.at));
         }
@@ -1067,6 +1086,7 @@ class FgramAssembler {
             made.source = last.source;
             made.at = last.at;
             made.parts = written;
+            made.shown = last.shown;
             parts.rules[name] = made;
         }
         for (name in parts.opened) {

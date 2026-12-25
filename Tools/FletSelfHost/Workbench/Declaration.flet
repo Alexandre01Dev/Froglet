@@ -29,6 +29,8 @@ export class LanguageDeclaration {
     var words: List<String> = [];
     /// The words of the `words` lines, which are names where no rule asks for them, each with its semantic-token type.
     var asked: Map<String, String> = {};
+    /// What a message says of the tokens that have a `named`: by name, and by text between single quotes.
+    var shownTokens: Map<String, String> = {};
     /// The folder of the declaration (its language.json and .fgram).
     var folder: String = "";
     /// The absolute path of the Froglet runtime module the templates include, if any.
@@ -103,6 +105,8 @@ export class TokenDeclaration {
     var isKeyword: Bool = false;
     /// The semantic-token type (`as keyword`).
     var semanticType: String? = null;
+    /// `named "a type"`: what a message says it expects, in place of the token's name or text.
+    var shown: String? = null;
     /// Optional editor completion vocabulary for this token. Does not affect matching or lowering.
     var completionLanguage: String? = null;
     var action: ModeAction;
@@ -140,6 +144,8 @@ export class RuleDeclaration {
     var body: GrammarExpression;
     var annotations: List<GrammarAnnotation> = [];
     var line: Int = 0;
+    /// `Rule named "a type" = …`: what a message says it expects where nothing of the rule was read.
+    var shown: String? = null;
     /// `Rule /= …`: alternatives added to the rule.
     var adds: Bool = false;
     var parts: List<RuleDeclaration> = [];
@@ -160,6 +166,7 @@ export class RuleDeclaration {
     fun withBody(body: GrammarExpression): RuleDeclaration {
         RuleDeclaration made = RuleDeclaration(this.name, body, this.annotations, this.line);
         made.parts = this.writtenParts();
+        made.shown = this.shown;
         made.source = this.source;
         made.at = this.at;
         return made;

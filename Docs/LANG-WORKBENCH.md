@@ -112,9 +112,9 @@ In `tokens { … }` and `mode <name> { … }`, one declaration per line:
 
 ```text
 skip  <NAME> = <pattern> [not before /[…]/] [as <type>]
-token <NAME> = <pattern> [not before /[…]/] [as <type>] [push <mode> [until "<text>"] | pop | push froglet.<entry> until "<c>"]
-keywords "<word>" "<word>" … [as <type>]
-words "<word>" "<word>" … [as <type>]
+token <NAME> = <pattern> [not before /[…]/] [as <type>] [push <mode> [until "<text>"] | pop | push froglet.<entry> until "<c>"] [named "<words>"]
+keywords "<word>" "<word>" … [as <type>] [named "<words>"]
+words "<word>" "<word>" … [as <type>] [named "<words>"]
 ```
 
 - `<NAME>` starts with a letter; rule names start with an upper-case letter. By convention tokens are all
@@ -134,6 +134,8 @@ words "<word>" "<word>" … [as <type>]
   "comment above". A skipped token cannot change the mode.
 - `as <type>` is the LSP semantic token type used to colour it (`keyword`, `type`, `variable`, `string`,
   `comment`, `operator`, `regexp`, `number`, `function`, …: the standard LSP 3.17 types).
+- `named "a type"`, last on the line, is what a message says it expects in place of the token's name or word: `token T_INT =
+  "Int" as type named "a type"` gives `expected a type`, once for all the tokens that say the same.
 - `push <mode>` enters a declared mode after the token, `pop` returns to the previous one. Modes nest 64 levels
   at most: a push past that is a lexical error (`FLW1001`), the lexer stays in the mode it is in and ignores the
   pop that answers the refused push, and the rest of the file is still read.
@@ -200,6 +202,10 @@ those of the rule, and those of the rules that tried it. It stops there:
 
 The error is the one found after the `^`, even when an alternative tried before went further. One `^` in a sequence, with
 something on each side of it.
+
+`Value named "a value" = NUMBER / "(" Sum ")"`: where nothing of a `Value` can be read, the message says `expected a value`
+and not all that a value may start with. Past its first token, the message is about what is missing inside. A table of
+operators takes a name too: `operators Sum named "a sum" over Value { … }`.
 
 `recover Rule until TOKEN`: inside a repetition, when an item that starts with `Rule` fails, the parser reports the
 error, skips to `TOKEN` (included) and goes on with the next item, so one bad line does not hide the rest of the

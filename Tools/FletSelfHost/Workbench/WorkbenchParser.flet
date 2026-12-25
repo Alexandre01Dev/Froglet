@@ -269,7 +269,10 @@ export class WorkbenchParser {
             }
             List<String> names = [];
             for (name in each) {
-                names.add(name);
+                String shown = this.language.shownTokens.get(name) ?? name;
+                if (!names.contains(shown)) {
+                    names.add(shown);
+                }
             }
             names.sort();
             message = message + "; expected " + names.join(", ");
@@ -331,7 +334,9 @@ export class WorkbenchParser {
             return RuleMatch(-1, null);
         }
         List<CstElement> children = [];
-        Int end = this.evaluate(this.language.rules[name].body, position, children, null);
+        RuleDeclaration rule = this.language.rules[name];
+        String? shown = rule.shown;
+        Int end = if (shown == null) this.evaluate(rule.body, position, children, null) else this.evaluateShown(rule.body, shown, position, children);
         this.depth -= 1;
         RuleMatch result = RuleMatch(end, null);
         if (end >= 0) {
@@ -806,6 +811,24 @@ export class WorkbenchParser {
         if (end == -2) {
             this.mergeFarthest(savedFarthest, savedExpected);
         }
+        return end;
+    }
+
+    /// The body of a rule that has a name to show: when it fails where it starts, that is what is expected there.
+    fun evaluateShown(body: GrammarExpression, shown: String, position: Int, children: List<CstElement>): Int {
+        Int savedFarthest = this.farthest;
+        Set<String> savedExpected = this.farthestExpected;
+        this.farthest = -1;
+        this.farthestExpected = Set<String>();
+        Int end = this.evaluate(body, position, children, null);
+        if (end == -2) {
+            return end;
+        }
+        if (end < 0 && this.farthest == position) {
+            this.farthestExpected = Set<String>();
+            this.farthestExpected.add(shown);
+        }
+        this.mergeFarthest(savedFarthest, savedExpected);
         return end;
     }
 
