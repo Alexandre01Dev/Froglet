@@ -1161,6 +1161,7 @@ export class LspServer {
         LspDocument doc = found as LspDocument;
         this.documents.remove(doc.uri);
         this.grammars.remove(doc.uri);
+        this.workspace.languageFiles.remove(doc.path);
         setOpenText(doc.path, null);
         List<String> next = [];
         for (uri in this.dirty) {

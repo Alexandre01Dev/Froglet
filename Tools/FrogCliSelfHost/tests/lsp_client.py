@@ -1591,7 +1591,8 @@ def check_grammars(c, frog, work):
     program.write("project.pad", pad % '    languages {\n        tale = "tale.fgram"\n    }\n')
     d = program.errors("inn.tale", program.tell("project.pad", 2))
     c.check("a language named in project.pad while a file of it is open: the file is checked", h == "" and d == ["FLET1202"] and "fun inn(" in program.hover("inn.tale", "inn(guest", 0, 1), (h, d))
-    c.check("and its files are watched", ",tale" in json.dumps([r["params"] for r in program.client.server_requests if r["method"] == "client/registerCapability"]))
+    c.check("and its files are watched", "**/*.tale" in json.dumps([r["params"] for r in program.client.server_requests if r["method"] == "client/registerCapability"]),
+            [r["params"] for r in program.client.server_requests if r["method"] == "client/registerCapability"])
     program.write("project.pad", pad % "")
     d = program.errors("inn.tale", program.tell("project.pad", 2))
     c.check("and no longer named: no diagnostic is left", d == [], d)
