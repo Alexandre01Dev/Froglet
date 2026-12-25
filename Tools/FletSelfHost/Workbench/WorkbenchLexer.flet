@@ -223,6 +223,10 @@ export class WorkbenchLexer {
             }
             Bool isLiteral = pattern == null;
             if (length > bestLength || (length == bestLength && isLiteral && !bestIsLiteral)) {
+                Pattern? notBefore = token.notBefore;
+                if (notBefore != null && notBefore.matchLength(codes, position + length) > 0) {
+                    continue;
+                }
                 best = token;
                 bestLength = length;
                 bestIsLiteral = isLiteral;

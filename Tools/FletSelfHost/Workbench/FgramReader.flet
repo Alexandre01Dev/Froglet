@@ -657,6 +657,24 @@ class FgramReader {
         } else {
             throw this.stopAt(patternAt, "a token is a quoted text or a /pattern/");
         }
+        this.skipInlineSpace();
+        Pattern? notBefore = null;
+        var notBeforeText = "";
+        if (this.takeWord("not")) {
+            this.skipInlineSpace();
+            Bool isBefore = this.takeWord("before");
+            this.skipInlineSpace();
+            Int followingAt = this.position;
+            if (!isBefore || this.current() != 47) {
+                throw this.stopAt(followingAt, "not before /[…]/, the character that may not follow the token");
+            }
+            Pattern following = this.regularExpression(followingAt);
+            if (!following.isOneCharacter()) {
+                this.problemAt(followingAt, "not before looks at one character: a set, /[a-z(]/");
+            }
+            notBefore = following;
+            notBeforeText = this.text.substring(followingAt, this.position - followingAt);
+        }
         TokenOptions options = this.readTokenOptions();
         if (skip && options.completion != null) {
             this.problemAt(lineAt, "A skipped token cannot declare completion.");
@@ -668,6 +686,8 @@ class FgramReader {
         token.source = this.source;
         token.at = nameAt;
         token.patternText = patternText;
+        token.notBefore = notBefore;
+        token.notBeforeText = notBeforeText;
         token.skip = skip;
         token.semanticType = options.type;
         token.completionLanguage = options.completion;

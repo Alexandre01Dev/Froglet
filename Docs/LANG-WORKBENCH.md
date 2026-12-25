@@ -110,8 +110,8 @@ in a template is the include path of that file.
 In `tokens { … }` and `mode <name> { … }`, one declaration per line:
 
 ```text
-skip  <NAME> = <pattern> [as <type>]
-token <NAME> = <pattern> [as <type>] [push <mode> [until "<text>"] | pop | push froglet.<entry> until "<c>"]
+skip  <NAME> = <pattern> [not before /[…]/] [as <type>]
+token <NAME> = <pattern> [not before /[…]/] [as <type>] [push <mode> [until "<text>"] | pop | push froglet.<entry> until "<c>"]
 keywords "<word>" "<word>" … [as <type>]
 ```
 
@@ -122,6 +122,8 @@ keywords "<word>" "<word>" … [as <type>]
   (backreferences, lookarounds, atomic groups) is refused. A literal is not empty.
 - At each position the lexer tries the current mode's declarations and takes the **longest** match. On a tie a
   literal (a keyword or a `"…"` token) wins over a pattern; between two of the same kind, the first declared.
+- `not before /[…]/` looks at the one character after the match, without reading it: with
+  `token UNIT = /[0-9]+(px|%)/ not before /[\p{L}\p{Nd}_(]/`, `10%` is a unit and `10%3` starts with a number.
 - `skip` tokens (white space, comments) are dropped from the grammar but kept for colouring and for hover's
   "comment above". A skipped token cannot change the mode.
 - `as <type>` is the LSP semantic token type used to colour it (`keyword`, `type`, `variable`, `string`,

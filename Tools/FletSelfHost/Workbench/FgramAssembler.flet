@@ -566,7 +566,7 @@ class FgramAssembler {
 
     static fun isSameToken(one: TokenDeclaration, other: TokenDeclaration): Bool {
         // Two words of a piece may be read as one: each place says which it writes.
-        return one.literal == other.literal && one.patternText == other.patternText && (one.isKeyword || one.written == other.written) && one.skip == other.skip &&
+        return one.literal == other.literal && one.patternText == other.patternText && one.notBeforeText == other.notBeforeText && (one.isKeyword || one.written == other.written) && one.skip == other.skip &&
             one.semanticType == other.semanticType && one.completionLanguage == other.completionLanguage && FgramAssembler.isSameAction(one, other);
     }
 
@@ -748,6 +748,8 @@ class FgramAssembler {
         String? opening = token.opening;
         made.opening = if (opening == null) null else replacements.wordOf(opening);
         made.patternText = token.patternText;
+        made.notBefore = token.notBefore;
+        made.notBeforeText = token.notBeforeText;
         made.written = if (read == literal) null else literal;
         made.source = token.source;
         made.at = token.at;

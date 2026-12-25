@@ -99,3 +99,65 @@ rules { File = OPEN EOF }
 5:1: push inner until ")": that token is skipped, or changes the mode by itself
 6:1: push inner until "}": that token is skipped, or changes the mode by itself
 7:1: push outer: no mode is named 'outer'
+%%% case a token that looks at the next character
+%%% file grammar.fgram
+language unit { start = File }
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords "%" "px"
+    token NUMBER = /[0-9]+/
+    token UNIT = /[0-9]+(px|%)/ not before /[\p{L}\p{Nd}_(]/ as number
+    token IDENT = /[a-zé]+/
+    token STEP = "step" not before /[0-9]/
+    token EACH = "steps" not before /e|=/ // a comment
+}
+rules { File = steps:(NUMBER / UNIT / IDENT / STEP / EACH / "%" / "px")* EOF }
+lower {
+    File = "{each steps sep \" \"}"
+    NUMBER = "n{text}"
+    UNIT = "u{text}"
+    IDENT = "i{text}"
+    STEP = "s{text}"
+    EACH = "e{text}"
+}
+%%% input
+10%3 10% 10%é 10px 10pxx 5%% 5px+
+%%% problems
+FLW1001 1:33 '+' is not a token of this language here (mode default)
+%%% case a token that looks at the next character, to the end
+%%% file grammar.fgram
+language unit { start = File }
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords "%" "px"
+    token NUMBER = /[0-9]+/
+    token UNIT = /[0-9]+(px|%)/ not before /[\p{L}\p{Nd}_(]/ as number
+    token IDENT = /[a-zé]+/
+    token STEP = "step" not before /[0-9]/
+    token EACH = "steps" not before /e|=/ // a comment
+}
+rules { File = steps:(NUMBER / UNIT / IDENT / STEP / EACH / "%" / "px")* EOF }
+lower {
+    File = "{each steps sep \" \"}"
+    NUMBER = "n{text}"
+    UNIT = "u{text}"
+    IDENT = "i{text}"
+    STEP = "s{text}"
+    EACH = "e{text}"
+}
+%%% input
+10%3 10% 10%é 10px 10pxx 5%% step step2 steps 5px
+%%% lowered
+n10 % n3 u10% n10 % ié u10px n10 ipxx u5% % sstep istep n2 esteps u5px
+%%% case what a token may not stand before
+%%% file grammar.fgram
+language unit { start = File }
+tokens {
+    token A = "a" not before /ab/
+    token B = "b" not before /[a-z]*/
+    token C = "c" not after /a/
+}
+%%% problems
+3:30: not before looks at one character: a set, /[a-z(]/
+4:30: not before looks at one character: a set, /[a-z(]/
+5:23: not before /[…]/, the character that may not follow the token

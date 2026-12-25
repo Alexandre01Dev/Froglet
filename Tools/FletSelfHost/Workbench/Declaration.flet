@@ -89,6 +89,9 @@ export class TokenDeclaration {
     var opening: String? = null;
     /// The /pattern/ as written.
     var patternText: String = "";
+    /// `not before /[…]/`: the character that may not follow it.
+    var notBefore: Pattern? = null;
+    var notBeforeText: String = "";
     /// The piece's own word when an include reads another one: `if` for a token read as `when`.
     var written: String? = null;
     var source: FgramSource? = null;
