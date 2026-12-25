@@ -79,11 +79,14 @@ export class TokenAutomaton {
     }
 
     fun addState(items: List<AutomatonItem>, accept: Int): Int {
+        if (this.states.length >= TokenAutomaton.maximumStates) {
+            this.isFull = true;
+            return -1;
+        }
         Int row = this.next.length;
         this.next.resize(row + 128, 0);
         this.accepts.add(accept);
         this.states.add(items);
-        this.isFull = this.isFull || this.states.length > TokenAutomaton.maximumStates;
         return row;
     }
 

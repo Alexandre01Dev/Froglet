@@ -21,8 +21,11 @@ export class FastTokens {
     }
 }
 
-/// Null when the text holds something that no token reads, Froglet that is not closed, or modes that nest too deep.
+/// Null when the grammar or a mode exceeds its limits, no token reads a character, or a Froglet hole is not closed.
 export fun lexFast(grammar: CompiledGrammar, source: SourceText): FastTokens? {
+    if (!grammar.isUsable) {
+        return null;
+    }
     FastTokens lexed = FastTokens();
     List<Int> kinds = lexed.kinds;
     List<Int> starts = lexed.starts;
@@ -59,6 +62,10 @@ export fun lexFast(grammar: CompiledGrammar, source: SourceText): FastTokens? {
             row = to;
             end += 1;
         }
+        // The last state before a refused transition may itself accept a shorter token.
+        if (automaton.isFull) {
+            return null;
+        }
         var kind: Int = accepts[row / 128];
         if (kind <= 0) {
             if (kind == 0) {
@@ -71,7 +78,7 @@ export fun lexFast(grammar: CompiledGrammar, source: SourceText): FastTokens? {
                 kind = readApart(slow as WorkbenchLexer, automaton, at);
                 end = at + (slow as WorkbenchLexer).bestLength;
             }
-            if (kind == 0 || automaton.isFull) {
+            if (kind == 0) {
                 return null;
             }
         }

@@ -109,7 +109,7 @@ export class FlatTree {
 
 /// The tree of a text, null when WorkbenchLexer and WorkbenchParser must read it: they accept it, or say what is wrong.
 export fun parseFast(grammar: CompiledGrammar, source: SourceText): FlatTree? {
-    FastTokens? tokens = if (grammar.isUsable) lexFast(grammar, source) else null;
+    FastTokens? tokens = lexFast(grammar, source);
     if (tokens == null) {
         return null;
     }
