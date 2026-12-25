@@ -1,5 +1,5 @@
 // The text of a .fgram file, and the places in it. Not a port of a C# file.
-import Workbench.TextTools.{isAsciiLetter, isNameCode};
+import Workbench.TextTools.{isAsciiLetter, isNameCode, trimmed};
 import Text.SourceText.{SourceText};
 import Host.Chars.{codeUnitsOf};
 
@@ -54,6 +54,40 @@ export class FgramSource {
             end += 1;
         }
         return end - at;
+    }
+
+    /// Where `word`, a name or a path, is written alone, from `at` on; -1 for nowhere before `end`.
+    fun wordAfter(word: String, at: Int, end: Int): Int {
+        List<Int> wanted = codeUnitsOf(word);
+        for (start in at..(if (wanted.length == 0) at else end - wanted.length + 1)) {
+            if (this.codes[start] != wanted[0] || (start > 0 && isNameCode(this.codes[start - 1]))) {
+                continue;
+            }
+            var same = 0;
+            while (same < wanted.length && this.codes[start + same] == wanted[same]) {
+                same += 1;
+            }
+            if (same == wanted.length && (start + same >= this.codes.length || !isNameCode(this.codes[start + same]))) {
+                return start;
+            }
+        }
+        return -1;
+    }
+
+    /// The comment written above the line of `at`, without its slashes.
+    fun commentAbove(at: Int): String {
+        List<String> lines = [];
+        var line = this.lineOf(at) - 2;
+        while (line >= 0) {
+            String text = trimmed(this.text.substring(this.lineStarts[line], this.lineStarts[line + 1] - this.lineStarts[line]));
+            if (!text.startsWith("//")) {
+                break;
+            }
+            Int slashes = if (text.startsWith("///")) 3 else 2;
+            lines.add(trimmed(text.substring(slashes, text.length - slashes)));
+            line -= 1;
+        }
+        return lines[::-1].join("\n");
     }
 
     /// Where the splice number `ordinal` of the template quoted at `body` starts, its brace included; `body` when it has

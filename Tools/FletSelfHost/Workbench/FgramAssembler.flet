@@ -117,7 +117,7 @@ class Served {
 }
 
 /// An include being followed: its line, the file that line is in, the file it names.
-class IncludeStep {
+export class IncludeStep {
     var line: FgramInclude;
     var source: FgramSource;
     var file: FgramFile;
@@ -144,7 +144,7 @@ class IncludeStep {
 }
 
 /// What the includes around a file make of its names and words: the closest include's braces first, then the outer ones.
-class Replacements {
+export class Replacements {
     var steps: List<IncludeStep> = [];
     var isEmpty: Bool = true;
     /// The names and words that change, a word with a quote before it.
@@ -212,6 +212,40 @@ class Replacements {
     }
 }
 
+/// A file of a language, with what the includes that lead to it change; or, with a `step`, the line that includes it, with
+/// what is changed around that line.
+export class FileVisit {
+    var file: FgramFile;
+    var replacements: Replacements;
+    var step: IncludeStep? = null;
+
+    init(file: FgramFile, replacements: Replacements) {
+        this.file = file;
+        this.replacements = replacements;
+    }
+}
+
+/// The files of the grammar `text` and the lines that include them, in the order they are followed, then the operations of
+/// core. `open` holds the texts that an editor has not saved.
+export fun visitedFiles(text: String, path: String, root: String?, open: Map<String, String>): List<FileVisit> {
+    String folder = getDirectoryName(getFullPath(path)) ?? "";
+    FgramReading reading = FgramReading(path, null, List<FgramProblem>());
+    for (name in open) {
+        reading.texts[name] = open[name];
+    }
+    FgramFile grammar = readFgramFile(text, path);
+    reading.files.add(grammar);
+    FgramAssembler assembler = FgramAssembler(reading, grammar.source, root ?? folder);
+    List<FileVisit> visits = [];
+    assembler.visits = visits;
+    assembler.partsOf(grammar, folder, List<IncludeStep>());
+    FgramFile? core = assembler.pieceFile("core.fgram", shippedPiece("core.fgram") ?? "", true, FgramInclude(FgramName("core.fgram", 0)), grammar.source);
+    if (core != null) {
+        visits.add(FileVisit(core, Replacements(List<IncludeStep>())));
+    }
+    return visits;
+}
+
 /// A name a piece needs from the grammar, as the outermost include sees it (`name`) and after its braces (`bound`).
 class NeededName {
     var name: String = "";
@@ -236,6 +270,8 @@ class FgramAssembler {
     /// As given, then its full path once an include asks.
     var root: String = "";
     var isRootFull: Bool = false;
+    /// Told of each file followed, when who asks wants the names of the language (FgramNames.flet).
+    var visits: List<FileVisit>? = null;
     /// Each file already added, with what its names became: the same reading twice is one.
     var added: Set<String>;
     /// Each file followed, with what the includes around it change, and what of them it used.
@@ -418,7 +454,13 @@ class FgramAssembler {
             this.problemAt(source, line.path.at, "these files include each other: " + chain[first:].join(" -> "));
             return null;
         }
-        return IncludeStep(line, source, file);
+        IncludeStep step = IncludeStep(line, source, file);
+        if (this.visits != null) {
+            FileVisit visit = FileVisit(file, Replacements(steps));
+            visit.step = step;
+            this.visits?.add(visit);
+        }
+        return step;
     }
 
     static fun andThen(steps: List<IncludeStep>, step: IncludeStep): List<IncludeStep> {
@@ -467,6 +509,7 @@ class FgramAssembler {
             String name = if (steps.length < 2) need.text else Replacements.through(steps[1:], need.text, false);
             this.needed.add(NeededName(name, replacements.nameOf(need.text), file.source, need.at, steps));
         }
+        this.visits?.add(FileVisit(file, replacements));
         String key = file.source.path + "\n" + replacements.key();
         Bool isNew = !this.added.contains(key);
         this.added.add(key);

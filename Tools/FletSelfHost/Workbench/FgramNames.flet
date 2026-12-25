@@ -1,0 +1,519 @@
+// The names of a language described by .fgram files: where each rule, token, word, mode, label, operation and parameter is
+// declared and used, in the grammar and in the pieces it reads, for an editor. Worked out when asked, from the files as they
+// are read, even when the grammar is refused. Not a port of a C# file.
+import Workbench.Declaration.{GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, GrammarAnnotation, DefineAnnotation, RefAnnotation, NodeAnnotation, ModeAction, TokenDeclaration, RuleDeclaration, OperationArgument, OperationParameter, Template, TemplatePart, SplicePart, EachPart, JoinPart, ModulePart, OperationCall, OperationDeclaration};
+import Workbench.FgramAssembler.{FileVisit, IncludeStep, Replacements, visitedFiles};
+import Workbench.FgramReader.{FgramFile, FgramName, FgramLanguage, FgramBinding, FgramLevel, FgramOperator, RecoverLine, FgramInclude, FgramTokens, FgramRules, FgramLower, FgramOperators, FgramOperations};
+import Workbench.FgramSource.{FgramSource};
+import Host.FileSystem.{combine, getDirectoryName, getFullPath};
+
+/// `Word` is a text that a token reads, `Piece` a .fgram file, `Module` a file of code, by their paths.
+export enum FgramNameKind { Rule, Token, Word, Mode, Label, Operation, Parameter, Piece, Module }
+
+/// `Added`: `Rule /= …`. `Needed`: `needs Rule`, which another file declares.
+export enum FgramNameRole { Declared, Added, Needed, Used }
+
+/// A name at a place of a file.
+export class WrittenName {
+    var kind: FgramNameKind;
+    /// What tells it from the others in the whole language, whatever this file calls it: `Calc` for the `Condition` of a piece
+    /// included with `{ Condition = Calc }`, `While.test` for a label, `core.loop.test` for a parameter.
+    var name: String = "";
+    var role: FgramNameRole;
+    var source: FgramSource;
+    var start: Int = 0;
+    var length: Int = 0;
+    /// Of an operation, where it is declared and where it is cited.
+    var operation: OperationDeclaration? = null;
+
+    init(kind: FgramNameKind, name: String, role: FgramNameRole, source: FgramSource, start: Int, length: Int) {
+        this.kind = kind;
+        this.name = name;
+        this.role = role;
+        this.source = source;
+        this.start = start;
+        this.length = length;
+    }
+
+    fun isNameOf(other: WrittenName): Bool {
+        return this.kind == other.kind && this.name == other.name;
+    }
+
+    /// The comment above its declaration.
+    fun commentText(): String {
+        return this.source.commentAbove(this.start);
+    }
+}
+
+export class LanguageNames {
+    /// File by file, the grammar first.
+    var names: List<WrittenName> = [];
+    /// Those that templates may cite, those of core among them, by `library.name`.
+    var operations: Map<String, OperationDeclaration> = {};
+
+    /// What is written at `offset` of the file `path`: several names when the piece is read several times with other ones.
+    fun namesAt(path: String, offset: Int): List<WrittenName> {
+        List<WrittenName> found = [];
+        for (name in this.names) {
+            if (name.source.path != path || name.length == 0 || offset < name.start || offset > name.start + name.length) {
+                continue;
+            }
+            if (found.length > 0 && name.length < found[0].length) {
+                found = List<WrittenName>();
+            }
+            if (found.length == 0 || name.length == found[0].length) {
+                found.add(name);
+            }
+        }
+        return found;
+    }
+
+    /// Where what is written there is declared: first the declaration that counts, then those it replaces or that add to it;
+    /// where it is needed when nothing declares it.
+    fun declarationsAt(path: String, offset: Int): List<WrittenName> {
+        List<WrittenName> asked = this.namesAt(path, offset);
+        List<WrittenName> found = [];
+        for (role in [FgramNameRole.Declared, FgramNameRole.Added, FgramNameRole.Needed]) {
+            if (role == FgramNameRole.Needed && found.length > 0) {
+                break;
+            }
+            for (name in this.names) {
+                if (name.role == role && asked.any(fun(other: WrittenName): Bool => other.isNameOf(name))) {
+                    found.add(name);
+                }
+            }
+        }
+        return found;
+    }
+
+    /// Every place that names what is written there, its declarations among them.
+    fun usesAt(path: String, offset: Int): List<WrittenName> {
+        List<WrittenName> asked = this.namesAt(path, offset);
+        return this.names.filter(fun(name: WrittenName): Bool => name.length > 0 && asked.any(fun(other: WrittenName): Bool => other.isNameOf(name)));
+    }
+}
+
+/// The names of the grammar `text`. `root`: the folder of the project; `open`: the texts of files that an editor has not
+/// saved, by full path.
+export fun languageNames(text: String, path: String, root: String? = null, open: Map<String, String> = {}): LanguageNames {
+    LanguageNames made = LanguageNames();
+    List<NameCollector> collectors = [];
+    Declared declared = Declared();
+    for (visit in visitedFiles(text, path, root, open)) {
+        NameCollector collector = NameCollector(visit.file, visit.replacements, made, declared);
+        IncludeStep? step = visit.step;
+        if (step != null) {
+            collector.includeLine(step);
+        } else if (collector.isFirstVisit()) {
+            collectors.add(collector);
+            collector.readDeclarations();
+        }
+    }
+    for (collector in collectors) {
+        collector.readUses();
+    }
+    return made;
+}
+
+/// What the files of a language declare, all together.
+class Declared {
+    var tokens: Set<String>;
+    /// The labels of each rule, and the rules that each may hold.
+    var rules: Map<String, Map<String, List<String>>> = {};
+    /// The files already read, with the names they were given; the places already told.
+    var visited: Set<String>;
+    var places: Set<String>;
+
+    init() {
+        this.tokens = Set<String>();
+        this.visited = Set<String>();
+        this.places = Set<String>();
+    }
+}
+
+class NameCollector {
+    var file: FgramFile;
+    var source: FgramSource;
+    var replacements: Replacements;
+    var made: LanguageNames;
+    var declared: Declared;
+
+    init(file: FgramFile, replacements: Replacements, made: LanguageNames, declared: Declared) {
+        this.file = file;
+        this.source = file.source;
+        this.replacements = replacements;
+        this.made = made;
+        this.declared = declared;
+    }
+
+    /// The names it holds that change are known only once each was asked: all the bindings around it tell it as well.
+    fun isFirstVisit(): Bool {
+        var key = this.source.path;
+        for (step in this.replacements.steps) {
+            String changes = step.changes();
+            key += if (changes == "") "" else "\n\n\n" + changes;
+        }
+        return this.declared.visited.add(key);
+    }
+
+    fun add(kind: FgramNameKind, name: String, role: FgramNameRole, start: Int, length: Int): WrittenName {
+        WrittenName written = WrittenName(kind, name, role, this.source, start, length);
+        if (start >= 0 && this.declared.places.add("${this.source.path}\n${start} ${name}\n${str(kind)}${str(role)}")) {
+            this.made.names.add(written);
+        }
+        return written;
+    }
+
+    fun addWord(text: String, role: FgramNameRole, at: Int) {
+        this.add(FgramNameKind.Word, this.replacements.wordOf(text), role, at, this.source.lengthAt(at));
+    }
+
+    /// The name of a rule or a token, used or needed.
+    fun addReference(name: String, role: FgramNameRole, at: Int) {
+        if (name.contains(".") || name == "EOF" || at < 0) {
+            return;
+        }
+        if (this.file.hasKeyword(name)) {
+            this.add(FgramNameKind.Word, this.replacements.wordOf(name), role, at, name.length);
+            return;
+        }
+        String full = this.replacements.nameOf(name);
+        this.add(if (this.declared.tokens.contains(full)) FgramNameKind.Token else FgramNameKind.Rule, full, role, at, name.length);
+    }
+
+    fun includeLine(step: IncludeStep) {
+        this.source = step.source;
+        String path = step.file.source.path;
+        this.add(FgramNameKind.Piece, path, FgramNameRole.Used, step.line.path.at, this.source.lengthAt(step.line.path.at));
+        this.source = step.file.source;
+        this.add(FgramNameKind.Piece, path, FgramNameRole.Declared, 0, 0);
+    }
+
+    // ---------------------------------------------------------------- what the file declares
+
+    fun readDeclarations() {
+        for (block in this.file.blocks) {
+            if (block is FgramTokens tokens) {
+                if (tokens.mode != "" && tokens.mode != "default") {
+                    this.add(FgramNameKind.Mode, tokens.mode, FgramNameRole.Declared, this.source.wordAfter(tokens.mode, tokens.at, this.source.codes.length), tokens.mode.length);
+                }
+                for (token in tokens.tokens) {
+                    String? literal = token.literal;
+                    if (!token.isKeyword) {
+                        String name = this.replacements.nameOf(token.name);
+                        this.declared.tokens.add(name);
+                        this.add(FgramNameKind.Token, name, FgramNameRole.Declared, token.at, token.name.length);
+                    }
+                    if (literal != null) {
+                        this.addWord(literal, FgramNameRole.Declared, token.at);
+                    }
+                }
+                for (word in tokens.words) {
+                    this.addWord(word.name, FgramNameRole.Declared, word.at);
+                }
+            } else if (block is FgramRules rules) {
+                for (rule in rules.rules) {
+                    String name = this.declareRule(rule.name, rule.at, if (rule.adds) FgramNameRole.Added else FgramNameRole.Declared);
+                    this.declareLabels(rule.body, name);
+                }
+                for (opened in rules.opened) {
+                    this.declareRule(opened.text, opened.at, FgramNameRole.Declared);
+                }
+            } else if (block is FgramOperators table) {
+                for (name in table.names) {
+                    String full = this.declareRule(name.text, name.at, if (table.adds) FgramNameRole.Added else FgramNameRole.Declared);
+                    for (level in table.levels) {
+                        for (operator_ in level.operators) {
+                            this.declareLabels(operator_.form, full);
+                        }
+                    }
+                }
+            } else if (block is FgramOperations library) {
+                for (operation in library.operations) {
+                    String name = operation.fullName();
+                    if (!this.made.operations.containsKey(name)) {
+                        this.made.operations[name] = operation;
+                    }
+                    this.add(FgramNameKind.Operation, name, FgramNameRole.Declared, operation.at, operation.name.length).operation = operation;
+                    for (parameter in operation.parameters) {
+                        this.add(FgramNameKind.Parameter, name + "." + parameter.name, FgramNameRole.Declared, parameter.at, parameter.name.length);
+                    }
+                }
+            }
+        }
+    }
+
+    fun declareRule(name: String, at: Int, role: FgramNameRole): String {
+        String full = this.replacements.nameOf(name);
+        if (!this.declared.rules.containsKey(full)) {
+            Map<String, List<String>> labels = {};
+            this.declared.rules[full] = labels;
+        }
+        this.add(FgramNameKind.Rule, full, role, at, name.length);
+        return full;
+    }
+
+    fun declareLabels(expression: GrammarExpression, rule: String) {
+        if (expression is LabeledExpression labeled) {
+            List<String> held = this.declared.rules[rule].get(labeled.label) ?? List<String>();
+            this.addHeld(labeled.item, held);
+            this.declared.rules[rule][labeled.label] = held;
+            this.add(FgramNameKind.Label, rule + "." + labeled.label, FgramNameRole.Declared, labeled.at, labeled.label.length);
+        }
+        for (part in NameCollector.innerOf(expression)) {
+            this.declareLabels(part, rule);
+        }
+    }
+
+    /// The rules and tokens that a label may hold.
+    fun addHeld(expression: GrammarExpression, names: List<String>) {
+        if (expression is ReferenceExpression reference) {
+            names.add(this.replacements.nameOf(reference.name));
+        }
+        for (part in NameCollector.innerOf(expression)) {
+            this.addHeld(part, names);
+        }
+    }
+
+    static fun innerOf(expression: GrammarExpression): List<GrammarExpression> {
+        return if (expression is SequenceExpression sequence) sequence.items else if (expression is ChoiceExpression choice) choice.alternatives else if (expression is RepeatExpression repetition) NameCollector.only(repetition.item) else if (expression is CutExpression rest) NameCollector.only(rest.item) else if (expression is LookaheadExpression ahead) NameCollector.only(ahead.item) else if (expression is LabeledExpression labeled) NameCollector.only(labeled.item) else List<GrammarExpression>();
+    }
+
+    static fun only(expression: GrammarExpression): List<GrammarExpression> {
+        return [expression];
+    }
+
+    // ---------------------------------------------------------------- what it names
+
+    fun readUses() {
+        Int end = this.source.codes.length;
+        for (need in this.file.needs) {
+            this.addReference(need.text, FgramNameRole.Needed, need.at);
+        }
+        this.addReference(this.file.language?.start?.text ?? "", FgramNameRole.Used, this.file.language?.start?.at ?? -1);
+        Int runtimeAt = this.file.language?.runtime?.at ?? -1;
+        this.useModule(this.file.language?.runtime?.text ?? "", runtimeAt);
+        for (block in this.file.blocks) {
+            if (block is FgramTokens tokens) {
+                for (token in tokens.tokens) {
+                    String target = token.target ?? "";
+                    if (token.action == ModeAction.Push) {
+                        this.add(FgramNameKind.Mode, target, FgramNameRole.Used, this.source.wordAfter(target, this.source.wordAfter("push", token.at, end) + 4, end), target.length);
+                    }
+                }
+            } else if (block is FgramRules rules) {
+                for (rule in rules.rules) {
+                    this.useIn(rule.body);
+                    for (annotation in rule.annotations) {
+                        this.useAnnotation(annotation, this.replacements.nameOf(rule.name));
+                    }
+                }
+                for (recover in rules.recovers) {
+                    Int ruleAt = this.source.wordAfter(recover.rule, recover.at + 7, end);
+                    this.addReference(recover.rule, FgramNameRole.Used, ruleAt);
+                    Int untilAt = this.source.wordAfter("until", ruleAt + recover.rule.length, end) + 5;
+                    if (recover.isWord) {
+                        while (this.source.codes[untilAt] != 34) {
+                            untilAt += 1;
+                        }
+                        this.addWord(recover.until, FgramNameRole.Used, untilAt);
+                    } else {
+                        this.addReference(recover.until, FgramNameRole.Used, this.source.wordAfter(recover.until, untilAt, end));
+                    }
+                }
+            } else if (block is FgramOperators table) {
+                this.useTable(table);
+            } else if (block is FgramLower lower) {
+                for (template in lower.templates) {
+                    this.addReference(template.owner, FgramNameRole.Used, template.at);
+                    this.useTemplate(template, this.replacements.nameOf(template.owner), null);
+                }
+            } else if (block is FgramOperations library) {
+                for (operation in library.operations) {
+                    this.useTemplate(operation.body, "", operation);
+                }
+            }
+        }
+        for (block in this.file.blocks) {
+            if (block is FgramInclude line) {
+                this.useBindings(line);
+            }
+        }
+        FgramInclude? base = this.file.base;
+        if (base != null) {
+            this.useBindings(base);
+        }
+    }
+
+    /// `{ Condition = Calc, "if" = "when" }`: both sides are the name on the right.
+    fun useBindings(line: FgramInclude) {
+        for (binding in line.bindings) {
+            for (name in [binding.from, binding.to]) {
+                if (binding.isWord) {
+                    this.add(FgramNameKind.Word, this.replacements.wordOf(binding.to.text), FgramNameRole.Used, name.at, this.source.lengthAt(name.at));
+                } else {
+                    String full = this.replacements.nameOf(binding.to.text);
+                    this.add(if (this.declared.tokens.contains(full)) FgramNameKind.Token else FgramNameKind.Rule, full, FgramNameRole.Used, name.at, name.text.length);
+                }
+            }
+        }
+    }
+
+    fun useIn(expression: GrammarExpression) {
+        if (expression is ReferenceExpression reference) {
+            this.addReference(reference.name, FgramNameRole.Used, reference.at);
+        } else if (expression is LiteralExpression literal) {
+            this.addWord(literal.text, FgramNameRole.Used, literal.at);
+        }
+        for (part in NameCollector.innerOf(expression)) {
+            this.useIn(part);
+        }
+    }
+
+    fun useAnnotation(annotation: GrammarAnnotation, rule: String) {
+        if (annotation is DefineAnnotation define) {
+            this.useLabelAfter(define.kind, define.label, annotation.at, rule);
+        } else if (annotation is RefAnnotation reference) {
+            this.useLabelAfter(reference.kind, reference.label, annotation.at, rule);
+        } else if (annotation is NodeAnnotation node) {
+            this.useLabelAfter("outline", node.outline ?? "", annotation.at, rule);
+            this.useLabelAfter("detail", node.detail ?? "", annotation.at, rule);
+        }
+    }
+
+    /// The label after `word` in an annotation.
+    fun useLabelAfter(word: String, label: String, at: Int, rule: String) {
+        Int end = this.source.codes.length;
+        Int from = if (label == "" || word == "") -1 else this.source.wordAfter(word, at, end);
+        if (from >= 0) {
+            this.usePath([label], this.source.wordAfter(label, from + word.length, end), rule, null);
+        }
+    }
+
+    fun useTable(table: FgramOperators) {
+        for (operand in table.operands) {
+            this.addReference(operand.text, FgramNameRole.Used, operand.at);
+        }
+        for (level in table.levels) {
+            Int anchorAt = level.anchor?.at ?? -1;
+            if (level.isWord && anchorAt >= 0) {
+                this.addWord(level.anchor?.text ?? "", FgramNameRole.Used, anchorAt);
+            } else {
+                this.addReference(level.anchor?.text ?? "", FgramNameRole.Used, anchorAt);
+            }
+            for (operator_ in level.operators) {
+                this.useIn(operator_.form);
+                Template? template = operator_.template;
+                for (name in table.names) {
+                    if (template != null) {
+                        this.useTemplate(template, this.replacements.nameOf(name.text), null);
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- templates
+
+    /// In the lowering of `rule`, or in the body of `operation`.
+    fun useTemplate(template: Template, rule: String, operation: OperationDeclaration?) {
+        OperationCall? call = template.call;
+        if (call != null) {
+            this.useCall(call, rule, operation);
+            return;
+        }
+        var splice = 0;
+        for (part in template.parts) {
+            if (part is ModulePart module) {
+                this.useModule(module.written, module.at);
+                return;
+            }
+            TemplatePart written = if (part is JoinPart join) join.groups[0][0] else part;
+            List<String> path = if (written is SplicePart own) own.path else if (written is EachPart each) each.path else List<String>();
+            if (path.length > 0) {
+                Int at = this.source.spliceAt(template.bodyAt, splice);
+                this.usePath(path, this.source.wordAfter(path.join("."), at, this.source.codes.length), rule, operation);
+                splice += 1;
+            }
+        }
+    }
+
+    fun useCall(call: OperationCall, rule: String, inside: OperationDeclaration?) {
+        this.addOperation(call.fullName(), call.at);
+        for (argument in call.arguments) {
+            var at = argument.at;
+            String? name = argument.name;
+            if (name != null) {
+                this.add(FgramNameKind.Parameter, call.fullName() + "." + name, FgramNameRole.Used, at, name.length);
+                at += name.length;
+            }
+            OperationCall? inner = argument.call;
+            Template? template = argument.template;
+            if (inner != null) {
+                this.useCall(inner, rule, inside);
+            } else if (template != null) {
+                this.useTemplate(template, rule, inside);
+            } else {
+                this.usePath(argument.path, this.source.wordAfter(argument.path.join("."), at, this.source.codes.length), rule, inside);
+            }
+        }
+    }
+
+    fun addOperation(name: String, at: Int) {
+        this.add(FgramNameKind.Operation, name, FgramNameRole.Used, at, name.length).operation = this.made.operations.get(name);
+    }
+
+    /// `test`, `items.name`, `Rule.label`, the parameter of an operation, or an operation without parentheses.
+    fun usePath(path: List<String>, at: Int, rule: String, inside: OperationDeclaration?) {
+        if (at < 0) {
+            return;
+        }
+        String first = path[0];
+        if (inside != null) {
+            for (parameter in inside.parameters) {
+                if (parameter.name == first) {
+                    this.add(FgramNameKind.Parameter, inside.fullName() + "." + first, FgramNameRole.Used, at, first.length);
+                    return;
+                }
+            }
+        }
+        Map<String, List<String>>? labels = this.declared.rules.get(rule);
+        List<String> held = [];
+        if (inside == null && labels != null && labels.containsKey(first)) {
+            this.add(FgramNameKind.Label, rule + "." + first, FgramNameRole.Used, at, first.length);
+            held = labels[first];
+        } else if (this.made.operations.containsKey(path.join("."))) {
+            this.addOperation(path.join("."), at);
+            return;
+        } else if (inside == null) {
+            String full = this.replacements.nameOf(first);
+            if (!this.declared.rules.containsKey(full) && !this.declared.tokens.contains(full)) {
+                return;
+            }
+            this.addReference(first, FgramNameRole.Used, at);
+            held = [full];
+        }
+        var next = at + first.length + 1;
+        for (label in path[1:]) {
+            List<String> below = [];
+            for (name in held) {
+                Map<String, List<String>>? known = this.declared.rules.get(name);
+                if (known == null || !known.containsKey(label)) {
+                    continue;
+                }
+                this.add(FgramNameKind.Label, name + "." + label, FgramNameRole.Used, next, label.length);
+                for (one in known[label]) {
+                    below.add(one);
+                }
+            }
+            held = below;
+            next += label.length + 1;
+        }
+    }
+
+    fun useModule(path: String, at: Int) {
+        if (at >= 0) {
+            this.add(FgramNameKind.Module, getFullPath(combine(getDirectoryName(this.source.path) ?? "", path)), FgramNameRole.Used, at, this.source.lengthAt(at));
+        }
+    }
+}
