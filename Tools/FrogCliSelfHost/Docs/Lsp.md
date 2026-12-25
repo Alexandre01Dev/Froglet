@@ -107,7 +107,12 @@ In a `.fgram`:
   colours after `as`.
 
 The files of a language use its grammar as it was last saved: saving it checks again those that are open, and the programs that
-include one. A grammar that is refused shows its error in them, and their names stay known by the last that was not.
+include one. A grammar that is refused shows its error in them, and their names stay known by the last that was not. A language
+that `project.pad` starts to name is served in the files already open.
+
+When a file has a mistake above the caret, completion there depends on the grammar: with `recover` the lines above are left as
+they are, without it nothing below the mistake is known. The template check reads Froglet's syntax only: a wrong type in a template
+shows in the files that use it.
 
 ### When a file changes
 

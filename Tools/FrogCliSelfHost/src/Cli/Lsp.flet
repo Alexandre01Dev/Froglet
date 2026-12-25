@@ -569,6 +569,37 @@ export class LspServer {
                 this.markStale(doc);
             }
         }
+        if (endsWithIgnoreCase(path, ".pad")) {
+            this.languagesChanged();
+        }
+    }
+
+    /// A project may name other languages: the open files that are of one now are checked, and those that are of none any more have
+    /// no diagnostics.
+    fun languagesChanged() {
+        this.workspace.startTurn();
+        for (uri in this.documents) {
+            LspDocument doc = this.documents[uri];
+            if (isFrogletSource(doc.path) || isGrammar(doc.path)) {
+                continue;
+            }
+            if (this.isChecked(doc.path)) {
+                if (doc.observed.length == 0) {
+                    this.markStale(doc);
+                }
+            } else if (doc.observed.length > 0) {
+                doc.observed = List<Observation>();
+                this.notify("textDocument/publishDiagnostics", jsonObject([stringField("uri", doc.uri), intField("version", doc.version), jsonField("diagnostics", "[]")]));
+            }
+        }
+        this.followLanguages();
+    }
+
+    /// The colours of the files of a language, which the editor asks for only when a file changes.
+    fun refreshColours() {
+        if (this.canRefresh) {
+            this.request("workspace/semanticTokens/refresh", "null");
+        }
     }
 
     /// The diagnostics of an open page, style sheet or MOSS sheet, from the compiler's own reader: a MOSS sheet always,
@@ -804,8 +835,14 @@ export class LspServer {
                 this.markAllDirty();
             } else if (method == "workspace/didChangeWatchedFiles") {
                 this.workspace.forgetProjectFiles();
+                var isColoured = false;
                 for (change in arrayMember(params, "changes")) {
-                    this.fileChanged(this.pathOf(stringMember(change, "uri") ?? ""));
+                    String path = this.pathOf(stringMember(change, "uri") ?? "");
+                    this.fileChanged(path);
+                    isColoured = isColoured || isGrammar(path);
+                }
+                if (isColoured) {
+                    this.refreshColours();
                 }
             }
         } catch (error: Error) {
@@ -1111,9 +1148,8 @@ export class LspServer {
                 this.markStale(one);
             }
         }
-        if (isGrammar(doc.path) && this.canRefresh) {
-            // The colours of the files of its language, which the editor asks for only when a file changes.
-            this.request("workspace/semanticTokens/refresh", "null");
+        if (isGrammar(doc.path)) {
+            this.refreshColours();
         }
     }
 

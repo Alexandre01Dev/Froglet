@@ -1582,6 +1582,21 @@ def check_grammars(c, frog, work):
     check_grammar_files(c, program)
     program.client.stop()
 
+    # A project that names its languages after their files are open.
+    pad = 'project shop {\n    include std\n%s}\n'
+    program = Program(frog, work, "named", {"project.pad": pad % "", "tale.fgram": TALE_FGRAM, "inn.tale": INN.replace("+ guest", "+ gest")}, {
+        "workspace": {"didChangeWatchedFiles": {"dynamicRegistration": True}}})
+    program.open("inn.tale")
+    h = program.hover("inn.tale", "inn(guest", 0, 1)
+    program.write("project.pad", pad % '    languages {\n        tale = "tale.fgram"\n    }\n')
+    d = program.errors("inn.tale", program.tell("project.pad", 2))
+    c.check("a language named in project.pad while a file of it is open: the file is checked", h == "" and d == ["FLET1202"] and "fun inn(" in program.hover("inn.tale", "inn(guest", 0, 1), (h, d))
+    c.check("and its files are watched", ",tale" in json.dumps([r["params"] for r in program.client.server_requests if r["method"] == "client/registerCapability"]))
+    program.write("project.pad", pad % "")
+    d = program.errors("inn.tale", program.tell("project.pad", 2))
+    c.check("and no longer named: no diagnostic is left", d == [], d)
+    program.client.stop()
+
     # A language installed with frog, which no project names.
     corpus = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "Editors", "Languages", "dialogue", "corpus")
     program = Program(frog, work, "installed", {"tavern.dlg": read_text(os.path.join(corpus, "tavern.dlg")),
@@ -1655,6 +1670,11 @@ def check_grammar_files(c, program):
     d = [program.shown("prices.till", since), program.shown("main.flet", since)]
     c.check("saved: they are checked again, and the program that includes one", None not in d and [e[:3] for e in d[0]] == [("FLW1002", 8, "give")] and d[1][0][:3] == ("FLW1002", 1, '"prices.till"'), d)
     c.check("saved: the editor asks for the colours again", "workspace/semanticTokens/refresh" in [r["method"] for r in program.client.server_requests])
+    program.edit("till.fgram", TILL_FGRAM.replace("Add / Value", "Add / Vlaue"))
+    d = program.shown("prices.till", program.save("till.fgram"))
+    h = program.hover("prices.till", "extra\n", 0, 1)
+    c.check("saved with a mistake: said in the files of its language, whose names are still known", d is not None and [e[0] for e in d] == ["FLW1000"] and "Vlaue" in d[0][3]
+            and "parameter extra: Int" in h, (d, h))
     program.edit("till.fgram", TILL_FGRAM)
     since = program.save("till.fgram")
     d = [program.errors("prices.till", since), program.errors("main.flet", since)]
