@@ -1909,6 +1909,11 @@ operations own { negate(n: Expression): Expression = "(-{n})" }
                          ("say one < one |", {"+", "as", "is", "of", ",", ";"}), ("say one of |", {"size"})]:
         items = labels(program.complete("sample.calc", line))
         c.check("completion with words, operators, a cut and a list separator: " + line, set(items) == wanted, items)
+    program.open("other.fgram")
+    program.edit("other.fgram", 'language other { }\ninclude "flet-if.fgram"\n')
+    hits = program.ask("definition", "other.fgram", "flet-if.fgram", delta=3) or []
+    c.check("a shipped short name opens its source in the family folder",
+            len(hits) == 1 and hits[0]["uri"].endswith("/Bundled/froglet.grammar/froglet/statements/flet-if.fgram"), hits)
     program.client.stop()
 
 

@@ -314,6 +314,10 @@ include "statements.fgram" without "flet-while.fgram", "flet-for.fgram"
 - The path is relative to the including file, written with `/`, and stays inside the project's folder (the language's own
   folder for a language with a manifest). When no such file exists, a plain file name is that of a piece shipped with
   frog (`Tools/FletSelfHost/Bundled/froglet.grammar/`); a shipped piece includes only shipped ones.
+  The folder holds `core.fgram`, `froglet.fgram`, `fletx.fgram` and `moss.fgram` at its root. The other files are
+  grouped by language and family. Inside that tree, use relative paths so the grammar also reads directly from disk.
+  Keep each file name unique: both assemblers publish `froglet/statements/flet-if.fgram` as `flet-if.fgram` for
+  `include` and `without`, and keep the path for Go to Definition.
 - Between braces, `Name = Name` replaces the name of a rule or a token, and `"word" = "word"` the text that a token
   reads, in that file and in all it includes. Labels are not replaced. A word replaced this way is written, where no
   template says otherwise, as the piece's own: `when` lowers to `if`. It is no name of the author's, so `FLW1103` does

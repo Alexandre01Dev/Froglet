@@ -36,7 +36,16 @@ cp -R "$root/Tools/FletSelfHost/Bundled/interop.typescript/front" "$out/TypeScri
 
 # 1c. The pieces of grammar shipped with frog (Bundled/froglet.grammar/), as texts, in place of the module that holds none.
 (
-    export LC_ALL=C # Sort the glob independently of the build machine's locale.
+    export LC_ALL=C
+    cd "$root/Tools/FletSelfHost/Bundled/froglet.grammar"
+    # The public key is the basename. Sort by that key, regardless of the family folder.
+    files=$(find . -name '.*' ! -name . -prune -o -type f -name '*.fgram' -print0 |
+        while IFS= read -r -d '' piece; do
+            if [[ $piece = *$'\t'* || $piece = *$'\n'* ]]; then echo "Invalid grammar path: $piece" >&2; exit 1; fi
+            printf '%s\t%s\n' "${piece##*/}" "${piece#./}"
+        done | sort)
+    previous=""
+    paths=""
     piece_string() {
         local text=$1
         text=${text//$'\r\n'/$'\n'}
@@ -51,16 +60,22 @@ cp -R "$root/Tools/FletSelfHost/Bundled/interop.typescript/front" "$out/TypeScri
     names=""
     echo "/// The text of the piece \`name\` (\`flet-if.fgram\`), or null."
     echo "export fun shippedPiece(name: String): String? {"
-    for piece in "$root"/Tools/FletSelfHost/Bundled/froglet.grammar/*.fgram; do
-        [ -f "$piece" ] || continue
-        name=$(piece_string "${piece##*/}")
+    while IFS=$'\t' read -r key piece; do
+        if [ "$key" = "$previous" ]; then echo "Duplicate grammar piece: $key" >&2; exit 1; fi
+        previous=$key
+        name=$(piece_string "$key")
+        paths+="    if (name == $name) { return $(piece_string "$piece"); }"$'\n'
         names="$names${names:+, }$name"
         printf '    if (name == %s) {\n        return ' "$name"
         text=$(cat "$piece" && printf .) # Keep any final newlines through command substitution.
         text=${text%.}
         piece_string "${text#$'\xef\xbb\xbf'}"
         printf ';\n    }\n'
-    done
+    done <<< "$files"
+    echo "    return null;"
+    echo "}"
+    echo "export fun shippedPiecePath(name: String): String? {"
+    printf '%s' "$paths"
     echo "    return null;"
     echo "}"
     echo "/// The names of the pieces, sorted."

@@ -34,17 +34,21 @@ else
 fi
 
 cat > "$work/src/main.flet" <<'FLET'
-import Workbench.ShippedPieces.{shippedPiece, shippedPieceNames};
+import Workbench.ShippedPieces.{shippedPiece, shippedPieceNames, shippedPiecePath};
 for (name in shippedPieceNames()) {
     print(name);
+    print(shippedPiecePath(name) ?? "missing path");
     print(shippedPiece(name) ?? "missing piece");
 }
-if (shippedPiece("missing.fgram") != null || shippedPiece("ignored.txt") != null) { print("unexpected piece"); }
+if (shippedPiecePath("missing.fgram") != null || shippedPiece("missing.fgram") != null || shippedPiece("ignored.txt") != null) { print("unexpected piece"); }
 FLET
 (
     export LC_ALL=C
-    for file in "$work/$pieces"/*.fgram; do
-        printf '%s\n' "${file##*/}"
+    cd "$work/$pieces"
+    find . -type f -name '*.fgram' | while IFS= read -r file; do
+        printf '%s\t%s\n' "${file##*/}" "${file#./}"
+    done | sort | while IFS=$'\t' read -r name file; do
+        printf '%s\n%s\n' "$name" "$file"
         if [ "${file##*/}" = "$fixture" ]; then printf '%s\n\nend' "$line"
         else tr -d '\r' < "$file"; fi
         printf '\n'
@@ -52,4 +56,8 @@ FLET
 ) > "$work/expected"
 $frog "$work/src/main.flet" | sed $'s/\r$//' > "$work/got"
 diff -u "$work/expected" "$work/got"
+# Two folders cannot publish the same short name.
+cp "$work/$pieces/core.fgram" "$work/$pieces/froglet/core.fgram"
+if bash "$work/$cli/assemble.sh" "$work/duplicate" 2> "$work/error"; then exit 1; fi
+grep -q 'Duplicate grammar piece: core.fgram' "$work/error"
 echo "Shipped pieces: ok"

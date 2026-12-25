@@ -17,7 +17,7 @@ cache=${FROG_HOSTED_CACHE:-/tmp/frog-hosted-$(id -un)}
 src=$cache/src
 stamp=$cache/assembled
 newest=$(find "$root/Tools/FletSelfHost" "$root/Tools/FrogCliSelfHost/src" "$root/Tools/Ccmel/src" "$root/Tools/FletLlvm" \
-    \( -name '*.flet' -o -path '*/Bundled/froglet.grammar' -o -path '*/Bundled/froglet.grammar/*.fgram' \) \
+    \( -name '*.flet' -o -path '*/Bundled/froglet.grammar' -o -path '*/Bundled/froglet.grammar/*' \) \
     -newer "$stamp" -print -quit 2>/dev/null)
 if [ ! -f "$stamp" ] || [ "$root/Tools/FrogCliSelfHost/assemble.sh" -nt "$stamp" ] || [ -n "$newest" ]; then
     mkdir -p "$cache"
