@@ -109,9 +109,7 @@ class Prover {
         Bool parses = tree.diagnostics.length == 0;
         Bool reads = root != null;
         String said = "";
-        var names = 0;
         for (item in document.diagnostics) {
-            if (item.code == "FLW1103") { names += 1; continue; }
             reads = false;
             if (said == "") { said = item.code + " " + placeOf(source, item.span.start) + " " + flat(item.message); }
         }
@@ -122,7 +120,7 @@ class Prover {
         List<Int> parsed = this.listParsed(source, tree);
         String? difference = this.compare(source, parsed, this.listRead(source, root as CstNode, tokens));
         if (difference != null) { return Verdict("T", difference); }
-        if (lower && names == 0 && (document.froglet ?? "") != source.toString()) { return Verdict("L", "the text lowered is another"); }
+        if (lower && document.froglet != source.toString()) { return Verdict("L", "the text lowered is another"); }
         return Verdict("=", "${parsed.length}");
     }
 
