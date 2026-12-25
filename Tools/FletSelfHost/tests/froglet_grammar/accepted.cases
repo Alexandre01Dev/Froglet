@@ -281,6 +281,12 @@ fun f() {
     var y = await if (a) b else c
     await task
 }
+==== await with parentheses
+await (task)
+var x = await (load(a, b))?
+await (a, b) -> a + b
+obj.await(a, b)
+for item in await (load()) { }
 ==== calls
 f(1, a: 2, on: 3)
 f(

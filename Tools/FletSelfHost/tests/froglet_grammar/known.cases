@@ -24,8 +24,6 @@ var a = "${f(b,
     c)}"
 ==== A FLET1101: a child block inside a condition (a rule read in a context)
 if (f() { g() }) { }
-==== A FLET1103: await and two values (no cut yet: `await` is read again as a function)
-await (a, b)
 ==== A FLET1108: a field modifier twice, not side by side (the same)
 class A {
     readonly private readonly var x: Int = 1

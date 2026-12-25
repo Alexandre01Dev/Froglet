@@ -2,13 +2,14 @@
 needs Primary, Suffix
 
 tokens {
-    keywords "?" "." "{"
+    keywords "?" "." "{" "("
     words "await" as keyword
 }
 rules {
     Operand /= AwaitPostfix
     // `await load()?`: the `?` is for what was waited for.
     AwaitPostfix = Await Suffix*
-    Await = "await" !("." / "{") value:(Await / AwaitedPostfix)
+    // A `(` starts the operand. Without the cut, `await (a, b)` would be tried again as a call.
+    Await = "await" (&"(" ^ value:AwaitedPostfix / !("." / "{") value:(Await / AwaitedPostfix))
     AwaitedPostfix = Primary (!"?" Suffix)*
 }

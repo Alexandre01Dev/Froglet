@@ -147,6 +147,12 @@ print(a)
 fun f() { }
 ==== await and a sign
 await a = 1
+==== await and two values
+await (a, b)
+==== await without an operand
+var x = await()
+==== await and two values before a block
+for item in await (a, b) { }
 ==== a field modifier twice
 class A {
     private private var x: Int = 1
