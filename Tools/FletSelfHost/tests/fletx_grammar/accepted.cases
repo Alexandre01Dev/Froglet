@@ -29,6 +29,9 @@ const b = <p title={t} class={s.item(selected: x)} style={{ "color": c }}>{f({ a
 const a = <button onClick={fun(e: Event) { count += 1; }} onEvent("my-event", save) onPointerMove={
     move
 }>Go</button>
+const b = <button onEvent("my-event",
+    save
+)/>
 ==== components
 const a = <Card/>
 const b = <ui.Button label="Save" wide size={2} icon='x'/>
@@ -46,7 +49,9 @@ const a = <p>{if (ready) <b>yes</b>}{if (ready) "a" else "b"}{
 }</p>
 ==== for in markup
 const a = <ul>{for (x in xs) <li>{x}</li>}{for (i in 0..10 step 2) key(i) <li/>}{for (x in f(xs))
-    key (x.id)
+    key (
+        x.id
+    )
     Row(x)
 }{for (x in xs) key(x) if (x > 1) (<b/>) else (<i/>)}</ul>
 ==== states
@@ -63,12 +68,15 @@ export fun App(): Node {
 var state = 1
 var effect = state
 effect(state)
+==== without a value, a variable whose type is `state`
+state count
 ==== stores
 store {
     rows: List<Row> = []; open: Bool = false,
     chosen: String? = null
 }
 store { }
+store { a: Int = 1 }
 store var x: Int = 0
 ==== less
 var a = List<Int>()

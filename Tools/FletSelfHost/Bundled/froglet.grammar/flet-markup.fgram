@@ -3,7 +3,7 @@
 needs Expression, NEWLINE, STRING
 
 tokens {
-    token ELEMENT_OPEN = /<[a-z][A-Za-z0-9_:-]*/ not before /[.]/ as type push element
+    token ELEMENT_OPEN = /<[a-z][A-Za-z0-9_:-]*/ as type push element
     token COMPONENT_OPEN = /<([A-Z][A-Za-z0-9_]*|[a-z][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*)(\.[A-Za-z_][A-Za-z0-9_]*)*/ as class push component
     keywords "," ")" "}"
 }
@@ -33,7 +33,7 @@ mode component {
 }
 // Between two tags. The `<` of a closing tag leaves this mode, and the rest of it the mode of the tag.
 mode content {
-    token ELEMENT_OPEN = /<[a-z][A-Za-z0-9_:-]*/ not before /[.]/ as type push element
+    token ELEMENT_OPEN = /<[a-z][A-Za-z0-9_:-]*/ as type push element
     token COMPONENT_OPEN = /<([A-Z][A-Za-z0-9_]*|[a-z][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*)(\.[A-Za-z_][A-Za-z0-9_]*)*/ as class push component
     token CONTENT_END = /</ not before /[^\/]/ pop
     token VALUE_OPEN = "{" push default until "}"

@@ -9,3 +9,35 @@ const a = <p>a < b</p>
 const a = <p>&copy;</p>
 ==== a fragment
 const a = <>text</>
+==== a closing tag cut in two
+const a = <p>text< /p>
+==== a component's name cut short
+const a = <ui. label="a"/>
+==== a listener without its event
+const a = <p onEvent(save)/>
+==== an attribute without its value
+const a = <p class=/>
+==== a value without its braces
+const a = <p class=name/>
+==== an empty value
+const a = <p class={}/>
+==== an event with a text
+const a = <p onClick="save"/>
+==== an event alone
+const a = <p onClick/>
+==== an if without its test
+const a = <p>{if ready <b/>}</p>
+==== an if that shows nothing
+const a = <p>{if (ready)}</p>
+==== a for without its name
+const a = <p>{for (names) <b/>}</p>
+==== a for that shows nothing
+const a = <p>{for (x in xs)}</p>
+==== a derived without its value
+derived count: Int
+==== an effect left open
+effect { f()
+==== a store without types
+store { a = 1 }
+==== a store field without its value
+store { a: Int }
