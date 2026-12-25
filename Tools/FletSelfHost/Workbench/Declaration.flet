@@ -161,6 +161,15 @@ export class RepeatExpression extends GrammarExpression {
     }
 }
 
+/// What follows a `^`, the last item of its sequence: when it fails, no other alternative is tried.
+export class CutExpression extends GrammarExpression {
+    var item: GrammarExpression;
+
+    init(item: GrammarExpression) {
+        this.item = item;
+    }
+}
+
 /// `&e` (positive) or `!e`.
 export class LookaheadExpression extends GrammarExpression {
     var item: GrammarExpression;

@@ -1,6 +1,6 @@
 // The checks of Froglet.Workbench/FgramReader.cs, on what a grammar and the files it reads declare together
 // (Workbench/FgramAssembler.flet).
-import Workbench.Declaration.{LanguageDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, SplicePart, EachPart};
+import Workbench.Declaration.{LanguageDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, SplicePart, EachPart};
 import Workbench.FgramReader.{FgramProblem, FgramLimits, FgramOperators, RecoverLine, problemIn};
 import Workbench.FgramSource.{FgramSource};
 import Host.Files.{readAllText};
@@ -284,6 +284,8 @@ export class FgramChecks {
             this.collectLeftmost(lookahead.item, found);
         } else if (expression is LabeledExpression labeled) {
             this.collectLeftmost(labeled.item, found);
+        } else if (expression is CutExpression rest) {
+            this.collectLeftmost(rest.item, found);
         } else if (expression is OperatorsExpression table) {
             this.collectLeftmost(table.operand, found);
             for (operator_ in table.operators) {
@@ -346,6 +348,9 @@ export class FgramChecks {
         if (expression is LabeledExpression labeled) {
             return FgramChecks.nullableGiven(labeled.item, nullableRules);
         }
+        if (expression is CutExpression rest) {
+            return FgramChecks.nullableGiven(rest.item, nullableRules);
+        }
         if (expression is ReferenceExpression reference) {
             return nullableRules.contains(reference.name);
         }
@@ -372,6 +377,8 @@ export class FgramChecks {
             FgramChecks.collectExpressions(lookahead.item, all);
         } else if (expression is LabeledExpression labeled) {
             FgramChecks.collectExpressions(labeled.item, all);
+        } else if (expression is CutExpression rest) {
+            FgramChecks.collectExpressions(rest.item, all);
         } else if (expression is OperatorsExpression table) {
             FgramChecks.collectExpressions(table.operand, all);
         }
@@ -399,6 +406,8 @@ export class FgramChecks {
             FgramChecks.collectLabels(repetition.item, labels);
         } else if (expression is LookaheadExpression lookahead) {
             FgramChecks.collectLabels(lookahead.item, labels);
+        } else if (expression is CutExpression rest) {
+            FgramChecks.collectLabels(rest.item, labels);
         }
     }
 }

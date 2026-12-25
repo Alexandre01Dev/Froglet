@@ -4,7 +4,7 @@
 // - Left out: the terminals tried at each token (ExpectedTerminal, Tried), read by an editor's completion only, and
 //   with them the `recover` flag, always true here.
 // - The label is not a parameter of a rule's parse, which never read it.
-import Workbench.Declaration.{LanguageDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, OperatorIndex};
+import Workbench.Declaration.{LanguageDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, OperatorIndex};
 import Workbench.Operators.{mergedOperators};
 import Workbench.WorkbenchLexer.{WorkbenchToken, WorkbenchTokenKind, WorkbenchDiagnostic, WorkbenchCodes};
 import Workbench.TextTools.{replaceLineEndings, splitAt};
@@ -60,7 +60,7 @@ export class CstNode {
     }
 }
 
-/// What a rule matched at a token: where it ends (-1: nowhere) and its node.
+/// What a rule matched at a token: where it ends (-1: nowhere; -2: nowhere, and a `^` was passed) and its node.
 class RuleMatch {
     var end: Int = 0;
     var node: CstNode? = null;
@@ -87,6 +87,17 @@ class PendingOperator {
     }
 }
 
+/// Where a rule failed after a `^`, and what was expected there.
+class CutError {
+    var farthest: Int = 0;
+    var expected: Set<String>;
+
+    init(farthest: Int, expected: Set<String>) {
+        this.farthest = farthest;
+        this.expected = expected;
+    }
+}
+
 /// The packrat PEG parser of a declaration: ordered choice, memoised rules, labels, the farthest failure's expected
 /// tokens as the error, declared recovery inside repetitions.
 export class WorkbenchParser {
@@ -110,6 +121,9 @@ export class WorkbenchParser {
     var recovered: Map<Int, WorkbenchDiagnostic> = {};
     /// Where an operator that does not follow itself does, `a < b < c`: its text and the operator before it.
     var unchained: Map<Int, String> = {};
+    /// By rule and place, for the rules that failed after a `^`: tried again there, they fail with the same error.
+    var cutErrors: Map<String, CutError> = {};
+    var isReplaying: Bool = false;
 
     init(language: LanguageDeclaration, tokens: List<WorkbenchToken>, diagnostics: List<WorkbenchDiagnostic>) {
         this.language = language;
@@ -250,6 +264,11 @@ export class WorkbenchParser {
         }
         RuleMatch? before = known.get(position);
         if (before != null) {
+            if (before.end == -2) {
+                CutError error = this.cutErrors["${name}\n${position}"];
+                this.farthest = error.farthest;
+                this.farthestExpected = WorkbenchParser.copyOf(error.expected);
+            }
             return before;
         }
         this.depth += 1;
@@ -261,12 +280,22 @@ export class WorkbenchParser {
         List<CstElement> children = [];
         Int end = this.evaluate(this.language.rules[name].body, position, children, null);
         this.depth -= 1;
-        RuleMatch result = RuleMatch(-1, null);
+        RuleMatch result = RuleMatch(end, null);
         if (end >= 0) {
             result = RuleMatch(end, this.newNode(name, this.spanOf(position, end), children, false));
+        } else if (end == -2) {
+            this.cutErrors["${name}\n${position}"] = CutError(this.farthest, WorkbenchParser.copyOf(this.farthestExpected));
         }
         known[position] = result;
         return result;
+    }
+
+    static fun copyOf(names: Set<String>): Set<String> {
+        Set<String> copy = Set<String>();
+        for (name in names) {
+            copy.add(name);
+        }
+        return copy;
     }
 
     fun newNode(rule: String, span: TextSpan, children: List<CstElement>, isError: Bool): CstNode {
@@ -282,7 +311,8 @@ export class WorkbenchParser {
         return TextSpan.fromBounds(this.tokens[startToken].span.start, this.tokens[endToken - 1].span.end());
     }
 
-    /// Matches `expression` at token `position`; the token after the match, or -1.
+    /// Matches `expression` at token `position`: the token after the match, -1, or -2 when it failed after a `^`, which
+    /// ends the choices around it up to a repetition, an optional part or a lookahead.
     fun evaluate(expression: GrammarExpression, position: Int, output: List<CstElement>, label: String?): Int {
         if (this.tooDeep) {
             return -1;
@@ -337,6 +367,9 @@ export class WorkbenchParser {
                     return end;
                 }
                 WorkbenchParser.dropFrom(output, mark);
+                if (end == -2) {
+                    return -2;
+                }
             }
             return -1;
         }
@@ -350,6 +383,9 @@ export class WorkbenchParser {
             List<CstElement> unused = [];
             Int end = this.evaluate(lookahead.item, position, unused, label);
             return if ((end >= 0) == lookahead.positive) position else -1;
+        }
+        if (expression is CutExpression rest) {
+            return this.matchCut(rest, position, output, label);
         }
         if (expression is OperatorsExpression table) {
             return this.matchOperators(table, 0, position, output);
@@ -370,12 +406,12 @@ export class WorkbenchParser {
         return if (named == null) read else if (read == null) named else mergedOperators(named, read);
     }
 
-    /// Reads operands and the operators of `least` or tighter between them: the token after them, or -1. Adds one element,
+    /// Reads operands and the operators of `least` or tighter between them: the token after them, -1 or -2. Adds one element,
     /// the operand or the node of the operator applied last. A chain of any length nests no call.
     fun matchOperators(table: OperatorsExpression, least: Int, position: Int, output: List<CstElement>): Int {
         var current = this.matchOperand(table, position, output);
         if (current < 0) {
-            return -1;
+            return current;
         }
         List<OperatorDeclaration>? first = this.startedBy(table.following, current);
         if (first == null) {
@@ -395,6 +431,9 @@ export class WorkbenchParser {
                 }
                 List<CstElement> children = [];
                 Int end = this.evaluate(operator_.form, current, children, null);
+                if (end == -2) {
+                    return -2;
+                }
                 if (end <= current) {
                     continue;
                 }
@@ -402,6 +441,9 @@ export class WorkbenchParser {
                 List<CstElement> right = [];
                 if (operator_.fixity != OperatorFixity.Suffix) {
                     end = this.matchOperand(table, end, right);
+                    if (end == -2) {
+                        return -2;
+                    }
                     if (end < 0) {
                         continue;
                     }
@@ -490,6 +532,8 @@ export class WorkbenchParser {
                 RuleMatch match = this.matchPrefix(table, position);
                 if (match.end >= 0) {
                     output.add(CstElement(null, match.node, -1));
+                }
+                if (match.end != -1) {
                     return match.end;
                 }
             }
@@ -517,11 +561,14 @@ export class WorkbenchParser {
             }
             List<CstElement> children = [];
             Int end = this.evaluate(operator_.form, position, children, null);
-            if (end <= position) {
-                continue;
+            if (end > position) {
+                end = this.matchOperators(table, operator_.level + 1, end, children);
             }
-            end = this.matchOperators(table, operator_.level + 1, end, children);
-            if (end >= 0) {
+            if (end == -2) {
+                result = RuleMatch(-2, null);
+                break;
+            }
+            if (end > position) {
                 children[children.length - 1].label = "value";
                 result = RuleMatch(end, this.newNode(operator_.name, this.spanOf(position, end), children, false));
                 break;
@@ -559,10 +606,34 @@ export class WorkbenchParser {
             }
             if (current < 0) {
                 WorkbenchParser.dropFrom(output, mark);
-                return -1;
+                return current;
             }
         }
         return current;
+    }
+
+    /// What follows a `^`. Its error is the one of the text, not what an alternative tried before found further on.
+    fun matchCut(rest: CutExpression, position: Int, output: List<CstElement>, label: String?): Int {
+        Int savedFarthest = this.farthest;
+        Set<String> savedExpected = this.farthestExpected;
+        this.farthest = -1;
+        this.farthestExpected = Set<String>();
+        Int end = this.evaluate(rest.item, position, output, label);
+        if (end >= 0) {
+            this.mergeFarthest(savedFarthest, savedExpected);
+            return end;
+        }
+        if (savedFarthest > this.farthest && !this.isReplaying) {
+            // A rule that had failed here before says so without telling where: match again, remembering nothing.
+            Map<String, Map<Int, RuleMatch>> known = this.ruleMatches;
+            this.ruleMatches = Map<String, Map<Int, RuleMatch>>();
+            this.isReplaying = true;
+            List<CstElement> unused = [];
+            this.evaluate(rest.item, position, unused, label);
+            this.isReplaying = false;
+            this.ruleMatches = known;
+        }
+        return -2;
     }
 
     fun matchTerminal(position: Int, terminal: String, isLiteral: Bool, output: List<CstElement>, label: String?): Int {
@@ -610,7 +681,9 @@ export class WorkbenchParser {
             Int end = this.evaluate(repetition.item, current, output, label);
             Int localFarthest = this.farthest;
             Set<String> localExpected = this.farthestExpected;
-            this.mergeFarthest(savedFarthest, savedExpected);
+            if (end != -2) {
+                this.mergeFarthest(savedFarthest, savedExpected);
+            }
 
             if (end >= 0 && end > current) {
                 current = end;

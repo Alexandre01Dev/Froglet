@@ -6,7 +6,7 @@
 // - Left out: FgramSourceIndex, the exact ranges a visual editor reads.
 // - The few regular expressions the C# reads names and splices with are written out (GAPS.md §37).
 // - Not in the C#: `include`, `needs`, `extends` and `Rule /= …`.
-import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorFixity, GrammarAnnotation, ScopeAnnotation, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, TemplatePart, TextPart, SplicePart, EachPart};
+import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorFixity, GrammarAnnotation, ScopeAnnotation, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, TemplatePart, TextPart, SplicePart, EachPart};
 import Workbench.Pattern.{readPattern, PatternReading, Pattern};
 import Workbench.FgramSource.{FgramSource};
 import Workbench.TextTools.{isWhiteSpace, isAsciiLetter, isNameCode, isPlainName, trimmed, replaceLineEndings, splitAt};
@@ -1011,11 +1011,19 @@ class FgramReader {
         return ChoiceExpression(alternatives);
     }
 
-    fun parseSequence(): GrammarExpression {
+    fun parseSequence(isCut: Bool = false): GrammarExpression {
         List<GrammarExpression> items = [];
         while (true) {
             this.skipSpace();
             Int code = this.current();
+            if (code == 94) {
+                if (items.length == 0 || isCut) {
+                    throw this.stopAt(this.position, if (isCut) "one ^ is enough: it holds for all that follows" else "a ^ stands after what tells this form from the others");
+                }
+                this.position += 1;
+                items.add(CutExpression(this.parseSequence(true)));
+                break;
+            }
             // / ) } @
             if (this.atEnd() || code == 47 || code == 41 || code == 125 || code == 64) {
                 break;
