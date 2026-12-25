@@ -677,7 +677,7 @@ export class LspServer {
         ParsedFile? holder = target.item?.file;
         if (d != null && holder != null && holder.lowered != null) {
             LanguageRename made = LanguageRename();
-            renameWord(holder, d, newName, this.filesFor(doc), this.workspace, made);
+            renameWord(holder, d, newName, true, this.filesFor(doc), this.workspace, made);
             return if (made.problem != null) this.fail(-32803, made.problem ?? "") else this.workspaceEdit(made.edits);
         }
         return this.workspaceEdit(renameEdits(file, target, newName, this.filesFor(doc), this.workspace));
@@ -1305,7 +1305,7 @@ export class LspServer {
         if (isGrammar(doc.path)) {
             doc.isStale = false;
             this.workspace.startTurn();
-            this.notify("textDocument/publishDiagnostics", jsonObject([stringField("uri", doc.uri), intField("version", doc.version), jsonField("diagnostics", jsonArray(grammarDiagnostics(this.grammarOf(doc), doc.path)))]));
+            this.notify("textDocument/publishDiagnostics", jsonObject([stringField("uri", doc.uri), intField("version", doc.version), jsonField("diagnostics", jsonArray(grammarDiagnostics(this.grammarOf(doc), doc.path, this.showWarnings)))]));
             return;
         }
         if (this.host == null) {
@@ -1387,7 +1387,7 @@ export class LspServer {
         SourceText? grammar = if (language == null || language.grammar.language != null || language.grammarPath == "") null else sourceOf(language.grammarPath);
         if (language != null && grammar != null) {
             // The grammar is refused: what is wrong is shown in it, for who has not opened it.
-            elsewhere[this.uriOfPath(language.grammarPath)] = grammarDiagnostics(readIndex(grammar), language.grammarPath);
+            elsewhere[this.uriOfPath(language.grammarPath)] = grammarDiagnostics(readIndex(grammar), language.grammarPath, this.showWarnings);
         }
         this.keepFound(doc.uri, elsewhere);
         this.checkOpenSheets();

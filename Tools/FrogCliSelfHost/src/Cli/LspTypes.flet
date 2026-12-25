@@ -368,6 +368,14 @@ export fun broughtName(file: ParsedFile, name: String, workspace: LspWorkspace):
             return found;
         }
     }
+    for (one in modulesNamedBy(file, workspace)) {
+        // The enums of a language with a grammar are known everywhere in a program that includes its file.
+        ParsedFile? module = one.module;
+        MemberItem? found = if (module == null || module.lowered == null) null else offeredBy(module, name);
+        if (found != null && found.declaration?.kind == DeclarationKind.Enum) {
+            return found;
+        }
+    }
     LibraryEntry? entry = workspace.qualifiedFunctions.get("std." + name);
     return if (entry == null) null else libraryItem(entry, 3);
 }

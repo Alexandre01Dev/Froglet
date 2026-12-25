@@ -50,6 +50,8 @@ export class Completions {
     var items: List<String> = [];
     /// Null for Froglet.
     var filter: NameFilter? = null;
+    /// Whether the text is Froglet that a grammar made: the names that start with two underscores are its own.
+    var isMade = false;
     var seen: Map<String, Bool> = {};
     /// How the editor shows a name that cannot be used struck out: 1 a tag, 2 the older `deprecated`, 0 not at all.
     var strikes: Int = 0;
@@ -57,7 +59,7 @@ export class Completions {
     var isCut = false;
 
     fun add(label: String, kind: Int, detail: String?, documentation: String?, sortText: String?) {
-        if (label.length == 0 || !(this.filter?.takes(label) ?? true)) {
+        if (label.length == 0 || !(this.filter?.takes(label) ?? true) || (this.isMade && label.startsWith("__"))) {
             return;
         }
         String key = str(kind) + ":" + label;
@@ -212,6 +214,7 @@ export fun isCompletionWanted(text: String, offset: Int, trigger: String): Bool 
 export fun completionJson(file: ParsedFile, offset: Int, workspace: LspWorkspace, asked: CompletionAsked): String {
     Completions found = Completions();
     found.strikes = asked.strikes;
+    found.isMade = file.generatedFrom != null;
     String text = file.text;
     Int at = if (offset > text.length) text.length else offset;
     Int start = wordStart(text, at);
@@ -270,6 +273,10 @@ export fun completionJson(file: ParsedFile, offset: Int, workspace: LspWorkspace
 /// that language stands: the members of what is before it, the types, or the names in scope.
 export fun namesAt(file: ParsedFile, start: Int, workspace: LspWorkspace, found: Completions) {
     String text = file.text;
+    if (codeContext(text, start) != 0) {
+        // The template writes it in a text.
+        return;
+    }
     if (previousCharacter(text, start) == ".") {
         Receiver? receiver = receiverBeforeDot(file, previousCharacterAt(text, start), workspace);
         found.members(if (receiver == null) membersBefore(file, start, workspace) else membersOfReceiver(file, receiver, workspace), workspace, "0", "");

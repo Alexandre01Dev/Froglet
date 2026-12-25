@@ -213,6 +213,8 @@ export class FgramSplice {
     /// `each`, `sep`, `or`, `escape`, `pascal`…, and the type that is checked.
     var words: List<FgramToken> = [];
     var type: FgramToken? = null;
+    /// What is quoted: `sep ", "`.
+    var texts: List<TextSpan> = [];
 
     init(span: TextSpan) {
         this.span = span;
@@ -652,6 +654,7 @@ class FgramIndexer {
 
     fun readSplice(item: FgramItem, splice: FgramSplice, text: DecodedText, start: Int, end: Int) {
         var quoted = false;
+        var quoteStart = start;
         var at = start;
         // What comes before a word: '.', ':', or a space for `: Type`.
         var before = "";
@@ -659,6 +662,11 @@ class FgramIndexer {
             Int code = text.codes[at];
             if (code == 34) {
                 quoted = !quoted;
+                if (quoted) {
+                    quoteStart = at;
+                } else {
+                    splice.texts.add(text.span(quoteStart, at + 1));
+                }
             }
             if (quoted || !isNameStart(code)) {
                 if (!quoted && !isWhiteSpace(code)) {
@@ -1112,8 +1120,14 @@ export fun fgramColours(index: FgramIndex): List<FgramColour> {
     List<FgramColour> colours = [];
     for (item in index.items("lower")) {
         for (at in item.first..item.end) {
-            if (index.written[at].mark == FgramMark.Text) {
-                templates.add(index.written[at].span.start);
+            FgramToken token = index.written[at];
+            if (token.mark == FgramMark.Text) {
+                templates.add(token.span.start);
+                Int quotes = if (token.isTriple()) 3 else 1;
+                colours.add(FgramColour(TextSpan(token.span.start, quotes), "string"));
+                if (token.span.length >= 2 * quotes) {
+                    colours.add(FgramColour(TextSpan(token.span.end() - quotes, quotes), "string"));
+                }
             }
         }
         for (splice in item.splices) {
@@ -1122,6 +1136,9 @@ export fun fgramColours(index: FgramIndex): List<FgramColour> {
             }
             for (word in splice.words) {
                 colours.add(FgramColour(word.span, "keyword"));
+            }
+            for (span in splice.texts) {
+                colours.add(FgramColour(span, "string"));
             }
             FgramToken? type = splice.type;
             if (type != null) {

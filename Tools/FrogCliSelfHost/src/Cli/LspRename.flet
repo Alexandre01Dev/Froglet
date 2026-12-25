@@ -151,14 +151,17 @@ export fun madeNameRefusal(module: ParsedFile, d: Declaration): String? {
 }
 
 /// Renames what the word of `module` that `d` is made of names, there and wherever a file of the project writes a name made of it.
-/// `word`: what to write in the file of `module`.
-export fun renameWord(module: ParsedFile, d: Declaration, word: String, files: List<String>, workspace: LspWorkspace, made: LanguageRename) {
+/// `newName`: what to write in the file of `module`; or, when `isOfName`, the new name of `d`, whose first letter a template may
+/// have changed.
+export fun renameWord(module: ParsedFile, d: Declaration, newName: String, isOfName: Bool, files: List<String>, workspace: LspWorkspace, made: LanguageRename) {
     MadeName? asked = madeName(module, d);
     LoweredSource? lowered = module.lowered;
     if (asked == null || lowered == null) {
         made.problem = madeNameRefusal(module, d) ?? "'${d.name}' cannot be renamed.";
         return;
     }
+    String written = lowered.document.source.getText(asked.place.source);
+    String word = if (isOfName && asked.place.isRespelled) respelled(newName, written) else newName;
     made.problem = newNameProblem(lowered.document, asked.place.source, word);
     String home = module.generatedFrom ?? module.path;
     TextSpan? own = lowered.nowOf(asked.place.source);
@@ -180,7 +183,7 @@ export fun renameWord(module: ParsedFile, d: Declaration, word: String, files: L
             LanguageFile? written = if (workspace.languageOf(hit.path) == null) null else workspace.languageFile(hit.path);
             LoweredDocument? document = written?.document;
             // In its own file, the word itself; the name that the grammar makes of it everywhere else.
-            String text = if (hit.path == home && hit.source.getText(hit.span) == lowered.document.source.getText(asked.place.source)) word else name;
+            String text = if (hit.path == home && hit.source.getText(hit.span) == written) word else name;
             String? refused = if (document == null) null else newNameProblem(document, hit.span, text);
             if (refused != null) {
                 made.problem = if (hit.path == home) refused else "${getFileName(hit.path)}: ${refused}";
@@ -191,13 +194,16 @@ export fun renameWord(module: ParsedFile, d: Declaration, word: String, files: L
     }
 }
 
-/// The declarations beside `d`: those of the file, or of the type that holds it.
+/// The declarations beside `d`: those of the file, of the type that holds it, or of the function, whose parameters and
+/// variables share their names.
 fun siblingsOf(module: ParsedFile, d: Declaration): List<Declaration> {
     for (owner in flatten(module.declarations)) {
-        for (held in [owner.children, owner.scoped]) {
-            if (held.contains(d)) {
-                return held;
+        if (owner.children.contains(d) || owner.scoped.contains(d)) {
+            List<Declaration> all = owner.children[:];
+            for (one in owner.scoped) {
+                all.add(one);
             }
+            return all;
         }
     }
     return module.declarations;

@@ -9,6 +9,7 @@ import Workbench.WorkbenchEditor.{commentAbove};
 import Workbench.WorkbenchLexer.{WorkbenchToken, WorkbenchTokenKind};
 import Text.FletSourceMap.{FletSourceMap, FletSourceMapSegment};
 import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
 
 /// A word of the file, and one place of the Froglet that writes it: as it is, or `isRespelled`.
@@ -127,6 +128,17 @@ export class LoweredSource {
         return null;
     }
 
+    /// The Froglet written in the document around everything that changed since, or null.
+    fun changedHole(): TextSpan? {
+        Int end = this.document.source.length() - this.after;
+        for (token in this.document.tokens) {
+            if (token.kind == WorkbenchTokenKind.Froglet && token.span.start <= this.before && end <= token.span.end()) {
+                return token.span;
+            }
+        }
+        return null;
+    }
+
     /// Every place of the Froglet that writes the word around `offset` of the text of now.
     fun placesOf(offset: Int): List<LoweredPlace> {
         List<LoweredPlace> places = [];
@@ -201,7 +213,15 @@ export class LoweredSource {
         List<LoweredPlace?> parts = [];
         var at = this.segmentAt(generated.start);
         while (at >= 0 && at < this.segments.length && this.segments[at].generated.start < generated.end()) {
-            parts.add(this.placeOfSegment(this.segments[at]));
+            LoweredPlace? place = this.placeOfSegment(this.segments[at]);
+            if (place == null || place.isRespelled) {
+                parts.add(place);
+            } else {
+                // Of the Froglet of a hole, the part that is asked for.
+                Int start = if (generated.start > place.generated.start) generated.start else place.generated.start;
+                Int end = if (generated.end() < place.generated.end()) generated.end() else place.generated.end();
+                parts.add(LoweredPlace(TextSpan(start, end - start), TextSpan(place.source.start + start - place.generated.start, end - start), false));
+            }
             at += 1;
         }
         return parts;
@@ -240,9 +260,13 @@ export class LoweredSource {
         return if (whole == null) null else this.nowOf(whole);
     }
 
-    /// The comment of the file above what the declaration that starts at `generated` was written for.
+    /// The comment of the file above what the declaration that starts at `generated` was written for, when it starts its line:
+    /// what is above a function is not said of its parameters.
     fun commentOf(generated: Int): String {
         Int at = this.segmentAt(generated);
-        return if (at < 0) "" else commentAbove(this.document, this.segments[at].source.start);
+        Int start = if (at < 0) 0 else this.segments[at].source.start;
+        SourceText source = this.document.source;
+        TextSpan before = TextSpan.fromBounds(source.getLineStart(source.getPosition(start).line - 1), start);
+        return if (at < 0 || source.getText(before).trim() != "") "" else commentAbove(this.document, start);
     }
 }

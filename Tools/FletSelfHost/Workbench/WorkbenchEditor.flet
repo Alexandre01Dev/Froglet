@@ -449,8 +449,11 @@ export fun newNameProblem(document: LoweredDocument, span: TextSpan, newName: St
     for (token in document.tokens) {
         if (token.span.start == span.start && token.kind == WorkbenchTokenKind.Declared && document.language.tokensByName.containsKey(token.name)) {
             if (!readsAs(document.language, newName, token.name)) {
-                return "'${newName}' is not a ${token.name} of this language";
+                return "'${newName}' is not what this language reads as ${token.name}";
             }
+        }
+        if (token.kind == WorkbenchTokenKind.Froglet && token.span.start <= span.start && span.end() <= token.span.end() && !isPlainName(newName)) {
+            return "'${newName}' is not a name";
         }
     }
     return if (newName.startsWith("__") || (isPlainName(newName) && FletCoreKeywords.isKeyword(newName))) "'${newName}' cannot be a name: Froglet reserves it" else null;
@@ -474,7 +477,7 @@ export fun renameNamed(document: LoweredDocument, offset: Int, newName: String):
     return made;
 }
 
-/// What the grammar says of the name at `offset`: its kind, the comment above its definition, how often it is used.
+/// What the grammar says of the name at `offset`: its kind, the comment above its definition, how often the file names it.
 export fun nameHover(document: LoweredDocument, offset: Int): String? {
     WorkbenchReference? reference = referenceAt(document, offset);
     WorkbenchDefinition? definition = definitionAt(document, offset);
@@ -487,7 +490,9 @@ export fun nameHover(document: LoweredDocument, offset: Int): String? {
         parts.add(comment);
     }
     Int uses = placesNaming(document, definition).length - 1;
-    parts.add("${uses} reference${if (uses == 1) "" else "s"}");
+    if (uses > 0) {
+        parts.add("${uses} use${if (uses == 1) "" else "s"} in this file");
+    }
     return parts.join("\n\n");
 }
 

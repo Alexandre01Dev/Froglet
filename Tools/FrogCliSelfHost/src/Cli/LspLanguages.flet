@@ -15,12 +15,13 @@ import Cli.LspLowered.{LoweredSource, LoweredPlace};
 import Cli.LspModules.{namesBrought};
 import Cli.LspNames.{NameTarget, addOnce, definitionsAt, hoverAnswer, targetAt, typeDefinitionsAt, usesOf};
 import Cli.LspNavigation.{LanguageFile, LspWorkspace, ParsedFile, ProjectHit, loweredModule, placeIn, symbolKind, tokenDataJson};
-import Cli.LspRename.{LanguageRename, madeName, madeNameRefusal, renameWord};
+import Cli.LspRename.{LanguageRename, MadeName, madeName, madeNameRefusal, renameWord};
 import Cli.LspSymbols.{ClassifiedToken, Declaration, DeclarationKind, classifyTokens, flatten, tokenTypeLegend};
 import Cli.LspTypes.{MemberItem};
 import Host.Chars.{codeUnitsOf};
 import Host.FileSystem.{getFileName};
 import Syntax.SyntaxTree.{SyntaxTree};
+import Text.FletSourceMap.{FletSourceMap};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Workbench.Declaration.{LanguageDeclaration, TokenDeclaration};
@@ -58,25 +59,44 @@ export fun languageHover(file: LanguageFile, offset: Int, workspace: LspWorkspac
         parts.add(named);
     }
     TextSpan? span = wordSpan(file, offset);
+    // A template may make several names of one word (`Tavern` and `TavernScene` of `tavern`): that word itself first.
+    List<String> whole = [];
+    List<String> made = [];
+    List<Declaration> told = [];
     for (at in module?.lowered?.generatedAt(offset) ?? List<Int>()) {
-        String? answer = if (module == null) null else hoverAnswer(module, at, workspace);
-        JsonValue? said = if (answer == null) null else parseJson(answer);
-        String text = member(member(said, "contents"), "value")?.text ?? "";
-        if (text == "") {
+        NameTarget? target = if (module == null) null else targetAt(module, at, workspace);
+        Declaration? d = target?.declared();
+        String text = if (module == null || target == null || (d != null && told.contains(d))) "" else hoverText(hoverAnswer(module, at, workspace));
+        if (text == "" || (d == null && whole.length > 0)) {
             continue;
         }
-        parts.add(if (named == null) text else signatureAlone(text));
-        if (span == null && module != null) {
-            // In a hole: the word is Froglet's.
-            NameTarget? target = targetAt(module, at, workspace);
-            span = if (target == null) null else module.lowered?.writtenAt(target.span);
+        if (d != null) {
+            told.add(d);
         }
-        break;
+        ParsedFile? holder = target?.item?.file ?? module;
+        Bool isPart = d != null && holder != null && holder.lowered != null && !(madeName(holder, d)?.isWhole() ?? true);
+        if (isPart) {
+            made.add(signatureAlone(text));
+        } else {
+            whole.add(if (named != null || whole.length > 0) signatureAlone(text) else text);
+        }
+        // In a hole, the word is Froglet's.
+        span = span ?? (if (target == null) null else module?.lowered?.writtenAt(target.span));
+    }
+    for (texts in [whole, made]) {
+        for (text in texts) {
+            parts.add(text);
+        }
     }
     if (parts.length == 0) {
         return null;
     }
     return jsonObject([jsonField("contents", jsonObject([stringField("kind", "markdown"), stringField("value", parts.join("\n\n"))])), jsonField("range", rangeJson(file.source, span ?? TextSpan(offset, 0)))]);
+}
+
+fun hoverText(answer: String?): String {
+    JsonValue? said = if (answer == null) null else parseJson(answer);
+    return member(member(said, "contents"), "value")?.text ?? "";
 }
 
 /// The first block of a hover, when the grammar already said the rest.
@@ -252,7 +272,7 @@ export fun languageRename(file: LanguageFile, offset: Int, word: String, files: 
                 made.add(hit, word);
             }
         } else if (madeName(holder, d) != null) {
-            renameWord(holder, d, word, files, workspace, made);
+            renameWord(holder, d, word, holder != module, files, workspace, made);
         }
     }
     return made;
@@ -457,6 +477,44 @@ fun probe(file: LanguageFile, offset: Int, expected: List<ExpectedTerminal>): Pr
     return null;
 }
 
+/// Froglet being typed in a hole, `{max(a, }`: a bracket is open, so the file does not read. Its last text that did is taken,
+/// with what the hole holds now, closed.
+fun holeTyped(file: LanguageFile, offset: Int): Probed? {
+    LoweredSource? lowered = file.module?.lowered;
+    TextSpan? hole = if (lowered == null || lowered.isCurrent()) null else lowered.changedHole();
+    Int? start = if (hole == null) null else lowered?.document?.map?.tryMapToGenerated(hole.start);
+    if (lowered == null || hole == null || start == null) {
+        return null;
+    }
+    TextSpan now = TextSpan.fromBounds(hole.start, file.source.length() - (lowered.document.source.length() - hole.end()));
+    if (offset < now.start || offset > now.end()) {
+        return null;
+    }
+    String text = file.source.getText(now);
+    String froglet = lowered.froglet.substring(0, start) + text + missingClosers(text) + lowered.froglet.substring(start + hole.length);
+    ParsedFile module = ParsedFile(file.path, froglet, codeUnitsOf(froglet));
+    module.generatedFrom = file.path;
+    module.startsFrom = file.module?.startsFrom;
+    return Probed(module, start + offset - now.start, "", "");
+}
+
+/// The brackets that a piece of Froglet leaves open, closed.
+fun missingClosers(text: String): String {
+    var closers = "";
+    var isText = false;
+    for (at in 0..text.length) {
+        String c = text.substring(at, 1);
+        if (c == "\"" && (at == 0 || text.substring(at - 1, 1) != "\\")) {
+            isText = !isText;
+        } else if (!isText && "([{".contains(c)) {
+            closers = ")]}".substring("([{".indexOf(c), 1) + closers;
+        } else if (!isText && closers.length > 0 && c == closers.substring(0, 1)) {
+            closers = closers.substring(1);
+        }
+    }
+    return closers;
+}
+
 /// What is typed of a word at `offset`, which a completion replaces.
 fun typedAt(document: LoweredDocument, offset: Int): TextSpan {
     Int index = tokenIndexAt(document, offset);
@@ -497,6 +555,10 @@ export fun languageCompletion(file: LanguageFile, offset: Int, workspace: LspWor
     ParsedFile? module = file.module;
     if (document == null) {
         return found.json();
+    }
+    Probed? typed = holeTyped(file, offset);
+    if (typed != null) {
+        return completionJson(typed.module, typed.start, workspace, asked);
     }
     if (module?.lowered?.holeAt(offset) != null && module != null) {
         // Froglet, as in a .flet file.
@@ -577,6 +639,10 @@ export fun languageSignature(file: LanguageFile, offset: Int, workspace: LspWork
         if (found != null) {
             return found;
         }
+    }
+    Probed? typed = holeTyped(file, offset);
+    if (typed != null) {
+        return signatureHelpJson(typed.module, typed.start, workspace);
     }
     Probed? probed = probe(file, offset, expectedAt(document, offset));
     if (probed == null) {

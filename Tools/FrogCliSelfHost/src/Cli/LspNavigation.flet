@@ -252,6 +252,9 @@ export class LspWorkspace {
 
     /// The files of languages with a grammar, and, for the time of one request, the language of each folder's files of one extension.
     var languageFiles: Map<String, LanguageFile> = {};
+    /// The last grammar of each file that was not refused, by its path: a mistake in a grammar shows in it, and at the top of
+    /// the files of its language, whose names are still answered for.
+    var grammars: Map<String, LanguageDeclaration> = {};
     var languagesSeen: Map<String, LanguageSeen?> = {};
 
     /// The language with a grammar that the file at `path` is of, or null.
@@ -280,8 +283,11 @@ export class LspWorkspace {
             return known;
         }
         LanguageFile file = LanguageFile(path, source, language);
-        LanguageDeclaration? declaration = language.grammar.language;
+        LanguageDeclaration? declaration = language.grammar.language ?? this.grammars.get(language.grammarPath);
         if (declaration != null) {
+            if (language.grammarPath != "") {
+                this.grammars[language.grammarPath] = declaration;
+            }
             LoweredDocument document = lowerDocument(declaration, source);
             file.document = document;
             file.module = loweredModule(document, path, language.isInstalled);

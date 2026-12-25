@@ -7,7 +7,7 @@ import Cli.LspJson.{jsonArray, jsonField, jsonObject, intField, stringField};
 import Cli.LspNavigation.{LspWorkspace, ParsedFile, ProjectHit, tokenDataJson};
 import Cli.LspRename.{LanguageRename};
 import Cli.LspSymbols.{ClassifiedToken, classifyTokens, tokenTypeLegend};
-import Diagnostics.Diagnostic.{Diagnostic};
+import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
 import Host.Chars.{codeUnitsOf};
 import Host.FileSystem.{combine, fileExists, getDirectoryName, getFullPath};
 import Syntax.SyntaxTree.{SyntaxTree};
@@ -15,15 +15,34 @@ import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
 import Workbench.FgramEditor.{FgramBlock, FgramColour, FgramFault, FgramFroglet, FgramSplice, FgramHover, FgramIndex, FgramItem, FgramKind, FgramMark, FgramName, FgramOffer, FgramOffers, FgramToken, faultsOf, fgramColours, fgramCompletion, fgramDefinitions, fgramFolds, fgramHover, fgramNameProblem, fgramReferences, fgramRenamed, fgramRenames, readIndex, templatesOf};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.FgramReader.{FgramReading, readFgram};
+import Workbench.TemplateCheck.{TemplateFault, templateFaults};
 import Workbench.WorkbenchLexer.{WorkbenchCodes};
 
-/// The problems of the grammar at `path`, one LSP diagnostic each.
-export fun grammarDiagnostics(index: FgramIndex, path: String): List<String> {
+/// The problems of the grammar at `path`, one LSP diagnostic each; of one that has none, the templates that are not Froglet, which
+/// are errors in the files of the language, not in the grammar.
+export fun grammarDiagnostics(index: FgramIndex, path: String, withWarnings: Bool): List<String> {
     List<String> items = [];
-    for (fault in faultsOf(index, path, getDirectoryName(path) ?? ".")) {
-        items.add(diagnosticJson(Diagnostic(WorkbenchCodes.declaration, fault.message, path, fault.span, index.source.getPosition(fault.span.start)), index.source, []));
+    String folder = getDirectoryName(path) ?? ".";
+    for (fault in faultsOf(index, path, folder)) {
+        items.add(diagnosticJson(problemAt(index, path, fault.span, fault.message), index.source, []));
+    }
+    LanguageDeclaration? language = if (items.length > 0 || !withWarnings) null else readFgram(index.source.toString(), path, folder, []).declaration;
+    for (fault in if (language == null) List<TemplateFault>() else templateFaults(language)) {
+        for (item in index.items("lower")) {
+            if (item.name == fault.owner) {
+                Diagnostic problem = problemAt(index, path, item.nameSpan, fault.message());
+                problem.severity = FletDiagnosticSeverity.Warning;
+                items.add(diagnosticJson(problem, index.source, []));
+            }
+        }
     }
     return items;
+}
+
+fun problemAt(index: FgramIndex, path: String, span: TextSpan, message: String): Diagnostic {
+    return Diagnostic(WorkbenchCodes.declaration, message, path, span, index.source.getPosition(span.start));
 }
 
 export fun grammarHover(index: FgramIndex, offset: Int): String {
@@ -114,8 +133,11 @@ export fun grammarTokens(index: FgramIndex): String {
             SourceText froglet = SourceText.from(template.text);
             for (token in classifyTokens(froglet, SyntaxTree.parse(froglet), {})) {
                 TextSpan span = TextSpan(template.start + token.span.start, token.span.length);
+                // A template may be a type alone, which reads as a value: a name with a capital is a type.
+                String first = if (token.span.length > 0) froglet.charText(token.span.start) else "";
+                Bool isType = token.tokenType == legend.indexOf("variable") && first != first.toLower();
                 for (piece in outsideSplices(item, span)) {
-                    tokens.add(ClassifiedToken(piece, token.tokenType, token.isDeclaration));
+                    tokens.add(ClassifiedToken(piece, if (isType) legend.indexOf("class") else token.tokenType, token.isDeclaration));
                 }
             }
         }
@@ -163,7 +185,10 @@ export fun grammarCompletion(index: FgramIndex, path: String, offset: Int, works
     }
     if (offers.froglet != null && offers.offers.length == 0) {
         String text = offers.froglet?.text ?? "";
-        return completionJson(ParsedFile(path + ".flet", text, codeUnitsOf(text)), offset - (offers.froglet?.start ?? 0), workspace, asked);
+        ParsedFile template = ParsedFile(path + ".flet", text, codeUnitsOf(text));
+        // The names of two underscores or more are its splices.
+        template.generatedFrom = path;
+        return completionJson(template, offset - (offers.froglet?.start ?? 0), workspace, asked);
     }
     Completions found = Completions();
     for (offer in offers.offers) {
