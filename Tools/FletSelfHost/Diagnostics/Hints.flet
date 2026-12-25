@@ -107,7 +107,7 @@ export fun lateFailureHint(source: SourceText, start: Int, end: Int, help: Strin
 /// purpose. `form`: "await" for one that an `await` gives, "future" for a Future that nothing awaits, "function" for a
 /// function whose value is one, "defer" for one in a `defer`, "" otherwise. The line is written only where `?` fits the
 /// function around it (`propagates`), and is to check: whether the caller must know of the error is the author's choice.
-export fun ignoredResultHint(source: SourceText, start: Int, end: Int, form: String, propagates: Bool): Hint {
+export fun ignoredResultHint(source: SourceText, start: Int, end: Int, form: String, propagates: Bool, nullable: Bool): Hint {
     String text = source.getText(TextSpan(start, end - start));
     String value = if (text.length > 60 || text.contains("\n")) "..." else if (form == "function") "${text}(...)" else text;
     if (form == "future") {
@@ -118,8 +118,11 @@ export fun ignoredResultHint(source: SourceText, start: Int, end: Int, form: Str
     }
     String propagated = if (form == "await" || text.startsWith("if ") || text.contains(" ?? ")) "(${value})?" else "${value}?";
     String ignored = if (form == "function") "(...) -> { var _ = ${value}; }" else if (followsArrow(source, start)) "{ var _ = ${value}; }" else "var _ = ${value};";
-    String help = "Read it with match (${value}) { Ok(value) => ..., Err(error) => ... }, pass its error to the caller with ${propagated}, " +
-        "or ignore it on purpose with ${ignored}";
+    if (nullable) {
+        return Hint("Check for null first, then match the Result, or ignore it on purpose with ${ignored}", null);
+    }
+    String pass = if (propagates) "pass its error to the caller with ${propagated}, " else "";
+    String help = "Read it with match (${value}) { Ok(value) => ..., Err(error) => ... }, ${pass}or ignore it on purpose with ${ignored}";
     return lateFailureHint(source, start, end, help, if (propagates && value == text) propagated else null, false);
 }
 
