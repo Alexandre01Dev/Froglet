@@ -4,7 +4,7 @@
 // read from the editor when it is open (Host/Files.flet). What the C# server answers is the reference: the same
 // declarations, details and ranges (Tools/FrogletLanguageServer, Language/ and Handlers/).
 import Host.Files.{readAllText, readTextAlone, listDir, FileText};
-import Host.FileSystem.{fileExists, isDirectory, getDirectoryName, combine, endsWithIgnoreCase, lastIndexOf, getFileName, getFileNameWithoutExtension};
+import Host.FileSystem.{fileExists, isDirectory, getDirectoryName, combine, endsWithIgnoreCase, lastIndexOf, getFileName, getFileNameWithoutExtension, getExtension};
 import Host.Chars.{codeUnitsOf};
 import Host.InputLog.{Observation, observeInto};
 import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, foreignLanguageOf, announcedLanguageOf};
@@ -13,6 +13,13 @@ import Foreign.ForeignUnit.{ForeignUnit, ForeignUnitSource};
 import Foreign.ForeignFiles.{foreignLibraryFiles};
 import Foreign.CPreprocessor.{CPlatform};
 import Cli.LspForeign.{stillObserved};
+import Cli.LspLanguageFiles.{KeptLanguages, LanguageSeen, isReadByFroglet, languageSeen, languagesFor};
+import Cli.LspLowered.{LoweredSource};
+import Workbench.Catalog.{GrammarFile};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.WorkbenchLexer.{LexedDocument, WorkbenchLexer, WorkbenchToken, WorkbenchTokenKind};
+import Workbench.WorkbenchParser.{CstElement, CstNode};
 import Hosting.SourceLanguage.{SourceLanguage, LanguageModule};
 import Cli.ForeignTools.{foreignMachine};
 import Dew.DewModule.{dewLoadModule, DewModuleResult};
@@ -30,7 +37,7 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, ExpressionSyntax, StatementSyntax, BlockStatementSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, EnumDeclarationSyntax, FunctionDeclarationSyntax, VariableDeclarationSyntax, ParameterSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, CallExpressionSyntax, LiteralExpressionSyntax, ListExpressionSyntax, MapExpressionSyntax, InterpolatedStringExpressionSyntax, MatchArmSyntax, MatchExpressionSyntax, MatchStatementSyntax, TypePatternSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, TypeReferenceSyntax, CastExpressionSyntax, ParenthesizedExpressionSyntax};
 import Compilation.Semantics.FletNarrowingAnalysis.{FletNarrowingAnalysis, FletNarrowingFact, FletLostNarrowing};
-import Hosting.FletHost.{FletHost, NativeFunctionDescriptor, NativeMemberDescriptor, FletNativeParameterInfo, FletNativeFunctionInterface, FletNativeMemberInterface};
+import Hosting.FletHost.{FletHost, LanguageFinder, NativeFunctionDescriptor, NativeMemberDescriptor, FletNativeParameterInfo, FletNativeFunctionInterface, FletNativeMemberInterface};
 import Cli.LspSymbols.{ModuleUse, moduleUsesOf, declarationText, documentationAt, isValueKind, Declaration, DeclarationKind, declarationsOf, flatten, declarationFor, containsOffset, pathTo, typeText, castTypeOf, classifyTokens, ClassifiedToken, tokenTypeLegend};
 import Cli.LspDocuments.{rangeJson};
 import Cli.LspJson.{jsonObject, jsonArray, jsonField, stringField, intField, lspQuote};
@@ -49,6 +56,10 @@ export class ParsedFile {
     /// The language of the host that wrote it, and what it offers of the text.
     var language: SourceLanguage? = null;
     var written: LanguageModule? = null;
+    /// For the Froglet a file of a language with a grammar becomes: which place is which, and where its includes start from,
+    /// when it is not the file.
+    var lowered: LoweredSource? = null;
+    var startsFrom: String? = null;
     /// The modules it names.
     var uses: List<ModuleUse>;
 
@@ -59,6 +70,11 @@ export class ParsedFile {
         this.tree = parsed ?? SyntaxTree.parse(this.source);
         this.declarations = declarationsOf(this.tree.root);
         this.uses = moduleUsesOf(this.tree.root);
+    }
+
+    /// The file whose folder its imports and includes start from.
+    fun home(): String {
+        return this.startsFrom ?? this.generatedFrom ?? this.path;
     }
 
     var offeredOnce: List<Declaration>? = null;
@@ -76,7 +92,7 @@ export class ParsedFile {
                 names.add(d);
             }
         }
-        if (names.length == 0 && this.generatedFrom != null && this.foreign == null) {
+        if (names.length == 0 && this.generatedFrom != null && this.foreign == null && this.lowered == null) {
             names = this.declarations;
         }
         LanguageModule? file = this.written;
@@ -103,6 +119,83 @@ export class NamedModule {
     init(named: ModuleUse) {
         this.named = named;
     }
+}
+
+/// A file of a language with a grammar, as it is now: what the grammar reads of it, and the Froglet it becomes, or that its last
+/// text which was read became.
+export class LanguageFile {
+    var path: String;
+    var source: SourceText;
+    var language: LanguageSeen;
+    /// Null when the grammar is refused.
+    var document: LoweredDocument? = null;
+    var module: ParsedFile? = null;
+
+    init(path: String, source: SourceText, language: LanguageSeen) {
+        this.path = path;
+        this.source = source;
+        this.language = language;
+    }
+
+    /// Whether the module is what this very text becomes.
+    fun isCurrent(): Bool {
+        return this.module?.lowered?.isCurrent() ?? false;
+    }
+}
+
+/// The nodes of a document's tree know their parent, so only the collector would free them, at the price of looking at everything
+/// that is open: a document that is not used any more is taken apart.
+fun letGo(document: LoweredDocument) {
+    CstNode? root = document.root;
+    if (root != null) {
+        forgetParents(root);
+    }
+}
+
+fun forgetParents(node: CstNode) {
+    node.parent = null;
+    for (child in node.children) {
+        CstNode? below = child.node;
+        if (below != null) {
+            forgetParents(below);
+        }
+    }
+}
+
+/// The Froglet that `document` is, read; null when it could not be written.
+export fun loweredModule(document: LoweredDocument, path: String, isInstalled: Bool): ParsedFile? {
+    String? froglet = document.froglet;
+    if (froglet == null) {
+        return null;
+    }
+    ParsedFile module = ParsedFile(path, froglet, codeUnitsOf(froglet));
+    module.generatedFrom = path;
+    // The compiler compiles it there.
+    module.startsFrom = if (isInstalled) document.generatedPath else null;
+    module.lowered = LoweredSource(document);
+    return module;
+}
+
+/// Where `span` of a file is for its author: there, or in the file of another language it is lowered from, where null means that
+/// the grammar writes it. `isUse`: the very word, else what it was written for will do.
+export fun placeIn(file: ParsedFile, span: TextSpan, isUse: Bool = false): ProjectHit? {
+    LoweredSource? lowered = file.lowered;
+    if (lowered == null) {
+        return ProjectHit(file.path, file.source, span);
+    }
+    TextSpan? place = if (isUse) lowered.writtenAt(span) else lowered.shownAt(span);
+    return if (place == null) null else ProjectHit(file.generatedFrom ?? file.path, lowered.now, place);
+}
+
+/// The comment written above a declaration, in the file its author writes.
+export fun commentOf(file: ParsedFile, d: Declaration): String {
+    return file.lowered?.commentOf(d.fullSpan.start) ?? documentationAt(file.source, d.fullSpan.start);
+}
+
+/// The line of an offset of a file, as its author sees it.
+fun lineShown(file: ParsedFile, offset: Int): Int {
+    ProjectHit? place = placeIn(file, TextSpan(offset, 0));
+    return if (place == null) 1 else place.source.getPosition(place.span.start).line;
 }
 
 /// A module made from a file, and what reading that file observed.
@@ -177,8 +270,143 @@ export class LspWorkspace {
     var namedBy: Map<String, List<NamedModule>> = {};
     var sources: Map<String, SourceText> = {};
 
+    /// The files of languages with a grammar, and, for the time of one request, the language of each folder's files of one extension.
+    var languageFiles: Map<String, LanguageFile> = {};
+    /// The documents made to answer the last question.
+    var asked: List<LoweredDocument> = [];
+    /// The last grammar of each file that was not refused, by its path: a mistake in a grammar shows in it, and at the top of
+    /// the files of its language, whose names are still answered for.
+    var grammars: Map<String, LanguageDeclaration> = {};
+    var languagesSeen: Map<String, LanguageSeen?> = {};
+    var endingsByFolder: Map<String, List<String>> = {};
+    var finder: LanguageFinder;
+
+    init() {
+        this.finder = KeptLanguages();
+    }
+
+    /// The language with a grammar that the file at `path` is of, or null.
+    fun languageOf(path: String): LanguageSeen? {
+        if (isSourceName(path)) {
+            return null;
+        }
+        String key = "${getDirectoryName(path) ?? ""}\n${getExtension(path)}";
+        if (this.languagesSeen.containsKey(key)) {
+            return this.languagesSeen[key];
+        }
+        // A language is looked for only where the project, or else this frog, has one of files so named.
+        String folder = getDirectoryName(path) ?? "";
+        String extension = getExtension(path).toLower();
+        Bool isNamed = this.endingsFrom(folder, false).contains(extension) || (!isReadByFroglet(path, this.host) && this.endingsFrom(folder).contains(extension));
+        LanguageSeen? found = if (isNamed) languageSeen(path, this.host, this.finder) else null;
+        this.languagesSeen[key] = found;
+        return found;
+    }
+
+    /// The extensions of the files of languages with a grammar that a file of `folder` can name, told once until a project changes:
+    /// those that its project names and, `withInstalled`, those of the languages installed.
+    fun endingsFrom(folder: String, withInstalled: Bool = true): List<String> {
+        String key = "${folder}\n${withInstalled}";
+        List<String>? known = this.endingsByFolder.get(key);
+        if (known != null) {
+            return known;
+        }
+        List<String> endings = [];
+        Map<String, List<String>> languages = languagesFor(combine(folder, "project.pad"), if (withInstalled) this.finder else LanguageFinder());
+        for (id in languages) {
+            for (extension in languages[id]) {
+                endings.add("." + extension.toLower());
+            }
+        }
+        this.endingsByFolder[key] = endings;
+        return endings;
+    }
+
+    /// A project changed, or what is installed for it.
+    fun forgetLanguages() {
+        this.endingsByFolder = Map<String, List<String>>();
+        this.languagesSeen = Map<String, LanguageSeen?>();
+        if (this.finder is KeptLanguages) {
+            (this.finder as KeptLanguages).forgetChanged();
+        }
+        this.forgetProjectFiles();
+    }
+
+    /// The file at `path` as its language reads it, or null when it is of none, or cannot be read.
+    fun languageFile(path: String): LanguageFile? {
+        LanguageSeen? language = this.languageOf(path);
+        SourceText? source = if (language == null) null else this.sourceOf(path);
+        if (language == null || source == null) {
+            return null;
+        }
+        LanguageFile? known = this.languageFiles.get(path);
+        if (known != null && known.source == source && known.language.grammar == language.grammar) {
+            return known;
+        }
+        LanguageFile file = LanguageFile(path, source, language);
+        LanguageDeclaration? declaration = language.grammar.language ?? this.grammars.get(language.grammarPath);
+        if (declaration != null) {
+            if (language.grammarPath != "") {
+                this.grammars[language.grammarPath] = declaration;
+            }
+            LoweredDocument document = language.lower(declaration, source);
+            file.document = document;
+            file.module = loweredModule(document, path, language.isInstalled);
+        }
+        ParsedFile? earlier = known?.module;
+        LoweredSource? lowered = earlier?.lowered;
+        if (file.module == null && earlier != null && lowered != null) {
+            earlier.lowered = lowered.seenFrom(source);
+            file.module = earlier;
+        }
+        this.languageFiles[path] = file;
+        for (old in [known?.document, earlier?.lowered?.document]) {
+            if (old != null && old != file.document && old != file.module?.lowered?.document) {
+                letGo(old);
+            }
+        }
+        return file;
+    }
+
+    /// The file as its words alone say it, for a question about what may be written at `offset`: while it is typed it mostly does not
+    /// read, and it will be read with a word put there. The names are those of when it last read. The whole file when it is known
+    /// already, or when Froglet is written there.
+    fun languageDraft(path: String, offset: Int): LanguageFile? {
+        LanguageSeen? language = this.languageOf(path);
+        SourceText? source = if (language == null) null else this.sourceOf(path);
+        LanguageFile? known = this.languageFiles.get(path);
+        LanguageDeclaration? declaration = language?.grammar?.language;
+        ParsedFile? earlier = known?.module;
+        LoweredSource? lowered = earlier?.lowered;
+        if (language == null || source == null || known == null || known.source == source || known.language.grammar != language.grammar ||
+            declaration == null || declaration.dataFormat != null || earlier == null || lowered == null) {
+            return this.languageFile(path);
+        }
+        LoweredDocument document = LoweredDocument(declaration, source);
+        LexedDocument lexed = WorkbenchLexer.lexDocument(declaration, source, document.diagnostics);
+        for (token in lexed.tokens) {
+            if (token.kind == WorkbenchTokenKind.Froglet && token.span.start - 1 <= offset && offset <= token.span.end() + 1) {
+                return this.languageFile(path);
+            }
+        }
+        document.tokens = lexed.tokens;
+        document.trivia = lexed.trivia;
+        LanguageFile file = LanguageFile(path, source, language);
+        file.document = document;
+        earlier.lowered = lowered.seenFrom(source);
+        file.module = earlier;
+        return file;
+    }
+
     /// A request, or a check, starts: files may have changed since the last one.
     fun startTurn() {
+        for (document in this.asked) {
+            letGo(document);
+        }
+        this.asked = List<LoweredDocument>();
+        if (this.languagesSeen.length > 0) {
+            this.languagesSeen = Map<String, LanguageSeen?>();
+        }
         if (this.namedBy.length > 0) {
             this.namedBy = Map<String, List<NamedModule>>();
         }
@@ -205,6 +433,9 @@ export class LspWorkspace {
     fun includedModule(path: String): ParsedFile? {
         if (endsWithIgnoreCase(path, ".flet") || endsWithIgnoreCase(path, ".fletx") || endsWithIgnoreCase(path, ".fleti")) {
             return this.parseFile(path);
+        }
+        if (this.languageOf(path) != null) {
+            return this.languageFile(path)?.module;
         }
         ForeignLanguage? language = foreignLanguageOf(path);
         ForeignUnitSource? units = this.host?.foreignUnits;
@@ -323,8 +554,12 @@ export class LspWorkspace {
         return if (cached != null && cached.text == text) cached else this.parse(name, text, codeUnitsOf(text));
     }
 
-    /// The parse of the file `path`: the editor's text when it is open, else the file's.
+    /// The parse of the file `path`: the editor's text when it is open, else the file's; the Froglet it becomes, for a file of a
+    /// language with a grammar.
     fun parseFile(path: String): ParsedFile? {
+        if (this.languageOf(path) != null) {
+            return this.languageFile(path)?.module;
+        }
         String? text = readTextAlone(path);
         if (text == null) {
             return null;
@@ -412,7 +647,7 @@ export class LspWorkspace {
             return known;
         }
         List<String> found = [];
-        collectSources(root, found, 3000);
+        collectSources(root, found, 3000, this.endingsFrom(root));
         this.sourcesByRoot[root] = found;
         return found;
     }
@@ -433,12 +668,11 @@ export class LspWorkspace {
         return this.parseText("<empty>", "");
     }
 
-    /// The Froglet files of the project of `path`, and the open ones.
+    /// The files of the project of `path` that are read as Froglet, those of its own languages among them, and the open ones.
     fun projectFilesOf(path: String, alsoOpen: List<String>): List<String> {
-        String root = projectRootOf(path);
         List<String> files = [];
         for (file in this.moduleFilesOf(path)) {
-            if (isSourceName(file)) {
+            if (isSourceName(file) || this.languageOf(file) != null) {
                 files.add(file);
             }
         }
@@ -446,7 +680,7 @@ export class LspWorkspace {
             files.add(path);
         }
         for (open in alsoOpen) {
-            if (isSourceName(open) && !files.contains(open)) {
+            if (!files.contains(open) && (isSourceName(open) || this.languageOf(open) != null)) {
                 files.add(open);
             }
         }
@@ -534,7 +768,8 @@ export fun projectRootOf(path: String): String {
     return start as String;
 }
 
-fun collectSources(folder: String, found: List<String>, limit: Int) {
+/// `endings`: those of the files of the languages with a grammar.
+fun collectSources(folder: String, found: List<String>, limit: Int, endings: List<String>) {
     List<String>? names = listDir(folder);
     if (names == null) {
         return;
@@ -548,10 +783,10 @@ fun collectSources(folder: String, found: List<String>, limit: Int) {
         }
         String full = combine(folder, name);
         // A .d.ts says types, and has no code to import.
-        if (isSourceName(name) || endsWithIgnoreCase(name, dewExtension) || (announcedLanguageOf(name) != null && !name.contains(".d."))) {
+        if (isSourceName(name) || endsWithIgnoreCase(name, dewExtension) || (name.contains(".") && endings.contains(getExtension(name).toLower())) || (announcedLanguageOf(name) != null && !name.contains(".d."))) {
             found.add(full);
         } else if (!name.contains(".") && isDirectory(full)) {
-            collectSources(full, found, limit);
+            collectSources(full, found, limit, endings);
         }
     }
 }
@@ -701,21 +936,21 @@ export fun declaredHover(file: ParsedFile, offset: Int, d: Declaration, detail: 
             if (narrowedType.endsWith("?")) {
                 narrowedType = narrowedType.substring(0, narrowedType.length - 1);
             }
-            Int line = file.source.getPosition(innermost.test.start).line;
+            Int line = lineShown(file, innermost.test.start);
             return hoverJson(declarationText(d, narrowedType), "Narrowed to `" + narrowedType + "` by the test on line " + str(line) + "; declared " + declaredText + ".", file.source, span);
         }
         FletLostNarrowing? lost = narrowing.findLost(d.name, span.start);
         if (lost != null) {
-            Int line = file.source.getPosition(lost.test.start).line;
+            Int line = lineShown(file, lost.test.start);
             return hoverJson(declarationText(d, detail), "Not narrowed here by the test on line " + str(line) + ": " + lost.reason + ".", file.source, span);
         }
     }
-    return hoverJson(declarationText(d, detail), documentationAt(file.source, d.fullSpan.start), file.source, span);
+    return hoverJson(declarationText(d, detail), commentOf(file, d), file.source, span);
 }
 
 // ---- symbols, folding, tokens ----
 
-fun symbolKind(kind: DeclarationKind): Int {
+export fun symbolKind(kind: DeclarationKind): Int {
     if (kind == DeclarationKind.Constant) { return 14; }
     if (kind == DeclarationKind.Function) { return 12; }
     if (kind == DeclarationKind.Method) { return 6; }
@@ -826,17 +1061,21 @@ export fun semanticTokensLegendJson(): String {
 /// textDocument/semanticTokens/full: the classified tokens, relative to each other as the protocol encodes them; a
 /// token over a line break is left out (the protocol cannot say it).
 export fun semanticTokensJson(file: ParsedFile, brought: Map<String, DeclarationKind>): String {
+    return tokenDataJson(file.source, classifyTokens(file.source, file.tree, brought));
+}
+
+export fun tokenDataJson(source: SourceText, tokens: List<ClassifiedToken>): String {
     List<String> data = [];
     var lastLine = 0;
     var lastStart = 0;
-    for (token in classifyTokens(file.source, file.tree, brought)) {
+    for (token in tokens) {
         // A .fletx file's markup is lexed into tokens of glue code that lie outside the file's text, or before a
         // token already given: they have no place in the file and are left out.
-        if (token.span.start < 0 || token.span.end() > file.source.length()) {
+        if (token.span.start < 0 || token.span.end() > source.length()) {
             continue;
         }
-        TextPosition start = file.source.getPosition(token.span.start);
-        TextPosition end = file.source.getPosition(token.span.end());
+        TextPosition start = source.getPosition(token.span.start);
+        TextPosition end = source.getPosition(token.span.end());
         if (start.line != end.line || end.column <= start.column) {
             continue;
         }

@@ -1,0 +1,310 @@
+// Whether the templates of a grammar write Froglet, for who is writing it: the compiler only sees it when a file uses them.
+//
+// For each rule with a template, the shortest text of the language that uses it is made: its words from the grammar, its names
+// and numbers from a few that every language reads. The language itself reads that text and lowers it, so what is wrong there is
+// wrong for a real file; a text it does not read says nothing. Froglet then reads what was written.
+import Workbench.Declaration.{LanguageDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, Template, TemplatePart, TextPart, TokenDeclaration};
+import Workbench.Engine.{lowerDocument};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.TextTools.{isNameCode, splitAt};
+import Workbench.WorkbenchEditor.{readsAs};
+import Workbench.WorkbenchLexer.{WorkbenchCodes, WorkbenchDiagnostic, WorkbenchToken};
+import Workbench.WorkbenchParser.{CstElement, CstNode};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Host.Chars.{codeUnitsOf};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Text.FletSourceMap.{FletSourceMap, FletSourceMapSegment};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+
+/// The template of `owner` writes what Froglet does not read.
+export class TemplateFault {
+    var owner: String;
+    /// What Froglet says, and the line that it says it of.
+    var problem: String;
+    var line: String;
+
+    init(owner: String, problem: String, line: String) {
+        this.owner = owner;
+        this.problem = problem;
+        this.line = line;
+    }
+
+    fun message(): String {
+        return "what '${this.owner}' is lowered to is not Froglet: ${this.problem}, in `${this.line}`";
+    }
+}
+
+/// The words of a text that a rule reads; null when none is known.
+class Sample {
+    var words: List<String> = [];
+
+    fun followed(by: Sample): Sample {
+        Sample both = Sample();
+        both.words = this.words[:];
+        for (word in by.words) {
+            both.words.add(word);
+        }
+        return both;
+    }
+
+    static fun of(word: String): Sample {
+        Sample one = Sample();
+        one.words.add(word);
+        return one;
+    }
+}
+
+export fun templateFaults(language: LanguageDeclaration): List<TemplateFault> {
+    List<TemplateFault> faults = [];
+    // Written inside a Froglet file, a language gives a piece of it, which is not read alone.
+    if (!language.module || language.dataFormat != null) {
+        return faults;
+    }
+    TemplateSampler sampler = TemplateSampler(language);
+    // The templates that a good text used: what is wrong in another text comes from the others.
+    Set<String> good = Set<String>();
+    List<String> owners = [language.start];
+    for (rule in language.rules) {
+        if (rule != language.start && language.lowerings.containsKey(rule)) {
+            owners.add(rule);
+        }
+    }
+    for (isFull in [false, true]) {
+        for (owner in owners) {
+            LoweredDocument? document = sampler.documentOf(owner, isFull);
+            String? froglet = document?.froglet;
+            if (document == null || froglet == null) {
+                continue;
+            }
+            Set<String> used = Set<String>();
+            rulesIn(document.root, used);
+            List<Diagnostic> errors = SyntaxTree.parse(SourceText.from(froglet)).diagnostics;
+            if (errors.length == 0) {
+                for (rule in used) {
+                    good.add(rule);
+                }
+                continue;
+            }
+            String writer = writerAt(document, errors[0].span.start);
+            String wrong = if (writer == "" || good.contains(writer)) owner else writer;
+            var isSaid = false;
+            for (fault in faults) {
+                isSaid = isSaid || used.contains(fault.owner);
+            }
+            if (!isSaid) {
+                Int line = errors[0].position.line;
+                String text = splitAt(froglet, 10)[line - 1].trim();
+                faults.add(TemplateFault(wrong, withoutStop(errors[0].message), if (text.length > 80) text.substring(0, 80) + "…" else text));
+            }
+        }
+    }
+    if (faults.length > 1 && good.length == 0) {
+        // Whatever the file holds: it is what surrounds it.
+        return [TemplateFault(language.start, faults[0].problem, faults[0].line)];
+    }
+    return faults;
+}
+
+/// The rule or token whose template wrote the place `offset` of the Froglet of a file, "" when a word of the file did.
+fun writerAt(document: LoweredDocument, offset: Int): String {
+    var writer = "";
+    for (segment in document.map?.segments ?? List<FletSourceMapSegment>()) {
+        if (segment.generated.start > offset || offset > segment.generated.end() || segment.verbatim) {
+            continue;
+        }
+        for (token in document.tokens) {
+            writer = if (token.span == segment.source && document.language.lowerings.containsKey(token.name)) token.name else writer;
+        }
+        String written = (document.froglet ?? "").substring(segment.generated.start, segment.generated.length);
+        List<CstNode> nodes = [];
+        nodesIn(document.root, nodes);
+        for (node in nodes) {
+            for (part in document.language.lowerings.get(node.rule)?.parts ?? List<TemplatePart>()) {
+                if (part is TextPart text) {
+                    writer = if (text.text == written && node.span.start <= segment.source.start && segment.source.end() <= node.span.end()) node.rule else writer;
+                }
+            }
+        }
+    }
+    return writer;
+}
+
+fun nodesIn(node: CstNode?, found: List<CstNode>) {
+    if (node != null) {
+        found.add(node);
+        for (child in node.children) {
+            nodesIn(child.node, found);
+        }
+    }
+}
+
+fun withoutStop(message: String): String {
+    return if (message.endsWith(".")) message.substring(0, message.length - 1) else message;
+}
+
+fun rulesIn(node: CstNode?, found: Set<String>) {
+    if (node != null) {
+        found.add(node.rule);
+        for (child in node.children) {
+            rulesIn(child.node, found);
+        }
+    }
+}
+
+class TemplateSampler {
+    var language: LanguageDeclaration;
+    /// The shortest text of each rule, once known.
+    var shortest: Map<String, Sample> = {};
+    var words: Map<String, String?> = {};
+    /// Whether the rule asked for is written with each of its optional parts.
+    var isFull: Bool = false;
+
+    init(language: LanguageDeclaration) {
+        this.language = language;
+        // A rule has a text once all it needs has one: again until nothing more is found.
+        var grew = true;
+        while (grew) {
+            grew = false;
+            for (rule in language.rules) {
+                Sample? made = this.sampleOf(language.rules[rule].body, "", "", false);
+                Sample? known = this.shortest.get(rule);
+                if (made != null && (known == null || made.words.length < known.words.length)) {
+                    this.shortest[rule] = made;
+                    grew = true;
+                }
+            }
+        }
+    }
+
+    /// The smallest file that uses `owner`, lowered; null when none is found that the language reads.
+    fun documentOf(owner: String, isFull: Bool): LoweredDocument? {
+        this.isFull = isFull;
+        Sample? sample = this.referred(this.language.start, owner, "");
+        if (sample == null) {
+            return null;
+        }
+        for (spaced in [false, true]) {
+            LoweredDocument document = lowerDocument(this.language, SourceText.from(textOf(sample, spaced), "sample"));
+            var isRead = document.root != null && document.froglet != null;
+            for (problem in document.diagnostics) {
+                isRead = isRead && problem.code != WorkbenchCodes.lexical && problem.code != WorkbenchCodes.syntax && problem.code != WorkbenchCodes.badName;
+            }
+            Set<String> used = Set<String>();
+            rulesIn(document.root, used);
+            if (isRead && used.contains(owner)) {
+                return document;
+            }
+        }
+        return null;
+    }
+
+    /// A text of the expression that goes through the rule `through`, "" for the shortest; `path` holds the rules being written.
+    /// `isFull`: with each of its optional parts.
+    fun sampleOf(expression: GrammarExpression, through: String, path: String, isFull: Bool): Sample? {
+        if (expression is LabeledExpression labeled) {
+            return this.sampleOf(labeled.item, through, path, isFull);
+        }
+        if (expression is LiteralExpression literal) {
+            return if (through == "") Sample.of(literal.text) else null;
+        }
+        if (expression is LookaheadExpression) {
+            return if (through == "") Sample() else null;
+        }
+        if (expression is RepeatExpression repetition) {
+            if (through != "" || repetition.minimum > 0 || isFull) {
+                Sample? once = this.sampleOf(repetition.item, through, path, isFull);
+                return once ?? (if (through == "" && repetition.minimum == 0) Sample() else null);
+            }
+            return Sample();
+        }
+        if (expression is ChoiceExpression choice) {
+            Sample? best = null;
+            for (alternative in choice.alternatives) {
+                Sample? made = this.sampleOf(alternative, through, path, isFull);
+                if (made != null && (best == null || made.words.length < best.words.length)) {
+                    best = made;
+                }
+            }
+            return best;
+        }
+        if (expression is SequenceExpression sequence) {
+            return this.sequenceOf(sequence, through, path, isFull);
+        }
+        if (expression is ReferenceExpression reference) {
+            return this.referred(reference.name, through, path);
+        }
+        return null;
+    }
+
+    fun sequenceOf(sequence: SequenceExpression, through: String, path: String, isFull: Bool): Sample? {
+        // The part that leads to the rule asked for: the one that does it in the fewest words.
+        Sample? best = null;
+        for (chosen in 0..(if (through == "") 1 else sequence.items.length)) {
+            Sample? whole = Sample();
+            for (at in 0..sequence.items.length) {
+                String wanted = if (at == chosen) through else "";
+                Sample? part = if (whole == null) null else this.sampleOf(sequence.items[at], wanted, path, isFull);
+                whole = if (whole == null || part == null) null else whole.followed(part);
+            }
+            if (whole != null && (best == null || whole.words.length < best.words.length)) {
+                best = whole;
+            }
+        }
+        return best;
+    }
+
+    fun referred(name: String, through: String, path: String): Sample? {
+        RuleDeclaration? rule = this.language.rules.get(name);
+        if (rule == null) {
+            String? word = if (through == "") this.wordOf(name) else null;
+            return if (word == null) null else if (word == "") Sample() else Sample.of(word);
+        }
+        if (through == "") {
+            return this.shortest.get(name);
+        }
+        if (path.contains("|${name}|")) {
+            return null;
+        }
+        Bool isAsked = name == through;
+        return this.sampleOf(rule.body, if (isAsked) "" else through, path + "|${name}|", isAsked && this.isFull);
+    }
+
+    /// A text that the token `name` reads, or null; "" for the end of the file.
+    fun wordOf(name: String): String? {
+        if (this.words.containsKey(name)) {
+            return this.words[name];
+        }
+        String? word = match (name) {
+            "EOF" => "",
+            "froglet.expression" => "a",
+            "froglet.parameters" => "a: Int",
+            "froglet.type" => "Int",
+            "froglet.statements" => "a();",
+            "froglet.block" => "a();",
+            _ => this.language.tokensByName.get(name)?.literal
+        };
+        for (candidate in ["a", "A", "ab", "a1", "1", "1.5", "\n", "\"a\"", "'a'", "\"\"", "\$a", "@a", "#a", "%a", ":a", "a.b", "-a", "--a", "1px", "#fff", "/a", "./a", "\\n", "\\\"", "true", "a:", "// a", " "]) {
+            word = if (word == null && readsAs(this.language, candidate, name)) candidate else word;
+        }
+        this.words[name] = word;
+        return word;
+    }
+}
+
+/// The words, one after the other; `spaced`: a space between any two, not only between two names.
+fun textOf(sample: Sample, spaced: Bool): String {
+    var text = "";
+    var last = 0;
+    for (word in sample.words) {
+        List<Int> codes = codeUnitsOf(word);
+        if (codes.length == 0) {
+            continue;
+        }
+        Bool isApart = text != "" && last != 10 && codes[0] != 10 && (spaced || (isNameCode(last) && isNameCode(codes[0])));
+        text = text + (if (isApart) " " else "") + word;
+        last = codes[codes.length - 1];
+    }
+    return text;
+}

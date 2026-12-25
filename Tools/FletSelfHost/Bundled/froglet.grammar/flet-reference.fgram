@@ -1,0 +1,8 @@
+// `ref x`: the variable itself, not its value.
+needs Name
+
+tokens {
+    keywords "ref" as keyword
+    keywords "->" "=>" as operator
+}
+operators Binary /= { like prefix "-" prefix "ref" !(Name ("->" / "=>")) }

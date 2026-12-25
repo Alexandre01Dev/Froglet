@@ -1,0 +1,16 @@
+// `fun(a: Int): Int { return a + 1; }`, `fun(a) => a + 1`, and the short forms `a -> a + 1`, `(a, b) -> a + b`, `a -> { … }`.
+needs Expression, Block, Parameters, Type, Name
+
+tokens {
+    keywords "fun" "ref" as keyword
+    keywords "->" "=>" as operator
+    keywords "(" ")" "," ":" "{"
+}
+rules {
+    Primary /= Lambda / ShortLambda
+    Lambda = "fun" Parameters (":" type:Type)? (body:Block / LambdaBody)
+    ShortLambda = (LambdaName / "(" (LambdaParameter % ",")? ")") LambdaBody
+    LambdaName = "ref"? name:Name
+    LambdaParameter = "ref"? name:Name (":" type:Type)?
+    LambdaBody = "->" body:Block / ("=>" / "->" !"{") value:Expression
+}

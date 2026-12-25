@@ -1,0 +1,11 @@
+// `interface Named: Printable { fun name(): String }`.
+needs Function, Type, Name, Separators
+
+tokens {
+    keywords "interface" as keyword
+    keywords ":" "," "{" "}"
+}
+rules {
+    Statement /= Interface
+    Interface = "interface" name:Name (":" (bases:Type % "," ","?)?)? "{" Separators? (members:Function % Separators Separators?)? "}"
+}

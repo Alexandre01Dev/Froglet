@@ -1,0 +1,11 @@
+// `if (ready) a else b`, a value. Its lines may be broken anywhere between its parts.
+needs Expression, NEWLINE
+
+tokens {
+    keywords "if" "else" as keyword
+    keywords "(" ")"
+}
+rules {
+    Primary /= IfExpression
+    IfExpression = "if" NEWLINE* "(" NEWLINE* test:Expression NEWLINE* ")" NEWLINE* then:Expression NEWLINE* "else" NEWLINE* other:Expression
+}

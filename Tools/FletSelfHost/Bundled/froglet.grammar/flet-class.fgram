@@ -1,0 +1,19 @@
+// `class Cat extends Animal: Named, Sized { … }` and `struct`: fields, methods and constructors (`init(…) { … }`). ClassMember
+// takes other members.
+needs Function, Declarator, TypedDeclarator, Parameters, Type, Name, Block, Separators
+
+tokens {
+    keywords "class" "struct" "abstract" "extends" "init" "private" "readonly" "static" "var" "const" "this" "super" as keyword
+    keywords ":" "," "{" "}"
+}
+rules {
+    open FunctionClause
+    Statement /= Class / Constructor
+    NameExpression /= "this" / "super"
+    Class = "abstract"? ("class" / "struct") name:Name ("extends" base:Type)? (":" (interfaces:Type % "," ","?)?)?
+            "{" Separators? (members:ClassMember % Separators Separators?)? "}"
+    ClassMember = Function / Constructor / Field
+    Field = (FieldModifier+ ("var" / "const")? / "var" / "const") Declarator / TypedDeclarator
+    FieldModifier = "private" !"private" / "readonly" !"readonly" / "static" !"static"
+    Constructor = "init" name:Name? Parameters FunctionClause* Separators? body:Block
+}

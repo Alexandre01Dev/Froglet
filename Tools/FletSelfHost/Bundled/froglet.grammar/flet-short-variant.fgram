@@ -1,0 +1,9 @@
+// `.red`, where the enum is known: `Color.red`.
+needs MemberName
+
+tokens { keywords "." }
+rules {
+    Primary /= ShortVariant
+    HeaderPrimary /= ShortVariant
+    ShortVariant = "." name:MemberName
+}

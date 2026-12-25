@@ -1,0 +1,8 @@
+// `effect { … }`: run now, then again each time a state that it read has changed.
+needs Block
+
+tokens { words "effect" as keyword }
+rules {
+    Statement /= Effect
+    Effect = "effect" body:Block
+}

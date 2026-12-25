@@ -1,0 +1,17 @@
+// The operators, from the last read to the first: `||` `??`, `&&`, `==`, `<`, `+`, `*`, then `-x` `!x`. All go from left to right. A line
+// may be broken after an operator. Binary reads them everywhere, HeaderBinary before a block (flet-header.fgram): what a piece
+// adds to Binary is in both.
+needs Operand, HeaderOperand, NEWLINE
+
+tokens {
+    keywords "||" "??" "&&" "==" "!=" "<" "<=" ">" ">=" "+" "-" "*" "/" "%" "!" as operator
+}
+operators Binary over Operand, HeaderBinary over HeaderOperand {
+    left   "||" NEWLINE* / "??" NEWLINE*
+    left   "&&" NEWLINE*
+    left   "==" NEWLINE* / "!=" NEWLINE*
+    left   "<" NEWLINE* / "<=" NEWLINE* / ">" NEWLINE* / ">=" NEWLINE*
+    left   "+" NEWLINE* / "-" NEWLINE*
+    left   "*" NEWLINE* / "/" NEWLINE* / "%" NEWLINE*
+    prefix "-" / "!" / "+"
+}

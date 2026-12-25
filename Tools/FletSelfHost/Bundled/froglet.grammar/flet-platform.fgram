@@ -1,0 +1,18 @@
+// `when platform { ios => …, android, web => …, _ => … }`: a statement, whose arms may be blocks, or a value.
+needs Expression, Block, Name, NEWLINE, Separators, CommaOrLine
+
+tokens {
+    keywords "=>" "->" as operator
+    keywords "," "{" "}"
+    words "when" "platform" "target" "_" as keyword
+}
+rules {
+    Statement /= WhenPlatform
+    Primary /= WhenPlatformExpression
+    WhenPlatform = WhenPlatformHead ^ (arms:PlatformArm % CommaOrLine CommaOrLine?)? "}"
+    WhenPlatformExpression = WhenPlatformHead (arms:PlatformValueArm % CommaOrLine CommaOrLine?)? "}"
+    WhenPlatformHead = "when" ("platform" / "target") NEWLINE* "{" Separators?
+    PlatformArm = PlatformNames ("=>" / "->") NEWLINE* (body:Block / value:Expression)
+    PlatformValueArm = PlatformNames ("=>" / "->") NEWLINE* value:Expression
+    PlatformNames = "_" / names:Name % ","
+}

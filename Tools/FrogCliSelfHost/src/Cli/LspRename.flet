@@ -1,14 +1,18 @@
 // textDocument/rename in `frog lsp` (Cli/Lsp.flet): the places that name the same thing (Cli/LspNames.usesOf), rewritten.
-// What the project does not declare in Froglet keeps its name: the library's, a header's, a page's.
+// What the project does not declare in Froglet keeps its name: the library's, a header's, a page's. A name declared in a file
+// of a language with a grammar is a word of that file: it changes there, and so does every name the grammar makes of it.
 import Text.TextSpan.{TextSpan};
 import Text.SourceText.{SourceText};
 import Host.FileSystem.{getFileName};
 import Foreign.ForeignModel.{ForeignLanguage, ForeignModule, foreignLanguageNamed, announcedLanguageOf};
 import Foreign.ForeignUnit.{ForeignUnit};
-import Cli.LspSymbols.{Declaration, ModuleUse};
-import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace};
+import Cli.LspSymbols.{Declaration, ModuleUse, flatten};
+import Cli.LspLowered.{LoweredPlace, LoweredSource, respelled};
+import Cli.LspNavigation.{LanguageFile, NamedModule, ParsedFile, ProjectHit, LspWorkspace};
 import Cli.LspNames.{NameTarget, usesOf};
 import Cli.LspTypes.{MemberItem};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.WorkbenchEditor.{newNameProblem};
 
 /// A place, and what is written there instead.
 export class RenameEdit {
@@ -36,6 +40,10 @@ export fun renameTargetRefusal(file: ParsedFile, target: NameTarget): String? {
     if (item.library != null || (holder == null && item.page == null) || (holder != null && holder.generatedFrom == null && holder.path.startsWith("<"))) {
         return "'${target.name}' is the library's: it cannot be renamed here.";
     }
+    Declaration? d = item.declaration;
+    if (holder != null && holder.lowered != null && d != null) {
+        return madeNameRefusal(holder, d);
+    }
     String? origin = item.pagePath ?? holder?.generatedFrom;
     if (origin == null) {
         return null;
@@ -59,4 +67,144 @@ export fun renameEdits(file: ParsedFile, target: NameTarget, newName: String, fi
         edits.add(RenameEdit(ProjectHit(holder.path, holder.source, TextSpan(d.symbolSlot, 0)), " as \"${target.name}\""));
     }
     return edits;
+}
+
+// ---- the names of a file of a language with a grammar ----
+
+/// The places a rename rewrites, or why it cannot.
+export class LanguageRename {
+    var edits: List<RenameEdit> = [];
+    var problem: String? = null;
+
+    fun add(place: ProjectHit, text: String) {
+        for (one in this.edits) {
+            if (one.place.path == place.path && one.place.span == place.span) {
+                return;
+            }
+        }
+        this.edits.add(RenameEdit(place, text));
+    }
+}
+
+/// A name of the Froglet made of one word of the file, and of what the template writes around it: `{name:pascal}Scene`.
+export class MadeName {
+    var declaration: Declaration;
+    var before: String;
+    var after: String;
+    var place: LoweredPlace;
+
+    init(declaration: Declaration, before: String, after: String, place: LoweredPlace) {
+        this.declaration = declaration;
+        this.before = before;
+        this.after = after;
+        this.place = place;
+    }
+
+    fun isWhole(): Bool {
+        return this.before == "" && this.after == "";
+    }
+
+    fun nameFor(word: String): String {
+        return this.before + (if (this.place.isRespelled) respelled(word, this.declaration.name.substring(this.before.length)) else word) + this.after;
+    }
+}
+
+/// How the name of `d` is made of a word of its file, or null when the template writes it.
+export fun madeName(module: ParsedFile, d: Declaration): MadeName? {
+    LoweredPlace? word = null;
+    for (part in module.lowered?.partsOf(d.nameSpan) ?? List<LoweredPlace?>()) {
+        if (part != null && word != null) {
+            return null;
+        }
+        word = part ?? word;
+    }
+    if (word == null) {
+        return null;
+    }
+    Int start = word.generated.start - d.nameSpan.start;
+    Int end = word.generated.end() - d.nameSpan.start;
+    return if (start < 0 || end > d.name.length) null else MadeName(d, d.name.substring(0, start), d.name.substring(end), word);
+}
+
+/// The names of the Froglet of `module` made of the word that `made` is made of.
+fun madeOfSame(module: ParsedFile, made: MadeName): List<MadeName> {
+    List<MadeName> all = [];
+    for (d in flatten(module.declarations)) {
+        MadeName? one = madeName(module, d);
+        if (one != null && one.place.source == made.place.source) {
+            all.add(one);
+        }
+    }
+    return all;
+}
+
+/// Why the declaration `d` of a file of a language with a grammar cannot be renamed by its name, seen from `module` or from another
+/// file; null when it can.
+export fun madeNameRefusal(module: ParsedFile, d: Declaration): String? {
+    MadeName? made = madeName(module, d);
+    String file = getFileName(module.generatedFrom ?? module.path);
+    if (made == null) {
+        return "'${d.name}' is a name that the grammar of ${file} writes: it cannot be renamed.";
+    }
+    String word = module.lowered?.document?.source?.getText(made.place.source) ?? "";
+    return if (made.isWhole()) null else "'${d.name}' is made from '${word}' in ${file}: rename it there.";
+}
+
+/// Renames what the word of `module` that `d` is made of names, there and wherever a file of the project writes a name made of it.
+/// `newName`: what to write in the file of `module`; or, when `isOfName`, the new name of `d`, whose first letter a template may
+/// have changed.
+export fun renameWord(module: ParsedFile, d: Declaration, newName: String, isOfName: Bool, files: List<String>, workspace: LspWorkspace, made: LanguageRename) {
+    MadeName? asked = madeName(module, d);
+    LoweredSource? lowered = module.lowered;
+    if (asked == null || lowered == null) {
+        made.problem = madeNameRefusal(module, d) ?? "'${d.name}' cannot be renamed.";
+        return;
+    }
+    String written = lowered.document.source.getText(asked.place.source);
+    String word = if (isOfName && asked.place.isRespelled) respelled(newName, written) else newName;
+    made.problem = newNameProblem(lowered.document, asked.place.source, word);
+    String home = module.generatedFrom ?? module.path;
+    TextSpan? own = lowered.nowOf(asked.place.source);
+    if (made.problem != null || own == null) {
+        return;
+    }
+    made.add(ProjectHit(home, lowered.now, own), word);
+    for (one in madeOfSame(module, asked)) {
+        String name = one.nameFor(word);
+        for (other in siblingsOf(module, one.declaration)) {
+            if (other != one.declaration && other.name == name) {
+                made.problem = "'${name}' is already the name of something else in ${getFileName(home)}.";
+                return;
+            }
+        }
+        NameTarget target = NameTarget(one.declaration.name, one.declaration.nameSpan);
+        target.local = one.declaration;
+        for (hit in usesOf(module, target, files, workspace)) {
+            LanguageFile? file = if (workspace.languageOf(hit.path) == null) null else workspace.languageFile(hit.path);
+            LoweredDocument? document = file?.document;
+            // In its own file, the word itself; the name that the grammar makes of it everywhere else.
+            String text = if (hit.path == home && hit.source.getText(hit.span) == written) word else name;
+            String? refused = if (document == null) null else newNameProblem(document, hit.span, text);
+            if (refused != null) {
+                made.problem = if (hit.path == home) refused else "${getFileName(hit.path)}: ${refused}";
+                return;
+            }
+            made.add(hit, text);
+        }
+    }
+}
+
+/// The declarations beside `d`: those of the file, of the type that holds it, or of the function, whose parameters and
+/// variables share their names.
+fun siblingsOf(module: ParsedFile, d: Declaration): List<Declaration> {
+    for (owner in flatten(module.declarations)) {
+        if (owner.children.contains(d) || owner.scoped.contains(d)) {
+            List<Declaration> all = owner.children[:];
+            for (one in owner.scoped) {
+                all.add(one);
+            }
+            return all;
+        }
+    }
+    return module.declarations;
 }

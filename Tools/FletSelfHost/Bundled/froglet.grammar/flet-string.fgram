@@ -1,0 +1,22 @@
+// `"text"`, and `"a ${value} b"`, whose holes hold any expression, strings included. A string stays on its line. One without
+// a hole is a single token.
+needs Expression
+
+tokens {
+    token STRING = /"([^"\\$\r\n]|\\[nrt"\\$]|\$+([^"\\$\r\n{]|\\[nrt"\\$]))*\$*"/ as string
+    keywords "}"
+    token STRING_START = "\"" as string push string
+}
+mode string {
+    token STRING_TEXT = /([^"\\$\r\n]|\\[nrt"\\$]|\$+([^"\\$\r\n{]|\\[nrt"\\$]))+/ as string
+    token STRING_DOLLAR = "$" as string
+    token HOLE_START = "${" as operator push default until "}"
+    token STRING_END = "\"" as string pop
+}
+rules {
+    Literal /= STRING
+    Primary /= InterpolatedString
+    HeaderPrimary /= InterpolatedString
+    InterpolatedString = STRING_START (STRING_TEXT / STRING_DOLLAR / parts:StringHole)* STRING_END
+    StringHole = HOLE_START value:Expression "}"
+}

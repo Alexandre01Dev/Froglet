@@ -1,0 +1,14 @@
+// `store { rows: List<Row> = [] … }`, at the top of a file: state that other files read with `rows()` and write with `setRows(…)`.
+needs Expression, Type, Name, Separators
+
+tokens {
+    keywords "=" as operator
+    keywords ":" "," "{" "}"
+    words "store" as keyword
+}
+rules {
+    ModuleItem /= Store
+    Store = "store" "{" ^ StoreSeparators? (fields:StoreField % StoreSeparators StoreSeparators?)? "}"
+    StoreField = name:Name ":" type:Type "=" value:Expression
+    StoreSeparators = (Separators / ",")+
+}

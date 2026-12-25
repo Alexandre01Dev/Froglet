@@ -1,0 +1,272 @@
+// A file of a language with a grammar, and the Froglet it becomes, for `frog lsp`: which place of the one a place of the
+// other is. The source map (Text/FletSourceMap.flet) says what each piece of the Froglet was written for: a word copied
+// as it is, a word whose first letter the template changed (`{name:pascal}`), or the template's own text.
+//
+// While the file is being typed it may not read. The Froglet of its last text that did is kept, and the places of what
+// was not touched since are the same: what comes before the first change, and what comes after the last one.
+import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.WorkbenchEditor.{commentAbove};
+import Workbench.WorkbenchLexer.{WorkbenchToken, WorkbenchTokenKind};
+import Text.FletSourceMap.{FletSourceMap, FletSourceMapSegment};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+
+/// A word of the file, and one place of the Froglet that writes it: as it is, or `isRespelled`.
+export class LoweredPlace {
+    var generated: TextSpan;
+    var source: TextSpan;
+    var isRespelled: Bool = false;
+
+    init(generated: TextSpan, source: TextSpan, isRespelled: Bool) {
+        this.generated = generated;
+        this.source = source;
+        this.isRespelled = isRespelled;
+    }
+}
+
+/// `text` with its first letter as `like` has it: what `{name:pascal}` and `{name:camel}` do to a word.
+export fun respelled(text: String, like: String): String {
+    if (text.length == 0 || like.length == 0) {
+        return text;
+    }
+    String first = like.substring(0, 1);
+    String own = text.substring(0, 1);
+    return (if (first == first.toLower()) own.toLower() else own.toUpper()) + text.substring(1);
+}
+
+export class LoweredSource {
+    /// The document the Froglet was made from.
+    var document: LoweredDocument;
+    var froglet: String = "";
+    var segments: List<FletSourceMapSegment> = [];
+    /// The file as it is now, and how much of its start and of its end is that document's.
+    var now: SourceText;
+    var before: Int = 0;
+    var after: Int = 0;
+
+    init(document: LoweredDocument) {
+        this.document = document;
+        this.froglet = document.froglet ?? "";
+        this.segments = document.map?.segments ?? List<FletSourceMapSegment>();
+        this.now = document.source;
+        this.before = document.source.length();
+    }
+
+    /// The same Froglet for the text the file has now, which does not read.
+    fun seenFrom(text: SourceText): LoweredSource {
+        LoweredSource seen = LoweredSource(this.document);
+        List<Int> old = this.document.source.codeUnits();
+        List<Int> new = text.codeUnits();
+        Int most = if (old.length < new.length) old.length else new.length;
+        var before = 0;
+        while (before < most && old[before] == new[before]) {
+            before += 1;
+        }
+        var after = 0;
+        while (after < most - before && old[old.length - 1 - after] == new[new.length - 1 - after]) {
+            after += 1;
+        }
+        seen.now = text;
+        seen.before = before;
+        seen.after = after;
+        return seen;
+    }
+
+    fun isCurrent(): Bool {
+        return this.now == this.document.source;
+    }
+
+    /// The offset in the document of one in the text of now, -1 in what changed.
+    fun thenOf(offset: Int): Int {
+        if (offset <= this.before) {
+            return offset;
+        }
+        Int left = this.now.length() - offset;
+        return if (left <= this.after) this.document.source.length() - left else -1;
+    }
+
+    /// The span in the text of now of one of the document, or null in what changed.
+    fun nowOf(span: TextSpan): TextSpan? {
+        if (span.end() <= this.before) {
+            return span;
+        }
+        Int left = this.document.source.length() - span.start;
+        return if (left <= this.after) TextSpan(this.now.length() - left, span.length) else null;
+    }
+
+    /// The word or the Froglet of the document around `offset` (one of the document's), or null.
+    fun wordAt(offset: Int): WorkbenchToken? {
+        WorkbenchToken? ending = null;
+        for (token in this.document.tokens) {
+            if (token.span.start > offset) {
+                break;
+            }
+            if (offset < token.span.end() || (token.span.length == 0 && token.span.start == offset && token.kind == WorkbenchTokenKind.Froglet)) {
+                return token;
+            }
+            if (offset == token.span.end()) {
+                ending = token;
+            }
+        }
+        return ending;
+    }
+
+    /// The Froglet written in the file around `offset` of the text of now, as it is there: the hole that holds it, spaces included.
+    fun holeAt(offset: Int): WorkbenchToken? {
+        Int then = this.thenOf(offset);
+        List<WorkbenchToken> tokens = this.document.tokens;
+        for (i in 0..tokens.length) {
+            if (tokens[i].kind == WorkbenchTokenKind.Froglet) {
+                Int start = if (i > 0) tokens[i - 1].span.end() else 0;
+                Int end = if (i + 1 < tokens.length) tokens[i + 1].span.start else this.document.source.length();
+                if (then >= start && then <= end) {
+                    return tokens[i];
+                }
+            }
+        }
+        return null;
+    }
+
+    /// The Froglet written in the document around everything that changed since, or null.
+    fun changedHole(): TextSpan? {
+        Int end = this.document.source.length() - this.after;
+        for (token in this.document.tokens) {
+            if (token.kind == WorkbenchTokenKind.Froglet && token.span.start <= this.before && end <= token.span.end()) {
+                return token.span;
+            }
+        }
+        return null;
+    }
+
+    /// Every place of the Froglet that writes the word around `offset` of the text of now.
+    fun placesOf(offset: Int): List<LoweredPlace> {
+        List<LoweredPlace> places = [];
+        Int then = this.thenOf(offset);
+        WorkbenchToken? word = if (then < 0) null else this.wordAt(then);
+        if (word == null) {
+            return places;
+        }
+        for (segment in this.segments) {
+            LoweredPlace? place = if (segment.source.start == word.span.start && segment.source.length == word.span.length) this.placeOfSegment(segment) else null;
+            if (place != null) {
+                places.add(place);
+            }
+        }
+        return places;
+    }
+
+    /// The offsets of the Froglet that `offset` of the text of now is at, the first one written first.
+    fun generatedAt(offset: Int): List<Int> {
+        List<Int> found = [];
+        Int then = this.thenOf(offset);
+        for (place in this.placesOf(offset)) {
+            Int into = clamp(then - place.source.start, 0, place.generated.length);
+            found.add(place.generated.start + into);
+        }
+        if (found.length == 0) {
+            // Between the brackets of a hole, beside what it holds.
+            WorkbenchToken? hole = if (then < 0) null else this.holeAt(offset);
+            if (hole != null) {
+                Int? start = this.document.map?.tryMapToGenerated(hole.span.start);
+                if (start != null) {
+                    found.add(start + clamp(then - hole.span.start, 0, hole.span.length));
+                }
+            }
+        }
+        return found;
+    }
+
+    /// The word a segment writes, or null for the template's own text.
+    fun placeOfSegment(segment: FletSourceMapSegment): LoweredPlace? {
+        if (segment.verbatim) {
+            return LoweredPlace(segment.generated, segment.source, false);
+        }
+        if (segment.generated.length != segment.source.length || segment.source.length == 0) {
+            return null;
+        }
+        String written = this.document.source.getText(segment.source);
+        String generated = this.froglet.substring(segment.generated.start, segment.generated.length);
+        return if (respelled(written, generated) == generated) LoweredPlace(segment.generated, segment.source, true) else null;
+    }
+
+    /// The index of the segment that holds an offset of the Froglet, or -1.
+    fun segmentAt(offset: Int): Int {
+        var low = 0;
+        var high = this.segments.length - 1;
+        while (low <= high) {
+            Int middle = (low + high) / 2;
+            TextSpan span = this.segments[middle].generated;
+            if (offset < span.start) {
+                high = middle - 1;
+            } else if (offset >= span.end()) {
+                low = middle + 1;
+            } else {
+                return middle;
+            }
+        }
+        return -1;
+    }
+
+    /// The words of the file that a span of the Froglet is made of, and the template's text between them as null.
+    fun partsOf(generated: TextSpan): List<LoweredPlace?> {
+        List<LoweredPlace?> parts = [];
+        var at = this.segmentAt(generated.start);
+        while (at >= 0 && at < this.segments.length && this.segments[at].generated.start < generated.end()) {
+            LoweredPlace? place = this.placeOfSegment(this.segments[at]);
+            if (place == null || place.isRespelled) {
+                parts.add(place);
+            } else {
+                // Of the Froglet of a hole, the part that is asked for.
+                Int start = if (generated.start > place.generated.start) generated.start else place.generated.start;
+                Int end = if (generated.end() < place.generated.end()) generated.end() else place.generated.end();
+                parts.add(LoweredPlace(TextSpan(start, end - start), TextSpan(place.source.start + start - place.generated.start, end - start), false));
+            }
+            at += 1;
+        }
+        return parts;
+    }
+
+    /// Where the file writes what the span `generated` of the Froglet says, in the text of now; null when a template writes
+    /// it, or a part of it.
+    fun writtenAt(generated: TextSpan): TextSpan? {
+        Int at = this.segmentAt(generated.start);
+        LoweredPlace? place = if (at < 0) null else this.placeOfSegment(this.segments[at]);
+        if (place == null || generated.end() > place.generated.end()) {
+            return null;
+        }
+        return this.nowOf(TextSpan(place.source.start + generated.start - place.generated.start, generated.length));
+    }
+
+    /// Where to show what the span `generated` says: the word it is, the first word it is made of, else the start of what
+    /// the template that writes it was written for.
+    fun shownAt(generated: TextSpan): TextSpan? {
+        TextSpan? written = this.writtenAt(generated);
+        if (written != null) {
+            return written;
+        }
+        for (part in this.partsOf(generated)) {
+            if (part != null) {
+                return this.nowOf(part.source);
+            }
+        }
+        Int at = this.segmentAt(generated.start);
+        return if (at < 0) null else this.nowOf(TextSpan(this.segments[at].source.start, 0));
+    }
+
+    /// What the span `generated`, a whole declaration, was written for.
+    fun aroundOf(generated: TextSpan): TextSpan? {
+        TextSpan? whole = this.document.map?.tryMapToSource(generated);
+        return if (whole == null) null else this.nowOf(whole);
+    }
+
+    /// The comment of the file above what the declaration that starts at `generated` was written for, when it starts its line:
+    /// what is above a function is not said of its parameters.
+    fun commentOf(generated: Int): String {
+        Int at = this.segmentAt(generated);
+        Int start = if (at < 0) 0 else this.segments[at].source.start;
+        SourceText source = this.document.source;
+        TextSpan before = TextSpan.fromBounds(source.getLineStart(source.getPosition(start).line - 1), start);
+        return if (at < 0 || source.getText(before).trim() != "") "" else commentAbove(this.document, start);
+    }
+}

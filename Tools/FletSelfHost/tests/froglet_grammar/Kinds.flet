@@ -1,0 +1,293 @@
+// The two trees of a text as lists of (kind, start, end), sorted, that can be compared.
+import Host.Files.{readAllText, FileText};
+import Text.TextSpan.{TextSpan};
+import Syntax.SyntaxNodes.{SyntaxNode, StatementSyntax, CompilationUnitSyntax, VariableDeclarationSyntax, ClassDeclarationSyntax, FunctionDeclarationSyntax, ParameterSyntax, ReturnStatementSyntax, UsingStatementSyntax, BlockStatementSyntax, EnumVariantSyntax, AnnotationStatementSyntax, AnnotationArgumentSyntax, WhenPlatformArmSyntax, TypeReferenceSyntax, ExpressionSyntax};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Workbench.WorkbenchParser.{CstNode, CstElement};
+import Workbench.WorkbenchLexer.{WorkbenchToken};
+import Workbench.TextTools.{splitAt};
+
+export class Listing {
+    var names: List<String> = [];
+    var numbers: Map<String, Int> = {};
+    var keys: List<Int> = [];
+
+    fun number(kind: String): Int {
+        Int? found = this.numbers.get(kind);
+        if (found != null) { return found; }
+        Int made = this.names.length;
+        this.names.add(kind);
+        this.numbers[kind] = made;
+        return made;
+    }
+
+    fun add(kind: String, start: Int, end: Int) {
+        this.keys.add(start * 4294967296 + (16777215 - end) * 256 + this.number(kind));
+    }
+
+    /// The keys added since the last call, sorted.
+    fun take(): List<Int> {
+        List<Int> made = this.keys;
+        made.sort();
+        List<Int> none = [];
+        this.keys = none;
+        return made;
+    }
+
+    fun kindOf(key: Int): String { return this.names[key % 256]; }
+    static fun startOf(key: Int): Int { return key / 4294967296; }
+    static fun endOf(key: Int): Int { return 16777215 - (key / 256) % 16777216; }
+}
+
+fun startOf(token: SyntaxToken?, otherwise: Int): Int {
+    if (token == null) { return otherwise; }
+    Int start = token.span().start;
+    return if (start < otherwise) start else otherwise;
+}
+
+fun isMade(token: SyntaxToken): Bool { return token.span().length == 0; }
+
+/// The nodes of Froglet's parser. Left out or put right, because the parser makes them or gives them a span that is not
+/// their text's: see the comments.
+export fun listSyntax(node: SyntaxNode, out: Listing) {
+    TextSpan span = node.span();
+    if (node is CompilationUnitSyntax unit) {
+        for (child in unit.statements) { listSyntax(child, out); }
+        return;
+    }
+    if (node is VariableDeclarationSyntax variable) {
+        // `store var x`: the marker made after it.
+        SyntaxToken? keyword = variable.keyword;
+        if (keyword != null && isMade(keyword)) { return; }
+        // The span forgets `static`, and the name of `Int x`.
+        Int end = if (variable.initializer == null && variable.identifier.span().end() > span.end()) variable.identifier.span().end() else span.end();
+        out.add("VariableDeclaration", startOf(variable.staticKeyword, startOf(variable.readonlyKeyword, startOf(variable.privateKeyword, span.start))), end);
+    } else if (node is ClassDeclarationSyntax declared) {
+        // The span forgets `abstract`.
+        out.add("ClassDeclaration", startOf(declared.abstractKeyword, span.start), span.end());
+    } else if (node is FunctionDeclarationSyntax function) {
+        out.add("FunctionDeclaration", startOf(function.staticKeyword, startOf(function.abstractKeyword, startOf(function.overrideKeyword, startOf(function.asyncKeyword, span.start)))), span.end());
+    } else if (node is ParameterSyntax parameter) {
+        out.add("Parameter", span.start, span.end());
+        TypeReferenceSyntax? type = parameter.type;
+        if (type != null) {
+            // `readonly a: T` is read as `a: Read<T>`.
+            if (parameter.readonlyKeyword != null) { type = type.typeArguments[0]; }
+            listSyntax(type as TypeReferenceSyntax, out);
+        }
+        TypeReferenceSyntax? count = parameter.countType;
+        if (count != null) { listSyntax(count, out); }
+        ExpressionSyntax? value = parameter.defaultValue;
+        if (value != null) { listSyntax(value, out); }
+        return;
+    } else if (node is ReturnStatementSyntax returned) {
+        // The last expression of `-> { … }` is made a return.
+        out.add(if (isMade(returned.returnKeyword)) "ExpressionStatement" else "ReturnStatement", span.start, span.end());
+    } else if (node is UsingStatementSyntax scoped) {
+        // `using (a = b(); c = d())` is made two, the second inside the first.
+        if (!isMade(scoped.usingKeyword)) { out.add("UsingStatement", span.start, span.end()); }
+    } else if (node is BlockStatementSyntax block) {
+        if (!isMade(block.openBraceToken)) { out.add("BlockStatement", span.start, span.end()); }
+    } else if (node is EnumVariantSyntax variant) {
+        // The span goes up to the next token after `)`: compared up to the last type.
+        out.add("EnumVariant", span.start, if (variant.payloadTypes.length == 0) variant.identifier.span().end() else variant.payloadTypes[variant.payloadTypes.length - 1].span().end());
+    } else if (node is AnnotationStatementSyntax annotation) {
+        out.add("AnnotationStatement", span.start, span.end());
+        // Its arguments are no nodes; what they hold is.
+        String name = annotation.qualifiedName();
+        if (name != "platform" && name != "target") {
+            for (argument in annotation.arguments) { listSyntax(argument.value, out); }
+        }
+        return;
+    } else if (node is WhenPlatformArmSyntax arm) {
+        out.add("WhenPlatformArm", span.start, span.end());
+        // getChildren() gives the arm's result twice.
+        listSyntax(arm.result(), out);
+        return;
+    } else {
+        out.add(str(node.kind()), span.start, span.end());
+    }
+    for (child in node.getChildren()) { listSyntax(child, out); }
+}
+
+class Row {
+    var how: String = "";
+    var kinds: List<String> = [];
+    init(how: String, kinds: List<String>) { this.how = how; this.kinds = kinds; }
+}
+
+/// The nodes of the grammar's tree, under the parser's names (kinds.txt).
+export class GrammarLister {
+    var rows: Map<String, Row> = {};
+    var out: Listing;
+    var tokens: List<WorkbenchToken> = [];
+    /// The rules read so far, and those that kinds.txt does not say.
+    var seen: Set<String>;
+    var unknown: Set<String>;
+
+    init(table: String, out: Listing) {
+        this.out = out;
+        FileText? file = readAllText(table);
+        if (file == null) { throw Error("Table", "cannot read " + table); }
+        for (line in splitAt(file.text, 10)) {
+            if (line == "" || line.startsWith("#")) { continue; }
+            List<String> words = splitAt(line, 32);
+            if (words[0] == "pass" || words[0] == "look") {
+                for (i in 1..words.length) { this.rows[words[i]] = Row(words[0], []); }
+            } else {
+                this.rows[words[1].replace("_", " ")] = Row(words[0], words[2:]);
+            }
+        }
+    }
+
+    /// Whether a rule should have been read: one that only a lookahead names never is.
+    fun isMissing(rule: String): Bool {
+        Row? row = this.rows.get(rule);
+        return !this.seen.contains(rule) && (row == null || row.how != "look");
+    }
+
+    fun list(root: CstNode, tokens: List<WorkbenchToken>) {
+        this.tokens = tokens;
+        this.walk(root, root.span.start, "");
+    }
+
+    fun startOfElement(element: CstElement): Int {
+        CstNode? node = element.node;
+        return if (node != null) node.span.start else this.tokens[element.tokenIndex].span.start;
+    }
+
+    fun isToken(element: CstElement, text: String): Bool {
+        return element.isToken() && this.tokens[element.tokenIndex].text == text;
+    }
+
+    fun walkChildren(node: CstNode, left: Int) {
+        for (child in node.children) {
+            CstNode? below = child.node;
+            if (below != null) { this.walk(below, left, node.rule); }
+        }
+    }
+
+    fun walk(node: CstNode, left: Int, parent: String) {
+        this.seen.add(node.rule);
+        Row? found = this.rows.get(node.rule);
+        if (found == null) {
+            this.unknown.add(node.rule);
+            this.walkChildren(node, left);
+            return;
+        }
+        Int start = node.span.start;
+        Int end = node.span.end();
+        String how = found.how;
+        if (how == "pass") {
+            this.walkChildren(node, left);
+        } else if (how == "node") {
+            for (kind in found.kinds) { this.out.add(kind, start, end); }
+            this.walkChildren(node, start);
+        } else if (how == "tail") {
+            for (kind in found.kinds) { this.out.add(kind, this.startOfElement(node.children[1]), end); }
+            this.walkChildren(node, start);
+        } else if (how == "left") {
+            for (kind in found.kinds) { this.out.add(kind, left, end); }
+            this.walkChildren(node, start);
+        } else if (how == "fold") {
+            this.walkChildren(node, start);
+        } else {
+            this.special(node, left, parent);
+        }
+    }
+
+    /// The extern block that an exported statement is, or null.
+    fun externBlock(node: CstNode): CstNode? {
+        for (child in node.children) {
+            CstNode? below = child.node;
+            if (below == null) { continue; }
+            if (below.rule == "ExternBlock") { return below; }
+            if (below.rule == "Statement" || below.rule == "ModuleDeclaration" || below.rule == "Extern") { return this.externBlock(below); }
+        }
+        return null;
+    }
+
+    fun special(node: CstNode, left: Int, parent: String) {
+        Int start = node.span.start;
+        Int end = node.span.end();
+        String rule = node.rule;
+        if (rule == "Assignment") {
+            CstNode target = node.children[0].node as CstNode;
+            CstNode last = target.children[target.children.length - 1].node as CstNode;
+            Bool isName = last.rule == "NameExpression";
+            this.out.add(if (isName) "AssignmentExpression" else (if (last.rule == "Member") "MemberAssignmentExpression" else "IndexAssignmentExpression"), start, end);
+            if (!isName) { this.walk(target, start, rule); }
+            this.walk(node.children[node.children.length - 1].node as CstNode, start, rule);
+        } else if (rule == "Extern") {
+            // A block is replaced by its members.
+            CstNode body = node.children[node.children.length - 1].node as CstNode;
+            if (body.rule == "ExternFunction") { this.out.add("FunctionDeclaration", start, end); }
+            this.seen.add(body.rule);
+            this.walkChildren(body, start);
+        } else if (rule == "Export" || rule == "ModuleExport") {
+            CstNode? block = this.externBlock(node);
+            if (block == null) {
+                this.out.add("ExportDeclaration", start, end);
+            } else {
+                for (child in block.children) {
+                    CstNode? member = child.node;
+                    if (member != null && member.rule == "ExternMember" && (member.children[0].node as CstNode).rule != "ExternExport") {
+                        this.out.add("ExportDeclaration", start, member.span.end());
+                    }
+                }
+            }
+            this.walkChildren(node, start);
+        } else if (rule == "ComputeFunction") {
+            this.out.add("AnnotationStatement", start, start + this.tokens[node.children[0].tokenIndex].span.length);
+            this.walkChildren(node, start);
+        } else if (rule == "AsyncLambda") {
+            this.out.add("AnonymousFunctionExpression", start, end);
+            this.walkChildren(node.children[1].node as CstNode, start);
+        } else if (rule == "EnumVariant") {
+            var last = (node.children[0].node as CstNode).span.end();
+            for (child in node.children) {
+                CstNode? below = child.node;
+                if (below != null && below.rule != "Comma") { last = below.span.end(); }
+            }
+            this.out.add("EnumVariant", start, last);
+            this.walkChildren(node, start);
+        } else if (rule == "MatchArm" || rule == "MatchValueArm") {
+            // An arm starts where the parser starts its pattern: after the dot of `.red`.
+            CstNode pattern = node.children[0].node as CstNode;
+            CstNode? variant = pattern.children[0].node;
+            var from = start;
+            if (variant != null && variant.rule == "VariantPattern" && this.isToken(variant.children[0], ".")) { from = this.startOfElement(variant.children[1]); }
+            this.out.add("MatchArm", from, end);
+            this.walkChildren(node, start);
+        } else if (rule == "VariantPattern") {
+            // `.red`: the parser starts it at the name.
+            this.out.add("EnumVariant", if (this.isToken(node.children[0], ".")) this.startOfElement(node.children[1]) else start, end);
+            this.walkChildren(node, start);
+        } else if (rule == "LiteralPattern") {
+            if (parent == "Pattern") { this.out.add("MatchLiteralPattern", start, end); }
+            if (node.children[0].isToken()) { this.out.add("LiteralExpression", start, end); }
+            this.walkChildren(node, start);
+        } else if (rule == "SignedNumber") {
+            this.out.add("UnaryExpression", start, end);
+            this.out.add("LiteralExpression", this.startOfElement(node.children[1]), end);
+        } else if (rule == "InterpolatedString") {
+            this.out.add("InterpolatedStringExpression", start, end);
+            var from = -1;
+            var to = -1;
+            for (i in 1..node.children.length) {
+                CstElement child = node.children[i];
+                Bool isText = child.isToken() && i < node.children.length - 1;
+                if (isText) {
+                    if (from < 0) { from = this.startOfElement(child); }
+                    to = this.tokens[child.tokenIndex].span.end();
+                } else if (from >= 0) {
+                    this.out.add("InterpolatedStringTextPart", from, to);
+                    from = -1;
+                }
+            }
+            this.walkChildren(node, start);
+        } else {
+            this.unknown.add(rule + " (no code)");
+        }
+    }
+}

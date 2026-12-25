@@ -1,0 +1,398 @@
+Texts that Froglet's parser and Froglet's grammar both read, to the same tree. A case starts at a line `==== name`.
+==== headers
+strict;
+target jvm, web
+platform ios
+print(1)
+==== separators
+;;
+
+print(1);; print(2)
+
+;
+==== imports
+import geometry
+import geometry.shapes
+import geometry.*
+import geometry.{Circle}
+import geometry.shapes.{
+    Circle,
+    Square,
+}
+import data using std.csv
+import data.{a, b} using std.csv
+import physics.{a} with syntax
+import physics without syntax
+import python "tools.py" as tools
+import c "math.h"
+include std
+include std.json as json
+include "shapes.flet"
+include "table.csv" using std.csv as rows
+include physics with syntax
+exclude std.math
+use physics.syntax
+interop c
+using interop.python
+==== module only
+internal fun hidden() {}
+internal const secret = 1
+internal record Point { x: Int }
+internal type Id = Int
+internal async fun load() {}
+internal compute fun add(a: Int) {}
+store var count: Int = 0
+store var Int other = 0
+export store var shown: Bool = true
+compute fun scale(xs: List<Float>) { xs[0] = 1.0 }
+export compute fun twice(x: Int): Int { return x * 2 }
+export internal fun both() {}
+==== exports
+export fun f() {}
+export var x = 1
+export class A {}
+export export fun g() {}
+==== functions
+fun nothing()
+fun empty() {}
+fun lines(a: Int, b: Int = 1 + 2,): Int
+{
+    return a
+}
+fun first<T>(items: List<T>): T { return items[0] }
+fun pair<A, B,>(on: A, b: B) {}
+fun modes(ref a: Int, clone b: List<Int>, readonly c: List<Int>, clone: Int) {}
+async fun later() {}
+static fun s() {}
+fun typed(f: fun(Int, Int): Bool, g: worker fun(): Void, h: a.b.C<D>?) {}
+==== classes
+class Empty {}
+abstract class Animal extends beings.Being : Named, Sized {
+    var name: String = "a"; const limit = 3
+    private var Int secret = 1
+    readonly static count: Int
+    private static readonly var all: List<Int> = []
+    Int typed = 2
+    Int bare
+    @deprecated
+    init(name: String) { this.name = name }
+    init named(on: String)
+    { super(on) }
+    abstract fun cry(): String
+    static override fun make(): Animal { return this }
+    async static fun load() {}
+}
+struct Point : { var x: Int = 0 }
+interface Named : Printable, Sized {
+    fun name(): String
+    fun again(): String { return this.name() }
+}
+interface Bare {}
+==== enums
+enum Colour { red, green; blue
+    on
+}
+enum Shape<T> {
+    point,
+    circle(Float),
+    many(
+        Int,
+        List<T>,
+    ),
+    none()
+}
+==== records
+record Point { x: Int, y: Int }
+record Pair<A, B> {
+    first: A
+    second: B;
+}
+record Empty {}
+type UserId = Int
+type Names = Map<String, List<String>>
+==== events
+on start() { print(1) }
+on button.clicked(e: Click) async
+{
+    print(e)
+}
+event Saved(path: String)
+emit Saved("a")
+emit files.Saved(path: "a",
+    2)
+==== annotations
+@deprecated
+fun a() {}
+@route(path: "/", method = "GET",)
+fun b() {}
+@allow(FLET2801, reason: "why")
+fun c() {}
+@symbol("c_name")
+fun d() {}
+@symbol()
+fun d2() {}
+@platform(ios, android)
+fun e() {}
+@platform(web) @std.tool
+fun g() {}
+==== extern
+extern "m" fun cos(x: Float): Float
+extern "m" fun cosine(x: Float): Float as "cos" free "release"
+extern "sqlite" {
+    handle Database close sqlite3_close
+    const OK: Int = 0
+    fun open(path: String, bytes: List<UInt8> count UInt32, ref out: Int = 0): Database? as "sqlite3_open"
+    export fun version(): String
+    export handle Row close row_close
+}
+export extern "lib" { fun one(); export fun two() }
+==== variables
+var a = 1
+var b
+const c: Int = 2
+var d: List<Int>?
+ref e = a
+ref const f = a
+Int g = 3
+Map<String, List<Int>> h = {}
+geo.Point? i = null
+fun(Int): Int j = k
+var Int l = 4
+Int m
+await(1)
+==== contextual words are names
+var match = 1; var record = 2; var type = 3; var async = 4; var await = 5; var with = 6; var step = 7
+match = record + type
+match(record)
+match (record)
+record.type = async.await
+print(when, platform, extern, move, internal, store, handle, close, free, count, clone, worker)
+type Record = Int
+record type { type: record }
+move
+await
+var x = move - 1
+async(1)
+==== if
+if (a) { b() }
+if (a) { } else { }
+if (a)
+{
+}
+else if (b) { }
+else
+{
+}
+if a { }
+if a == b(c) && !d[0].e { }
+if (a) || b { }
+if (a) { } else if b { }
+if x is Int y { }
+if xs.any(fun(x) { return x.y({ a: 1 }) }) { }
+if [1, 2][0] == 1 { }
+if a
+{ }
+==== if as a value
+var a = if (b) 1 else 2
+var c = if (
+    d
+  )
+    e
+  else
+    if (f) g else h
+if (a) b else c
+if (a) b() else c()
+print(if (a) { x: 1 } else { })
+==== loops
+while (a) { break }
+while a < b { continue; }
+for (x in xs) { }
+for (k, v in map) { }
+for (i in 0..10) { }
+for (i in a.b..c() + 1 step 2) { }
+for await (x in stream) { }
+for x in xs { }
+for k, v in map { }
+for i in 0..n step 2 { }
+for await x in stream { }
+for await in xs { }
+for x in load(a)[0]
+{ }
+for x in await load() { }
+for x in move xs { }
+for x in ref xs { }
+==== try and the rest
+fun f() {
+    try { a() } catch (e) { throw } finally { b() }
+    try
+    { a() }
+    catch (e: Error)
+    { throw e }
+    try { } finally { }
+    defer a.close()
+    using (var a = open()) { }
+    using (a = open(); Int b = c;
+        ref d = e
+    ) { }
+    using File a = open() ?? throw Error("no") { }
+    return
+}
+==== match
+match (x) { 1 => a(), -2 => b(), "c" => { d() }; true => e
+    null => f
+    _ => g }
+match (
+    x
+)
+{
+    .red => 1, Colour.green -> 2, blue => 3
+    .circle(r) => 4
+    Shape.many(1, _, .red, Point { x, y: 0, }, Int n, "s", null, -1, a(b)) => 5
+    Point { } => 6
+    geo.Point { x: .some(v) } => 7
+    Enemy e => 8
+    geo.Enemy e => 9
+    on => 10
+    big => ({ a: 1 })
+}
+var v = match (x) { 1 => { a: 2 }, _ => if (b) c else d } + 1
+==== when platform
+when platform { ios => a(), android, web => { b() }; _ => c }
+when target { jvm => 1 }
+var x = when platform { ios => 1, _ => { a: 2 } }
+==== lambdas
+var a = fun() { return 1 }
+var b = fun(x: Int, y): Int => x + y
+var c = x -> x + 1
+var d = (x, ref y, z: Int?) -> { print(x); x + 1 }
+var e = () => { a: 1 }
+var f = ref x -> x = 2
+var g = async fun() { await h() }
+var i = fun() -> { 1 }
+var j = x => y => x
+xs.map(x -> { })
+==== await
+fun f() {
+    await a()
+    await a.b?.c[0]
+    var x = await b()? + 1
+    x = await await c
+    await d()?.e
+    var y = await if (a) b else c
+    await task
+}
+==== calls
+f(1, a: 2, on: 3)
+f(
+    1
+    , 2,
+    3,
+)
+f()()(1)
+f(a = 1)
+Set<Int>()
+json.decode<User>(text, a: 1,)
+List<List<Int>>()
+print(a < b, c > d)
+print(a < b, c > (d))
+==== child blocks
+column() { text("a"); text("b") }
+column(gap: 1) {
+    var x = 1
+    if (a) { b() } else if (c) { d() } else { e() }
+    for (i in 0..3) { row(i) { text("c") } }
+    if (a) b() else c()
+    a = 1
+}
+var tree = box() { }.styled(1)
+list() { }
+fun f() { return page() { title("t") } }
+f(a)
+{ print(1) }
+==== suffixes
+a.b.c?.d.on
+a[0]?[1][2:3][:3][2:][:][::2][1:2:3][1::]
+a()?.b
+a?
+p with { x: 1 }
+p with { x: 1, y: 2
+    z: 3; }.x
+p with { }
+==== operators
+var a = 1 + 2 * 3 - 4 / 5 % 6
+var b = -a + !b * +c
+var c = a || b && c == d != e < f <= g > h >= i ?? j
+var d = a +
+    b ||
+
+    c
+var e = a as Int + b as? List<Int> * c
+var f = -a as Int < b
+var g = a is Int && b is List<Int>? xs || c is a.B
+var h = a ?? throw Error("b") || c
+var i = - -a
+var j = ref a.b
+var k = move a.b
+var l = move this
+var m = (a) - b
+var n = a as
+    Int
+var o = 5 %2 == 1
+==== assignments
+a = 1
+a.b = c.d = 2
+a[0] += 1
+a.b().c -= 1; a *= 2; a /= 2; a %= 2; a ??= 2
+a?.b = 1
+this.x = 1
+this = 2
+var x = y = 3
+print(a[0] = 1)
+==== literals
+print(1, 2.5, 12px, 1.5em, 50%, 90deg, 1s, "", "a", true, false, null, .red, .on)
+print([], [1], [
+    1,
+    2
+    , 3,
+])
+print({}, { a: 1 }, { "b": 2, c + 1: 3, (d): 4 }, {
+    a: 1
+    ,
+    b: 2,
+})
+==== strings
+print("a \" \\ \n \t \r \$ $ $$ $5 {x} }")
+print("${a}")
+print("a ${b} c ${d + "e ${f("g")} h"}$")
+print("$${a}$$ ${ {"m": 1}["m"] } ${ fun() { return "x" }() }")
+print("a // b /* c")
+print("é 𝄞 ${ü}")
+==== comments
+// a
+print(1) // b
+/* c
+ * d **/ print(2) /**/
+var x = /* e */ 1
+/// f
+==== expression statements
+a
+a + b
+(a).b()
+[1].length
+"a".length
+-a
+this.f()
+super.f()
+{ a() }
+{}
+{
+    var x = 1
+}
+fun() { }
+==== a modulo without spaces
+var a = 5%2
+==== a step without a space before it
+for (i in 0..10step 2) { }
+==== a percentage, and what is not one
+var a = 10% + 5 % 2 - b%(c)
+var d = 10%(2)

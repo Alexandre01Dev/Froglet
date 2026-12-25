@@ -1,0 +1,69 @@
+// Markup, a value: `<p class="note" id={id} onClick={save}>Hello {name}</p>`, `<br/>`, and the call of a component, whose name starts
+// with an upper-case letter or holds a dot: `<ui.Button label="Save" wide/>`. MarkupHole takes other forms than a value.
+needs Expression, NEWLINE, STRING
+
+tokens {
+    token ELEMENT_OPEN = /<[a-z][A-Za-z0-9_:-]*/ as type push element
+    token COMPONENT_OPEN = /<([A-Z][A-Za-z0-9_]*|[a-z][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*)(\.[A-Za-z_][A-Za-z0-9_]*)*/ as class push component
+    keywords "," ")" "}"
+}
+// From the name of an element to its `>`, and in its closing tag, after the `<`.
+mode element {
+    skip TAG_SPACE = /\s+/
+    token LISTENER_OPEN = "onEvent(" as function push default until ")"
+    token EVENT = /on[A-Z][A-Za-z0-9_.:-]*/ as function
+    token ATTRIBUTE = /[A-Za-z_:][A-Za-z0-9_.:-]*/ as property
+    token ATTRIBUTE_TEXT = /"[^"]*"|'[^']*'/ as string
+    token VALUE_OPEN = "{" push default until "}"
+    token TAG_END = ">" push content
+    token TAG_EMPTY = "/>" pop
+    token TAG_CLOSE = /\/[A-Za-z0-9_.:-]+\s*>/ as type pop
+    keywords "=" as operator
+}
+// The same for a component, whose attributes are the arguments of a call.
+mode component {
+    skip TAG_SPACE = /\s+/
+    token ARGUMENT = /[A-Za-z_][A-Za-z0-9_]*/ as parameter
+    token ATTRIBUTE_TEXT = /"[^"]*"|'[^']*'/ as string
+    token VALUE_OPEN = "{" push default until "}"
+    token TAG_END = ">" push content
+    token TAG_EMPTY = "/>" pop
+    token TAG_CLOSE = /\/[A-Za-z0-9_.:-]+\s*>/ as type pop
+    keywords "=" as operator
+}
+// Between two tags. The `<` of a closing tag leaves this mode, and the rest of it the mode of the tag.
+mode content {
+    token ELEMENT_OPEN = /<[a-z][A-Za-z0-9_:-]*/ as type push element
+    token COMPONENT_OPEN = /<([A-Z][A-Za-z0-9_]*|[a-z][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*)(\.[A-Za-z_][A-Za-z0-9_]*)*/ as class push component
+    token CONTENT_END = /</ not before /[^\/]/ pop
+    token VALUE_OPEN = "{" push default until "}"
+    token BLANK = /[ \t]*[\r\n][ \t\r\n]*/
+    token TEXT = /[^<{}&]+/ as string
+    token AMPERSAND = "&" as string
+    token ENTITY = /&(amp|lt|gt|quot|apos|nbsp|#[0-9]{1,8}|#[xX][0-9A-Fa-f]{1,7});/ as string
+    // No rule takes it: a name that is not known is refused.
+    token UNKNOWN_ENTITY = /&[A-Za-z0-9#]{1,9};/
+}
+rules {
+    Primary /= Markup
+    Markup = Element / Component
+    Element = open:ELEMENT_OPEN ^ attributes:Attribute* (TAG_EMPTY / TAG_END content:MarkupContent CONTENT_END close:TAG_CLOSE)
+    Component = open:COMPONENT_OPEN ^ arguments:ComponentArgument* (TAG_EMPTY / TAG_END content:MarkupContent CONTENT_END close:TAG_CLOSE)
+    Attribute = LISTENER_OPEN event:STRING "," NEWLINE* listener:Expression NEWLINE* ")"
+        / event:EVENT "=" listener:MarkupValue
+        / name:ATTRIBUTE ("=" (text:ATTRIBUTE_TEXT / value:MarkupValue))?
+    ComponentArgument = name:ARGUMENT ("=" (text:ATTRIBUTE_TEXT / value:MarkupValue))?
+    MarkupValue = VALUE_OPEN NEWLINE* value:Expression NEWLINE* "}"
+    MarkupContent = (children:(MarkupText / Markup / MarkupBraces) / BLANK)*
+    // Blanks around a line break are layout, not text.
+    MarkupText = BLANK? MarkupTextPart (MarkupTextPart / BLANK)*
+    MarkupTextPart = TEXT / AMPERSAND / ENTITY
+    MarkupBraces = VALUE_OPEN NEWLINE* (hole:MarkupHole NEWLINE*)? "}"
+    MarkupHole = value:Expression
+}
+// As they are written: no name of Froglet's, so `class` may be one.
+lower {
+    ATTRIBUTE = "{text}"
+    ARGUMENT = "{text}"
+    TEXT = "{text}"
+}

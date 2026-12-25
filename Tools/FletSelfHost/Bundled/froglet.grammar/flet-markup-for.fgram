@@ -1,0 +1,12 @@
+// `{for (row in rows) key(row.id) <li>{row.name}</li>}` in markup: what each item shows, and the key by which it is found again.
+needs Expression, Range, Name, NEWLINE
+
+tokens {
+    keywords "for" "in" as keyword
+    keywords "(" ")"
+    words "key" as keyword
+}
+rules {
+    MarkupHole /= MarkupFor
+    MarkupFor = "for" ^ "(" name:Name "in" items:(Range / Expression) ")" (NEWLINE* "key" "(" NEWLINE* key:Expression NEWLINE* ")")? NEWLINE* body:Expression
+}

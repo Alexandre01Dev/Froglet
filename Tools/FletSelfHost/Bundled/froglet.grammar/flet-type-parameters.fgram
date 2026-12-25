@@ -1,0 +1,10 @@
+// The `<T, U>` that a function, a record or an enum declares.
+needs Name
+
+tokens {
+    keywords ","
+    keywords "<" ">" as operator
+}
+rules {
+    TypeParameters = "<" names:Name % "," ","? ">"
+}

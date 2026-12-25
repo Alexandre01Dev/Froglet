@@ -1,0 +1,14 @@
+// `Int`, `geo.Point`, `Map<String, List<Int>>`, `Int?`, `fun(Int, Int): Bool`.
+needs Name
+
+tokens {
+    keywords "." "?" "(" ")" "," ":"
+    keywords "<" ">" as operator
+    keywords "fun" as keyword
+    words "worker" as keyword
+}
+rules {
+    Type = "worker"? "fun" "(" (parameters:Type % "," ","?)? ")" ":" result:Type
+        / Name ("." Name)* (TypeArguments / !"<") "?"?
+    TypeArguments = "<" arguments:Type % "," ","? ">"
+}

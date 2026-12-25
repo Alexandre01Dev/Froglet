@@ -1,0 +1,3 @@
+// `name ?? throw error`: a value that never comes. All that follows is the error's.
+tokens { keywords "throw" as keyword }
+operators Binary /= { loosest prefix "throw" }

@@ -1,0 +1,16 @@
+// The loops of std.parallel: `pool for (x in xs) { … }`, `pool(4, chunk: 8) for (i in 0..n) { … }`, `pool together { … }`, a statement
+// or a value. Not in froglet.fgram: a language that wants them includes this file after it.
+needs Arguments, ForItems, Block, Separators
+
+tokens {
+    keywords "for" as keyword
+    keywords "(" ")"
+    words "pool" "together" as keyword
+}
+rules {
+    Statement /= PoolStatement
+    Primary /= PoolLoop
+    PoolStatement = PoolLoop / PoolTogether
+    PoolLoop = "pool" options:Arguments? "for" "(" ForItems ")" Separators? body:Block
+    PoolTogether = "pool" options:Arguments? "together" Separators? body:Block
+}

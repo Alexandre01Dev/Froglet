@@ -1,0 +1,48 @@
+Texts that Froglet's parser and Froglet's grammar do not read alike, and why. A name starts with
+the verdict: A, only the grammar reads it; R, only the parser does; T, two trees. A case that has another verdict goes to
+accepted.cases or refused.cases.
+==== A FLET1002: a number too large (a check of a value)
+9223372036854775808
+==== A FLET1190: an empty path (a check of a value)
+include ""
+==== A FLET1111: a type pattern that may be null (a check, with its own advice)
+match (x) { Int? n => 1 }
+==== A FLET1110: a child block that returns (a check of what the block holds)
+column() { return 1 }
+==== A FLET1110: a child variable without a value (a check of what the block holds)
+column() { var x }
+==== A FLET1110: a child block under a while (a check of what the block holds)
+column() { while (a) { b() } }
+==== A FLET1110: a child block that throws (a check of what the block holds)
+column() { throw a }
+==== A FLET1110: a child block that matches (a check of what the block holds)
+column() { match (a) { 1 => 2 } }
+==== A FLET1473: one name twice in a for (a check of names)
+for (a, a in m) { }
+==== A FLET1003: a line break in a string's hole (a mode less one token)
+var a = "${f(b,
+    c)}"
+==== A FLET1101: a child block inside a condition (a rule read in a context)
+if (f() { g() }) { }
+==== A FLET1103: await and two values (no cut yet: `await` is read again as a function)
+await (a, b)
+==== A FLET1108: a field modifier twice, not side by side (the same)
+class A {
+    readonly private readonly var x: Int = 1
+}
+==== A FLET1101: a modifier twice, not side by side (once at most, in any order, is not said)
+fun f(ref readonly ref a: Int) { }
+==== A FLET1101: a trailing comma in the type of a variable written first
+List<Int,> a = b
+==== R type arguments that are not there (never compiles: FLET1225)
+fun f(a: List<>) { }
+==== T when platform, its brace on the next line (the parser reads a variable `platform` of type `when`)
+when platform
+{ ios => 1 }
+==== T a modifier twice (the parser keeps the last one)
+abstract abstract fun f()
+==== R a line break after `=` inside an `if` value (a rule read in a context: the grammar never lets one stand)
+var a = if (b) c =
+    1 else 2
+==== R compute before a function without a name (it marks nothing)
+compute fun (a: List<Int>) { }

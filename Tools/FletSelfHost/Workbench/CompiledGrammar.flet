@@ -1,0 +1,1020 @@
+// A grammar worked out once, so that its texts are read fast (Workbench/FastLexer.flet, Workbench/FastParser.flet): a number
+// for each kind of token, each rule and each label, an automaton for each mode, and the rules as a list of instructions.
+// Where a text has several ways to go on, which ones the next two tokens leave is worked out when a text first asks, and
+// kept; so is all that a rule reads when these two tokens decide it. Nothing here depends on a text.
+import Workbench.Declaration.{LanguageDeclaration, ModeAction, TokenDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, OperatorIndex, RuleDeclaration, ModeDeclaration};
+import Workbench.Operators.{mergedOperators};
+import Workbench.Pattern.{Pattern, MatchNode};
+import Workbench.TokenAutomaton.{TokenAutomaton};
+import Workbench.TextTools.{isNameCode};
+import Host.Chars.{codeUnitsOf};
+
+/// The instructions, each with what follows it in `instructions`.
+export const opFail = 0;
+/// The engine must read the text: something would be skipped to go on after an error.
+export const opGiveUp = 1;
+export const opAccept = 2;
+/// The row of what is known of the rule, its cell, its frames + cellRule, its first instruction, its number.
+export const opCall = 3;
+export const opReturn = 4;
+/// A token of one kind: the kind, its cell.
+export const opToken = 5;
+/// A token of several: their row, its cell.
+export const opTokens = 6;
+export const opEnd = 7;
+/// A choice: the row of what is known of it, its number.
+export const opChoose = 8;
+/// The end of an alternative: the choice's entry type, where to go on.
+export const opLeave = 9;
+/// A repetition or an optional part: the row of what is known, its number, where to go on without it.
+export const opRepeat = 10;
+/// The first turn of an `A+`: where its body is, where to go when it fails.
+export const opOnce = 11;
+/// The end of a turn: where the next is decided.
+export const opAgain = 12;
+/// Whether the next token is one of a row: the row, 1 or 0 for the answer that goes on.
+export const opPeek = 13;
+/// A lookahead: where to go on when it fails, and when it matches.
+export const opLook = 14;
+export const opLookEnd = 15;
+export const opCut = 16;
+export const opCutEnd = 17;
+/// A table of operators: its number.
+export const opTable = 18;
+export const opOperandEnd = 19;
+export const opFormEnd = 20;
+export const opPrefixEnd = 21;
+/// After a repetition that recovers: where to go on at the end of the file.
+export const opAtEnd = 22;
+/// As opLook, for what may stand after a repetition that ends its rule.
+export const opLookAfter = 23;
+export const opJump = 24;
+
+/// How the numbers of a cell share an Int: a token above, then a rule or a word, then a label.
+export const cellPlace = 16777216;
+export const cellRule = 4096;
+/// A token above, then a place in the tree.
+export const markToken = 268435456;
+/// The rules of the cells that are not nodes: one that stands for a node written elsewhere, and one to pass over.
+export const linkRule = 4095;
+export const skipRule = 4094;
+
+/// Where the rules part: a choice between alternatives, or a repetition, which is entered or not.
+class GrammarFork {
+    var ways: List<GrammarExpression>;
+    /// The first instruction of each alternative.
+    var starts: List<Int> = [];
+    var isRepeat: Bool = false;
+
+    init(ways: List<GrammarExpression>, isRepeat: Bool) {
+        this.ways = ways;
+        this.isRepeat = isRepeat;
+    }
+}
+
+export class CompiledGrammar {
+    var language: LanguageDeclaration;
+    /// Whether texts can be read with it at all: the numbers of a cell have their limits.
+    var isUsable: Bool = true;
+
+    // By kind of token, 0 being the end of the file. A token whose text is a word that a rule asks for has a kind of its own.
+    var kindNames: List<String> = [];
+    var kindTexts: List<String> = [];
+    var kindTokens: List<TokenDeclaration?> = [];
+    /// 0 a token, 1 skipped, 2 skipped and kept beside, 3 push, 4 pop, 5 Froglet.
+    var actions: List<Int> = [];
+    /// By kind: the mode it pushes, or the kind of the Froglet that follows it.
+    var targets: List<Int> = [];
+    /// By kind that pushes a mode with `until`: its row in `bracketRows`, -1 for the others. In a row, by kind: 1 closes, 2 opens.
+    var brackets: List<Int> = [];
+    var bracketRows: List<Int> = [];
+    var modes: List<TokenAutomaton> = [];
+    var modeNumbers: Map<String, Int> = {};
+    var defaultMode: Int = 0;
+
+    var ruleNames: List<String> = [];
+    var ruleNumbers: Map<String, Int> = {};
+    var labels: List<String> = [];
+    var labelNumbers: Map<String, Int> = {};
+
+    /// Not `code`: an Error has a member of that name, and a native program holds a list of Ints in 16 bytes for each when its
+    /// field has the name of something read from an Error.
+    var instructions: List<Int> = [];
+    var ruleStarts: List<Int> = [];
+    var start: Int = 0;
+    /// The rows that the instructions name, each of a number per kind, and the lists that they lead to. The first row is
+    /// always 0: what is not known.
+    var table: List<Int> = [];
+    var forks: List<GrammarFork> = [];
+    /// By rule, its row in `table`; 0 before it has one.
+    var ruleRows: List<Int> = [];
+    var setRows: Map<String, Int> = {};
+
+    // By table of operators: the first instruction of its operand, and the rows of the operators that a token may start.
+    var tables: List<OperatorsExpression> = [];
+    var operandStarts: List<Int> = [];
+    var prefixRows: List<Int> = [];
+    var followingRows: List<Int> = [];
+    var prefixEnd: Int = 0;
+    /// By operator, from 1.
+    var operatorNumbers: Map<String, Int> = {};
+    var operatorForms: List<Int> = [];
+    var operatorLevels: List<Int> = [];
+    var operatorCells: List<Int> = [];
+    /// 0 prefix, 1 left, 2 right, 3 alone, 4 suffix.
+    var operatorKinds: List<Int> = [];
+    var leftLabel: Int = 0;
+    var rightLabel: Int = 0;
+    var valueLabel: Int = 0;
+
+    /// How deep a text may nest before the engine reads it: its own limits, less what it may nest further in what is not
+    /// tried here.
+    var maximumDepth: Int = 0;
+    var maximumFrames: Int = 0;
+    /// The most expressions that the engine is matching in a rule when it reads another.
+    var mostFrames: Int = 1;
+
+    // By expression, what is asked of it once.
+    var startMasks: Map<Int, Int> = {};
+    var ruleOutcomes: Map<Int, Int> = {};
+    var nullableRules: Map<String, Bool> = {};
+    var cornerRules: Map<String, Int> = {};
+
+    init(language: LanguageDeclaration, engineDepth: Int, engineFrames: Int) {
+        this.language = language;
+        if (!language.modes.containsKey(LanguageDeclaration.defaultMode)) {
+            this.isUsable = false;
+            return;
+        }
+        this.readTokens();
+        this.isUsable = this.kindNames.length < cellRule && language.words.length < cellRule && language.rules.length < skipRule;
+        if (!this.isUsable) {
+            return;
+        }
+        this.label("");
+        this.leftLabel = this.label("left");
+        this.rightLabel = this.label("right");
+        this.valueLabel = this.label("value");
+        for (numbers in [this.operatorForms, this.operatorLevels, this.operatorCells, this.operatorKinds]) {
+            numbers.add(0);
+        }
+        this.table.resize(this.kindNames.length + 2, 0);
+        for (name in language.rules) {
+            this.ruleNumbers[name] = this.ruleNames.length;
+            this.ruleNames.add(name);
+            this.ruleStarts.add(0);
+            this.ruleRows.add(0);
+        }
+        this.writeRules();
+        var deepest = 0;
+        for (name in language.rules) {
+            deepest = CompiledGrammar.deeper(deepest, this.cornerOfRule(name));
+        }
+        this.maximumDepth = engineDepth - 2 * (deepest / cellRule) - 4;
+        this.maximumFrames = engineFrames - 2 * (deepest % cellRule) - 8;
+        this.isUsable = this.labels.length < cellRule;
+    }
+
+    // ---------------------------------------------------------------- tokens
+
+    fun addKind(token: TokenDeclaration?, name: String, text: String): Int {
+        Int kind = this.kindNames.length;
+        this.kindNames.add(name);
+        this.kindTexts.add(text);
+        this.kindTokens.add(token);
+        this.targets.add(0);
+        this.brackets.add(-1);
+        var action = 0;
+        if (token != null && token.name == name) {
+            if (token.skip) {
+                action = if (token.semanticType != null || (this.language.keepsLayout && this.language.lowerings.containsKey(token.name))) 2 else 1;
+            } else if (token.action == ModeAction.Push) {
+                action = 3;
+            } else if (token.action == ModeAction.Pop) {
+                action = 4;
+            } else if (token.action == ModeAction.PushFroglet) {
+                action = 5;
+            }
+        }
+        this.actions.add(action);
+        return kind;
+    }
+
+    fun readTokens() {
+        LanguageDeclaration language = this.language;
+        this.addKind(null, "EOF", "");
+        Set<String> asked = Set<String>();
+        for (name in language.rules) {
+            CompiledGrammar.addTexts(language.rules[name].body, asked);
+        }
+        Map<String, Int> frogletKinds = {};
+        for (mode in language.modes) {
+            List<TokenDeclaration> tokens = language.modes[mode].tokens;
+            Set<String> literals = Set<String>();
+            for (token in tokens) {
+                String? literal = token.literal;
+                if (literal != null && token.notBefore == null) {
+                    literals.add(literal);
+                }
+            }
+            List<Int> kinds = [];
+            List<Map<String, Int>> wordKinds = [];
+            for (token in tokens) {
+                Map<String, Int> words = {};
+                Pattern? pattern = token.pattern;
+                kinds.add(this.addKind(token, token.name, token.literal ?? ""));
+                if (pattern != null && !token.skip) {
+                    Bool isApart = pattern.root.anchored || !pattern.onlyAtStart;
+                    for (text in asked) {
+                        List<Int> codes = codeUnitsOf(text);
+                        if (!literals.contains(text) && (isApart || pattern.matchLength(codes, 0) == codes.length)) {
+                            words[text] = this.addKind(token, token.name, text);
+                        }
+                    }
+                }
+                wordKinds.add(words);
+            }
+            this.modeNumbers[mode] = this.modes.length;
+            this.modes.add(TokenAutomaton(language.modes[mode], kinds, wordKinds));
+        }
+        this.defaultMode = this.modeNumbers[LanguageDeclaration.defaultMode];
+        for (kind in 1..this.kindNames.length) {
+            TokenDeclaration token = this.kindTokens[kind] as TokenDeclaration;
+            if (this.actions[kind] == 3) {
+                this.targets[kind] = this.modeNumbers[token.target ?? ""];
+            } else if (this.actions[kind] == 5) {
+                String target = token.target ?? "";
+                if (!frogletKinds.containsKey(target)) {
+                    frogletKinds[target] = this.addKind(token, target, "");
+                }
+                this.targets[kind] = frogletKinds[target];
+            }
+        }
+        for (kind in 1..this.kindNames.length) {
+            TokenDeclaration opener = this.kindTokens[kind] as TokenDeclaration;
+            if (this.actions[kind] == 3 && opener.until != null) {
+                this.brackets[kind] = this.bracketRows.length;
+                for (other in 0..this.kindNames.length) {
+                    this.bracketRows.add(CompiledGrammar.bracketOf(this.kindTokens[other], opener));
+                }
+            }
+        }
+    }
+
+    /// What a token does in a mode that ends at a token of its own (WorkbenchLexer.countBracket).
+    static fun bracketOf(token: TokenDeclaration?, opener: TokenDeclaration): Int {
+        String? text = if (token == null || token.action != ModeAction.NoChange) null else token.literal;
+        if (text == null) {
+            return 0;
+        }
+        if (text == opener.until) {
+            return 1;
+        }
+        String? opening = opener.opening;
+        return if (opening != null && (text == opening || (!isNameCode(codeUnitsOf(opening)[0]) && text.endsWith(opening)))) 2 else 0;
+    }
+
+    /// Adds the quoted texts of an expression.
+    static fun addTexts(expression: GrammarExpression, texts: Set<String>) {
+        if (expression is LiteralExpression literal) {
+            texts.add(literal.text);
+        } else if (expression is SequenceExpression sequence) {
+            for (item in sequence.items) {
+                CompiledGrammar.addTexts(item, texts);
+            }
+        } else if (expression is ChoiceExpression choice) {
+            for (alternative in choice.alternatives) {
+                CompiledGrammar.addTexts(alternative, texts);
+            }
+        } else if (expression is RepeatExpression repetition) {
+            CompiledGrammar.addTexts(repetition.item, texts);
+        } else if (expression is LabeledExpression labeled) {
+            CompiledGrammar.addTexts(labeled.item, texts);
+        } else if (expression is LookaheadExpression lookahead) {
+            CompiledGrammar.addTexts(lookahead.item, texts);
+        } else if (expression is CutExpression rest) {
+            CompiledGrammar.addTexts(rest.item, texts);
+        } else if (expression is OperatorsExpression table) {
+            CompiledGrammar.addTexts(table.operand, texts);
+            for (operator_ in table.operators) {
+                CompiledGrammar.addTexts(operator_.form, texts);
+            }
+        }
+    }
+
+    fun isDeclared(kind: Int): Bool {
+        TokenDeclaration? token = this.kindTokens[kind];
+        return token != null && token.name == this.kindNames[kind];
+    }
+
+    /// Whether a token of a kind is what a literal, or a name that is no rule, reads.
+    fun reads(terminal: GrammarExpression, kind: Int): Bool {
+        if (terminal is LiteralExpression literal) {
+            return this.kindTexts[kind] == literal.text && this.isDeclared(kind);
+        }
+        if (terminal is ReferenceExpression reference) {
+            return if (reference.name == "EOF") kind == 0 else kind > 0 && this.kindNames[kind] == reference.name;
+        }
+        return false;
+    }
+
+    // ---------------------------------------------------------------- instructions
+
+    fun label(name: String): Int {
+        if (!this.labelNumbers.containsKey(name)) {
+            this.labelNumbers[name] = this.labels.length;
+            this.labels.add(name);
+        }
+        return this.labelNumbers[name];
+    }
+
+    fun writeRules() {
+        LanguageDeclaration language = this.language;
+        List<Int> code = this.instructions;
+        code.add(opFail);
+        code.add(opGiveUp);
+        this.start = code.length;
+        this.write(ReferenceExpression(language.start), 0, 0);
+        code.add(opAccept);
+        this.prefixEnd = code.length;
+        code.add(opPrefixEnd);
+        for (name in this.ruleNames) {
+            this.ruleStarts[this.ruleNumbers[name]] = code.length;
+            this.write(language.rules[name].body, 0, 1);
+            code.add(opReturn);
+        }
+        // A call was written before its rule was.
+        for (place in this.calls) {
+            code[place + 4] = this.ruleStarts[code[place + 5]];
+        }
+        this.calls.clear();
+    }
+
+    var calls: List<Int> = [];
+
+    fun isRule(expression: GrammarExpression): Bool {
+        if (expression is ReferenceExpression reference) {
+            return this.ruleNumbers.containsKey(reference.name);
+        }
+        return false;
+    }
+
+    /// The word that the lowering writes for what a terminal reads.
+    static fun wordOf(terminal: GrammarExpression): Int {
+        if (terminal is LiteralExpression literal) {
+            return literal.word;
+        }
+        if (terminal is ReferenceExpression reference) {
+            return reference.word;
+        }
+        return 0;
+    }
+
+    /// The terminals of an expression that is one, or a choice between some that are written alike; else none.
+    fun terminalsOf(expression: GrammarExpression): List<GrammarExpression> {
+        List<GrammarExpression> found = [];
+        if (expression is ChoiceExpression choice) {
+            for (alternative in choice.alternatives) {
+                List<GrammarExpression> inner = this.terminalsOf(alternative);
+                if (inner.length == 0 || (found.length > 0 && CompiledGrammar.wordOf(inner[0]) != CompiledGrammar.wordOf(found[0]))) {
+                    return List<GrammarExpression>();
+                }
+                for (terminal in inner) {
+                    found.add(terminal);
+                }
+            }
+            return found;
+        }
+        if (expression is ReferenceExpression reference) {
+            if (reference.name != "EOF" && !this.ruleNumbers.containsKey(reference.name)) {
+                found.add(reference);
+            }
+        } else if (expression is LiteralExpression literal) {
+            found.add(literal);
+        }
+        return found;
+    }
+
+    /// The row of the kinds that some terminals read, and in `lastCount` how many there are, the last being `lastKind`.
+    fun setRow(terminals: List<GrammarExpression>): Int {
+        List<Int> row = [];
+        List<String> read = [];
+        this.lastCount = 0;
+        for (kind in 0..this.kindNames.length) {
+            var isRead = 0;
+            for (terminal in terminals) {
+                isRead = if (this.reads(terminal, kind)) 1 else isRead;
+            }
+            row.add(isRead);
+            if (isRead == 1) {
+                this.lastCount += 1;
+                this.lastKind = kind;
+                read.add("${kind}");
+            }
+        }
+        String key = read.join(" ");
+        if (!this.setRows.containsKey(key)) {
+            this.setRows[key] = this.addToTable(row);
+        }
+        return this.setRows[key];
+    }
+
+    var lastCount: Int = 0;
+    var lastKind: Int = 0;
+
+    fun addToTable(numbers: List<Int>): Int {
+        Int place = this.table.length;
+        for (number in numbers) {
+            this.table.add(number);
+        }
+        return place;
+    }
+
+    fun addRow(): Int {
+        Int place = this.table.length;
+        this.table.resize(place + this.kindNames.length + 1, 0);
+        return place;
+    }
+
+    /// Writes the instructions of an expression. `frames` is how many expressions of the rule the engine is matching there.
+    fun write(expression: GrammarExpression, label: Int, frames: Int, follow: GrammarExpression? = null) {
+        List<Int> code = this.instructions;
+        List<GrammarExpression> terminals = this.terminalsOf(expression);
+        if (terminals.length > 0) {
+            Int row = this.setRow(terminals);
+            code.add(if (this.lastCount == 1) opToken else opTokens);
+            code.add(if (this.lastCount == 1) this.lastKind else row);
+            code.add(1 + CompiledGrammar.wordOf(terminals[0]) * cellRule + label);
+        } else if (expression is ReferenceExpression reference) {
+            if (!this.ruleNumbers.containsKey(reference.name)) {
+                code.add(opEnd);
+                return;
+            }
+            Int rule = this.ruleNumbers[reference.name];
+            this.calls.add(code.length);
+            this.mostFrames = max(this.mostFrames, frames);
+            for (number in [opCall, 0, rule * cellRule + label, cellRule + frames, 0, rule]) {
+                code.add(number);
+            }
+        } else if (expression is SequenceExpression sequence) {
+            for (index in 0..sequence.items.length) {
+                this.write(sequence.items[index], label, frames + 1, if (index + 1 < sequence.items.length) sequence.items[index + 1] else null);
+            }
+        } else if (expression is LabeledExpression labeled) {
+            this.write(labeled.item, this.label(labeled.label), frames + 1, if (labeled.item is RepeatExpression) follow else null);
+        } else if (expression is ChoiceExpression choice) {
+            this.writeChoice(choice, label, frames);
+        } else if (expression is RepeatExpression repetition) {
+            this.writeRepeat(repetition, label, frames, follow);
+        } else if (expression is CutExpression rest) {
+            code.add(opCut);
+            this.write(rest.item, label, frames + 1);
+            code.add(opCutEnd);
+        } else if (expression is LookaheadExpression lookahead) {
+            this.writeLookahead(lookahead, frames);
+        } else if (expression is OperatorsExpression table) {
+            this.writeTable(table, frames);
+        }
+    }
+
+    fun writeChoice(choice: ChoiceExpression, label: Int, frames: Int) {
+        List<Int> code = this.instructions;
+        GrammarFork fork = GrammarFork(choice.alternatives, false);
+        Int number = this.forks.length;
+        this.forks.add(fork);
+        for (value in [opChoose, 0, number]) {
+            code.add(value);
+        }
+        List<Int> leaves = [];
+        for (alternative in choice.alternatives) {
+            fork.starts.add(code.length);
+            this.write(alternative, label, frames + 1);
+            leaves.add(code.length);
+            for (value in [opLeave, 16 + number, 0]) {
+                code.add(value);
+            }
+        }
+        for (place in leaves) {
+            code[place + 2] = code.length;
+        }
+    }
+
+    /// The body stands once, after what decides its turns:
+    /// `once body`, `head: repeat exit`, `body: … again head`, `exit:`.
+    fun writeRepeat(repetition: RepeatExpression, label: Int, frames: Int, follow: GrammarExpression?) {
+        List<Int> code = this.instructions;
+        Int number = this.forks.length;
+        this.forks.add(GrammarFork([repetition.item], true));
+        Int once = code.length;
+        if (repetition.minimum > 0) {
+            code.add(opOnce);
+            code.add(0);
+            code.add(0);
+        }
+        Int head = code.length;
+        for (value in [opRepeat, 0, number, 0]) {
+            code.add(value);
+        }
+        if (repetition.minimum > 0) {
+            code[once + 1] = code.length;
+        }
+        this.write(repetition.item, label, frames + 1);
+        code.add(opAgain);
+        code.add(if (repetition.unbounded) head else code.length + 1);
+        code[head + 3] = code.length;
+        if (this.language.recoveryFor(repetition.item) != null) {
+            this.writeOver(repetition, frames, follow);
+            if (repetition.minimum > 0) {
+                // Without a first turn there is no match, once it is sure that nothing is skipped.
+                Int over = code.length;
+                code.add(opJump);
+                code.add(0);
+                code[once + 2] = code.length;
+                this.writeOver(repetition, frames, follow);
+                code.add(opFail);
+                code[over + 1] = code.length;
+            }
+        }
+    }
+
+    /// Where a repetition that recovers stops, what stands after it must be there; else the engine would skip some tokens.
+    fun writeOver(repetition: RepeatExpression, frames: Int, follow: GrammarExpression?) {
+        List<Int> code = this.instructions;
+        List<GrammarExpression>? after = repetition.after;
+        if (after == null && follow == null) {
+            return;
+        }
+        Int first = code.length;
+        code.add(opAtEnd);
+        code.add(0);
+        List<GrammarExpression> all = [];
+        if (after != null) {
+            all = after;
+        } else if (follow != null) {
+            all.add(follow);
+        }
+        List<Int> looks = [];
+        for (expression in all) {
+            looks.add(code.length);
+            for (value in [if (after == null) opLook else opLookAfter, 0, 0]) {
+                code.add(value);
+            }
+            this.write(expression, 0, frames + 1);
+            code.add(opLookEnd);
+            code[looks[looks.length - 1] + 1] = code.length;
+        }
+        code.add(opGiveUp);
+        code[first + 1] = code.length;
+        for (look in looks) {
+            code[look + 2] = code.length;
+        }
+    }
+
+    fun writeLookahead(lookahead: LookaheadExpression, frames: Int) {
+        List<Int> code = this.instructions;
+        List<GrammarExpression> terminals = this.terminalsOf(lookahead.item);
+        if (terminals.length > 0) {
+            code.add(opPeek);
+            code.add(this.setRow(terminals));
+            code.add(if (lookahead.positive) 1 else 0);
+            return;
+        }
+        Int look = code.length;
+        for (value in [opLook, 0, 0]) {
+            code.add(value);
+        }
+        this.write(lookahead.item, 0, frames + 1);
+        code.add(opLookEnd);
+        code[look + (if (lookahead.positive) 2 else 1)] = code.length;
+    }
+
+    fun writeTable(table: OperatorsExpression, frames: Int) {
+        List<Int> code = this.instructions;
+        Int number = this.tables.length;
+        this.tables.add(table);
+        code.add(opTable);
+        code.add(number);
+        Int over = code.length;
+        code.add(opJump);
+        code.add(0);
+        this.operandStarts.add(code.length);
+        this.write(table.operand, 0, frames + 1);
+        code.add(opOperandEnd);
+        this.prefixRows.add(this.addRow());
+        this.followingRows.add(this.addRow());
+        for (operator_ in table.operators) {
+            // Two tables that share their operators have their own instructions for each, for the depth they nest at.
+            String key = operatorKey(number, operator_);
+            this.operatorNumbers[key] = this.operatorForms.length;
+            this.operatorForms.add(code.length);
+            this.operatorLevels.add(operator_.level);
+            this.operatorCells.add(this.ruleNumbers[operator_.name] * cellRule);
+            this.operatorKinds.add(match (operator_.fixity) {
+                OperatorFixity.Prefix => 0,
+                OperatorFixity.Left => 1,
+                OperatorFixity.Right => 2,
+                OperatorFixity.Alone => 3,
+                OperatorFixity.Suffix => 4
+            });
+            this.write(operator_.form, 0, frames + 1);
+            code.add(opFormEnd);
+        }
+        code[over + 1] = code.length;
+    }
+
+    // ---------------------------------------------------------------- what a token may start
+
+    /// Which operators of a table a token may start, the tightest first, as a list in `table` that ends with 0; -1 for none.
+    fun startedBy(number: Int, isPrefix: Bool, kind: Int): Int {
+        OperatorsExpression table = this.tables[number];
+        OperatorIndex index = if (isPrefix) table.prefixes else table.following;
+        List<OperatorDeclaration>? named = index.byName.get(this.kindNames[kind]);
+        List<OperatorDeclaration>? read = if (this.isDeclared(kind)) index.byText.get(this.kindTexts[kind]) else null;
+        List<OperatorDeclaration>? all = if (named == null) read else if (read == null) named else mergedOperators(named, read);
+        var place = -1;
+        if (all != null) {
+            List<Int> numbers = [];
+            for (operator_ in all) {
+                numbers.add(this.operatorNumbers[operatorKey(number, operator_)]);
+            }
+            numbers.add(0);
+            place = this.addToTable(numbers);
+        }
+        this.table[(if (isPrefix) this.prefixRows[number] else this.followingRows[number]) + kind] = place;
+        return place;
+    }
+
+    /// What may happen at a fork before two tokens. For a choice, the place in `table` of the first instructions of the
+    /// alternatives that may match, in order, then 0; for a repetition, 2 when its body may, else 1.
+    /// `place` is that of the instruction, which is told the row where the answer is kept.
+    fun decide(place: Int, first: Int, second: Int): Int {
+        GrammarFork fork = this.forks[this.instructions[place + 2]];
+        if (this.instructions[place + 1] == 0) {
+            this.instructions[place + 1] = this.addRow();
+        }
+        Int cell = this.instructions[place + 1] + first;
+        List<Int> ways = [];
+        for (index in 0..fork.ways.length) {
+            if (this.startMask(fork.ways[index], first) != 0) {
+                ways.add(index);
+            }
+        }
+        var isSettled = ways.length == 0 || (!fork.isRepeat && ways.length == 1) || first == 0;
+        if (fork.isRepeat && ways.length == 1) {
+            isSettled = isSettled || this.terminalsOf(fork.ways[0]).length > 0;
+        }
+        if (!isSettled) {
+            if (this.table[cell] == 0) {
+                this.table[cell] = -this.addRow();
+            }
+            cell = second - this.table[cell];
+            List<Int> left = [];
+            for (index in ways) {
+                if (this.outcomes(fork.ways[index], first, second) != 0) {
+                    left.add(index);
+                }
+            }
+            ways = left;
+        }
+        if (fork.isRepeat) {
+            this.table[cell] = if (ways.length == 0) 1 else 2;
+        } else {
+            List<Int> starts = [];
+            for (index in ways) {
+                starts.add(fork.starts[index]);
+            }
+            starts.add(0);
+            starts.add(0);
+            this.table[cell] = this.addToTable(starts);
+        }
+        return this.table[cell];
+    }
+
+    /// Whether an expression may match before a token: 1 when it may without reading it, 2 when it may read it, 3 both, 0
+    /// when it cannot. It says 2 as well for one that may end the choices around it, or read far before it fails.
+    fun startMask(expression: GrammarExpression, kind: Int): Int {
+        if (expression is ReferenceExpression reference) {
+            Int? rule = this.ruleNumbers.get(reference.name);
+            if (rule != null) {
+                Int key = rule * cellRule + kind;
+                Int? known = this.startMasks.get(key);
+                if (known != null) {
+                    return known;
+                }
+                Int mask = this.startMask(this.language.rules[reference.name].body, kind);
+                this.startMasks[key] = mask;
+                return mask;
+            }
+            return if (!this.reads(reference, kind)) 0 else if (kind == 0) 1 else 2;
+        }
+        if (expression is LiteralExpression literal) {
+            return if (this.reads(literal, kind)) 2 else 0;
+        }
+        if (expression is LabeledExpression labeled) {
+            return this.startMask(labeled.item, kind);
+        }
+        if (expression is SequenceExpression sequence) {
+            var reading = 0;
+            for (item in sequence.items) {
+                Int mask = this.startMask(item, kind);
+                reading = if (mask >= 2) 2 else reading;
+                if (mask % 2 == 0) {
+                    return reading;
+                }
+            }
+            return reading + 1;
+        }
+        if (expression is ChoiceExpression choice) {
+            var empty = 0;
+            var reading = 0;
+            for (alternative in choice.alternatives) {
+                Int mask = this.startMask(alternative, kind);
+                reading = if (mask >= 2) 2 else reading;
+                empty = if (mask % 2 == 1) 1 else empty;
+            }
+            return reading + empty;
+        }
+        if (expression is RepeatExpression repetition) {
+            Int mask = this.startMask(repetition.item, kind);
+            Bool recovers = kind != 0 && this.language.recoveryFor(repetition.item) != null;
+            return (if (mask >= 2 || recovers) 2 else 0) + (if (repetition.minimum == 0 || mask % 2 == 1) 1 else 0);
+        }
+        if (expression is CutExpression rest) {
+            return if (this.startMask(rest.item, kind) % 2 == 1) 3 else 2;
+        }
+        if (expression is LookaheadExpression lookahead) {
+            Int mask = this.startMask(lookahead.item, kind);
+            Bool isShort = this.terminalsOf(lookahead.item).length > 0;
+            if (lookahead.positive) {
+                return if (mask == 0) 0 else if (isShort) 1 else 3;
+            }
+            return if (isShort) (if (mask == 0) 1 else 0) else if (mask == 0) 1 else 3;
+        }
+        if (expression is OperatorsExpression table) {
+            var mask = this.startMask(table.operand, kind);
+            for (operator_ in table.operators) {
+                if (mask < 2 && operator_.fixity == OperatorFixity.Prefix && this.startMask(operator_.form, kind) >= 2) {
+                    mask += 2;
+                }
+            }
+            return mask;
+        }
+        return 0;
+    }
+
+    /// Before two tokens: 1 when an expression may match without reading, 2 when it may read the first and stop, 4 when it may
+    /// go further, or do what cannot be told from the two; 0 when it cannot match.
+    fun outcomes(expression: GrammarExpression, first: Int, second: Int): Int {
+        if (first == 0) {
+            Int mask = this.startMask(expression, 0);
+            return if (mask >= 2) mask + 2 else mask;
+        }
+        if (expression is ReferenceExpression reference) {
+            Int? rule = this.ruleNumbers.get(reference.name);
+            if (rule == null) {
+                return if (this.reads(reference, first)) 2 else 0;
+            }
+            if (this.startMask(reference, first) == 0) {
+                return 0;
+            }
+            Int key = (rule * cellRule + first) * cellRule + second;
+            Int? known = this.ruleOutcomes.get(key);
+            if (known != null) {
+                return known;
+            }
+            Int made = this.outcomes(this.language.rules[reference.name].body, first, second);
+            this.ruleOutcomes[key] = made;
+            return made;
+        }
+        if (expression is LiteralExpression literal) {
+            return if (this.reads(literal, first)) 2 else 0;
+        }
+        if (expression is LabeledExpression labeled) {
+            return this.outcomes(labeled.item, first, second);
+        }
+        if (expression is SequenceExpression sequence) {
+            var further = 0;
+            var atFirst = true;
+            var atSecond = false;
+            for (item in sequence.items) {
+                var staysAtFirst = false;
+                var getsToSecond = false;
+                if (atFirst) {
+                    Int made = this.outcomes(item, first, second);
+                    further = if (made >= 4) 4 else further;
+                    staysAtFirst = made % 2 == 1;
+                    getsToSecond = made / 2 % 2 == 1;
+                }
+                if (atSecond) {
+                    Int mask = this.startMask(item, second);
+                    further = if (mask >= 2) 4 else further;
+                    getsToSecond = getsToSecond || mask % 2 == 1;
+                }
+                atFirst = staysAtFirst;
+                atSecond = getsToSecond;
+                if (!atFirst && !atSecond) {
+                    break;
+                }
+            }
+            return further + (if (atSecond) 2 else 0) + (if (atFirst) 1 else 0);
+        }
+        if (expression is ChoiceExpression choice) {
+            var all = 0;
+            for (alternative in choice.alternatives) {
+                all = CompiledGrammar.both(all, this.outcomes(alternative, first, second));
+            }
+            return all;
+        }
+        if (expression is RepeatExpression repetition) {
+            var all = this.outcomes(repetition.item, first, second);
+            if (repetition.unbounded && all / 2 % 2 == 1 && this.startMask(repetition.item, second) >= 2) {
+                all = CompiledGrammar.both(all, 4);
+            }
+            if (this.language.recoveryFor(repetition.item) != null) {
+                all = CompiledGrammar.both(all, 4);
+            }
+            return if (repetition.minimum == 0) CompiledGrammar.both(all, 1) else all;
+        }
+        if (expression is CutExpression rest) {
+            return CompiledGrammar.both(this.outcomes(rest.item, first, second), 4);
+        }
+        if (expression is LookaheadExpression lookahead) {
+            Int made = this.outcomes(lookahead.item, first, second);
+            if (!lookahead.positive && this.isSure(lookahead.item, first, second)) {
+                return 0;
+            }
+            if (lookahead.positive && made == 0) {
+                return 0;
+            }
+            return if (made >= 4 && !this.isShort(lookahead.item)) 5 else 1;
+        }
+        if (expression is OperatorsExpression table) {
+            var all = this.outcomes(table.operand, first, second);
+            all = if (all % 2 == 1) CompiledGrammar.both(all, 4) else all;
+            for (operator_ in table.operators) {
+                if (operator_.fixity == OperatorFixity.Prefix) {
+                    Int made = this.outcomes(operator_.form, first, second);
+                    if (made >= 4 || (made / 2 % 2 == 1 && this.startMask(table, second) != 0)) {
+                        all = CompiledGrammar.both(all, 4);
+                    }
+                } else if (all / 2 % 2 == 1 && all < 4 && this.startMask(operator_.form, second) != 0) {
+                    all = CompiledGrammar.both(all, 4);
+                }
+            }
+            return all;
+        }
+        return 0;
+    }
+
+    static fun both(one: Int, other: Int): Int {
+        return (if (one >= 4 || other >= 4) 4 else 0) + (if (one / 2 % 2 == 1 || other / 2 % 2 == 1) 2 else 0) + (if (one % 2 == 1 || other % 2 == 1) 1 else 0);
+    }
+
+    /// Whether an expression reads two tokens at most: terminals, or some after others.
+    fun isShort(expression: GrammarExpression): Bool {
+        if (this.terminalsOf(expression).length > 0) {
+            return true;
+        }
+        if (expression is SequenceExpression sequence) {
+            return sequence.items.length == 2 && this.terminalsOf(sequence.items[0]).length > 0 && this.terminalsOf(sequence.items[1]).length > 0;
+        }
+        if (expression is ChoiceExpression choice) {
+            return choice.alternatives.all(fun(alternative: GrammarExpression): Bool => this.isShort(alternative));
+        }
+        return false;
+    }
+
+    /// Whether an expression matches before two tokens whatever follows them; false when that is not sure.
+    fun isSure(expression: GrammarExpression, first: Int, second: Int): Bool {
+        return this.isShort(expression) && this.shortMatches(expression, first, second);
+    }
+
+    fun shortMatches(expression: GrammarExpression, first: Int, second: Int): Bool {
+        List<GrammarExpression> terminals = this.terminalsOf(expression);
+        if (terminals.length > 0) {
+            return terminals.any(fun(terminal: GrammarExpression): Bool => this.reads(terminal, first));
+        }
+        if (expression is SequenceExpression sequence) {
+            return this.shortMatches(sequence.items[0], first, 0) && this.shortMatches(sequence.items[1], second, 0);
+        }
+        if (expression is ChoiceExpression choice) {
+            return choice.alternatives.any(fun(alternative: GrammarExpression): Bool => this.shortMatches(alternative, first, second));
+        }
+        return false;
+    }
+
+    // ---------------------------------------------------------------- how deep the engine nests before it reads a token
+
+    fun isNullable(expression: GrammarExpression): Bool {
+        if (expression is ReferenceExpression reference) {
+            if (!this.ruleNumbers.containsKey(reference.name)) {
+                return reference.name == "EOF";
+            }
+            Bool? known = this.nullableRules.get(reference.name);
+            if (known == null) {
+                this.nullableRules[reference.name] = false;
+                this.nullableRules[reference.name] = this.isNullable(this.language.rules[reference.name].body);
+            }
+            return this.nullableRules[reference.name];
+        }
+        if (expression is LabeledExpression labeled) {
+            return this.isNullable(labeled.item);
+        }
+        if (expression is CutExpression rest) {
+            return this.isNullable(rest.item);
+        }
+        if (expression is SequenceExpression sequence) {
+            return sequence.items.all(fun(item: GrammarExpression): Bool => this.isNullable(item));
+        }
+        if (expression is ChoiceExpression choice) {
+            return choice.alternatives.any(fun(alternative: GrammarExpression): Bool => this.isNullable(alternative));
+        }
+        if (expression is RepeatExpression repetition) {
+            return repetition.minimum == 0 || this.isNullable(repetition.item);
+        }
+        if (expression is OperatorsExpression table) {
+            return this.isNullable(table.operand);
+        }
+        return expression is LookaheadExpression;
+    }
+
+    /// The deepest that the engine may be in a rule before it has read a token: rules, times `cellRule`, and expressions.
+    fun cornerOfRule(name: String): Int {
+        Int? known = this.cornerRules.get(name);
+        if (known != null) {
+            return known;
+        }
+        this.cornerRules[name] = 0;
+        Int found = min(this.corner(this.language.rules[name].body) + cellRule, 2000 * cellRule);
+        this.cornerRules[name] = found;
+        return found;
+    }
+
+    static fun deeper(one: Int, other: Int): Int {
+        return max(one / cellRule, other / cellRule) * cellRule + max(one % cellRule, other % cellRule);
+    }
+
+    fun corner(expression: GrammarExpression): Int {
+        var inner = 0;
+        if (expression is ReferenceExpression reference) {
+            inner = if (this.ruleNumbers.containsKey(reference.name)) this.cornerOfRule(reference.name) else 0;
+        } else if (expression is LabeledExpression labeled) {
+            inner = this.corner(labeled.item);
+        } else if (expression is CutExpression rest) {
+            inner = this.corner(rest.item);
+        } else if (expression is LookaheadExpression lookahead) {
+            inner = this.corner(lookahead.item);
+        } else if (expression is RepeatExpression repetition) {
+            inner = this.corner(repetition.item);
+        } else if (expression is ChoiceExpression choice) {
+            for (alternative in choice.alternatives) {
+                inner = CompiledGrammar.deeper(inner, this.corner(alternative));
+            }
+        } else if (expression is SequenceExpression sequence) {
+            for (item in sequence.items) {
+                inner = CompiledGrammar.deeper(inner, this.corner(item));
+                if (!this.isNullable(item)) {
+                    break;
+                }
+            }
+        } else if (expression is OperatorsExpression table) {
+            inner = this.corner(table.operand);
+            for (operator_ in table.operators) {
+                inner = CompiledGrammar.deeper(inner, this.corner(operator_.form));
+            }
+            inner += cellRule;
+        }
+        return if (inner % cellRule < 2040) inner + 1 else inner;
+    }
+
+    // ---------------------------------------------------------------- rules that two tokens decide
+
+    /// Keeps what a rule read where the first two tokens decide it, the first alone when `byFirst`: how many tokens it read,
+    /// -1 or -2 when it failed, how many numbers follow, and its cells but its own, their places and tokens from 0.
+    fun learn(rule: Int, first: Int, second: Int, byFirst: Bool, taken: Int, cells: List<Int>) {
+        if (this.ruleRows[rule] == 0) {
+            this.ruleRows[rule] = this.addRow();
+        }
+        Int cell = this.ruleRows[rule] + first;
+        Int shape = this.table.length;
+        this.table.add(taken);
+        this.table.add(cells.length);
+        for (number in cells) {
+            this.table.add(number);
+        }
+        if (byFirst && this.table[cell] == 0) {
+            this.table[cell] = shape;
+            return;
+        }
+        if (this.table[cell] == 0) {
+            this.table[cell] = -this.addRow();
+        }
+        if (this.table[cell] < 0) {
+            this.table[second - this.table[cell]] = shape;
+        }
+    }
+}
+
+fun operatorKey(table: Int, operator_: OperatorDeclaration): String {
+    return "${table} " + operator_.name;
+}

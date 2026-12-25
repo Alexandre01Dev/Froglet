@@ -1,0 +1,8 @@
+// Names. What a piece declares with `words` (`match`, `record`…) stays a name wherever no rule asks for that word.
+tokens {
+    token IDENT = /[\p{L}_][\p{L}\p{Nd}_]*/ as variable
+}
+rules {
+    Name = IDENT
+    MemberName = Name
+}

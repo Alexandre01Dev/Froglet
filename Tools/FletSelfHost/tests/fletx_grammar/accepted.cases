@@ -1,0 +1,88 @@
+Texts that today's lexer and parser and fletx.fgram both read, to the same lists. A case starts at a line `==== name`.
+==== elements
+export fun App(): Node {
+    return <main id="top" hidden data-x='a "b"'>
+        <h1>Trees &amp; frogs</h1>
+        <br/><input disabled value={text}/>
+        <svg viewBox="0 0 1 1"><linearGradient id="g"/></svg>
+    </main>;
+}
+const one = <p></p>
+const two = [<b>1</b>, <i>2</i>];
+<div/>
+==== text
+const a = <p> one
+    two   three  </p>
+const b = <p>a <b>b</b> <i>c</i>
+</p>
+const c = <p>it's "quoted" // no comment /* nor this */ a > b & c &nbsp &nbsp;&#233;&#xE9;</p>
+const d = <p>
+    &amp;
+    &lt;
+</p>
+==== holes
+const a = <p>{name}{/* nothing */}{
+    first + second
+}{}{"{"}</p>
+const b = <p title={t} class={s.item(selected: x)} style={{ "color": c }}>{f({ a: 1 })}</p>
+==== listeners
+const a = <button onClick={fun(e: Event) { count += 1; }} onEvent("my-event", save) onPointerMove={
+    move
+}>Go</button>
+const b = <button onEvent("my-event",
+    save
+)/>
+==== components
+const a = <Card/>
+const b = <ui.Button label="Save" wide size={2} icon='x'/>
+const c = <Card title="A">text {name}<b>child</b><Card/>{for (x in xs) <i>{x}</i>}</Card>
+const d = <a.b.c x = "1"/>
+Foo(<Card/>)
+==== if in markup
+const a = <p>{if (ready) <b>yes</b>}{if (ready) "a" else "b"}{
+    if (
+        a && b
+    )
+        <b/>
+    else
+        <i/>
+}</p>
+==== for in markup
+const a = <ul>{for (x in xs) <li>{x}</li>}{for (i in 0..10 step 2) key(i) <li/>}{for (x in f(xs))
+    key (
+        x.id
+    )
+    Row(x)
+}{for (x in xs) key(x) if (x > 1) (<b/>) else (<i/>)}</ul>
+==== states
+export fun App(): Node {
+    state count = 0
+    state rows: List<Row> = [
+        first
+    ]; derived double: Int = count * 2
+    effect { console.log(str(count)) }
+    fun add() { count += 1; count = count + double }
+    count = 2;
+    return <p>{count}</p>
+}
+var state = 1
+var effect = state
+effect(state)
+==== without a value, a variable whose type is `state`
+state count
+==== stores
+store {
+    rows: List<Row> = []; open: Bool = false,
+    chosen: String? = null
+}
+store { }
+store { a: Int = 1 }
+store var x: Int = 0
+==== less
+var a = List<Int>()
+var b = x < y && x<y && i<=n
+fun f(a: Map<String, List<Int>>): List<Node> { return [<b/>] }
+==== headers
+include std.dom;
+include "app.moss" as s;
+import parts.{Badge}

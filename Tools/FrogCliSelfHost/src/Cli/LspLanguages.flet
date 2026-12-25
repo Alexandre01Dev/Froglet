@@ -1,0 +1,716 @@
+// `frog lsp` in a file of a language with a grammar (Docs/LANG-WORKBENCH.md §6): every answer comes from the .fgram and from
+// the Froglet the file becomes, so whoever writes a grammar has an editor for its language. The grammar tells the words, their
+// colours, what may follow, and the names of its `@define`s (Workbench/WorkbenchEditor.flet); the Froglet tells what each name
+// is, with its type, here and in the other files of the project, by the same code that answers in a .flet file
+// (Cli/LspNames.flet), the places moved through the source map (Cli/LspLowered.flet).
+//
+// To know what names a place takes, a word is put there, and the file is lowered with it: where that word lands in the
+// Froglet, as a value, a type, a member or a new name, says what to offer.
+import Cli.Json.{JsonValue, parseJson};
+import Cli.LspDocuments.{rangeJson};
+import Cli.LspEditing.{NameFilter, Completions, CompletionAsked, codeContext, completionJson, namesAt, signatureHelpJson};
+import Cli.LspJson.{member, jsonObject, jsonArray, jsonField, stringField, intField, boolField};
+import Cli.LspLanguageFiles.{LanguageSeen};
+import Cli.LspLowered.{LoweredSource, LoweredPlace};
+import Cli.LspModules.{namesBrought};
+import Cli.LspNames.{NameTarget, addOnce, definitionsAt, hoverAnswer, targetAt, typeDefinitionsAt, usesOf};
+import Cli.LspNavigation.{LanguageFile, LspWorkspace, ParsedFile, ProjectHit, loweredModule, placeIn, symbolKind, tokenDataJson};
+import Cli.LspRename.{LanguageRename, MadeName, madeName, madeNameRefusal, renameWord};
+import Cli.LspSymbols.{ClassifiedToken, Declaration, DeclarationKind, classifyTokens, flatten, tokenTypeLegend};
+import Cli.LspTypes.{MemberItem};
+import Host.Chars.{codeUnitsOf};
+import Host.FileSystem.{getFileName};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Text.FletSourceMap.{FletSourceMap};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Workbench.Declaration.{LanguageDeclaration, SplicePart, Template, TemplatePart, TextPart, TokenDeclaration};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.WorkbenchBinder.{WorkbenchDefinition};
+import Workbench.WorkbenchEditor.{WorkbenchColour, WorkbenchCompletion, WorkbenchFold, WorkbenchRename, WorkbenchSymbol, annotatesNodes, coloursOf, completionsAt, definitionAt, expectedAt, foldsOf, nameHover, newNameProblem, placesNaming, readsAs, referenceAt, referredKinds, renameNamed, symbolsOf, tokenIndexAt};
+import Workbench.WorkbenchLexer.{WorkbenchCodes, WorkbenchDiagnostic, WorkbenchToken, WorkbenchTokenKind};
+import Workbench.WorkbenchParser.{ExpectedTerminal};
+
+// ---- hover, definition, references ----
+
+/// The word around `offset`, or null between two words.
+fun wordSpan(file: LanguageFile, offset: Int): TextSpan? {
+    for (token in file.document?.tokens ?? List<WorkbenchToken>()) {
+        if (offset >= token.span.start && offset <= token.span.end() && token.kind == WorkbenchTokenKind.Declared && token.text.trim().length > 0 &&
+            (offset < token.span.end() || (file.document?.language?.tokensByName?.get(token.name)?.literal ?? "") == "")) {
+            return token.span;
+        }
+    }
+    return null;
+}
+
+/// textDocument/hover: what the grammar says of a name it declares, and what the Froglet says of it, with the comment above its
+/// declaration.
+export fun languageHover(file: LanguageFile, offset: Int, workspace: LspWorkspace): String? {
+    LoweredDocument? document = file.document;
+    ParsedFile? module = file.module;
+    if (document == null) {
+        return null;
+    }
+    List<String> parts = [];
+    String? named = nameHover(document, offset);
+    if (named != null) {
+        parts.add(named);
+    }
+    TextSpan? span = wordSpan(file, offset);
+    // A template may make several names of one word (`Tavern` and `TavernScene` of `tavern`): that word itself first.
+    List<String> whole = [];
+    List<String> made = [];
+    List<Declaration> told = [];
+    for (at in module?.lowered?.generatedAt(offset) ?? List<Int>()) {
+        NameTarget? target = if (module == null) null else targetAt(module, at, workspace);
+        Declaration? d = target?.declared();
+        String text = if (module == null || target == null || (d != null && told.contains(d))) "" else hoverText(hoverAnswer(module, at, workspace));
+        if (text == "" || (d == null && whole.length > 0)) {
+            continue;
+        }
+        if (d != null) {
+            told.add(d);
+        }
+        ParsedFile? holder = target?.item?.file ?? module;
+        Bool isPart = d != null && holder != null && holder.lowered != null && !(madeName(holder, d)?.isWhole() ?? true);
+        if (isPart) {
+            made.add(signatureAlone(text));
+        } else {
+            whole.add(if (named != null || whole.length > 0) signatureAlone(text) else text);
+        }
+        // In a hole, the word is Froglet's.
+        span = span ?? (if (target == null) null else module?.lowered?.writtenAt(target.span));
+    }
+    for (texts in [whole, made]) {
+        for (text in texts) {
+            parts.add(text);
+        }
+    }
+    if (parts.length == 0) {
+        return null;
+    }
+    return jsonObject([jsonField("contents", jsonObject([stringField("kind", "markdown"), stringField("value", parts.join("\n\n"))])), jsonField("range", rangeJson(file.source, span ?? TextSpan(offset, 0)))]);
+}
+
+fun hoverText(answer: String?): String {
+    JsonValue? said = if (answer == null) null else parseJson(answer);
+    return member(member(said, "contents"), "value")?.text ?? "";
+}
+
+/// The first block of a hover, when the grammar already said the rest.
+fun signatureAlone(markdown: String): String {
+    Int end = markdown.indexOf("\n```");
+    return if (end < 0) markdown else markdown.substring(0, end + 4);
+}
+
+/// textDocument/definition.
+export fun languageDefinitions(file: LanguageFile, offset: Int, files: List<String>, workspace: LspWorkspace): List<ProjectHit> {
+    List<ProjectHit> hits = [];
+    LoweredDocument? document = file.document;
+    ParsedFile? module = file.module;
+    WorkbenchDefinition? named = if (document == null) null else definitionAt(document, offset);
+    if (named != null) {
+        hits.add(ProjectHit(file.path, file.source, named.span));
+        return hits;
+    }
+    for (at in module?.lowered?.generatedAt(offset) ?? List<Int>()) {
+        if (module != null && hits.length == 0) {
+            hits = definitionsAt(module, at, files, workspace);
+        }
+    }
+    return hits;
+}
+
+/// textDocument/typeDefinition.
+export fun languageTypeDefinitions(file: LanguageFile, offset: Int, workspace: LspWorkspace): List<ProjectHit> {
+    List<ProjectHit> hits = [];
+    ParsedFile? module = file.module;
+    for (at in module?.lowered?.generatedAt(offset) ?? List<Int>()) {
+        if (module != null && hits.length == 0) {
+            hits = typeDefinitionsAt(module, at, workspace);
+        }
+    }
+    return hits;
+}
+
+/// Every place of `files` that names what the word at `offset` does.
+export fun languageUses(file: LanguageFile, offset: Int, files: List<String>, workspace: LspWorkspace): List<ProjectHit> {
+    List<ProjectHit> hits = [];
+    LoweredDocument? document = file.document;
+    WorkbenchDefinition? named = if (document == null) null else definitionAt(document, offset);
+    if (document != null && named != null) {
+        for (span in placesNaming(document, named)) {
+            hits.add(ProjectHit(file.path, file.source, span));
+        }
+    }
+    ParsedFile? module = file.module;
+    if (module == null) {
+        return hits;
+    }
+    for (target in targetsAt(file, module, offset, workspace)) {
+        for (hit in usesOf(module, target, files, workspace)) {
+            addOnce(hits, hit);
+        }
+    }
+    return hits;
+}
+
+/// What each place of the Froglet that writes the word at `offset` names: a template may make several names of one word, and the
+/// same one several times.
+fun targetsAt(file: LanguageFile, module: ParsedFile, offset: Int, workspace: LspWorkspace): List<NameTarget> {
+    List<NameTarget> targets = [];
+    for (at in module.lowered?.generatedAt(offset) ?? List<Int>()) {
+        NameTarget? target = targetAt(module, at, workspace);
+        var isNew = target != null && target.declared() != null;
+        for (one in targets) {
+            isNew = isNew && one.declared() != target?.declared();
+        }
+        if (target != null && isNew) {
+            targets.add(target);
+        }
+    }
+    return targets;
+}
+
+/// Whether the file writes the declaration of something at `span`.
+export fun declaresAt(file: LanguageFile, span: TextSpan): Bool {
+    for (definition in file.document?.definitions ?? List<WorkbenchDefinition>()) {
+        if (definition.span.start == span.start) {
+            return true;
+        }
+    }
+    ParsedFile? module = file.module;
+    for (d in if (module == null) List<Declaration>() else flatten(module.declarations)) {
+        if (module?.lowered?.writtenAt(d.nameSpan)?.start == span.start) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// ---- rename ----
+
+/// The word around `offset`: the file's, or the Froglet's in a hole.
+export fun languageWord(file: LanguageFile, offset: Int, workspace: LspWorkspace): TextSpan? {
+    TextSpan? word = wordSpan(file, offset);
+    ParsedFile? module = file.module;
+    List<Int> at = module?.lowered?.generatedAt(offset) ?? List<Int>();
+    if (word != null || module == null || at.length == 0) {
+        return word;
+    }
+    NameTarget? target = targetAt(module, at[0], workspace);
+    return if (target == null) null else module.lowered?.writtenAt(target.span);
+}
+
+/// The word a rename at `offset` starts from, or why there is none; an empty reason where nothing is named.
+export fun languageRenameRefusal(file: LanguageFile, offset: Int, workspace: LspWorkspace): String? {
+    LoweredDocument? document = file.document;
+    ParsedFile? module = file.module;
+    if (document != null && definitionAt(document, offset) != null) {
+        return null;
+    }
+    if (document == null || module == null) {
+        return "";
+    }
+    if (referenceAt(document, offset) != null) {
+        return "Nothing here defines '${document.source.getText(wordSpan(file, offset) ?? TextSpan(0, 0))}'.";
+    }
+    String? refused = "";
+    for (at in module.lowered?.generatedAt(offset) ?? List<Int>()) {
+        NameTarget? target = targetAt(module, at, workspace);
+        Declaration? d = target?.declared();
+        ParsedFile holder = target?.item?.file ?? module;
+        if (target == null) {
+            continue;
+        }
+        if (d == null) {
+            refused = if (refused == "" && target.item != null) "'${target.name}' is the library's: it cannot be renamed here." else refused;
+        } else if (holder.lowered == null) {
+            // A Froglet file of the project declares it.
+            return if (holder.path.startsWith("<") || holder.generatedFrom != null) "'${target.name}' is not declared in this project: it cannot be renamed here." else null;
+        } else if (madeName(holder, d) != null) {
+            return null;
+        } else {
+            refused = madeNameRefusal(holder, d);
+        }
+    }
+    return refused;
+}
+
+/// textDocument/rename in a file of a language with a grammar.
+export fun languageRename(file: LanguageFile, offset: Int, word: String, files: List<String>, workspace: LspWorkspace): LanguageRename {
+    LanguageRename made = LanguageRename();
+    LoweredDocument? document = file.document;
+    made.problem = languageRenameRefusal(file, offset, workspace);
+    if (made.problem != null || document == null) {
+        return made;
+    }
+    if (definitionAt(document, offset) != null) {
+        WorkbenchRename named = renameNamed(document, offset, word);
+        made.problem = named.problem;
+        for (span in named.edits) {
+            made.add(ProjectHit(file.path, file.source, span), word);
+        }
+    }
+    ParsedFile? module = file.module;
+    if (module == null) {
+        return made;
+    }
+    for (target in targetsAt(file, module, offset, workspace)) {
+        Declaration? d = target.declared();
+        ParsedFile holder = target.item?.file ?? module;
+        if (made.problem != null || d == null) {
+            break;
+        }
+        if (holder.lowered == null) {
+            for (hit in usesOf(module, target, files, workspace)) {
+                LoweredDocument? other = if (workspace.languageOf(hit.path) == null) null else workspace.languageFile(hit.path)?.document;
+                String? refused = if (other == null) null else newNameProblem(other, hit.span, word);
+                made.problem = made.problem ?? refused;
+                made.add(hit, word);
+            }
+        } else if (madeName(holder, d) != null) {
+            renameWord(holder, d, word, holder != module, files, workspace, made);
+        }
+    }
+    return made;
+}
+
+// ---- outline, folds, colours ----
+
+fun symbolNumber(kind: String): Int {
+    List<String> kinds = ["file", "module", "namespace", "package", "class", "method", "property", "field", "constructor", "enum", "interface", "function", "variable", "constant", "string",
+        "number", "boolean", "array", "object", "key", "null", "enumMember", "struct", "event", "operator", "typeParameter"];
+    Int at = kinds.indexOf(kind);
+    return if (at < 0) 19 else at + 1;
+}
+
+fun symbolJson(source: SourceText, name: String, detail: String?, kind: Int, span: TextSpan, nameSpan: TextSpan, children: List<String>): String {
+    List<String> fields = [stringField("name", if (name.length > 0) name else "?")];
+    if (detail != null) {
+        fields.add(stringField("detail", detail));
+    }
+    fields.add(intField("kind", kind));
+    fields.add(jsonField("range", rangeJson(source, span)));
+    fields.add(jsonField("selectionRange", rangeJson(source, nameSpan)));
+    fields.add(jsonField("children", jsonArray(children)));
+    return jsonObject(fields);
+}
+
+fun outlineJson(source: SourceText, symbols: List<WorkbenchSymbol>): List<String> {
+    List<String> items = [];
+    for (symbol in symbols) {
+        items.add(symbolJson(source, symbol.name, symbol.detail, symbolNumber(symbol.kind), symbol.span, symbol.nameSpan, outlineJson(source, symbol.children)));
+    }
+    return items;
+}
+
+/// textDocument/documentSymbol: what the grammar's `@node(outline: …)` say, else what the Froglet declares with a word of the file.
+export fun languageSymbols(file: LanguageFile): String {
+    LoweredDocument? document = file.document;
+    if (document != null && document.root != null && annotatesNodes(document.language, false)) {
+        return jsonArray(outlineJson(file.source, symbolsOf(document)));
+    }
+    ParsedFile? module = file.module;
+    LoweredSource? lowered = module?.lowered;
+    return if (module == null || lowered == null) "[]" else jsonArray(declaredJson(file.source, lowered, module.declarations));
+}
+
+fun declaredJson(source: SourceText, lowered: LoweredSource, declarations: List<Declaration>): List<String> {
+    List<String> items = [];
+    for (d in declarations) {
+        TextSpan? name = lowered.writtenAt(d.nameSpan);
+        List<String> children = declaredJson(source, lowered, d.children);
+        if (name == null) {
+            // A class of the template's: what it holds may be of the file.
+            for (child in children) {
+                items.add(child);
+            }
+            continue;
+        }
+        TextSpan around = lowered.aroundOf(d.fullSpan) ?? name;
+        Int start = if (around.start < name.start) around.start else name.start;
+        Int end = if (around.end() > name.end()) around.end() else name.end();
+        items.add(symbolJson(source, d.name, d.detail, symbolKind(d.kind), TextSpan.fromBounds(start, end), name, children));
+    }
+    return items;
+}
+
+/// textDocument/foldingRange.
+export fun languageFolds(file: LanguageFile): String {
+    List<String> items = [];
+    LoweredDocument? document = file.document;
+    for (fold in if (document == null) List<WorkbenchFold>() else foldsOf(document)) {
+        items.add(jsonObject([intField("startLine", fold.startLine), intField("endLine", fold.endLine)]));
+    }
+    return jsonArray(items);
+}
+
+/// textDocument/semanticTokens/full: the type each token has in the grammar (`as keyword`), and Froglet's own colours in the holes.
+/// Of the words a grammar calls variables, since one token reads every name, those that are functions, parameters or types are
+/// shown as such.
+export fun languageTokens(file: LanguageFile, workspace: LspWorkspace): String {
+    LoweredDocument? document = file.document;
+    if (document == null) {
+        return "{\"data\":[]}";
+    }
+    List<String> legend = tokenTypeLegend();
+    ParsedFile? module = file.module;
+    LoweredSource? lowered = module?.lowered;
+    Map<Int, ClassifiedToken> known = {};
+    if (module != null && lowered != null) {
+        for (token in classifyTokens(module.source, module.tree, namesBrought(module, workspace))) {
+            TextSpan? place = lowered.writtenAt(token.span);
+            if (place != null) {
+                ClassifiedToken? earlier = known.get(place.start);
+                known[place.start] = ClassifiedToken(place, token.tokenType, token.isDeclaration || (earlier?.isDeclaration ?? false));
+            }
+        }
+    }
+    List<ClassifiedToken> tokens = [];
+    for (colour in coloursOf(document)) {
+        ClassifiedToken? said = known.get(colour.span.start);
+        Bool same = said != null && said.span.length == colour.span.length;
+        var type = legend.indexOf(colour.type);
+        if (colour.type == "variable" && same && said != null && ["function", "method", "class", "interface", "parameter"].contains(legend[said.tokenType])) {
+            type = said.tokenType;
+        }
+        if (type >= 0) {
+            tokens.add(ClassifiedToken(colour.span, type, colour.isDeclaration || (same && (said?.isDeclaration ?? false))));
+        }
+    }
+    for (token in document.tokens) {
+        if (token.kind != WorkbenchTokenKind.Froglet) {
+            continue;
+        }
+        SourceText hole = SourceText.from(token.text);
+        for (one in classifyTokens(hole, SyntaxTree.parse(hole), {})) {
+            TextSpan place = TextSpan(token.span.start + one.span.start, one.span.length);
+            ClassifiedToken? said = known.get(place.start);
+            tokens.add(if (said != null && said.span.length == place.length) said else ClassifiedToken(place, one.tokenType, one.isDeclaration));
+        }
+    }
+    tokens.sort(fun(a: ClassifiedToken, b: ClassifiedToken): Int => a.span.start - b.span.start);
+    return tokenDataJson(file.source, tokens);
+}
+
+// ---- completion and signature help ----
+
+/// The Froglet of a file with a word put in it, and where that word is.
+class Probed {
+    var module: ParsedFile;
+    var start: Int;
+    var word: String;
+    var token: String;
+
+    init(module: ParsedFile, start: Int, word: String, token: String) {
+        this.module = module;
+        this.start = start;
+        this.word = word;
+        this.token = token;
+    }
+}
+
+/// A word the language reads as the token `name`, that nobody writes; null when none of those tried is: a number, a text.
+fun probeWord(language: LanguageDeclaration, name: String): String? {
+    for (word in ["zqprobe", "Zqprobe", "ZQPROBE", "\$zqprobe", "@zqprobe", "%zqprobe", "#zqprobe", ":zqprobe", "zq"]) {
+        if (readsAs(language, word, name)) {
+            return word;
+        }
+    }
+    return null;
+}
+
+/// The brackets that `text` leaves open, closed.
+fun closersOf(tokens: List<WorkbenchToken>, before: Int): String {
+    List<String> open = [];
+    for (token in tokens) {
+        if (token.span.end() > before) {
+            break;
+        }
+        Int at = "([{".indexOf(token.text);
+        if (token.text.length == 1 && at >= 0) {
+            open.add(")]}".substring(at, 1));
+        } else if (open.length > 0 && open[open.length - 1] == token.text) {
+            open.pop();
+        }
+    }
+    return open[::-1].join("");
+}
+
+/// The file with a word in place of what is typed at `offset`, lowered, for each token that a word can be there; the first that
+/// reads. While a call is being written its bracket is not closed yet: it is, for the time of the question.
+fun probe(file: LanguageFile, offset: Int, expected: List<ExpectedTerminal>, workspace: LspWorkspace): Probed? {
+    LoweredDocument? document = file.document;
+    if (document == null) {
+        return null;
+    }
+    TextSpan typed = typedAt(document, offset);
+    String text = file.source.toString();
+    String closers = closersOf(document.tokens, typed.start);
+    List<String> endings = [""];
+    if (closers != "") {
+        endings.add(closers);
+    }
+    if (document.language.literalTexts.contains(";")) {
+        endings.add(closers + ";");
+    }
+    List<String> tried = [];
+    for (terminal in expected) {
+        if (terminal.isLiteral || tried.contains(terminal.terminal)) {
+            continue;
+        }
+        tried.add(terminal.terminal);
+        String? word = probeWord(document.language, terminal.terminal);
+        for (ending in if (word == null) List<String>() else endings) {
+            String written = text.substring(0, typed.start) + (word ?? "") + ending + text.substring(typed.end());
+            LoweredDocument lowered = file.language.lower(document.language, SourceText.from(written, file.path));
+            workspace.asked.add(lowered);
+            ParsedFile? module = loweredModule(lowered, file.path, file.language.isInstalled);
+            LoweredSource? places = module?.lowered;
+            if (module != null && places != null && places.placesOf(typed.start).length > 0) {
+                return Probed(module, typed.start, word ?? "", terminal.terminal);
+            }
+        }
+    }
+    return null;
+}
+
+/// Froglet being typed in a hole, `{max(a, }`: a bracket is open, so the file does not read. It is read with that hole closed;
+/// failing that, its last text that did read is taken, with what the hole holds now.
+fun holeTyped(file: LanguageFile, offset: Int, workspace: LspWorkspace): Probed? {
+    LoweredDocument? document = file.document;
+    var opened = -1;
+    for (problem in document?.diagnostics ?? List<WorkbenchDiagnostic>()) {
+        if (problem.code == WorkbenchCodes.lexical && problem.span.end() <= offset && problem.message.startsWith("the Froglet opened by ")) {
+            opened = problem.span.end();
+        }
+    }
+    if (document != null && opened >= 0) {
+        String text = file.source.toString();
+        String typed = text.substring(0, offset);
+        String closers = missingClosers(text.substring(opened, offset - opened));
+        String until = document.language.tokensByName.get(openerAt(document, opened))?.until ?? "";
+        for (ending in [closers, closers + until]) {
+            LoweredDocument lowered = file.language.lower(document.language, SourceText.from(typed + ending + text.substring(offset), file.path));
+            workspace.asked.add(lowered);
+            ParsedFile? module = loweredModule(lowered, file.path, file.language.isInstalled);
+            List<Int> at = module?.lowered?.generatedAt(offset) ?? List<Int>();
+            if (module != null && at.length > 0 && module.lowered?.holeAt(offset) != null) {
+                return Probed(module, at[0], "", "");
+            }
+        }
+    }
+    LoweredSource? lowered = file.module?.lowered;
+    TextSpan? hole = if (lowered == null || lowered.isCurrent()) null else lowered.changedHole();
+    Int? start = if (hole == null) null else lowered?.document?.map?.tryMapToGenerated(hole.start);
+    if (lowered == null || hole == null || start == null) {
+        return null;
+    }
+    TextSpan now = TextSpan.fromBounds(hole.start, file.source.length() - (lowered.document.source.length() - hole.end()));
+    if (offset < now.start || offset > now.end()) {
+        return null;
+    }
+    String text = file.source.getText(now);
+    String froglet = lowered.froglet.substring(0, start) + text + missingClosers(text) + lowered.froglet.substring(start + hole.length);
+    ParsedFile module = ParsedFile(file.path, froglet, codeUnitsOf(froglet));
+    module.generatedFrom = file.path;
+    module.startsFrom = file.module?.startsFrom;
+    return Probed(module, start + offset - now.start, "", "");
+}
+
+/// The name of the token that ends at `end`.
+fun openerAt(document: LoweredDocument, end: Int): String {
+    for (token in document.tokens) {
+        if (token.span.end() == end && token.kind == WorkbenchTokenKind.Declared) {
+            return token.name;
+        }
+    }
+    return "";
+}
+
+/// The brackets that a piece of Froglet leaves open, closed.
+fun missingClosers(text: String): String {
+    var closers = "";
+    var isText = false;
+    for (at in 0..text.length) {
+        String c = text.substring(at, 1);
+        if (c == "\"" && (at == 0 || text.substring(at - 1, 1) != "\\")) {
+            isText = !isText;
+        } else if (!isText && "([{".contains(c)) {
+            closers = ")]}".substring("([{".indexOf(c), 1) + closers;
+        } else if (!isText && closers.length > 0 && c == closers.substring(0, 1)) {
+            closers = closers.substring(1);
+        }
+    }
+    return closers;
+}
+
+/// What is typed of a word at `offset`, which a completion replaces.
+fun typedAt(document: LoweredDocument, offset: Int): TextSpan {
+    Int index = tokenIndexAt(document, offset);
+    TextSpan? span = if (index < 0) null else document.tokens[index].span;
+    return if (span != null && span.start < offset) span else TextSpan(offset, 0);
+}
+
+/// The names that the language reads as one of the tokens `names`; not those of the lowering, nor the word put to ask.
+class WordFilter extends NameFilter {
+    var language: LanguageDeclaration;
+    var names: List<String>;
+    var hidden: String;
+
+    init(language: LanguageDeclaration, names: List<String>, hidden: String) {
+        this.language = language;
+        this.names = names;
+        this.hidden = hidden;
+    }
+
+    override fun takes(name: String): Bool {
+        if (name.startsWith("__") || name == this.hidden) {
+            return false;
+        }
+        for (token in this.names) {
+            if (readsAs(this.language, name, token)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+/// textDocument/completion.
+export fun languageCompletion(file: LanguageFile, offset: Int, workspace: LspWorkspace, asked: CompletionAsked): String {
+    Completions found = Completions();
+    found.strikes = asked.strikes;
+    LoweredDocument? document = file.document;
+    ParsedFile? module = file.module;
+    if (document == null) {
+        return found.json();
+    }
+    Probed? typed = holeTyped(file, offset, workspace);
+    if (typed != null) {
+        return completionJson(typed.module, typed.start, workspace, asked);
+    }
+    if (module?.lowered?.holeAt(offset) != null && module != null) {
+        // Froglet, as in a .flet file.
+        List<Int> at = module.lowered?.generatedAt(offset) ?? List<Int>();
+        return if (at.length == 0) found.json() else completionJson(module, at[0], workspace, asked);
+    }
+    LanguageDeclaration language = document.language;
+    String text = file.source.toString();
+    List<ExpectedTerminal> expected = expectedAt(document, offset);
+    List<ExpectedTerminal> words = [];
+    for (terminal in expected) {
+        if (!terminal.isLiteral && language.tokensByName.get(terminal.terminal)?.pattern != null && referredKinds(language, terminal).length == 0) {
+            words.add(terminal);
+        }
+    }
+    Probed? probed = if (words.length == 0) null else probe(file, offset, words, workspace);
+    ParsedFile? inside = probed?.module ?? module;
+    if (words.length > 0 && inside != null) {
+        List<String> names = [];
+        for (terminal in words) {
+            if (!names.contains(terminal.terminal)) {
+                names.add(terminal.terminal);
+            }
+        }
+        found.filter = WordFilter(language, names, probed?.word ?? "");
+        List<LoweredPlace> places = inside.lowered?.placesOf(probed?.start ?? offset) ?? List<LoweredPlace>();
+        if (probed == null) {
+            // What is missing after the word is not known, or the word is no value there.
+            var isValue = !text.substring(0, typedAt(document, offset).start).trim().endsWith(".");
+            for (terminal in words) {
+                isValue = isValue && writesValue(language, terminal);
+            }
+            if (isValue) {
+                namesAt(inside, nearestPlace(inside, offset), workspace, found);
+            }
+        } else if (places.length > 0 && !declaresNameAt(inside, places[0].generated)) {
+            namesAt(inside, places[0].generated.start, workspace, found);
+        }
+        found.filter = null;
+    }
+    LoweredSource? last = module?.lowered;
+    Int there = last?.thenOf(offset) ?? offset;
+    for (one in completionsAt(document, offset, expected, last?.document, if (there < 0) last?.before ?? offset else there)) {
+        found.add(one.label, if (one.isName) 18 else if (isWordText(one.label)) 14 else 24, one.detail, null, (if (one.isName) "0" else "4") + one.label);
+    }
+    return found.json();
+}
+
+fun isWordText(text: String): Bool {
+    Int code = codeUnitsOf(text)[0];
+    return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95 || code > 127;
+}
+
+/// Whether the template of the rule of `terminal` writes it where Froglet reads a value or a type: not in a text, nor as a new name.
+fun writesValue(language: LanguageDeclaration, terminal: ExpectedTerminal): Bool {
+    var written = "";
+    for (part in if (terminal.label == null) List<TemplatePart>() else language.lowerings.get(terminal.rule)?.parts ?? List<TemplatePart>()) {
+        if (part is TextPart text) {
+            written = written + text.text;
+        } else if (part is SplicePart splice) {
+            if (splice.path.length == 1 && splice.path[0] == terminal.label) {
+                Bool isNew = ["var", "fun", "record", "class", "enum", "for ("].any((word: String) => written.trim().endsWith(word));
+                return codeContext(written, written.length) == 0 && !isNew;
+            }
+            written = written + "a";
+        }
+    }
+    return true;
+}
+
+fun declaresNameAt(module: ParsedFile, span: TextSpan): Bool {
+    for (d in flatten(module.declarations)) {
+        if (d.nameSpan.start <= span.start && d.nameSpan.end() >= span.end()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The place of the Froglet nearest to `offset`, above it: where its names are those in scope, when the file does not read with a
+/// word there.
+fun nearestPlace(module: ParsedFile, offset: Int): Int {
+    LoweredSource? lowered = module.lowered;
+    var at = offset;
+    while (lowered != null && at > 0) {
+        List<Int> places = lowered.generatedAt(at);
+        if (places.length > 0) {
+            return places[places.length - 1];
+        }
+        at -= 1;
+    }
+    return 0;
+}
+
+/// textDocument/signatureHelp: the function the Froglet calls there, and which of its parameters the caret is at.
+export fun languageSignature(file: LanguageFile, offset: Int, workspace: LspWorkspace): String? {
+    ParsedFile? module = file.module;
+    LoweredDocument? document = file.document;
+    if (document == null) {
+        return null;
+    }
+    if (module != null && file.isCurrent()) {
+        List<Int> at = module.lowered?.generatedAt(offset) ?? List<Int>();
+        String? found = if (at.length == 0) null else signatureHelpJson(module, at[0], workspace);
+        if (found != null) {
+            return found;
+        }
+    }
+    Probed? typed = holeTyped(file, offset, workspace);
+    if (typed != null) {
+        return signatureHelpJson(typed.module, typed.start, workspace);
+    }
+    if (file.isCurrent() && closersOf(document.tokens, offset) == "") {
+        // It reads, and no bracket is open there.
+        return null;
+    }
+    Probed? probed = probe(file, offset, expectedAt(document, offset), workspace);
+    if (probed == null) {
+        return null;
+    }
+    List<LoweredPlace> places = probed.module.lowered?.placesOf(probed.start) ?? List<LoweredPlace>();
+    return if (places.length == 0) null else signatureHelpJson(probed.module, places[0].generated.start, workspace);
+}

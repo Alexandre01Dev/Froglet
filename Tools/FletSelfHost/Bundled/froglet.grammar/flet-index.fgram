@@ -1,0 +1,10 @@
+// `list[0]`, `list?[0]`, and the slices `list[1:4]`, `list[:4]`, `list[::2]`.
+needs Expression
+
+tokens { keywords "[" "?[" "]" ":" }
+rules {
+    Suffix /= Index / Slice
+    HeaderSuffix /= Index / Slice
+    Index = ("[" / "?[") index:Expression "]"
+    Slice = "[" start:Expression? ":" end:Expression? (":" step:Expression?)? "]"
+}

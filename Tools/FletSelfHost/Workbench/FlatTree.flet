@@ -1,0 +1,118 @@
+// The syntax tree of a text as a list of numbers, the children before their node (Workbench/FastParser.flet), and the
+// functions that read it. An element is known by the place where its numbers end.
+//
+// A token is one number below 0: -1 - its label - its word * cellRule - its place in the tokens * cellPlace. A node is two:
+// its first token * markToken + where its first child starts, then the token after its last one * cellPlace + its rule *
+// cellRule + its label. Two rules are no rule: one stands for a node written elsewhere, whose place is the first number;
+// one is what was given up, to be passed over.
+import Workbench.CompiledGrammar.{CompiledGrammar, cellPlace, cellRule, markToken, linkRule, skipRule};
+import Workbench.FastLexer.{FastTokens, lexFast};
+import Workbench.FastParser.{FastParser};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+export class FlatTree {
+    var grammar: CompiledGrammar;
+    var source: SourceText;
+    var tokens: FastTokens;
+    var cells: List<Int>;
+    /// The start rule's node.
+    var root: Int = 0;
+
+    init(grammar: CompiledGrammar, source: SourceText, tokens: FastTokens, cells: List<Int>, root: Int) {
+        this.grammar = grammar;
+        this.source = source;
+        this.tokens = tokens;
+        this.cells = cells;
+        this.root = root;
+    }
+
+    fun isToken(element: Int): Bool {
+        return this.cells[element - 1] < 0;
+    }
+
+    /// The label an element was matched under, "" for none.
+    fun label(element: Int): String {
+        return this.grammar.labels[this.labelNumber(element)];
+    }
+
+    fun labelNumber(element: Int): Int {
+        Int cell = this.cells[element - 1];
+        return (if (cell < 0) -1 - cell else cell) % cellRule;
+    }
+
+    /// Of a token: its place in the tokens.
+    fun token(element: Int): Int {
+        return (-1 - this.cells[element - 1]) / cellPlace;
+    }
+
+    /// Of a token: the word that the lowering writes for it, a place of the language's `words`; 0 for the token as it is.
+    fun word(element: Int): Int {
+        return (-1 - this.cells[element - 1]) / cellRule % cellRule;
+    }
+
+    /// Where the numbers of a node are, which another part of the tree may share.
+    fun node(element: Int): Int {
+        return if (this.cells[element - 1] / cellRule % cellRule == linkRule) this.cells[element - 2] else element;
+    }
+
+    fun ruleNumber(element: Int): Int {
+        return this.cells[this.node(element) - 1] / cellRule % cellRule;
+    }
+
+    fun rule(element: Int): String {
+        return this.grammar.ruleNames[this.ruleNumber(element)];
+    }
+
+    /// The first token of an element, and the one after its last.
+    fun firstToken(element: Int): Int {
+        return if (this.isToken(element)) this.token(element) else this.cells[this.node(element) - 2] / markToken;
+    }
+
+    fun endToken(element: Int): Int {
+        return if (this.isToken(element)) this.token(element) + 1 else this.cells[element - 1] / cellPlace;
+    }
+
+    fun span(element: Int): TextSpan {
+        Int first = this.firstToken(element);
+        Int end = this.endToken(element);
+        Int start = this.tokens.starts[first];
+        return TextSpan(start, if (end > first) this.tokens.ends[end - 1] - start else 0);
+    }
+
+    fun text(element: Int): String {
+        return this.source.getText(this.span(element));
+    }
+
+    /// The elements of a node, in order.
+    fun children(element: Int): List<Int> {
+        Int node = this.node(element);
+        List<Int> found = [];
+        Int first = this.cells[node - 2] % markToken;
+        var end = node - 2;
+        while (end > first) {
+            Int cell = this.cells[end - 1];
+            if (cell < 0) {
+                found.add(end);
+                end -= 1;
+                continue;
+            }
+            Int rule = cell / cellRule % cellRule;
+            if (rule != skipRule) {
+                found.add(end);
+            }
+            end = if (rule == linkRule) end - 2 else this.cells[end - 2] % markToken;
+        }
+        return found[::-1];
+    }
+}
+
+/// The tree of a text, null when WorkbenchLexer and WorkbenchParser must read it: they accept it, or say what is wrong.
+export fun parseFast(grammar: CompiledGrammar, source: SourceText): FlatTree? {
+    FastTokens? tokens = if (grammar.isUsable) lexFast(grammar, source) else null;
+    if (tokens == null) {
+        return null;
+    }
+    FastParser parser = FastParser(grammar, tokens);
+    return if (parser.parse() == 1) FlatTree(grammar, source, tokens, parser.cells, parser.top) else null;
+}

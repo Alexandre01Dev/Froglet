@@ -1,0 +1,13 @@
+// `async fun`, `async fun() { … }` as a value, and a statement that begins with `await`: read before flet-variable.fgram, for
+// which `await task` is a variable `task` of type `await`.
+needs Expression, Lambda
+include "flet-await.fgram"
+
+tokens { words "async" as keyword }
+rules {
+    Statement /= AwaitStatement
+    Primary /= AsyncLambda
+    FunctionModifier /= "async" !"async"
+    AwaitStatement = &Await value:Expression
+    AsyncLambda = "async" Lambda
+}

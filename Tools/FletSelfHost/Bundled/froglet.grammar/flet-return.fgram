@@ -1,0 +1,8 @@
+// `return`, `return x`.
+needs Expression
+
+tokens { keywords "return" as keyword }
+rules {
+    Statement /= Return
+    Return = "return" value:Expression?
+}

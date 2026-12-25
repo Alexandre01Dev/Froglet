@@ -1,0 +1,9 @@
+// `column() { text("a") }`: a block after a call, on the same line, whose statements are the call's children. Read before
+// flet-call.fgram, which reads the call alone. Froglet then checks what stands in it: values, `var`, `if` and `for`.
+needs Arguments, Block
+
+rules {
+    Suffix /= CallWithChildren
+    CallWithChildren = Arguments children:ChildBlock
+    ChildBlock = Block
+}

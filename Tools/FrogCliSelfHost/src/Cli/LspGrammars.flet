@@ -1,0 +1,229 @@
+// `frog lsp` in a .fgram file: what Workbench/FgramEditor.flet says of a grammar, as the protocol wants it. The templates are
+// Froglet, shown by Froglet's own code: each is read alone, its splices as names.
+import Cli.LspAnalysis.{diagnosticJson};
+import Cli.LspDocuments.{rangeJson};
+import Cli.LspEditing.{CompletionAsked, Completions, completionJson};
+import Cli.LspJson.{jsonArray, jsonField, jsonObject, intField, stringField};
+import Cli.LspNavigation.{LspWorkspace, ParsedFile, ProjectHit, tokenDataJson};
+import Cli.LspRename.{LanguageRename};
+import Cli.LspSymbols.{ClassifiedToken, classifyTokens, tokenTypeLegend};
+import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
+import Host.Chars.{codeUnitsOf};
+import Host.FileSystem.{combine, fileExists, getDirectoryName, getFullPath};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+import Workbench.FgramEditor.{FgramBlock, FgramColour, FgramFault, FgramFroglet, FgramSplice, FgramHover, FgramIndex, FgramItem, FgramKind, FgramMark, FgramName, FgramOffer, FgramOffers, FgramToken, faultsOf, fgramColours, fgramCompletion, fgramDefinitions, fgramFolds, fgramHover, fgramNameProblem, fgramReferences, fgramRenamed, fgramRenames, readIndex, templatesOf};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.FgramAssembler.{readFgram};
+import Workbench.FgramReader.{FgramReading};
+import Workbench.TemplateCheck.{TemplateFault, templateFaults};
+import Workbench.WorkbenchLexer.{WorkbenchCodes};
+
+/// The problems of the grammar at `path`, one LSP diagnostic each; of one that has none, the templates that are not Froglet, which
+/// are errors in the files of the language, not in the grammar.
+export fun grammarDiagnostics(index: FgramIndex, path: String, withWarnings: Bool): List<String> {
+    List<String> items = [];
+    String folder = getDirectoryName(path) ?? ".";
+    for (fault in faultsOf(index, path, folder)) {
+        items.add(diagnosticJson(problemAt(index, path, fault.span, fault.message), index.source, []));
+    }
+    LanguageDeclaration? language = if (items.length > 0 || !withWarnings) null else readFgram(index.source.toString(), path, folder, []).declaration;
+    for (fault in if (language == null) List<TemplateFault>() else templateFaults(language)) {
+        for (item in index.items("lower")) {
+            if (item.name == fault.owner) {
+                Diagnostic problem = problemAt(index, path, item.nameSpan, fault.message());
+                problem.severity = FletDiagnosticSeverity.Warning;
+                items.add(diagnosticJson(problem, index.source, []));
+            }
+        }
+    }
+    return items;
+}
+
+fun problemAt(index: FgramIndex, path: String, span: TextSpan, message: String): Diagnostic {
+    return Diagnostic(WorkbenchCodes.declaration, message, path, span, index.source.getPosition(span.start));
+}
+
+export fun grammarHover(index: FgramIndex, offset: Int): String {
+    FgramHover? hover = fgramHover(index, offset);
+    if (hover == null) {
+        return "null";
+    }
+    return jsonObject([jsonField("contents", jsonObject([stringField("kind", "markdown"), stringField("value", hover.text)])), jsonField("range", rangeJson(index.source, hover.span))]);
+}
+
+/// textDocument/definition; the module that `runtime = "…"` names, on that text and on `{runtime}`.
+export fun grammarDefinitions(index: FgramIndex, path: String, offset: Int): List<ProjectHit> {
+    List<ProjectHit> hits = [];
+    for (span in fgramDefinitions(index, offset)) {
+        hits.add(ProjectHit(path, index.source, span));
+    }
+    var isRuntime = false;
+    for (name in index.namesAt(offset)) {
+        isRuntime = isRuntime || (name.kind == FgramKind.Kernel && name.name == "runtime");
+    }
+    for (item in index.items("language")) {
+        FgramToken? value = if (item.first + 2 < item.end) index.written[item.first + 2] else null;
+        if (item.name == "runtime" && value != null && value.text.length > 2 && (isRuntime || (value.span.start <= offset && offset <= value.span.end()))) {
+            String runtime = getFullPath(combine(getDirectoryName(path) ?? ".", value.text.substring(1, value.text.length - 2)));
+            if (fileExists(runtime)) {
+                hits.add(ProjectHit(runtime, SourceText.from("", runtime), TextSpan(0, 0)));
+            }
+        }
+    }
+    return hits;
+}
+
+export fun grammarReferences(index: FgramIndex, path: String, offset: Int, withDeclaration: Bool): List<ProjectHit> {
+    List<ProjectHit> hits = [];
+    for (span in fgramReferences(index, offset, withDeclaration)) {
+        hits.add(ProjectHit(path, index.source, span));
+    }
+    return hits;
+}
+
+/// textDocument/documentSymbol: the blocks, and what each declares.
+export fun grammarSymbols(index: FgramIndex): String {
+    List<String> blocks = [];
+    for (block in index.blocks) {
+        List<String> items = [];
+        for (item in block.items) {
+            if (item.name == "") {
+                continue;
+            }
+            // Rules are classes, tokens constants, templates functions, the keys of the language properties.
+            Int kind = if (block.kind == "rules") 5 else if (block.kind == "lower") 12 else if (block.kind == "language") 7 else 14;
+            items.add(symbolOf(index, item.name, kind, item.span, item.nameSpan, []));
+        }
+        String name = block.kind + (if (block.name == "") "" else " " + block.name);
+        blocks.add(symbolOf(index, name, 3, block.span, block.nameSpan, items));
+    }
+    return jsonArray(blocks);
+}
+
+fun symbolOf(index: FgramIndex, name: String, kind: Int, span: TextSpan, nameSpan: TextSpan, children: List<String>): String {
+    return jsonObject([stringField("name", name), intField("kind", kind), jsonField("range", rangeJson(index.source, span)), jsonField("selectionRange", rangeJson(index.source, nameSpan)), jsonField("children", jsonArray(children))]);
+}
+
+export fun grammarFolds(index: FgramIndex): String {
+    List<String> ranges = [];
+    for (span in fgramFolds(index)) {
+        Int start = index.source.getPosition(span.start).line - 1;
+        Int end = index.source.getPosition(span.end()).line - 1;
+        if (end > start) {
+            ranges.add(jsonObject([intField("startLine", start), intField("endLine", end)]));
+        }
+    }
+    return jsonArray(ranges);
+}
+
+/// textDocument/semanticTokens/full: the words of the format, and Froglet's colours in the templates, between their splices.
+export fun grammarTokens(index: FgramIndex): String {
+    List<String> legend = tokenTypeLegend();
+    List<ClassifiedToken> tokens = [];
+    for (colour in fgramColours(index)) {
+        Int type = legend.indexOf(colour.type);
+        if (type >= 0) {
+            tokens.add(ClassifiedToken(colour.span, type, colour.isDeclaration));
+        }
+    }
+    for (item in index.items("lower")) {
+        for (template in templatesOf(index, item)) {
+            SourceText froglet = SourceText.from(template.text);
+            for (token in classifyTokens(froglet, SyntaxTree.parse(froglet), {})) {
+                TextSpan span = TextSpan(template.start + token.span.start, token.span.length);
+                // A template may be a type alone, which reads as a value: a name with a capital is a type.
+                String first = if (token.span.length > 0) froglet.charText(token.span.start) else "";
+                Bool isType = token.tokenType == legend.indexOf("variable") && first != first.toLower();
+                for (piece in outsideSplices(item, span)) {
+                    tokens.add(ClassifiedToken(piece, if (isType) legend.indexOf("class") else token.tokenType, token.isDeclaration));
+                }
+            }
+        }
+    }
+    tokens.sort(fun(a: ClassifiedToken, b: ClassifiedToken): Int => a.span.start - b.span.start);
+    return tokenDataJson(index.source, tokens);
+}
+
+/// What the splices of a template leave of a span: a text of Froglet may hold several.
+fun outsideSplices(item: FgramItem, span: TextSpan): List<TextSpan> {
+    List<TextSpan> pieces = [];
+    var from = span.start;
+    for (splice in item.splices) {
+        if (splice.span.end() > from && splice.span.start < span.end()) {
+            if (splice.span.start > from) {
+                pieces.add(TextSpan.fromBounds(from, splice.span.start));
+            }
+            from = splice.span.end();
+        }
+    }
+    if (from < span.end()) {
+        pieces.add(TextSpan.fromBounds(from, span.end()));
+    }
+    return pieces;
+}
+
+/// The kinds of the protocol: keyword, class, enum member, field, reference, value, type parameter.
+fun offerKind(kind: String): Int {
+    return match (kind) {
+        "keyword" => 14,
+        "rule" => 7,
+        "token" => 20,
+        "label" => 5,
+        "name" => 18,
+        "text" => 12,
+        _ => 25
+    };
+}
+
+export fun grammarCompletion(index: FgramIndex, path: String, offset: Int, workspace: LspWorkspace, asked: CompletionAsked): String {
+    FgramOffers offers = fgramCompletion(index, offset);
+    // A space asks only what a word that ends there takes: `as `, `push `, `start = `.
+    if (asked.trigger == " " && offers.froglet != null) {
+        return "null";
+    }
+    if (offers.froglet != null && offers.offers.length == 0) {
+        String text = offers.froglet?.text ?? "";
+        ParsedFile template = ParsedFile(path + ".flet", text, codeUnitsOf(text));
+        // The names of two underscores or more are its splices.
+        template.generatedFrom = path;
+        return completionJson(template, offset - (offers.froglet?.start ?? 0), workspace, asked);
+    }
+    Completions found = Completions();
+    for (offer in offers.offers) {
+        found.offer(offer.label, offerKind(offer.kind), offer.detail, offer.insert, offer.order);
+    }
+    return found.json();
+}
+
+/// Why nothing is renamed at `offset`: null when it can be, "" where nothing is named.
+export fun grammarRenameRefusal(index: FgramIndex, offset: Int): String? {
+    if (fgramRenamed(index, offset) != null) {
+        return null;
+    }
+    for (name in index.namesAt(offset)) {
+        if (name.kind == FgramKind.Kernel) {
+            return "'${name.name}' is the same in every grammar.";
+        }
+        return if (name.kind == FgramKind.Literal) "\"${name.name}\" is a text that a token reads, not a name." else "Nothing here declares '${name.name}'.";
+    }
+    return "";
+}
+
+export fun grammarRename(index: FgramIndex, path: String, offset: Int, word: String): LanguageRename {
+    LanguageRename made = LanguageRename();
+    FgramName? name = fgramRenamed(index, offset);
+    if (name == null) {
+        made.problem = grammarRenameRefusal(index, offset);
+        return made;
+    }
+    made.problem = fgramNameProblem(index, name, word);
+    if (made.problem == null) {
+        for (span in fgramRenames(index, name)) {
+            made.add(ProjectHit(path, index.source, span), word);
+        }
+    }
+    return made;
+}

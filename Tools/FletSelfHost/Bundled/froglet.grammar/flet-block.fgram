@@ -1,0 +1,8 @@
+// `{ … }`, statements that see their own names.
+needs Statement, Separators
+
+tokens { keywords "{" "}" }
+rules {
+    Statement /= Block
+    Block = "{" ^ Separators? (statements:Statement % Separators Separators?)? "}"
+}

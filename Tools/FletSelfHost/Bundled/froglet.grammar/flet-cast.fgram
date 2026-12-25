@@ -1,0 +1,15 @@
+// `shape is Circle`, `shape is Circle c`, `value as Int`, `value as? Int`.
+needs Type, Name, NEWLINE
+
+tokens {
+    keywords "?" "."
+    keywords "is" "as" as keyword
+}
+operators Binary /= {
+    like "<"         suffix "is" type:Type name:Name?
+    tighter than "*" suffix "as" "?"? NEWLINE* (type:Type / PlainType)
+}
+rules {
+    // `value as Int < limit` compares: the `<` opens no type arguments.
+    PlainType = Name ("." Name)*
+}

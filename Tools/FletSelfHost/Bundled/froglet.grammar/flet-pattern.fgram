@@ -1,0 +1,23 @@
+// What a value is compared with: `_`, `1`, `Color.red`, `.circle(r)`, `Point { x, y: 0 }`, `Enemy e`. Inside another pattern a name
+// alone takes the value; on its own before an arrow (ArmPattern) it is a variant.
+needs Type, Name, MemberName, NEWLINE, Separators, Comma, NUMBER, STRING
+
+tokens {
+    keywords "true" "false" "null" as keyword
+    keywords "." ":" "(" ")" "{" "}"
+    keywords "-" "+" as operator
+    words "_" as keyword
+}
+rules {
+    ArmPattern = "_" / TypePattern / RecordPattern / VariantPattern / LiteralPattern
+    Pattern = Wildcard / RecordPattern / TypePattern / &("." / Name ("." / "(")) VariantPattern / LiteralPattern / NamePattern
+    Wildcard = "_"
+    TypePattern = type:Type name:Name
+    RecordPattern = Name ("." Name)? "{" Separators? (fields:FieldPattern % Comma Comma?)? NEWLINE* "}"
+    FieldPattern = name:Name (":" NEWLINE* pattern:Pattern)?
+    VariantPattern = ("." / Name ".")? variant:MemberName VariantValues?
+    VariantValues = "(" NEWLINE* (values:Pattern % Comma Comma?)? NEWLINE* ")"
+    LiteralPattern = SignedNumber / NUMBER / STRING / "true" / "false" / "null"
+    SignedNumber = ("-" / "+") NUMBER
+    NamePattern = Name
+}

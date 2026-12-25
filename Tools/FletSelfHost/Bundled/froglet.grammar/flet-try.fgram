@@ -1,0 +1,13 @@
+// `try { … } catch (error) { … } finally { … }`, with at least one of the last two.
+needs Block, Parameter, Separators
+
+tokens {
+    keywords "try" "catch" "finally" as keyword
+    keywords "(" ")"
+}
+rules {
+    Statement /= Try
+    Try = "try" Separators? body:Block ((Separators? catches:Catch)+ (Separators? finally:Finally)? / Separators? finally:Finally)
+    Catch = "catch" "(" error:Parameter ")" Separators? body:Block
+    Finally = "finally" Separators? body:Block
+}

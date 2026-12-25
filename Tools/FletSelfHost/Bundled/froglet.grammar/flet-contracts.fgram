@@ -1,0 +1,22 @@
+// Contracts, that `syntax = [std.contracts]` turns on: `requires`, `ensures` and `uses` between a function's signature and its
+// body, `contract Percent(p: Int) { … }`, `invariant` in a class. Not in froglet.fgram: a language that wants them includes
+// this file after it.
+needs Expression, HeaderExpression, Parameters, Name, NEWLINE, Separators
+
+tokens {
+    keywords "&&" "||" as operator
+    keywords "(" ";" "{" "}"
+    words "requires" "ensures" "uses" "contract" "invariant" "implies" as keyword
+}
+rules {
+    Statement /= Contract
+    ClassMember /= Invariant
+    FunctionClause /= ContractClause
+    // `requires amount > 0`, on the signature's line or on one of its own.
+    ContractClause = NEWLINE* ("requires" / "ensures" / "uses") condition:HeaderCondition ";"?
+    HeaderCondition = HeaderExpression (NEWLINE* ("implies" / "&&" / "||") NEWLINE* HeaderExpression)*
+    Contract = "contract" name:Name &"(" ^ Parameters Separators? "{" Separators? (conditions:ContractLine % Separators Separators?)? "}"
+    ContractLine = (("requires" / "ensures") &ContractCondition)? ContractCondition
+    Invariant = "invariant" &ContractCondition condition:ContractCondition
+    ContractCondition = Expression (NEWLINE* ("implies" / "&&" / "||") NEWLINE* Expression)*
+}

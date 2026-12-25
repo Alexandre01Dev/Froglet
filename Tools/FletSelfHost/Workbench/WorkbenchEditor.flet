@@ -1,0 +1,541 @@
+// Port of Froglet.Workbench/WorkbenchEditor.cs: what an editor shows of a file from its grammar alone, colours, outline,
+// folding, what may be written at a place, the names of `@define` and `@ref`. What the lowered module says, in Froglet, is
+// added by the language server (Tools/FrogCliSelfHost/src/Cli/LspLanguages.flet).
+//
+// Beyond the C#:
+// - A file with an error before the cursor is asked about too: the parse recovers (WorkbenchParser.expectedAt).
+// - The token before the cursor is replaced only when it is a word: after `x <`, what follows `<` is asked for.
+// - A grammar with no `@node(fold)` folds what its rules match over several lines.
+import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarAnnotation, NodeAnnotation, RefAnnotation};
+import Workbench.WorkbenchLexer.{WorkbenchLexer, WorkbenchToken, WorkbenchTokenKind, WorkbenchDiagnostic};
+import Workbench.WorkbenchParser.{WorkbenchParser, CstElement, CstNode, ExpectedTerminal};
+import Workbench.WorkbenchBinder.{WorkbenchBinder, WorkbenchDefinition, WorkbenchReference, WorkbenchScope};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.TextTools.{isNameCode, isPlainName, isWhiteSpace, replaceLineEndings, splitAt, trimmed};
+import Extensions.FletPackageLimits.{FletCoreKeywords};
+import Text.TextSpan.{TextSpan};
+import Text.TextPosition.{TextPosition};
+import Text.SourceText.{SourceText};
+import Host.Chars.{codeUnitsOf};
+
+/// A coloured span: a declared token's type, or a comment's.
+export class WorkbenchColour {
+    var span: TextSpan;
+    var type: String;
+    var isDeclaration: Bool = false;
+
+    init(span: TextSpan, type: String, isDeclaration: Bool) {
+        this.span = span;
+        this.type = type;
+        this.isDeclaration = isDeclaration;
+    }
+}
+
+/// An outline entry: its kind is one of the protocol's symbol kinds, by name.
+export class WorkbenchSymbol {
+    var name: String;
+    var kind: String;
+    var detail: String?;
+    var span: TextSpan;
+    var nameSpan: TextSpan;
+    var children: List<WorkbenchSymbol> = [];
+
+    init(name: String, kind: String, detail: String?, span: TextSpan, nameSpan: TextSpan) {
+        this.name = name;
+        this.kind = kind;
+        this.detail = detail;
+        this.span = span;
+        this.nameSpan = nameSpan;
+    }
+}
+
+/// What may be written at a place: the text of a token, or a name of a `@define`, with its kind.
+export class WorkbenchCompletion {
+    var label: String;
+    var isName: Bool = false;
+    var detail: String?;
+
+    init(label: String, isName: Bool, detail: String?) {
+        this.label = label;
+        this.isName = isName;
+        this.detail = detail;
+    }
+}
+
+/// Lines to fold, from 0.
+export class WorkbenchFold {
+    var startLine: Int = 0;
+    var endLine: Int = 0;
+
+    init(startLine: Int, endLine: Int) {
+        this.startLine = startLine;
+        this.endLine = endLine;
+    }
+}
+
+/// The spans a rename rewrites, or why it cannot.
+export class WorkbenchRename {
+    var edits: List<TextSpan> = [];
+    var problem: String? = null;
+}
+
+fun byStart(tokens: List<WorkbenchToken>): List<WorkbenchToken> {
+    List<WorkbenchToken> ordered = tokens[:];
+    ordered.sort(fun(a: WorkbenchToken, b: WorkbenchToken): Int => a.span.start - b.span.start);
+    return ordered;
+}
+
+/// Every token with a declared type and the comments, in the order of the file; definitions are marked.
+export fun coloursOf(document: LoweredDocument): List<WorkbenchColour> {
+    Set<Int> declared = Set<Int>();
+    for (definition in document.definitions) {
+        declared.add(definition.span.start);
+    }
+    List<WorkbenchToken> all = document.tokens[:];
+    for (token in document.trivia) {
+        all.add(token);
+    }
+    List<WorkbenchColour> colours = [];
+    for (token in byStart(all)) {
+        String? type = token.semanticType;
+        if (type != null && token.span.length > 0) {
+            colours.add(WorkbenchColour(token.span, type, declared.contains(token.span.start)));
+        }
+    }
+    return colours;
+}
+
+fun nodeAnnotationOf(document: LoweredDocument, node: CstNode): NodeAnnotation? {
+    RuleDeclaration? rule = document.language.rules.get(node.rule);
+    if (rule != null) {
+        for (annotation in rule.annotations) {
+            if (annotation is NodeAnnotation found) {
+                return found;
+            }
+        }
+    }
+    return null;
+}
+
+/// Whether the grammar says itself what the outline holds (`outline`), or what folds.
+export fun annotatesNodes(language: LanguageDeclaration, folds: Bool): Bool {
+    for (name in language.rules) {
+        for (annotation in language.rules[name].annotations) {
+            if (annotation is NodeAnnotation node) {
+                if (if (folds) node.fold else node.outline != null) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+/// The outline: the nodes with `@node(outline: …)`, nested as the tree; the keys of a data file.
+export fun symbolsOf(document: LoweredDocument): List<WorkbenchSymbol> {
+    List<WorkbenchSymbol> symbols = [];
+    if (document.language.dataFormat != null) {
+        for (token in document.tokens) {
+            if (token.kind == WorkbenchTokenKind.Declared) {
+                symbols.add(WorkbenchSymbol(token.text, "property", token.name, token.span, token.span));
+            }
+        }
+        return symbols;
+    }
+    CstNode? root = document.root;
+    return if (root == null) symbols else symbolsUnder(document, root);
+}
+
+fun symbolsUnder(document: LoweredDocument, node: CstNode): List<WorkbenchSymbol> {
+    List<WorkbenchSymbol> result = [];
+    for (child in node.children) {
+        CstNode? inner = child.node;
+        if (inner == null || inner.isError) {
+            continue;
+        }
+        List<WorkbenchSymbol> nested = symbolsUnder(document, inner);
+        NodeAnnotation? annotation = nodeAnnotationOf(document, inner);
+        String? outline = annotation?.outline;
+        WorkbenchToken? name = if (outline == null) null else firstTokenUnder(document, inner, outline);
+        if (annotation == null || name == null) {
+            for (one in nested) {
+                result.add(one);
+            }
+            continue;
+        }
+        String? label = annotation.detail;
+        List<CstElement> detailed = if (label == null) List<CstElement>() else inner.labeledElements(label);
+        String? detail = if (detailed.length == 0) null else textOf(document, detailed[0]);
+        WorkbenchSymbol symbol = WorkbenchSymbol(name.text, annotation.symbol ?? "object", detail, inner.span, name.span);
+        symbol.children = nested;
+        result.add(symbol);
+    }
+    return result;
+}
+
+/// The first token matched under `label`, looking into a labelled node's first token.
+fun firstTokenUnder(document: LoweredDocument, node: CstNode, label: String): WorkbenchToken? {
+    for (element in node.labeledElements(label)) {
+        CstElement first = element;
+        while (true) {
+            CstNode? inner = first.node;
+            if (inner == null) {
+                return document.tokens[first.tokenIndex];
+            }
+            if (inner.children.length == 0) {
+                break;
+            }
+            first = inner.children[0];
+        }
+    }
+    return null;
+}
+
+fun textOf(document: LoweredDocument, element: CstElement): String {
+    TextSpan span = element.node?.span ?? document.tokens[element.tokenIndex].span;
+    return trimmed(replaceLineEndings(document.source.getText(span), " "));
+}
+
+/// Every node of a tree, parents first.
+export fun nodesOf(root: CstNode): List<CstNode> {
+    List<CstNode> all = [root];
+    var at = 0;
+    while (at < all.length) {
+        for (child in all[at].children) {
+            CstNode? below = child.node;
+            if (below != null) {
+                all.add(below);
+            }
+        }
+        at += 1;
+    }
+    return all;
+}
+
+/// The lines to fold: the nodes with `@node(fold)` over several lines, and runs of comment lines.
+export fun foldsOf(document: LoweredDocument): List<WorkbenchFold> {
+    List<WorkbenchFold> folds = [];
+    SourceText text = document.source;
+    CstNode? root = document.root;
+    Bool annotated = annotatesNodes(document.language, true);
+    Set<Int> started = Set<Int>();
+    for (node in if (root == null) List<CstNode>() else nodesOf(root)) {
+        if (node.isError || (if (annotated) !(nodeAnnotationOf(document, node)?.fold ?? false) else node == root)) {
+            continue;
+        }
+        Int start = text.getPosition(node.span.start).line - 1;
+        Int end = text.getPosition(lastWrittenAt(document, node)).line - 1;
+        if (end > start && (annotated || !started.contains(start))) {
+            started.add(start);
+            folds.add(WorkbenchFold(start, end));
+        }
+    }
+    var runStart = -1;
+    var runEnd = -1;
+    for (comment in byStart(document.trivia)) {
+        if (comment.semanticType != "comment") {
+            continue;
+        }
+        Int line = text.getPosition(comment.span.start).line - 1;
+        if (runStart >= 0 && line == runEnd + 1) {
+            runEnd = text.getPosition(comment.span.end()).line - 1;
+            continue;
+        }
+        if (runEnd > runStart) {
+            folds.add(WorkbenchFold(runStart, runEnd));
+        }
+        runStart = line;
+        runEnd = text.getPosition(comment.span.end()).line - 1;
+    }
+    if (runEnd > runStart) {
+        folds.add(WorkbenchFold(runStart, runEnd));
+    }
+    folds.sort(fun(a: WorkbenchFold, b: WorkbenchFold): Int => a.startLine - b.startLine);
+    return folds;
+}
+
+/// The last character of a node, before the line breaks it ends with.
+fun lastWrittenAt(document: LoweredDocument, node: CstNode): Int {
+    List<Int> codes = document.source.codeUnits();
+    var end = node.span.end();
+    while (end > node.span.start && isWhiteSpace(codes[end - 1])) {
+        end -= 1;
+    }
+    return if (end > node.span.start) end - 1 else node.span.start;
+}
+
+// ---- what may be written at a place ----
+
+fun isWord(text: String): Bool {
+    List<Int> codes = codeUnitsOf(text);
+    return codes.length > 0 && (isNameCode(codes[codes.length - 1]) || codes[codes.length - 1] > 127);
+}
+
+/// The index of the token that what is typed at `offset` stands for: the word it is inside of or at the end of, which it
+/// replaces, else the next token. -1 inside what is no word: a text, a comment.
+export fun tokenIndexAt(document: LoweredDocument, offset: Int): Int {
+    for (comment in document.trivia) {
+        if (offset > comment.span.start && offset <= comment.span.end() && comment.semanticType == "comment") {
+            return -1;
+        }
+    }
+    for (index in 0..document.tokens.length) {
+        WorkbenchToken token = document.tokens[index];
+        TextSpan span = token.span;
+        if (span.start >= offset) {
+            return index;
+        }
+        if (offset <= span.end()) {
+            if (isWord(token.text) && token.semanticType != "number") {
+                return index;
+            }
+            if (offset < span.end()) {
+                return -1;
+            }
+        }
+    }
+    return document.tokens.length - 1;
+}
+
+/// The name of the token put at the cursor: no declared token has it.
+fun cursorName(): String {
+    return "\r the cursor \r";
+}
+
+/// The terminals the grammar accepts at `offset`. The tokens before it are parsed again, followed by one that nothing
+/// matches, so that every alternative is tried there: a parse that succeeds tries only the first that matches.
+export fun expectedAt(document: LoweredDocument, offset: Int): List<ExpectedTerminal> {
+    Int index = if (document.language.dataFormat != null) -1 else tokenIndexAt(document, offset);
+    if (index < 0) {
+        return List<ExpectedTerminal>();
+    }
+    List<WorkbenchToken> before = document.tokens[0:index];
+    TextSpan here = TextSpan(offset, 0);
+    before.add(WorkbenchToken(cursorName(), WorkbenchTokenKind.Declared, here, cursorName(), null));
+    before.add(WorkbenchToken("EOF", WorkbenchTokenKind.EndOfFile, here, "", null));
+    return WorkbenchParser.expectedAt(document.language, before, index);
+}
+
+/// The texts and the names that may be written at `offset`: the tokens with one text, and, where a terminal is the label of
+/// a `@ref`, the names of its kind in scope: those of `known`, where that place is at `there`, when the document does not read.
+export fun completionsAt(document: LoweredDocument, offset: Int, expected: List<ExpectedTerminal>, known: LoweredDocument?, there: Int): List<WorkbenchCompletion> {
+    List<WorkbenchCompletion> found = [];
+    Set<String> seen = Set<String>();
+    LanguageDeclaration language = document.language;
+    for (terminal in expected) {
+        String? spelling = if (terminal.isLiteral) terminal.terminal else language.tokensByName.get(terminal.terminal)?.literal;
+        if (spelling != null) {
+            // A line break is typed, not chosen.
+            if (trimmed(spelling).length > 0 && !seen.contains("literal:" + spelling)) {
+                seen.add("literal:" + spelling);
+                found.add(WorkbenchCompletion(spelling, false, null));
+            }
+            continue;
+        }
+        for (kind in referredKinds(language, terminal)) {
+            for (name in if (document.root == null && known != null) visibleAt(known, there, kind) else visibleAt(document, offset, kind)) {
+                if (!seen.contains("name:" + name)) {
+                    seen.add("name:" + name);
+                    found.add(WorkbenchCompletion(name, true, kind));
+                }
+            }
+        }
+    }
+    return found;
+}
+
+/// The kinds of names a terminal may be, by the `@ref`s of its rule.
+export fun referredKinds(language: LanguageDeclaration, terminal: ExpectedTerminal): List<String> {
+    List<String> kinds = [];
+    RuleDeclaration? rule = language.rules.get(terminal.rule);
+    if (rule != null && terminal.label != null) {
+        for (annotation in rule.annotations) {
+            if (annotation is RefAnnotation reference) {
+                if (reference.label == terminal.label) {
+                    kinds.add(reference.kind);
+                }
+            }
+        }
+    }
+    return kinds;
+}
+
+/// The names of a kind visible at an offset.
+fun visibleAt(document: LoweredDocument, offset: Int, kind: String): List<String> {
+    WorkbenchScope? innermost = null;
+    WorkbenchScope? file = null;
+    for (definition in document.definitions) {
+        WorkbenchScope? scope = definition.scope;
+        for (one in if (scope == null) List<WorkbenchScope>() else scope.withParents()) {
+            CstNode? node = one.node;
+            if (node == null) {
+                file = one;
+            } else if (node.span.start <= offset && offset <= node.span.end() && (innermost == null || node.span.length < (innermost.node?.span ?? node.span).length)) {
+                innermost = one;
+            }
+        }
+    }
+    WorkbenchScope? here = innermost ?? file;
+    return if (here == null) List<String>() else here.visibleNames(kind);
+}
+
+/// Whether the language reads `text` as one token named `name`, in every mode that has it: a keyword that a name's pattern
+/// matches too stays a keyword.
+export fun readsAs(language: LanguageDeclaration, text: String, name: String): Bool {
+    List<WorkbenchDiagnostic> unused = [];
+    WorkbenchLexer lexer = WorkbenchLexer(language, SourceText.from(text), unused);
+    var found = false;
+    for (mode in language.modes) {
+        ModeDeclaration declared = language.modes[mode];
+        var holds = false;
+        for (token in declared.tokens) {
+            holds = holds || token.name == name;
+        }
+        if (!holds) {
+            continue;
+        }
+        TokenDeclaration? read = lexer.longestToken(declared, 0);
+        if (text.length == 0 || read == null || read.name != name || lexer.bestLength != text.length) {
+            return false;
+        }
+        found = true;
+    }
+    return found;
+}
+
+// ---- the names the grammar declares ----
+
+fun holds(span: TextSpan, offset: Int): Bool {
+    return offset >= span.start && offset <= span.end();
+}
+
+export fun referenceAt(document: LoweredDocument, offset: Int): WorkbenchReference? {
+    for (reference in document.references) {
+        if (holds(reference.span, offset)) {
+            return reference;
+        }
+    }
+    return null;
+}
+
+/// The definition a name at an offset stands for: what the reference names, or the definition itself.
+export fun definitionAt(document: LoweredDocument, offset: Int): WorkbenchDefinition? {
+    WorkbenchReference? reference = referenceAt(document, offset);
+    if (reference != null) {
+        return reference.target;
+    }
+    for (definition in document.definitions) {
+        if (holds(definition.span, offset)) {
+            return definition;
+        }
+    }
+    return null;
+}
+
+/// Every place that names what `definition` does, its own first.
+export fun placesNaming(document: LoweredDocument, definition: WorkbenchDefinition): List<TextSpan> {
+    List<TextSpan> spans = [definition.span];
+    for (reference in document.references) {
+        if (reference.target == definition) {
+            spans.add(reference.span);
+        }
+    }
+    return spans;
+}
+
+/// Why the token at `span` cannot be written `newName`, or null when it can: the language must read the same token there,
+/// and Froglet a name.
+export fun newNameProblem(document: LoweredDocument, span: TextSpan, newName: String): String? {
+    for (token in document.tokens) {
+        if (token.span.start == span.start && token.kind == WorkbenchTokenKind.Declared && document.language.tokensByName.containsKey(token.name)) {
+            if (!readsAs(document.language, newName, token.name)) {
+                return "'${newName}' is not what this language reads as ${token.name}";
+            }
+        }
+        if (token.kind == WorkbenchTokenKind.Froglet && token.span.start <= span.start && span.end() <= token.span.end() && !isPlainName(newName)) {
+            return "'${newName}' is not a name";
+        }
+    }
+    return if (newName.startsWith("__") || (isPlainName(newName) && FletCoreKeywords.isKeyword(newName))) "'${newName}' cannot be a name: Froglet reserves it" else null;
+}
+
+/// Renames the name of a `@define` at `offset`.
+export fun renameNamed(document: LoweredDocument, offset: Int, newName: String): WorkbenchRename {
+    WorkbenchRename made = WorkbenchRename();
+    WorkbenchDefinition? definition = definitionAt(document, offset);
+    if (definition == null) {
+        made.problem = "there is no name here";
+        return made;
+    }
+    made.problem = newNameProblem(document, definition.span, newName);
+    if (made.problem == null && definition.scope?.ownDefinition(definition.kind, newName) != null) {
+        made.problem = "a ${definition.kind} is already named '${newName}'";
+    }
+    if (made.problem == null) {
+        made.edits = placesNaming(document, definition);
+    }
+    return made;
+}
+
+/// What the grammar says of the name at `offset`: its kind, the comment above its definition, how often the file names it.
+export fun nameHover(document: LoweredDocument, offset: Int): String? {
+    WorkbenchReference? reference = referenceAt(document, offset);
+    WorkbenchDefinition? definition = definitionAt(document, offset);
+    if (definition == null) {
+        return if (reference == null) null else "**${reference.kind}** `${reference.name}`: not defined";
+    }
+    List<String> parts = ["**${definition.kind}** `${definition.name}`"];
+    String comment = commentAbove(document, definition.node.span.start);
+    if (comment != "") {
+        parts.add(comment);
+    }
+    Int uses = placesNaming(document, definition).length - 1;
+    if (uses > 0) {
+        parts.add("${uses} use${if (uses == 1) "" else "s"} in this file");
+    }
+    return parts.join("\n\n");
+}
+
+/// The comment lines just above the line of `start`, without what marks them as comments.
+export fun commentAbove(document: LoweredDocument, start: Int): String {
+    SourceText text = document.source;
+    var above = text.getPosition(start).line - 1;
+    List<String> reversed = [];
+    for (comment in byStart(document.trivia)[::-1]) {
+        if (comment.semanticType != "comment" || comment.span.start >= start || comment.text.length == 0) {
+            continue;
+        }
+        if (text.getPosition(comment.span.end() - 1).line != above) {
+            break;
+        }
+        above = text.getPosition(comment.span.start).line - 1;
+        reversed.add(withoutMarks(comment.text));
+    }
+    return trimmed(reversed[::-1].join("\n"));
+}
+
+/// A comment's lines without the signs around them: `# `, `// `, `/* … */`, `-- `.
+fun withoutMarks(text: String): String {
+    List<String> lines = [];
+    for (line in splitAt(replaceLineEndings(text, "\n"), 10)) {
+        List<Int> codes = codeUnitsOf(line);
+        var start = 0;
+        while (start < codes.length && isMark(codes[start])) {
+            start += 1;
+        }
+        var end = codes.length;
+        // The end of a block comment.
+        if (line.trim().endsWith("*/") || line.trim().endsWith("*)")) {
+            while (end > start && isMark(codes[end - 1])) {
+                end -= 1;
+            }
+        }
+        lines.add(trimmed(line.substring(start, end - start)));
+    }
+    return trimmed(lines.join("\n"));
+}
+
+/// White space, or one of `# / * - ; % ( ) ! '`.
+fun isMark(code: Int): Bool {
+    return isWhiteSpace(code) || [35, 47, 42, 45, 59, 37, 40, 41, 33, 39].contains(code);
+}

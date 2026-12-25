@@ -1,0 +1,7 @@
+// `true`, `false`, `null`.
+tokens {
+    keywords "true" "false" "null" as keyword
+}
+rules {
+    Literal /= "true" / "false" / "null"
+}

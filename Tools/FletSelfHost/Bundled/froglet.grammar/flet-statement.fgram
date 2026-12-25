@@ -1,0 +1,7 @@
+// A statement. The other pieces add theirs; an expression is one too, and is tried last.
+needs Expression
+
+rules {
+    Statement = ExpressionStatement
+    ExpressionStatement = value:Expression
+}

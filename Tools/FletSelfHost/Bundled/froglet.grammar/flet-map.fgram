@@ -1,0 +1,10 @@
+// `{ name: "a", "other key": 1 }`: a name before the colon is a text.
+needs Expression, Name, NEWLINE, Comma
+
+tokens { keywords ":" "{" "}" }
+rules {
+    Primary /= Map
+    Map = "{" NEWLINE* (entries:MapEntry % Comma Comma?)? NEWLINE* "}"
+    MapEntry = key:(MapName / Expression) ":" value:Expression
+    MapName = Name &":"
+}

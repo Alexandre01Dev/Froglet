@@ -1,0 +1,15 @@
+// Froglet, made of the pieces beside this file. Each piece is one form, which another language may read alone, with other
+// words; these five are groups of them. The syntaxes that a library or a project turns on are not here.
+language froglet {
+    start = Module
+    layout = source
+}
+
+tokens { }
+
+include "flet-text.fgram"
+include "flet-expressions.fgram"
+include "flet-types.fgram"
+include "flet-declarations.fgram"
+include "flet-statements.fgram"
+include "flet-module.fgram"

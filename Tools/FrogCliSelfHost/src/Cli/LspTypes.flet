@@ -4,7 +4,7 @@
 // (Cli/LspModules.flet: another Froglet file, a page, a C header, all as Froglet source) and the host's library.
 import Diagnostics.FixTable.{isWordChar};
 import Syntax.SyntaxToken.{SyntaxToken};
-import Syntax.SyntaxNodes.{CompilationUnitSyntax, ExpressionSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, IndexExpressionSyntax};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, ExpressionSyntax, BinaryExpressionSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, IndexExpressionSyntax, ParenthesizedExpressionSyntax};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
@@ -12,8 +12,8 @@ import Host.FileSystem.{getFileName, lastIndexOf};
 import Html.HtmlModule.{HtmlModuleResult, HtmlPageMember};
 import Foreign.ForeignModel.{ForeignModule, ForeignSkipped, ForeignPlace, foreignMaker};
 import Foreign.ForeignUnit.{ForeignUnit};
-import Cli.LspSymbols.{ModuleUse, Declaration, DeclarationKind, containsOffset, declarationFor, documentationAt, isValueKind};
-import Cli.LspNavigation.{NamedModule, ParsedFile, LspWorkspace, LibraryEntry, isTypeKind, baseTypeName, inferType, builtInTypes};
+import Cli.LspSymbols.{ModuleUse, Declaration, DeclarationKind, containsOffset, declarationFor, isValueKind};
+import Cli.LspNavigation.{commentOf, NamedModule, ParsedFile, LspWorkspace, LibraryEntry, isTypeKind, baseTypeName, inferType, builtInTypes};
 import Cli.LspModules.{modulesNamedBy, modulesSeenBy};
 
 /// One name of a receiver chain: called (`f()`), indexed (`xs[0]`) or neither.
@@ -222,19 +222,42 @@ fun receiverOfExpression(expression: ExpressionSyntax?, file: ParsedFile, offset
     if (expression == null) {
         return null;
     }
+    if (expression is ParenthesizedExpressionSyntax parenthesized) {
+        return receiverOfExpression(parenthesized.expression, file, offset, workspace);
+    }
     if (expression is CallExpressionSyntax || expression is MemberAccessExpressionSyntax || expression is NameExpressionSyntax || expression is IndexExpressionSyntax) {
         Receiver? r = receiverBeforeDot(file, expression.span().end(), workspace);
         if (r != null && r.typeName != null && !r.isTypeName) {
             return r;
         }
     }
-    String? type = inferType(expression, file, offset);
+    String? type = if (expression is BinaryExpressionSyntax binary) typeOfOperation(binary, file, offset, workspace) else inferType(expression, file, offset);
     if (type == null) {
         return null;
     }
     Receiver r = Receiver();
     r.typeName = type;
     return r;
+}
+
+/// The type of `left + right` and the like, for numbers, texts and tests.
+fun typeOfOperation(operation: BinaryExpressionSyntax, file: ParsedFile, offset: Int, workspace: LspWorkspace): String? {
+    String sign = operation.operatorToken.text;
+    if (["==", "!=", "<", "<=", ">", ">=", "&&", "||"].contains(sign)) {
+        return "Bool";
+    }
+    if (!["+", "-", "*", "/", "%"].contains(sign)) {
+        return null;
+    }
+    String? left = typeOfExpression(operation.left, file, offset, workspace);
+    String? right = typeOfExpression(operation.right, file, offset, workspace);
+    if (left == "String" && sign == "+") {
+        return left;
+    }
+    if ((left != "Int" && left != "Float") || (right != "Int" && right != "Float")) {
+        return null;
+    }
+    return if (left == "Int" && right == "Int") "Int" else "Float";
 }
 
 /// The type of a declaration's value, in the words of the file it is written in: the one written, what it starts as, what
@@ -368,6 +391,14 @@ export fun broughtName(file: ParsedFile, name: String, workspace: LspWorkspace):
             return found;
         }
     }
+    for (one in modulesNamedBy(file, workspace)) {
+        // The enums of a language with a grammar are known everywhere in a program that includes its file.
+        ParsedFile? module = one.module;
+        MemberItem? found = if (module == null || module.lowered == null) null else offeredBy(module, name);
+        if (found != null && found.declaration?.kind == DeclarationKind.Enum) {
+            return found;
+        }
+    }
     LibraryEntry? entry = workspace.qualifiedFunctions.get("std." + name);
     return if (entry == null) null else libraryItem(entry, 3);
 }
@@ -486,7 +517,7 @@ export fun documentationOf(item: MemberItem): String? {
     if (d == null || file == null) {
         return item.documentation;
     }
-    String written = documentationAt(file.source, d.fullSpan.start);
+    String written = commentOf(file, d);
     return if (written == "") item.documentation else written;
 }
 

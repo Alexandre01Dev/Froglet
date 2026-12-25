@@ -1,5 +1,5 @@
-// Port of Froglet.Workbench/WorkbenchBinder.cs. The lists C#'s Bind answers are a WorkbenchBinding; the scope of each
-// node, read by an editor only, is left out. A scope finds a definition by its kind and name in a map, where the C#
+// Port of Froglet.Workbench/WorkbenchBinder.cs. The lists C#'s Bind answers are a WorkbenchBinding; a scope knows the
+// node it covers, and a definition its scope, in place of the scope of each node. A scope finds a definition by its kind and name in a map, where the C#
 // looks through a list: the first definition of a name is the one found, as there.
 import Workbench.Declaration.{LanguageDeclaration, RuleDeclaration, GrammarAnnotation, ScopeAnnotation, DefineAnnotation, RefAnnotation};
 import Workbench.WorkbenchLexer.{WorkbenchToken, WorkbenchDiagnostic, WorkbenchCodes};
@@ -16,6 +16,7 @@ export class WorkbenchDefinition {
     var span: TextSpan;
     var node: CstNode;
     var exported: Bool = false;
+    var scope: WorkbenchScope? = null;
 
     init(kind: String, name: String, span: TextSpan, node: CstNode, exported: Bool) {
         this.kind = kind;
@@ -49,10 +50,13 @@ export class WorkbenchScope {
     var parent: WorkbenchScope? = null;
     var definitions: List<WorkbenchDefinition> = [];
     var firstByName: Map<String, WorkbenchDefinition> = {};
+    /// The node that opens it, or null for the file's.
+    var node: CstNode? = null;
 
-    init(name: String, parent: WorkbenchScope?) {
+    init(name: String, parent: WorkbenchScope?, node: CstNode? = null) {
         this.name = name;
         this.parent = parent;
+        this.node = node;
     }
 
     fun ownDefinition(kind: String, name: String): WorkbenchDefinition? {
@@ -60,6 +64,7 @@ export class WorkbenchScope {
     }
 
     fun addDefinition(definition: WorkbenchDefinition) {
+        definition.scope = this;
         this.definitions.add(definition);
         String key = definition.kind + "\n" + definition.name;
         if (!this.firstByName.containsKey(key)) {
@@ -178,7 +183,7 @@ export class WorkbenchBinder {
             for (annotation in rule.annotations) {
                 if (annotation is ScopeAnnotation opened) {
                     // The root's scope is the file's own, renamed.
-                    inner = if (node.parent != null) WorkbenchScope(opened.name, scope) else if (scope.name == opened.name) scope else WorkbenchScope(opened.name, null);
+                    inner = if (node.parent != null) WorkbenchScope(opened.name, scope, node) else if (scope.name == opened.name) scope else WorkbenchScope(opened.name, null);
                 }
             }
             for (annotation in rule.annotations) {

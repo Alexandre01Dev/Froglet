@@ -2,8 +2,9 @@
 # Checks that the memory of a long-running `frog lsp` levels off, as an editor keeps it open for hours: one server,
 # Examples/Froglet/include_html/main.flet and Tools/FletSelfHost/Lexing/Lexer.flet open, then <edits> whole-text
 # edits of main.flet alternating a valid text and one with an error (so its diagnostics change each time), each
-# followed by a hover and a definition; every 10 edits include_html/wrong.flet is opened and closed, every 25 the
-# Lexer is edited and its semantic tokens asked for. The resident and private memory are sampled every 10 edits.
+# followed by a hover and a definition; as many edits of a .dlg, a file of a language with a grammar, each followed by
+# a completion; every 10 edits include_html/wrong.flet is opened and closed, every 25 the Lexer is edited and its
+# semantic tokens asked for. The resident and private memory are sampled every 10 edits.
 #
 # Passes when, the first third being the warm-up, the last third's peak is at most 5% above the middle third's, for
 # the resident and private memory and for the bytes the runtime's world holds after its collections (`heldBytes`, the

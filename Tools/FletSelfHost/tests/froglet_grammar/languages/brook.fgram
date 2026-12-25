@@ -1,0 +1,28 @@
+// A small language where a line break is a space and `;` ends a statement, with Froglet's loops, calls and lists.
+language brook {
+    start = Brook
+    layout = source
+}
+
+tokens { }
+rules { Brook = (Statement ";")* EOF }
+
+include "flet-comment.fgram"
+include "flet-free-lines.fgram"
+include "flet-name.fgram"
+include "flet-number.fgram"
+include "flet-string.fgram"
+include "flet-statement.fgram"
+include "flet-block.fgram"
+include "flet-variable.fgram"
+include "flet-for.fgram" { "for" = "each"   "in" = "of" }
+include "flet-list.fgram"
+include "flet-call.fgram"
+include "flet-member.fgram"
+include "flet-index.fgram"
+include "flet-expression.fgram"
+include "flet-assignment.fgram"
+include "flet-header.fgram"
+include "flet-operators.fgram"
+include "flet-cast.fgram"
+include "flet-type.fgram"

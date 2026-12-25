@@ -1,0 +1,14 @@
+// `(a: Int, ref b: Int, c: Int = 0)`: what a function, a lambda, a constructor or an event takes.
+needs Binary, Type, Name, MemberName
+
+tokens {
+    keywords "(" ")" "," ":"
+    keywords "=" as operator
+    keywords "ref" "readonly" as keyword
+    words "clone" as keyword
+}
+rules {
+    Parameters = "(" (parameters:Parameter % "," ","?)? ")"
+    Parameter = ParameterModifier* name:MemberName (":" type:Type)? ("=" default:Binary)?
+    ParameterModifier = "ref" !"ref" / "readonly" !"readonly" / "clone" !"clone" &Name
+}

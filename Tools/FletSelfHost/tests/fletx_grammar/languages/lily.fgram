@@ -1,0 +1,44 @@
+// A small language for screens: `screen Pond { hold flies = 3 … show <p>…</p> }`. Its markup is Froglet's, with `when`, `otherwise` and
+// `each` between the braces.
+language lily {
+    start = Lily
+    layout = source
+}
+
+tokens {
+    keywords "screen" "show" as keyword
+}
+rules {
+    Lily = Separators? (screens:Screen (Separators / &EOF))* EOF
+    Screen = "screen" name:Name takes:Parameters? body:Block
+    Statement /= Show
+    Show = "show" value:Markup
+}
+lower {
+    Lily = "include std.dom;\n\n{each screens sep \"\\n\\n\"}\n"
+    Screen = "export fun {name}{each takes sep \"\" or \"()\"}: Node {body}"
+    Show = "return {value}"
+}
+
+include "flet-markup-less.fgram"
+include "flet-text.fgram"
+include "flet-markup-if.fgram" { "if" = "when"   "else" = "otherwise" }
+include "flet-markup-for.fgram" { "for" = "each" }
+include "flet-markup.fgram"
+include "flet-state.fgram" { "state" = "hold"   "derived" = "count" }
+include "flet-statement.fgram"
+include "flet-block.fgram"
+include "flet-variable.fgram"
+include "flet-for.fgram"
+include "flet-condition.fgram"
+include "flet-expression.fgram"
+include "flet-operators.fgram"
+include "flet-header.fgram"
+include "flet-lambda.fgram"
+include "flet-parameters.fgram"
+include "flet-assignment.fgram"
+include "flet-member.fgram"
+include "flet-index.fgram"
+include "flet-call.fgram"
+include "flet-list.fgram"
+include "flet-type.fgram"
