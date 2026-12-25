@@ -1606,6 +1606,9 @@ fun hint1101(t: TokenView, k: Int, message: String): Hint? {
         return sure("Froglet's match takes its value in brackets: match (value) { pattern => result, _ => other }.",
             t.rewrite(t.pos(k), t.pos(brace), "(${t.span(k, brace - 1)}) "));
     }
+    if (p == "replace" && t.kind(k) == SyntaxKind.OpenBraceToken && t.lineFirst(k - 1) == k - 1) {
+        return sure("replace { ... } goes at the head of a test file, before its imports.", null);
+    }
     if (p == "let" && w == "mut") {
         return sure("Froglet has no 'let mut': a variable is declared with 'var'.", t.rewrite(t.pos(k - 1), t.end(k), "var"));
     }

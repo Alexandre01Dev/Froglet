@@ -2153,8 +2153,8 @@ export class SourceModuleGraphBuilder {
         ModuleSurface required = this.surfaceAt((wanted as LocateModuleResult).path);
         ModuleSurface actual = this.surfaceAt((given as LocateModuleResult).path);
         String? problem = required.problem ?? actual.problem;
-        if (required.problem != null && this.host.modules.containsKey(role)) {
-            problem = "a native module has no source to compare with; include it in a module of the project, and replace that one";
+        if (required.isMissing) {
+            problem = "'${role}' has no Froglet source to compare with; include it in a module of the project, and replace that one";
         }
         if (problem != null) {
             this.report("FLET1764", "${refusal}${problem as String}.", caller, span);
@@ -2183,6 +2183,7 @@ export class SourceModuleGraphBuilder {
         FileText? file = readAllText(path);
         if (file == null) {
             surface.problem = "Could not find file '${path}'";
+            surface.isMissing = true;
         } else {
             DiagnosticBag own = DiagnosticBag();
             // A pass of its own: a signature check installs neither the provider's imports nor its source map.

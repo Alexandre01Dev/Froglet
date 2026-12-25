@@ -429,6 +429,17 @@ frog_test "$swap" place_test.flet
 [ "$code" = 1 ] && says "$err" "error FLET2011: here" && says "$err" "--> place_test.flet:6:19"
 check "a test that fails under a replace is shown at its own line" $? "exit $code: $out $err"
 rm "$swap/place_test.flet"
+printf 'import shop.{open};\nreplace { mailer = fake_mailer }\nfun testOpen() { assert(open() != ""); }\n' > "$swap/late_test.flet"
+frog_test "$swap" late_test.flet
+[ "$code" = 1 ] && says "$err" "= help: replace { ... } goes at the head of a test file, before its imports."
+check "a replace after an import is refused, and the help says where it goes" $? "exit $code: $out $err"
+rm "$swap/late_test.flet"
+printf 'import std.time.{sleep};\nexport fun rest(): Int { return 1; }\n' > "$swap/rest.flet"
+printf 'replace { std.time = fake_mailer }\nimport rest.{rest};\nfun testRest() { assert(rest() == 1); }\n' > "$swap/time_test.flet"
+frog_test "$swap" time_test.flet
+[ "$code" = 1 ] && says "$err" "error FLET1764: 'fake_mailer' cannot replace 'std.time': 'std.time' has no Froglet source to compare with"
+check "a module without a Froglet source is not replaced, and the error says what to do" $? "exit $code: $out $err"
+rm "$swap/time_test.flet" "$swap/rest.flet"
 printf 'replace { mailer = fake_mailer }\nimport shop.{open};\nprint(open());\n' > "$swap/other.flet"
 ran=$(cd "$swap" && "$frog" check other.flet 2>&1)
 says "$ran" "error FLET1763: 'replace { ... }' at the head of a file is for the test file"
