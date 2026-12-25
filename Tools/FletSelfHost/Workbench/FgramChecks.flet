@@ -148,6 +148,26 @@ export class FgramChecks {
                 literals.add(word.name);
             }
         }
+        for (mode in parts.modes) {
+            for (token in parts.modes[mode]) {
+                List<GrammarExpression>? excluded = token.notAfter;
+                if (excluded == null) {
+                    continue;
+                }
+                FgramSource source = token.source ?? this.grammar;
+                for (item in excluded) {
+                    if (item is ReferenceExpression previous) {
+                        if (!tokenNames.contains(previous.name) && !frogletTokens.contains(previous.name)) {
+                            this.problemOnLine(source, source.lineOf(previous.at), "not after: no token is named '" + previous.name + "'", previous.at);
+                        }
+                    } else if (item is LiteralExpression word) {
+                        if (word.text == "") {
+                            this.problemOnLine(source, source.lineOf(word.at), "not after: a text cannot be empty", word.at);
+                        }
+                    }
+                }
+            }
+        }
         for (name in this.rules) {
             this.checkRule(this.rules[name], tokenNames, literals, frogletTokens);
         }

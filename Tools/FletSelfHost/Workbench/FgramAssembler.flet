@@ -732,6 +732,28 @@ class FgramAssembler {
     }
 
     static fun isSameToken(one: TokenDeclaration, other: TokenDeclaration): Bool {
+        List<GrammarExpression>? before = one.notAfter;
+        List<GrammarExpression>? after = other.notAfter;
+        if (before != null && after != null) {
+            if (before.length != after.length) {
+                return false;
+            }
+            for (index in 0..before.length) {
+                GrammarExpression a = before[index];
+                GrammarExpression b = after[index];
+                if (a is ReferenceExpression reference) {
+                    if (!(b is ReferenceExpression) || reference.name != (b as ReferenceExpression).name) {
+                        return false;
+                    }
+                } else if (a is LiteralExpression word) {
+                    if (!(b is LiteralExpression) || word.text != (b as LiteralExpression).text) {
+                        return false;
+                    }
+                }
+            }
+        } else if (before != null || after != null) {
+            return false;
+        }
         // Two words of a piece may be read as one: each place says which it writes.
         return one.literal == other.literal && one.patternText == other.patternText && one.notBeforeText == other.notBeforeText && (one.isKeyword || one.written == other.written) && one.skip == other.skip && one.shown == other.shown &&
             one.semanticType == other.semanticType && one.completionLanguage == other.completionLanguage && FgramAssembler.isSameAction(one, other);
@@ -882,10 +904,10 @@ class FgramAssembler {
             if (block is FgramTokens tokens) {
                 FgramTokens made = FgramTokens(tokens.mode, tokens.at);
                 for (token in tokens.tokens) {
-                    made.tokens.add(this.replacedToken(token, replacements));
+                    made.tokens.add(this.replacedToken(file, token, replacements));
                 }
                 for (word in tokens.words) {
-                    made.words.add(this.replacedToken(word, replacements));
+                    made.words.add(this.replacedToken(file, word, replacements));
                 }
                 blocks.add(made);
             } else if (block is FgramRules rules) {
@@ -916,18 +938,36 @@ class FgramAssembler {
         return blocks;
     }
 
-    fun replacedToken(token: TokenDeclaration, replacements: Replacements): TokenDeclaration {
+    fun replacedToken(file: FgramFile, token: TokenDeclaration, replacements: Replacements): TokenDeclaration {
         String? literal = token.literal;
         String? read = if (literal == null) null else replacements.wordOf(literal);
         String name = if (token.isKeyword) read ?? token.name else replacements.nameOf(token.name);
         String? until = token.until;
         String? closing = if (until == null) null else replacements.wordOf(until);
-        if (name == token.name && read == literal && closing == until) {
+        List<GrammarExpression>? excluded = token.notAfter;
+        if (name == token.name && read == literal && closing == until && excluded == null) {
             return token;
         }
         if (closing != null && closing.length != 1 && token.action == ModeAction.PushFroglet) {
             this.problemAt(replacements.steps[0].source, replacements.steps[0].line.path.at, "'" + name + "' of " + this.shownName(token.source ?? this.grammar) + " reads Froglet until \"" + (until ?? "") + "\", which only another character can replace, not \"" + closing + "\"");
         }
+        TokenDeclaration made = FgramAssembler.copyToken(token, name, read);
+        made.until = closing;
+        String? opening = token.opening;
+        made.opening = if (opening == null) null else replacements.wordOf(opening);
+        made.written = if (read == literal) null else literal;
+        if (excluded != null) {
+            List<GrammarExpression> changed = [];
+            for (item in excluded) {
+                changed.add(FgramAssembler.replacedExpression(file, item, replacements));
+            }
+            made.notAfter = changed;
+        }
+        return made;
+    }
+
+    /// The declarations in a piece are shared. Only the language being assembled sees its replacements.
+    static fun copyToken(token: TokenDeclaration, name: String, read: String?): TokenDeclaration {
         TokenDeclaration made = TokenDeclaration(name, read, token.pattern);
         made.skip = token.skip;
         made.isKeyword = token.isKeyword;
@@ -935,14 +975,14 @@ class FgramAssembler {
         made.completionLanguage = token.completionLanguage;
         made.action = token.action;
         made.target = token.target;
-        made.until = closing;
-        String? opening = token.opening;
-        made.opening = if (opening == null) null else replacements.wordOf(opening);
+        made.until = token.until;
+        made.opening = token.opening;
         made.patternText = token.patternText;
         made.notBefore = token.notBefore;
         made.notBeforeText = token.notBeforeText;
+        made.notAfter = token.notAfter;
         made.shown = token.shown;
-        made.written = if (read == literal) null else literal;
+        made.written = token.written;
         made.source = token.source;
         made.at = token.at;
         made.literalAt = token.literalAt;
@@ -1277,6 +1317,14 @@ class FgramAssembler {
         for (mode in parts.modes) {
             for (token in parts.modes[mode]) {
                 modes[token.name] = (modes.get(token.name) ?? 0) + 1;
+                List<GrammarExpression>? excluded = token.notAfter;
+                if (excluded != null) {
+                    for (item in excluded) {
+                        if (item is ReferenceExpression reference) {
+                            named.add(reference.name);
+                        }
+                    }
+                }
             }
         }
         // By name of a token that is never read, the one read in its place.
@@ -1305,7 +1353,7 @@ class FgramAssembler {
                     words[token.name] = word;
                 }
                 TokenDeclaration? first = if (text == null) null else byText.get(text);
-                if (text != null && first == null) {
+                if (text != null && first == null && token.notAfter == null && token.notBefore == null) {
                     byText[text] = token;
                 }
                 Bool isLowered = parts.lowerings.containsKey(token.name);
@@ -1330,6 +1378,30 @@ class FgramAssembler {
         }
         if (readAs.length == 0 && !isAnyChanged && asked.length == 0) {
             return;
+        }
+        if (readAs.length > 0) {
+            for (mode in parts.modes) {
+                List<TokenDeclaration> tokens = parts.modes[mode];
+                for (index in 0..tokens.length) {
+                    TokenDeclaration token = tokens[index];
+                    List<GrammarExpression>? excluded = token.notAfter;
+                    if (excluded == null) {
+                        continue;
+                    }
+                    List<GrammarExpression> changed = excluded[:];
+                    for (at in 0..excluded.length) {
+                        if (excluded[at] is ReferenceExpression reference) {
+                            TokenDeclaration? first = readAs.get(reference.name);
+                            if (first != null) {
+                                changed[at] = FgramAssembler.referenceTo(first.name, reference.at, null);
+                            }
+                        }
+                    }
+                    TokenDeclaration made = FgramAssembler.copyToken(token, token.name, token.literal);
+                    made.notAfter = changed;
+                    tokens[index] = made;
+                }
+            }
         }
         // Once a word is changed, each place says which one it writes: `when` may be `if` here and `when` there.
         Map<String, RuleDeclaration> rules = {};

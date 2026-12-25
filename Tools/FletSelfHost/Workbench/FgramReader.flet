@@ -681,12 +681,20 @@ class FgramReader {
         this.skipInlineSpace();
         Pattern? notBefore = null;
         var notBeforeText = "";
-        if (this.takeWord("not")) {
+        List<GrammarExpression>? notAfter = null;
+        while (this.takeWord("not")) {
             this.skipInlineSpace();
+            if (this.takeWord("after")) {
+                if (notAfter != null) {
+                    throw this.stopAt(this.position, "list the tokens of 'not after' once, separated by commas");
+                }
+                notAfter = this.previousTokens();
+                continue;
+            }
             Bool isBefore = this.takeWord("before");
             this.skipInlineSpace();
             Int followingAt = this.position;
-            if (!isBefore || this.current() != 47) {
+            if (!isBefore || this.current() != 47 || notBefore != null) {
                 throw this.stopAt(followingAt, "not before /[…]/, the character that may not follow the token");
             }
             Pattern following = this.regularExpression(followingAt);
@@ -695,6 +703,7 @@ class FgramReader {
             }
             notBefore = following;
             notBeforeText = this.text.substring(followingAt, this.position - followingAt);
+            this.skipInlineSpace();
         }
         TokenOptions options = this.readTokenOptions();
         if (skip && options.completion != null) {
@@ -711,6 +720,7 @@ class FgramReader {
         token.patternText = patternText;
         token.notBefore = notBefore;
         token.notBeforeText = notBeforeText;
+        token.notAfter = notAfter;
         token.skip = skip;
         token.semanticType = options.type;
         token.completionLanguage = options.completion;
@@ -720,6 +730,30 @@ class FgramReader {
         token.opening = options.opening;
         token.shown = options.shown;
         return token;
+    }
+
+    /// One token back, never a rule: tokenization precedes parsing.
+    fun previousTokens(): List<GrammarExpression> {
+        List<GrammarExpression> excluded = [];
+        while (true) {
+            this.skipInlineSpace();
+            Int at = this.position;
+            if (this.current() == 34) {
+                LiteralExpression literal = LiteralExpression(this.quotedString());
+                literal.at = at;
+                excluded.add(literal);
+            } else if (FgramReader.isIdentifierStart(this.current())) {
+                ReferenceExpression reference = ReferenceExpression(this.qualifiedIdentifier("a token name"));
+                reference.at = at;
+                excluded.add(reference);
+            } else {
+                throw this.stopAt(at, "not after expects a token name or a quoted text");
+            }
+            this.skipInlineSpace();
+            if (!this.takeCode(44)) {
+                return excluded;
+            }
+        }
     }
 
     /// Up to the end of the line.

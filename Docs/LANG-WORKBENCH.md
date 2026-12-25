@@ -111,8 +111,8 @@ in a template is the include path of that file.
 In `tokens { … }` and `mode <name> { … }`, one declaration per line:
 
 ```text
-skip  <NAME> = <pattern> [not before /[…]/] [as <type>]
-token <NAME> = <pattern> [not before /[…]/] [as <type>] [push <mode> [until "<text>"] | pop | push froglet.<entry> until "<c>"] [named "<words>"]
+skip  <NAME> = <pattern> [not before /[…]/] [not after <token-or-text>, …] [as <type>]
+token <NAME> = <pattern> [not before /[…]/] [not after <token-or-text>, …] [as <type>] [push <mode> [until "<text>"] | pop | push froglet.<entry> until "<c>"] [named "<words>"]
 keywords "<word>" "<word>" … [as <type>] [named "<words>"]
 words "<word>" "<word>" … [as <type>] [named "<words>"]
 ```
@@ -130,6 +130,11 @@ words "<word>" "<word>" … [as <type>] [named "<words>"]
   reserves it with `keywords`, it is reserved. An include replaces it like any other word.
 - `not before /[…]/` looks at the one character after the match, without reading it: with
   `token UNIT = /[0-9]+(px|%)/ not before /[\p{L}\p{Nd}_(]/`, `10%` is a unit and `10%3` starts with a number.
+- `not after NAME, NUMBER, "]"` checks the previous token, even across mode changes. Skipped tokens such as spaces
+  and comments do not count. A name matches the token's kind; a quoted text matches its exact spelling. At the start
+  of a file there is no previous token. For example, `token TAG = /<[a-z]+/ not after NAME` can read `<p` in
+  `return <p/>` when `return` is a keyword, but leaves `<` to the comparison operator in `n <limit`.
+  The two conditions can appear in either order. If a condition fails, the other tokens still compete as usual.
 - `skip` tokens (white space, comments) are dropped from the grammar but kept for colouring and for hover's
   "comment above". A skipped token cannot change the mode.
 - `as <type>` is the LSP semantic token type used to colour it (`keyword`, `type`, `variable`, `string`,

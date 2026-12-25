@@ -116,7 +116,7 @@ export class TokenAutomaton {
                 left.add(AutomatonItem(item.token, rest, 0));
                 key.add("${item.token}:${rest.number}");
                 if (rest.emptiness == 2) {
-                    if (this.mode.tokens[item.token].notBefore != null) {
+                    if (this.mode.tokens[item.token].notBefore != null || this.mode.tokens[item.token].notAfter != null) {
                         isApart = true;
                     } else if (read < 0) {
                         read = item.token;
@@ -134,7 +134,7 @@ export class TokenAutomaton {
             if (item.offset + 1 == codes.length) {
                 if (item.token < 0) {
                     word = this.words[-1 - item.token];
-                } else if (this.mode.tokens[item.token].notBefore != null) {
+                } else if (this.mode.tokens[item.token].notBefore != null || this.mode.tokens[item.token].notAfter != null) {
                     isApart = true;
                 } else if (literal < 0) {
                     literal = item.token;

@@ -85,10 +85,17 @@ export class LanguageDeclaration {
 export class ModeDeclaration {
     var name: String = "";
     var tokens: List<TokenDeclaration> = [];
+    var readsPrevious: Bool = false;
 
     init(name: String, tokens: List<TokenDeclaration>) {
         this.name = name;
         this.tokens = tokens;
+        for (token in tokens) {
+            if (token.notAfter != null) {
+                this.readsPrevious = true;
+                break;
+            }
+        }
     }
 }
 
@@ -121,6 +128,8 @@ export class TokenDeclaration {
     /// `not before /[…]/`: the character that may not follow it.
     var notBefore: Pattern? = null;
     var notBeforeText: String = "";
+    /// `not after IDENT, "]"`: token names and quoted texts, tested against the last token kept.
+    var notAfter: List<GrammarExpression>? = null;
     /// The piece's own word when an include reads another one: `if` for a token read as `when`.
     var written: String? = null;
     var source: FgramSource? = null;
@@ -137,6 +146,21 @@ export class TokenDeclaration {
         if (literal != null) {
             this.literalCodes = codeUnitsOf(literal);
         }
+    }
+
+    fun excludesPrevious(name: String, text: String): Bool {
+        List<GrammarExpression>? excluded = this.notAfter;
+        if (excluded != null && name != "") {
+            for (item in excluded) {
+                if (item is ReferenceExpression && (item as ReferenceExpression).name == name) {
+                    return true;
+                }
+                if (item is LiteralExpression && (item as LiteralExpression).text == text) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }
 

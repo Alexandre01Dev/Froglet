@@ -295,6 +295,12 @@ class NameCollector {
         for (block in this.file.blocks) {
             if (block is FgramTokens tokens) {
                 for (token in tokens.tokens) {
+                    List<GrammarExpression>? excluded = token.notAfter;
+                    if (excluded != null) {
+                        for (item in excluded) {
+                            this.useIn(item);
+                        }
+                    }
                     String target = token.target ?? "";
                     if (token.action == ModeAction.Push) {
                         this.add(FgramNameKind.Mode, target, FgramNameRole.Used, token.targetAt, target.length);

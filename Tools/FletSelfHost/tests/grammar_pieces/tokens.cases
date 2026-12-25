@@ -160,4 +160,96 @@ tokens {
 %%% problems
 3:30: not before looks at one character: a set, /[a-z(]/
 4:30: not before looks at one character: a set, /[a-z(]/
-5:23: not before /[…]/, the character that may not follow the token
+5:29: not after expects a token name or a quoted text
+%%% case the previous token survives spaces and comments, mode changes and replacements
+%%% file grammar.fgram
+language tags { start = File }
+include "tags.fgram" { NAME = IDENT "end" = "done" }
+tokens {
+    skip SPACE = /[ \n]+/
+    skip COMMENT = /#[a-z]+/ as comment
+    token OPEN = "[" push inner
+}
+mode inner { token CLOSE = "]" pop }
+rules { File = items:(TAG / IDENT / "<" / OPEN / CLOSE / "done")* EOF }
+lower {
+    File = "{each items sep \" \"}"
+    TAG = "tag({text})"
+    IDENT = "name({text})"
+}
+%%% file tags.fgram
+tokens {
+    keywords "<" "end"
+    token NAME = /[a-z]+/
+    token TAG = /<[a-z]+/ not after NAME, "end", CLOSE not before /x/
+}
+%%% input
+<a n #note <b []<c done <d <<e <f
+%%% lowered
+tag(<a) name(n) < name(b) [ ] < name(c) done < name(d) < tag(<e) tag(<f)
+%%% case a literal can also depend on the preceding text
+%%% file grammar.fgram
+language words { start = File }
+tokens {
+    skip SPACE = / +/
+    token SPECIAL = "red" not before /[0-9]/ not after "paint"
+    token NAME = /[a-z0-9]+/
+}
+rules { File = SPECIAL NAME NAME NAME SPECIAL EOF }
+lower { File = "ok" }
+%%% input
+red paint red red1 red
+%%% lowered
+ok
+%%% case the name after not after must be a token
+%%% file grammar.fgram
+language tags { start = File }
+tokens {
+    token TAG = /<[a-z]+/ not after File, MISSING, ""
+}
+rules { File = TAG EOF }
+%%% problems
+3:1: not after: no token is named 'File'
+3:1: not after: no token is named 'MISSING'
+3:1: not after: a text cannot be empty
+%%% spans
+File
+MISSING
+""
+%%% case a previous token known by two names in two pieces
+%%% file grammar.fgram
+language tags { start = File }
+tokens {
+    token LAST = "]"
+    token NAME = /[a-z]+/
+    keywords "<"
+}
+include "tag.fgram"
+rules { File = TAG LAST "<" NAME EOF }
+lower { File = "ok" }
+%%% file tag.fgram
+tokens {
+    token CLOSE = "]"
+    token TAG = /<[a-z]+/ not after CLOSE
+}
+%%% input
+<a]<b
+%%% lowered
+ok
+%%% case an unconditional token in another piece remains available when a guard fails
+%%% file grammar.fgram
+language words { start = File }
+tokens {
+    token ONE = "a" not after ONE
+}
+include "fallback.fgram"
+rules { File = ONE TWO ONE EOF }
+lower { File = "ok" }
+%%% file fallback.fgram
+tokens {
+    token TWO = "a"
+}
+%%% input
+aaa
+%%% lowered
+ok

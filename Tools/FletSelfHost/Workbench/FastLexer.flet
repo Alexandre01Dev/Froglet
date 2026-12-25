@@ -68,7 +68,7 @@ export fun lexFast(grammar: CompiledGrammar, source: SourceText): FastTokens? {
                 if (slow == null) {
                     slow = WorkbenchLexer(grammar.language, source, List<WorkbenchDiagnostic>());
                 }
-                kind = readApart(slow as WorkbenchLexer, automaton, at);
+                kind = readApart(slow as WorkbenchLexer, automaton, at, grammar, lexed);
                 end = at + (slow as WorkbenchLexer).bestLength;
             }
             if (kind == 0 || automaton.isFull) {
@@ -147,8 +147,15 @@ export fun lexFast(grammar: CompiledGrammar, source: SourceText): FastTokens? {
 }
 
 /// The kind of the token at a place where the tokens must be read one by one, 0 when there is none.
-fun readApart(lexer: WorkbenchLexer, automaton: TokenAutomaton, at: Int): Int {
-    TokenDeclaration? token = lexer.longestToken(automaton.mode, at);
+fun readApart(lexer: WorkbenchLexer, automaton: TokenAutomaton, at: Int, grammar: CompiledGrammar, lexed: FastTokens): Int {
+    Int last = lexed.count() - 1;
+    var priorName = "";
+    var priorText = "";
+    if (automaton.mode.readsPrevious && last >= 0) {
+        priorName = grammar.kindNames[lexed.kinds[last]];
+        priorText = lexer.text.substring(lexed.starts[last], lexed.ends[last] - lexed.starts[last]);
+    }
+    TokenDeclaration? token = lexer.longestToken(automaton.mode, at, priorName, priorText);
     if (token == null) {
         return 0;
     }

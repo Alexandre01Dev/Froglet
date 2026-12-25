@@ -110,7 +110,9 @@ export class WorkbenchLexer {
         var badStart = -1;
         var ignoredPushes = 0;
         while (position < length) {
-            TokenDeclaration? best = this.longestToken(this.language.modes[this.currentMode()], position);
+            ModeDeclaration mode = this.language.modes[this.currentMode()];
+            WorkbenchToken? previous = if (mode.readsPrevious && lexed.tokens.length > 0) lexed.tokens[lexed.tokens.length - 1] else null;
+            TokenDeclaration? best = this.longestToken(mode, position, previous?.name ?? "", previous?.text ?? "");
             if (best == null) {
                 if (badStart < 0) {
                     badStart = position;
@@ -208,7 +210,7 @@ export class WorkbenchLexer {
 
     /// The token a mode reads at `position`: the longest match (its length is `bestLength`); at equal length a quoted
     /// text wins over a pattern, else the first declared. Null when none matches.
-    fun longestToken(mode: ModeDeclaration, position: Int): TokenDeclaration? {
+    fun longestToken(mode: ModeDeclaration, position: Int, priorName: String = "", priorText: String = ""): TokenDeclaration? {
         TokenDeclaration? best = null;
         var bestLength = 0;
         var bestIsLiteral = false;
@@ -228,6 +230,9 @@ export class WorkbenchLexer {
             if (length > bestLength || (length == bestLength && isLiteral && !bestIsLiteral)) {
                 Pattern? notBefore = token.notBefore;
                 if (notBefore != null && notBefore.matchLength(codes, position + length) > 0) {
+                    continue;
+                }
+                if (token.notAfter != null && token.excludesPrevious(priorName, priorText)) {
                     continue;
                 }
                 best = token;

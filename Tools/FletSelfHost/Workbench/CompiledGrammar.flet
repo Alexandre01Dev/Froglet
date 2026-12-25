@@ -213,7 +213,7 @@ export class CompiledGrammar {
             Set<String> literals = Set<String>();
             for (token in tokens) {
                 String? literal = token.literal;
-                if (literal != null && token.notBefore == null) {
+                if (literal != null && token.notBefore == null && token.notAfter == null) {
                     literals.add(literal);
                 }
             }
