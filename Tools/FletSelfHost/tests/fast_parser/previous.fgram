@@ -1,0 +1,14 @@
+language previous { start = File }
+tokens {
+    skip SPACE = /\s+/
+    skip COMMENT = /#[a-z]+/ as comment
+    token OPEN = "[" push inner
+    token NAME = /[a-z]+/
+    token TAG = /<[a-z]+/ not after NAME, "]" not before /[0-9]/
+    keywords "<"
+}
+mode inner { token CLOSE = "]" pop }
+rules {
+    File = (TAG / Compared)* EOF
+    Compared = (NAME / (OPEN CLOSE)) "<" NAME
+}

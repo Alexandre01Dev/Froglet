@@ -177,6 +177,14 @@ fun main(): Int {
     proof.run(calc, "non-associative operator", "1<2<3;", false);
     proof.run(calc, "missing operand", "1+2*;", false);
 
+    CompiledGrammar previous = compiled(folder, "previous.fgram", ".x");
+    proof.run(previous, "a tag at the start", "<first", true);
+    proof.run(previous, "a comparison after a comment", "a #note\n  <b", true);
+    proof.run(previous, "a comparison across modes", "[]<b", true);
+    proof.run(previous, "the same token with and without a guard", "<b a<b []<b", true);
+    proof.run(previous, "an incomplete comparison", "a <", false);
+    proof.run(previous, "a tag cannot precede a digit", "<b2", false);
+
     String cases = tests + "/froglet_grammar";
     for (name in ["pond", "still", "brook"]) {
         String path = "languages/" + name;
