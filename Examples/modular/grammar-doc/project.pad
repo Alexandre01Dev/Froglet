@@ -1,0 +1,4 @@
+project tally {
+    include std
+    languages { tally = "tally.fgram" }
+}

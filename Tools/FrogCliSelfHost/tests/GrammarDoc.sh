@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# Tools/FrogCliSelfHost/tests/GrammarDoc.sh <frog> <work folder>
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../../.." && pwd)
+mkdir -p "$2"
+python3 -I - "$1" "$2" "$root" <<'PY'
+import json, os, pathlib, subprocess, sys, tempfile
+
+frog, work, root = (pathlib.Path(v).resolve() for v in sys.argv[1:])
+folder = pathlib.Path(tempfile.mkdtemp(dir=work))
+example = root / "Examples/modular/grammar-doc"
+grammar = example / "tally.fgram"
+
+def run(*args, fail=None):
+    result = subprocess.run([frog, *args], cwd=folder, env=dict(os.environ, PWD=str(folder), FROG_CWD=str(folder)),
+                            capture_output=True, text=True, timeout=90)
+    if fail is None:
+        assert result.returncode == 0, (args, result.stdout, result.stderr)
+    else:
+        assert result.returncode != 0 and fail in result.stderr and not result.stdout, (args, result)
+    return result.stdout
+
+def by_name(entries):
+    return {item["name"]: item for item in entries}
+
+page = run("doc", grammar)
+assert page.startswith("# tally\n")
+assert 'Total = "total" value:Calculation' in page and '"show"' not in page
+assert page.index('left "times"') < page.index('left "+"')
+assert "A note to the end of the line." in page and "Writes a value and a line break." in page
+assert "arithmetic.answer(value: Expression): Statements" in page
+assert "```output\n42\n```" in page and "expected a whole number" in page
+assert "1 example compiled, 1 output checked statically" in run("doc", "--check", grammar)
+model = json.loads(run("doc", grammar, "--json"))
+assert model["language"] == "tally" and model["extensions"] == [".tally"]
+assert model["examplesCompiled"] == model["outputsChecked"] == 1
+assert "arithmetic.fgram" in model["pieces"] and model["undocumented"] == []
+assert [(op["priority"], op["fixity"], op["shape"]) for op in model["operators"]] == [(2, "left", '"times"'), (1, "left", '"+"')]
+assert model["operators"][0]["calls"] == ["core.multiply"]
+words = by_name(model["words"])
+assert "show" not in words and words["total"]["use"] == "keyword"
+assert words["note"]["use"] == "comment" and words["NUMBER"]["doc"] == "A non-negative whole number."
+forms = by_name(model["forms"])
+assert forms["Total"]["origins"][0].startswith("arithmetic.fgram:")
+assert forms["Total"]["example"] == (example / "answer.tally").read_text().strip()
+assert forms["Total"]["calls"] == ["arithmetic.answer"]
+ops = by_name(model["operations"])
+assert ops["arithmetic.answer"]["calls"] == ["core.print"] and "core.loop" not in ops
+assert ops["core.print"]["doc"] == "Writes a value and a line break."
+run("doc", grammar, "-o", "book")
+assert (folder / "book/index.md").read_text() == page
+assert json.loads((folder / "book/grammar.json").read_text()) == model
+run("doc", grammar, "-o", "book", fail="without index.md or grammar.json")
+run("doc", grammar, "--json", "--output", "model.json")
+assert json.loads((folder / "model.json").read_text()) == model
+run("doc", grammar, "--output", "tally.md")
+assert (folder / "tally.md").read_text() == page
+run("doc", grammar, "--json", "--output", "tally.md", fail="new documentation file")
+assert (folder / "tally.md").read_text() == page
+print("ok   fields, inherited comments, effective spellings, priority, operation signatures, Markdown and JSON")
+
+def write(name, text):
+    (folder / name).write_text(text)
+    return folder / name
+
+base = (example / "arithmetic.fgram").read_text()
+source = grammar.read_text()
+write("arithmetic.fgram", base)
+changed = write("other.fgram", source.replace("tally", "other").replace("total", "emit")
+                .replace("times", "by").replace("2 + 5 by 8", "1 + 3 by 4").replace("42", "13"))
+other = json.loads(run("doc", changed, "--json"))
+assert by_name(other["forms"])["Total"]["shape"] == '"emit" value:Calculation'
+assert other["operators"][0]["shape"] == '"by"' and other["outputsChecked"] == 1
+write("arithmetic.fgram", base.replace("/// Write the answer", "// Write the answer"))
+assert "Total" in json.loads(run("doc", changed, "--json"))["undocumented"]
+run("doc", changed, "--check", fail="missing /// for: Total")
+write("arithmetic.fgram", base.replace("/// Add", "// Add"))
+run("doc", changed, "--check", fail='missing /// for: Calculation "+"')
+write("arithmetic.fgram", base.replace("core.multiply", "core.add"))
+run("doc", changed, fail="output mismatch")
+write("arithmetic.fgram", base.replace("/// Display", "/// ```other\n    /// emit 1 +\n    /// ```\n    /// Display"))
+run("doc", changed, fail="arithmetic.fgram:28: example: FLW1002")
+write("arithmetic.fgram", base)
+no_output = source.replace("    /// ```output\n    /// 42\n    /// ```\n", "")
+compile_only = write("static.fgram", no_output.replace("core.module(item)", '"throw \\"do not run this\\";"'))
+checked = json.loads(run("doc", compile_only, "--json"))
+assert checked["examplesCompiled"] == 1 and checked["outputsChecked"] == 0
+for old, new, error in [
+    ("/// 42", "/// 43", "output mismatch"),
+    ("/// total", "/// show", "FLW1001"),
+    ("/// total 2 + 5 times 8", "/// total 2 +", "FLW1002"),
+    ("/// ```\n    File", "/// unfinished\n    File", "unclosed output"),
+    ("core.module(item)", "core.absent(item)", "absent"),
+    ("core.module(item)", '"var value: Int = \\"text\\";"', "FLET1215"),
+    ("core.module(item)", '"print(unknown);"', "FLET1202"),
+    ("core.module(item)", '"include std.fs as fs; fs.writeText(\\"touched\\", \\"x\\");"', "self-contained"),
+    ("core.module(item)", '"var result = 42; print(result);"', "cannot verify output"),
+    ("core.module(item)", '"print(1000001 - 999959);"', "cannot verify output"),
+    ("/// total 2 + 5 times 8", "/// " + "1" * 4097, "4096"),
+    ('"arithmetic.fgram"', '"../outside.fgram"', "outside the folder"),
+]:
+    assert old in source
+    mutant = write("mutant.fgram", source.replace(old, new))
+    run("doc", mutant, "-o", "bad", fail=error)
+    assert not (folder / "bad").exists() and not (folder / "touched").exists()
+print("ok   changed words and numbers, missing text, broken examples, bad signatures, imports and file boundaries")
+
+write("language.json", json.dumps({"id":"tally", "analyzer":"workbench", "match":{"extensions":[".sum"]},
+                                   "workbench":{"grammar":"registered.fgram"}}))
+registered = write("registered.fgram", source.replace("core.module(item)", '"print(\\"yes\\"); print(-2);"')
+                   .replace("/// 42", "/// yes\n    /// -2").replace("\n", "\r\n"))
+assert json.loads(run("doc", registered, "--json"))["extensions"] == [".sum"]
+write("project.pad", 'project safety {\n    languages {\n        sum = "registered.fgram"\n    }\n    syntax.deny = [sum]\n}\n')
+run("doc", registered, fail="FLET1759")
+write("project.pad", 'project safety {\n}\n')
+added = write("added.fgram", source + '''
+tokens { keywords "-" }
+operators Calculation /= {
+    /// Subtract.
+    like "+" left "-" = core.subtract(left, right)
+}
+''')
+extra = json.loads(run("doc", added, "--json"))
+assert by_name(extra["words"])["-"]["use"] == "operator"
+assert [(op["priority"], op["shape"]) for op in extra["operators"]] == [(2, '"times"'), (1, '"-"'), (1, '"+"')]
+print("ok   CRLF, constant strings, registry, project denial and an added operator at equal priority")
+
+logic = root / "Examples/modular/language-logic"
+calc = json.loads(run("doc", logic / "calc.fgram", "--json"))
+assert by_name(calc["forms"])["Define"]["calls"] == ["core.export", "core.function", "core.Int", "core.return"]
+assert "core.Int: Type" in calc["types"]
+robot = json.loads(run("doc", logic / "robot.fgram", "--json"))
+assert 'robot.raise from "runtime/robot.flet"' in robot["imports"]
+assert 'robot.double from "runtime/double.calc"' in robot["imports"]
+own = write("own.fgram", '''language own { }
+extends "froglet.fgram" { "if" = "when" }
+''')
+book = json.loads(run("doc", own, "--json"))
+assert "flet-if.fgram" in book["pieces"] and book["layout"] == "source"
+assert by_name(book["forms"])["If"]["shape"].startswith('"when" test:Condition ^ ')
+assert "if" not in by_name(book["words"]) and "when" in by_name(book["words"])
+assert by_name(book["words"])["match"]["use"] == "contextual"
+print("ok   nested and external operations, types and shipped pieces")
+
+write("omitted.fgram", 'rules { Item /= Unknown }\n')
+write("base.fgram", r'''language base { start = File layout = source }
+include "omitted.fgram"
+tokens {
+    keywords "new" "read"
+    token ID = /[a-z]+/
+    token NL = /\n/
+}
+rules {
+    File = Item* EOF
+    /// A definition.
+    Item = Define
+    Define = "new" name:ID NL @define(entry, name, unique)
+    /// This text is overridden.
+    Read = "read" ID NL
+    recover Item until NL
+}
+''')
+extended = write("extended.fgram", '''language extended { }
+extends "base.fgram" without "omitted.fgram"
+rules {
+    /// A use of a name.
+    Item /= Read
+    /// Look up the entry.
+    Read = "read" name:ID NL @ref(entry, name)
+}
+''')
+combined = json.loads(run("doc", extended, "--json"))
+assert combined["pieces"] == ["base.fgram"]
+merged = by_name(combined["forms"])
+assert merged["Item"]["doc"] == "A use of a name.\n\nA definition." and merged["Item"]["shape"] == "Read / Define"
+assert merged["Read"]["doc"] == "Look up the entry."
+messages = "\n".join(combined["checks"])
+assert "recover Item until NL" in messages and "FLW1101" in messages and "FLW1102" in messages
+print("ok   omitted pieces, added alternatives, overrides, binding diagnostics and recovery")
+PY

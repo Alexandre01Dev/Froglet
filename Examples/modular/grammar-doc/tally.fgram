@@ -1,0 +1,18 @@
+/// Tally prints the value of a calculation. Multiplication comes before addition.
+language tally { forms = module   start = File }
+
+include "arithmetic.fgram" { Show = Total   "show" = "total"   "*" = "times" }
+
+rules {
+    /// A single calculation.
+    ///
+    /// ```tally
+    /// total 2 + 5 times 8
+    /// ```
+    /// ```output
+    /// 42
+    /// ```
+    File = item:Total EOF
+}
+
+lower { File = core.module(item) }
