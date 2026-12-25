@@ -219,6 +219,7 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost, isWritten: Bool):
         unused = modules.unusedReplacements(entrySource);
         List<Diagnostic> refused = refusedEffects(modules, bytecode as BytecodeModule);
         if (refused.length > 0) { compiled = CompiledSource(null, refused); }
+        modules.placeAsWritten(bytecode);
     }
     compiled.diagnostics = withWarnings(modules.remap(compiled.diagnostics), manifestWarnings);
     return if (unused.length > 0) CompiledSource(null, withWarnings(unused, compiled.diagnostics)) else compiled;

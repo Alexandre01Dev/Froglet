@@ -258,7 +258,8 @@ fun filesOf(project: NewProject): List<NewFile>? {
         manifest = filled(packManifest(manifestQuote(describedAs(project)), if (license == null) null else manifestQuote(license as String)), project.name);
     } else {
         manifest = changedManifest("// project.pad: the manifest of '${project.name}'. Edit it by hand or with frog config;\n// either way your comments stay.\nproject ${project.name} {\n}\n", settingsOf(project), "");
-        if (manifest != null) { manifest = manifest.substring(0, manifest.length - "}\n".length) + resultsLine() + "}\n"; }
+        String reached = if (project.kind == "site") "    capability net \"localhost:8080\"  // What the program may reach when it runs; frog refuses the rest (FLET3006).\n" else "";
+        if (manifest != null) { manifest = manifest.substring(0, manifest.length - "}\n".length) + reached + resultsLine() + "}\n"; }
     }
     if (manifest == null) { return null; }
     List<NewFile> files = [NewFile("project.pad", manifest as String, "the manifest: name, version, settings")];

@@ -13,6 +13,7 @@
 // - Files in a language of the project's `languages` are lowered here too (lowerFile), by the workbench
 //   (Workbench/Engine.flet).
 // - CheckEffects (`profile = shader`, `syntax.deny = [allocation]`) is Extensions/FletEffects.flet's.
+import Bytecode.BytecodeModule.{BytecodeModule};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Extensions.FletPackageLimits.{FletCoreKeywords};
@@ -102,6 +103,8 @@ export class FletModulePolicy {
     var testReplacements: Map<String, String> = {};
     var testReplacementSpans: Map<String, TextSpan> = {};
     var usedReplacements: Set<String>;
+    /// The files whose text `rewrite` changed.
+    var rewritten: Set<String>;
     /// The path of the program's entry, the one file whose head may hold a `replace`.
     var entryPath: String = "";
 
@@ -112,6 +115,16 @@ export class FletModulePolicy {
 
     fun remap(diagnostics: List<Diagnostic>): List<Diagnostic> {
         return FletSourceMap.remapAll(diagnostics, this.maps);
+    }
+
+    /// Every place of the compiled program in the text its author wrote, not in the one `rewrite` made: a program that stops,
+    /// a test that fails and a debugger name the file's lines.
+    fun placeAsWritten(module: BytecodeModule) {
+        if (this.rewritten.length == 0) { return; }
+        List<FletSourceMap?> maps = module.sources.map(source -> if (this.rewritten.contains(source.filePath)) this.maps.get(source.filePath) else null).toList();
+        List<SourceText> written = [];
+        for (i in 0..maps.length) { written.add(maps[i]?.source ?? module.sources[i]); }
+        module.placeIn(written, maps.map(map -> map != null).toList(), fun(source: Int, span: TextSpan): TextSpan { return maps[source]?.tryMapToSource(span) ?? span; });
     }
 
     /// The `disable` headers of the file, and the project's `syntax.deny` before them.
@@ -413,8 +426,6 @@ export class FletModulePolicy {
         List<PolicyScope> disabled = [];
         List<PolicyScope> scopes = [];
         Map<String, String> aliases = {};
-        /// The modules the file includes by their own name: only there is `mailer.` one that a test replaces.
-        Set<String> included = Set<String>();
         FletFreshNames? names = null;
         var depth = 0;
         var i = first;
@@ -494,7 +505,7 @@ export class FletModulePolicy {
                     provider = chosen;
                     edits.add(PolicyEdit(TextSpan.fromBounds(tokens[from].position, tokens[end - 1].span().end()), ""));
                 }
-                if (end + 1 < tokens.length && tokens[end].text == "as") { end += 2; } else if (token.text == "include") { included.add(module); }
+                if (end + 1 < tokens.length && tokens[end].text == "as") { end += 2; }
                 if (end + 1 < tokens.length && tokens[end].text == "without" && tokens[end + 1].text == "syntax" && !this.policy.namesContracts(module)) {
                     TextSpan span = TextSpan.fromBounds(tokens[end].position, tokens[end + 1].span().end());
                     own.add(FletSyntaxSetting(provider ?? module, true, source.getPosition(span.start).line, source.getText(span), span, getFileName(source.filePath)));
@@ -514,9 +525,9 @@ export class FletModulePolicy {
                 if (scopes[at].role == token.text) { selected = scopes[at].provider; }
                 at -= 1;
             }
-            if (selected == null) {
-                Bool isVariable = this.testReplacements.containsKey(token.text) && !file.containsKey(token.text) && !included.contains(token.text);
-                selected = if (isVariable) this.modularity.replacements.get(token.text) else this.providerOf(token.text, file);
+            // A test file's `replace` gives no file a name it did not have: there `mailer.` may be a variable.
+            if (selected == null && (file.containsKey(token.text) || this.modularity.replacements.containsKey(token.text))) {
+                selected = this.providerOf(token.text, file);
             }
             if (selected == null || !this.mayProvide(token.text, selected as String, token, denied, source, errors)) { continue; }
             String key = "${token.text}\n${selected as String}";
@@ -577,6 +588,7 @@ export class FletModulePolicy {
             output.add(source.getText(rest));
         }
         this.maps[source.filePath] = FletSourceMap(source.filePath, source, segments);
+        this.rewritten.add(source.filePath);
         return SourceText.from(output.join(""), source.filePath);
     }
 }

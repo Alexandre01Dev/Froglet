@@ -374,7 +374,7 @@ EOF
 # One file asks for the module by an import, one by an include, one by an include with an alias; `mailer` is a variable in
 # the last one.
 printf 'import mailer.{Mail, send};\nexport fun hello(to: String): String { return send(Mail(to: to)); }\n' > "$swap/app/hello.flet"
-printf 'include mailer;\nexport fun again(to: String): String { return mailer.send(mailer.Mail(to: to)); }\n' > "$swap/app/again.flet"
+printf 'include mailer;\nexport fun again(to: String): String { return send(Mail(to: to)); }\n' > "$swap/app/again.flet"
 cat > "$swap/shop.flet" <<'EOF'
 import app.hello.{hello};
 import app.again.{again};
@@ -417,6 +417,18 @@ refused 'replace { mailer = wrong_mailer }' "error FLET1764: 'wrong_mailer' cann
 refused 'replace { mialer = fake_mailer }' "error FLET1763: 'mialer' is replaced here, but no file of the project that these tests reach includes it." "so is one for a module that nothing includes"
 refused 'replace { mailer = fake_mailer, mailer = wrong_mailer }' "error FLET1763: Write replace { mailer = fake_mailer }: each module once" "and two for one module"
 rm "$swap/bad_test.flet"
+cat > "$swap/place_test.flet" <<'EOF'
+replace {
+    mailer = fake_mailer
+}
+import shop.{open};
+fun testRuns() { assert(open() != ""); }
+fun testFails() { assert(open() == "", "here"); }
+EOF
+frog_test "$swap" place_test.flet
+[ "$code" = 1 ] && says "$err" "error FLET2011: here" && says "$err" "--> place_test.flet:6:19"
+check "a test that fails under a replace is shown at its own line" $? "exit $code: $out $err"
+rm "$swap/place_test.flet"
 printf 'replace { mailer = fake_mailer }\nimport shop.{open};\nprint(open());\n' > "$swap/other.flet"
 ran=$(cd "$swap" && "$frog" check other.flet 2>&1)
 says "$ran" "error FLET1763: 'replace { ... }' at the head of a file is for the test file"

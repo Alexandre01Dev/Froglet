@@ -452,15 +452,15 @@ var values: List<Int>? = null;
 for (value in values?) { print(value); }
 var twice = x => x * 2;
 var half: Float = 1;
-fun read(): Result<Int, Error> { return Ok(1); }
-read();
+fun read(kept: Result<Int, Error>): Result<Int, Error> { return kept; }
+fun forget(kept: Result<Int, Error>): Void { read(kept); }
 EOF
 run_ flint-strict-break fail
 flint_ flint-safe-break flint.safe <<'EOF'
 fun dynamic(x) { print(x); }
 dynamic(1);
-fun read(): Result<Int, Error> { return Ok(1); }
-read();
+fun read(kept: Result<Int, Error>): Result<Int, Error> { return kept; }
+fun forget(kept: Result<Int, Error>): Void { read(kept); }
 EOF
 run_ flint-safe-break fail
 flint_ flint-safe-keep flint.safe <<'EOF'

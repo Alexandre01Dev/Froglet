@@ -522,6 +522,7 @@ project ada.site {
     targets web
     startup = "main.flet"
     include std
+    capability net "localhost:8080"  // What the program may reach when it runs; frog refuses the rest (FLET3006).
     features { flint.results = [declarative] }  // A Result that nothing reads is an error (FLINT1006); delete this line to allow it.
 }
 = end
