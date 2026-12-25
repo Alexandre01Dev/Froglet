@@ -15,6 +15,7 @@ import Foreign.CPreprocessor.{CPlatform};
 import Cli.LspForeign.{stillObserved};
 import Cli.LspLanguageFiles.{KeptLanguages, LanguageSeen, isReadByFroglet, languageSeen, languagesFor};
 import Cli.LspLowered.{LoweredSource};
+import Cli.LspReplacements.{TestModules};
 import Workbench.Catalog.{GrammarFile};
 import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.LoweredDocument.{LoweredDocument};
@@ -268,6 +269,8 @@ export class LspWorkspace {
     var moduleFiles: Map<String, String> = {};
     /// What the imports of each file name, for the time of one request: every module is looked at once (startTurn).
     var namedBy: Map<String, List<NamedModule>> = {};
+    /// Only while answering a request in a test with a `replace` header.
+    var testModules: TestModules? = null;
     var sources: Map<String, SourceText> = {};
 
     /// The files of languages with a grammar, and, for the time of one request, the language of each folder's files of one extension.
@@ -400,6 +403,7 @@ export class LspWorkspace {
 
     /// A request, or a check, starts: files may have changed since the last one.
     fun startTurn() {
+        this.testModules = null;
         for (document in this.asked) {
             letGo(document);
         }

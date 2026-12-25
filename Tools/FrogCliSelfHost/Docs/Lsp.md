@@ -25,7 +25,7 @@ error.
 | `textDocument/definition`, `typeDefinition` | in the file, in the module that an import or an include names, in the file of another language it is read from |
 | `textDocument/references`, `documentHighlight`, `prepareRename`, `rename` | the places that name the same thing, not those that write the same word; across the project, open buffers first. An imported name is renamed in the import too. An `extern` without `as` gets `as "<its C symbol>"`, so that it stays bound to it. A name of the library or of a file of another language is not renamed: the answer says where to do it |
 | `textDocument/documentSymbol`, `foldingRange`, `semanticTokens/full` | from the syntax tree, also while the file does not compile |
-| `textDocument/completion` | by context, also on Ctrl+Space without a trigger character. After a dot: the members of the receiver's type, read from the syntax trees, so `page.` lists a page's ids and `page.more.` its element's methods while the file does not compile. At statement start: locals, parameters, globals, imported names, the library, keywords and snippets (`for`, `fun`, `if`, `match`, …). Inside an expression: the same without statement snippets. Where a type goes: types. After `import` or `include`: the modules beside the file and in the project, whatever their language (`physics`, with the detail `physics.h, C`), then the library's; after `import`, the languages too, and those only before a string. Inside `import m.{ }`: the names m offers and that are not written yet. Inside `include "…"` and `import c "…"`: the files they can name, and for C the headers of the installed libraries. Nothing in a comment or a string. Trigger characters: `.` `:` `<` `"` `/`, and `{` and space, which answer only in an import. A list of more than 1,000 names is cut to those that hold what is typed |
+| `textDocument/completion` | by context, also on Ctrl+Space without a trigger character. After a dot: the members of the receiver's type, read from the syntax trees, so `page.` lists a page's ids and `page.more.` its element's methods while the file does not compile. At statement start: locals, parameters, globals, imported names, the library, keywords and snippets (`for`, `fun`, `if`, `match`, …). Inside an expression: the same without statement snippets. Where a type goes: types. After `import` or `include`: the modules beside the file and in the project, whatever their language (`physics`, with the detail `physics.h, C`), then the library's; after `import`, the languages too, and those only before a string. Inside `import m.{ }`: the names m offers and that are not written yet. Inside `include "…"` and `import c "…"`: the files they can name, and for C the headers of the installed libraries. Nothing in a comment or a string. Trigger characters: `.` `:` `<` `"` `/`, and `{` and space in imports and replacement headers. A list of more than 1,000 names is cut to those that hold what is typed |
 | hover, definition, completion in an included `.html`, `.css` or `.moss` file | an id's member and handle type, a class's rule in the linked style sheet, a MOSS property's kind and keywords, a token's declaration; the classes the linked sheets style inside `class="…"`; MOSS properties, their keywords and the sheet's tokens |
 | hover, definition, signature help on a function that shares its name | the one that the call gives its arguments to: by how many there are, their names, their types when they show |
 | `textDocument/signatureHelp` | the function, the `init`, the record or the enum variant that a call names, from any file, and the argument the caret is in, given by its place or by its name; the comment's line about each parameter |
@@ -63,6 +63,19 @@ my-game/
   `sqlite3.sqlite3_stmt` is `Sqlite3Stmt`.
 - `frog doc physics.h` prints the same thing in a terminal: the names, their comments, and those left out with the reason.
   `frog doc sqlite3.h open` prints only the names that hold `open`.
+
+### Replacing a module in a test
+
+In `mail_test.flet`, with `replace { mailer = fake }` above `import mailer.{send}`, hover and definition on `send()`
+show `fake.flet`, including edits that have not been saved. In the header, `mailer` leads to the original module whose
+signatures are required, and `fake` to the provider. Completion offers source modules on both sides of `=`, including
+after `{` or a space. An explicit `from` or a file's `use` takes precedence.
+
+The choice lasts for the request in the test. Opening `main.flet` alongside it still shows the ordinary `mailer.flet`
+there. A folder with its own `project.pad` keeps its own modules.
+
+In `project.pad`, completion in `features { … }` offers `flint.results = [declarative]`. Hover explains why ignoring a
+`Result` gives FLINT1006. Where the return type allows `?`, the editor offers propagation as a change to check.
 
 ## Languages with a grammar
 

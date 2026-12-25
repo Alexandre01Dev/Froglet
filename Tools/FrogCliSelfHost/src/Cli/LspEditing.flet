@@ -18,12 +18,17 @@ import Foreign.ForeignNames.{bareName};
 import Foreign.RustPackage.{RustPackage, rustPackageIn};
 import Compilation.InteropLines.{InteropLine, interopLine};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
-import ProjectSystem.FletProjectManifest.{FletProjectManifest};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletProjectFeatureAuthorization};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import ProjectSystem.FletModularity.{isModulePath, isTestFile};
+import Extensions.FletModulePolicy.{FletModulePolicy};
+import Cli.LspReplacements.{TestModules, testHeaderBefore, testPolicy, replacementHelp};
 import Cli.Json.{JsonValue};
 import Cli.LspJson.{member, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
 import Cli.LspDocuments.{rangeJson, offsetIn};
 import Cli.LspSymbols.{Declaration, DeclarationKind, ModuleUse, overloadsOf, flatten, inScopeAt, pathTo, identifierAt, containsOffset};
-import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, isTypeKind, builtInTypes};
+import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, isTypeKind, builtInTypes, hoverJson};
 import Cli.LspModules.{importFoldersOf, moduleNamed, modulesNamedBy, modulesSeenBy};
 import Cli.LspOverloads.{overloadFor, parameterName};
 import Cli.LspTypes.{Receiver, MemberItem, classBehind, receiverBeforeDot, membersOfReceiver, membersOfModule, membersOfType, typeOfExpression, detailOf, documentationOf, completionKindOf, declarationItem};
@@ -183,6 +188,37 @@ fun previousCharacter(text: String, offset: Int): String {
     return "";
 }
 
+/// Only feature names in `features { … }` have this meaning. Ask the settings reader also when the line is unfinished.
+export fun resultProfile(source: SourceText, offset: Int, completion: Bool): String {
+    String name = "flint.results";
+    String setting = name + " = [declarative]";
+    String help = "Checks that a `Result` is used (FLINT1006). Handle it, return it or propagate the error with `?` when the return type allows it.";
+    String text = source.toString();
+    Int word = wordStart(text, offset);
+    Bool dotted = word >= 6 && text.substring(word - 6, 6) == "flint.";
+    Int start = if (dotted) word - 6 else word;
+    SourceText read = if (completion) SourceText.from(text.substring(0, start) + setting + "\n}\n}", source.filePath) else source;
+    Completions found = Completions();
+    for (feature in FletSyntaxSettings.parse(read, DiagnosticBag()).authorizedFeatures) {
+        if (feature.name != name) {
+            continue;
+        }
+        if (!completion && containsOffset(feature.span, offset)) {
+            return hoverJson(setting, help, source, feature.span);
+        }
+        if (completion && feature.span.start == start && codeContext(text, start) == 0) {
+            String label = if (dotted) "results" else name;
+            var end = offset;
+            while (end < text.length && isWordChar(text.substring(end, 1))) {
+                end += 1;
+            }
+            String after = lineAfter(text, end).trim();
+            found.offer(label, 10, help, if (after.startsWith("=")) label else label + " = [declarative]", "1");
+        }
+    }
+    return if (found.items.length > 0) found.json() else "null";
+}
+
 /// What an editor asks a completion with: the character typed that asks it, or "", and how it shows a name struck out
 /// (Completions.strikes).
 export class CompletionAsked {
@@ -190,12 +226,16 @@ export class CompletionAsked {
     var strikes: Int = 0;
 }
 
-/// Whether a completion asked by `trigger` is worth reading the file: a space and a `{` ask it only in an import.
-export fun isCompletionWanted(text: String, offset: Int, trigger: String): Bool {
+/// A space or `{` asks for completion in an import, an announcement or a test's replacement list.
+export fun isCompletionWanted(source: SourceText, offset: Int, trigger: String): Bool {
     if (trigger != " " && trigger != "{") {
         return true;
     }
+    String text = source.toString();
     Int at = if (offset > text.length) text.length else offset;
+    if (isTestFile(source.filePath) && text.contains("replace") && (testHeaderBefore(source, at)?.length ?? 0) > 0) {
+        return true;
+    }
     return importAt(text, at) != null || (trigger == " " && announcementAt(text, at) != null);
 }
 
@@ -225,6 +265,9 @@ export fun completionJson(file: ParsedFile, offset: Int, workspace: LspWorkspace
     }
     if (context == 1) {
         filesInString(file, workspace, found, trimmedLine);
+        return found.json();
+    }
+    if (isTestFile(file.path) && replacementOffers(file, start, workspace, found)) {
         return found.json();
     }
     AnnouncementWritten? announced = announcementAt(text, start);
@@ -836,6 +879,42 @@ fun isSecond(path: String, language: ForeignLanguage, files: List<String>): Bool
         }
     }
     return false;
+}
+
+/// On both sides of `=` the compiler needs a source module. A nested project has its own providers.
+fun replacementOffers(file: ParsedFile, start: Int, workspace: LspWorkspace, found: Completions): Bool {
+    List<SyntaxToken>? header = testHeaderBefore(file.source, start);
+    if (header == null) {
+        return false;
+    }
+    if (header.length == 0) {
+        found.add("replace", 14, "test modules", replacementHelp(), "1replace");
+        return false;
+    }
+    if (header.length == 1) {
+        found.snippet("replace { … }", "{ \${1:module} = \${2:provider} }", "test modules");
+        return true;
+    }
+    var at = header.length - 1;
+    var prefix = "";
+    while (at >= 3 && header[at].text == ".") {
+        prefix = header[at - 1].text + "." + prefix;
+        at -= 2;
+    }
+    if (!["{", "=", ",", ";"].contains(header[at].text) && header[at].span().end() > file.source.getLineStart(file.source.getPosition(start).line - 1)) {
+        return true;
+    }
+    FletModulePolicy policy = workspace.testModules?.policy ?? testPolicy(file.path);
+    for (path in workspace.moduleFilesOf(file.path)) {
+        if (!endsWithIgnoreCase(path, ".flet") || isTestFile(path) || !policy.inTestProject(path)) {
+            continue;
+        }
+        String? name = moduleNameFor(file, path);
+        if (name != null && isModulePath(name)) {
+            found.moduleName(name, prefix, null, null, "1");
+        }
+    }
+    return true;
 }
 
 /// After `include` or `import`: the project's modules, whatever language each is written in, then the library's. `typed`:

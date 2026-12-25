@@ -21,7 +21,8 @@ import Cli.Install.{plural};
 import Cli.LspForeign.{wordIn};
 import Cli.LspSymbols.{Declaration, DeclarationKind, ModuleUse, overloadsOf, declarationFor, declarationText, identifierAt, isFunctionKind, isValueKind, nameTokenOf, pathTo, spansNamed, containsOffset};
 import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, builtInTypes, declaredHover, hoverJson, isTypeKind, placeIn};
-import Cli.LspModules.{modulesNamedBy};
+import Cli.LspModules.{moduleNamed, modulesNamedBy};
+import Cli.LspReplacements.{TestModules, HeaderName, replacementHelp};
 import Cli.LspOverloads.{overloadCalled};
 import Cli.LspTypes.{MemberItem, broughtName, classBehind, declarationItem, detailOf, documentationOf, dotBefore, memberAt, membersOfType, moduleBehind, offeredBy, typeDeclaration, typeOfExpression, libraryItem};
 
@@ -50,6 +51,15 @@ export class NameTarget {
 
 /// What the name at `offset` is, or null when there is no name there.
 export fun targetAt(file: ParsedFile, offset: Int, workspace: LspWorkspace): NameTarget? {
+    HeaderName? header = workspace.testModules?.nameAt(file.path, offset);
+    if (header != null) {
+        if (header.name == "") {
+            return null;
+        }
+        NameTarget target = NameTarget(header.name, header.span);
+        target.module = moduleNamed(file, ModuleUse(header.span, header.name, header.span), workspace);
+        return target;
+    }
     for (one in modulesNamedBy(file, workspace)) {
         if (containsOffset(one.named.writtenSpan, offset)) {
             NameTarget target = NameTarget(one.named.written, one.named.writtenSpan);
@@ -247,6 +257,10 @@ fun callNamedAt(file: ParsedFile, start: Int): CallExpressionSyntax? {
 
 /// textDocument/hover.
 export fun hoverAnswer(file: ParsedFile, offset: Int, workspace: LspWorkspace): String? {
+    HeaderName? header = workspace.testModules?.nameAt(file.path, offset);
+    if (header != null && header.name == "") {
+        return hoverJson("replace { module = provider }", replacementHelp(), file.source, header.span);
+    }
     NameTarget? target = targetAt(file, offset, workspace);
     if (target == null) {
         return null;

@@ -1710,7 +1710,7 @@ operations own { negate(n: Expression): Expression = "(-{n})" }
     p = program.places("definition", "calc.fgram", '"say"', delta=2)
     r = sorted(program.places("references", "base.fgram", "Atom =", delta=1))
     c.check("an unsaved change of a piece moves its word and changes its references", p == [("show.fgram", 3, '"show"')] and
-            r == [("base.fgram", 13, "Atom"), ("calc.fgram", 4, "Atom"), ("show.fgram", 6, "Atom")], (p, r))
+            r == [("base.fgram", 13, "Atom"), ("base.fgram", 17, "Atom"), ("calc.fgram", 4, "Atom"), ("show.fgram", 6, "Atom")], (p, r))
     program.close("show.fgram")
     del program.texts["show.fgram"]
     p = program.places("references", "calc.fgram", "operators Sum", delta=11)
