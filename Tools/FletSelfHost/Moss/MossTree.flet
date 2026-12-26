@@ -5,12 +5,13 @@ import Workbench.WorkbenchLexer.{WorkbenchToken};
 import Workbench.WorkbenchParser.{CstNode, CstElement};
 import Moss.MossSyntax.{MossFile, MossItemNode, TokensNode, BreakpointsNode, PageNode, PageResetNode, StyleNode, KeyframesNode, KeyframeNode, BlockNode, MossMemberNode, DeclarationNode, PageRuleNode, StateBlockNode, ElementBlockNode, AttributeBlockNode, BreakpointBlockNode, VariantNode, VariantOptionSyntax, VariantOptionBlockNode, WhenNode, WhenTermSyntax, WhenAncestorSyntax, ValueListNode, ValueSequenceNode, MossValueNode, NumberNode, HexColorNode, StringNode, IdentifierNode, ParenthesizedNode, FunctionNode, NegateNode, BinaryNode};
 
-/// Build Moss syntax from a clean moss.fgram parse. A null result leaves diagnostics to the reader.
+/// Build Moss syntax from a complete moss.fgram parse. Only the diagnostic
+/// reader can supply missing tokens. A null result leaves diagnostics to the reader.
 ///
 ///     MossFile? file = mossFileFromCst(root, document.tokens, document.source);
-export fun mossFileFromCst(root: CstNode, tokens: List<WorkbenchToken>, source: SourceText): MossFile? {
+export fun mossFileFromCst(root: CstNode, tokens: List<WorkbenchToken>, source: SourceText, missing: List<WorkbenchToken>? = null): MossFile? {
     try {
-        return MossTree(tokens, source).file(root);
+        return MossTree(tokens, source, missing).file(root);
     } catch (error: Error) {
         if (error.code != "MossTree") { throw error; }
         return null;
@@ -48,10 +49,14 @@ class MossTree {
     var source: SourceText;
     var next: Int = 0;
     var remaining: Int = 0;
+    var missing: List<WorkbenchToken>?;
+    var inserted: Int = 0;
+    var emptyValues: Int = 0;
 
-    init(tokens: List<WorkbenchToken>, source: SourceText) {
+    init(tokens: List<WorkbenchToken>, source: SourceText, missing: List<WorkbenchToken>?) {
         this.tokens = tokens;
         this.source = source;
+        this.missing = missing;
     }
 
     // Moss keeps even the gaps. Every token except EOF must occur once, in source order.
@@ -72,8 +77,22 @@ class MossTree {
                 expect(node.rule != "MossFile" && part.tokenIndex == this.next && this.next < this.tokens.length - 1);
                 WorkbenchToken token = this.tokens[this.next];
                 this.next += 1;
-                expect(token.span.length > 0 && token.span.length <= this.source.length() - token.span.start &&
-                    token.span.end() == this.tokens[this.next].span.start && token.text == this.source.getText(token.span));
+                expect(token.span.end() == this.tokens[this.next].span.start);
+                if (token.span.length == 0) {
+                    List<WorkbenchToken>? missing = this.missing;
+                    expect(missing != null && this.inserted < missing.length && token == missing[this.inserted]);
+                    this.inserted += 1;
+                    if (token.name == "}") {
+                        expect(token.text == "}" && token.span.start == this.source.length() &&
+                            (node.rule.endsWith("Block") || node.rule == "MossKeyframes"));
+                    } else {
+                        expect(token.name == "MOSS_NAME" && token.text == "" && node.rule == "MossIdentifier");
+                        this.emptyValues += 1;
+                    }
+                } else {
+                    expect(token.span.length > 0 && token.span.length <= this.source.length() - token.span.start &&
+                        token.text == this.source.getText(token.span));
+                }
             }
         }
         expect(node.span.length == this.tokens[this.next].span.start - node.span.start);
@@ -111,13 +130,14 @@ class MossTree {
     fun file(root: CstNode): MossFile {
         expect(root.rule == "MossFile" && root.span.start == 0 && root.span.length == this.source.length() && this.tokens.length > 0);
         this.inspect(root, 0);
+        expect(this.inserted == (this.missing?.length ?? 0));
         expect(this.next == this.tokens.length - 1 && this.tokens[this.next].name == "EOF" && this.tokens[this.next].span.length == 0);
         List<MossItemNode> items = [];
         for (part in this.fields(root, "items")) {
             items.add(this.item(inner(asNode(part, "MossItem"))));
         }
         // An unconsumed label may carry syntax that this version does not understand.
-        expect(this.remaining == 0);
+        expect(this.remaining == 0 && this.emptyValues == 0);
         return MossFile(items, this.source);
     }
 
@@ -199,7 +219,14 @@ class MossTree {
         }
         WorkbenchToken name = this.field(node, "name");
         if (node.rule == "MossDeclaration") {
-            return DeclarationNode(name.text, name.span, this.list(this.child(node, "value", "MossValueList")), node.span);
+            ValueListNode value = this.list(this.child(node, "value", "MossValueList"));
+            if (value.span.length == 0) {
+                expect(this.emptyValues > 0 && value.items.length == 1 && value.items[0].components.length == 1 &&
+                    value.items[0].components[0] is IdentifierNode);
+                this.emptyValues -= 1;
+                return DeclarationNode(name.text, name.span, null, name.span);
+            }
+            return DeclarationNode(name.text, name.span, value, node.span);
         }
         if (node.rule == "MossState" || node.rule == "MossStructural") {
             String rule = if (node.rule == "MossState") "MossStateBlock" else "MossQualifierBlock";
