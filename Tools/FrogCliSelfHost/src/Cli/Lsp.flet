@@ -1,6 +1,6 @@
 // `frog lsp`: the Language Server Protocol server of the frog written in Froglet, over the standard input and output
-// (Content-Length framing, JSON-RPC 2.0), for any editor that speaks the protocol. Its diagnostics are `frog check
-// --no-fix`'s (Cli/LspAnalysis.flet), so the editor and the command line never disagree. It never writes a file: the
+// (Content-Length framing, JSON-RPC 2.0), for any editor that speaks the protocol. It uses the compiler of `frog check
+// --no-fix` (Cli/LspAnalysis.flet) with manifest expressions checked for syntax only. It never writes a file: the
 // texts the editor holds open are read from memory (Host/Files.flet's setOpenText).
 //
 // The standard output carries the protocol and nothing else; logs go to the standard error (--verbose for each
@@ -14,6 +14,7 @@ import Foreign.ForeignUnit.{ForeignUnit, ForeignUnitSource};
 import Cli.LspForeign.{KeptForeignUnits, stillObserved};
 import Host.FileSystem.{currentDirectory, combine, endsWithIgnoreCase, getDirectoryName, getFileName, getFullPath, getRootLength, isDirectorySeparator};
 import Hosting.FletHost.{FletHost, LanguageFinder};
+import ProjectSystem.FletManifestSyntax.{setManifestSyntaxOnly};
 import ProjectSystem.FletModularity.{extensionOf};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.SourceText.{SourceText};
@@ -1721,7 +1722,7 @@ fun printLspHelp() {
     cli.eprint("Usage: frog lsp [--stdio] [--verbose]");
     cli.eprint("");
     cli.eprint("Serves the Language Server Protocol over the standard input and output, for any editor that speaks it.");
-    cli.eprint("Its diagnostics are frog check --no-fix's. --verbose logs each check and its time to the standard error.");
+    cli.eprint("Uses frog check --no-fix with syntax-only manifest expressions. --verbose logs each check and its time to the standard error.");
 }
 
 /// `frog lsp [--stdio] [--verbose]`. Other arguments an editor adds (--clientProcessId=…) are accepted and ignored.
@@ -1737,5 +1738,11 @@ export fun runLspServer(args: List<String>): Int {
         }
     }
     server.log("frog lsp " + lspServerVersion() + " serving on stdio");
-    return server.run();
+    // Navigation and background checks both discover manifests, even outside the workspace.
+    Bool previous = setManifestSyntaxOnly(true);
+    try {
+        return server.run();
+    } finally {
+        setManifestSyntaxOnly(previous);
+    }
 }

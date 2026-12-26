@@ -593,6 +593,7 @@ def run_checks(frog, repo, work):
     check_futures(c, frog, work)
     check_test_modules(c, frog, work)
     check_result_profile(c, frog, work)
+    check_manifest_isolation(c, frog, work)
     check_places(c, frog, work)
     check_life(c, frog, work)
     check_languages(c, frog, work)
@@ -705,13 +706,13 @@ print("${raw.GRAVITY}");
 class Program:
     """A folder of files, some of them open in an editor that watches and follows files when it is asked."""
 
-    def __init__(self, frog, work, folder, files, capabilities=None):
+    def __init__(self, frog, work, folder, files, capabilities=None, env=None):
         self.folder = os.path.join(work, "cases", folder)
         os.makedirs(self.folder, exist_ok=True)
         self.texts = {}
         for name, text in files.items():
             self.write(name, text)
-        self.client = Client([frog, "lsp"], work, server_env(work))
+        self.client = Client([frog, "lsp"], work, env if env is not None else server_env(work))
         text_document = {"synchronization": {"dynamicRegistration": True},
                          "publishDiagnostics": {"versionSupport": True, "relatedInformation": True},
                          "completion": {"completionItem": {"tagSupport": {"valueSet": [1]}, "documentationFormat": ["markdown"]}}}
@@ -1243,6 +1244,49 @@ def check_result_profile(c, frog, work):
         c.check("%s: %s" % (code, edit or "no assignment to const _"), len(ds) == 1 and
                 ((edit, preferred) in edits if edit else not edits), (found, edits))
     program.client.stop()
+
+
+def check_manifest_isolation(c, frog, work):
+    """Even a grant inherited by the server must leave both kinds of manifest input unopened."""
+    pad, main = "project.pad", "main.flet"
+    manifest = '''project choices {
+    include std
+    sources = "src"
+    include "settings.json" using interop.json as paths
+    import "policy.flet" as policy
+    startup = policy.entry(paths.dev)
+}
+'''
+    source = "import values.{number};\nprint(number());\n"
+    folder = pathlib.Path(work, "cases", "manifest-inputs").resolve()
+    folder.mkdir(parents=True)
+    # A blocking read cannot silently pass this test. On platforms without FIFOs,
+    # missing inputs would invalidate the manifest and lose the sources directory.
+    if hasattr(os, "mkfifo"):
+        for name in ("settings.json", "policy.flet"):
+            os.mkfifo(folder / name)
+    env = server_env(work)
+    env["FROG_PAD_ROOT"] = str(folder)
+    program = Program(frog, work, folder.name, {
+        pad: manifest, main: source, "src/values.flet": "export fun number(): Int { return 7; }\n",
+    }, env=env)
+    try:
+        errors = program.errors(main, program.open(main), timeout=10)
+        if not c.check("project.pad: check a source without opening data or policy files", errors == [], errors):
+            return
+        hits = program.ask("definition", main, "number()", delta=2)
+        c.check("project.pad: navigation uses the declared sources folder",
+                len(hits or []) == 1 and same_uri(hits[0]["uri"], program.uri("src/values.flet")), hits)
+        program.open(pad)
+        bad = manifest.replace("policy.entry(paths.dev)", "policy.entry(")
+        errors = program.errors(pad, program.edit(pad, bad), timeout=10)
+        c.check("project.pad: malformed expression still has a syntax diagnostic", "FLET1522" in (errors or []), errors)
+        errors = program.errors(pad, program.edit(pad, manifest), timeout=10)
+        c.check("project.pad: correcting the expression clears the diagnostic", errors == [], errors)
+        errors = program.errors(main, program.edit(main, source + 'Int x = "wrong";\n'), timeout=10)
+        c.check("project.pad: source diagnostics survive an unsaved manifest", errors == ["FLET1215"], errors)
+    finally:
+        program.client.stop(timeout=2)
 
 
 def check_places(c, frog, work):

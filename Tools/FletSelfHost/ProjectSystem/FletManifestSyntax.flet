@@ -21,6 +21,16 @@ import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Host.Chars.{codeUnitsOf, isLetter, isLetterOrDigit};
 import ProjectSystem.ManifestExpressions.{ManifestExpressions};
 
+var syntaxOnly = false;
+
+/// `setManifestSyntaxOnly(true)` suspends evaluation for all manifest readers in this process,
+/// including compiler and dependency discovery. Restore the returned value when the session ends.
+export fun setManifestSyntaxOnly(value: Bool): Bool {
+    Bool previous = syntaxOnly;
+    syntaxOnly = value;
+    return previous;
+}
+
 /// One word of a manifest entry: its text (a string's value when quoted) and its span.
 export class FletManifestWord {
     var text: String;
@@ -195,7 +205,7 @@ export class FletManifestSyntax {
             return none;
         }
         FletManifestParser parser = FletManifestParser(source, diagnostics);
-        parser.evaluate = evaluate;
+        parser.evaluate = evaluate && !syntaxOnly;
         parser.expressionEnds = expressionEnds;
         FletManifestDocument? document = parser.parseDocument();
         return if (document == null) none else FletManifestLowering(source, diagnostics, document as FletManifestDocument).lowerAll();

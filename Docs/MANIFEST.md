@@ -133,6 +133,8 @@ directory. Review files and links first: the path check rejects absolute paths a
 parent segments, and the filesystem follows links. The 65,536-character limit is
 checked after reading each file. The CLI disables build-record reuse for these reads
 to avoid storing raw inputs. Syntax-only edits in `frog config` need no file grant.
+`frog lsp` always checks manifest expressions for syntax only. It ignores `FROG_PAD_ROOT` for
+these expressions and leaves computed startup selection to the CLI.
 
 ## 3. Where every setting goes
 
