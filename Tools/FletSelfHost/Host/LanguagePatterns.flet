@@ -1,0 +1,57 @@
+// Project settings and installed grammars use the same path rules. No filesystem walk.
+import Host.FileSystem.{getFullPath, getExtension, lastIndexOf};
+import Host.Chars.{codeUnitsOf};
+
+export fun relativeProjectFile(path: String): Bool {
+    if (path.length == 0 || path.contains(":")) { return false; }
+    String text = "/" + path.replace("\\", "/") + "/";
+    return !text.contains("//") && !text.contains("/./") && !text.contains("/../");
+}
+
+export fun sourceIdentifier(value: String): Bool {
+    String letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_";
+    if (value.length == 0 || value.length > 64 || !letters.contains(value.substring(0, 1))) { return false; }
+    for (i in 1..value.length) {
+        if (!(letters + "0123456789").contains(value.substring(i, 1))) { return false; }
+    }
+    return true;
+}
+
+/// Canonical selector; only the last extension folds case.
+export fun languageSelector(pattern: String): String? {
+    if (!relativeProjectFile(pattern) || pattern.contains("\\") || pattern.contains("?") || pattern.contains("[") ||
+        pattern.contains("]") || pattern.contains("{") || pattern.contains("}") ||
+        codeUnitsOf(pattern).any((unit: Int) => unit < 32)) { return null; }
+    String extension = getExtension(pattern);
+    if (extension.length < 2 || !sourceIdentifier(extension.substring(1))) { return null; }
+    if ([".flet", ".fletx", ".fletproj", ".fleti", ".pad"].contains(extension.toLower())) { return null; }
+    String stem = pattern.substring(0, pattern.length - extension.length);
+    if (stem == "**/*") { return "*" + extension.toLower(); }
+    if (stem.contains("*") && stem != "*") {
+        Int suffix = if (stem.endsWith("/**/*")) 5 else (if (stem.endsWith("/*")) 2 else 0);
+        if (suffix == 0 || stem.substring(0, stem.length - suffix).contains("*")) { return null; }
+    }
+    return stem + extension.toLower();
+}
+
+/// `root` ends in a slash. No scoped rule applies outside it or without a project.
+export fun scopedLanguage(patterns: Map<String, String>, root: String, path: String, extension: String): String? {
+    if (root == "") { return null; }
+    String file = getFullPath(path).replace("\\", "/");
+    if (!file.startsWith(root)) { return null; }
+    String relative = file.substring(root.length);
+    if (relative.length < extension.length) { return null; }
+    String? exact = patterns.get(relative.substring(0, relative.length - extension.length) + extension);
+    if (exact != null) { return exact; }
+    var slash = lastIndexOf(relative, "/");
+    if (slash >= 0) {
+        String? direct = patterns.get(relative.substring(0, slash + 1) + "*" + extension);
+        if (direct != null) { return direct; }
+    }
+    while (slash >= 0) {
+        String? recursive = patterns.get(relative.substring(0, slash + 1) + "**/*" + extension);
+        if (recursive != null) { return recursive; }
+        slash = lastIndexOf(relative.substring(0, slash), "/");
+    }
+    return null;
+}

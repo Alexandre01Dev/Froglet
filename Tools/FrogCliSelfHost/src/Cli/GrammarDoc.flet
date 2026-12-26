@@ -47,7 +47,13 @@ export fun grammarDoc(args: CliArguments): Int {
     String root = if (extensions.length == 0) folder else project;
     if (extensions.length == 0) {
         WorkbenchLanguageEntry? entry = readLanguageEntry(combine(folder, "language.json"));
-        if (entry != null && entry.grammarPath == path) { extensions = entry.extensions; }
+        if (entry != null && entry.grammarPath == path) {
+            extensions = entry.suffixes();
+            if (entry.patterns.length > 0) {
+                for (extension in entry.extensions) { selectors.add("*" + extension); }
+                for (pattern in entry.patterns) { if (!selectors.contains(pattern)) { selectors.add(pattern); } }
+            }
+        }
     }
     FgramDetails details = FgramDetails();
     FgramReading reading = readFgram(text, path, folder, extensions, root, details);

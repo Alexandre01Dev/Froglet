@@ -12,7 +12,7 @@ import Host.InputLog.{Observation, noteInput, observeInto};
 import Hosting.FletHost.{FletHost, LanguageFinder};
 import ProjectSystem.FletModularity.{FletModularity};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
-import Workbench.Catalog.{GrammarFile, WorkbenchLanguageEntry, dataLanguages, loadGrammar, localGrammar};
+import Workbench.Catalog.{GrammarFile, WorkbenchLanguageEntry, dataLanguages, loadGrammar, localGrammar, installedFor};
 import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.Engine.{includingFolder, lowerSourceDocument};
 import Workbench.FgramReader.{FgramProblem};
@@ -106,14 +106,8 @@ export fun languageSeen(path: String, host: FletHost?, finder: LanguageFinder): 
     if (isReadByFroglet(path, host)) {
         return null;
     }
-    for (entry in finder.languagesSeenFrom(settings.projectDirectory)) {
-        for (one in entry.extensions) {
-            if (one.toLower() == extension) {
-                return LanguageSeen(entry.id, loadGrammar(entry), entry.grammarPath, true);
-            }
-        }
-    }
-    return null;
+    WorkbenchLanguageEntry? entry = installedFor(finder.languagesSeenFrom(settings.projectDirectory), settings.projectDirectory, path);
+    return if (entry == null) null else LanguageSeen(entry.id, loadGrammar(entry), entry.grammarPath, true);
 }
 
 /// Project-relative selectors, grouped by language. Keep narrower rules intact for the editor.
@@ -132,6 +126,12 @@ export fun languagesFor(path: String, finder: LanguageFinder): Map<String, List<
         for (extension in entry.extensions) {
             if (![".html", ".htm", ".css", ".moss"].contains(extension.toLower())) {
                 known.add("*" + extension);
+            }
+        }
+        for (pattern in entry.patterns) {
+            if (settings.projectDirectory == null && !pattern.startsWith("*.")) { continue; }
+            if (![".html", ".htm", ".css", ".moss"].contains(getExtension(pattern)) && !known.contains(pattern)) {
+                known.add(pattern);
             }
         }
         if (known.length > 0) {

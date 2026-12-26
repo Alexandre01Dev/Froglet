@@ -1939,6 +1939,19 @@ def check_grammars(c, frog, work):
     program.write(".froglet/languages/tale/language.json", '{"schemaVersion": 1, "id": "tale", "kind": "language", "match": {"extensions": [".tale"]}, "analyzer": "workbench", "workbench": {"grammar": "tale.fgram"}}')
     d = program.errors("inn.tale", program.tell(".froglet/languages/tale/language.json", 1))
     c.check("a language added to the project's own folder of languages: the file is checked", d == ["FLET1202"], d)
+    registry = ".froglet/languages/tale/language.json"
+    program.write(registry, json.dumps({"schemaVersion": 1, "id": "tale", "kind": "language",
+        "match": {"patterns": ["inn.TALE", "rooms/**/*.tale"]}, "analyzer": "workbench",
+        "workbench": {"grammar": "tale.fgram"}}))
+    program.tell(registry, 2)
+    known = program.client.request("froglet/languages", {}).get("result") or {}
+    match = next((e["match"] for e in known.get("languages", []) if e["id"] == "tale"), {})
+    c.check("registry patterns remain scoped in the language list",
+            match.get("extensions") == [] and set(match.get("patterns", [])) == {"inn.tale", "rooms/**/*.tale"}, match)
+    for path, claimed in (("else.tale", False), ("inn.tale", True), ("rooms/a/b.TALE", True),
+                          ("rooms2/a/b.tale", False), ("else.tale", False)):
+        result = program.client.request("froglet/documentLanguage", {"uri": program.uri(path)}).get("result")
+        c.check("installed grammar after editing its selectors: " + path, result == {"workbench": claimed}, result)
     program.client.stop()
 
     # A language installed with frog, which no project names.

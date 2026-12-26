@@ -15,7 +15,7 @@ import Text.FletSourceMap.{FletSourceMap, FletSourceMapSegment};
 import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
-import Workbench.Catalog.{WorkbenchLanguageEntry, GrammarFile, findLanguages, loadGrammar, localGrammar};
+import Workbench.Catalog.{WorkbenchLanguageEntry, GrammarFile, findLanguages, loadGrammar, localGrammar, installedFor};
 import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.Engine.{lowerSourceDocument, includingFolder};
 import Workbench.FgramReader.{FgramProblem};
@@ -101,23 +101,22 @@ export fun readLanguageDocument(args: CliArguments, file: String): LoweredDocume
     if (own != null) {
         grammar = localGrammar(settings.projectDirectory ?? "", own as String, [extension.toLower()]);
     } else {
-        List<String> claimed = [];
-        for (entry in workbenchLanguages(settings.projectDirectory)) {
-            for (each in entry.extensions) {
-                if (!claimed.contains(each)) { claimed.add(each); }
-                if (grammar == null && each.toLower() == extension.toLower()) {
-                    grammar = loadGrammar(entry);
-                    id = entry.id;
-                }
+        List<WorkbenchLanguageEntry> entries = workbenchLanguages(settings.projectDirectory);
+        WorkbenchLanguageEntry? chosen = installedFor(entries, settings.projectDirectory, path);
+        if (chosen == null) {
+            List<String> claimed = [];
+            for (entry in entries) {
+                for (each in entry.extensions) { if (!claimed.contains(each)) { claimed.add(each); } }
+                for (pattern in entry.patterns) { if (!claimed.contains(pattern)) { claimed.add(pattern); } }
             }
-        }
-        if (grammar == null) {
             claimed.sort();
             cli.eprint("error: No workbench language claims '${extension}' files (${if (claimed.length == 0) "no workbench language is installed" else "claimed: " + claimed.join(", ")})");
             cli.eprint("help: A language lives in .froglet/languages/<id>/ (language.json with \"analyzer\": \"workbench\" and its .fgram file),");
             cli.eprint("in a package's languages/ folder, or in a folder of FROGLET_LANGUAGES.");
             return null;
         }
+        grammar = loadGrammar(chosen);
+        id = chosen.id;
     }
     GrammarFile read = grammar as GrammarFile;
     LanguageDeclaration? language = read.language;

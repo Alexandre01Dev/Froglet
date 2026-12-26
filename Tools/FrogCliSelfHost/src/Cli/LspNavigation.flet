@@ -299,13 +299,15 @@ export class LspWorkspace {
         String folder = getDirectoryName(path) ?? "";
         String extension = getExtension(path).toLower();
         Bool local = this.endingsFrom(folder, false).contains(extension);
+        // Discover scoped registry selectors before choosing between a file key and a folder key.
+        Bool installed = !isReadByFroglet(path, this.host) && this.endingsFrom(folder).contains(extension);
         String group = "${folder}\n${extension}";
         String key = if (this.scopedEndings.contains(group)) path else group;
         if (this.languagesSeen.containsKey(key)) {
             return this.languagesSeen[key];
         }
         // A language is looked for only where the project, or else this frog, has one of files so named.
-        Bool isNamed = local || (!isReadByFroglet(path, this.host) && this.endingsFrom(folder).contains(extension));
+        Bool isNamed = local || installed;
         LanguageSeen? found = if (isNamed) languageSeen(path, this.host, this.finder) else null;
         this.languagesSeen[key] = found;
         return found;

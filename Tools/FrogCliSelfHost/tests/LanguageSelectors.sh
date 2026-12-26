@@ -114,5 +114,46 @@ for entry in ('"*.temp" = "../show.fgram"', 'temp = "/a.fgram"', '"a.temp" = "a/
     manifest([entry])
     run("check", "--no-cache", "--no-fix", "main.flet", error="FLET1763")
 print("ok   invalid patterns, duplicates, reserved suffixes, invalid grammar paths")
+
+# One suffix across installed languages. The extension-only entry comes first on disk.
+def install(name, grammar, **match):
+    base = ".froglet/languages/" + name + "/"
+    write(base + "language.json", json.dumps({
+        "schemaVersion": 1, "id": name, "kind": "language", "analyzer": "workbench",
+        "match": match, "workbench": {"grammar": name + ".fgram"}}))
+    write(base + name + ".fgram", grammar)
+
+manifest([])
+for name, word, match in [
+    ("base", "show", {"extensions": [".temp"]}),
+    ("direct", "direct", {"patterns": ["legacy/*.temp"]}),
+    ("exact", "exact", {"patterns": ["legacy/report.TEMP", "private/one.only"]}),
+    ("old", "old", {"patterns": ["legacy/**/*.temp"]}),
+    ("recent", "deep", {"patterns": ["legacy/current/**/*.temp"]}),
+    ("unused", "show", {"patterns": ["../*.only", "private/*/*.only", "*.flet", "private/../*.only"]}),
+]:
+    install(name, (folder / (word + ".fgram")).read_text(), **match)
+for path in ("a.temp", "legacy2/a.temp", "legacy/report.temp", "legacy/a.temp",
+             "legacy/sub/a.temp", "legacy/current/sub/a.temp", "private/one.only"):
+    assert "-5" in run("lower", path), path
+for path in ("outside.only", "private/two.only"):
+    run("lower", path, error="No workbench language")
+book = json.loads(run("doc", ".froglet/languages/exact/exact.fgram", "--json"))
+assert book["selectors"] == ["legacy/report.temp", "private/one.only"], book
+assert set(book["extensions"]) == {".temp", ".only"}, book
+manifest(['temp = "show.fgram"'])
+write("legacy/report.temp", "show 1\n")
+assert "1" in run("lower", "legacy/report.temp")
+print("ok   installed selectors, specificity, project precedence, isolation and documentation")
+
+manifest([])
+install("minic", (mini / "minic.fgram").read_text(), patterns=["math/**/*.mn"])
+write("math/nested/ops.mn", (mini / "math.monc").read_text())
+write("outside.mn", (mini / "math.monc").read_text())
+write("installed.flet", 'include "math/nested/ops.mn" as ops;\nprint(ops.increment(41));\n')
+assert run("run", "installed.flet") == "42"
+write("installed.flet", 'include "outside.mn" as ops;\nprint(ops.increment(41));\n')
+run("check", "--no-fix", "--no-cache", "installed.flet", error="FLET1280")
+print("ok   path includes use the same installed selector as lower")
 print(f"{checks} invocations passed")
 PY

@@ -76,7 +76,7 @@ import ProjectSystem.FletModularity.{FletModularity, dataLanguages, extensionOf}
 import Compilation.FletSourceSynthesis.{FletSourceSynthesis};
 import Compilation.FletExternGlueSynthesis.{FletExternGlueSynthesis};
 import Workbench.LoweredDocument.{LoweredDocument};
-import Workbench.Catalog.{WorkbenchLanguageEntry, GrammarFile, loadGrammar};
+import Workbench.Catalog.{WorkbenchLanguageEntry, GrammarFile, loadGrammar, installedFor};
 import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.Engine.{lowerSourceDocument};
 import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchCodes};
@@ -2542,7 +2542,7 @@ export class SourceModuleGraphBuilder {
             return;
         }
 
-        WorkbenchLanguageEntry? language = this.registryLanguage(extension);
+        WorkbenchLanguageEntry? language = this.registryLanguage(extension, fullPath);
         if (language != null) {
             this.resolveLanguageInclude(module, includeValue, alias, relativePath, fullPath, language as WorkbenchLanguageEntry, importedNames);
             return;
@@ -4916,15 +4916,10 @@ export class SourceModuleGraphBuilder {
         return found;
     }
 
-    fun registryLanguage(extension: String): WorkbenchLanguageEntry? {
+    fun registryLanguage(extension: String, path: String): WorkbenchLanguageEntry? {
         String wanted = extension.toLower();
         if (wanted.length == 0 || [".html", ".htm", ".css", ".moss"].contains(wanted)) { return null; }
-        for (entry in this.registryLanguages()) {
-            for (own in entry.extensions) {
-                if (own.toLower() == wanted) { return entry; }
-            }
-        }
-        return null;
+        return installedFor(this.registryLanguages(), this.projectSettings.projectDirectory, path);
     }
 
     /// WorkbenchSourceModuleProvider: a file of a language of the registry, as the module its lowering writes. The module
