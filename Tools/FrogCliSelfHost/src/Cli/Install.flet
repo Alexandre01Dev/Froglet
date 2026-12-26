@@ -29,6 +29,7 @@ import Host.Chars.{codeUnitsOf};
 import Host.FileSystem.{combine, getFullPath, getFileName, fileExists, isDirectory, separator};
 import Host.Ordinal.{orderByOrdinal};
 import Cli.CliArgs.{CliArguments};
+import Cli.ProjectManifest.{entryManifestProblem, entryProblemText};
 import Cli.Tools.{runTool};
 include std.cli as cli;
 
@@ -560,8 +561,9 @@ export class InstallProject {
     var directory: String;
     var manifest: FletProjectManifest? = null;
     var error: String = "";
+    var entryProblem: Diagnostic? = null;
 
-    init(directory: String) {
+    init(directory: String, forEntry: Bool = false) {
         this.directory = getFullPath(directory);
         String? path = FletProjectManifest.findIn(this.directory);
         if (path == null) {
@@ -569,6 +571,7 @@ export class InstallProject {
             return;
         }
         FletProjectManifestResult result = FletProjectManifestLoader.read(path, true);
+        if (forEntry) { this.entryProblem = entryManifestProblem(result); }
         this.manifest = result.manifest;
         if (result.manifest == null) {
             List<String> lines = ["The ${getFileName(path)} manifest is invalid:"];
@@ -644,14 +647,21 @@ var isSaidStale = false;
 /// or one that no longer says what the manifests do. The same rules as `frog install`: a capability nobody granted is
 /// refused. True when the compile may go on; what this frog cannot install is left for the compiler to say (FLET1730 to
 /// FLET1733). `frog check` writes nothing: it reads the project with the lock that an install would write.
-export fun installIfNeeded(args: CliArguments, root: String): Bool {
+export fun installIfNeeded(args: CliArguments, root: String, forEntry: Bool = false): Bool {
     Bool isCheck = args.command == "check";
     String lockPath = FletDependencyLock.lockPath(getFullPath(root));
     if (isCheck) {
         // `frog check --watch` comes again, and the lock may be there now.
         setOpenText(lockPath, null);
     }
-    FletProjectManifest? manifest = InstallProject(root).manifest;
+    InstallProject project = InstallProject(root, forEntry);
+    // The first evaluation already decides whether this entry is allowed. A
+    // subsequent lookup may see another project.pad, or no manifest at all.
+    if (project.entryProblem != null) {
+        cli.eprint("error: " + entryProblemText(project.entryProblem as Diagnostic));
+        return false;
+    }
+    FletProjectManifest? manifest = project.manifest;
     // A manifest that is not right is the compiler's to report, at its place.
     if (manifest == null || (manifest.package.dependencies.length == 0 && !fileExists(FletDependencyLock.lockPath(root)))) {
         return true;

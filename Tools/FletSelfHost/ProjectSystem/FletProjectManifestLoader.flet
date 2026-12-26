@@ -26,7 +26,7 @@ import ProjectSystem.FletForeignPackages.{FletForeignDependency, foreignLanguage
 import ProjectSystem.FletVersions.{FletSemanticVersion, FletVersionRange, splitText, madeOf, asciiDigits, asciiLetters, asciiLowerLetters, hasControlCharacter};
 import ProjectSystem.FletBuildSettings.{FletBuildSettings};
 import ProjectSystem.FletPackageCommands.{FletPackageCommands};
-import ProjectSystem.FletManifestSyntax.{FletManifestSyntax, FletManifestEntry, FletManifestWord};
+import ProjectSystem.FletManifestSyntax.{FletManifestSyntax, FletManifestEntry, FletManifestWord, FletManifestEvaluation};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectDependency, FletProjectStartup, FletAutoInclude, FletCapabilityRequest, FletProjectFeatureAuthorization, FletProjectForbids, FletForbid, FletForbidKind};
 import Foreign.ForeignModel.{foreignRust, foreignPython};
 import Host.Files.{readAllText, FileText};
@@ -38,6 +38,11 @@ import Host.Numbers.{tryParseInt};
 export class FletProjectManifestResult {
     var manifest: FletProjectManifest? = null;
     var diagnostics: List<Diagnostic> = [];
+    var evaluation: FletManifestEvaluation;
+
+    init() {
+        this.evaluation = FletManifestEvaluation();
+    }
 }
 
 export class FletProjectManifestLoader {
@@ -114,10 +119,11 @@ export class FletProjectManifestLoader {
     }
 
     fun load(evaluate: Bool = true): FletProjectManifestResult {
+        FletProjectManifestResult result = FletProjectManifestResult();
         // A manifest of blanks and comments only says nothing: an empty block, not the line format.
         if (!FletManifestSyntax.isEmpty(this.source)) {
             if (FletManifestSyntax.isBlock(this.source)) {
-                for (entry in FletManifestSyntax.lower(this.source, this.diagnostics, evaluate)) {
+                for (entry in FletManifestSyntax.lower(this.source, this.diagnostics, evaluate, null, result.evaluation)) {
                     this.apply(entry);
                 }
             } else {
@@ -127,11 +133,15 @@ export class FletProjectManifestLoader {
         this.lines.finish(this.diagnostics);
         this.commands.finish(this.package.capabilities);
         this.finishRegistries();
-        FletProjectManifestResult result = FletProjectManifestResult();
         List<String> api = this.finishApiModules();
         this.checkContradictions();
         if (this.diagnostics.count() > 0) {
             result.diagnostics = this.diagnostics.toArray();
+            // Even a successfully computed path cannot be used if the manifest was
+            // rejected afterwards, for example because it declares two startups.
+            if (result.evaluation.computedStartup && result.evaluation.problem == null) {
+                result.evaluation.problem = result.diagnostics[0];
+            }
             return result;
         }
         this.package.capabilities = FletCapabilities.normalize(this.package.capabilities);
