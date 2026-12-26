@@ -1,0 +1,16 @@
+start n at 6
+start even at 0
+start odd at 0
+repeat while n above 0
+    do when ( n mod 2 ) equals 0 then
+        increase even by n
+    otherwise
+        increase odd by n
+    end
+    do put n minus 1 into n
+done
+say even
+say odd
+when even above odd then
+    say even plus odd
+end

@@ -22,6 +22,53 @@ show 2 + 5 * 8
 show - 1 + 3 + 4
 ```
 
+## Translate a loop with nested branches
+
+From the repository root, translate the [countdown](../../Examples/modular/countdown/example.count)
+into [March](../../Examples/modular/countdown/march.fgram) and back:
+
+```sh
+cd Examples/modular/countdown
+frog translate example.count --to march.fgram > result.march
+frog translate result.march --to count.fgram > back.count
+frog lower example.count > original.txt
+frog lower result.march > translated.txt
+frog lower back.count > back.txt
+cmp original.txt translated.txt
+cmp original.txt back.txt
+```
+
+In [the translated program](../../Examples/modular/countdown/example.march), each loop
+instruction begins with `do`. March puts the value before the destination in `put`,
+and `equals` binds more tightly than `mod`. The parentheses preserve the parity test:
+
+```text
+repeat while n above 0
+    do when ( n mod 2 ) equals 0 then
+        increase even by n
+    otherwise
+        increase odd by n
+    end
+    do put n minus 1 into n
+done
+```
+
+The last `when` has no `otherwise`. Both programs print `12`, `9` and `21`.
+
+The placement of a repetition determines which words are repeated:
+
+| Target rule fragment | How the writer uses the argument |
+| --- | --- |
+| `"{" body:Step+ "}"` | Write one pair of braces around the ordered statements. |
+| `("do" action:Command)+` | Write `do` for each statement. `+` requires at least one; `*` also accepts an empty list. |
+| `("else" "{" no:Step+ "}")?` | Omit the entire group for an empty argument. Otherwise write one `else` block containing all its statements. |
+
+An optional or repeated group needs one labelled position. The other elements must be
+fixed literals or tokens with fixed spellings. A repeated group consumes one value per
+iteration. For example, `("do" action:Command+)+` loses the boundaries between groups;
+the writer refuses to guess how to partition the statements. A group with no label or
+several labels also fails. No prefix of the translation is printed on failure.
+
 ## What makes a form translatable?
 
 Both grammars describe their meaning in `lower` and `operators`. For instance, `Show`
@@ -57,13 +104,15 @@ of the text. Each segment has zero-based `generatedStart`, `generatedLength`,
 The generated path is `<translated>`. An operator's target spelling maps to the
 original operator; copied token text maps character by character.
 
-Translation supports direct labels, simple labelled repetitions, literal punctuation,
-single-child alternatives, token arguments and operations defined through other calls.
+Translation supports direct labels, labelled repetitions, the groups above, literal
+punctuation, single-child alternatives, token arguments and operations defined through other calls.
 It cannot infer an operation from an arbitrary quoted template, a runtime module,
 a transformed splice or embedded Froglet. It can refuse valid programs that need
 more complex grammar choices, layout, grouping or recursion than the writer supports.
-Skipped comments and original spacing are discarded. Round trips preserve the verified
-operations and lowering; they may change the spelling and layout.
+Skipped comments and original spacing are discarded. When the target skips spaces and
+newlines, the writer indents repeated statement bodies in loops, branches and blocks.
+Round trips preserve the verified operations and lowering; they may change the spelling
+and layout. For instance, `back.count` has spaces before semicolons.
 
 The Workbench entry point is `translateDocument(lowerDocument(sourceLanguage, source), targetLanguage)`
 in `Workbench.Translate`. Inspect `diagnostics` on failure and `text` and `map` on success.

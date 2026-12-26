@@ -112,4 +112,104 @@ printf '19-4' > diff.sums
 [[ $(cat diff.words) == '4<19' ]]
 "$frog" translate diff.words --to sums.fgram > back.sums
 cmp diff.sums back.sums
-echo 'translate: both round trips, core calls, operators, maps and refusals passed'
+
+# The real countdown, including a two-command loop, a nested alternative and a
+# final branch with no alternative. Only the canonical spelling needs to be stable.
+mkdir -p countdown
+cp "$root"/Examples/modular/countdown/* countdown/
+cd countdown
+"$frog" translate example.count --to march.fgram > result.march
+[[ $(cat result.march) == "$(cat example.march)" ]]
+"$frog" translate result.march --to count.fgram > back.count
+"$frog" translate back.count --to march.fgram > again.march
+cmp result.march again.march
+"$frog" translate example.march --to count.fgram > result.count
+cmp back.count result.count
+"$frog" lower example.count > original.flet.txt
+for file in result.march back.count example.march; do
+    "$frog" lower "$file" > translated.flet.txt
+    cmp original.flet.txt translated.flet.txt
+done
+
+# The two "do" markers belong to different statements. Indentation has mapped
+# segments too, and changing precedence must keep the original operator spans.
+"$frog" translate example.count --to march.fgram --map > map.json
+python3 - <<'PY'
+import json, pathlib
+text = pathlib.Path("result.march").read_text()
+source = pathlib.Path("example.count").read_text()
+at, markers, operators = 0, [], []
+for segment in json.loads(pathlib.Path("map.json").read_text())["segments"]:
+    assert segment["generatedStart"] == at
+    start, size = segment["sourceStart"], segment["sourceLength"]
+    assert 0 <= start <= start + size <= len(source)
+    before = source[start:start+size]
+    after = text[at:at+segment["generatedLength"]]
+    if segment["verbatim"]:
+        assert before == after
+    if after == "do":
+        markers.append(before.split()[0])
+    if after in ("mod", "equals", "minus"):
+        operators.append((after, before))
+    at += segment["generatedLength"]
+assert at == len(text) and markers == ["if", "set"]
+assert operators == [("mod", "%"), ("equals", "=="), ("minus", "-")]
+PY
+
+# An optional group wraps the entire argument, once. A repeated group wraps
+# each element separately. Both preserve order and support an empty slot.
+printf 'if n > 1 { show 1; show 2; } else { show n; show 0; }\n' > many.count
+"$frog" translate many.count --to march.fgram > many.march
+[[ $(cat many.march) == $'when n above 1 then\n    say 1\n    say 2\notherwise\n    say n\n    say 0\nend' ]]
+"$frog" translate many.march --to count.fgram > many-back.count
+"$frog" lower many.count > many.flet.txt
+"$frog" lower many-back.count > back.flet.txt
+cmp many.flet.txt back.flet.txt
+sed 's/action:Command)+/action:Command)*/' march.fgram > empty.fgram
+sed '/languages {/a\
+        empty = "empty.fgram"\
+        kept = "kept.fgram"
+' project.pad > changed.pad
+cp changed.pad project.pad
+printf 'repeat while 0 above 1 done' > zero.empty
+"$frog" translate zero.empty --to empty.fgram > back.empty
+cmp zero.empty back.empty
+
+refuse "missing required group 'action'" 'zero.empty:1:1' zero.empty --to march.fgram
+sed 's/negative:Command+/negative:Command/' march.fgram > one.fgram
+refuse "'negative' needs one value, got 2" 'many.count:1:1' many.count --to one.fgram
+sed 's/("otherwise" negative:Command+)?/"otherwise" negative:Command+/' march.fgram > required.fgram
+refuse "'negative' needs at least one value" 'example.count:14:1' example.count --to required.fgram
+sed 's/action:Command/action:Command+/' march.fgram > split.fgram
+refuse "cannot split 'action'" 'example.count:4:1' example.count --to split.fgram
+sed 's/action:Command)+ "done"/action:Command)+ "done"?/' march.fgram > uncounted.fgram
+refuse 'needs one labelled position' 'example.count:4:1' example.count --to uncounted.fgram
+sed 's/action:Command)+/action:Command extra:Command)+/' march.fgram > ambiguous.fgram
+refuse 'needs one labelled position' 'example.count:4:1' example.count --to ambiguous.fgram
+sed 's/ \/ Group//' march.fgram > flat.fgram
+refuse 'core.remainder' 'example.count:5:10' example.count --to flat.fgram
+
+# An earlier alternative in the loop changes the tree without changing the emitted Froglet.
+sed -e 's/Put \/ Increase/Put \/ Shadow \/ Increase/' -e '/^rules {/a\
+    Shadow = "increase" counter:NAME "by" amount:Formula
+' -e '/^lower {/a\
+    Shadow = core.statements(core.addTo(counter, amount))
+' march.fgram > shadow.fgram
+refuse 'changes the core operations at core.addTo' 'example.count:6:9' example.count --to shadow.fgram --map
+
+# Conversely, the tree matches but the source grammar preserves extra whitespace.
+cat > kept.fgram <<'GRAM'
+language kept { start = File layout = source }
+tokens {
+    skip SPACE = /[ \t\n]+/
+    keywords "fixed"
+}
+rules {
+    File = Program EOF
+    Program = "fixed"
+}
+lower { Program = core.module(core.print(1)) }
+GRAM
+printf '  fixed\n' > spaces.kept
+refuse 'changes the Froglet lowering' 'spaces.kept:1:3' spaces.kept --to march.fgram
+echo 'translate: round trips, blocks, core calls, operators, maps and refusals passed'
