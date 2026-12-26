@@ -205,16 +205,12 @@ check "listeners after invalid Future arguments, web" got expected
 sed 's/Future<Any[?]>/Future<T>/' expected > expected-vm
 "$frog" build --no-cache --bytecode invalid.flet -o invalid.fletbc > got 2>&1 && FLETVM_FILE=invalid.fletbc timeout 30 "$fletvm" > got 2>&1
 check "listeners after invalid Future arguments, FletVm" got expected-vm
-# The native and JVM backends may describe the offending type differently. Check each code and both stop counts.
-outcomes() { awk 'NF > 3 && $2 ~ /^FLET[0-9]+$/ { print $1, $2, $NF; next } { print }' "$1"; }
-outcomes expected > expected-outcomes
+# Native and JVM should match the VM's messages as well as both stop counts.
 timeout 300 "$frog" run invalid.flet > native.log 2>&1 || echo "native failed: $?" >> native.log
-outcomes native.log > got
-check "listeners after invalid Future arguments, native" got expected-outcomes
+check "listeners after invalid Future arguments, native" native.log expected-vm
 if [ -n "$java" ]; then
     "$frog" build --target jvm invalid.flet -o invalid.jar > java.log 2>&1 && timeout 30 "$java" -jar invalid.jar > java.log 2>&1 || echo "Java failed: $?" >> java.log
-    outcomes java.log > got
-    check "listeners after invalid Future arguments, Java" got expected-outcomes
+    check "listeners after invalid Future arguments, Java" java.log expected-vm
 fi
 
 if [ -n "${CSFROG:-}" ]; then
