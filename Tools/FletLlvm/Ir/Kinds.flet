@@ -195,6 +195,7 @@ export class Kinds {
     /// values (not bytes); CreateList: 1 it is never part of a cycle; CreateMap: 1 it is never part of a cycle; IsEnumVariant: 1 a value of that enum, whose tag tells its variant; JumpIfFalse: 1 always jumps, 2 never does; CopyValue, CheckType: 1 the value stays as it is.
     /// Divide, Remainder: 1 only the dividend is known nonnegative, 2 only the divisor (both: naturals).
     /// Remainder: 3 both are natural and the divisor is a positive power of two.
+    /// List.resize: 32 more when some alias can explicitly remove elements.
     var flags: List<Int> = [];
     /// What the operand stack holds at the start of each block that finds something on it, by its first instruction.
     var stacks: Map<Int, List<Int>> = {};
@@ -220,6 +221,9 @@ export class Kinds {
     /// Whether something looks, by its version, for a change of a list whose elements are in a place: a loop over it, a sort
     /// that calls the program.
     var cellWatched: List<Bool> = [];
+    /// An explicit removal can leave spare capacity for a later resize.
+    /// Resolve aliases once the final equivalence classes are known.
+    var shortened: Map<Int, Bool> = {};
     /// Whether a reference to a place goes where it is not followed: every reference to it is then a value of the runtime.
     var cellReferred: List<Bool> = [];
     /// The groups of the functions a function value can be, by function: the group a function's was merged into (itself
@@ -4111,6 +4115,9 @@ export class Kinds {
     }
 
     fun listMethod(name: String, element: Int, count: Int, argument: Int): Int {
+        if (name == "clear" || name == "truncate" || name == "remove" || name == "pop" || name == "removeAt") {
+            this.shortened[element] = true;
+        }
         if ((name == "add" || name == "push") && count == 1) {
             this.storeCell(element, argument);
             return 32;
@@ -4481,6 +4488,8 @@ export fun factsFrom(kinds: Kinds): Facts {
             builders[f] = k;
         }
     }
+    Map<Int, Bool> refill = {};
+    for (cell in kinds.shortened) { refill[kinds.find(cell)] = true; }
     List<Int> ops = module.ops;
     for (ip in 0..ops.length) {
         Int op = ops[ip];
@@ -4491,6 +4500,9 @@ export fun factsFrom(kinds: Kinds): Facts {
             Int list = kinds.lists[ip];
             if (list >= 0 && !kinds.cellBytes[kinds.find(list)]) {
                 facts.flags[ip] = 1;
+                if (op == 55 && module.constants[module.operands[ip]].text == "resize" && refill.containsKey(kinds.find(list))) {
+                    facts.flags[ip] += 32;
+                }
             }
             if (kinds.naturals[ip]) {
                 facts.flags[ip] += 16;

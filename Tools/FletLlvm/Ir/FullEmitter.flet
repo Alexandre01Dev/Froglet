@@ -7227,7 +7227,10 @@ class FullWriter {
         String text = "call void @${runs}(ptr %mod, ptr %s0, i32 ${nameRef}, ptr ${args}, i32 ${argc}, ptr %tmp, ptr %status)";
         if (!adds) {
             this.lendTop(argc + 1);
+            // Leave one-time initialization alone. A prior removal is a cost
+            // hint only; the count and capacity are always checked at runtime.
             if (method == "resize" && argc == 2 && kind == 32 && receiver.kind == 5 && receiver.type == 1 &&
+                    this.facts != null && (this.facts as Facts).flags[ip] / 32 % 2 == 1 &&
                     this.top(1).kind == 2 && this.top(0).kind == 2 && this.top(0).bits == "0" && !this.checks()) {
                 this.extendWithZeros(receiver, this.top(1).bits, text);
                 return;
@@ -10919,7 +10922,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 25 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 26 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");

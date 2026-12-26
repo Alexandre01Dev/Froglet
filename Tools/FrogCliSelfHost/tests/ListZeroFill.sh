@@ -40,6 +40,17 @@ fun test(xs: List<Int>) {
 }
 List<Int> values = [];
 test(values);
+// Both lists hold integers. Only the captured list has a removal.
+fun capture() {
+    List<Int> first = [];
+    first.resize(96, 0);
+    List<Int> xs = [9, 8, 7, 6];
+    var refill = fun() { xs.resize(4, 0); };
+    xs.pop();
+    refill();
+    print(first[95], xs[0], xs[2], xs[3]);
+}
+capture();
 List<Float> floats = [1.5];
 floats.resize(4, 2.5);
 print(floats[0], floats[3]);
@@ -47,7 +58,7 @@ FLET
 python3 -I - > "$d/expected" <<'PY'
 for n in (0, 1, 2, 15, 16, 17, 256, 511, 512, 513):
     print(n, 9 if n else 0)
-print("FLET3002 513", "0 41 0", "41", "FLET2504 511 0", "526", "131072 0", "1.5 2.5", sep="\n")
+print("FLET3002 513", "0 41 0", "41", "FLET2504 511 0", "526", "131072 0", "0 9 7 0", "1.5 2.5", sep="\n")
 PY
 for chunks in 128 1; do
     for check in 0 1; do
@@ -60,11 +71,44 @@ for chunks in 128 1; do
         if [ "$chunks" = 128 ]; then
             ir=("$d"/.frog/cache/selfhost-rt/work_refill-*/module.ll)
             if [ "$check" = 0 ]; then
-                test "$(grep -c '^zero_suffix_' "${ir[@]}")" = 1
+                test "$(grep -c '^zero_suffix_' "${ir[@]}")" = 2
                 grep -q 'call void @fletllvm_method_resize(' "${ir[@]}"
+                # The first allocation has no removal through any alias.
+                # It must keep its single runtime call with no extra guard.
+                awk '/^define / { fresh = refill = 0 }
+                     /store i64 96,/ { fresh = 1 }
+                     /^zero_suffix_/ { refill = 1 }
+                     /^}/ && fresh { if (refill) exit 1; seen++ }
+                     END { if (!seen) exit 1 }' "${ir[@]}"
             elif grep -q '^zero_suffix_' "${ir[@]}"; then exit 1; fi
         fi
     done
     cmp "$d/quota-0" "$d/quota-1"
 done
+# Only compare successful starts: earlier failures can occur before the
+# program's exception handler is installed. Exercise real failed growth.
+cat > "$d/partial.flet" <<'FLET'
+List<Int> held = [13, 14, 15, 16];
+held.pop();
+held.resize(4, 0);
+try { held.resize(65536, 0); }
+catch (e: Error) { print(e.code, held.length, held[0], held[3], held[-1]); }
+FLET
+for check in 0 1; do
+    FROG_CHECK_KINDS=$check "$frog" build --native --release --no-cache --chunks 128 \
+        "$d/partial.flet" -o "$d/partial-$check"
+done
+caught=0
+for ((at=1; at<=96; at++)); do
+    if FROGLET_FAIL_ALLOC_AT=$at "$d/partial-1" > "$d/ref" 2> "$d/ref-err" &&
+            grep -q '^FLET9030 ' "$d/ref"; then
+        FROGLET_FAIL_ALLOC_AT=$at "$d/partial-0" > "$d/actual" 2> "$d/actual-err"
+        cmp "$d/ref" "$d/actual"
+        cmp "$d/ref-err" "$d/actual-err"
+        awk 'NF != 5 || $2 < 4 || $2 >= 65536 || $3 != 13 || $4 != 0 || $5 != 0 { exit 1 }' "$d/actual"
+        caught=$((caught+1))
+        if [ "$caught" = 3 ]; then break; fi
+    fi
+done
+test "$caught" = 3
 echo 'ok   packed Int zero fill, suffix, aliases, iteration versions, effects, size errors and partial allocation'
