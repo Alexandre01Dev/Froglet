@@ -19,6 +19,7 @@ cat > "$FROG" <<'SH'
 #!/usr/bin/env bash
 set -eu
 test "$FROG_NO_CACHE" = 1
+test -z "${FROGLET_MEMORY_QUOTA:-}${FROGLET_FAIL_ALLOC_AT:-}${FROGLET_FAIL_ALLOC_ONE_IN:-}"
 mode=$2
 while [ "$1" != -o ]; do
     test "$1" != --dev
@@ -46,6 +47,7 @@ case "$1" in "$OUT/frog-next"|"$OUT/frog-next.exe") ;; *) exit 1 ;; esac
 test "$2" = "$HOME"
 test "$HOME" = "$USERPROFILE"
 test -z "${FROG_NO_CACHE:-}"
+test -z "${FROGLET_MEMORY_QUOTA:-}${FROGLET_FAIL_ALLOC_AT:-}${FROGLET_FAIL_ALLOC_ONE_IN:-}"
 name=${0##*/}
 echo "$name" >> "$LOG"
 if [ "$FAULT" = "$name" ]; then exit 17; fi
@@ -75,7 +77,7 @@ run 17 CarryRanges.sh
 test "$(tail -1 "$LOG")" = CarryRanges.sh
 run 17 ListExtrema.sh
 test "$(tail -1 "$LOG")" = ListExtrema.sh
-run 0 none
+FROGLET_MEMORY_QUOTA=1 FROGLET_FAIL_ALLOC_AT=1 FROGLET_FAIL_ALLOC_ONE_IN=1 run 0 none
 grep -qx 'release checks passed' "$work/log"
 printf '%s.sh\n' "${suites[@]}" > "$work/expected"
 grep '\.sh$' "$LOG" > "$work/actual"
