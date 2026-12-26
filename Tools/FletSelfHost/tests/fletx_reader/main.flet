@@ -79,9 +79,15 @@ export fun main(): Int {
     for (text in ["", "var title = <h1>Hi &amp; welcome</h1>;", "var icon = <svg><path d=\"M0 0\"/></svg>;",
                   "state n = 1;\r\nderived twice = n * 2;\r\neffect { print(twice); }",
                   "export fun App(): Node { return <article><Badge n={n}/></article>; }",
+                  "export fun App(x: Int): Element {\r\nstate\tn: Int = x;\r\nderived twice = (n +\r\n n);\r\neffect{ print(twice); }\r\nreturn <b>{twice}</b>;\r\n}",
+                  "fun Outer(): Node { fun Inner(): Node { state n = 2; return <i>{n}</i>; }\nreturn <Inner/>; }",
+                  "fun Plain(): Node\n{ return <span/>; }\nfun lower(): Node { return <div/>; }",
+                  "var state = 1; var derived = state; var store = state; var effect = store;",
+                  "store {}\nstore { rows: List<Int> = [1, 2], n: Int = f(3, 4);\n label: String = \"n\" }",
+                  "state text = \"a\"; derived badge = <b>{text}</b>;",
                   "store { score: Int = 0 }", "var smaller = f(x)<limit + 1;",
                   "var x = <div>{value}\n<b/></div>;", "var x = <p>{if (ready)\n<b/>}</p>;"]) {
-        proof.compare("screen.FLETX", text, true);
+        proof.compare("screen-${proof.accepted}.FLETX", text, true);
     }
     for (text in ["var bad = <script/>;", "var x = <p></i>;", "derived x = 1; x = 2;",
                   "state n = 1; var other = (n = 2);", "var number = 999999999999999999999999;",
