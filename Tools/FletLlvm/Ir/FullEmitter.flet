@@ -958,6 +958,8 @@ class FullWriter {
     var unchecked: Bool = false;
     // How the body gives its result: a fact, or -1 for the top-level code, which gives none.
     var resultFact: Int = 47;
+    // The integer returned for null by a recursive reader, or "" without a proof.
+    var nullBase: String = "";
     // The references of the body being written that are never values (virtualReferences): CreateReference's offset
     // to its store's.
     var refSites: Map<Int, Int> = {};
@@ -2643,6 +2645,8 @@ class FullWriter {
         Bool runsFor = !typed || (facts as Facts).valued[funcId];
         this.env = if (runsFor) "%env" else "null";
         this.resultFact = if (!direct) -1 else if (typed && shape[paramCount] != 0) shape[paramCount] else 47;
+        this.nullBase = if (!runsFor && paramCount == 1 && cells.length == 1 && this.paramKind[0] == 41 &&
+            this.borrowedParam[0] && this.resultFact == 2 && !this.resultFloat) this.readerBase(start, end) else "";
 
         // The code, written before the entry block, which depends on what it uses.
         List<String> unit = this.out;
@@ -4336,6 +4340,41 @@ class FullWriter {
 
     // ── Calls ──────────────────────────────────────────────────────────────────────────────────────────────────
 
+    /// A nullable object read through its fields. The only other calls are
+    /// to this same body: no invocation can replace a field that an earlier
+    /// one borrowed. The caller keeps the root alive even on failure.
+    fun readerBase(at: Int, end: Int): String {
+        Module m = this.module;
+        if (end < at + 7 || this.checks() || meetsOthers(m) || this.homes[0] != 0 ||
+            m.functions[this.function].captures.length != 0) { return ""; }
+        List<Int> ops = m.ops;
+        List<Int> a = m.operands;
+        // if (p == null) return literal; or the same arm of an if expression.
+        if (ops[at] != 3 || a[at] != 0 || ops[at + 1] != 0 || m.constants[a[at + 1]].kind != 0 ||
+            ops[at + 2] != 24 || ops[at + 3] != 32 || a[at + 3] != at + 6 ||
+            ops[at + 4] != 0 || m.constants[a[at + 4]].kind != 3) { return ""; }
+        Int ret = if (ops[at + 5] == 31) a[at + 5] else at + 5;
+        if (ret < at + 5 || ret >= end || ops[ret] != 56 || a[ret] >= 0) { return ""; }
+        for (ip in at + 6..end) {
+            if (!this.runs(ip)) { continue; }
+            if (m.given.containsKey(ip)) { return ""; }
+            Int op = ops[ip];
+            if (op == 31 || (op == 56 && a[ip] < 0)) { continue; }
+            if (op == 0 && m.constants[a[ip]].kind == 3) { continue; }
+            // Objects go only to a field read or to the reader. This also
+            // keeps the arithmetic below free of conversions and hooks.
+            if (op == 3 && ip + 1 < end && ops[ip + 1] == 38) { continue; }
+            if (op == 38 && this.flagAt(ip) > 0) {
+                if (this.kindAt(ip) == 2) { continue; }
+                if (this.kindAt(ip) % 32 == 9 && ip + 1 < end && ops[ip + 1] == 33) { continue; }
+            }
+            if (op >= 17 && op <= 19 && this.kindAt(ip) == 2) { continue; }
+            if (op == 33 && a[ip] == this.function && m.operands2[ip] == 1) { continue; }
+            return "";
+        }
+        return "${m.constants[a[at + 4]].intValue}";
+    }
+
     /// Inline just the side-effect-free return at the start of an integer
     /// recurrence. The argument has already been evaluated and checked.
     /// The other edge still makes the complete call with its usual handler.
@@ -4363,7 +4402,10 @@ class FullWriter {
             value = "${result.intValue}";
         } else if (ops[at + 4] != 3 || args[at + 4] != 0) { return null; }
         String predicate = match (cmp) { 26 => "slt", 27 => "sle", 28 => "sgt", _ => "sge" };
-        String test = this.op("icmp ${predicate} i64 ${argument}, ${limit.intValue}");
+        return this.recursiveChoice(this.op("icmp ${predicate} i64 ${argument}, ${limit.intValue}"), value, call);
+    }
+
+    fun recursiveChoice(test: String, value: String, call: String): String {
         String before = this.block;
         String recurse = this.freshLabel("recurse");
         String done = this.freshLabel("baseCase");
@@ -4443,7 +4485,8 @@ class FullWriter {
     /// Calls the direct entry of function `id` with the `count` entries at the top, each passed by its words, as its fact
     /// has them (wordTypes), and borrowed for the call; its result takes their place.
     fun emitDirectCall(id: Int, count: Int, kind: Int) {
-        this.pin();
+        Bool reader = id == this.function && this.nullBase != "";
+        if (!reader) { this.pin(); }
         List<Int> shape = this.shapeOf(id);
         Bool typed = shape.length > 0;
         String args = this.argumentWords(shape, count);
@@ -4453,6 +4496,12 @@ class FullWriter {
         List<String> types = if (fact == 60) noTexts() else this.wordTypes(fact);
         String type = resultType(types);
         String call = "call ${type} @${this.directSymbol(id)}(ptr %mod, ${if (runsFor) "ptr null, " else ""}ptr %status${args}${this.moreOf(types)})";
+        if (reader) {
+            String empty = this.op("icmp eq i64 ${this.entryAt(0).tag}, 0");
+            String value = this.recursiveChoice(empty, this.nullBase, call);
+            this.finish(1, this.given(value, fact, kind));
+            return;
+        }
         if (id == this.function && count == 1 && fact == 2 && shape[0] == 2 && !runsFor) {
             String? value = this.recursiveBase(call);
             if (value != null) {
