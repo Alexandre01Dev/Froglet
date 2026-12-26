@@ -86,7 +86,7 @@ export class FastParser {
         this.grammar = grammar;
         this.kinds = tokens.kinds;
         this.count = tokens.count();
-        this.cells.resize(this.count * 6 + 256, 0);
+        this.cells.resize(this.count * (if (grammar.nodesOnly) 2 else 6) + 256, 0);
         this.stack.resize(4096, 0);
         this.memory.resize(4, 0);
         this.safe = 4 * min(grammar.maximumDepth, grammar.maximumFrames / grammar.mostFrames);
@@ -101,6 +101,7 @@ export class FastParser {
         List<Int> table = this.grammar.table;
         List<Int> kinds = this.kinds;
         List<Int> cells = this.cells;
+        Bool nodesOnly = this.grammar.nodesOnly;
         List<Int> stack = this.stack;
         var place: Int = this.grammar.start;
         var at: Int = 0;
@@ -148,15 +149,18 @@ export class FastParser {
                             next += 1;
                         }
                         at += taken;
-                        cells[top] = mark;
-                        cells[top + 1] = at * cellPlace + code[place + 2];
-                        top += 2;
+                        Int node = code[place + 2];
+                        if (node >= 0) {
+                            cells[top] = mark;
+                            cells[top + 1] = at * cellPlace + node;
+                            top += 2;
+                        }
                         kind = kinds[at];
                         place += 6;
                         continue;
                     }
                     if (at < this.horizon) {
-                        Int end = this.recall(code[place + 5], at, top, code[place + 2] % cellRule);
+                        Int end = this.recall(code[place + 5], at, top, if (nodesOnly) 0 else code[place + 2] % cellRule);
                         if (end >= 0) {
                             top += 2;
                             at = end;
@@ -188,11 +192,13 @@ export class FastParser {
                 if (op == opToken) {
                     far = if (at > far) at else far;
                     if (kind == code[place + 1]) {
-                        if (top >= cells.length) {
-                            cells.resize(cells.length * 2, 0);
+                        if (!nodesOnly) {
+                            if (top >= cells.length) {
+                                cells.resize(cells.length * 2, 0);
+                            }
+                            cells[top] = 0 - at * cellPlace - code[place + 2];
+                            top += 1;
                         }
-                        cells[top] = 0 - at * cellPlace - code[place + 2];
-                        top += 1;
                         at += 1;
                         kind = kinds[at];
                         place += 3;
@@ -205,13 +211,24 @@ export class FastParser {
                     sp -= 4;
                     Int mark = stack[sp + 1];
                     place = stack[sp];
+                    level -= code[place - 3];
+                    Int node = code[place - 4];
+                    if (node < 0) {
+                        // A shared subtree needs a single root for recall, even when the visitor
+                        // ignores that root. Otherwise leave just the children on the stack.
+                        if (work - stack[sp + 2] <= longWork) {
+                            if (far <= mark / markToken + 1) { this.learn(place - 6, mark, far, at, top); }
+                            continue;
+                        }
+                        if (returning == 0 && wasted <= this.count) { continue; }
+                        node = code[place - 1] * cellRule;
+                    }
                     if (top + 2 >= cells.length) {
                         cells.resize(cells.length * 2, 0);
                     }
                     cells[top] = mark;
-                    cells[top + 1] = at * cellPlace + code[place - 4];
+                    cells[top + 1] = at * cellPlace + node;
                     top += 2;
-                    level -= code[place - 3];
                     if (work - stack[sp + 2] > longWork) {
                         if (returning > 0 || wasted > this.count) {
                             this.remember(code[place - 1], mark / markToken, at, top);
@@ -282,11 +299,13 @@ export class FastParser {
                     } else if (table[code[place + 1] + kind] == 0) {
                         failed = 1;
                     } else {
-                        if (top >= cells.length) {
-                            cells.resize(cells.length * 2, 0);
+                        if (!nodesOnly) {
+                            if (top >= cells.length) {
+                                cells.resize(cells.length * 2, 0);
+                            }
+                            cells[top] = 0 - at * cellPlace - code[place + 2];
+                            top += 1;
                         }
-                        cells[top] = 0 - at * cellPlace - code[place + 2];
-                        top += 1;
                         at += 1;
                         kind = kinds[at];
                     }
@@ -731,6 +750,7 @@ export class FastParser {
 
     /// Labels the element that ends at a place of the cells.
     fun labelLast(place: Int, label: Int) {
+        if (this.grammar.nodesOnly) { return; }
         var end: Int = place;
         while (this.cells[end - 1] >= 0 && this.cells[end - 1] / cellRule % cellRule == skipRule) {
             end = this.cells[end - 2] % markToken;

@@ -14,7 +14,8 @@ export const opFail = 0;
 /// The engine must read the text: something would be skipped to go on after an error.
 export const opGiveUp = 1;
 export const opAccept = 2;
-/// The row of what is known of the rule, its cell, its frames + cellRule, its first instruction, its number.
+/// The row of what is known of the rule, its cell (-1 for a transparent call), its frames + cellRule,
+/// its first instruction, its number.
 export const opCall = 3;
 export const opReturn = 4;
 /// A token of one kind: the kind, its cell.
@@ -143,8 +144,13 @@ export class CompiledGrammar {
     var nullableRules: Map<String, Bool> = {};
     var cornerRules: Map<String, Int> = {};
 
-    init(language: LanguageDeclaration, engineDepth: Int, engineFrames: Int) {
+    // A compiler visitor may need just the token ranges of selected nodes.
+    // Decide this before learning any shapes: the workbench always has its own full tables.
+    var nodesOnly: Bool = false;
+
+    init(language: LanguageDeclaration, engineDepth: Int, engineFrames: Int, transparent: List<String>? = null) {
         this.language = language;
+        this.nodesOnly = transparent != null;
         if (!language.modes.containsKey(LanguageDeclaration.defaultMode)) {
             this.isUsable = false;
             return;
@@ -168,7 +174,7 @@ export class CompiledGrammar {
             this.ruleStarts.add(0);
             this.ruleRows.add(0);
         }
-        this.writeRules();
+        this.writeRules(transparent);
         var deepest = 0;
         for (name in language.rules) {
             deepest = CompiledGrammar.deeper(deepest, this.cornerOfRule(name));
@@ -340,7 +346,7 @@ export class CompiledGrammar {
         return this.labelNumbers[name];
     }
 
-    fun writeRules() {
+    fun writeRules(transparent: List<String>?) {
         LanguageDeclaration language = this.language;
         List<Int> code = this.instructions;
         code.add(opFail);
@@ -357,7 +363,11 @@ export class CompiledGrammar {
         }
         // A call was written before its rule was.
         for (place in this.calls) {
-            code[place + 4] = this.ruleStarts[code[place + 5]];
+            Int rule = code[place + 5];
+            code[place + 4] = this.ruleStarts[rule];
+            if (transparent != null && place != this.start && transparent.indexOf(this.ruleNames[rule]) >= 0) {
+                code[place + 2] = -1;
+            }
         }
         this.calls.clear();
     }

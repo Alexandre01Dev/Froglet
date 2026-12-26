@@ -11,7 +11,9 @@ import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Text.SourceText.{SourceText};
 import Workbench.CompiledGrammar.{CompiledGrammar};
-import Workbench.FlatTree.{parseFast};
+import Workbench.FlatDocument.{expandTree};
+import Workbench.FlatTree.{FlatTree, parseFast};
+import Workbench.WorkbenchLexer.{LexedDocument};
 import Workbench.TextTools.{splitAt};
 include std.env as env;
 
@@ -130,7 +132,7 @@ fun controls(syntax: FrogletSyntax) {
     if (dumpTree(original.root, []) == dumpTree(changed, [])) { throw Error("Parity", "missed a repeated modifier"); }
 }
 
-fun checkInvalid(syntax: FrogletSyntax, input: String, list: String) {
+fun checkInvalid(syntax: FrogletSyntax, shipped: FrogletSyntax, input: String, list: String) {
     var rejected = 0;
     var deferred = 0;
     for (line in splitAt(load(list), 10)) {
@@ -139,6 +141,7 @@ fun checkInvalid(syntax: FrogletSyntax, input: String, list: String) {
         SourceText source = SourceText.from(load(input + "/" + path), path);
         var reference = SyntaxTree.parse(source);
         if (reference.diagnostics.length == 0) { throw Error("Parity", "no reference diagnostics: " + path); }
+        if (shipped.read(source) != null) { throw Error("Parity", "embedded reader lost diagnostics: " + path); }
         var tree = parseFast(syntax.vocabulary.grammar, source);
         if (tree == null) { rejected += 1; }
         else {
@@ -156,6 +159,22 @@ export fun checkCompilerNodes(grammar: CompiledGrammar, folder: String) {
     FrogletSyntax? shipped = FrogletSyntax.shipped();
     if (shipped == null) { throw Error("Parity", "could not load embedded froglet.fgram"); }
     if (shipped.read(SourceText.from("print(1)", "page.fletx")) != null) { throw Error("Parity", "wrong file type"); }
+    // Both cold and learned shapes must preserve every compiler action. A compact
+    // tree cannot be reused for highlighting, lowering or source maps.
+    var sample = SourceText.from("print(2 * 3 + 4)\n".repeat(64), "compact.flet");
+    for (pass in 0..2) {
+        FlatTree? full = parseFast(grammar, sample);
+        FlatTree? compact = parseFast(shipped.vocabulary.grammar, sample);
+        if (full == null || compact == null) { throw Error("Parity", "missing sample tree"); }
+        if (compact.root * 2 >= full.root) {
+            throw Error("Parity", "failed to omit tokens and transparent wrappers");
+        }
+        var lexed = LexedDocument();
+        if (expandTree(compact, lexed) != null || lexed.tokens.length != 0 || expandTree(full, lexed) == null) {
+            throw Error("Parity", "wrong tree used for the workbench");
+        }
+        if (!compare(shipped, sample.filePath, sample.toString())) { throw Error("Parity", "compact tree"); }
+    }
     controls(syntax);
     List<String> cases = [
         "", "strict;\n\n", "print(1 + 2 * 3 - 4)", "x = y = (a - b) / -c",
@@ -219,7 +238,8 @@ export fun checkCompilerNodes(grammar: CompiledGrammar, folder: String) {
     for (line in splitAt(load(folder + "/accepted.cases") + "\n==== ", 10)) {
         if (!line.startsWith("==== ")) { lines.add(line); continue; }
         if (name != "") {
-            if (!compare(syntax, name, lines.join("\n") + "\n")) { throw Error("Parity", "unexpected deferral: " + name); }
+            String fixture = lines.join("\n") + "\n";
+            if (!compare(syntax, name, fixture) || !compare(shipped, name, fixture)) { throw Error("Parity", "unexpected deferral: " + name); }
             accepted += 1;
         }
         name = line.substring(5);
@@ -240,11 +260,11 @@ export fun checkCompilerNodes(grammar: CompiledGrammar, folder: String) {
     }
     var chain = SourceText.from("1" + " + 1".repeat(5000), "long.flet");
     var flat = parseFast(grammar, chain);
-    if (flat == null || syntax.build(flat) == null) { throw Error("Parity", "long operator chain"); }
+    if (flat == null || syntax.build(flat) == null || shipped.read(chain) == null) { throw Error("Parity", "long operator chain"); }
     print("compiler nodes: ${cases.length} complete trees, ${accepted} grammar fixtures, ${invalidCases.length} deferrals and a long chain");
     String input = env.get("PROOF_INPUT") ?? "";
     String invalid = env.get("PROOF_INVALID") ?? "";
-    if (invalid != "") { checkInvalid(syntax, input, invalid); }
+    if (invalid != "") { checkInvalid(syntax, shipped, input, invalid); }
     String list = env.get("PROOF_NODES") ?? "";
     if (list == "") { return; }
     var made = 0;
@@ -252,7 +272,8 @@ export fun checkCompilerNodes(grammar: CompiledGrammar, folder: String) {
     for (line in splitAt(load(list), 10)) {
         String path = line.trim();
         if (path == "") { continue; }
-        if (compare(syntax, path, load(input + "/" + path))) {
+        String text = load(input + "/" + path);
+        if (compare(syntax, path, text) && compare(shipped, path, text)) {
             made += 1;
             print("built\t" + path);
         } else {

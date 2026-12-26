@@ -38,7 +38,7 @@ export class FrogletSyntax {
         if (reading == null || reading.problems.length > 0) { return null; }
         LanguageDeclaration? language = reading.declaration;
         if (language == null || language.id != "froglet" || !language.keepsLayout) { return null; }
-        CompiledGrammar grammar = CompiledGrammar(language, WorkbenchParser.maximumDepth, WorkbenchParser.maximumFrames);
+        CompiledGrammar grammar = CompiledGrammar(language, WorkbenchParser.maximumDepth, WorkbenchParser.maximumFrames, FrogletSyntax.wrappers());
         return if (grammar.isUsable) FrogletSyntax(grammar) else null;
     }
 
@@ -48,9 +48,8 @@ export class FrogletSyntax {
         return if (tree == null) null else this.build(tree);
     }
 
-    init(grammar: CompiledGrammar) {
-        this.vocabulary = FrogletVocabulary(grammar);
-        List<String> wrappers = [
+    static fun wrappers(): List<String> {
+        return [
             "Statement", "Expression", "Binary", "Operand", "Postfix", "Primary", "Suffix",
             "HeaderExpression", "HeaderBinary", "HeaderOperand", "HeaderPostfix", "HeaderPrimary", "HeaderSuffix",
             "AwaitPostfix", "AwaitedPostfix", "HeaderAwaitPostfix", "HeaderAwaitedPostfix",
@@ -62,6 +61,11 @@ export class FrogletSyntax {
             "AnnotationArguments", "PlatformAnnotation", "CodeAnnotation", "StackedAnnotations", "ModuleDeclaration",
             "ExternBlock", "ExternMember"
         ];
+    }
+
+    init(grammar: CompiledGrammar) {
+        this.vocabulary = FrogletVocabulary(grammar);
+        List<String> wrappers = FrogletSyntax.wrappers();
         for (rule in grammar.ruleNames) {
             var action = rule;
             OperatorDeclaration? op = grammar.language.operators.get(rule);

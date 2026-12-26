@@ -370,7 +370,10 @@ This is for a language that is Froglet with other words or a few more forms: `if
 `FROG_FGRAM_PARSER=1 frog check --no-cache main.flet` opts into an experimental reader for
 ordinary `.flet` entries and imports. It assembles `froglet.fgram` from the pieces embedded in
 the self-hosted compiler, builds parsing tables once per compilation pipeline and constructs
-compiler nodes from the flat tree. Local files cannot replace these pieces. Installed syntax
+compiler nodes from the flat tree. The embedded reader stores token ranges and omits the
+individual token leaves and most wrappers that have no compiler action. It retains a wrapper
+when a cached subtree needs a root. These tables are separate from the complete trees used
+for source maps, editing and lowering. Local files cannot replace these pieces. Installed syntax
 providers and `.fletx` keep their readers. A rejected input or unsupported node goes back to
 the default parser for diagnostics. The option is off by default while startup cost, memory
 and diagnostic parity are measured. `Tools/FrogCliSelfHost/tests/FrogletGrammar.sh` compares

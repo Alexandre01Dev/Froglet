@@ -26,6 +26,7 @@ fun token(grammar: CompiledGrammar, text: String, kind: Int, start: Int, end: In
 /// `lexed` belongs to this attempt only. On deferral, discard it and use the diagnostic reader.
 export fun expandTree(tree: FlatTree, lexed: LexedDocument): CstNode? {
     CompiledGrammar grammar = tree.grammar;
+    if (grammar.nodesOnly) { return null; }
     FastTokens fast = tree.tokens;
     String text = tree.source.toString();
     for (i in 0..fast.count()) {
