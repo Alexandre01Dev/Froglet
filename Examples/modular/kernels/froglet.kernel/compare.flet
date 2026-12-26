@@ -1,0 +1,18 @@
+include "inspect.flet" as kernel;
+
+/// One line per language defining an operation: `print(compare.describe([c, go], "kernel.add"));`.
+export fun describe(documents: List<String>, name: String): String {
+    List<String> lines = [];
+    for (text in documents) {
+        var language = kernel.read(text, 1);
+        var op = language.operations.get(name);
+        if (op == null) { continue; }
+        var source = op.declaration.from;
+        var body = op.declaration.lowering ?? "unknown";
+        if (source != null) {
+            body = source.file + ": " + (op.implementation?.signature ?? source.name);
+        }
+        lines.add(op.qualifiedName + " -> " + body);
+    }
+    return lines.join("\n");
+}

@@ -1,0 +1,120 @@
+include std.json as json;
+
+/// The interface implemented here. A client pins its own version: `kernel.read(text, 1)`.
+export const API_VERSION = 1;
+
+/// A grammar input, e.g. `op.declaration.parameters[0].kind` is `"Expression"`.
+export record Parameter { name: String, kind: String, optional: Bool, many: Bool }
+
+/// The exact `from` reference, e.g. `op.declaration.from?.file`.
+export record Source { file: String, name: String }
+
+/// The grammar signature and documentation, e.g. `print(op.declaration.shape, op.declaration.doc);`.
+export record Declaration {
+    name: String, library: String, shape: String, parameters: List<Parameter>, result: String?,
+    doc: String, origins: List<String>, lowering: String?, calls: List<String>?, from: Source?
+}
+
+/// An exported function input, e.g. `load.parameters[0].type` is `"Pointer<Int>"` in mini-C.
+export record Argument { name: String, type: String? }
+
+/// The referenced export, e.g. `print(op.implementation?.signature);`.
+export record Implementation {
+    name: String, signature: String, parameters: List<Argument>, result: String?,
+    declaredAvailability: List<String>?
+}
+
+/// Evidence for one file, e.g. `c.libraries["froglet.kernel/pointer.flet"].types`.
+export record Library {
+    file: String, names: List<String>, inspected: Bool, types: List<String>,
+    functions: List<Implementation>, declaredAvailability: List<String>?
+}
+
+/// A declaration and its matching export, if known. Example: `c.operations["kernel.add"]`.
+export record Operation {
+    qualifiedName: String, declaration: Declaration, implementation: Implementation?
+}
+
+/// One independent snapshot, e.g. `var c = kernel.read(minicJson, 1); print(c.types);`.
+export record Language {
+    language: String, version: String, doc: String, types: List<String>, compilerTargets: List<String>,
+    libraries: Map<String, Library>, operations: Map<String, Operation>
+}
+
+record Document {
+    language: String, version: String, doc: String, types: List<String>, compilerTargets: List<String>,
+    libraries: List<Library>, operations: List<Declaration>
+}
+
+fun document(text: String): Document {
+    Json? root = json.tryParse(text);
+    if (root == null || !root.isObject) { throw Error("KernelDocument", "Expected a grammar document object."); }
+    Json? format = root.get("format");
+    if (format == null || !format.isString || format.text != "frog-grammar-doc/1") {
+        String found = if (format == null || !format.isString) "missing or invalid format" else format.text;
+        throw Error("KernelFormat", "Expected frog-grammar-doc/1; received ${found}.");
+    }
+    try { return json.decode<Document>(root); }
+    catch (e: Error) { throw Error("KernelDocument", e.message); }
+}
+
+fun collision(name: String): Error {
+    return Error("KernelCollision", "Duplicate kernel entry '${name}'.");
+}
+
+/// Read `frog doc --json` as data. Example: `var add = kernel.read(text, 1).operations["kernel.add"];`.
+export fun read(text: String, apiVersion: Int): Language {
+    if (apiVersion != API_VERSION) {
+        throw Error("KernelVersion", "Requested froglet.kernel/${apiVersion}; expected froglet.kernel/${API_VERSION}.");
+    }
+    Document page = document(text);
+    if (page.language == "") { throw Error("KernelDocument", "Missing language name."); }
+    Map<String, Library> libraries = {};
+    Map<String, Map<String, Implementation>> exports = {};
+    for (library in page.libraries) {
+        if (library.file == "") { throw Error("KernelDocument", "Missing library path."); }
+        if (libraries.containsKey(library.file)) { throw collision(library.file); }
+        libraries[library.file] = library;
+        Map<String, Implementation> functions = {};
+        for (fn in library.functions) {
+            if (functions.containsKey(fn.name)) { throw collision(library.file + ":" + fn.name); }
+            functions[fn.name] = fn;
+        }
+        exports[library.file] = functions;
+    }
+    Map<String, Operation> operations = {};
+    for (entry in page.operations) {
+        String qualified = page.language + "." + entry.name;
+        if (operations.containsKey(entry.name)) { throw collision(qualified); }
+        String prefix = entry.library + ".";
+        if (entry.library == "" || !entry.name.startsWith(prefix) || entry.name == prefix ||
+            entry.name.substring(prefix.length).contains(".")) {
+            throw Error("KernelDocument", "Invalid operation name '${entry.name}' in '${entry.library}'.");
+        }
+        Implementation? implementation = null;
+        Source? source = entry.from;
+        if (source != null) {
+            if (!libraries.containsKey(source.file) || !libraries[source.file].names.contains(source.name)) {
+                throw Error("KernelDocument", "Unknown reference '${source.file}:${source.name}' for '${qualified}'.");
+            }
+            // A foreign or uninspected module can have a requested name without a signature.
+            implementation = exports[source.file].get(source.name);
+        }
+        operations[entry.name] = Operation(qualifiedName: qualified, declaration: entry, implementation: implementation);
+    }
+    return Language(language: page.language, version: page.version, doc: page.doc, types: page.types,
+                    compilerTargets: page.compilerTargets, libraries: libraries, operations: operations);
+}
+
+/// Index several languages together: `kernel.index([c, go])["minigo.kernel.load"]`.
+export fun index(languages: List<Language>): Map<String, Operation> {
+    Map<String, Operation> entries = {};
+    for (language in languages) {
+        for (name in language.operations) {
+            Operation op = language.operations[name];
+            if (entries.containsKey(op.qualifiedName)) { throw collision(op.qualifiedName); }
+            entries[op.qualifiedName] = op;
+        }
+    }
+    return entries;
+}
