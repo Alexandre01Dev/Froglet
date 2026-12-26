@@ -2676,7 +2676,7 @@ class FullWriter {
             }
         }
         if (runsFor || paramCount != 1 || cells.length != 1 || this.paramKind[0] != 2 ||
-            this.resultFact != 2 || !this.borrowedParam[0] || this.resultFloat || !this.emitRecurrence(start, end)) {
+            this.resultFact != 2 || !this.borrowedParam[0] || this.resultFloat || !this.emitRecurrence(start, end, unit)) {
             this.emitCode(flow, start, end);
         }
         if (this.usesDead) {
@@ -4531,12 +4531,100 @@ class FullWriter {
         return this.op("phi i64 [ ${value}, %${before} ], [ ${result}, %${success} ]");
     }
 
+    // On short inputs a jump test in front of the checked loop can cost
+    // more than it saves. Keep at most 128 bytes of small verified answers.
+    // A table belongs to its function's unit, including on a worker.
+    fun initialTerms(unit: List<String>, k: Int, a: Int, b: Int, first: Int, identity: Bool, fixed: Int): Bool {
+        if (first > 9223372036854775807 - 32) { return false; }
+        List<Int> window = kitSeedsOf(k, first, identity, fixed);
+        for (v in window) {
+            if (v < -2147483648 || v > 2147483647) { return false; }
+        }
+        List<String> values = [];
+        for (i in 0..32) {
+            // Both inputs fit i32, so the checked operation always fits i64.
+            Int next = kitAdvance(window, a, b);
+            if (next < -2147483648 || next > 2147483647) { break; }
+            values.add("i32 ${next}");
+        }
+        if (values.length < 16) { return false; }
+        String table = "@terms_${this.directSymbol(this.function)}";
+        unit.add("${table} = private constant [${values.length} x i32] [${values.join(", ")}]");
+        this.line("%early = icmp slt i64 %p0.0, ${first + values.length}");
+        this.line("br i1 %early, label %lookup, label %large");
+        this.label("lookup");
+        this.line("%offset = sub nsw i64 %p0.0, ${first}");
+        this.line("%address = getelementptr inbounds i32, ptr ${table}, i64 %offset");
+        this.line("%short = load i32, ptr %address");
+        this.line("%term = sext i32 %short to i64");
+        this.line("ret i64 %term");
+        this.label("large");
+        return true;
+    }
+
+    // A block of `jump` steps is one dot product against x^(jump+k-1)
+    // modulo x^k - a*x^(k-1) - b. Certify the original arithmetic and
+    // every partial product and sum on a bounded interval before emitting.
+    // Outside it the original checked loop still reports the source error.
+    fun kitamasa(k: Int, a: Int, b: Int, first: Int, identity: Bool, fixed: Int, jump: Int): Bool {
+        if (k < 2 || first > 9223372036854775807 - (jump - 1)) { return false; }
+        List<Int> window = kitSeedsOf(k, first, identity, fixed);
+        List<Int> residual = kitSeedsOf(k, first, identity, fixed);
+        List<Int> p = [];
+        var good = 0;
+        try {
+            p = kitPower(k, a, b, jump + k - 1);
+            for (step in 1..385) {
+                if (first > 9223372036854775807 - (step - 1)) { break; }
+                Int expected = kitAdvance(window, a, b);
+                if (step < jump) { continue; }
+                if (step > jump) { kitAdvance(residual, a, b); }
+                if (kitDot(p, residual) != expected) { return false; }
+                good = step;
+            }
+        } catch (e: Error) {
+            if (e.code != "FLET2003") { throw e; }
+        }
+        if (good < jump + 8) { return false; }
+        Int lower = first + (jump - 1);
+        Int upper = first + (good - 1);
+        List<Int> seeds = kitSeedsOf(k, first, identity, fixed);
+        this.line("%klo = icmp sge i64 %p0.0, ${lower}");
+        this.line("%khi = icmp sle i64 %p0.0, ${upper}");
+        this.line("%ksafe = and i1 %klo, %khi");
+        String origin = this.block;
+        this.line("br i1 %ksafe, label %kloop, label %recurrence");
+        this.label("kloop");
+        this.line("%ki = phi i64 [ ${lower}, %${origin} ], [ %knext, %kstep ]");
+        for (i in 0..k) {
+            String next = if (i == k - 1) "%ksum" else "%kv${i + 1}";
+            this.line("%kv${i} = phi i64 [ ${seeds[i]}, %${origin} ], [ ${next}, %kstep ]");
+        }
+        this.line("%kend = icmp eq i64 %ki, %p0.0");
+        this.line("br i1 %kend, label %kdot, label %kstep");
+        this.label("kstep");
+        String op = if (a == 1 && b == 1) "add" else "sub";
+        String terms = if (a == -1) "%kv0, %kv${k - 1}" else "%kv${k - 1}, %kv0";
+        this.line("%ksum = ${op} nsw i64 ${terms}");
+        this.line("%knext = add nsw i64 %ki, 1");
+        this.line("br label %kloop");
+        this.label("kdot");
+        var sum = "0";
+        for (i in 0..k) {
+            this.line("%km${i} = mul nsw i64 %kv${i}, ${p[i]}");
+            this.line("%ka${i} = add nsw i64 ${sum}, %km${i}");
+            sum = "%ka${i}";
+        }
+        this.line("ret i64 ${sum}");
+        return true;
+    }
+
     /// A closed integer recurrence with one immediate predecessor and one
     /// bounded lag. Every index up to the request is needed, and repeated
     /// evaluations have no observable effects. Keep the last few results in
     /// registers. Reject the entire rewrite before emitting any instructions
     /// if either return or call needs a runtime check.
-    fun emitRecurrence(at: Int, end: Int): Bool {
+    fun emitRecurrence(at: Int, end: Int, unit: List<String>): Bool {
         Module m = this.module;
         if (end < at + 16 || this.checks() || this.homes[0] != 0 ||
             m.functions[this.function].captures.length != 0) { return false; }
@@ -4568,15 +4656,30 @@ class FullWriter {
         Int first = limit.intValue + (if (cmp == 27) 1 else 0);
         String baseValue = if (identity) "%p0.0" else "${m.constants[a[at + 4]].intValue}";
         String base = this.op("icmp slt i64 %p0.0, ${first}");
-        this.line("br i1 ${base}, label %initial, label %recurrence");
+        // Smaller blocks cover more of a rapidly growing sequence. Even for
+        // slower growth only a bounded, fully verified prefix may use a jump.
+        Int fixed = if (identity) 0 else m.constants[a[at + 4]].intValue;
+        Bool candidate = combine != 19 && lag >= 2 && (identity || fixed != 0);
+        this.line("br i1 ${base}, label %initial, label %${if (candidate) "kcheck" else "recurrence"}");
         this.label("initial");
         this.line("ret i64 ${baseValue}");
+        var origin = "start";
+        if (candidate) {
+            this.label("kcheck");
+            Int recent = if (combine == 18 && left != 1) -1 else 1;
+            Int old = if (combine == 18 && left == 1) -1 else 1;
+            Int jump = if (old < 0) 128 else if (lag == 2) 32 else 64;
+            origin = if (this.initialTerms(unit, lag, recent, old, first, identity, fixed)) "large" else "kcheck";
+            if (!this.kitamasa(lag, recent, old, first, identity, fixed, jump)) {
+                this.line("br label %recurrence");
+            }
+        }
         this.label("recurrence");
-        this.line("%index = phi i64 [ ${first}, %start ], [ %successor, %advance ]");
+        this.line("%index = phi i64 [ ${first}, %${origin} ], [ %successor, %advance ]");
         for (i in 1..lag + 1) {
             String seed = if (identity) "${first - i}" else baseValue;
             String shifted = if (i == 1) "%combined" else "%past${i - 1}";
-            this.line("%past${i} = phi i64 [ ${seed}, %start ], [ ${shifted}, %advance ]");
+            this.line("%past${i} = phi i64 [ ${seed}, %${origin} ], [ ${shifted}, %advance ]");
         }
         // The only possible error is the checked arithmetic at the original
         // expression. The lag bounds above prove both subtractions fit.
@@ -9532,7 +9635,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 19 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 20 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");
@@ -9844,4 +9947,59 @@ export fun functionUnitIr(module: Module, name: String, table: UnitRefs, functio
         u.add(line);
     }
     return u.join("\n");
+}
+
+// Coefficients in ascending powers: x^k = a*x^(k-1) + b.
+fun kitZeros(count: Int): List<Int> {
+    List<Int> v = [];
+    for (i in 0..count) { v.add(0); }
+    return v;
+}
+
+fun kitPower(k: Int, a: Int, b: Int, exponent: Int): List<Int> {
+    List<Int> p = kitZeros(k);
+    p[0] = 1;
+    var bit = 1;
+    while (bit <= exponent / 2) { bit *= 2; }
+    while (bit > 0) {
+        List<Int> q = kitZeros(2 * k);
+        Int odd = exponent / bit % 2;
+        for (i in 0..k) {
+            for (j in 0..k) {
+                Int d = i + j + odd;
+                q[d] = q[d] + p[i] * p[j];
+            }
+        }
+        var d = 2 * k - 1;
+        while (d >= k) {
+            q[d - 1] = q[d - 1] + a * q[d];
+            q[d - k] = q[d - k] + b * q[d];
+            d -= 1;
+        }
+        for (i in 0..k) { p[i] = q[i]; }
+        bit = bit / 2;
+    }
+    return p;
+}
+
+fun kitDot(p: List<Int>, seeds: List<Int>): Int {
+    var sum = 0;
+    for (i in 0..p.length) { sum += p[i] * seeds[i]; }
+    return sum;
+}
+
+fun kitAdvance(v: List<Int>, a: Int, b: Int): Int {
+    Int k = v.length;
+    Int old = v[0];
+    Int recent = v[k - 1];
+    Int next = if (a == -1) old - recent else if (b == -1) recent - old else old + recent;
+    for (i in 1..k) { v[i - 1] = v[i]; }
+    v[k - 1] = next;
+    return next;
+}
+
+fun kitSeedsOf(k: Int, first: Int, identity: Bool, fixed: Int): List<Int> {
+    List<Int> v = [];
+    for (i in 0..k) { v.add(if (identity) first - k + i else fixed); }
+    return v;
 }
