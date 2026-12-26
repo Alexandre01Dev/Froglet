@@ -1,0 +1,46 @@
+// The compiler and page writer use the same reader. Never load a project's grammar
+// under the name of the bundled one. Keep only the declaration between requests.
+import Host.Files.{environmentVariable};
+import Moss.MossParser.{mossParse};
+import Moss.MossSyntax.{MossFile};
+import Moss.MossText.{MossDiagnosticBag};
+import Moss.MossTree.{mossFileFromCst};
+import Text.SourceText.{SourceText};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.Engine.{sourceTables};
+import Workbench.FgramAssembler.{shippedGrammar};
+import Workbench.FgramReader.{FgramReading};
+import Workbench.FlatDocument.{expandTree};
+import Workbench.FlatTree.{FlatTree, parseFast};
+import Workbench.WorkbenchLexer.{LexedDocument};
+import Workbench.WorkbenchParser.{CstNode};
+
+LanguageDeclaration? bundled = null;
+
+/// A separate entry for differential tests: null is a deferral, never a successful read.
+export fun readMossGrammar(source: SourceText): MossFile? {
+    LanguageDeclaration? language = bundled;
+    if (language == null) {
+        FgramReading? reading = shippedGrammar("moss.fgram", [".moss"]);
+        if (reading == null || reading.problems.length > 0) { return null; }
+        language = reading.declaration;
+        if (language == null || language.id != "moss" || !language.keepsLayout) { return null; }
+        bundled = language;
+    }
+    FlatTree? flat = parseFast(sourceTables(language), source);
+    if (flat == null) { return null; }
+    LexedDocument document = LexedDocument();
+    CstNode? root = expandTree(flat, document);
+    if (root == null) { return null; }
+    return mossFileFromCst(root, document.tokens, source);
+}
+
+/// Only a complete tree can bypass the diagnostic reader. Resolution, module generation
+/// and CSS emission share their existing code in both modes.
+export fun readMoss(source: SourceText, diagnostics: MossDiagnosticBag): MossFile {
+    if (environmentVariable("FROG_FGRAM_MOSS") == "1") {
+        MossFile? file = readMossGrammar(source);
+        if (file != null) { return file; }
+    }
+    return mossParse(source, diagnostics);
+}

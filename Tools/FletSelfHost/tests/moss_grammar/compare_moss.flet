@@ -6,6 +6,10 @@ import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Text.FletSourceMap.{FletSourceMap, FletSourceMapSegment};
 import Moss.MossParser.{mossParse};
+import Moss.MossTree.{mossFileFromCst};
+import Moss.MossReader.{readMossGrammar};
+import Moss.MossResolver.{mossResolve};
+import Moss.MossCss.{mossCss};
 import Moss.MossSyntax.{MossFile};
 import Moss.MossText.{MossDiagnosticBag, MossDiagnostic};
 import Workbench.Catalog.{localGrammar, GrammarFile};
@@ -18,7 +22,7 @@ import Workbench.TextTools.{splitAt};
 import Workbench.WorkbenchBinder.{WorkbenchDefinition};
 import Workbench.WorkbenchEditor.{nodesOf, symbolsOf, WorkbenchSymbol, expectedAt, completionsAt, WorkbenchCompletion, definitionAt, nameHover};
 import Workbench.WorkbenchLexer.{WorkbenchLexer, WorkbenchDiagnostic, WorkbenchToken, LexedDocument};
-import Workbench.WorkbenchParser.{WorkbenchParser, CstNode, ExpectedTerminal};
+import Workbench.WorkbenchParser.{WorkbenchParser, CstNode, CstElement, ExpectedTerminal};
 include std.env as env;
 
 fun load(path: String): String {
@@ -34,6 +38,22 @@ fun grammar(folder: String, name: String): LanguageDeclaration {
 }
 
 fun place(span: TextSpan): String { return "${span.start}+${span.length}"; }
+
+fun compareCss(file: MossFile, built: MossFile) {
+    MossDiagnosticBag before = MossDiagnosticBag();
+    MossDiagnosticBag after = MossDiagnosticBag();
+    String expected = mossCss(mossResolve(file, before));
+    String actual = mossCss(mossResolve(built, after));
+    if (expected != actual) { throw Error("CSS", "emitted style sheets differ"); }
+    if (before.count() != after.count()) { throw Error("Resolver", "diagnostic counts differ"); }
+    for (i in 0..before.count()) {
+        MossDiagnostic a = before.items[i];
+        MossDiagnostic b = after.items[i];
+        if (a.code != b.code || a.message != b.message || a.help != b.help || a.isError != b.isError || place(a.span) != place(b.span)) {
+            throw Error("Resolver", "diagnostic ${i}: expected ${a.code} at ${place(a.span)}, got ${b.code} at ${place(b.span)}");
+        }
+    }
+}
 
 fun checkText(document: LoweredDocument) {
     if (document.froglet != document.source.toString()) { throw Error("Text", "lowered text differs"); }
@@ -69,7 +89,9 @@ class Proof {
         MossFile file = mossParse(source, problems);
         LoweredDocument document = lowerDocument(this.language, source);
         FlatTree? fast = parseFast(this.fast, source);
+        MossFile? shipped = readMossGrammar(source);
         if (problems.hasErrors()) {
+            if (shipped != null) { throw Error("Refusal", "embedded reader lost a diagnostic"); }
             MossDiagnostic first = problems.items[0];
             String diagnostic = first.code + " at " + place(first.span) + ": " + first.message;
             if (expected == "=" || document.diagnostics.length == 0 || fast != null) {
@@ -96,6 +118,17 @@ class Proof {
         Compare compare = Compare(source, document.tokens);
         Int count = compare.lexing();
         compare.file(root, file);
+        MossFile? built = mossFileFromCst(root, document.tokens, source);
+        if (built == null) { throw Error("Tree", "could not build Moss syntax from a clean parse"); }
+        Compare direct = Compare(source, document.tokens);
+        direct.file(root, built);
+        if (direct.nodes != compare.nodes) { throw Error("Tree", "Moss node counts differ"); }
+        compareCss(file, built);
+        if (shipped == null) { throw Error("Tree", "embedded reader deferred a clean sheet"); }
+        Compare embedded = Compare(source, document.tokens);
+        embedded.file(root, shipped);
+        if (embedded.nodes != direct.nodes) { throw Error("Tree", "embedded node count differs"); }
+        compareCss(file, shipped);
         if (fast == null) { throw Error("Fast", "compiled grammar deferred"); }
         // Contextual words are coloured during parsing. Compare token types before that step.
         List<WorkbenchDiagnostic> errors = [];
@@ -131,6 +164,29 @@ class Proof {
             name = line.substring(5);
             lines = List<String>();
         }
+    }
+}
+
+fun treeRefusals(language: LanguageDeclaration) {
+    SourceText source = SourceText.from("style a extends b {}");
+    LoweredDocument document = lowerDocument(language, source);
+    CstNode root = document.root as CstNode;
+    CstNode item = root.labeledElements("items")[0].node as CstNode;
+    CstNode style = item.children[0].node as CstNode;
+    CstElement parent = style.labeledElements("parent")[0];
+    parent.label = "name";
+    if (mossFileFromCst(root, document.tokens, source) != null) { throw Error("Tree", "accepted two style names"); }
+    parent.label = null;
+    if (mossFileFromCst(root, document.tokens, source) != null) { throw Error("Tree", "lost a parent"); }
+    parent.label = "parent";
+    if (mossFileFromCst(root, [], source) != null) { throw Error("Tree", "accepted missing tokens"); }
+    style.isError = true;
+    if (mossFileFromCst(root, document.tokens, source) != null) { throw Error("Tree", "accepted a recovered node"); }
+
+    SourceText deep = SourceText.from("style x { width: " + "1 + ".repeat(150) + "1 }");
+    LoweredDocument chain = lowerDocument(language, deep);
+    if (!chain.isClean() || mossFileFromCst(chain.root as CstNode, chain.tokens, deep) != null) {
+        throw Error("Tree", "expected a clean parse and a deferred deep tree");
     }
 }
 
@@ -200,6 +256,7 @@ fun main(): Int {
     print("Moss and both grammar engines: ${proof.tokens} tokens, ${proof.nodes} nodes, ${proof.failures} failures");
     if (proof.failures != 0 || files == 0 || accepted == 0 || refused == 0) { return 1; }
     numericRange(proof);
+    treeRefusals(language);
     editor(language);
     palette();
     return 0;
