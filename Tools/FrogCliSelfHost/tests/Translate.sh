@@ -425,4 +425,65 @@ for definition in 'triple ( x ) = x * 3' 'triple ( n ) = n + 3' 'triple ( n k ) 
 done
 printf 'define triple ( n ) = n * 3\napply 14 2 to triple\n' > formula/extra.formula
 refuse "'input' needs one value, got 2" 'extra.formula:2:1' formula/extra.formula --to scale.fgram
-echo 'translate: round trips, comments, functions, blocks, grouped labels, core calls, operators, maps and refusals passed'
+
+# The two operation declarations resolve fraction.flet from different folders.
+# The input and result also live in different folders, so even the generated aliases differ.
+mkdir -p ../division
+cp -R "$root"/Examples/modular/division/* ../division/
+cd ../division
+"$frog" translate symbolic/example.calc --to parts.fgram > result.parts
+[[ $(cat result.parts) == 'out of 2 take 5' ]]
+"$frog" translate result.parts --to symbolic.fgram > symbolic/back.calc
+[[ $(cat symbolic/back.calc) == '5 / 2' ]]
+"$frog" lower symbolic/example.calc > original.txt
+"$frog" lower symbolic/back.calc > back.txt
+cmp original.txt back.txt
+"$frog" lower result.parts > parts.txt
+[[ $(cat original.txt) == $'print(__from____fraction.divide(5, 2));\ninclude "../fraction.flet" as __from____fraction;' ]]
+[[ $(cat parts.txt) == $'print(__from_fraction.divide(5, 2));\ninclude "fraction.flet" as __from_fraction;' ]]
+"$frog" translate symbolic/example.calc --to parts.fgram --map > map.json
+python3 - <<'PY'
+import json, pathlib
+source = pathlib.Path("symbolic/example.calc").read_text()
+text = pathlib.Path("result.parts").read_text()
+copied = []
+for s in json.loads(pathlib.Path("map.json").read_text())["segments"]:
+    if s["verbatim"]:
+        before = source[s["sourceStart"]:][:s["sourceLength"]]
+        after = text[s["generatedStart"]:][:s["generatedLength"]]
+        assert before == after
+        copied.append(after)
+assert copied == ["2", "5"]
+PY
+
+# Same function name and identical file contents do not identify a module.
+mkdir -p other
+cp fraction.flet other/
+sed 's|from "fraction.flet"|from "other/fraction.flet"|' symbolic.fgram > other.fgram
+refuse 'no matching form for math.divide' 'result.parts:1:1' result.parts --to other.fgram --map
+refuse 'no matching form for math.divide' 'result.parts:1:1' result.parts --to integer.fgram
+# Changing a parameter kind can leave the generated call byte-for-byte identical.
+sed 's/a: Expression/a: Name/' symbolic.fgram > changed.fgram
+refuse 'no matching form for math.divide' 'result.parts:1:1' result.parts --to changed.fgram
+
+# The writer finds Share, but the first alternative reads a call to another module.
+sed -e 's/value:Share/value:Choice/' -e '/^rules {/a\
+    Choice = Wrong / Share\
+    Wrong = "out" "of" total:NUMBER "take" amount:NUMBER
+' -e '/^lower {/a\
+    Wrong = other.divide(amount, total)
+' parts.fgram > shadow.fgram
+echo 'operations other { divide(a: Expression, b: Expression): Expression = from "other/fraction.flet" }' >> shadow.fgram
+refuse 'changes the core operations at math.divide' 'symbolic/example.calc:1:1' symbolic/example.calc --to shadow.fgram --map
+
+# Matching the exact same module and tree still requires the whole lowering to agree.
+sed -e 's/start = Page/start = Wrapper layout = source/' -e '/^rules {/a\
+    Wrapper = Page EOF
+' -e 's/Page = value:Share EOF/Page = value:Share/' parts.fgram > padded.fgram
+sed '/parts = /a\
+        padded = "padded.fgram"
+' project.pad > new.pad
+cp new.pad project.pad
+printf '  out of 2 take 5\n' > leading.padded
+refuse 'changes the Froglet lowering' 'leading.padded:1:3' leading.padded --to symbolic.fgram
+echo 'translate: round trips, comments, functions, blocks, grouped labels, core calls, local modules, operators, maps and refusals passed'

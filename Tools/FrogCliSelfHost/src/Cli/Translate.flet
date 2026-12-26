@@ -7,6 +7,7 @@ import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Workbench.Catalog.{GrammarFile, localGrammar};
 import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.Engine.{includingFolder};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.Translate.{Translation, translateDocument};
 import Workbench.WorkbenchLexer.{WorkbenchDiagnostic};
@@ -34,7 +35,7 @@ export fun runTranslate(args: CliArguments): Int {
         printGrammarProblems(grammar, path);
         return 1;
     }
-    Translation translated = translateDocument(source, language);
+    Translation translated = translateDocument(source, language, includingFolder(source.source));
     String? text = translated.text;
     if (text == null) {
         List<Diagnostic> shown = [];

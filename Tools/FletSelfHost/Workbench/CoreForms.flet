@@ -1,6 +1,6 @@
 // A lowering before its core operations become Froglet text. A pattern has label leaves;
 // a file has token leaves. Parameter boundaries matter, even for empty and repeated arguments.
-import Workbench.Declaration.{LanguageDeclaration, Template, SplicePart, TextPart, OperationCall, OperationDeclaration, OperationArgument, OperationParameter, RuleDeclaration, TokenDeclaration, SequenceExpression, RepeatExpression, LabeledExpression, LiteralExpression, ReferenceExpression, GrammarExpression};
+import Workbench.Declaration.{LanguageDeclaration, Template, SplicePart, TextPart, ModulePart, OperationCall, OperationDeclaration, OperationArgument, OperationParameter, RuleDeclaration, TokenDeclaration, SequenceExpression, RepeatExpression, LabeledExpression, LiteralExpression, ReferenceExpression, GrammarExpression};
 import Workbench.FgramSource.{FgramSource};
 import Workbench.Operations.{Operations, CallPlace};
 import Workbench.LoweredDocument.{LoweredDocument};
@@ -62,10 +62,14 @@ export class CoreForms {
     // A direct tree may reuse a captured name. Translation still requires
     // one occurrence per label so that the inverse is unambiguous.
     var reuseToken: Bool = false;
+    // Only the translator can compare two calls to the same external function.
+    var allowModules: Bool;
+    var hasModules: Bool = false;
     var steps: Int = 0;
 
-    init(language: LanguageDeclaration) {
+    init(language: LanguageDeclaration, allowModules: Bool = false) {
         this.language = language;
+        this.allowModules = allowModules;
         // The assembler has already checked these calls. Reuse its parameter order and treatment of bare calls.
         this.operations = Operations(fun(file: FgramSource, line: Int, message: String, at: Int): Void {},
             fun(path: List<String>): Bool => false, fun(template: Template, place: CallPlace): Void {});
@@ -134,7 +138,19 @@ export class CoreForms {
         }
         if (call.library == "core") { return term; }
         OperationCall? body = declaration.body.call;
-        if (body == null) { return null; }
+        if (body == null) {
+            if (!this.allowModules || declaration.aliasOf != null || declaration.body.parts.length == 0) { return null; }
+            if (declaration.body.parts[0] is ModulePart module) {
+                // Other suffixes can select a different language in another project.
+                if (!module.path.endsWith(".flet")) { return null; }
+                this.hasModules = true;
+                // The assembler resolved this path relative to the declaring piece.
+                // Preserve both it and the calling convention through fill and mismatch.
+                term.text = declaration.fullSignature() + "\n" + module.path;
+                return term;
+            }
+            return null;
+        }
         CallPlace own = CallPlace(call.fullName(), declaration.source, 0);
         own.parameters = declaration.parameters;
         return this.follow(body, own, bound, depth + 1);

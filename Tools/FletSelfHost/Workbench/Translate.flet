@@ -12,6 +12,7 @@ import Text.FletSourceMap.{FletSourceMap, FletSourceMapSegment};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Host.StringBuilder.{StringBuilder};
+import Host.FileSystem.{getDirectoryName};
 import Host.Chars.{codeUnitsOf};
 
 /// `translateDocument(source, target).text` is null on any error. Diagnostics refer to the author's file.
@@ -68,7 +69,7 @@ class Writer {
 
     init(language: LanguageDeclaration, root: CoreTerm, limit: Int) {
         this.language = language;
-        this.forms = CoreForms(language);
+        this.forms = CoreForms(language, true);
         this.failed = root;
         this.deepest = -1;
         this.remaining = limit;
@@ -487,14 +488,15 @@ fun differentComment(before: CoreTerm, after: CoreTerm, written: Map<Int, TextSp
     return null;
 }
 
-/// `translateDocument(lowerDocument(a, source), b)` checks that b reads exactly the same core operations.
-export fun translateDocument(document: LoweredDocument, target: LanguageDeclaration): Translation {
+/// `translateDocument(lowerDocument(a, source), b)` checks that b reads the same operations.
+/// If the source was lowered with an explicit folder, pass that folder here too.
+export fun translateDocument(document: LoweredDocument, target: LanguageDeclaration, folder: String? = null): Translation {
     Translation result = Translation();
     if (!document.isClean()) {
         result.diagnostics = document.diagnostics[:];
         return result;
     }
-    CoreForms forms = CoreForms(document.language);
+    CoreForms forms = CoreForms(document.language, true);
     CoreTerm? tree = forms.read(document);
     if (tree == null) {
         result.diagnostics = forms.problems;
@@ -563,8 +565,11 @@ export fun translateDocument(document: LoweredDocument, target: LanguageDeclarat
     }
     String text = output.toString();
     FletSourceMap map = FletSourceMap("<translated>", document.source, segments);
-    LoweredDocument check = lowerDocument(target, SourceText.from(text, map.generatedPath));
-    CoreForms back = CoreForms(target);
+    // Generate both relative includes and their aliases at the same location.
+    // The target's own resolved module paths still participate in the tree check.
+    String? base = if (forms.hasModules) folder ?? getDirectoryName(document.generatedPath) else null;
+    LoweredDocument check = lowerDocument(target, SourceText.from(text, map.generatedPath), null, base);
+    CoreForms back = CoreForms(target, true);
     CoreTerm? actual = if (check.isClean()) back.read(check) else null;
     for (problem in check.diagnostics) { back.problems.add(problem); }
     for (problem in back.problems) {

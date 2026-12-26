@@ -170,6 +170,33 @@ exactly one pattern. Every `+` section must receive an element. A definition aft
 a call, a missing section, or overlapping matches cause `FLW1202`. Frog preserves
 the original order and never drops an extra parameter or argument to fit the target.
 
+## Call the same local Froglet function
+
+From [the division example](../../Examples/modular/division/):
+
+```sh
+frog translate symbolic/example.calc --to parts.fgram > result.parts
+frog translate result.parts --to symbolic.fgram
+```
+
+The first command writes `out of 2 take 5`. The second prints `5 / 2`.
+Both call `math.divide(5, 2)` to construct a fraction. The [symbolic grammar](../../Examples/modular/division/symbolic.fgram)
+declares `from "fraction.flet"`. The [piece included by Parts](../../Examples/modular/division/symbolic/operations.fgram)
+declares `from "../fraction.flet"`. Each path starts at the file that declares
+the operation. Both resolve to the same [module](../../Examples/modular/division/fraction.flet).
+
+Frog compares the full resolved path, the qualified operation name, the ordered
+parameter names, kinds and cardinalities, and the result kind. A copy of the
+module in another folder fails this check. So does `--to integer.fgram`, where
+`math.divide` performs integer division.
+
+`frog lower` on the two files can show different relative `include` paths and
+module aliases. During translation Frog lowers both spellings relative to the
+original file's folder and compares the complete generated text there. The
+target grammar still resolves its own `from` declarations. Only direct `.flet`
+modules are supported here: another file extension can select a different
+language in another project.
+
 ## What makes a form translatable?
 
 Both grammars describe their meaning in `lower` and `operators`. For instance, `Show`
@@ -207,7 +234,7 @@ original operator; copied token text maps character by character.
 
 Translation supports direct labels, labelled repetitions, the groups above, literal
 punctuation, single-child alternatives, token arguments and operations defined through other calls.
-It cannot infer an operation from an arbitrary quoted template, a runtime module,
+It cannot infer an operation from an arbitrary quoted template, a `{runtime}` splice,
 a transformed splice or embedded Froglet. It can refuse valid programs that need
 more complex grammar choices, layout, grouping or recursion than the writer supports.
 Original spacing is discarded. When the target skips spaces and
@@ -217,5 +244,6 @@ and layout. For instance, `back.count` has spaces before semicolons.
 
 The Workbench entry point is `translateDocument(lowerDocument(sourceLanguage, source), targetLanguage)`
 in `Workbench.Translate`. Inspect `diagnostics` on failure and `text` and `map` on success.
+If you pass a custom `folder` to `lowerDocument`, pass it to `translateDocument` too.
 Run `bash Tools/FrogCliSelfHost/tests/Translate.sh /absolute/path/to/frog` from the repository
 root to check both directions, source maps and rejected translations.

@@ -1,0 +1,15 @@
+language parts { start = Page }
+include "symbolic/operations.fgram"
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    token NUMBER = /[0-9]+/
+    keywords "out" "of" "take"
+}
+rules {
+    Page = value:Share EOF
+    Share = "out" "of" total:NUMBER "take" amount:NUMBER
+}
+lower {
+    Page = core.module(core.print(value))
+    Share = math.divide(b: total, a: amount)
+}
