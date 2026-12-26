@@ -1,0 +1,4 @@
+project functions {
+    include std
+    languages { scale = "scale.fgram" }
+}

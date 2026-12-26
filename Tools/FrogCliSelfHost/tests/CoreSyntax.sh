@@ -9,7 +9,7 @@ mkdir -p "$work"
 work=$(cd "$work" && pwd -P)
 examples="$root/Examples/modular"
 for path in translate/example.sums translate/example.words grammar-doc/answer.tally countdown/example.count \
-            division/{integer,decimal,symbolic}/example.calc; do
+            functions/example.scale division/{integer,decimal,symbolic}/example.calc; do
     for mode in 0 1; do
         FROG_CORE_TREE=$mode "$frog" build --bytecode --no-cache -o "$work/$mode.fletbc" "$examples/$path" > /dev/null
     done
@@ -20,6 +20,10 @@ FROG_CORE_TREE=1 "$frog" build --target web --no-cache -o "$work/web" "$examples
 node "$root/Tools/FletSelfHost/tests/shortcuts_web.mjs" "$work/web/countdown.js" > "$work/countdown.txt"
 diff -u <(printf '12\n9\n21\n') "$work/countdown.txt"
 echo "ok   countdown: even sum, odd sum and total"
+FROG_CORE_TREE=1 "$frog" build --target web --no-cache -o "$work/functions" "$examples/functions/example.scale" > /dev/null
+node "$root/Tools/FletSelfHost/tests/shortcuts_web.mjs" "$work/functions/functions.js" > "$work/functions.txt"
+diff -u <(printf '42\n18\n') "$work/functions.txt"
+echo "ok   functions: triple and twice"
 check_error() {
     local path=$1 source=$2
     echo "$source" > "$path"

@@ -10,6 +10,7 @@ print(1); print(2); print(3);
 var a: Int; { var b: Int = 2; a = b; }
 print(a);
 %%% case evaluate, call, function, parameter, return
+%%% tree
 %%% call core.module(core.function("twice", core.parameter("n", core.Int), core.Int, core.return(core.multiply("n", 2))), core.evaluate(core.call("twice", 4)))
 %%% same
 fun twice(n: Int): Int { return n * 2; }
@@ -35,6 +36,7 @@ import tools.{half, third};
 export fun sixth(n: Int): Int { return half(third(n)); }
 print(tools.half(4));
 %%% case asyncFunction, await, Future
+%%% tree
 %%% call core.module(core.asyncFunction("later", result: core.Int, body: core.return(3)), core.asyncFunction("main", body: core.variable("f", core.Future(core.Int), core.call("later")), body: core.print(core.await("f"))))
 %%% same
 async fun later(): Int { return 3; }

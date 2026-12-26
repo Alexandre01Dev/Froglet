@@ -507,7 +507,10 @@ uses several of the supported operations. The experiment accepts the following s
 and operations defined in terms of it:
 
 - `module`, `statements`, `block` and `print`; `variable` and `constant` with `Int`, `Bool` or an
-  inferred type. Only a typed variable can omit its initializer.
+  inferred type. `Future` can wrap a supported type. Only a typed variable can omit its initializer.
+- `function`, `asyncFunction`, `parameter` (including defaults), `return`, `await`, `call` on a
+  plain name, `named` arguments and `evaluate` on a call. The [scaling example](../Examples/modular/functions/example.scale)
+  defines `triple` and `twice` and prints `42` and `18`.
 - Plain ASCII identifiers (excluding Froglet keywords), unsigned decimal integers of up to 18 digits,
   `number`, `true`, `false`, `negate`, `add`, `subtract`, `multiply`, `divide` and `remainder`.
 - `equal`, `different`, `less`, `lessOrEqual`, `greater`, `greaterOrEqual`, `and`, `or` and `not`.
