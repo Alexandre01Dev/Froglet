@@ -381,12 +381,20 @@ export class Lexer {
         return sub;
     }
 
-    fun uiVariable(start: Int, word: String, out: List<SyntaxToken>): Bool {
-        Int at = this.position;
-        if (!Lexer.asciiLetter(this.current()) && this.current() != 95) { return false; }
+    // Without ':' or '=' after the name, `state n` is an ordinary typed variable.
+    fun uiVariableNameAt(at: Int): String? {
+        this.position = at;
+        if (!Lexer.asciiLetter(this.current()) && this.current() != 95) { return null; }
         String name = this.uiName();
         this.skipInlineSpace();
-        if (this.current() != 58 && (this.current() != 61 || this.peek(1) == 61)) { return false; }
+        if (this.current() != 58 && (this.current() != 61 || this.peek(1) == 61)) { return null; }
+        return name;
+    }
+
+    fun uiVariable(start: Int, word: String, out: List<SyntaxToken>): Bool {
+        Int at = this.position;
+        String? name = this.uiVariableNameAt(at);
+        if (name == null) { return false; }
         Lexer sub = this.subLexer(at);
         sub.previousRaw = SyntaxKind.DotToken;
         List<SyntaxToken> declaration = [];
@@ -835,17 +843,52 @@ export class Lexer {
         return result + text.substring(from);
     }
 
-    fun component(name: String, start: Int, out: List<SyntaxToken>) {
-        for (t in Lexer.range(this.source, start + 1, this.position).lexAll()) {
+    // Both screen readers use the same call spelling and anchors. A qualified
+    // component name still needs Froglet's identifier and keyword kinds.
+    fun beginComponentCall(out: List<SyntaxToken>, start: Int, name: String) {
+        for (t in Lexer.range(this.source, start + 1, start + 1 + name.length).lexAll()) {
             if (t.kind != SyntaxKind.EndOfFileToken) { out.add(t); }
         }
         if (name.contains("-") || name.contains(":")) {
             this.markupError("FLET1913", "'${name}' is not a component's name.", start + 1, name.length);
         }
         this.glue(out, start, "(");
+    }
+
+    fun beginComponentArgument(out: List<SyntaxToken>, at: Int, attr: String, seen: Set<String>, flag: Bool) {
+        if (seen.contains(attr)) { this.markupError("FLET1917", "The argument '${attr}' is given twice.", at, attr.length); }
+        if (seen.length > 0) { this.glue(out, at, ","); }
+        seen.add(attr);
+        out.add(SyntaxToken(SyntaxKind.IdentifierToken, at, attr));
+        this.glue(out, at, ":");
+        if (flag) { this.glue(out, at, "true"); }
+    }
+
+    fun emitComponentString(out: List<SyntaxToken>, begin: Int): Int {
+        this.position = begin;
+        String? value = this.quoted();
+        if (value == null) { return -1; }
+        out.add(SyntaxToken(SyntaxKind.StringToken, begin, this.source.getText(TextSpan.fromBounds(begin, this.position)), value));
+        return this.position;
+    }
+
+    // The grammar owns the opening tag. Resume just after '>' at the
+    // component's depth and return the end of the matched closing tag.
+    fun expandComponentChildrenAt(at: Int, depth: Int, name: String, start: Int, seen: Set<String>, out: List<SyntaxToken>): Int {
+        this.position = at;
+        this.markupDepth = depth;
+        this.componentChildren(name, start, seen, out);
+        return this.position;
+    }
+
+    fun endComponentCall(out: List<SyntaxToken>, start: Int) {
+        this.glue(out, start, ")");
+    }
+
+    fun component(name: String, start: Int, out: List<SyntaxToken>) {
+        this.beginComponentCall(out, start, name);
         Set<String> seen = Set<String>();
         Bool closed = false;
-        Bool first = true;
         while (true) {
             this.skipSpace();
             if (this.current() == 0) { break; }
@@ -857,7 +900,7 @@ export class Lexer {
             if (this.current() == 62) {
                 this.position += 1;
                 closed = true;
-                this.componentChildren(name, start, seen, first, out);
+                this.componentChildren(name, start, seen, out);
                 break;
             }
             Int at = this.position;
@@ -870,21 +913,15 @@ export class Lexer {
                 this.position += 1;
             }
             String attr = this.source.getText(TextSpan.fromBounds(at, this.position));
-            if (seen.contains(attr)) { this.markupError("FLET1917", "The argument '${attr}' is given twice.", at, attr.length); }
-            seen.add(attr);
-            if (!first) { this.glue(out, at, ","); }
-            first = false;
-            out.add(SyntaxToken(SyntaxKind.IdentifierToken, at, attr));
-            this.glue(out, at, ":");
             this.skipSpace();
-            if (this.current() != 61) { this.glue(out, at, "true"); continue; }
+            Bool flag = this.current() != 61;
+            this.beginComponentArgument(out, at, attr, seen, flag);
+            if (flag) { continue; }
             this.position += 1;
             this.skipSpace();
             Int begin = this.position;
             if (this.current() == 34 || this.current() == 39) {
-                String? value = this.quoted();
-                if (value == null) { break; }
-                out.add(SyntaxToken(SyntaxKind.StringToken, begin, this.source.getText(TextSpan.fromBounds(begin, this.position)), value));
+                if (this.emitComponentString(out, begin) < 0) { break; }
                 continue;
             }
             if (this.current() != 123) {
@@ -908,17 +945,17 @@ export class Lexer {
         if (!closed) {
             this.markupError("FLET1914", "<${name}> is not closed: expected '>' or '/>'.", start + 1, name.length);
         }
-        this.glue(out, start, ")");
+        this.endComponentCall(out, start);
     }
 
-    fun componentChildren(name: String, start: Int, seen: Set<String>, first: Bool, out: List<SyntaxToken>) {
+    fun componentChildren(name: String, start: Int, seen: Set<String>, out: List<SyntaxToken>) {
         MarkupTemplate t = MarkupTemplate();
         this.children(t, name, start, ElementMark(0), true);
         if (t.operations.length == 0) { return; }
         if (seen.contains("children")) {
             this.markupError("FLET1917", "The argument 'children' is given twice: as an attribute and as content.", start + 1, name.length);
         }
-        if (!first) { this.glue(out, start, ","); }
+        if (seen.length > 0) { this.glue(out, start, ","); }
         this.glue(out, start, "children:");
         for (op in t.operations) { this.glue(out, start, "__ui.fx_k("); }
         this.glue(out, start, "__ui.fx_kids()");
