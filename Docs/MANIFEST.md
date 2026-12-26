@@ -133,6 +133,17 @@ directory. Review files and links first: the path check rejects absolute paths a
 parent segments, and the filesystem follows links. The 65,536-character limit is
 checked after reading each file. The CLI disables build-record reuse for these reads
 to avoid storing raw inputs. Syntax-only edits in `frog config` need no file grant.
+
+During `frog check`, `build`, `run` and `lower`, the first authorized read of each
+data or policy path supplies the text for the rest of that command. A missing or
+unreadable file stays unavailable for that command. Each binding still counts toward
+the limits and checks the grant, even when two aliases name the same file. The next
+command reads the files again. The snapshot lives only in memory. It covers inputs
+as they are first read, so edits to different files are not an atomic update.
+Paths are normalized without resolving links. The manifest itself and ordinary
+source imports are read separately. `check --watch` releases the initial snapshot
+before later checks. The debugger does not use a command's snapshot.
+
 `frog lsp` always checks manifest expressions for syntax only. It ignores `FROG_PAD_ROOT` for
 these expressions and leaves computed startup selection to the CLI.
 

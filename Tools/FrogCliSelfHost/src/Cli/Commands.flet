@@ -1,5 +1,5 @@
 // Pure Froglet `frog` CLI command implementations.
-import Host.Files.{readAllText, readAllBytes, writeAllText, writeAllBytes, createFolder, listDir, environmentVariable, FileText};
+import Host.Files.{readAllText, readAllBytes, writeAllText, writeAllBytes, createFolder, listDir, environmentVariable, FileText, withManifestInputs};
 import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, getFileName, getFileNameWithoutExtension, getExtension, combine, currentDirectory};
 import Host.Numbers.{tryParseInt};
 import Text.SourceText.{SourceText};
@@ -1762,10 +1762,10 @@ export fun runCli(rawArgs: List<String>): Int {
     setPackageCodeRunner(MachineOfPackageCode());
     // An editor starts `frog lsp` with arguments of its own (--stdio, --clientProcessId=…): the server reads them.
     if (rawArgs.length > 0 && rawArgs[0] == "lsp") {
-        return runLspServer(rawArgs[1:]);
+        return withManifestInputs(false, fun(): Int => runLspServer(rawArgs[1:]));
     }
     if (rawArgs.length > 0 && rawArgs[0] == "debug") {
-        return runDebugSession(rawArgs[1:]);
+        return withManifestInputs(false, fun(): Int => runDebugSession(rawArgs[1:]));
     }
     CliArguments args = parseCliArgs(rawArgs);
     if (args.error != null) {
@@ -1774,6 +1774,12 @@ export fun runCli(rawArgs: List<String>): Int {
         return 64;
     }
     args.command = canonicalCommand(args.command);
+    // Installation, entry selection and compilation can all discover the same manifest.
+    Bool snapshot = ["check", "build", "run", "lower"].contains(args.command);
+    return withManifestInputs(snapshot, fun(): Int => dispatch(args));
+}
+
+fun dispatch(args: CliArguments): Int {
     // Documentation only inspects declarations, including when it checks a project.
     if (args.command == "doc") { setPackageCodeRunner(null); }
     if (args.hasFlag("version") || args.command == "version") {
