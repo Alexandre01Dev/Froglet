@@ -2,6 +2,7 @@
 // (Froglet/Extensions/FletFrogletLowering.cs): its run and its answer are bounded, and print goes nowhere.
 import Cli.PackageCodeProgram.{PackageProgram, compilePackageCode};
 import Cli.KernelCode.{kernelFuel};
+import Cli.KernelLanguage.{KernelLanguage};
 import Extensions.PackageCode.{PackageCodeCall, PackageCodeAnswer, PackageCodeRunner};
 import Host.FileSystem.{combine, getFileName, getFullPath, fileExists};
 import Text.TextPosition.{TextPosition};
@@ -39,7 +40,14 @@ export class MachineOfPackageCode extends PackageCodeRunner {
         }
         // A cached package lowering has not passed the kernel checks. Recheck the current text and arguments.
         if (!call.isKernel && !this.programs.containsKey(path)) { this.programs[path] = compilePackageCode(path); }
-        PackageProgram program = if (call.isKernel) compilePackageCode(path, call.text.length + call.fileName.length) else this.programs[path];
+        String? lowered = null;
+        if (call.isKernel && !module.endsWith(".flet")) {
+            KernelLanguage syntax = KernelLanguage();
+            answer.problem = syntax.lower(path, call.manifestPath, call.grammarPath);
+            if (answer.problem != "") { return answer; }
+            lowered = syntax.code;
+        }
+        PackageProgram program = if (call.isKernel) compilePackageCode(path, call.text.length + call.fileName.length, lowered) else this.programs[path];
         answer.problem = program.problem;
         if (answer.problem.length > 0) { return answer; }
         BytecodeModule? read = readBytecode(program.bytes);

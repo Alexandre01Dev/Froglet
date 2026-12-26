@@ -134,5 +134,22 @@ try:
     hits = project.places("definition", grammar, "calc.combine", delta=8)
     assert hits == [("ops.fgram", 3, "sum")], hits
     print("ok   exact target span in an included operation library")
+
+    project.write("extend.policy", (example / "extend.policy").read_text())
+    policy = (example / "policy.fgram").read_text()
+    project.write("policy.fgram", policy)
+    project.write(pad, files[pad].replace("languages {", 'languages { policy = "policy.fgram",'))
+    project.edit(grammar, files[grammar].replace("extend.flet", "extend.policy"))
+    project.save(grammar)
+    binding("product")
+    project.write("extend.policy", "combine = sum\n")
+    binding("sum")
+    project.write("policy.fgram", policy.replace(" return ", " now(); return "))
+    binding()
+    project.write("policy.fgram", policy)
+    binding("sum")
+    project.write(pad, disabled)
+    binding()
+    print("ok   a kernel in another language: edits, instruction checks and revocation")
 finally:
     project.client.stop()

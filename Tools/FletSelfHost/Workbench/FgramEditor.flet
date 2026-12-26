@@ -1143,7 +1143,7 @@ export fun fgramMeaning(word: String, block: String): String? {
             "module" => "A file of the language is a module that Froglet includes.",
             "embedded" => "The language is written inside a Froglet file.",
             "runtime" => "A Froglet module in the folder of the language, that the templates include as `{runtime}`.",
-            "kernel" => "A sibling .flet module whose extend(language: String, version: String): String selects a local operation alias. Requires lowering-code.",
+            "kernel" => "A sibling .flet or project language module whose extend(language: String, version: String): String selects a local operation alias. Requires lowering-code.",
             _ => null
         };
     }
