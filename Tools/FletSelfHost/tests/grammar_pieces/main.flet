@@ -582,15 +582,27 @@ fun checkDirect(root: String, cases: String, report: Report) {
         "core.function(\"reset\", result: core.Void, body: core.return()))", "nested type arguments and nullable suffixes", true, report);
     checkCall(cases, "core.module(core.variable(\"m\", value: core.new(core.Map(core.String, core.List(core.Int)))), " +
         "core.print(core.member(\"m\", \"length\")))", "generic constructor", true, report);
+    checkCall(cases, "core.module(core.variable(\"f\", core.Function(result: core.Int)), " +
+        "core.variable(\"item\", core.typeNamed(\"A.B\")))", "nullary function and qualified type", true, report);
+    checkCall(cases, "core.module(core.record(\"Actions\", core.field(\"submit\", core.Function(" +
+        "parameters: core.typeNamed(\"api.data.Item\"), parameters: core.List(core.nullable(core.typeNamed(\"api.Tag\"))), " +
+        "result: core.nullable(core.String)))))", "function field with qualified parameters and optional result", true, report);
+    checkCall(cases, "core.module(core.function(\"factory\", parameters: core.parameter(\"f\", " +
+        "core.Function(parameters: core.Int, result: core.Function(result: core.Bool))), " +
+        "result: core.List(core.Function(result: core.typeNamed(\"api.Item\"))), body: core.return()))",
+        "higher-order signature", true, report);
     // Both render as `x: Int`. A field value cannot stand in for a field declaration.
     checkCall(cases, "core.module(core.record(\"R\", core.fieldValue(\"x\", \"Int\")))",
         "record update in a declaration", false, report);
     for (call in ["core.variable(\"if\", value: 1)", "core.variable(\"x\")", "core.assign(\"a.b\", 1)",
                   "core.assign(core.slice(\"a\", 0), 1)", "core.assign(\"while\", 1)", "core.print(\"9lives\")",
-                  "core.variable(\"x\", core.Function(result: core.Int))", "core.print(\"true\")", "core.print(\"a + b\")",
+                  "core.variable(\"x\", core.nullable(core.Function(result: core.Int)))", "core.print(\"true\")", "core.print(\"a + b\")",
                   "core.record(\"if\")", "core.record(\"R\", core.field(\"on\", core.Int))", "core.record(\"R\", core.field(\"x\", \"Int\"))",
                   "core.enum(\"E\", core.variant(\"return\"))", "core.record(\"R\", core.variant(\"X\"))",
-                  "core.enum(\"E\", core.field(\"x\", core.Int))", "core.variable(\"x\", core.typeNamed(\"A.B\"))",
+                  "core.enum(\"E\", core.field(\"x\", core.Int))", "core.variable(\"x\", core.typeNamed(\"A..B\"))",
+                  "core.variable(\"x\", core.typeNamed(\".B\"))", "core.variable(\"x\", core.typeNamed(\"A.\"))",
+                  "core.variable(\"x\", core.typeNamed(\"A.if\"))", "core.variable(\"x\", core.typeNamed(\"A.B()\"))",
+                  "core.print(core.new(core.typeNamed(\"A.B\")))", "core.print(core.new(core.Function(result: core.Int)))",
                   "core.variable(\"x\", core.nullable(core.nullable(core.Int)))", "core.print(core.new(core.nullable(core.Int)))",
                   "core.print(core.new(core.typeNamed(\"await\"), 1))", "core.print(core.makeVariant(\"E\", \"if\"))",
                   "core.print(core.copyWith(\"move\", core.fieldValue(\"x\", 1)))", "core.print(core.member(\"p\", \"x.y\"))",

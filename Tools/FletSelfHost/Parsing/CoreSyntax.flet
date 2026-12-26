@@ -3,7 +3,7 @@
 // only if its spelling, down to every separator, agrees with that map's generated text.
 import Workbench.CoreForms.{CoreForms, CoreTerm};
 import Workbench.Declaration.{LanguageDeclaration};
-import Workbench.TextTools.{isPlainName};
+import Workbench.TextTools.{isPlainName, splitAt};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.WorkbenchLowerer.{WorkbenchLowerer};
 import Syntax.SyntaxNodes.{ForStatementSyntax, RangeExpressionSyntax, TryStatementSyntax, CatchClauseSyntax,
@@ -204,12 +204,46 @@ class CoreBuilder {
     fun typeNode(term: CoreTerm, depth: Int): TypeReferenceSyntax? {
         if (depth > 64) { return null; }
         if (term.name == "core.typeNamed" && term.slots.length == 1 && term.slots[0].length == 1) {
-            SyntaxToken? name = this.identifier(term.slots[0][0]);
+            CoreTerm leaf = term.slots[0][0];
+            if (leaf.name == "token" && leaf.text.contains(".")) {
+                List<SyntaxToken> names = [];
+                List<SyntaxToken> dots = [];
+                for (part in splitAt(leaf.text, 46)) {
+                    if (!isPlainName(part) || SyntaxFacts.getKeywordKind(part) != SyntaxKind.IdentifierToken) { return null; }
+                    if (names.length > 0) { dots.add(this.token(SyntaxKind.DotToken, ".")); }
+                    names.add(this.token(SyntaxKind.IdentifierToken, part));
+                }
+                return TypeReferenceSyntax(names[0], pathSegments: names, dotTokens: dots);
+            }
+            SyntaxToken? name = this.identifier(leaf);
             return if (name == null) null else TypeReferenceSyntax(name);
+        }
+        if (term.name == "core.Function" && term.slots.length == 2 && term.slots[1].length == 1) {
+            SyntaxToken keyword = this.token(SyntaxKind.FunKeyword, "fun");
+            SyntaxToken open = this.token(SyntaxKind.OpenParenthesisToken, "(");
+            List<TypeReferenceSyntax> parameters = [];
+            List<SyntaxToken> commas = [];
+            for (value in term.slots[0]) {
+                if (parameters.length > 0) {
+                    commas.add(this.token(SyntaxKind.CommaToken, ","));
+                    this.write(" ");
+                }
+                TypeReferenceSyntax? parameter = this.typeNode(value, depth + 1);
+                if (parameter == null) { return null; }
+                parameters.add(parameter);
+            }
+            SyntaxToken close = this.token(SyntaxKind.CloseParenthesisToken, ")");
+            SyntaxToken colon = this.token(SyntaxKind.ColonToken, ":");
+            this.write(" ");
+            TypeReferenceSyntax? result = this.typeNode(term.slots[1][0], depth + 1);
+            if (result == null) { return null; }
+            return TypeReferenceSyntax(keyword, typeArguments: parameters, commaTokens: commas,
+                functionOpenToken: open, functionCloseToken: close, functionColonToken: colon, functionReturnType: result);
         }
         if (term.name == "core.nullable" && term.slots.length == 1 && term.slots[0].length == 1) {
             TypeReferenceSyntax? inner = this.typeNode(term.slots[0][0], depth + 1);
-            if (inner == null || inner.isNullable()) { return null; }
+            // In `fun(): T?`, the suffix belongs to the result type.
+            if (inner == null || inner.isNullable() || inner.isFunction()) { return null; }
             inner.questionToken = this.token(SyntaxKind.QuestionToken, "?");
             return inner;
         }
@@ -755,7 +789,8 @@ class CoreBuilder {
         SyntaxToken? name = null;
         if (term.name == "core.new") {
             type = this.typeNode(term.slots[0][0], depth + 1);
-            if (type == null || type.isNullable()) { return null; }
+            // A qualified call has a member-access target, not a single name.
+            if (type == null || type.isNullable() || type.isFunction() || type.pathSegments.length != 1) { return null; }
             name = type.nameToken;
         } else {
             name = this.identifier(term.slots[0][0]);
