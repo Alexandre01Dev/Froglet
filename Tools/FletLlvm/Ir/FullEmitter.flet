@@ -3471,6 +3471,10 @@ class FullWriter {
             if (op == 4 && depth == 1 && rel >= 8 && this.module.ops[ip - 1] == 49 &&
                     this.vs.length == 0 && !this.limitedBody && !this.projected) {
                 this.affineRange(flow, ip - 8, end);
+                if (this.refs == null && this.module.directMemoryState && this.function >= 0 &&
+                        facts != null && this.tryIps.length == 0 && view < 0 && iteration < 0) {
+                    this.carryRange(flow, ip + 1, end);
+                }
             }
             if (op == 4 && depth == 1 && this.refs == null && this.module.directMemoryState &&
                     ip + 12 < end && this.module.ops[ip + 6] == 32 && this.module.ops[ip + 9] == 17 &&
@@ -4058,15 +4062,21 @@ class FullWriter {
         return this.unwatched(refIp) && (this.refSites.get(refIp - this.base) ?? -1) == store - this.base;
     }
 
+    fun canScanInts(): Bool {
+        Module m = this.module;
+        if (this.checks() || meetsOthers(m) || m.externs.length > 0) { return false; }
+        for (name in m.nativeNames) {
+            if (name.startsWith("nativememory.")) { return false; }
+        }
+        return true;
+    }
+
     /// Check all operands, including the back edge and the identity of every
     /// local. In a positive range only the descending comparison is dead.
     fun intLoop(h: Int, code: List<Int>, args: List<Int>, range: Bool): Bool {
         Module m = this.module;
-        if (this.checks() || meetsOthers(m) || m.externs.length > 0 ||
-                !this.runs(h + code.length) || this.flagAt(h + (if (range) 11 else 3)) != 0) { return false; }
-        for (name in m.nativeNames) {
-            if (name.startsWith("nativememory.")) { return false; }
-        }
+        if (!this.runs(h + code.length) || this.flagAt(h + (if (range) 11 else 3)) != 0 ||
+                !this.canScanInts()) { return false; }
         Int dst = if (range) args[14] else args[4];
         Int src = if (range) args[17] else dst;
         if (!this.isPlainLocal(dst) || !this.isPlainLocal(src)) { return false; }
@@ -4086,8 +4096,232 @@ class FullWriter {
         return true;
     }
 
-    /// The exit has a second predecessor. Discard any locals already recorded
-    /// by the original branch and reload on both joins.
+    /// A unit-stride range whose straight-line body splits Ints into packed
+    /// remainders and carries. Enter on the fall-through edge only. The original
+    /// header can then resume at the first uncommitted iteration.
+    fun carryRange(flow: RegionFlow, h: Int, end: Int) {
+        Module m = this.module;
+        List<Int> ops = m.ops;
+        List<Int> a = m.operands;
+        if (h + 30 >= end || ops[h + 11] != 32 || this.flagAt(h + 11) != 0 ||
+                this.flagAt(h + 3) != 2 || !this.intLiteral(h - 3, 1) || !this.intLiteral(h + 1, 0)) { return; }
+        Int after = a[h + 11];
+        Int first = h + 14;
+        Int stop = after - 5;
+        if (after >= end || after <= h + 30 || after - h > 256 || !this.runs(after) ||
+                ops[after - 1] != 31 || a[after - 1] != h || flow.depthAt[stop - this.base] != 0) { return; }
+        var radix = 0;
+        for (p in first..stop) {
+            if (ops[p] == 21 && ops[p - 1] == 0) { radix = m.constants[a[p - 1]].intValue; break; }
+        }
+        if (radix < 2) { return; }
+        var shift = 0;
+        var r = radix;
+        while (r % 2 == 0) { shift += 1; r /= 2; }
+        if (r != 1 || !this.canScanInts()) { return; }
+
+        Int index = a[h + 4];
+        Int bound = index + 1;
+        Int step = index + 2;
+        Int item = index + 3;
+        for (k in [index, bound, step, item]) {
+            if (!this.plainIntWord(k) || this.borrowedParam[k]) { return; }
+        }
+        List<Int> code = [0, 49, 4, 3, 0, 28, 32, 3, 3, 26, 31, 3, 3, 28, 32, 3, 4, 3, 3, 17, 4, 31];
+        List<Int> args = [a[h - 3], 0, step, step, a[h + 1], 0, h + 8, index, bound, 0, h + 11,
+            index, bound, 0, after, index, item, index, step, 0, index, h];
+        for (p in h - 3..after) {
+            Int off = p - this.base;
+            if (m.operands2[p] != 0 || m.given.containsKey(p) ||
+                    this.entries[off] != (if (p == h || p == h + 11) 1 else 0)) { return; }
+            if (p < first || p >= stop) {
+                Int j = if (p < first) p - h + 3 else p - stop + 17;
+                if (ops[p] != code[j] || a[p] != args[j]) { return; }
+            }
+            if (p >= h + 8 && p < h + 11) { continue; }
+            if (!this.runs(p)) { return; }
+            Int op = ops[p];
+            if (op == 31 || op == 32 || op == 9) { continue; }
+            if (p >= first && p < stop && op == 3 && this.kindAt(p) == 69) { continue; }
+            if (this.kindAt(p) != (if (op == 26 || op == 28) 1 else 2)) { return; }
+        }
+        this.checkCarryBody(flow, index, h, stop, radix, shift);
+    }
+
+    fun checkCarryBody(flow: RegionFlow, index: Int, h: Int, stop: Int, radix: Int, shift: Int) {
+        Module m = this.module;
+        List<Int> ops = m.ops;
+        List<Int> a = m.operands;
+        Int first = h + 14;
+        Int item = index + 3;
+        // A width w means |value| < 2^w. Reserve a byte of headroom for
+        // operations on scalar factors. A carry may use one extra bit beyond
+        // the quotient (e.g. subtracting a bias). Check the induction below.
+        Int quotient = 63 - shift;
+        Int factor = if (quotient > 8) quotient - 8 else 1;
+        Int carry = quotient + 1;
+        List<Int> inputs = [];
+        List<Int> lists = [];
+        List<Int> stored = [];
+        List<Int> splits = [];
+        List<Int> divided = [];
+        Map<Int, Int> widths = {};
+        List<Int> stack = [];
+        stack.resize(flow.maxStack, 0);
+        var reads = false;
+        var p = first;
+        while (p < stop) {
+            Int op = ops[p];
+            Int k = a[p];
+            Int d = flow.depthAt[p - this.base];
+            if (op == 3 && this.kindAt(p) == 69) {
+                if (!this.isPlainLocal(k) || !this.borrowedParam[k] || this.paramKind[k] != 69 ||
+                        p + 2 >= stop || ops[p + 1] != 3 || a[p + 1] != item || this.kindAt(p + 1) != 2) { return; }
+                if (!lists.contains(k)) { lists.add(k); }
+                if (ops[p + 2] == 43 && splits.length == 0) {
+                    reads = true;
+                    stack[d] = shift;
+                    p += 3;
+                    continue;
+                }
+                // list[item] = local % radix. No further list reads, even
+                // through another parameter: the arguments may alias.
+                if (d != 0 || p + 6 >= stop || ops[p + 2] != 9 || ops[p + 3] != 3 ||
+                        !stored.contains(a[p + 3]) || !this.intLiteral(p + 4, radix) ||
+                        ops[p + 5] != 21 || ops[p + 6] != 12 || !this.plainIntStore(p + 2, p + 6)) { return; }
+                splits.add(a[p + 3]);
+                p += 7;
+                continue;
+            }
+            if (op == 0) {
+                Constant c = m.constants[k];
+                if (c.kind != 3 || c.intValue < 0) { return; }
+                var n = c.intValue;
+                var bits = 0;
+                while (n > 0) { n /= 2; bits += 1; }
+                stack[d] = bits;
+            } else if (op == 3 || op == 4) {
+                if (!this.plainIntWord(k) || (k >= index && k <= item)) { return; }
+                if (op == 3) {
+                    if (!widths.containsKey(k)) {
+                        if (!this.affineInput(p, h - 1, index, -1)) { return; }
+                        inputs.add(k);
+                        widths[k] = if (this.borrowedParam[k]) factor else carry;
+                    }
+                    stack[d] = widths[k];
+                } else {
+                    if (d != 1 || stored.contains(k) || this.borrowedParam[k] ||
+                            (inputs.contains(k) && stack[0] > carry)) { return; }
+                    stored.add(k);
+                    widths[k] = stack[0];
+                }
+            } else if (op == 13 || op == 15) {
+                if (d < 1 || this.flagAt(p) != 1 || (op == 13 && typeTestKind(m.constants[k]) != 2)) { return; }
+            } else if (op >= 17 && op <= 19 && d >= 2) {
+                Int x = stack[d - 2];
+                Int y = stack[d - 1];
+                Int bits = if (op == 19) x + y else 1 + (if (x > y) x else y);
+                if (bits > 63) { return; }
+                stack[d - 2] = bits;
+            } else if (op == 20 && d >= 2 && ops[p - 2] == 3 && this.intLiteral(p - 1, radix) &&
+                    splits.contains(a[p - 2])) {
+                divided.add(a[p - 2]);
+                stack[d - 2] = quotient;
+            } else { return; }
+            p += 1;
+        }
+        if (!reads || splits.length == 0) { return; }
+        for (k in splits) { if (!divided.contains(k)) { return; } }
+        this.emitCarryRange(flow, index, first, stop, lists, inputs, stored, factor, radix, shift);
+    }
+
+    fun emitCarryRange(flow: RegionFlow, index: Int, first: Int, stop: Int, lists: List<Int>, inputs: List<Int>, stored: List<Int>, factor: Int, radix: Int, shift: Int) {
+        List<Int> ops = this.module.ops;
+        List<Int> a = this.module.operands;
+        String retry = this.freshLabel("carry_resume");
+        String check = this.freshLabel("carry_bounds");
+        String loop = this.freshLabel("carry_words");
+        String commit = this.freshLabel("carry_commit");
+        String start = this.loadLocal(index, 2).bits;
+        String n = this.loadLocal(index + 1, 2).bits;
+        String run = this.both(this.op("icmp sge i64 ${start}, 0"), this.op("icmp slt i64 ${start}, ${n}"));
+        this.line("br i1 ${run}, label %${check}, label %${retry}");
+        this.label(check);
+        Map<Int, String> bases = {};
+        var ok = "true";
+        for (k in lists) {
+            String cell = this.cell(this.loadLocal(k, 69));
+            String size = this.op("load i64, ptr ${this.at(cell, 8)}${memoryNote(5)}");
+            ok = this.both(ok, this.op("icmp ule i64 ${n}, ${size}"));
+            bases[k] = this.op("load ptr, ptr ${this.at(cell, 24)}${memoryNote(6)}");
+        }
+        for (k in inputs) {
+            Int bits = if (this.borrowedParam[k]) factor else 64 - shift;
+            String high = this.op("lshr i64 ${this.loadLocal(k, 2).bits}, ${bits}");
+            ok = this.both(ok, this.op("icmp eq i64 ${high}, 0"));
+        }
+        this.likely(ok, loop, retry);
+        this.label(loop);
+        this.arrive(-1, false);
+        String i = this.loadLocal(index, 2).bits;
+        List<String> stack = [];
+        stack.resize(flow.maxStack, "");
+        Map<Int, String> words = {};
+        List<String> writes = [];
+        var digits = "0";
+        var signs = "0";
+        var p = first;
+        while (p < stop) {
+            Int op = ops[p];
+            Int k = a[p];
+            Int d = flow.depthAt[p - this.base];
+            if (op == 3 && this.kindAt(p) == 69) {
+                String ptr = this.elementAt(bases[k], i, 1);
+                if (ops[p + 2] == 43) {
+                    stack[d] = this.op("load i64, ptr ${ptr}${memoryNote(7)}");
+                    digits = this.op("or i64 ${digits}, ${stack[d]}");
+                    p += 3;
+                } else {
+                    String x = words[a[p + 3]];
+                    signs = this.op("or i64 ${signs}, ${x}");
+                    String low = this.op("and i64 ${x}, ${radix - 1}");
+                    writes.add("store i64 ${low}, ptr ${ptr}${memoryNote(7)}");
+                    p += 7;
+                }
+                continue;
+            }
+            if (op == 0) {
+                stack[d] = "${this.module.constants[k].intValue}";
+            } else if (op == 3) {
+                stack[d] = words.get(k) ?? this.loadLocal(k, 2).bits;
+            } else if (op == 4) {
+                words[k] = stack[0];
+            } else if (op == 20) {
+                stack[d - 2] = this.op("lshr i64 ${stack[d - 2]}, ${shift}");
+            } else if (op >= 17 && op <= 19) {
+                // Speculative inputs can be out of range; no nsw/nuw here.
+                String name = if (op == 17) "add" else if (op == 18) "sub" else "mul";
+                stack[d - 2] = this.op("${name} i64 ${stack[d - 2]}, ${stack[d - 1]}");
+            }
+            p += 1;
+        }
+        // The radix is a power of two: the OR fits iff each input fits.
+        // A negative dividend would need truncation towards zero.
+        String fits = this.op("icmp ult i64 ${digits}, ${radix}");
+        this.likely(this.both(fits, this.op("icmp sge i64 ${signs}, 0")), commit, retry);
+        this.label(commit);
+        for (line in writes) { this.line(line); }
+        for (k in stored) { this.setLocal(k, this.intEntry(words[k])); }
+        this.setLocal(index + 3, this.intEntry(i));
+        String next = this.op("add nuw nsw i64 ${i}, 1");
+        this.setLocal(index, this.intEntry(next));
+        this.line("br i1 ${this.op("icmp ult i64 ${next}, ${n}")}, label %${loop}, label %${retry}");
+        this.label(retry);
+        this.arrive(-1, false);
+    }
+
+    /// The original branch has already recorded the locals it would leave at
+    /// the exit. It now has a second predecessor. Reload on both joins.
     fun finishIntLoop(after: Int, retry: String) {
         this.line("br label %${this.labelOf(after)}");
         this.entries[after - this.base] += 1;
