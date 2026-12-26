@@ -38,7 +38,7 @@ chmod +x "$FROG" "$driver/assemble.sh"
 suites=(CountedCalls ListTransfers ListZeroFill PairedProducts RecordTransfers RecordLifetimes
         CheckedVectorAdds IntegerLoops DivisionGuards PowerRemainders ByteStreams ByteFiles ReverseBytes
         ScalarFieldBorrows IntegerScans RangeLists ListAppendRows SlicePeriods BoundedIndices CarryRanges
-        ListExtrema SlotLookups CaughtPeriods StructCalls NativeModule UnitCache BuildCache)
+        ListExtrema SlotLookups CaughtPeriods StructCalls EnumReturns ScalarCallStatus NativeModule UnitCache BuildCache)
 for suite in "${suites[@]}"; do
     test -f "$here/$suite.sh"
     cat > "$driver/tests/$suite.sh" <<'SH'
@@ -77,7 +77,7 @@ run 17 CarryRanges.sh
 test "$(tail -1 "$LOG")" = CarryRanges.sh
 run 17 ListExtrema.sh
 test "$(tail -1 "$LOG")" = ListExtrema.sh
-for suite in SlotLookups CaughtPeriods StructCalls; do
+for suite in SlotLookups CaughtPeriods StructCalls EnumReturns ScalarCallStatus; do
     run 17 "$suite.sh"
     test "$(tail -1 "$LOG")" = "$suite.sh"
 done

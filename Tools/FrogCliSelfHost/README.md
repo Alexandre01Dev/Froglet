@@ -119,6 +119,8 @@ the most important conditions and what to test when changing them.
 | Periodic slice sums | Read-only slices repeat with a known positive period. The first period establishes the change and the intermediate extrema. | Skip whole periods only if the shift and all intermediate sums fit. Run the remainder in order. |
 | Carry propagation | A straight-line loop over packed integers splits values by the same power of two. | Check the inputs and signs before committing a step. Resume the checked loop at the first uncertain step. |
 | Removing a numeric SlotMap value | After the runtime verifies the handle, the last dense word can move into the hole without releasing a child. | Update the moved slot, version and free list. Retire a slot at generation 2,147,483,647. `FROG_LONG_TESTS=1` enables the full lifetime test in `SlotLookups.sh`. |
+| Direct calls returning a two-variant enum | Use the variant to recover a payload tag when every return proves it. A module literal can outlive a local binding. | `EnumReturns.sh` checks mixed payloads, propagation, aliases, wrong arguments and failures before construction. |
+| Short scalar calls | Check arguments statically only for exact scalar types. Omit the status check only when the entire function is proven safe. | `ScalarCallStatus.sh` covers indirect calls, range checks, overflow, effects and separate compilation. |
 
 `Ir/PairedProducts.flet` recognizes a matrix-vector product followed by its transpose using the same pure
 coefficient function. Both loop bodies and the coefficient must be visible together. Before writing anything,

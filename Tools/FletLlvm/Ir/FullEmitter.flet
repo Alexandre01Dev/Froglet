@@ -6677,6 +6677,11 @@ class FullWriter {
                 if (p < head + 4 || a[p] <= p || a[p] > jump - 4) { return false; }
             } else if (op == 56) {
                 if (p <= jump || a[p] >= 0) { return false; }
+                // homesOf examines the entire region. Even an unreachable
+                // reference or closure can force a cell in the prologue.
+                for (tail in p + 1..end) {
+                    if (this.runs(tail) || ops[tail] == 5 || ops[tail] == 60 || ops[tail] == 65) { return false; }
+                }
                 checked[id] = true;
                 return true;
             } else if (op != 16 && op != 57 && (op < 10 || op > 12) && (op < 26 || op > 29)) {
@@ -12392,7 +12397,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 33 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 34 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");

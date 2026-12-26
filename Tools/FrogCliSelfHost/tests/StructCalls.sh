@@ -151,12 +151,27 @@ fun allocations(n: Int): Int {
     for (j in 0..5) { sum += copies(n); }
     return sum;
 }
+// A dead closure can cause the prologue to allocate before the return.
+fun hiddenCell(n: Int): Int {
+    Int sum = 0;
+    Int i = 0;
+    while (i < n) { sum += i; i += 1; }
+    return sum;
+    var later = fun(): Int => sum;
+}
+fun capture(n: Int): Int {
+    Int sum = 0;
+    for (j in 0..5) { sum += hiddenCell(n); }
+    return sum;
+}
 print(effects(41), ticks, refs(41), exits(41), aliases(41), shared.hits);
 try { print(allocations(200)); } catch (e: Error) { print(e.code); }
+print(capture(41));
 FLET
 cat > "$d/visible.want" <<'OUT'
 205 205 25 30 615 205
 1000
+4100
 OUT
 for name in calls visible; do
     for check in 0 1; do
