@@ -55,8 +55,11 @@ project extensions or `extern` declarations. A dependency such as a `from` opera
 an example ineligible. The lowered text also has a limit of 4096 UTF-16 code units.
 
 To check `output`, frog must be able to derive every line statically: the entire module must
-consist of `print` calls, each with one string literal or one integer expression (`+`, `-`, `*`, parentheses,
-unary minus; each value between −1,000,000 and 1,000,000). It rejects a mismatch and any output it cannot verify.
+consist of `print` calls with one argument each. A string literal, a small integer expression or a Boolean
+expression is allowed. Integer expressions support `+`, `-`, `*`, `/`, `%`, parentheses and unary minus.
+Every integer, including intermediate results, must be between −1,000,000 and 1,000,000. Divisors must be nonzero.
+Boolean expressions support literals, comparisons of small integers, `!`, `&&` and `||`. Both sides must be
+verifiable even with short-circuit evaluation. Frog rejects a mismatch and any output it cannot verify.
 Omit the output block to check compilation alone. Project policies beyond the grammar gate, platform availability,
 runtime errors and termination need separate checks on trusted programs.
 

@@ -160,7 +160,7 @@ export class GrammarExamples {
         if (made.module == null) { return place + "the lowered example did not compile"; }
         if (expected != null) {
             String? actual = constantOutput(tree);
-            if (actual == null) { return place + "cannot verify output without execution; use only print of constant strings or small integers"; }
+            if (actual == null) { return place + "cannot verify output without execution; use only print of constant strings, booleans or small integers"; }
             if (actual != expected) { return place + "output mismatch: expected ${jsonQuoted(expected)}, got ${jsonQuoted(actual)}"; }
             this.compared += 1;
         }
@@ -214,10 +214,43 @@ fun constantOutput(tree: SyntaxTree): String? {
             if (literal.value() is String text) { lines.add(text + "\n"); continue; }
         }
         Int? value = smallInteger(argument);
-        if (value == null) { return null; }
-        lines.add("${value}\n");
+        if (value != null) { lines.add("${value}\n"); continue; }
+        Bool? truth = constantTruth(argument);
+        if (truth == null) { return null; }
+        lines.add(if (truth) "true\n" else "false\n");
     }
     return lines.join("");
+}
+
+// Both operands must be known, even if a logical operator could skip one.
+// In particular no expression involving a name or a call is evaluated here.
+fun constantTruth(expression: ExpressionSyntax): Bool? {
+    if (expression is ParenthesizedExpressionSyntax group) { return constantTruth(group.expression); }
+    if (expression is LiteralExpressionSyntax literal) {
+        if (literal.value() is Bool result) { return result; }
+    } else if (expression is UnaryExpressionSyntax unary) {
+        if (unary.operatorToken.text != "!") { return null; }
+        Bool? value = constantTruth(unary.operand);
+        if (value != null) { return !value; }
+    } else if (expression is BinaryExpressionSyntax binary) {
+        String op = binary.operatorToken.text;
+        if (op == "&&" || op == "||") {
+            Bool? left = constantTruth(binary.left);
+            Bool? right = constantTruth(binary.right);
+            if (left == null || right == null) { return null; }
+            return if (op == "&&") left && right else left || right;
+        }
+        Int? a = smallInteger(binary.left);
+        Int? b = smallInteger(binary.right);
+        if (a == null || b == null) { return null; }
+        if (op == "==") { return a == b; }
+        if (op == "!=") { return a != b; }
+        if (op == "<") { return a < b; }
+        if (op == ">") { return a > b; }
+        if (op == "<=") { return a <= b; }
+        if (op == ">=") { return a >= b; }
+    }
+    return null;
 }
 
 // An intermediate is bounded too, so even two of them multiplied fit in an Int.
@@ -240,6 +273,8 @@ fun smallInteger(expression: ExpressionSyntax): Int? {
         if (op == "+") { value = a + b; }
         else if (op == "-") { value = a - b; }
         else if (op == "*") { value = a * b; }
+        else if (op == "/" && b != 0) { value = a / b; }
+        else if (op == "%" && b != 0) { value = a % b; }
         else { return null; }
     } else { return null; }
     return if (value < -1000000 || value > 1000000) null else value;
