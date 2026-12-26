@@ -121,6 +121,7 @@ the most important conditions and what to test when changing them.
 | Removing a numeric SlotMap value | After the runtime verifies the handle, the last dense word can move into the hole without releasing a child. | Update the moved slot, version and free list. Retire a slot at generation 2,147,483,647. `FROG_LONG_TESTS=1` enables the full lifetime test in `SlotLookups.sh`. |
 | Direct calls returning a two-variant enum | Use the variant to recover a payload tag when every return proves it. A module literal can outlive a local binding. | `EnumReturns.sh` checks mixed payloads, propagation, aliases, wrong arguments and failures before construction. |
 | Short scalar calls | Check arguments statically only for exact scalar types. Omit the status check only when the entire function is proven safe. | `ScalarCallStatus.sh` covers indirect calls, range checks, overflow, effects and separate compilation. |
+| Bounded integer division and remainder | Replace division by a positive constant with a comparison when the dividend proves the quotient is zero or one. Keep overflow checks on sums. | `BoundedRemainders.sh` covers loop updates, widening, effects, zero divisors, signed inputs and changes across units. |
 
 `Ir/PairedProducts.flet` recognizes a matrix-vector product followed by its transpose using the same pure
 coefficient function. Both loop bodies and the coefficient must be visible together. Before writing anything,
