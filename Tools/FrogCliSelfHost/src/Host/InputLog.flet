@@ -7,6 +7,7 @@ include std.fs as fs;
 include std.env as env;
 
 var recording = false;
+var indexOnly = false;
 var unsafe = false;
 List<String> recordParts = [];
 List<String> indexLines = [];
@@ -47,13 +48,15 @@ export fun observeInto(list: List<Observation>, reading: fun(): Void): Void {
 
 /// Whether what a file holds is wanted, and not only that it was read: a copy of its text is made only then.
 export fun inputTextWanted(): Bool {
-    return recording || observations != null;
+    return (recording && !indexOnly) || observations != null;
 }
 
 /// Starts a new record (the previous one is dropped).
-export fun startInputLog(): Void {
+export fun startInputLog(pathsOnly: Bool = false): Void {
     recording = true;
-    unsafe = false;
+    indexOnly = pathsOnly;
+    // A list of paths can locate shared libraries, but cannot validate reuse.
+    unsafe = pathsOnly;
     recordParts = List<String>();
     indexLines = List<String>();
     seen = Set<String>();
@@ -99,7 +102,7 @@ export fun noteInput(kind: String, path: String, value: String): Void {
     }
     seen.add(id);
     indexLines.add(id);
-    recordParts.add(observationText(kind, path, value));
+    if (!indexOnly) { recordParts.add(observationText(kind, path, value)); }
 }
 
 /// Marks the record as one that cannot be trusted (bytes were read).

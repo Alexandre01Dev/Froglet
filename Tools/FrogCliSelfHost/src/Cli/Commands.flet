@@ -38,7 +38,7 @@ import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
 import Llvm.Ir.FullEmitter.{FullUnits, emitFullModule};
 import Cli.SentEvents.{SentEvents};
 import Cli.Ides.{printEditors};
-import Cli.BuildCache.{BuildCache, copyFile, openBuildCache, beginBuildObservation, endBuildObservation, cachesDisabled, placeLibraries};
+import Cli.BuildCache.{BuildCache, copyFile, openBuildCache, beginBuildObservation, endBuildObservation, cachesDisabled, placeLibraries, setColdBuild};
 import Host.InputLog.{inputLogIndex};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
 import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, partsOfModule, templatesHtml, templatesOfModule};
@@ -1799,7 +1799,14 @@ export fun runCli(rawArgs: List<String>): Int {
     if (args.command == "dew") { return runDew(args); }
     if (args.command == "migrate") { return runMigrate(args, loadHost(args)); }
     if (args.command == "audit") { return runAudit(args, loadHost(args)); }
-    if (args.command == "build") { return briefHintAfter(cmdBuild(args)); }
+    if (args.command == "build") {
+        Bool previous = setColdBuild(args.hasFlag("no-cache"));
+        try {
+            return briefHintAfter(cmdBuild(args));
+        } finally {
+            setColdBuild(previous);
+        }
+    }
     if (args.command == "run") { return briefHintAfter(cmdRun(args)); }
     if (args.command == "test") {
         return runTests(args, loadHost(args), fun(file: String): BytecodeModule? {
