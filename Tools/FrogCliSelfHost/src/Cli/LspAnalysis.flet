@@ -101,11 +101,14 @@ export fun headedTarget(file: SyntaxTree): String {
 export fun analyzeFile(path: String, text: FileText, host: FletHost, importRoot: String? = null): LspAnalysis {
     Duration start = now();
     host.importRoot = importRoot;
+    Bool previous = host.omitDebugTables;
+    host.omitDebugTables = true;
     CompiledSource? made = null;
     try {
         made = compileSource(SourceText.fromCodes(text.text, text.codes, path), host);
     } finally {
         host.importRoot = null;
+        host.omitDebugTables = previous;
     }
     CompiledSource compiled = made as CompiledSource;
     List<Diagnostic> shown = hintedDiagnostics(withoutRepeats(compiled.diagnostics));

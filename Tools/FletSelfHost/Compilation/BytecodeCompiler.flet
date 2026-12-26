@@ -1031,6 +1031,9 @@ export class BytecodeCompiler {
     }
 
     fun compile(): FletCompilationResult {
+        // A later build can replay bodies recorded by a check. Those records
+        // still need the same debug data as a cold build.
+        this.recordDebug = !this.host.omitDebugTables || this.bodyCache != null;
         this.phaseTimes = List<String>();
         var stepStart = now();
         FletValidationPolicy? validation = this.validationPolicy;
@@ -1255,10 +1258,12 @@ export class BytecodeCompiler {
         }
         Duration typesSeconds = now() - stepStart;
         var partStart = now();
-        FletDebugInfo debugInfo = this.buildDebugInfo(functions);
+        // Native code and diagnostics use instruction spans directly.
+        FletDebugInfo? debugInfo = if (this.host.omitDebugTables) null else this.buildDebugInfo(functions);
         Duration debugSeconds = now() - partStart;
         partStart = now();
-        BytecodeModule module = BytecodeModule(this.sourceGraph.sources[:], this.constants[:], this.instructions[:], this.globalNames[:], this.buildExportedGlobals(), functions, classes, enums, records, eventHandlers, this.externs[:], debugInfo);
+        List<Instruction> code = if (this.host.omitDebugTables) this.instructions else this.instructions[:];
+        BytecodeModule module = BytecodeModule(this.sourceGraph.sources[:], this.constants[:], code, this.globalNames[:], this.buildExportedGlobals(), functions, classes, enums, records, eventHandlers, this.externs[:], debugInfo);
         this.numberForeignUnits(module);
         this.analyzeWorkerStatics(module);
         this.phaseTimes.add("module assembled (functions, classes, debug information): ${now() - stepStart}");
@@ -15360,6 +15365,7 @@ export class BytecodeCompiler {
     // Debug information: statement starts, named locals and captured names. Recording it changes no instruction,
     // so the virtual machine and the IL and C backends run exactly the bytecode they ran before.
 
+    var recordDebug: Bool = true;
     var sequencePoints: List<FletSequencePoint> = [];
     var debugLocals: List<PendingDebugLocal> = [];
     var expressionValuePoints: List<FletValuePoint> = [];
@@ -15382,7 +15388,7 @@ export class BytecodeCompiler {
 
     /// Records that the next emitted instruction starts the statement at `span`.
     fun markSequencePoint(span: TextSpan) {
-        if (this.syntheticSpan != null) { return; }
+        if (!this.recordDebug || this.syntheticSpan != null) { return; }
         SourceText text = this.currentModule.source.syntaxTree.text;
         TextPosition position = text.placeOf(span.start);
         FletSequencePoint point = FletSequencePoint(
@@ -15404,6 +15410,7 @@ export class BytecodeCompiler {
     /// emitted, and, when the statement is a call with one argument, before that call (what `print(x)` is about is
     /// `x`, since print returns nothing).
     fun markExpressionValuePoints(statement: ExpressionStatementSyntax) {
+        if (!this.recordDebug) { return; }
         SourceText text = this.currentModule.source.syntaxTree.text;
         Int line = text.placeOf(statement.span().start).line;
         Int sourceIndex = this.currentModule.source.sourceIndex;
@@ -15427,7 +15434,7 @@ export class BytecodeCompiler {
         Map<String, VariableSymbol> scope = this.scopes[this.scopes.length - 1];
         this.scopes.removeAt(this.scopes.length - 1);
         this.typesChanged();
-        if (scope == this.currentModule.globalScope) {
+        if (!this.recordDebug || scope == this.currentModule.globalScope) {
             return;
         }
 

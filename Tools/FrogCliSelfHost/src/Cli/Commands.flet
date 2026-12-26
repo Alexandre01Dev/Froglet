@@ -463,7 +463,7 @@ fun isScreenFolder(dir: String): Bool {
     return false;
 }
 
-fun compileEntry(entryPath: String, args: CliArguments, reported: Map<String, Bool>? = null): FrontendResult {
+fun compileEntry(entryPath: String, args: CliArguments, reported: Map<String, Bool>? = null, omitDebugTables: Bool = false): FrontendResult {
     // `--bytecode` (build, check): compiled for FletVm, whose gaps are refused when compiling.
     setBytecodeBackend(args.hasFlag("bytecode"));
     FletHost host = loadHost(args);
@@ -488,8 +488,15 @@ fun compileEntry(entryPath: String, args: CliArguments, reported: Map<String, Bo
         bodies = bodyCacheFor(entryPath);
     }
     setBodyCache(bodies);
-    CompiledSource compiled = compileSource(source, host);
-    setBodyCache(null);
+    host.omitDebugTables = args.command == "check" || omitDebugTables;
+    CompiledSource? made = null;
+    try {
+        made = compileSource(source, host);
+    } finally {
+        host.omitDebugTables = false;
+        setBodyCache(null);
+    }
+    CompiledSource compiled = made as CompiledSource;
     if (bodies != null) {
         saveBodyCache(bodies as BodyCache, entryPath);
     }
@@ -1145,7 +1152,10 @@ fun cmdBuild(args: CliArguments): Int {
         return if (forProgram) packageProgram(args, proj, cachedOut) else 0;
     }
     setCompileProgress(args.hasFlag("verbose"));
-    FrontendResult res = compileEntry(target.entryPath, args);
+    Bool nativeProgram = wantNative && !wantWeb && !wantLib;
+    Bool keepNativeCopy = nativeProgram && keepBytecodeAsked();
+    Bool omitTables = !wantBytecode && nativeProgram && !keepNativeCopy && !checkNativeModuleAsked();
+    FrontendResult res = compileEntry(target.entryPath, args, null, omitTables);
     endBuildObservation();
     if (res.module == null || res.errorCount > 0) {
         return 1;
@@ -1155,8 +1165,7 @@ fun cmdBuild(args: CliArguments): Int {
     // The bytecode file is written only when one is asked for (--bytecode, or FROG_KEEP_BYTECODE=1 for the copy a
     // native build keeps beside its units): a native build hands the module to the LLVM back end in memory.
     // A native program and a C library call externs, and keep no copy.
-    Bool nativeProgram = wantNative && !wantWeb && !wantLib;
-    Bool keepBytecode = wantBytecode || (nativeProgram && mod.externs.length == 0 && keepBytecodeAsked());
+    Bool keepBytecode = wantBytecode || (keepNativeCopy && mod.externs.length == 0);
     if (mod.externs.length > 0) {
         // A page runs in a browser or from its bytecode, wherever it comes from. A C library calls externs, but for those of a
         // file of this project (Cli/LibBuild.flet).
@@ -1369,19 +1378,22 @@ fun placesLibrary(mod: BytecodeModule): Bool {
     return false;
 }
 
-/// FROG_CHECK_NATIVE_MODULE=1: checks that the module made in memory (Cli/NativeModule.flet) gives, unit by unit, the
-/// keys and the IR that writing the bytecode and reading it back gives, and the same IR from its shares
-/// (Llvm/Ir/UnitShares.flet). True when the check is off or passes.
-fun nativeModuleChecked(native: Module, mod: BytecodeModule, host: FletHost, chunks: Int, entryFn: String?): Bool {
+/// The IR comparison serializes bytecode and needs full debugger tables.
+fun checkNativeModuleAsked(): Bool {
     var asked = "";
     try {
         asked = environmentVariable("FROG_CHECK_NATIVE_MODULE") ?? "";
     } catch (e: Error) {
         asked = "";
     }
-    if (asked == "" || asked == "0") {
-        return true;
-    }
+    return asked != "" && asked != "0";
+}
+
+/// FROG_CHECK_NATIVE_MODULE=1: checks that the module made in memory (Cli/NativeModule.flet) gives, unit by unit, the
+/// keys and the IR that writing the bytecode and reading it back gives, and the same IR from its shares
+/// (Llvm/Ir/UnitShares.flet). True when the check is off or passes.
+fun nativeModuleChecked(native: Module, mod: BytecodeModule, host: FletHost, chunks: Int, entryFn: String?): Bool {
+    if (!checkNativeModuleAsked()) { return true; }
     // A module with externs has no bytecode to compare with: its units are compared with those written from shares.
     Bool hasBytecode = mod.externs.length == 0;
     Module read = if (hasBytecode) readModule(writeBytecode(mod, host)) else native;

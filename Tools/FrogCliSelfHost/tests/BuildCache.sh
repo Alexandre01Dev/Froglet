@@ -81,6 +81,16 @@ cold() { # <name>: a cold build (no cache, an empty home) of the project as it i
 write_words "frog"
 write_greeting plain
 write_main "first"
+# A diagnostic pass need not assemble debugger tables. Its saved function
+# bodies must still supply all debug records to a later bytecode build.
+check_then_build() {
+    "$frog" check --bytecode --no-fix "$p/main.flet" > "$work/check.log" 2>&1 &&
+        "$frog" build --bytecode --verbose --entry main -o "$work/out/from-check.fletbc" "$p/main.flet" > "$work/from-check.log" 2>&1 &&
+        grep -Eq 'bodies replayed for [1-9][0-9]* modules' "$work/from-check.log" &&
+        "$frog" build --bytecode --no-cache --entry main -o "$work/out/full.fletbc" "$p/main.flet" > "$work/full.log" 2>&1 &&
+        cmp -s "$work/out/from-check.fletbc" "$work/out/full.fletbc"
+}
+check "bodies saved by check reproduce a cold build's complete bytecode" check_then_build
 build b1.log
 build b2.log
 check "a second build with nothing changed is reused" has "$work/b2.log" "(reused)"
