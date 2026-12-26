@@ -15655,16 +15655,22 @@ export class BytecodeCompiler {
     /// the statement that makes it, then the points expression statements recorded. A name the compiler made up
     /// ("$for:...") is left out.
     fun buildValuePoints(functions: List<FletFunction>, moduleLocals: List<FletLocalVariableInfo>, functionLocals: List<List<FletLocalVariableInfo>>, upvalueNames: List<List<String?>>): List<FletValuePoint> {
-        // OrderBy(point => point.Instruction): stable.
-        List<FletSequencePoint> statements = [];
-        for (point in this.sequencePoints) {
-            var position = statements.length;
-            statements.add(point);
-            while (position > 0 && statements[position - 1].instruction > point.instruction) {
-                statements[position] = statements[position - 1];
-                position -= 1;
+        // Emission normally visits statements in order. Only sort a private
+        // copy for out-of-order bodies; retain the last point on ties.
+        List<FletSequencePoint> statements = this.sequencePoints;
+        for (i in 1..statements.length) {
+            if (statements[i - 1].instruction <= statements[i].instruction) { continue; }
+            statements = this.sequencePoints[:];
+            for (j in i..statements.length) {
+                FletSequencePoint point = statements[j];
+                var position = j;
+                while (position > 0 && statements[position - 1].instruction > point.instruction) {
+                    statements[position] = statements[position - 1];
+                    position -= 1;
+                }
+                statements[position] = point;
             }
-            statements[position] = point;
+            break;
         }
         List<Int> entries = [];
         for (function in functions) {
@@ -15694,6 +15700,11 @@ export class BytecodeCompiler {
         }
         for (key in histories) { histories[key].finish(); }
         List<FletValuePoint> points = [];
+        var nextStatement = 0;
+        // Walk order backwards: the lowest function id comes first among
+        // equal entry points. The module initializer (-1) has no upvalues.
+        var nextFunction = order.length - 1;
+        var owner = -1;
         for (index in 0..this.instructions.length) {
             Instruction instruction = this.instructions[index];
             String? name = null;
@@ -15707,7 +15718,18 @@ export class BytecodeCompiler {
                     }
                 }
             } else if (instruction.opCode == OpCode.StoreUpvalue) {
-                name = BytecodeCompiler.buildValuePointsUpvalueName(index, instruction.operand, entries, upvalueNames);
+                while (nextFunction >= 0) {
+                    Int candidate = order[nextFunction];
+                    if (candidate >= 0) {
+                        if (entries[candidate] > index) { break; }
+                        if (owner < 0 || entries[candidate] > entries[owner]) { owner = candidate; }
+                    }
+                    nextFunction -= 1;
+                }
+                Int slot = instruction.operand;
+                if (owner >= 0 && slot >= 0 && slot < upvalueNames[owner].length) {
+                    name = upvalueNames[owner][slot];
+                }
             }
             if (name == null) {
                 continue;
@@ -15716,10 +15738,11 @@ export class BytecodeCompiler {
             if (found.length == 0 || found.startsWith("$") || found.contains(".")) {
                 continue;
             }
-            FletSequencePoint? statement = BytecodeCompiler.tryEnclosingStatement(statements, index);
-            if (statement == null) {
-                continue;
+            while (nextStatement < statements.length && statements[nextStatement].instruction <= index) {
+                nextStatement += 1;
             }
+            if (nextStatement == 0) { continue; }
+            FletSequencePoint statement = statements[nextStatement - 1];
             points.add(FletValuePoint(index, statement.sourceIndex, statement.line, found, FletValuePointKind.Assignment, -1));
         }
         for (point in this.expressionValuePoints) {
@@ -15765,39 +15788,6 @@ export class BytecodeCompiler {
             return 0;
         }
         return if (left > right) -1 else 1;
-    }
-
-    /// BuildValuePoints' local function UpvalueName.
-    static fun buildValuePointsUpvalueName(instruction: Int, index: Int, entries: List<Int>, upvalueNames: List<List<String?>>): String? {
-        var function = -1;
-        for (candidate in 0..entries.length) {
-            if (entries[candidate] <= instruction && (function < 0 || entries[candidate] > entries[function])) {
-                function = candidate;
-            }
-        }
-        if (function >= 0 && index >= 0 && index < upvalueNames[function].length) {
-            return upvalueNames[function][index];
-        }
-        return null;
-    }
-
-    static fun tryEnclosingStatement(statements: List<FletSequencePoint>, instruction: Int): FletSequencePoint? {
-        var low = 0;
-        var high = statements.length - 1;
-        var found = -1;
-        while (low <= high) {
-            Int middle = low + (high - low) / 2;
-            if (statements[middle].instruction <= instruction) {
-                found = middle;
-                low = middle + 1;
-            } else {
-                high = middle - 1;
-            }
-        }
-        if (found >= 0) {
-            return statements[found];
-        }
-        return null;
     }
 
     static fun compareLocals(left: FletLocalVariableInfo, right: FletLocalVariableInfo): Int {

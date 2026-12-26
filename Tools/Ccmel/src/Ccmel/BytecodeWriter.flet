@@ -12,7 +12,7 @@ import Bytecode.OpCode.{OpCode};
 import Bytecode.Instruction.{Instruction};
 import Bytecode.FletFunction.{FletFunction, FletParameterInfo, FletCapture, FletExportedGlobal, FletEnumDefinition, FletEnumVariantDefinition, FletRecordDefinition, FletRecordFieldDefinition, FletEventHandler};
 import Bytecode.FletClass.{FletClass, FletField, FletStaticField, FletConstructor, FletMethod};
-import Bytecode.FletDebugInfo.{FletDebugInfo, FletSequencePoint, FletValuePoint, FletLocalVariableInfo};
+import Bytecode.FletDebugInfo.{FletDebugInfo, FletSequencePoint, FletValuePoint, FletValuePointKind, FletLocalVariableInfo};
 
 /// FletBytecodeFile.FormatMajor and FormatMinor.
 export fun formatMajor(): Int {
@@ -78,8 +78,11 @@ export fun fieldDefaultNames(): List<String> {
         "EmptySortedMap", "EmptySlotMap"];
 }
 
-fun valuePointNames(): List<String> {
-    return ["Assignment", "Argument", "Result"];
+fun valuePointTag(kind: FletValuePointKind): Int {
+    if (kind == FletValuePointKind.Assignment) { return 0; }
+    if (kind == FletValuePointKind.Argument) { return 1; }
+    if (kind == FletValuePointKind.Result) { return 2; }
+    throw Error("CCMEL03", "Unknown value point kind ${kind}.");
 }
 
 /// The tag of `name` in `table` (FletBytecodeFile.TagOf); a name with no tag cannot be written.
@@ -720,7 +723,7 @@ export class BytecodeWriter {
             sink.uint(point.sourceIndex);
             sink.uint(point.line);
             this.putOptString(sink, point.name);
-            sink.uint(tagOf(valuePointNames(), memberName(str(point.kind)), "FletValuePointKind"));
+            sink.uint(valuePointTag(point.kind));
             sink.int(point.resultInstruction);
         }
         this.locals(sink, debug.moduleLocals);
