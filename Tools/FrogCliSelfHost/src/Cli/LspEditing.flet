@@ -231,7 +231,7 @@ fun padBindings(source: SourceText, offset: Int, completion: Bool, start: Int): 
     Completions found = Completions();
     if ((key == "include" || key == "import") && before.endsWith("using interop.")) {
         for (reader in manifestReaders()) {
-            String help = "Reads a project data file with `interop.${reader}`. Requires `FROG_PAD_ROOT` for the trusted project.";
+            String help = "The CLI reads `interop.${reader}` data when `FROG_PAD_ROOT` names the trusted project. The editor checks only the manifest syntax.";
             if (completion) {
                 found.add(reader, 9, "Manifest data reader", help, reader);
             } else if (text.substring(start).startsWith(reader) && offset <= start + reader.length) {

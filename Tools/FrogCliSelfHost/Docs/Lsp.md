@@ -1,7 +1,7 @@
 # `frog lsp`: the language server of the frog written in Froglet
 
 `frog lsp` serves the Language Server Protocol over its standard input and output, for any editor that speaks it.
-Its diagnostics are those of `frog check --no-fix`: same compiler, codes, places and messages. A program headed `target jvm`
+It uses the `frog check --no-fix` compiler with syntax-only checks for manifest expressions. A program headed `target jvm`
 or `target web` is checked for that target. A file that is not the program's first one is checked as a part of it: an import
 that is not found from its own folder is looked for from the root of the project, or without a `project.pad` from the folder
 above that holds a `main.flet`. It reads
@@ -90,6 +90,14 @@ there. A folder with its own `project.pad` keeps its own modules.
 
 In `project.pad`, completion in `features { … }` offers `flint.results = [declarative]`. Hover explains why ignoring a
 `Result` gives FLINT1006. Where the return type allows `?`, the editor offers propagation as a change to check.
+
+When checking a source file or looking up an import, `frog lsp` reads the project's literal settings, including
+`sources`. It parses [manifest expressions](../../../Docs/MANIFEST.md) without opening their data or policy files,
+even if the server inherits `FROG_PAD_ROOT`. This also applies to unsaved manifests and dependency discovery.
+Completion and hover use the declared names. A malformed expression can still give `FLET1522` when a source
+is checked. The server leaves computed `startup` unresolved; use the CLI in a trusted project to check values,
+input files and policy calls. Opening a policy as a regular `.flet` document or importing a file from program
+source still asks the editor to analyze that file independently.
 
 ## Languages with a grammar
 
