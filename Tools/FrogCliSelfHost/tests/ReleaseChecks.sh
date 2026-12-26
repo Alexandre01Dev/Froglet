@@ -39,7 +39,7 @@ suites=(CountedCalls ListTransfers ListZeroFill PairedProducts RecordTransfers R
         CheckedVectorAdds IntegerLoops DivisionGuards PowerRemainders ByteStreams ByteFiles ReverseBytes
         ScalarFieldBorrows IntegerScans RangeLists ListAppendRows SlicePeriods BoundedIndices CarryRanges
         ListExtrema SlotLookups CaughtPeriods StructCalls EnumReturns ScalarCallStatus BoundedRemainders
-        NativeModule BodyChecks UnitCache BuildCache)
+        Utf8Bytes ByteLookup NativeModule BodyChecks UnitCache BuildCache)
 for suite in "${suites[@]}"; do
     test -f "$here/$suite.sh"
     cat > "$driver/tests/$suite.sh" <<'SH'
@@ -78,7 +78,7 @@ run 17 CarryRanges.sh
 test "$(tail -1 "$LOG")" = CarryRanges.sh
 run 17 ListExtrema.sh
 test "$(tail -1 "$LOG")" = ListExtrema.sh
-for suite in SlotLookups CaughtPeriods StructCalls EnumReturns ScalarCallStatus BoundedRemainders BodyChecks; do
+for suite in SlotLookups CaughtPeriods StructCalls EnumReturns ScalarCallStatus BoundedRemainders Utf8Bytes ByteLookup BodyChecks; do
     run 17 "$suite.sh"
     test "$(tail -1 "$LOG")" = "$suite.sh"
 done

@@ -92,7 +92,8 @@ assembled compiler sources. The new executable then runs the tests for counted c
 paired matrix products, record ownership and lifetimes, checked vector additions, integer loops, signed division,
 power-of-two remainders, byte streams and files, reversed byte copies, field borrows, integer scans,
 ranges, packed appends, periodic slice sums, indirect indices, carries, extrema, numeric slot removal,
-periodic exception handlers, local struct calls, native module emission and the two build caches.
+periodic exception handlers, local struct calls, enum returns, scalar call checks, bounded remainders,
+UTF-8 encodings, byte lookups, native module emission, replayed function bodies and the two build caches.
 Each suite has a fresh directory under `OUT/release-check.*`. A failed comparison or suite stops the command with a
 nonzero status. The command does not publish artifacts.
 
@@ -125,6 +126,8 @@ the most important conditions and what to test when changing them.
 | Direct calls returning a two-variant enum | Use the variant to recover a payload tag when every return proves it. A module literal can outlive a local binding. | `EnumReturns.sh` checks mixed payloads, propagation, aliases, wrong arguments and failures before construction. |
 | Short scalar calls | Check arguments statically only for exact scalar types. Omit the status check only when the entire function is proven safe. | `ScalarCallStatus.sh` covers indirect calls, range checks, overflow, effects and separate compilation. |
 | Bounded integer division and remainder | Replace division by a positive constant with a comparison when the dividend proves the quotient is zero or one. Keep overflow checks on sums. | `BoundedRemainders.sh` covers loop updates, widening, effects, zero divisors, signed inputs and changes across units. |
+| UTF-8 bytes | Encode directly into a byte list when the representation is proven on Apple ARM64. Keep the ordinary allocation under quotas or failure injection. | `Utf8Bytes.sh` checks Latin-1, UTF-16, unpaired surrogates, aliases, joined sites and errors. |
+| Byte lookups | Append runs of checked table results within existing capacity. Resume at the next unhandled element for a rejection or growth. | `ByteLookup.sh` checks aliases, changes to the table, iteration versions, invalid values and partial writes. |
 
 `Ir/PairedProducts.flet` recognizes a matrix-vector product followed by its transpose using the same pure
 coefficient function. Both loop bodies and the coefficient must be visible together. Before writing anything,
