@@ -5034,6 +5034,12 @@ class FullWriter {
         if (this.natural(this.current)) {
             this.checkNatural(x);
             this.checkNatural(y);
+            // All callers may agree on a power of two without agreeing on
+            // its value. Keep the ordinary remainder in checked builds.
+            if (op == 21 && !literal && this.flagAt(this.current) == 3 && !this.checks()) {
+                String mask = this.op("sub i64 ${y}, 1");
+                return this.op("and i64 ${x}, ${mask}");
+            }
             return this.op("${if (op == 20) "udiv" else "urem"} i64 ${x}, ${y}");
         }
         // MIN and -1 are both negative. One nonnegative operand rules out overflow, but we still need signed arithmetic.
@@ -11148,7 +11154,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 24 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 25 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");

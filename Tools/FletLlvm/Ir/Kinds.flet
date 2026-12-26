@@ -194,6 +194,7 @@ export class Kinds {
     /// GetIndex, SetIndex, CreateIndexReference, the iterations, a List's property or method: 1 the list holds whole
     /// values (not bytes); CreateList: 1 it is never part of a cycle; CreateMap: 1 it is never part of a cycle; IsEnumVariant: 1 a value of that enum, whose tag tells its variant; JumpIfFalse: 1 always jumps, 2 never does; CopyValue, CheckType: 1 the value stays as it is.
     /// Divide, Remainder: 1 only the dividend is known nonnegative, 2 only the divisor (both: naturals).
+    /// Remainder: 3 both are natural and the divisor is a positive power of two.
     var flags: List<Int> = [];
     /// What the operand stack holds at the start of each block that finds something on it, by its first instruction.
     var stacks: Map<Int, List<Int>> = {};
@@ -211,6 +212,9 @@ export class Kinds {
     var cellBytes: List<Bool> = [];
     /// The fact of an Int that is never below 0: 2, with the number after the last constant's.
     var natural: Int = 0;
+    /// The next index above natural joins distinct positive powers of two.
+    /// It is not a constant and must never index the constant table.
+    var powerOfTwo: Int = 0;
     /// Whether the index instruction `ip` takes, or both numbers it divides, are such.
     var naturals: List<Bool> = [];
     /// Whether something looks, by its version, for a change of a list whose elements are in a place: a loop over it, a sort
@@ -376,6 +380,7 @@ export class Kinds {
         this.conditionAt = -1;
         this.conditionLocal = -1;
         this.natural = 2 + 64 * (module.constants.length + 1);
+        this.powerOfTwo = this.natural + 64;
         Int size = module.ops.length;
         for (ip in 0..size) {
             this.kinds.add(0);
@@ -1199,12 +1204,21 @@ export class Kinds {
 
     /// Whether an Int of fact `fact` is never below 0.
     fun isNatural(fact: Int): Bool {
-        return fact >= 64 && fact % 32 == 2 && (withoutNull(fact) == this.natural || this.constantInt(withoutNull(fact)) >= 0);
+        return fact >= 64 && fact % 32 == 2 && (withoutNull(fact) >= this.natural || this.constantInt(withoutNull(fact)) >= 0);
     }
 
     /// Whether `fact` is that of one Int.
     fun isConstant(fact: Int): Bool {
-        return fact >= 64 && fact % 64 == 2 && fact != this.natural;
+        return fact >= 64 && fact % 64 == 2 && fact < this.natural;
+    }
+
+    fun isPowerOfTwo(fact: Int): Bool {
+        if (fact == this.powerOfTwo) { return true; }
+        if (!this.isConstant(fact)) { return false; }
+        Int n = this.constantInt(fact);
+        if (n <= 0) { return false; }
+        while (n % 2 == 0) { n /= 2; }
+        return n == 1;
     }
 
     /// `fact` in a local that is assigned more than once: not which Bool or Int it is, which each turn of a loop would change,
@@ -1248,6 +1262,9 @@ export class Kinds {
                 return bx + none + 64 * this.commonClass(ex, ey);
             }
             if (bx == 2 && this.isNatural(x) && this.isNatural(y)) {
+                if (this.isPowerOfTwo(withoutNull(x)) && this.isPowerOfTwo(withoutNull(y))) {
+                    return this.powerOfTwo + none;
+                }
                 return this.natural + none;
             }
             if (bx == 13) {
@@ -2629,6 +2646,9 @@ export class Kinds {
                 Bool right = this.isNatural(y);
                 this.naturals[ip] = left && right;
                 this.flags[ip] = if (left == right) 0 else if (left) 1 else 2;
+                if (op == 21 && left && right && this.isPowerOfTwo(y)) {
+                    this.flags[ip] = 3;
+                }
             }
             Int fact = this.factOfArithmetic(op, x, y);
             this.set(ip, fact);
