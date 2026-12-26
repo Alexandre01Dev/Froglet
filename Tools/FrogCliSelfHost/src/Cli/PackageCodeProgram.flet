@@ -24,8 +24,8 @@ export class PackageProgram {
     }
 }
 
-export fun compilePackageCode(path: String, kernelInputLength: Int? = null): PackageProgram {
-    String? text = readTextAlone(path);
+export fun compilePackageCode(path: String, kernelInputLength: Int? = null, loweredKernel: String? = null): PackageProgram {
+    String? text = loweredKernel ?? readTextAlone(path);
     String name = getFileName(path);
     if (text == null || (kernelInputLength != null && text.length > 4096)) {
         PackageProgram refused = PackageProgram(SourceText.from("", path));

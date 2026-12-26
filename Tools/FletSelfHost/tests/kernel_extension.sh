@@ -145,4 +145,31 @@ sed 's/calc.combine(core.number(left), core.number(right))/calc.combine(core.num
 refuse "'right' is not given" lower
 sed 's/core.add(left, right)/calc.combine(left, right)/' "$example/calc.fgram" > "$grammar"
 refuse "made of each other" lower
+
+# A second project language can define the kernel. Its generated code is subject
+# to the same checks as a handwritten extension, even for an unused branch.
+sed 's/extend.flet/extend.policy/' "$example/calc.fgram" > "$grammar"
+cp "$example/extend.policy" "$work/"
+refuse "map 'extend.policy'" lower
+sed 's/languages {/languages { policy = "policy.fgram",/' "$example/project.pad" > "$pad"
+run 42
+echo 'combine = sum' > "$work/extend.policy"
+run 13
+refuse FLET1750 doc --json
+sed 's/policy.fgram/calc.fgram/' "$pad" > "$work/loop"
+cp "$work/loop" "$pad"
+refuse 'kernel cycle: calc.fgram -> extend.policy -> calc.fgram' lower
+sed 's/languages {/languages { "extend.policy" = "policy.fgram",/' "$example/project.pad" > "$pad"
+run 13
+sed 's/start = File/start = File kernel = "extend.policy"/' "$example/policy.fgram" > "$work/policy.fgram"
+refuse 'cannot request a kernel' lower
+sed 's/ return / now(); return /' "$example/policy.fgram" > "$work/policy.fgram"
+refuse 'CallNative' lower
+sed 's/export fun/include std.fs as fs; export fun/' "$example/policy.fgram" > "$work/policy.fgram"
+refuse 'no imports' lower
+cp "$example/policy.fgram" "$work/policy.fgram"
+echo 'include "missing.fgram"' >> "$work/policy.fgram"
+refuse 'cannot include files' lower
+sed 's/extend.flet/secrets.env/' "$example/calc.fgram" > "$grammar"
+refuse 'beside the grammar' lower
 echo "ok   $count refusals"

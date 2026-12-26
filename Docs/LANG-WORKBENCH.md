@@ -88,8 +88,10 @@ include "<file>" …       any number: a piece of grammar, read here (§3.6)
 extends "<file>" …       optional, once, right after language: the grammar this one changes (§3.8)
 ```
 
-`layout { … }` and the key `kernel` of the `language` block are reserved: the reader refuses them
-with "not implemented by this version".
+`layout { … }` is reserved. The self-hosted compiler accepts `kernel = "extend.flet"` in the
+`language` block with an explicit project grant for restricted bytecode. A module such as
+`extend.policy` uses the project's `languages` selector and a self-contained `.fgram`.
+See [choosing a local operation](../Examples/modular/kernel-extension/README.md) for the limits.
 Any other block or key is refused. Every problem is reported with its line and column, all at once (code
 `FLW1000` in a source file that uses the language).
 

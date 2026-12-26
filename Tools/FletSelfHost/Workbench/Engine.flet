@@ -57,7 +57,7 @@ export fun lowerSourceDocument(language: LanguageDeclaration, source: SourceText
 /// Lowers a source file of a declared language: lexing, parsing, binding, lowering. Pure: the same declaration and
 /// text give the same document. `names` is the module's allocator of fresh names, when it has one already. `folder` is the
 /// one that the lowered text is compiled in; null for the folder of `generatedPath`.
-export fun lowerDocument(language: LanguageDeclaration, source: SourceText, names: FletFreshNames? = null, folder: String? = null, grammar: CompiledGrammar? = null): LoweredDocument {
+export fun lowerDocument(language: LanguageDeclaration, source: SourceText, names: FletFreshNames? = null, folder: String? = null, grammar: CompiledGrammar? = null, outputLimit: Int? = null): LoweredDocument {
     LoweredDocument document = LoweredDocument(language, source);
     String? format = language.dataFormat;
     if (format != null) {
@@ -89,7 +89,9 @@ export fun lowerDocument(language: LanguageDeclaration, source: SourceText, name
 
     String fileName = getFileNameWithoutExtension(withoutBrackets(source.filePath));
     // The cap is spent as the lowering writes, so a runaway template stops early instead of filling memory.
-    WorkbenchLowerer lowerer = WorkbenchLowerer(language, lexed, source, document.diagnostics, fileName, folder ?? combine(language.folder, ".lowered"), outputCapFor(source.length()), names ?? FletFreshNames(source));
+    Int cap = outputCapFor(source.length());
+    if (outputLimit != null && outputLimit < cap) { cap = outputLimit; }
+    WorkbenchLowerer lowerer = WorkbenchLowerer(language, lexed, source, document.diagnostics, fileName, folder ?? combine(language.folder, ".lowered"), cap, names ?? FletFreshNames(source));
     LoweredText? lowered = lowerer.lowerRoot(root);
     if (lowered != null) {
         document.froglet = lowered.text;

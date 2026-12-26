@@ -1,0 +1,66 @@
+// A kernel written in a project language uses only that language's declarative
+// syntax. Inspect the same grammar text we assemble, before following any edge.
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Host.FileSystem.{combine, getDirectoryName, getExtension, getFullPath, getFileName};
+import Host.Files.{readTextAlone};
+import Host.LanguagePatterns.{relativeProjectFile};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
+import ProjectSystem.FletModularity.{FletModularity};
+import Text.SourceText.{SourceText};
+import Workbench.Declaration.{LanguageDeclaration, ModulePart, OperationDeclaration, Template};
+import Workbench.Engine.{lowerDocument};
+import Workbench.FgramAssembler.{readFgram};
+import Workbench.FgramReader.{FgramFile, FgramLanguage, FgramReading, FgramInclude, FgramOperations, FgramProblem, readFgramFile};
+import Workbench.WorkbenchLexer.{WorkbenchDiagnostic};
+import Workbench.LoweredDocument.{LoweredDocument};
+
+export class KernelLanguage {
+    var code: String = "";
+
+    fun lower(path: String, manifest: String, owner: String): String {
+        String? settings = readTextAlone(manifest);
+        String? root = getDirectoryName(manifest);
+        if (settings == null || root == null) { return "missing kernel project"; }
+        DiagnosticBag errors = DiagnosticBag();
+        FletSyntaxSettings project = FletSyntaxSettings.parse(SourceText.from(settings, manifest), errors);
+        String? mapping = project.modularity.languageOf(path);
+        if (errors.count() > 0 || mapping == null || !mapping.endsWith(".fgram") || !relativeProjectFile(mapping)) {
+            return "map '${getFileName(path)}' to a project .fgram in languages";
+        }
+        String grammar = getFullPath(combine(root, mapping));
+        String route = getFileName(owner) + " -> " + getFileName(path) + " -> " + mapping;
+        if (grammar == owner) { return "kernel cycle: " + route; }
+        String? text = readTextAlone(grammar);
+        if (text == null) { return "missing kernel grammar: " + route; }
+        if (text.length > 65536) { return "FLET5002: kernel grammar exceeds 65536 characters"; }
+        FgramFile file = readFgramFile(text, grammar);
+        FgramLanguage? language = file.language;
+        if (file.problems.length > 0) { return route + ": " + file.problems[0].message; }
+        if (language == null || file.base != null || language.runtime != null) {
+            return route + ": expected a standalone grammar without extends or runtime";
+        }
+        if (language.kernel != null) { return route + ": a kernel grammar cannot request a kernel"; }
+        for (block in file.blocks) {
+            if (block is FgramInclude) { return route + ": a kernel grammar cannot include files"; }
+            if (block is FgramOperations library) {
+                for (operation in library.operations) {
+                    for (part in operation.body.parts) {
+                        if (part is ModulePart) { return route + ": a kernel grammar cannot use from"; }
+                    }
+                }
+            }
+        }
+        FgramReading reading = readFgram(text, grammar, getDirectoryName(grammar) ?? root, [getExtension(path)], root);
+        LanguageDeclaration? syntax = reading.declaration;
+        if (syntax == null) { return reading.message(); }
+        String? raw = readTextAlone(path);
+        if (raw == null) { return "cannot read " + getFileName(path); }
+        if (raw.length > 4096) { return "FLET5002: kernel source exceeds 4096 characters"; }
+        LoweredDocument document = lowerDocument(syntax, SourceText.from(raw, path), null, null, null, 4096);
+        if (!document.isClean()) {
+            return route + ": " + (if (document.diagnostics.length == 0) "kernel lowering failed" else document.diagnostics[0].message);
+        }
+        this.code = document.froglet as String;
+        return "";
+    }
+}

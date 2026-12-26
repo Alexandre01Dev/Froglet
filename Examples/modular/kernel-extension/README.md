@@ -28,6 +28,23 @@ must be unqualified. The target must already exist in the language's operation
 library. The alias must be new. The ordinary grammar checks still reject
 cycles and wrong arguments. The VM cannot supply Froglet source or bytecode.
 
+## Writing the extension in a project language
+
+Change the `languages` block in `project.pad` to
+`languages { calc = "calc.fgram", policy = "policy.fgram" }` and the kernel
+in `calc.fgram` to `kernel = "extend.policy"`. Keep the same grant.
+[The policy](extend.policy) says `combine = product`. Change `product` to
+`sum` and `frog run totals.calc` prints `13` instead of `42`.
+
+The host resolves the module's syntax using the granting project's file,
+folder and extension selectors. It reads a standalone project grammar
+(at most 65,536 characters) with no kernel, runtime, `extends`, `include`
+or `from` module. This prevents recursive loading. The module and its
+generated Froglet are each limited to 4,096 characters. The resulting
+function goes through all the same syntax, instruction and permission
+checks as `extend.flet`. Data readers and registry entries cannot supply
+this grammar.
+
 ## Limits
 
 The host reads the file after authorization and checks its length before

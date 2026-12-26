@@ -664,8 +664,10 @@ class FgramReader {
             } else if (key == "kernel") {
                 if (language.kernel != null) { throw this.stopAt(keyAt, "the language names only one kernel"); }
                 String module = this.quotedString();
-                if (!module.endsWith(".flet") || !isPlainName(module.substring(0, module.length - 5))) {
-                    throw this.stopAt(keyAt, "the kernel is a .flet file beside the grammar, such as \"extend.flet\"");
+                List<String> pieces = splitAt(module, 46);
+                if (pieces.length != 2 || !isPlainName(pieces[0]) || !isPlainName(pieces[1]) ||
+                    ["env", "pad", "fgram", "fletx", "fleti", "fletproj"].contains(pieces[1].toLower())) {
+                    throw this.stopAt(keyAt, "the kernel is a source file beside the grammar, such as \"extend.flet\"");
                 }
                 language.kernel = FgramName(module, keyAt);
             } else {

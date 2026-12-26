@@ -1,0 +1,12 @@
+language policy { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    token NAME = /[a-zA-Z_][a-zA-Z_0-9]*/
+    keywords "="
+}
+rules {
+    File = alias:NAME "=" operation:NAME EOF
+}
+lower {
+    File = "export fun extend(language: String, version: String): String { return \"{alias}={operation}\"; }"
+}
