@@ -610,9 +610,11 @@ and operations defined in terms of it:
 
 - `module`, `statements`, `block` and `print`; `variable` and `constant` with a supported or
   inferred type. Only a typed variable can omit its initializer.
-- `Int`, `Bool`, `Float`, `String`, `Any`, `Void` and `typeNamed` with a single identifier.
-  `List`, `Set`, `Map`, `Future` and `Result` take supported types as arguments. `nullable` adds
-  a single `?` to a type. Support for a type does not imply support for its literals.
+- `Int`, `Bool`, `Float`, `String`, `Any`, `Void` and `typeNamed` with a simple or qualified
+  name such as `api.Item`. `List`, `Set`, `Map`, `Future`, `Result` and `Function` take
+  supported types as arguments. In `fun(): Int?` the suffix belongs to the result:
+  use `core.Function(result: core.nullable(core.Int))`. Support for a type does not imply
+  support for its literals.
 - `record` with `field`, `enum` with `variant`, `new` and `makeVariant`. Read a field with
   `member` or `memberOrNull`, use `orElse` for a fallback, and copy a record with `copyWith`
   and `fieldValue`. `null` is a supported literal.
@@ -631,6 +633,7 @@ and operations defined in terms of it:
 - `match` with `arm` blocks and `matchValue` with `armValue` expressions. Patterns include
   `anyPattern`, `textPattern`, `valuePattern` for unsigned integers, booleans and `null`, and
   `variantPattern` with nested patterns. Use `namePattern` for a binding inside a variant.
+  `typePattern` accepts a non-nullable type and a binding name or `_` to discard the value.
 - `text` for a literal or captured token, `textOf`, `join`, `error`, `throw`, `tryCatch`, `tryFinally`,
   `defer`, `succeed`, `fail` and `propagate`. The [handler example](../Tools/FletSelfHost/tests/grammar_pieces/handlers/example.guard)
   prints `0`, `2`, `4`, catches `incomplete` and prints `done` on exit.
@@ -644,8 +647,8 @@ with values produces a call. `core.new(core.typeNamed("Point"), ...)` also produ
 Lowering still supplies the generated source, diagnostics and source map. The entire tree must match
 the generated spelling, including separators. An empty `match` and ambiguous uses of `propagate`
 fall back to the parser: for example, `core.index(core.propagate("r"), 0)` spells `r?[0]`,
-which the lexer reads as optional indexing. Unsupported operations, qualified type names,
-function types, nullable constructor targets, long integers,
+which the lexer reads as optional indexing. Unsupported operations, qualified, function or
+nullable constructor targets, a nullable suffix on a whole function type, long integers,
 preserved layout and installed syntax extensions leave the whole entry to the parser.
 The compiler still checks field names, constructor arguments and payload types.
 `PIECES_ONLY=direct` selects the strict tree comparisons and fallback checks in

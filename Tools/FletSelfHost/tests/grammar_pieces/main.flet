@@ -564,6 +564,9 @@ fun checkDirect(root: String, cases: String, report: Report) {
     checkCall(cases, "core.module(core.print(core.matchValue(\"x\", core.armValue(core.typePattern(core.List(core.nullable(core.String)), \"items\"), 1), " +
         "core.armValue(core.variantPattern(\"E\", \"Box\", core.typePattern(core.Int, \"n\")), \"n\"), core.armValue(core.anyPattern, 0))))",
         "generic and nested type patterns in a match expression", true, report);
+    checkCall(cases, "core.module(core.match(\"x\", core.arm(core.typePattern(core.typeNamed(\"api.Data\"), \"data\"), core.print(1)), " +
+        "core.arm(core.typePattern(core.Function(parameters: core.Int, result: core.nullable(core.String)), \"f\"), core.print(2))))",
+        "qualified and function types in match arms", true, report);
     for (pattern in ["core.typePattern(\"Int\", \"n\")", "core.typePattern(core.typeNamed(\"_\"), \"n\")",
                      "core.typePattern(core.nullable(core.Int), \"n\")", "core.typePattern(core.Int, \"if\")",
                      "core.typePattern(core.Int, \"x.y\")", "core.variantPattern(\"E\", \"Box\", core.typePattern(core.nullable(core.String), \"s\"))"]) {
