@@ -622,8 +622,11 @@ and operations defined in terms of it:
   `member` or `memberOrNull`, use `orElse` for a fallback, and copy a record with `copyWith`
   and `fieldValue`. `null` is a supported literal.
 - `function`, `asyncFunction`, `parameter` (including defaults), `return`, `await`, `call` on a
-  plain name, `named` arguments and `evaluate` on a call. The [scaling example](../Examples/modular/functions/example.scale)
+  plain name or an anonymous function, `named` arguments and `evaluate` on a call. The [scaling example](../Examples/modular/functions/example.scale)
   defines `triple` and `twice` and prints `42` and `18`.
+- `lambda` takes a single expression and `closure` takes a block of statements. Both accept
+  `parameter` entries and an optional result type. For example, `core.call(core.lambda(value: 42))`
+  produces `(fun() => 42)()`. The tree keeps the parentheses around the function.
 - `class` and `abstractClass` with an optional base type and a list of interfaces. Use `property`,
   `constructor`, `method`, `overrideMethod` and `staticMethod` for members, `abstractMethod` in
   an abstract class, and `signature` in an `interface`. `makeBase` can be the first statement

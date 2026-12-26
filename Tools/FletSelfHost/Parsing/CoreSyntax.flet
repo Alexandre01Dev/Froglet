@@ -19,7 +19,7 @@ import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxNodes.{CompilationUnitSyntax, StatementSyntax, ExpressionStatementSyntax, ExpressionSyntax,
-    NameExpressionSyntax, CallExpressionSyntax, LiteralExpressionSyntax, ParenthesizedExpressionSyntax,
+    NameExpressionSyntax, CallExpressionSyntax, LiteralExpressionSyntax, ParenthesizedExpressionSyntax, AnonymousFunctionExpressionSyntax,
     BinaryExpressionSyntax, UnaryExpressionSyntax, VariableDeclarationSyntax, TypeReferenceSyntax,
     AssignmentExpressionSyntax, BlockStatementSyntax, IfStatementSyntax, WhileStatementSyntax,
     BreakStatementSyntax, ContinueStatementSyntax, IfExpressionSyntax, FunctionDeclarationSyntax,
@@ -494,6 +494,41 @@ class CoreBuilder {
             close, resultColon, result, body, asyncKeyword: asyncKeyword);
     }
 
+    fun anonymousFunction(term: CoreTerm, depth: Int): ParenthesizedExpressionSyntax? {
+        if (term.slots.length != 3 || term.slots[1].length > 1) { return null; }
+        SyntaxToken outer = this.token(SyntaxKind.OpenParenthesisToken, "(");
+        SyntaxToken keyword = this.token(SyntaxKind.FunKeyword, "fun");
+        SyntaxToken open = this.token(SyntaxKind.OpenParenthesisToken, "(");
+        List<ParameterSyntax>? parameters = this.parameterList(term.slots[0], depth);
+        if (parameters == null) { return null; }
+        SyntaxToken close = this.token(SyntaxKind.CloseParenthesisToken, ")");
+        SyntaxToken? colon = null;
+        TypeReferenceSyntax? result = null;
+        if (term.slots[1].length == 1) {
+            colon = this.token(SyntaxKind.ColonToken, ":");
+            this.write(" ");
+            result = this.typeNode(term.slots[1][0], depth + 1);
+            if (result == null) { return null; }
+        }
+        this.write(" ");
+        BlockStatementSyntax? body = null;
+        SyntaxToken? arrow = null;
+        ExpressionSyntax? value = null;
+        if (term.name == "core.lambda") {
+            if (term.slots[2].length != 1) { return null; }
+            arrow = this.token(SyntaxKind.ArrowToken, "=>");
+            this.write(" ");
+            value = this.expression(term.slots[2][0], depth + 1);
+            if (value == null) { return null; }
+        } else {
+            body = this.block(term.slots[2], depth);
+            if (body == null) { return null; }
+        }
+        AnonymousFunctionExpressionSyntax function = AnonymousFunctionExpressionSyntax(keyword, open, parameters, close,
+            colon, result, body, arrow, value);
+        return ParenthesizedExpressionSyntax(outer, function, this.token(SyntaxKind.CloseParenthesisToken, ")"));
+    }
+
     fun declaration(item: CoreTerm, depth: Int): StatementSyntax? {
         if (item.slots.length != 3 || item.slots[1].length > 1 || item.slots[2].length > 1) { return null; }
         Bool constant = item.name == "core.constant";
@@ -907,6 +942,11 @@ class CoreBuilder {
         }
         Bool variant = term.name == "core.makeVariant";
         if (term.slots.length != (if (variant) 3 else 2)) { return null; }
+        if (term.name == "core.call" && (term.slots[0][0].name == "core.lambda" || term.slots[0][0].name == "core.closure")) {
+            ExpressionSyntax? function = this.expression(term.slots[0][0], depth + 1);
+            if (function == null) { return null; }
+            return this.invocation(function, term.slots[1], depth, null);
+        }
         TypeReferenceSyntax? type = null;
         SyntaxToken? name = null;
         if (term.name == "core.new") {
@@ -976,6 +1016,7 @@ class CoreBuilder {
         if (term.name == "core.list" || term.name == "core.map" || term.name == "core.emptyList" || term.name == "core.emptyMap") {
             return this.collection(term, depth);
         }
+        if (term.name == "core.lambda" || term.name == "core.closure") { return this.anonymousFunction(term, depth); }
         if (term.name == "core.join" && term.slots.length == 1) {
             // Each additional part adds one level to the left-associated tree.
             if (depth + term.slots[0].length > 64) { return null; }

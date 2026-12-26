@@ -43,6 +43,7 @@ print(tools.half(4));
 async fun later(): Int { return 3; }
 async fun main() { var f: Future<Int> = later(); print(await f); }
 %%% case lambda, closure, Function
+%%% tree
 %%% call core.module(core.variable("f", core.Function(core.Int, result: core.Int), core.lambda(core.parameter("n", core.Int), core.Int, core.add("n", 1))), core.assign("f", core.closure(core.parameter("n", core.Int), core.Int, core.return(core.negate("n")))), core.print(core.call("f", 1)))
 %%% same
 var f: fun(Int): Int = fun(n: Int): Int => n + 1;
