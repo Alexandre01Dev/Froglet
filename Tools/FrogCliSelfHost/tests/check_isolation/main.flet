@@ -1,0 +1,5 @@
+include "red.warm" as warm;
+include "blue.cool" as cool;
+
+fun combine(left: Int, right: Int): Int { return left - right; }
+print(warm.total(), cool.total(), combine(6, 7));

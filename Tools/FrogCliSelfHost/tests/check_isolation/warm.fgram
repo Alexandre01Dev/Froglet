@@ -1,0 +1,14 @@
+language warm { forms = module start = File kernel = "extend.flet" }
+include "colours.fgram"
+checks {
+    type Red = Primary
+    type Blue = Secondary
+    require File.left is Primary
+}
+operations warm {
+    sum(left: Expression, right: Expression): Expression = core.add(left, right)
+    product(left: Expression, right: Expression): Expression = core.multiply(left, right)
+}
+lower {
+    File = core.module(core.export(core.function("total", result: core.Int, body: core.return(warm.combine(left, right)))))
+}

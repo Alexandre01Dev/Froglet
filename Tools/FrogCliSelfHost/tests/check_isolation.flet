@@ -1,0 +1,146 @@
+// CheckIsolation.sh connects this client to one live server using frog's own framing.
+import Framing.{readMessage, writeMessage};
+include std.cli as cli;
+include std.fs as fs;
+include std.json as json;
+include std.process as process;
+
+String frog = cli.args()[0];
+String root = cli.args()[1] + "/";
+String uri = "file://" + root.replace("%", "%25").replace(" ", "%20").replace("#", "%23");
+String original = fs.readText(root + "warm.fgram");
+String changed = original.replace("require File.left is Primary", "require File.left is Secondary");
+String primary = "File.left: expected Primary, found Secondary";
+String secondary = "File.left: expected Secondary, found Primary";
+Map<String, String> expected = {
+    "warm.fgram": "", "cool.fgram": "", "red.warm": "", "blue.warm": primary,
+    "red.cool": primary, "blue.cool": ""
+};
+Map<String, Int> versions = {};
+
+// Keep stdout separate: a refused source must never emit a partial lowering.
+fun command(action: String, name: String, message: String) {
+    List<String> args = ["-c", "\"\$@\" >out 2>err", "sh", frog, action, "--format", "agent"];
+    if (action == "check") { args.add("--no-fix"); }
+    args.add(root + name);
+    Int status = process.run("sh", args);
+    String output = fs.readText("out").trim();
+    String errors = fs.readText("err").trim();
+    String context = "${action} ${name} (${status}): ${output} ${errors}";
+    if (message != "") {
+        String source = if (name == "main.flet") "red.warm" else name;
+        assert(status == 1 && output == "" && errors.startsWith(root + source + ":1:9 FLINT1009 " + message + "\nerror: ") &&
+            !errors.substring(errors.indexOf("\n") + 1).contains("\n"), context);
+    } else {
+        assert(status == 0 && errors == "", context);
+        if (action == "lower") {
+            String op = if (name.endsWith(".warm")) "+" else "*";
+            assert(output == "export fun total(): Int {\nreturn (6 ${op} 7);\n}", context);
+        }
+    }
+}
+
+fun compareCli() {
+    command("check", "main.flet", expected["red.warm"]);
+    for (name in ["red.warm", "red.cool", "blue.cool", "blue.warm"]) {
+        command("check", name, expected[name]);
+        command("lower", name, expected[name]);
+    }
+}
+
+fun send(method: String, fields: String = "", id: Int = 0) {
+    String request = if (id == 0) "" else "\"id\":${id},";
+    writeMessage("{\"jsonrpc\":\"2.0\",${request}\"method\":\"${method}\",\"params\":{${fields}}}");
+}
+
+fun document(name: String, extra: String = ""): String {
+    return "\"textDocument\":{\"uri\":" + json.quote(uri + name) + ",\"version\":${versions[name]}${extra}}";
+}
+
+// Check every publication, including any unsolicited recheck of the other language.
+fun waitFor(names: List<String>, id: Int = 0): String {
+    while (true) {
+        String raw = readMessage() ?? "";
+        assert(raw != "", "Server closed while waiting for ${names} or reply ${id}");
+        Json answer = json.parse(raw);
+        if (answer.has("id")) {
+            assert(answer.get("id")?.int == id && answer.has("result"), raw);
+            return raw;
+        }
+        if (answer.get("method")?.text != "textDocument/publishDiagnostics") { continue; }
+        Json params = answer.get("params") as Json;
+        String path = (params.get("uri") as Json).text;
+        assert(path.startsWith(uri), raw);
+        String name = path.substring(uri.length);
+        String message = expected[name];
+        List<Json> notes = (params.get("diagnostics") as Json).items();
+        assert(notes.length == (if (message == "") 0 else 1), "${name}: expected '${message}', got ${raw}");
+        for (note in notes) {
+            assert(note.get("severity")?.int == 1 && note.get("code")?.text == "FLINT1009" &&
+                note.get("message")?.text == message, raw);
+            Json range = note.get("range") as Json;
+            Json start = range.get("start") as Json;
+            Json end = range.get("end") as Json;
+            Int length = if (name.startsWith("red.")) 5 else 6;
+            assert(start.get("line")?.int == 0 && start.get("character")?.int == 8 &&
+                end.get("line")?.int == 0 && end.get("character")?.int == 8 + length, raw);
+        }
+        if (names.contains(name) && params.get("version")?.int == versions[name]) {
+            names.removeAt(names.indexOf(name));
+            if (names.length == 0) { return ""; }
+        }
+    }
+    return "";
+}
+
+fun edit(name: String, text: String) {
+    versions[name] += 1;
+    send("textDocument/didChange", document(name) + ",\"contentChanges\":[{\"text\":" + json.quote(text) + "}]");
+    waitFor([name]);
+}
+
+fun bindings() {
+    for (name in ["red.warm", "blue.cool"]) {
+        Bool warm = name.endsWith(".warm");
+        String target = if (warm) "warm.sum(" else "cool.product(";
+        send("textDocument/hover", document(name) + ",\"position\":{\"line\":0,\"character\":2}", 2);
+        String answer = waitFor([], 2);
+        assert(answer.contains(target), "${name}: expected ${target}, got ${answer}");
+    }
+}
+
+fun changeRule(text: String, redError: String, blueError: String) {
+    edit("warm.fgram", text);
+    // Until save, even a fresh check must use the previous rule.
+    edit("red.warm", fs.readText(root + "red.warm"));
+    edit("blue.warm", fs.readText(root + "blue.warm"));
+    expected["red.warm"] = redError;
+    expected["blue.warm"] = blueError;
+    fs.writeText(root + "warm.fgram", text);
+    send("textDocument/didSave", document("warm.fgram"));
+    waitFor(["red.warm", "blue.warm"]);
+    for (name in ["blue.cool", "red.cool"]) { edit(name, fs.readText(root + name)); }
+    compareCli();
+    bindings();
+}
+
+fs.writeText(root + "blue.warm", fs.readText(root + "blue.cool"));
+fs.writeText(root + "red.cool", fs.readText(root + "red.warm"));
+compareCli();
+send("initialize", "\"rootUri\":" + json.quote(uri) + ",\"capabilities\":{}", 1);
+waitFor([], 1);
+send("initialized");
+for (name in ["warm.fgram", "cool.fgram", "red.cool", "red.warm", "blue.warm", "blue.cool"]) {
+    versions[name] = 1;
+    send("textDocument/didOpen", document(name, ",\"languageId\":\"froglet\",\"text\":" + json.quote(fs.readText(root + name))));
+    waitFor([name]);
+}
+bindings();
+cli.eprint("ok   opposite local types and kernel aliases in one project");
+changeRule(changed, secondary, "");
+cli.eprint("ok   saving one requirement changes only warm");
+changeRule(original, "", primary);
+send("shutdown", "", 3);
+waitFor([], 3);
+send("exit");
+cli.eprint("ok   restoring the requirement restores both CLI and editor results");
