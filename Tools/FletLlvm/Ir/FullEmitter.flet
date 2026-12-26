@@ -3113,6 +3113,9 @@ class FullWriter {
         var resume = start;
         var view = -1;
         var source = -1;
+        var iteration = -1;
+        var limit = 0;
+        List<String> fields = [];
         Facts? facts = this.facts;
         for (ip in start..end) {
             if (ip < resume) {
@@ -3151,6 +3154,41 @@ class FullWriter {
             }
             Int op = this.module.ops[ip];
             Int a = this.module.operands[ip];
+            if (iteration >= 0) {
+                if (ip >= this.module.operands[iteration + 12]) {
+                    iteration = -1;
+                } else if (ip == iteration + 8) {
+                    this.push(this.intEntry("${limit}"));
+                    resume = iteration + 11;
+                    continue;
+                } else if (ip == iteration + 13) {
+                    resume = iteration + 18;
+                    continue;
+                } else if (op == 3 && a == this.module.operands[iteration + 17]) {
+                    String bits = fields[this.module.operands[ip + 1]];
+                    this.push(if (bits == "") this.loadLocal(this.module.operands[iteration + 6], 2) else this.intEntry(bits));
+                    resume = ip + 2;
+                    continue;
+                }
+            }
+            if (op == 41 && a == 0 && depth == 0 && ip + 27 < end && this.module.ops[ip + 27] == 36 &&
+                    this.flagAt(ip + 27) == 2 && this.projectRows(ip, end)) {
+                // Snapshot the input words now, before the reader changes any locals.
+                // An empty word means the range variable, equal to the reader's index.
+                iteration = this.module.operands[ip + 23];
+                limit = this.module.constants[this.module.operands[ip + 6]].intValue;
+                fields = noTexts();
+                for (p in ip + 28..iteration - 8) {
+                    Int arg = this.module.operands[p];
+                    if (this.module.ops[p] == 0) {
+                        fields.add("${this.module.constants[arg].intValue}");
+                    } else {
+                        fields.add(if (arg == this.module.operands[ip + 25]) "" else this.loadLocal(arg, 2).bits);
+                    }
+                }
+                resume = iteration + 5;
+                continue;
+            }
             if (op == 41 && depth == 0 && facts != null && (facts as Facts).flags[ip] / 8 % 2 == 1) {
                 // Frames.copyRead: no other use of these slots, and all reads precede any further creation.
                 // Keep the original GetIndex, including negative indices, handlers and source locations.
@@ -7018,6 +7056,63 @@ class FullWriter {
         return if (count == 1) ", i32 -1" + named else named;
     }
 
+    /// A complete range fill followed immediately by one traversal. Frames.copiesInts
+    /// proves that each object just holds its arguments. Keep the reader's induction
+    /// variable, checked operations and failure sites; only its field loads change.
+    fun projectRows(ip: Int, end: Int): Bool {
+        Module m = this.module;
+        if (this.function < 0 || this.checks() || meetsOthers(m) || m.operands2[ip] != 0 ||
+                this.initialListRoom(ip) == 0 || this.flagAt(ip + 4) != 1 || this.flagAt(ip + 7) != 1) { return false; }
+        List<Int> ops = m.ops;
+        List<Int> a = m.operands;
+        Int dst = a[ip + 2];
+        Int read = a[ip + 23];
+        Int call = read - 8;
+        if (dst < m.functions[this.function].parameters.length || read + 23 >= end ||
+                call < ip + 29 || call > ip + 33 || ops[call] != 33 || m.operands2[call] != call - ip - 27 ||
+                a[read] != dst || this.kindAt(ip + 26) % 64 != 5 || this.kindAt(call) % 64 != 9) { return false; }
+        for (p in ip + 28..call) {
+            if (this.kindAt(p) != 2 || (if (ops[p] == 0) m.constants[a[p]].kind != 3
+                    else ops[p] != 3 || !this.isPlainLocal(a[p]) || (a[p] >= dst && a[p] != dst + 4))) { return false; }
+        }
+        Int list = dst + 5;
+        Int version = dst + 6;
+        Int index = dst + 7;
+        Int item = dst + 8;
+        for (slot in list..item + 1) { if (!this.isPlainLocal(slot)) { return false; } }
+        Int after = a[read + 12];
+        if (after > end || after < read + 23) { return false; }
+        List<Int> code = [3, 4, 3, 46, 4, 0, 4, 3, 3, 3, 47, 26, 32, 3, 3, 3, 48, 4];
+        List<Int> args = [dst, list, list, 0, version, a[ip + 3], index, index, list, version, 0, 0, after,
+            list, index, version, 0, item];
+        for (i in 0..code.length) {
+            if (ops[read + i] != code[i] || a[read + i] != args[i]) { return false; }
+        }
+        Int step = after - 5;
+        if (ops[step] != 3 || a[step] != index || ops[step + 1] != 0 || a[step + 1] != a[ip + 9] ||
+                ops[step + 2] != 17 || ops[step + 3] != 4 || a[step + 3] != index ||
+                ops[step + 4] != 31 || a[step + 4] != read + 7) { return false; }
+        // No other edges into either loop, no other use of any of their slots.
+        for (p in this.base..end) {
+            Int op = ops[p];
+            if ((op == 31 || op == 32 || op == 50) && a[p] > ip && a[p] < after &&
+                    p != ip + 15 && p != ip + 19 && p != ip + 23 && p != read - 1 && p != after - 1) { return false; }
+            if (p < ip || p >= after) {
+                if ((op == 3 || op == 4 || op == 5 || op == 65) && a[p] >= dst && a[p] <= item) { return false; }
+                continue;
+            }
+            if (m.given.containsKey(p)) { return false; }
+            if (p < read + 18 || p >= step) { continue; }
+            if (op == 3 && a[p] == item) {
+                if (p + 1 >= step || ops[p + 1] != 38 || m.operands2[p + 1] != a[ip + 27] ||
+                        a[p + 1] < 0 || a[p + 1] >= call - ip - 28 || this.kindAt(p + 1) != 2) { return false; }
+            } else if (op == 3 || op == 4) {
+                if (a[p] >= dst || !this.isPlainLocal(a[p])) { return false; }
+            } else if (op != 0 && op != 13 && op != 15 && op != 38 && (op < 17 || op > 22)) { return false; }
+        }
+        return true;
+    }
+
     /// Give an otherwise empty list inline storage only for a complete, bounded
     /// range fill. Keep every computation, append, version update and error path.
     fun initialListRoom(ip: Int): Int {
@@ -9308,7 +9403,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 17", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 18", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");

@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# LocalRows.sh <native frog> <scratch folder>
+set -euo pipefail
+frog=$1
+work=$(mktemp -d "$2/rows.XXXXXX")
+export HOME="$work" USERPROFILE="$work" FROG_CHECK_NATIVE_MODULE=1
+cat > "$work/columns.flet" <<'FLET'
+class Sample {
+    var low: Int;
+    var high: Int;
+    var bias: Int;
+    init(low: Int, high: Int, bias: Int) { this.low = low; this.high = high; this.bias = bias; }
+}
+fun snapshot(n: Int): Int {
+    Int offset = n;
+    var result = 0;
+    List<Sample> values = [];
+    for (i in 0..7) { values.add(Sample(offset, i, 2)); }
+    for (s in values) {
+        offset += 1;
+        result += s.bias + s.low + s.high;
+    }
+    return result;
+}
+fun checked(): Int {
+    var sum = 0;
+    try {
+        List<Sample> samples = [];
+        for (i in 0..9) { samples.add(Sample(i, 3, 12)); }
+        for (s in samples) { sum += s.bias / (s.high - s.low); }
+    } catch (e: Error) { print(e.code); }
+    return sum;
+}
+print(snapshot(11));
+print(checked());
+FLET
+"$frog" build --native --no-cache --chunks 1 "$work/columns.flet" -o "$work/columns"
+"$work/columns" > "$work/got"
+diff -u - "$work/got" <<'EXPECTED'
+112
+FLET2002
+22
+EXPECTED
+ir=("$work"/.frog/cache/selfhost-rt/work_columns-*/*.ll)
+grep -q 'define ' "${ir[@]}"
+if grep -E 'call i64 @fletllvm_new_(object|list)\(' "${ir[@]}"; then
+    echo "unexpected allocation for field reads" >&2
+    exit 1
+fi
+
+cat > "$work/kept.flet" <<'FLET'
+class Point {
+    var x: Int;
+    init(x: Int) { this.x = x; }
+}
+var calls = 0;
+class Logged {
+    var x: Int;
+    init(x: Int) { calls += 1; this.x = x; }
+}
+fun checkedArgument(n: Int): Int {
+    var offset = n;
+    var total = 0;
+    List<Point> values = [];
+    for (i in 0..7) { values.add(Point(offset)); }
+    for (p in values) { offset += 1; total += p.x; }
+    return total;
+}
+fun effects(): Int {
+    var sum = 0;
+    List<Logged> values = [];
+    for (i in 0..12) { values.add(Logged(i)); }
+    for (v in values) { sum += 10 / (v.x - 1); }
+    return sum;
+}
+fun kept(): List<Point> {
+    List<Point> saved = [];
+    List<Point> values = [];
+    for (i in 0..8) { values.add(Point(i)); }
+    for (p in values) { saved.add(p); saved.add(p); }
+    return saved;
+}
+fun captures(): Int {
+    List<fun(): Int> reads = [];
+    List<Point> values = [];
+    for (i in 0..6) { values.add(Point(i)); }
+    for (p in values) { reads.add(fun(): Int => p.x); }
+    return reads[1]() * 10 + reads[4]();
+}
+try { print(effects()); } catch (e: Error) { print(e.code); }
+print(calls);
+print(checkedArgument(11));
+List<Point> points = kept();
+points[0].x = 99;
+print(points[1].x);
+print(points[2].x);
+print(captures());
+FLET
+"$frog" build --native --no-cache --chunks 1 "$work/kept.flet" -o "$work/kept"
+"$work/kept" > "$work/got"
+diff -u - "$work/got" <<'EXPECTED'
+FLET2002
+12
+77
+99
+1
+14
+EXPECTED
+grep -q 'call void @fletllvm_check_given(' "$work"/.frog/cache/selfhost-rt/work_kept-*/*.ll
+echo "ok   local rows, snapshots, checked reads, effects, identity and captures"
