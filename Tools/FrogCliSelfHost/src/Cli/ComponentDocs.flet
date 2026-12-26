@@ -1,6 +1,8 @@
 // Additional frogdoc pages. Only the manifest and listed screen sources are opened.
 // In particular, do not resolve imports, lower the project or evaluate manifest inputs.
 import Cli.ApiModel.{docAbove};
+import Cli.DocTags.{DocTags};
+import Workbench.TextTools.{splitAt};
 import Cli.Json.{JsonValue};
 import Host.FileSystem.{combine};
 import Host.Files.{readTextAlone};
@@ -57,6 +59,34 @@ fun prose(text: String): String {
 
 fun codeBlock(language: String, text: String): String {
     return "```" + language + "\n" + text + "\n```\n\n";
+}
+
+// Keep simple examples as code for the language tabs. Never forward a
+// runnable flag, an unclosed fence or an author-supplied container.
+fun description(text: String): String {
+    if (text.length > 8192 || !text.contains("```")) { return prose(text); }
+    List<String> lines = splitAt(text, 10);
+    List<String> out = [];
+    var start = 0;
+    var i = 0;
+    while (i < lines.length) {
+        if (!lines[i].startsWith("```")) { i += 1; continue; }
+        String language = lines[i].substring(3);
+        if (!identifier(language)) { return prose(text); }
+        Int open = i;
+        i += 1;
+        while (i < lines.length && lines[i] != "```") {
+            if (lines[i].contains("```") || lines[i].trim().startsWith(":::") || lines[i].contains("\r")) { return prose(text); }
+            i += 1;
+        }
+        if (i == lines.length) { return prose(text); }
+        out.add(prose(lines[start:open].join("\n")));
+        out.add(codeBlock(language, lines[open + 1:i].join("\n")));
+        i += 1;
+        start = i;
+    }
+    out.add(prose(lines[start:].join("\n")));
+    return out.join("");
 }
 
 // The generator has its own budget inside frogdoc's limits. Stop at a whole
@@ -146,6 +176,9 @@ fun componentPage(source: SourceText, path: String, module: String, anchor: Int,
     List<String> details = [];
     List<String> attributes = [];
     List<String> variables = [];
+    List<String> keys = [];
+    for (p in function.parameters) { keys.add(p.identifier.text); }
+    DocTags tags = DocTags(docAbove(source, anchor) ?? "", keys);
     for (parameter in function.parameters) {
         ParameterSyntax p = parameter;
         String key = p.identifier.text;
@@ -156,7 +189,8 @@ fun componentPage(source: SourceText, path: String, module: String, anchor: Int,
         String declared = (if (p.isClone()) "clone " else "") + key + (if (type == "") "" else ": " + type);
         params.add(declared + value);
         String need = if (value == "") "required" else (if (value == " = …") "optional" else "optional, default `" + value.substring(3) + "`");
-        details.add("- `" + declared + "` — " + need);
+        String about = prose(tags.parameters.get(key) ?? "").trim();
+        details.add("- `" + declared + "` — " + need + (if (about == "") "" else ". " + about));
         if (value != "") { continue; }
         if (type == "String") { attributes.add(key + "=\"Example\""); }
         else if (type == "Int") { attributes.add(key + "={1}"); }
@@ -166,7 +200,7 @@ fun componentPage(source: SourceText, path: String, module: String, anchor: Int,
             attributes.add(key + "={" + key + "}");
         }
     }
-    String page = "# " + name + "\n\n" + prose(docAbove(source, anchor) ?? "");
+    String page = "# " + name + "\n\n" + description(tags.text);
     page += "Source: `" + path + ":${source.getPosition(anchor).line}`\n\n";
     page += codeBlock("froglet", "export fun " + name + "(" + params.join(", ") + "): " + result);
     if (details.length > 0) { page += "## Parameters\n\n" + details.join("\n") + "\n\n"; }
@@ -230,7 +264,7 @@ fun symbolSection(item: JsonValue, owner: String): String {
     String kind = textOf(item, "kind");
     if (name.length > 128 || !FletProjectManifestLoader.isIdentifier(name) || !identifier(kind)) { return ""; }
     String heading = if (owner == "") "## " + name else "### " + owner + "." + name;
-    String section = heading + " (" + kind + ")\n\n" + prose(textOf(item, "summary")) + prose(textOf(item, "doc"));
+    String section = heading + " (" + kind + ")\n\n" + prose(textOf(item, "summary")) + description(textOf(item, "doc"));
     String signature = signatureOf(item);
     if (signature != "") { section += codeBlock("froglet", signature); }
     List<String> arguments = [];
@@ -242,9 +276,10 @@ fun symbolSection(item: JsonValue, owner: String): String {
         String type = textOf(p, "type");
         if (!FletProjectManifestLoader.isIdentifier(key) || !safeType(type)) { return section; }
         arguments.add(key);
-        params.add("`" + key + (if (type == "") "" else ": " + type) + "`");
+        String about = prose(textOf(p, "doc")).trim();
+        params.add("`" + key + (if (type == "") "" else ": " + type) + "`" + (if (about == "") "" else " — " + about));
     }
-    if (params.length > 0) { section += "Parameters: " + params.join(", ") + ".\n\n"; }
+    if (params.length > 0) { section += "Parameters:\n\n- " + params.join("\n- ") + "\n\n"; }
     String result = textOf(item.get("returns"), "type");
     if (result != "" && safeType(result)) { section += "Returns: `" + result + "`.\n\n"; }
     if (kind == "function" && signature.startsWith("fun " + name + "(") && !signature.contains("ref ")) {

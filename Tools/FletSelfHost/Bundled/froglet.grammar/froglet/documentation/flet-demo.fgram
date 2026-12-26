@@ -1,0 +1,43 @@
+// A reversible subset for documentation. The full parser also checks the
+// original Froglet. Unrepresented statements stay in their original tab.
+language froglet { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    skip COMMENT = /\/\/[^\r\n]*/ as comment
+    keywords "print" "as" "(" ")" ";" "," "." "+" "-" "*" "/" "%"
+    token IMPORT = "import" push library
+    token ID = /[a-zA-Z_][a-zA-Z_0-9]*/
+    token NUMBER = /[0-9]+/
+}
+mode library {
+    skip SPACE = /[ \t\r\n]+/
+    token PATH = /[a-zA-Z_][a-zA-Z_0-9]*(\.[a-zA-Z_][a-zA-Z_0-9]*)*/ pop
+}
+rules {
+    File = lines:Statement+ EOF
+    Statement = Library / Show / Run
+    Library = IMPORT path:PATH "as" name:ID ";"
+    Show = "print" "(" value:Expr ")" ";"
+    Run = value:Call ";"
+    Call = function:Function "(" (arguments:Expr % ",")? ")"
+    Function = Member / ID
+    Member = object:ID "." name:ID
+    Atom = Number / Group / Call / Member / ID
+    Number = digits:NUMBER
+    Group = "(" inner:Expr ")"
+}
+operators Expr over Atom {
+    left "+" = core.add(left, right)
+    left "*" = core.multiply(left, right)
+    prefix "-" = core.negate(value)
+}
+lower {
+    File = core.module(lines)
+    Library = core.library(path, name)
+    Show = core.print(value)
+    Run = core.evaluate(value)
+    Call = core.call(function, arguments)
+    Member = core.member(object, name)
+    Number = core.number(digits)
+    Group = "{inner}"
+}

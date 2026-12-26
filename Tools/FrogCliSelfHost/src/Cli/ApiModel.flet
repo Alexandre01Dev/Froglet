@@ -1,6 +1,7 @@
 // The public API of a package as its sources declare it: `frog doc --json` prints it (api.json, frog-docs-model/1) and
 // `frog api diff` compares two of them. Ports of Froglet.Packages/FrogDocModel.cs (FromDirectory, ToJson) and FrogApiDiff.cs.
 import Cli.CliArgs.{CliArguments};
+import Cli.DocTags.{DocTags};
 import Cli.Json.{JsonValue, parseJson};
 import Cli.JsonTree.{jsonText, jsonNumber, jsonBool, jsonList, jsonObject, putJson, jsonIndented, jsonTextOrNull};
 import Cli.ManifestTree.{PadDocument, PadEntry, PadValue, parsePad, padProperty};
@@ -186,21 +187,21 @@ fun moduleOfFile(package: String, path: String): String? {
     return package.substring(0, package.length - shortName.length) + segments.join(".");
 }
 
-export fun packageFiles(root: String, relative: String, found: List<String>) {
+export fun packageFiles(root: String, relative: String, found: List<String>, links: Set<String>? = null) {
     List<String> none = [];
     for (name in listDir(if (relative == "") root else combine(root, relative)) ?? none) {
         if (name.startsWith(".") || ["bin", "obj", "node_modules", "frog.lock", "Thumbs.db"].contains(name)) { continue; }
         String path = if (relative == "") name else "${relative}/${name}";
+        if (links != null && links.contains(combine(root, path))) { continue; }
         if (!isDirectory(combine(root, path))) { found.add(path); continue; }
-        if (name != "target" || !fileExists(combine(combine(root, relative), "Cargo.toml"))) { packageFiles(root, path, found); }
+        if (name != "target" || !fileExists(combine(combine(root, relative), "Cargo.toml"))) { packageFiles(root, path, found, links); }
     }
 }
 
 /// The modules of the package in `root`, its own first; null with the refusal kept.
-fun apiModules(root: String, manifest: FletProjectManifest, name: String): List<ApiModule>? {
-    List<String> files = [];
-    packageFiles(root, "", files);
-    files.sort();
+fun apiModules(root: String, manifest: FletProjectManifest, name: String, paths: List<String>?): List<ApiModule>? {
+    List<String> files = paths ?? List<String>();
+    if (paths == null) { packageFiles(root, "", files); files.sort(); }
     var sources = (manifest.sourcesFolder ?? "").replace("\\", "/").trim();
     while (sources.startsWith("./")) { sources = sources.substring(2); }
     while (sources.endsWith("/")) { sources = sources.substring(0, sources.length - 1); }
@@ -269,7 +270,8 @@ fun flattenItem(item: ApiItem, owner: String, parent: String?, path: String, ids
     putJson(entry, "language", jsonText("froglet"));
     putText(entry, "parent", parent);
     putJson(entry, "signature", jsonText(item.signature));
-    String text = (item.doc ?? "").trim();
+    DocTags tags = DocTags(item.doc ?? "", item.paramNames);
+    String text = tags.text.trim();
     if (text != "") {
         Int blank = text.indexOf("\n\n");
         putJson(entry, "summary", jsonText(if (blank < 0) text else text.substring(0, blank).trim()));
@@ -282,6 +284,7 @@ fun flattenItem(item: ApiItem, owner: String, parent: String?, path: String, ids
             JsonValue param = jsonObject();
             putJson(param, "name", jsonText(item.paramNames[i]));
             putText(param, "type", item.paramTypes[i]);
+            putText(param, "doc", tags.parameters.get(item.paramNames[i]));
             params.items.add(param);
         }
         putJson(entry, "params", params);
@@ -289,6 +292,7 @@ fun flattenItem(item: ApiItem, owner: String, parent: String?, path: String, ids
     if (item.returns != null) {
         JsonValue returned = jsonObject();
         putJson(returned, "type", jsonText(item.returns as String));
+        putText(returned, "doc", tags.returned);
         putJson(entry, "returns", returned);
     }
     if (item.members.length > 0) {
@@ -301,8 +305,12 @@ fun flattenItem(item: ApiItem, owner: String, parent: String?, path: String, ids
 }
 
 /// api.json of the package in `root`; null with the refusal kept.
-export fun apiJsonOf(root: String): JsonValue? {
-    FletProjectManifestResult read = FletProjectManifestLoader.read(FletProjectManifest.pathIn(root), false);
+export fun apiJsonOf(root: String, paths: List<String>? = null): JsonValue? {
+    String manifest = FletProjectManifest.pathIn(root);
+    FileText? pad = readAllText(manifest);
+    if (pad == null) { refused("Cannot read the package manifest."); return null; }
+    // Describing declarations never needs a computed startup or its inputs.
+    FletProjectManifestResult read = FletProjectManifestLoader.parse(SourceText.fromCodes(pad.text, pad.codes, manifest), false, false);
     FletProjectManifest? found = read.manifest;
     FletPackageMetadata? metadata = if (found == null) null else (found as FletProjectManifest).package;
     if (metadata == null || (metadata as FletPackageMetadata).name == null || (metadata as FletPackageMetadata).version == null) {
@@ -310,7 +318,7 @@ export fun apiJsonOf(root: String): JsonValue? {
         return null;
     }
     FletPackageMetadata package = metadata as FletPackageMetadata;
-    List<ApiModule>? modules = apiModules(root, found as FletProjectManifest, package.name as String);
+    List<ApiModule>? modules = apiModules(root, found as FletProjectManifest, package.name as String, paths);
     if (modules == null) { return null; }
     JsonValue api = jsonObject();
     putJson(api, "\$schema", jsonText("frog-docs-model/1"));
@@ -319,8 +327,7 @@ export fun apiJsonOf(root: String): JsonValue? {
     putText(header, "name", package.name);
     putText(header, "version", package.version);
     // The reader keeps neither: they are taken from the text.
-    FileText? pad = readAllText(FletProjectManifest.pathIn(root));
-    PadDocument? document = if (pad == null) null else parsePad((pad as FileText).text);
+    PadDocument? document = parsePad(pad.text);
     if (document != null) {
         for (key in ["description", "license"]) {
             PadEntry? entry = padProperty((document as PadDocument).entries, key);

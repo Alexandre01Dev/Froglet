@@ -1,0 +1,149 @@
+// Translate only complete top-level examples. No project build, execution,
+// kernel grants or text substitution. Keep every author-supplied fence.
+import Cli.CliArgs.{CliArguments};
+import Cli.PatternMatch.{matchesPattern};
+import Host.Files.{readTextAlone};
+import Host.FileSystem.{getFullPath, getDirectoryName, getFileName};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Text.SourceText.{SourceText};
+import Workbench.Catalog.{localGrammar, GrammarFile};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.Engine.{lowerDocument};
+import Workbench.FgramAssembler.{shippedGrammar};
+import Workbench.FgramReader.{FgramReading};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.TextTools.{splitAt};
+import Workbench.Translate.{translateDocument, Translation};
+include std.cli as cli;
+
+export fun frogletDemos(): LanguageDeclaration? {
+    return shippedGrammar("flet-demo.fgram", [".flet"])?.declaration;
+}
+
+fun demoLanguage(name: String): LanguageDeclaration? {
+    if (name == "froglet") { return frogletDemos(); }
+    if (!name.endsWith(".fgram")) { return null; }
+    String path = getFullPath(name);
+    LanguageDeclaration? language = localGrammar(getDirectoryName(path) ?? "", getFileName(path), List<String>()).language;
+    if (language == null || language.id == "froglet") { return null; }
+    return language;
+}
+
+fun safeLabel(id: String): Bool {
+    return matchesPattern("^[a-zA-Z][a-zA-Z0-9._-]{0,39}\$", id);
+}
+
+// Neither a Markdown fence nor a frogdoc tab may be closed by translated code.
+fun fitsTab(text: String): Bool {
+    if (text.length > 16384 || text.contains("```") || text.contains("\r")) { return false; }
+    for (line in splitAt(text, 10)) { if (line.trim().startsWith(":::")) { return false; } }
+    return true;
+}
+
+export class DocDemos {
+    var sources: Map<String, LanguageDeclaration> = {};
+    var targets: List<LanguageDeclaration> = [];
+    var changed: Int = 0;
+    var kept: Int = 0;
+    var remaining: Int = 2048;
+    var room: Int = 4194304;
+
+    fun add(language: LanguageDeclaration) {
+        if (!safeLabel(language.id)) { return; }
+        this.sources[language.id] = language;
+        if (language.id == "froglet") { this.sources["flet"] = language; }
+        this.targets.add(language);
+    }
+
+    fun tabs(language: LanguageDeclaration, raw: String, text: String): String {
+        if (text.length > 4096 || text.trim() == "" || !fitsTab(text) || this.remaining <= 0 ||
+            (language.id == "froglet" && SyntaxTree.parseText(text).diagnostics.length != 0)) { return raw; }
+        this.remaining -= 1;
+        LoweredDocument source = lowerDocument(language, SourceText.from(text, "<demo>"));
+        if (!source.isClean()) { return raw; }
+        List<String> parts = [];
+        for (target in this.targets) {
+            if (target.id == language.id) { continue; }
+            if (parts.length == 7 || this.remaining <= 0) { break; }
+            this.remaining -= 1;
+            String? result = translateDocument(source, target).text;
+            if (result == null || !fitsTab(result) ||
+                    (target.id == "froglet" && SyntaxTree.parseText(result).diagnostics.length != 0)) { continue; }
+            parts.add("::: tab ${target.id}\n```${target.id}\n" + result + "\n```\n:::");
+        }
+        if (parts.length == 0) { return raw; }
+        String out = ":::: tabs\n::: tab ${language.id}\n" + raw + "\n:::\n" + parts.join("\n") + "\n::::";
+        if (out.length > this.room) { return raw; }
+        this.room -= out.length;
+        return out;
+    }
+
+    fun render(markdown: String): String {
+        if (this.targets.length == 0 || !markdown.contains("```") || markdown.length > 524288) { return markdown; }
+        List<String> lines = splitAt(markdown, 10);
+        List<String> out = [];
+        var i = 0;
+        var inside = false;
+        while (i < lines.length) {
+            String line = lines[i];
+            String opening = line.trim();
+            if (opening == ":::: tabs") { inside = true; }
+            if (opening == "::::") { inside = false; }
+            if (!opening.startsWith("```") && !opening.startsWith("~~~")) {
+                out.add(line);
+                i += 1;
+                continue;
+            }
+            String mark = opening.substring(0, 1);
+            var n = 3;
+            while (n < opening.length && opening.substring(n, 1) == mark) { n += 1; }
+            String fence = opening.substring(0, n);
+            Int first = i;
+            i += 1;
+            while (i < lines.length) {
+                String end = lines[i].trim();
+                if (end.startsWith(fence) && end.replace(mark, "") == "") { break; }
+                i += 1;
+            }
+            if (i == lines.length) { out.add(lines[first:].join("\n")); break; }
+            String raw = lines[first:i + 1].join("\n");
+            String tag = splitAt(opening.substring(n).trim(), 32)[0];
+            LanguageDeclaration? language = this.sources.get(tag);
+            if (!inside && language != null && fence == "```" && line.startsWith(fence) && lines[i].trim() == fence) {
+                String body = (lines[first + 1:i].join("\n") + "\n").replace("\r\n", "\n");
+                String tabs = this.tabs(language, raw, body.substring(0, body.length - 1));
+                if (tabs == raw) { this.kept += 1; } else { this.changed += 1; }
+                out.add(tabs);
+            } else { out.add(raw); }
+            i += 1;
+        }
+        return out.join("\n");
+    }
+}
+
+export fun translateDemos(args: CliArguments): Int {
+    if (args.positionals.length != 1 || args.getValues("from").length != 1 || args.getValues("to").length != 1 ||
+        args.passthrough.length != 0 || args.hasFlag("map") || args.values.length != 2) {
+        cli.eprint("usage: frog translate <page.md> --from <froglet|source.fgram> --to <froglet|target.fgram>");
+        return 64;
+    }
+    LanguageDeclaration? source = demoLanguage(args.getValue("from") ?? "");
+    LanguageDeclaration? target = demoLanguage(args.getValue("to") ?? "");
+    String? text = readTextAlone(getFullPath(args.positionals[0]));
+    if (text == null || text.length > 524288 || source == null || target == null || source.id == target.id ||
+            !safeLabel(source.id) || !safeLabel(target.id)) {
+        cli.eprint("Cannot read the page or its two distinct languages. Use a page of at most 524288 characters and grammars without external kernels.");
+        return 1;
+    }
+    DocDemos demos = DocDemos();
+    demos.add(source);
+    demos.targets = [target];
+    String result = demos.render(text);
+    if (demos.changed == 0) {
+        cli.eprint("FLW1202: no complete ${source.id} demo could be translated faithfully into ${target.id}.");
+        return 1;
+    }
+    if (demos.kept > 0) { cli.eprint("Kept ${demos.kept} original ${source.id} examples without translation."); }
+    cli.writeText(result);
+    return 0;
+}

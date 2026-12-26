@@ -340,7 +340,7 @@ fun describeLibraries(lines: List<String>, libraries: List<LibraryDoc>) {
     }
 }
 
-fun markdown(page: GrammarPage, examples: GrammarExamples, selectors: List<String>, libraries: List<LibraryDoc>): String {
+export fun markdown(page: GrammarPage, examples: GrammarExamples, selectors: List<String>, libraries: List<LibraryDoc>): String {
     LanguageDeclaration language = page.language;
     List<String> lines = ["# " + language.id + "\n"];
     if (page.details.declarationsOnly) {

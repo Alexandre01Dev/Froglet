@@ -1,0 +1,16 @@
+/// Computes a subtotal without rounding.
+///
+/// @param cents Price of one item in cents.
+///   Use 150 for a price of 1.50.
+/// @param count Number of items.
+/// @returns Total in cents.
+///   Returns zero when count is zero.
+///
+/// @example
+/// ```froglet
+/// import demo.prices as prices;
+/// print(prices.subtotal(14, 3));
+/// ```
+export fun subtotal(cents: Int, count: Int): Int {
+    return cents * count;
+}

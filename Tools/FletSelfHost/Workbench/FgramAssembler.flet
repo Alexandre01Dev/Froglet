@@ -64,11 +64,11 @@ export fun kernelSyntax(file: FgramFile, path: String, folder: String, extension
 
 /// Compile only the grammar embedded in frog. No project file, even one with the same
 /// name as a bundled piece, may be consulted for the compiler's own syntax.
-export fun shippedGrammar(name: String, extensions: List<String>): FgramReading? {
+export fun shippedGrammar(name: String, extensions: List<String>, details: FgramDetails? = null): FgramReading? {
     String? text = shippedPiece(name);
     if (text == null) { return null; }
     FgramReading reading = FgramReading(name, null, List<FgramProblem>());
-    return assembleGrammar(reading, readFgramFile(text, name, true), "", extensions, null, null);
+    return assembleGrammar(reading, readFgramFile(text, name, true), "", extensions, null, details);
 }
 
 fun assembleGrammar(reading: FgramReading, grammar: FgramFile, folder: String, extensions: List<String>, root: String?, details: FgramDetails?, grants: List<FletProjectFeatureAuthorization>? = null): FgramReading {

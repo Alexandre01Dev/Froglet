@@ -5,6 +5,9 @@
 // The C# frog deletes the folder --output names, whatever it holds; this one replaces only a documentation package.
 import Cli.ApiModel.{apiJsonOf, packageFiles};
 import Cli.CliArgs.{CliArguments};
+import Cli.ComponentDocs.{componentPages};
+import Cli.LanguagePages.{LanguagePages};
+import Cli.DocDemos.{DocDemos};
 import Cli.Json.{JsonValue, parseJson};
 import Cli.JsonTree.{jsonText, jsonList, jsonObject, putJson, jsonIndented};
 import Cli.NativeToolchain.{isWindowsHost};
@@ -100,16 +103,12 @@ class DocPackage {
 
     /// The project's files under docs/ and what frog adds: api.json, always; index.md from the README, when there is none;
     /// frogdoc.json, unless the project writes its own. False with the refusal kept.
-    fun build(root: String, api: JsonValue): Bool {
-        List<String> all = [];
-        packageFiles(root, "", all);
-        all.sort();
-        Set<String> links = linksUnder(root) ?? Set<String>();
+    fun build(root: String, api: JsonValue, forRegistry: Bool, all: List<String>): Bool {
         String? readme = null;
         var total = 0;
         for (path in all) {
             Bool isReadme = !path.contains("/") && path.toUpper().startsWith("README") && (path.length == 6 || path.substring(6, 1) == ".");
-            if (links.contains(combine(root, path)) || path.toLower().endsWith(".zip") || (!isReadme && !path.startsWith("docs/"))) { continue; }
+            if (path.toLower().endsWith(".zip") || (!isReadme && !path.startsWith("docs/"))) { continue; }
             List<UInt8>? read = readAllBytes(combine(root, path));
             if (read == null) { return refused("cannot read '${path}'."); }
             List<UInt8> bytes = read as List<UInt8>;
@@ -126,7 +125,54 @@ class DocPackage {
         JsonValue header = api.get("package") as JsonValue;
         this.put("api.json", utf8Bytes(jsonIndented(api) + "\n"));
         if (!this.files.containsKey("index.md") && readme != null) { this.put("index.md", utf8Bytes(readme as String)); }
-        if (this.files.containsKey("frogdoc.json")) { return true; }
+        Bool custom = this.files.containsKey("frogdoc.json");
+        if (custom && !forRegistry) { return true; }
+        LanguagePages reference = LanguagePages();
+        List<String> paths = [];
+        for (path in all) {
+            if (!path.startsWith("docs/")) { paths.add(path); }
+        }
+        reference.build(root, paths, forRegistry);
+        if (reference.problem != "") { return refused(reference.problem); }
+        if (reference.pages.length > 0) {
+            Map<String, String> modules = componentPages(root, all, api);
+            for (name in modules) { reference.pages[name] = modules[name]; }
+            List<String> added = [];
+            Set<String> occupied = Set<String>();
+            for (path in this.paths) { occupied.add(path.toLower()); }
+            for (path in reference.pages) {
+                if (!isPagePath(path) || occupied.contains(path.toLower())) {
+                    return refused("Generated page '${path}' conflicts with another page or has an invalid path.");
+                }
+                occupied.add(path.toLower());
+                added.add(path);
+            }
+            added.sort();
+            for (path in added) { this.put(path, utf8Bytes(reference.pages[path])); }
+            var size = 0;
+            for (path in this.paths) {
+                if (path.endsWith(".md") && !path.startsWith("examples/")) {
+                    String page = this.textAt(path);
+                    String tabs = reference.demos.render(page);
+                    if (tabs != page) { this.put(path, utf8Bytes(tabs)); }
+                    if (this.files[path].length > 524288) { return invalid("FD005", "Page '${path}' exceeds 512 KiB."); }
+                }
+                size += this.files[path].length;
+            }
+            if (size > 25165824) { return invalid("FD005", "Generated documentation exceeds 24 MiB."); }
+            if (custom) {
+                JsonValue? manifest = parseJson(this.textAt("frogdoc.json").trim());
+                JsonValue? pages = manifest?.get("pages");
+                if (manifest == null || pages == null || pages.kind != 4) { return invalid("FD002", "Expected a frogdoc manifest with pages."); }
+                Set<String> listed = Set<String>();
+                for (page in pages.items) { listed.add(page.get("path")?.text ?? ""); }
+                for (path in added) {
+                    if (!listed.contains(path)) { pages.items.add(pageEntry(path, titleOf(this.textAt(path), path))); }
+                }
+                this.put("frogdoc.json", utf8Bytes(jsonIndented(manifest) + "\n"));
+                return this.withinLimit();
+            }
+        }
         JsonValue pages = jsonList();
         JsonValue examples = jsonList();
         if (this.files.containsKey("index.md")) { pages.items.add(pageEntry("index.md", titleOf(this.textAt("index.md"), (header.get("name") as JsonValue).text))); }
@@ -145,6 +191,14 @@ class DocPackage {
         putJson(manifest, "api", jsonText("api.json"));
         putJson(manifest, "examples", examples);
         this.put("frogdoc.json", utf8Bytes(jsonIndented(manifest) + "\n"));
+        return this.withinLimit();
+    }
+
+    fun withinLimit(): Bool {
+        if (this.files["frogdoc.json"].length > 262144) { return invalid("FD005", "The page index exceeds 256 KiB."); }
+        var size = 0;
+        for (path in this.paths) { size += this.files[path].length; }
+        if (size > 25165824) { return invalid("FD005", "Documentation exceeds 24 MiB."); }
         return true;
     }
 
@@ -332,6 +386,8 @@ fun sizeText(bytes: Int): String {
 export fun projectDoc(args: CliArguments): Int? {
     String? given = args.firstPositional();
     Bool json = args.hasFlag("json");
+    Bool forRegistry = args.hasFlag("frogpkg");
+    if (json && forRegistry) { return sayRefused("--frogpkg writes a documentation package. Omit --json."); }
     String? output = args.getValue("output");
     if (!json && output == null && given != null && !isDirectory(getFullPath(given as String))) { return null; }
     if (args.positionals.length > 1) { return null; }
@@ -339,7 +395,14 @@ export fun projectDoc(args: CliArguments): Int? {
     String? found = findProjectRoot(getFullPath(folder));
     if (found == null) { return sayRefused("No project.pad in ${displayPath(folder)} or above it.", "frog doc documents a library project."); }
     String root = found as String;
-    JsonValue? api = apiJsonOf(root);
+    Set<String>? links = linksUnder(root);
+    if (links == null || links.contains(combine(root, "project.pad")) || links.contains(combine(root, "froglet.fletproj"))) {
+        return sayRefused("Cannot check package links or the manifest is a symbolic link.");
+    }
+    List<String> all = [];
+    packageFiles(root, "", all, links);
+    all.sort();
+    JsonValue? api = apiJsonOf(root, all);
     if (api == null) { return sayKept(); }
     if (json) {
         String text = jsonIndented(api as JsonValue) + "\n";
@@ -353,11 +416,14 @@ export fun projectDoc(args: CliArguments): Int? {
     }
     DocPackage package = DocPackage();
     String target = getFullPath(output ?? combineAll([root, ".frog", "doc"]));
-    if (!package.build(root, api as JsonValue) || !package.check() || !package.write(target)) { return sayKept(); }
+    if (forRegistry && (target == root || target == combine(root, "docs"))) {
+        return sayRefused("Choose a staging folder outside the original docs/.");
+    }
+    if (!package.build(root, api as JsonValue, forRegistry, all) || !package.check() || !package.write(target)) { return sayKept(); }
     List<String> lines = ["in ${displayPath(target)}",
         "${counted(package.pages.length, "page", "pages")} · ${counted(package.modules, "module", "modules")} · ${counted(package.symbols.length, "symbol", "symbols")} · ${counted(package.examples, "example", "examples")}"];
     for (i in 0..package.pages.length) { lines.add("  ${package.pages[i]}  ${package.titles[i]}"); }
-    lines.add("frog publish puts the same under docs/ in the archive; the registry shows it on /docs/<name>/<version>/.");
+    lines.add(if (forRegistry) "Use this folder as docs/ in a staging copy of the package for frogpkg." else "frog publish puts the same under docs/ in the archive; the registry shows it on /docs/<name>/<version>/.");
     sayDone("Documentation package of ${package.name} ${package.version}", lines);
     if (package.pages.length == 0) { sayWarning("No page: add a README.md or docs/*.md."); }
     return 0;

@@ -1,0 +1,73 @@
+// Structured lines in a /// block. A tag belongs to this declaration only.
+// Never interpret a literal tag in an example or an indented code block.
+import Workbench.TextTools.{splitAt};
+
+export class DocTags {
+    var text: String = "";
+    var parameters: Map<String, String> = {};
+    var returned: String? = null;
+
+    // With no signature (hover), render the tags as Markdown in place.
+    // With a signature (api.json), move only matching parameters to params.
+    init(raw: String, names: List<String>? = null) {
+        this.text = raw;
+        if (!raw.contains("@param ") && !raw.contains("@returns ") && !raw.contains("@example")) { return; }
+        List<String> lines = splitAt(raw, 10);
+        List<String> prose = [];
+        var fence = "";
+        var i = 0;
+        while (i < lines.length) {
+            String line = lines[i];
+            i += 1;
+            String trimmed = line.trim();
+            if (fence != "") {
+                if (trimmed.startsWith(fence) && trimmed.replace(fence.substring(0, 1), "") == "") { fence = ""; }
+                prose.add(line);
+                continue;
+            }
+            if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+                var end = 3;
+                while (end < trimmed.length && trimmed.substring(end, 1) == trimmed.substring(0, 1)) { end += 1; }
+                fence = trimmed.substring(0, end);
+                prose.add(line);
+                continue;
+            }
+            if (line == "@example" || line.startsWith("@example ")) {
+                if (prose.length > 0 && prose[prose.length - 1] != "") { prose.add(""); }
+                prose.add("**Example**" + line.substring(8));
+                prose.add("");
+                continue;
+            }
+            var name = "";
+            var first = "";
+            if (line.startsWith("@param ")) {
+                String tail = line.substring(7).trim();
+                Int space = tail.indexOf(" ");
+                if (space > 0) {
+                    name = tail.substring(0, space);
+                    if (!name.contains("`") && !this.parameters.containsKey(name) && (names == null || names.contains(name))) {
+                        first = tail.substring(space + 1).trim();
+                    }
+                }
+            } else if (line.startsWith("@returns ") && this.returned == null) {
+                first = line.substring(9).trim();
+            }
+            if (first == "") { prose.add(line); continue; }
+            List<String> description = [first];
+            while (i < lines.length && lines[i].startsWith("  ") && lines[i].trim() != "") {
+                description.add(lines[i].substring(2));
+                i += 1;
+            }
+            if (name != "") {
+                this.parameters[name] = description.join("\n");
+                if (names != null) { continue; }
+            } else {
+                this.returned = description.join("\n");
+            }
+            if (prose.length > 0 && prose[prose.length - 1] != "") { prose.add(""); }
+            String label = if (name == "") "**Returns** " else "`${name}`: ";
+            prose.add(label + description.join("  \n  "));
+        }
+        this.text = prose.join("\n");
+    }
+}

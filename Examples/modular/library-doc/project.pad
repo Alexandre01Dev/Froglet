@@ -1,0 +1,9 @@
+project demo.prices {
+    version = "1.0.0"
+    description = "Calculate prices in whole cents."
+    license = "MIT"
+    include std
+    languages {
+        receipt = "receipt.fgram"
+    }
+}

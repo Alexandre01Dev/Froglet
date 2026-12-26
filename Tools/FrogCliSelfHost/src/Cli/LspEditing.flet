@@ -1147,9 +1147,22 @@ fun signatureJson(label: String, parameters: List<String>, documentation: String
 
 fun parameterAbout(shown: String, documentation: String): String {
     String start = "`${parameterName(shown)}`: ";
-    for (line in splitOn(documentation, "\n")) {
-        if (line.startsWith(start)) {
-            return line.substring(start.length);
+    List<String> lines = splitOn(documentation, "\n");
+    var fence = "";
+    for (i in 0..lines.length) {
+        String line = lines[i];
+        if (fence != "") {
+            if (line.trim().startsWith(fence) && line.trim().replace(fence.substring(0, 1), "") == "") { fence = ""; }
+        } else if (line.trim().startsWith("```") || line.trim().startsWith("~~~")) {
+            fence = line.trim().substring(0, 3);
+        } else if (line.startsWith(start)) {
+            List<String> parts = [line.substring(start.length)];
+            var next = i + 1;
+            while (next < lines.length && lines[next].startsWith("  ")) {
+                parts.add(lines[next].substring(2));
+                next += 1;
+            }
+            return parts.join("\n");
         }
     }
     return "";
