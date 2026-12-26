@@ -88,8 +88,8 @@ This command rebuilds `frog-next` without the build cache. Both compilers must p
 assembled compiler sources. The new executable then runs the tests for counted calls, list transfers and refills,
 paired matrix products, record ownership and lifetimes, checked vector additions, integer loops, signed division,
 power-of-two remainders, byte streams and files, reversed byte copies, field borrows, integer scans,
-ranges, packed appends, periodic slice sums, indirect indices, carries, extrema, native module emission
-and the two build caches.
+ranges, packed appends, periodic slice sums, indirect indices, carries, extrema, numeric slot removal,
+periodic exception handlers, local struct calls, native module emission and the two build caches.
 Each suite has a fresh directory under `OUT/release-check.*`. A failed comparison or suite stops the command with a
 nonzero status. The command does not publish artifacts.
 
@@ -106,6 +106,8 @@ the most important conditions and what to test when changing them.
 | Operation | When the compiler can simplify it | What has to stay observable |
 |---|---|---|
 | Repeated integer calls | A pure counted loop from zero to an invariant upper bound, with unit step and no early exit. A sufficiently large input can reuse up to three successful results within one caller. | Arguments still run in order. Short or uncertain cases keep the ordinary body. A failing call never populates the cache. |
+| Local struct calculations | A repeated integer call and its helpers use only local, unboxed integer structs. Every field reference and every call target must be known. | A capture, a shared object, recursion, an allocation or an observable write prevents reuse. |
+| Periodic sums with a catch | The first period uses the original handler. Only constant, cached errors and a single addition or subtraction per path can repeat. | Check every intermediate sum via its minimum and maximum. Keep the original loop for allocation failures, quotas, tracing, rethrows and `finally`. |
 | Integer list copy and reversal | The complete unit-step loop matches, both ranges are valid, elements are packed and no iterator observes the version. Single-element copies use a load and a store. A self-copy can skip the writes at identical offsets. | Keep the final indices and forward copy order. Invalid and negative ranges take the original loop, including writes before an error. |
 | Integer list refill | A list or an alias has an explicit removal operation, the fill value is zero and the size grows within the current capacity. | Zero only the new suffix. Advance the iteration version once per added element. Shrinking, a negative size or growth requiring allocation uses the runtime, including partial growth under a quota. |
 | Nonnegative remainder | Every incoming divisor is a positive power of two, even if the constants differ. With a nonnegative dividend, the low bits give the remainder. | Preserve zero checks and signed arithmetic when the proof is lost. Changing a caller can invalidate the unit containing the remainder. |
