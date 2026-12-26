@@ -139,6 +139,15 @@ try:
         hover = project.hover(name, needle, delta=len(needle)-2)
         assert "Int, Bool, Int -> Int" in hover, hover
     print("ok   typed signature in grammar and program hovers")
+    mark = project.open(kernel)
+    project.client.diagnostics(project.uri(kernel), mark, 10)
+    mark = project.edit(kernel, body("bonus=scoreValue\n" + typed.replace("bonus=", "scoreValue=")))
+    for name, needle in ((grammar, "score.bonus"), (source, "bonus")):
+        notes = project.client.diagnostics(project.uri(name), mark, 10)
+        assert not notes, (name, notes)
+        hover = project.hover(name, needle, delta=len(needle)-2)
+        assert "score.scoreValue(" in hover and "Int, Bool, Int -> Int" in hover, hover
+    print("ok   alias hovers retain the verified signature after an edit")
 finally:
     project.client.stop()
 PY

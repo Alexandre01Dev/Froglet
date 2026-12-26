@@ -131,7 +131,11 @@ export fun languageHover(file: LanguageFile, offset: Int, workspace: LspWorkspac
             parts.add("`${alias.fullSignature()}`\n\nVerified Builder operation: `${alias.builderInputs} -> ${alias.builderResult}`");
             span = document.tokens[tokenIndexAt(document, offset)].span;
         } else if (alias != null && target != null) {
-            parts.add("`${alias.fullSignature()}`\n\nAlias of `${target.fullSignature()}`");
+            String description = "`${alias.fullSignature()}`\n\nAlias of `${target.fullSignature()}`";
+            if (target.builderResult != "") {
+                description += "\n\nVerified Builder operation: `${target.builderInputs} -> ${target.builderResult}`";
+            }
+            parts.add(description);
             span = document.tokens[tokenIndexAt(document, offset)].span;
         }
     }
