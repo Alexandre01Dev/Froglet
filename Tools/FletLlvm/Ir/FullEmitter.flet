@@ -7449,6 +7449,11 @@ class FullWriter {
         String text = "call void @${runs}(ptr %mod, ptr %s0, i32 ${nameRef}, ptr ${args}, i32 ${argc}, ptr %tmp, ptr %status)";
         if (!adds) {
             this.lendTop(argc + 1);
+            if (method == "resize" && argc == 2 && kind == 32 && receiver.kind == 5 && receiver.type == 1 &&
+                    this.top(1).kind == 2 && this.top(0).kind == 2 && this.top(0).bits == "0" && !this.checks()) {
+                this.extendWithZeros(receiver, this.top(1).bits, text);
+                return;
+            }
             this.finish(argc + 1, this.asHeld(text, kind));
             return;
         }
@@ -7493,6 +7498,39 @@ class FullWriter {
             a.state = 2;
         }
         this.finish(2, this.merge(kind, 5, [this.nullEntry(), other], [hitEnd, slowEnd]));
+    }
+
+    /// Only grow a packed Int list within its current capacity. The operands are
+    /// already evaluated and pinned. Shrinking, negative sizes and allocations
+    /// keep the runtime call, including any partial growth before a failure.
+    fun extendWithZeros(receiver: VEntry, size: String, call: String) {
+        String cell = this.cell(receiver);
+        String countAt = this.at(cell, 8);
+        String count = this.op("load i64, ptr ${countAt}${memoryNote(5)}");
+        String capacity = this.op("load i64, ptr ${this.at(cell, 16)}${memoryNote(6)}");
+        String fill = this.freshLabel("zero_suffix");
+        String slow = this.freshLabel("resize");
+        String join = this.freshLabel("resized");
+        String fits = this.both(this.op("icmp sgt i64 ${size}, ${count}"), this.op("icmp sle i64 ${size}, ${capacity}"));
+        this.line("br i1 ${fits}, label %${fill}, label %${slow}");
+        this.label(fill);
+        String items = this.op("load ptr, ptr ${this.at(cell, 24)}${memoryNote(6)}");
+        String first = this.elementAt(items, count, 1);
+        String added = this.op("sub i64 ${size}, ${count}");
+        String bytes = this.op("shl i64 ${added}, 3");
+        this.line("call void @llvm.memset.p0.i64(ptr ${first}, i8 0, i64 ${bytes}, i1 false)");
+        this.line("store i64 ${size}, ptr ${countAt}${memoryNote(5)}");
+        // The runtime advances the 32-bit iteration version once per append.
+        String versionAt = this.at(cell, 4);
+        String version = this.op("load i32, ptr ${versionAt}${memoryNote(4)}");
+        String delta = this.op("trunc i64 ${added} to i32");
+        this.line("store i32 ${this.op("add i32 ${version}, ${delta}")}, ptr ${versionAt}${memoryNote(4)}");
+        this.line("br label %${join}");
+        this.label(slow);
+        this.result(call, 32);
+        this.line("br label %${join}");
+        this.label(join);
+        this.finish(3, this.nullEntry());
     }
 
     /// `add` to a List of whole values, held as its fact says: the value goes after its last, where the runtime makes room
@@ -11077,7 +11115,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 23 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 24 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");
