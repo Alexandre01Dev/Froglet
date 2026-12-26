@@ -89,13 +89,50 @@ counts only the syntax-only blocks, `examplesCompiled` counts only successful co
 counts the compiled examples whose output was verified statically.
 
 The model groups `words` by `use` on the page and keeps `mode` in JSON. It lists `forms`, `operators` (highest
-priority first in each table, equal numbers bind equally), `operations`, `types`, `imports`, `checks` and
+priority first in each table, equal numbers bind equally), `operations`, `libraries`, `types`, `imports`, `checks` and
 `undocumented`. Names in `calls` refer to operation signatures in `operations`, including nested calls and only
 the `core` operations cited. `origins` give the declaring files and lines. `lowering` is the call or the original
-quoted template. Types come from tokens marked `as type` and operations returning `Type`; imports come from the
-runtime, `from` and the import operations. `compilerTargets` lists the compiler's target names. A grammar has
-no declarations for per-target refusals or kernel replacements yet. The reference does not infer those from
-arbitrary templates or compile external implementations.
+quoted template. The top-level `types` include type checks, tokens marked `as type` and operations returning
+`Type`. The `imports` list keeps the runtime, `from` clauses as written and import operations.
+
+### Following an operation to its kernel
+
+Run `frog doc Examples/modular/kernels/minigo.fgram --json` from the repository root. In
+[the slice piece](../../../Examples/modular/kernels/froglet.kernel/slice.fgram), `kernel.slice` takes
+`items: Expression*` and returns `Expression`. Its `library` is the operation namespace `kernel`.
+Each parameter records its `name`, `kind`, `optional` and `many` flags. The `lowering` says `from "slice.flet"`,
+relative to the piece. The operation's `from` object gives the path relative to the **root grammar** and the
+requested function name:
+
+```json
+{ "file": "froglet.kernel/slice.flet", "name": "slice" }
+```
+
+In Markdown, **Kernel libraries** groups the same dependencies by file. In JSON, find that `file` in
+`libraries`. Its `names` list contains `slice`, `window`, `load` and `store`, each once. Its `types` include
+`record Slice<T>`. The `functions` list shows matching top-level exports, including
+`slice<T>(items: List<T>): Slice<T>`. Each entry gives a `signature`, `parameters` with names and types, and
+a `result`. An omitted type is `null`. These are the library's declared types. The grammar's operation kinds
+describe the fragments passed to the lowering. An operation composed from other operations, such as Mini-Go's
+`kernel.add`, has `calls` and no direct `from`.
+
+The inventory covers declarations, including operations that a particular input might never use. A requested
+name can have several declarations or none. `inspected` means the built-in parser could read the `.flet` text
+already consulted by the grammar reader. The reader retains up to 524,288 UTF-16 code units in total for this
+purpose. Files beyond that budget, other languages and files with syntax errors keep their requested names
+with `inspected: false`. Documentation never follows library imports, loads project syntax for libraries,
+compiles or runs library code, or checks that a signature matches a call.
+
+### Availability
+
+`compilerTargets` lists the compiler's target names. For an inspected library, `declaredAvailability` records
+the target/platform pairs allowed by explicit `target` and `platform` file headers. A function's list also
+accounts for `@target` and `@platform` on that declaration. For example, `target native, jvm` with
+`@platform(linux)` and `@target(jvm)` gives `["jvm:linux"]`. Native platforms use bare names such as `linux`;
+the web target uses `web`. Absent, unknown or conflicting selectors give `null` (Markdown: `unknown`).
+These declarations alone cannot establish that a project, its imports or the lowered program build on a target.
+
+### Editor API
 
 Editor clients can read `source.docAbove(at)` on a `FgramSource`, `ruleDoc(rule)`, `grammarShape(rule.body)`,
 `tokenShape(token)` and `templateText(template)` in `Workbench.FgramDocs`. Pass a fresh `FgramDetails` as the

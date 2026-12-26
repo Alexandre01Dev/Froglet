@@ -82,6 +82,7 @@ assert "```output\n42\n```" in page and "expected a whole number" in page
 assert "1 example compiled, 1 output checked statically" in run("doc", "--check", grammar)
 model = json.loads(run("doc", grammar, "--json"))
 assert model["language"] == "tally" and model["extensions"] == [".tally"]
+assert model["libraries"] == [] and "## Kernel libraries" not in page
 assert model["examplesCompiled"] == model["outputsChecked"] == 1
 assert model["examplesSyntaxChecked"] == 0
 assert "arithmetic.fgram" in model["pieces"] and model["undocumented"] == []
@@ -211,6 +212,10 @@ assert "core.Int: Type" in calc["types"]
 robot = json.loads(run("doc", logic / "robot.fgram", "--json"))
 assert 'robot.raise from "runtime/robot.flet"' in robot["imports"]
 assert 'robot.double from "runtime/double.calc"' in robot["imports"]
+assert by_name(robot["operations"])["robot.double"]["from"] == {"file": "runtime/double.calc", "name": "double"}
+foreign = next(lib for lib in robot["libraries"] if lib["file"] == "runtime/double.calc")
+assert foreign["names"] == ["double"] and not foreign["inspected"]
+assert foreign["functions"] == foreign["types"] == [] and foreign["declaredAvailability"] is None
 own = write("own.fgram", '''language own { }
 extends "froglet.fgram" { "if" = "when" }
 ''')
@@ -220,6 +225,75 @@ assert by_name(book["forms"])["If"]["shape"].startswith('"when" test:Condition ^
 assert "if" not in by_name(book["words"]) and "when" in by_name(book["words"])
 assert by_name(book["words"])["match"]["use"] == "contextual"
 print("ok   nested and external operations, types and shipped pieces")
+
+kernels = root / "Examples/modular/kernels"
+mini = json.loads(run("doc", kernels / "minic.fgram", "--json"))
+assert [(lib["file"], lib["names"]) for lib in mini["libraries"]] == [
+    ("froglet.kernel/int32.flet", ["int32", "add"]), ("froglet.kernel/pointer.flet", ["cell", "load", "store"])]
+load = by_name(mini["operations"])["kernel.load"]
+assert load["library"] == "kernel" and load["lowering"] == 'from "pointer.flet"'
+assert load["from"] == {"file": "froglet.kernel/pointer.flet", "name": "load"}
+assert load["origins"][0].startswith("froglet.kernel/pointer.fgram:") and str(root) not in json.dumps(mini)
+assert by_name(mini["libraries"][1]["functions"])["load"]["parameters"] == [{"name": "pointer", "type": "Pointer<Int>"}]
+go = json.loads(run("doc", kernels / "minigo.fgram", "--json"))
+ops = by_name(go["operations"])
+assert "from" not in ops["kernel.add"] and ops["kernel.add"]["calls"] == ["core.add"]
+assert ops["kernel.slice"]["parameters"] == [{"name": "items", "kind": "Expression", "many": True, "optional": False}]
+view, = go["libraries"]
+assert view["file"] == "froglet.kernel/slice.flet" and view["types"] == ["record Slice<T>"]
+assert view["inspected"] and view["declaredAvailability"] is None
+exports = by_name(view["functions"])
+assert exports["slice"]["signature"] == "slice<T>(items: List<T>): Slice<T>" and exports["store"]["result"] is None
+assert exports["load"]["result"] == "T" and exports["load"]["declaredAvailability"] is None
+run("doc", kernels / "algebra.fgram", "-o", "algebra")
+algebra = json.loads((folder / "algebra/grammar.json").read_text())
+terms, = algebra["libraries"]
+assert terms["types"] == ["enum Term"] and terms["names"] == ["number", "variable", "add", "multiply"]
+assert by_name(terms["functions"]).keys() == set(terms["names"])
+assert "from" not in by_name(algebra["operations"])["kernel.negate"]
+md = (folder / "algebra/index.md").read_text()
+assert "Library: `froglet.kernel/symbolic.flet` · function `add`" in md
+assert "## Kernel libraries" in md and "Exported type: `enum Term`" in md
+assert "`add(left: Term, right: Term): Term` — Declared availability: unknown." in md
+print("ok   kernel dependencies, relative paths, generic and symbolic types, distinct operation and library signatures")
+
+# One file, two namespaces. Only explicit selectors narrow the declarations. Do not follow includes or run code.
+spec = (logic / "robot.fgram").read_text().replace("runtime/robot.flet", "ops.flet").replace("runtime/double.calc", "./ops.flet")
+custom = write("local.fgram", spec + '\noperations other { double(x: Expression): Expression = from "ops.flet" }\n')
+implementation = '''target native, jvm
+include "absent.flet" as absent;
+include std.fs as fs;
+fs.writeText("ran-library", "never");
+@platform(linux)
+@target(jvm)
+export fun raise(base: Int, exponent: Int): Int { return absent.power(base, exponent); }
+@platform(mystery)
+export fun double(value: Int): Int { return value + value; }
+'''
+write("ops.flet", implementation)
+run("doc", custom, "-o", "selectors")
+data = (folder / "selectors/grammar.json").read_text()
+md = (folder / "selectors/index.md").read_text()
+lib, = json.loads(data)["libraries"]
+assert lib["file"] == "ops.flet" and lib["names"] == ["raise", "double"]
+assert "web" not in lib["declaredAvailability"] and "linux" in lib["declaredAvailability"]
+exports = by_name(lib["functions"])
+assert exports["raise"]["declaredAvailability"] == ["jvm:linux"] and exports["double"]["declaredAvailability"] is None
+assert "Declared availability: `jvm:linux`." in md and "Declared availability: unknown." in md
+dependent = write("dependent.fgram", spec.replace("language robot", "/// ```robot\n/// show twice 7\n/// ```\nlanguage robot"))
+run("doc", dependent, "--json", fail="only self-contained examples")
+assert not (folder / "ran-library").exists() and "ran-library" not in data + md and "absent.flet" not in data + md
+write("ops.flet", '// raise and double are mentioned but never exported\nfun double(value: Int) { }\n')
+lib, = json.loads(run("doc", custom, "--json"))["libraries"]
+assert lib["inspected"] and not lib["functions"] and lib["declaredAvailability"] is None
+write("ops.flet", 'target web\nexport fun raise( // double\n')
+lib, = json.loads(run("doc", custom, "--json"))["libraries"]
+assert not lib["inspected"] and not lib["functions"] and lib["declaredAvailability"] is None
+run("doc", write("escape.fgram", spec.replace('"ops.flet"', '"../outside.flet"')), fail="outside the folder")
+write("ops.flet", implementation + "//" + "x" * 524288)
+lib, = json.loads(run("doc", custom, "--json"))["libraries"]
+assert lib["names"] == ["raise", "double"] and not lib["inspected"] and lib["declaredAvailability"] is None
+print("ok   declared availability, unknown and malformed libraries, deduplication and no execution")
 
 write("slots.fgram", '''rules {
     /// Extra items a language may supply.

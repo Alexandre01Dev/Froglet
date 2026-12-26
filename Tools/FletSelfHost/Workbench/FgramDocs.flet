@@ -127,6 +127,10 @@ export class GrammarItem {
     var lowering: String = "";
     var calls: List<String> = [];
     var result: String = "";
+    var library: String = "";
+    var parameters: List<OperationParameter> = [];
+    var fromFile: String = "";
+    var functionName: String = "";
 
     init(name: String, shape: String) {
         this.name = name;
@@ -144,6 +148,8 @@ export class GrammarPage {
     var forms: List<GrammarItem> = [];
     var operators: List<GrammarItem> = [];
     var operations: List<GrammarItem> = [];
+    /// Full path to requested names, grouped across all pieces and operation namespaces.
+    var libraries: Map<String, List<String>> = {};
     var types: List<String> = [];
     var imports: List<String> = [];
     var checks: List<String> = [];
@@ -280,13 +286,22 @@ export class GrammarPage {
     fun operation(operation: OperationDeclaration) {
         GrammarItem item = GrammarItem(operation.fullName(), operation.fullSignature());
         item.result = operation.result;
+        item.library = operation.library;
+        item.parameters = operation.parameters;
         this.describe(item, operation.source, operation.at);
         Set<String> names = Set<String>();
         for (parameter in operation.parameters) { names.add(parameter.name); }
         this.lowering(item, operation.body, names);
         if (operation.result == "Type") { this.types.add(item.shape); }
         for (part in operation.body.parts) {
-            if (part is ModulePart module) { this.imports.add(item.name + " from " + quoted(module.written)); }
+            if (part is ModulePart module) {
+                this.imports.add(item.name + " from " + quoted(module.written));
+                item.fromFile = relativeInclude(this.language.folder, module.path);
+                item.functionName = operation.name;
+                if (!this.libraries.containsKey(module.path)) { this.libraries[module.path] = List<String>(); }
+                List<String> required = this.libraries[module.path];
+                if (!required.contains(operation.name)) { required.add(operation.name); }
+            }
         }
         this.operations.add(item);
     }
