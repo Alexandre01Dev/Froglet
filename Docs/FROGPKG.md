@@ -269,6 +269,42 @@ A library's docs travel in its archive under `docs/` (`Froglet.Packages/FrogDocP
 docs) and the reason, and renders a valid one in a job. The format is frog-docs' (`FORMAT.md`); until its v0 is
 published, frogpkg reads the shape agreed on the `docs-frogpkg` thread.
 
+### Generating pages with the self-hosted frog
+
+From the repository root, try the [receipt library](../Examples/modular/library-doc/README.md):
+
+```sh
+frog doc Examples/modular/library-doc --frogpkg -o .frog/receipt-doc
+frog translate Examples/modular/library-doc/README.md --from froglet --to Examples/modular/library-doc/receipt.fgram
+frog doc Tools/FletSelfHost/Bundled/froglet.grammar/froglet.fgram --examples --filter loop
+```
+
+Open `index.md` in the generated folder to see the same call in two tabs.
+`library/` describes public modules, `components/` describes exported screen
+components, and `languages/` contains the `.fgram` guide, the compiler's
+Froglet, Fletx and Moss references and registered project languages.
+`*-examples.md` groups checked examples by task when the grammar supports
+generation. The page states which checks ran. A syntax check does not verify
+types. Generating the package runs neither examples nor kernels.
+
+For projects with screens or registered languages, `frog doc` adds these
+pages automatically unless `docs/frogdoc.json` supplies custom navigation.
+`--frogpkg` also works for other libraries and appends generated pages to a
+copy of custom navigation. `--json` alone still gives the API model.
+Choose a dedicated output folder: subsequent runs replace its contents.
+To prepare a package for the registry, use this output as `docs/` in a
+staging copy. Publishing regenerates `api.json`; keep any essential usage
+notes in the Markdown pages too.
+
+`frog translate` prints Markdown to standard output. It keeps the original
+code, including a `run` flag, and adds a tab only when it can translate the
+operations and verify the result. The Froglet adapter currently covers a
+subset of expressions, imports and calls. Incompatible blocks and existing
+tabs stay intact. If no block can be translated, the standalone command
+fails without printing a partial page. Reverse the languages with
+`--from path/to/source.fgram --to froglet` to translate a guide written
+in the other language.
+
 ## Runnable examples
 
 A package's README and docs pages may mark examples readers can run in their browser, with the package plugged in

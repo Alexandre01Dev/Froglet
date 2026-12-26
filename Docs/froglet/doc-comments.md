@@ -9,9 +9,12 @@ example showing what a caller can expect.
 
 /// Counts the steps in a walk along two axes.
 ///
-/// `x`: Number of horizontal steps.
-/// `y`: Number of vertical steps.
+/// @param x Number of horizontal steps.
+///   Count each square once.
+/// @param y Number of vertical steps.
+/// @returns Total steps in the walk.
 ///
+/// @example
 /// ```froglet
 /// print(steps(3, 4));  // 7
 /// ```
@@ -25,8 +28,16 @@ blank source line describes the module. For a declaration, `frog doc --json`
 uses the first **paragraph** as `summary`. A line containing just `///`
 separates it from the longer `doc`. A blank source line ends the attachment.
 Leave one space after the slashes and keep any extra indentation in examples.
-The editor uses lines such as `` `x`: Horizontal distance in squares. `` for
-parameter help. The signature already supplies parameter names and types.
+Start `@param` with the exact parameter name. The signature supplies its type.
+Continue a parameter or return description with two more spaces after `/// `.
+Put `@example` before a fenced example. Tags in a fence stay literal. The
+editor also understands the older `` `x`: Horizontal distance in squares. ``
+for parameter help.
+
+`frog doc --json` stores the first description of each matching parameter in
+`params[].doc` and the return description in `returns.doc`. Unknown parameter
+names and repeated tags stay in the prose, so a rename cannot silently hide
+their text. The declaration name supplies the title. No `@title` is required.
 
 ## Which declaration gets the comment?
 

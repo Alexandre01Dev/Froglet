@@ -63,7 +63,7 @@ if sys.platform != "win32":
     secret = work / "outside.fgram"
     secret.write_text("/// PRIVATE_MARKER\nrules { Secret = NUMBER }\n")
     (project / "linked.fgram").symlink_to(secret)
-    grammar.write_text(old + '\\ninclude "linked.fgram"\\n')
+    grammar.write_text(old + '\ninclude "linked.fgram"\n')
     run(*doc, fail="linked.fgram")
     grammar.write_text(old)
     (output / "linked.md").symlink_to(secret)
