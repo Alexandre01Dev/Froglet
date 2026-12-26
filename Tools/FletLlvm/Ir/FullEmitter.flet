@@ -24,6 +24,7 @@ import Ir.Kinds.{Facts, afterDot, originsOf, resultTested, resultMark, freshGlob
 import Ir.Frames.{factsOf};
 import Ir.Handlers.{keepCaught};
 import Ir.PairedProducts.{pairedCoefficient, productAxes, emitProducts};
+import Ir.IntegerExtrema.{emitIntegerExtreme};
 
 class StringPool {
     var literals: List<String> = [];
@@ -828,6 +829,8 @@ class FullWriter {
     var hasByteList: Bool = false;
     // Only the whole module can rule out a memory observer in another function.
     var compactExtrema: Bool = false;
+    var emittedIntMin: Bool = false;
+    var emittedIntMax: Bool = false;
     var extremaForms: Map<Int, Int> = {};
     var bodyEnd: Int = 0;
     // Set on each body: -1 for no reuse, -2 for a fixed base, otherwise
@@ -9715,7 +9718,47 @@ class FullWriter {
             this.finish(argc, this.readByteList(call));
             return;
         }
+        if (argc == 1 && this.compactExtrema && (name == "std.min" || name == "std.max") &&
+                this.entryAt(0).kind == 5 && this.refs == null && !this.limitedBody && !this.unchecked &&
+                (kind % 32 == 2 || kind % 32 == 10 || kind % 32 == 11 || kind % 32 == 15)) {
+            this.finish(1, this.integerExtreme(call, kind, name == "std.max"));
+            return;
+        }
         this.finish(argc, if (name == "std.range") this.rangeList(call, argc, kind) else this.asHeld(call, kind));
+    }
+
+    /// Only a dense signed integer list can skip the generic iterator.
+    /// Empty, mixed and floating lists keep the native errors, NaNs, signed
+    /// zero and promotions. Both paths consume the same pinned argument.
+    fun integerExtreme(call: String, kind: Int, maximum: Bool): VEntry {
+        if (maximum && !this.emittedIntMax) {
+            emitIntegerExtreme(this.extraGlobals, true);
+            this.emittedIntMax = true;
+        } else if (!maximum && !this.emittedIntMin) {
+            emitIntegerExtreme(this.extraGlobals, false);
+            this.emittedIntMin = true;
+        }
+        String cell = this.cell(this.entryAt(0));
+        String definition = this.op("load ptr, ptr ${this.at(cell, 32)}${memoryNote(11)}");
+        String integers = this.op("call ptr @fletllvm_list_form(ptr %mod, i32 1)");
+        String count = this.op("load i64, ptr ${this.at(cell, 8)}${memoryNote(5)}");
+        String dense = this.op("icmp eq ptr ${definition}, ${integers}");
+        String ready = this.both(dense, this.op("icmp sgt i64 ${count}, 0"));
+        String fast = this.freshLabel("integer_extreme");
+        String generic = this.freshLabel("generic_extreme");
+        String join = this.freshLabel("extreme_result");
+        this.line("br i1 ${ready}, label %${fast}, label %${generic}");
+        this.label(fast);
+        String items = this.op("load ptr, ptr ${this.at(cell, 24)}${memoryNote(6)}");
+        String name = if (maximum) "max" else "min";
+        VEntry picked = this.intEntry(this.op("call i64 @fl.${name}.ints(ptr ${items}, i64 ${count})"));
+        this.line("br label %${join}");
+        this.label(generic);
+        VEntry other = this.result(call, kind);
+        String slowEnd = this.block;
+        this.line("br label %${join}");
+        this.label(join);
+        return this.merge(kind, 5, [picked, other], [fast, slowEnd]);
     }
 
     /// Preserve the native file reader's compact result when every write through
