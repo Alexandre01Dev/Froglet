@@ -59,7 +59,9 @@ export class LspDocument {
         String name = getFileName(path);
         String folder = getDirectoryName(path) ?? "";
         for (one in this.observed) {
-            if (one.path == path || (one.kind == "list" && one.path == folder) || (one.kind == "names" && one.path.endsWith("|" + folder)) || (one.path.endsWith(name) && getFullPath(one.path) == path)) {
+            if (one.path == path || (one.kind == "spelling" && one.path.toLower() == path.toLower()) ||
+                    (one.kind == "list" && one.path == folder) || (one.kind == "names" && one.path.endsWith("|" + folder)) ||
+                    (one.path.endsWith(name) && getFullPath(one.path) == path)) {
                 found.add(one);
             }
         }

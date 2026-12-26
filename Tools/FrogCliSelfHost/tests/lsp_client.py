@@ -1307,7 +1307,8 @@ def check_places(c, frog, work):
 def check_life(c, frog, work):
     """Files edited, saved, made and removed under an open program, and the errors of the files of other languages."""
     main = "using interop.c;\n\nimport physics.{step, Vec2}\nimport util.{increase}\n\nvar speed = Vec2(x: 0.0, y: 0.0);\nprint(step(speed, ref speed, 0.5).x);\nprint(increase(1));\n"
-    program = Program(frog, work, "life", {"physics.h": PHYSICS, "util.flet": UTIL, "main.flet": main})
+    program = Program(frog, work, "life", {"physics.h": PHYSICS, "util.flet": UTIL, "main.flet": main,
+                                           "signal.flet": UTIL, "probe.flet": "import signal.{increase}\nprint(increase(1));\n"})
     d = program.errors("main.flet", program.open("main.flet"))
     c.check("the program that is open: no diagnostic", d == [], d)
 
@@ -1341,10 +1342,24 @@ def check_life(c, frog, work):
     program.write("physics.h", PHYSICS)
     d = program.errors("main.flet", program.tell("physics.h", 1))
     c.check("physics.h made: the program is right again", d == [], d)
+    d = program.errors("probe.flet", program.open("probe.flet"))
+    c.check("the independent import starts clean", d == [], d)
     before = runs()
     program.write("other.py", "x = 1\n")
     program.tell("other.py", 1)
-    c.check("a file the program does not name: it is not checked again", runs() == before, (before, runs()))
+    # Requests can overtake queued checks. Wait for a later watched change to reach diagnostics first.
+    program.write("signal.flet", UTIL.replace("by: Int = 1", "by: Int"))
+    d = program.errors("probe.flet", program.tell("signal.flet", 2))
+    c.check("a later watched import has been checked", d == ["FLET1205"], d)
+    after = runs()
+    c.check("a file the program does not name: it is not checked again", before is not None and after == before, (before, after))
+    program.close("probe.flet")
+    os.rename(program.path("physics.h"), program.path("Physics.h"))
+    d = program.errors("main.flet", program.tell("Physics.h", 1))
+    c.check("the imported header changes case", d == ["FLET1302"], d)
+    os.rename(program.path("Physics.h"), program.path("physics.h"))
+    d = program.errors("main.flet", program.tell("physics.h", 1))
+    c.check("restoring the spelling clears the import error", d == [], d)
     program.errors("util.flet", program.open("util.flet"))
     d = program.errors("main.flet", program.edit("util.flet", UTIL.replace("by: Int = 1", "by: Int")))
     c.check("an imported Froglet file edited, not saved: the program is checked again", d == ["FLET1205"], d)
@@ -1691,6 +1706,19 @@ def check_language_selectors(c, frog, work):
         for needle, delta, shown in [("prices.total", 8, "fun total("), ("inn.InnRoom.hall", 6, "enum InnRoom")]:
             hover = program.hover("main.flet", needle, 0, delta)
             c.check("hover across mappings: " + needle, shown in hover, hover)
+        # All three documents stay open and keep their suffix. The exact match moves to the other file,
+        # and the nested file falls back to the extension default when the folder stops being recursive.
+        changed = manifest.replace("stories/prices.txt", "stories/inn.txt").replace("stories/**/*.txt", "stories/*.txt")
+        for text, restored in [(changed, False), (manifest, True)]:
+            program.write("project.pad", text)
+            since = program.tell("project.pad", 2)
+            stage = "restored" if restored else "changed"
+            for name, word in [("stories/prices.txt", "item"), ("stories/inn.txt", "tale"), ("stories/sub/inn.txt", "tale")]:
+                shown = program.shown(name, since)
+                syntax = [d[:3] for d in shown or [] if d[0] == "FLW1002"]
+                c.check(stage + " selector: " + name, shown == [] if restored else syntax == [("FLW1002", 2, word)], shown)
+            hover = program.hover("main.flet", "inn.InnRoom.hall", 0, 6)
+            c.check(stage + " selector: hover in the including program", ("enum InnRoom" in hover) == restored, hover)
         offered = labels(program.offered("stories/inn.txt", "door cellar\n", "    door |\n"))
         c.check("recursive mapping offers the rooms", offered == ["cellar", "hall"], offered)
         offered = labels(program.offered("stories/prices.txt", "+ extra\n", "    |\n"))
