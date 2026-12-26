@@ -11,7 +11,6 @@ import Cli.RunAgain.{runInFolder};
 import Cli.ProjectSchema.{ProjectSetting, projectSettings, kindChoices};
 import Cli.ProjectSettings.{SettingValue, SettingChange, valueIn, shownValue, isUnset, sameValue, textValue, itemsValue, entriesValue, entryParts, settingTo, settingNamed, requiredSetting, changedValue, valueProblem, changedManifest, grantNames};
 import Cli.Said.{sayRefused, sayKept, sayUsage, sayDone, refused, padded, displayPath, Refused};
-import Host.Chars.{utf8Bytes};
 import Host.Files.{readAllText, writeAllText, FileText};
 import Host.FileSystem.{combineAll, currentDirectory, fileExists, getFullPath};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
@@ -320,7 +319,7 @@ fun valueRead(object: JsonValue): SettingValue? {
 
 /// The changes a window or a script sends on standard input; null with the refusal kept.
 fun changesRead(json: String): List<SettingChange>? {
-    if (utf8Bytes(json).length > 65536) { refused("the changes are larger than 64 KiB."); return null; }
+    if (json.utf8Length > 65536) { refused("the changes are larger than 64 KiB."); return null; }
     JsonValue? parsed = parseJson(json);
     if (parsed == null) { refused("the changes are not JSON."); return null; }
     var list = parsed as JsonValue;

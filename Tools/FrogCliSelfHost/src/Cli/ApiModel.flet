@@ -7,7 +7,6 @@ import Cli.JsonTree.{jsonText, jsonNumber, jsonBool, jsonList, jsonObject, putJs
 import Cli.ManifestTree.{PadDocument, PadEntry, PadValue, parsePad, padProperty};
 import Cli.ProjectManifest.{findProjectRoot};
 import Cli.Said.{sayFailure, sayKept, sayUsage, sayDone, refused, displayPath, counted};
-import Host.Chars.{utf8Bytes};
 import Host.Files.{readAllText, listDir, FileText};
 import Host.FileSystem.{combine, currentDirectory, fileExists, getFullPath, isDirectory};
 import Host.Ordinal.{compareOrdinal};
@@ -249,7 +248,7 @@ fun apiModules(root: String, manifest: FletProjectManifest, name: String, paths:
         FileText? read = readAllText(combine(root, path));
         if (read == null) { refused("cannot read '${path}'."); return null; }
         FileText text = read as FileText;
-        if (utf8Bytes(text.text).length > 1048576) { refused("'${path}' makes the package too large to document."); return null; }
+        if (text.text.utf8Length > 1048576) { refused("'${path}' makes the package too large to document."); return null; }
         SourceText source = SourceText.fromCodes(text.text, text.codes, path);
         CompilationUnitSyntax unit = SyntaxTree.parse(source).root;
         ApiModule described = ApiModule();

@@ -499,7 +499,7 @@ export fun projectDoc(args: CliArguments): Int? {
         String path = getFullPath(output as String);
         if (isDirectory(path) || !safeDocOutput(path)) { return sayRefused("Cannot check the API output or it contains a symbolic link or a shared file."); }
         if (!writeAllText(path, text)) { return sayRefused("could not write ${output as String}."); }
-        print("Wrote ${displayPath(output as String)} (${sizeText(utf8Bytes(text).length)}).");
+        print("Wrote ${displayPath(output as String)} (${sizeText(text.utf8Length)}).");
         return 0;
     }
     DocPackage package = DocPackage();

@@ -122,7 +122,7 @@ class Pages {
 
     fun add(folder: String, name: String, page: String) {
         if (this.full() || page.length > 131072) { return; }
-        Int size = toUtf8(page).length;
+        Int size = page.utf8Length;
         if (size > 131072 || this.bytes + size > 1048576) { return; }
         String base = folder + "/" + (if (name.length > 88) name.substring(0, 88) else name);
         String path = base + ".md";
@@ -240,7 +240,7 @@ fun screens(root: String, paths: List<String>, listed: Set<String>, prefix: Stri
         String? text = readTextAlone(combine(root, path));
         if (text == null) { continue; }
         if (text.length > 262144) { bytes += text.length; continue; }
-        Int size = toUtf8(text).length;
+        Int size = text.utf8Length;
         bytes += size;
         if (size > 262144 || bytes > 4194304) { continue; }
         SyntaxTree tree = SyntaxTree.parseText(text, path);
@@ -314,7 +314,7 @@ fun libraryPage(module: JsonValue, path: String, symbols: Map<String, JsonValue>
         if (item == null || item.get("parent") != null || textOf(item.get("source"), "path") != path) { continue; }
         String section = symbolSection(item, "");
         if (section == "") { continue; }
-        size += toUtf8(section).length;
+        size += section.utf8Length;
         if (size > 98304) { more = true; break; }
         sections.add(section);
         String symbol = textOf(item, "name");
@@ -323,7 +323,7 @@ fun libraryPage(module: JsonValue, path: String, symbols: Map<String, JsonValue>
             JsonValue? member = symbols.get(child.text);
             if (member == null || textOf(member, "parent") != id.text || textOf(member.get("source"), "path") != path) { continue; }
             String sub = symbolSection(member, symbol);
-            size += toUtf8(sub).length;
+            size += sub.utf8Length;
             if (size > 98304) { more = true; break; }
             sections.add(sub);
         }

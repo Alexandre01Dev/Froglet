@@ -481,7 +481,7 @@ fun typeTestKind(c: Constant): Int {
         return 0;
     }
     Bool nullable = text.endsWith("?");
-    if (toUtf8(text).length - (if (nullable) 1 else 0) >= 255) {
+    if (text.utf8Length - (if (nullable) 1 else 0) >= 255) {
         return -1;
     }
     String bare = if (nullable) text.substring(0, text.length - 1) else text;

@@ -12,7 +12,7 @@ import Workbench.ShippedPieces.{shippedPiece};
 import Workbench.KernelExtension.{extendOperations};
 import ProjectSystem.FletProjectManifest.{FletProjectFeatureAuthorization};
 import Workbench.TextTools.{relativeInclude, splitAt, holdsName};
-import Host.Chars.{codeUnitsOf, utf8Bytes};
+import Host.Chars.{codeUnitsOf};
 import Host.Files.{readAllText, FileText};
 import Host.FileSystem.{combine, getFullPath, getDirectoryName, getFileName, fileExists};
 
@@ -378,7 +378,7 @@ class FgramAssembler {
         this.takeProblems(reading.files[0]);
         this.byteBound = grammar.text.length * 3;
         if (this.byteBound > FgramLimits.maximumAllBytes) {
-            this.byteBound = utf8Bytes(grammar.text).length;
+            this.byteBound = grammar.text.utf8Length;
             this.exactBytes = true;
             if (this.byteBound > FgramLimits.maximumAllBytes) {
                 this.problemAt(grammar, 0, "the grammar reads more than ${FgramLimits.maximumAllBytes} bytes");
@@ -512,10 +512,10 @@ class FgramAssembler {
         if (text.length > limit || this.byteBound > limit) { return false; }
         if (!this.exactBytes && this.byteBound + 3 * text.length > limit) {
             this.byteBound = 0;
-            for (file in this.reading.files) { this.byteBound += utf8Bytes(file.source.text).length; }
+            for (file in this.reading.files) { this.byteBound += file.source.text.utf8Length; }
             this.exactBytes = true;
         }
-        this.byteBound += if (this.exactBytes) utf8Bytes(text).length else 3 * text.length;
+        this.byteBound += if (this.exactBytes) text.utf8Length else 3 * text.length;
         return this.byteBound <= limit;
     }
 

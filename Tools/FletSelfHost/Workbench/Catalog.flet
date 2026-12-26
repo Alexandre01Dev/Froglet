@@ -13,7 +13,7 @@ import Workbench.FgramAssembler.{readFgram};
 import Workbench.FgramReader.{FgramReading, FgramProblem, FgramLimits, FgramFile, FgramLanguage};
 import Workbench.JsonText.{JsonReader, JsonItem, JsonKind};
 import Workbench.TextTools.{relativeInclude, splitAt, isNameCode};
-import Host.Chars.{codeUnitsOf, utf8Bytes};
+import Host.Chars.{codeUnitsOf};
 import Host.Files.{readAllText, FileText};
 import Host.FileSystem.{combine, getFullPath, getDirectoryName, getFileName, getFileNameWithoutExtension, fileExists, getExtension};
 import Host.LanguagePatterns.{languageSelector, scopedLanguage};
@@ -225,7 +225,7 @@ export fun maximumManifestBytes(): Int {
 /// The entry a manifest describes, or null when it is not a workbench language.
 export fun readLanguageEntry(manifestPath: String): WorkbenchLanguageEntry? {
     FileText? file = readAllText(manifestPath);
-    if (file == null || utf8Bytes(file.text).length > maximumManifestBytes()) {
+    if (file == null || file.text.utf8Length > maximumManifestBytes()) {
         return null;
     }
     JsonReader reader = JsonReader(file.text);

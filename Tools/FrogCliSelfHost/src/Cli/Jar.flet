@@ -33,9 +33,9 @@ export class JarWriter {
         for (line in manifest) {
             // A line holds 72 bytes; what is over goes on, after a space.
             var rest = line;
-            while (toUtf8(rest).length > 72) {
+            while (rest.utf8Length > 72) {
                 var cut = if (rest.length < 72) rest.length else 72;
-                while (toUtf8(rest.substring(0, cut)).length > 72) {
+                while (rest.substring(0, cut).utf8Length > 72) {
                     cut -= 1;
                 }
                 lines.add(rest.substring(0, cut));
@@ -106,7 +106,7 @@ fun header(out: List<UInt8>, entry: JarEntry) {
     number(out, entry.crc, 4);
     number(out, entry.data.length, 4);
     number(out, entry.size, 4);
-    number(out, toUtf8(entry.name).length, 2);
+    number(out, entry.name.utf8Length, 2);
     number(out, 0, 2);
 }
 

@@ -12,7 +12,6 @@ import Cli.ProjectSettings.{SettingChange, SettingValue, settingTo, settingNamed
 import Cli.ProjectTemplates.{templateFiles, windowFiles, initManifest, packManifest};
 import Cli.RunAgain.{runInFolder};
 import Cli.Said.{sayFailure, sayRefused, sayKept, sayUsage, refused, padded, displayPath, Refused};
-import Host.Chars.{utf8Bytes};
 import Host.Files.{createFolder, readAllText, writeAllText, listDir, FileText};
 import Host.FileSystem.{combine, combineAll, currentDirectory, fileExists, getDirectoryName, getFileName, getFullPath, isDirectory};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
@@ -433,7 +432,7 @@ fun formList(form: JsonValue, name: String): List<String>? {
 
 /// The project window's form, or a script's: frog new --from-json; null with the refusal kept.
 fun projectOfForm(json: String): NewProject? {
-    if (utf8Bytes(json).length > 65536) { refused("the project's form is larger than 64 KiB."); return null; }
+    if (json.utf8Length > 65536) { refused("the project's form is larger than 64 KiB."); return null; }
     JsonValue? parsed = parseJson(json);
     if (parsed == null) { refused("the project's form is not JSON."); return null; }
     JsonValue form = parsed as JsonValue;
