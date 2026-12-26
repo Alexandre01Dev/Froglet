@@ -156,9 +156,25 @@ export fun aloneIn(folder: String): Bool {
 export fun textTag(text: String): String {
     var a = 7;
     var b = 11;
-    for (code in codeUnitsOf(text)) {
+    List<Int> units = codeUnitsOf(text);
+    Int n = units.length;
+    var i = 0;
+    // Four UTF-16 units before reducing: even (2147483628 * 131^4) plus
+    // four digits of 65535 reaches only 632433907256733828. Five can overflow.
+    while (i <= n - 4) {
+        Int p = units[i];
+        Int q = units[i + 1];
+        Int r = units[i + 2];
+        Int s = units[i + 3];
+        a = (a * 923521 + ((p * 31 + q) * 31 + r) * 31 + s) % 2147483647;
+        b = (b * 294499921 + ((p * 131 + q) * 131 + r) * 131 + s) % 2147483629;
+        i += 4;
+    }
+    while (i < n) {
+        Int code = units[i];
         a = (a * 31 + code) % 2147483647;
         b = (b * 131 + code) % 2147483629;
+        i += 1;
     }
     return hexOf(a, 8) + hexOf(b, 8);
 }

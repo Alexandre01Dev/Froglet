@@ -1,0 +1,101 @@
+// Only the previous local indexes of open grammars. No document, observation,
+// project binding, grant or diagnostic belongs in this history.
+import Cli.LspDocuments.{LspDocument};
+import Text.SourceText.{SourceText};
+import Workbench.FgramEditor.{FgramIndex, readIndex};
+
+class PreviousGrammar {
+    var uri: String;
+    var index: FgramIndex;
+    var charge: Int;
+    var density: Int;
+    var edited: Int;
+
+    init(uri: String, index: FgramIndex, edited: Int) {
+        this.uri = uri;
+        this.index = index;
+        this.edited = edited;
+        Int size = index.source.length();
+        Int tokens = index.tokens.length;
+        Int names = index.names.length;
+        this.charge = 1024 + 16 * size + 192 * tokens + 320 * names;
+        // Even a small index occupies one of eight slots in the 1 MiB budget.
+        Int work = 1 + size + 32 * tokens + 80 * names;
+        this.density = 65536 * work / max(131072, this.charge);
+    }
+
+    fun priority(edit: Int): Int {
+        return this.density / (1 + edit - this.edited);
+    }
+}
+
+export class GrammarHistory {
+    var entries: List<PreviousGrammar> = [];
+    var charge = 0;
+    var edit = 0;
+
+    fun drop(at: Int) {
+        this.charge -= this.entries[at].charge;
+        this.entries.removeAt(at);
+    }
+
+    fun remove(uri: String) {
+        var i = this.entries.length;
+        while (i > 0) {
+            i -= 1;
+            if (this.entries[i].uri == uri) { this.drop(i); }
+        }
+    }
+
+    fun remember(uri: String, index: FgramIndex) {
+        this.edit += 1;
+        PreviousGrammar previous = PreviousGrammar(uri, index, this.edit);
+        if (previous.charge > 1048576) { return; }
+        var own = 0;
+        var first = -1;
+        for (i in 0..this.entries.length) {
+            if (this.entries[i].uri != uri) { continue; }
+            if (first < 0) { first = i; }
+            own += 1;
+        }
+        if (own >= 3) { this.drop(first); }
+        while (this.entries.length >= 8 || this.charge + previous.charge > 1048576) {
+            var victim = 0;
+            for (i in 1..this.entries.length) {
+                if (this.entries[i].priority(this.edit) < this.entries[victim].priority(this.edit)) {
+                    victim = i;
+                }
+            }
+            this.drop(victim);
+        }
+        this.entries.add(previous);
+        this.charge += previous.charge;
+    }
+
+    /// Called only when the server already has an index for an older source.
+    fun changed(doc: LspDocument, current: FgramIndex): FgramIndex {
+        if (current.source.filePath != doc.path) {
+            this.remove(doc.uri);
+            return readIndex(doc.source);
+        }
+        if (current.source.toString() == doc.text) {
+            current.source = doc.source;
+            return current;
+        }
+        for (i in 0..this.entries.length) {
+            PreviousGrammar old = this.entries[i];
+            if (old.uri == doc.uri && old.index.source.filePath == doc.path &&
+                    old.index.source.toString() == doc.text) {
+                this.drop(i);
+                this.remember(doc.uri, current);
+                // Exact text and path preserve all offsets. The server checks
+                // source identity on the next request for the current version.
+                old.index.source = doc.source;
+                return old.index;
+            }
+        }
+        FgramIndex made = readIndex(doc.source);
+        this.remember(doc.uri, current);
+        return made;
+    }
+}
