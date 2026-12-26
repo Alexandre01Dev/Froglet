@@ -26,8 +26,8 @@ def check(path, status, reason=""):
     command = [frog, "examples", "check", path, "--json"]
     result = subprocess.run(command, capture_output=True, text=True, timeout=30, env=env)
     assert list(temp.iterdir()) == [old] and (old / "keep").read_text() == "unchanged"
-    assert result.returncode == int(status != "passed"), (path, result)
-    expected_error = "" if status == "passed" else (
+    assert result.returncode == int(status not in ("passed", "compiled")), (path, result)
+    expected_error = "" if status in ("passed", "compiled") else (
         "error: 1 example check failed of 1\n"
         "  → Fix the example, or what it must give (expected.txt, expectExit, expectCodes).\n"
     )
@@ -118,3 +118,45 @@ if os.name == "posix":
     assert result.returncode == 1 and "Cannot create a temporary folder" in result.stderr, result
     assert not (work / "e0").exists()
 print("ok   example subfolders, limits, virtual arguments and separate standard error")
+
+assets = create("assets", """include std.dom;
+include "theme.moss" as theme;
+include "page.html" as page;
+include "app.css" as css;
+import view.answer;
+print(answer());
+""", "42\n")
+(assets / "theme.moss").write_text("style card { color: #123 }\n")
+(assets / "page.html").write_text('<div id="card">Hello</div>\n')
+(assets / "app.css").write_text(".card { color: red; }\n")
+(assets / "view.fletx").write_text("export fun answer(): Int { return 42; }\n")
+(assets / "Badge.mobile.fletx").write_text("not selected")
+(assets / "example.json").write_text('{"run":false}')
+assert check(assets, "compiled")["exitCode"] == 0
+for name in ("theme.moss", "page.html", "app.css", "view.fletx"):
+    path = assets / name
+    data = path.read_bytes()
+    path.unlink()
+    check(assets, "failed", "FLET1302")
+    if os.name == "posix":
+        path.symlink_to(example / "main.flet")
+        check(assets, "invalid", "Cannot check module file")
+        path.unlink()
+    path.write_bytes(data)
+for name in ("CON.fletx", "prn.css", "LPT1.html", "NUL.moss", "x.jvm.fletx", "x.web.ios.fletx"):
+    if os.name == "nt" and name.split(".")[0] != "x":
+        continue
+    path = assets / name
+    path.write_text("")
+    check(assets, "invalid", "is not a file name")
+    path.unlink()
+web = create("web", "export fun title(): String { return \"pond\"; }\n", "")
+(web / "example.json").write_text('{"run":false,"expectExit":1,"expectCodes":["FLET1202"]}')
+(web / "main.fletx").write_text("import main.title;\nprint(unknown);\n")
+assert "FLET1202" in check(web, "compiled")["stderr"]
+isolated = subprocess.run([frog, "examples", "check", web, example, "--json"],
+                          capture_output=True, text=True, timeout=30, env=env)
+assert [r["status"] for r in json.loads(isolated.stdout)["examples"]] == ["compiled", "passed"]
+(web / "main.flet").write_text("const item = 1;\nitem = 2;\n")
+check(web, "failed", "FLET1206")
+print("ok   disk screens, styles and pages, companion diagnostics and original entry priority")

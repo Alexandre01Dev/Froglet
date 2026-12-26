@@ -143,8 +143,12 @@ overlapping lists. Lower instruction counts alone do not establish a time saving
 In `frog examples check`, a folder example can import local Froglet modules
 such as `pond/weather.flet` from `main.flet`. Each directory name must be a
 lowercase module identifier. The runner checks each new directory and nested
-file before opening it, rejects links and pipes there, and copies only `.flet`
-sources. Keep the directory unchanged during the check. A nested `project.pad`
+file before opening it and rejects links and pipes there. In addition to
+`.flet` sources, a disk example can include `.fletx`, `.moss`, `.css` and
+`.html` files with simple identifier names. For a compile-only example with
+`expectExit: 1`, if `main.flet` succeeds, the runner checks `main.fletx`
+when present on a separate Web host. This never launches the page.
+Keep the directory unchanged during the check. A nested `project.pad`
 does not grant permissions. Up to 32 module directories and eight directory
 levels are allowed. The usual 16-file and text limits apply to the entire
 example. Inline `coderun-examples/1` file maps still use simple filenames.
