@@ -69,6 +69,50 @@ iteration. For example, `("do" action:Command+)+` loses the boundaries between g
 the writer refuses to guess how to partition the statements. A group with no label or
 several labels also fails. No prefix of the translation is printed on failure.
 
+## Translate function definitions and calls
+
+[Scale](../../Examples/modular/functions/scale.fgram) supplies an implicit integer
+parameter named `n`. [Formula](../../Examples/modular/functions/formula/formula.fgram)
+writes the parameter and the return expression explicitly. From the repository root:
+
+```sh
+cd Examples/modular/functions
+frog translate example.scale --to formula/formula.fgram > formula/result.formula
+frog translate formula/result.formula --to scale.fgram > back.scale
+frog lower example.scale > original.txt
+frog lower formula/result.formula > translated.txt
+frog lower back.scale > back.txt
+cmp original.txt translated.txt
+cmp original.txt back.txt
+```
+
+The `formula` subdirectory has its own `project.pad`, so Frog can read the translated
+file there. The first translation writes:
+
+```text
+define triple ( n ) = n * 3
+define twice ( n ) = n * 2
+apply 14 to triple
+apply 9 to twice
+```
+
+Both programs print `42` and `18`. The function name, factor and argument keep their
+source spans even though `apply` puts the argument first. The generated `n` tokens
+map to the whole definition that supplied them.
+
+Scale's start rule is `File = steps:Define+ steps:Show+ EOF`. Both repetitions
+contribute to one ordered argument of `core.module`. On the way back, Frog checks
+each element against the full operation pattern of each section. For example, a
+`Define` must return `core.multiply("n", factor)` and have exactly the declared
+parameter. A function that adds its factor, or consistently renames `n` to `x`,
+cannot be expressed exactly in Scale.
+
+This works for adjacent `+` and `*` repetitions of named rules sharing a label.
+Each rule must have an identifiable operation pattern, and each element must match
+exactly one pattern. Every `+` section must receive an element. A definition after
+a call, a missing section, or overlapping matches cause `FLW1202`. Frog preserves
+the original order and never drops an extra parameter or argument to fit the target.
+
 ## What makes a form translatable?
 
 Both grammars describe their meaning in `lower` and `operators`. For instance, `Show`

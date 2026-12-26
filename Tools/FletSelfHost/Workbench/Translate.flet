@@ -37,6 +37,20 @@ class Piece {
     }
 }
 
+// One part of a shared, ordered slot, e.g. steps:Define+ steps:Show+.
+class Section {
+    var rule: String;
+    var pattern: CoreTerm;
+    var minimum: Int;
+    var count: Int = 0;
+
+    init(rule: String, pattern: CoreTerm, minimum: Int) {
+        this.rule = rule;
+        this.pattern = pattern;
+        this.minimum = minimum;
+    }
+}
+
 class Writer {
     var language: LanguageDeclaration;
     var forms: CoreForms;
@@ -219,10 +233,75 @@ class Writer {
         return true;
     }
 
+    // The slot no longer records the boundaries between adjacent repetitions.
+    // Require a unique structural match for every element, in the original order.
+    fun sections(items: List<GrammarExpression>, start: Int, end: Int, value: CoreTerm, labels: Map<String, List<CoreTerm>>): Bool {
+        String label = (items[start] as LabeledExpression).label;
+        List<CoreTerm>? values = labels.get(label);
+        if (values == null) { return false; }
+        List<Section> sections = [];
+        for (i in start..end) {
+            GrammarExpression item = (items[i] as LabeledExpression).item;
+            if (!(item is RepeatExpression)) { return this.refuse(value, "shared label '${label}' needs adjacent repetitions"); }
+            RepeatExpression repeat = item as RepeatExpression;
+            if (!repeat.unbounded || !(repeat.item is ReferenceExpression)) {
+                return this.refuse(value, "shared label '${label}' needs named rules repeated with + or *");
+            }
+            String rule = (repeat.item as ReferenceExpression).name;
+            CoreTerm? pattern = this.forms.pattern(rule);
+            if (pattern == null || pattern.name == "label") {
+                return this.refuse(value, "no identifiable core operation for section '${rule}' of '${label}'");
+            }
+            sections.add(Section(rule, pattern, repeat.minimum));
+        }
+        labels.remove(label);
+        var current = 0;
+        for (i in 0..values.length) {
+            CoreTerm term = values[i];
+            var selected = -1;
+            for (j in 0..sections.length) {
+                this.remaining -= 1;
+                if (this.remaining < 0) { return false; }
+                CoreTerm pattern = sections[j].pattern;
+                if (pattern.name != term.name) { continue; }
+                Map<String, List<CoreTerm>> bindings = {};
+                if (pattern.mismatch(term, bindings) != null) { continue; }
+                if (selected >= 0) {
+                    return this.refuse(term, "ambiguous '${label}': both '${sections[selected].rule}' and '${sections[j].rule}' match");
+                }
+                selected = j;
+            }
+            if (selected < 0) { return this.refuse(term, "no section of '${label}' matches this operation"); }
+            if (selected < current) { return this.refuse(term, "'${sections[selected].rule}' is out of order in '${label}'"); }
+            current = selected;
+            sections[current].count += 1;
+            Int before = this.pieces.length;
+            if (!this.write(sections[current].rule, term)) { return false; }
+            if (i > 0 && before < this.pieces.length) { this.pieces[before].line = true; }
+        }
+        for (section in sections) {
+            if (section.count < section.minimum) { return this.refuse(value, "missing required section '${section.rule}' of '${label}'"); }
+        }
+        return true;
+    }
+
     fun body(expression: GrammarExpression, value: CoreTerm, labels: Map<String, List<CoreTerm>>, table: OperatorsExpression?, op: OperatorDeclaration?): Bool {
         if (expression is SequenceExpression sequence) {
-            for (item in sequence.items) {
-                if (!this.body(item, value, labels, table, op)) { return false; }
+            var start = 0;
+            while (start < sequence.items.length) {
+                GrammarExpression item = sequence.items[start];
+                var end = start + 1;
+                if (table == null && item is LabeledExpression) {
+                    String label = (item as LabeledExpression).label;
+                    while (end < sequence.items.length && sequence.items[end] is LabeledExpression &&
+                        (sequence.items[end] as LabeledExpression).label == label) {
+                        end += 1;
+                    }
+                }
+                if (end > start + 1) {
+                    if (!this.sections(sequence.items, start, end, value, labels)) { return false; }
+                } else if (!this.body(item, value, labels, table, op)) { return false; }
+                start = end;
             }
             return true;
         }

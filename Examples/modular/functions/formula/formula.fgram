@@ -1,0 +1,26 @@
+/// Integer functions with explicit parameters and a single result expression.
+language formula { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "define" "(" ")" "=" "*" "+" "apply" "to"
+    token ID = /[a-zA-Z_][a-zA-Z_0-9]*/ as variable
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = lines:Line+ EOF
+    Line = Definition / Display
+    Definition = "define" name:ID "(" inputs:Parameter+ ")" "=" result:Expr
+    Parameter = variable:ID
+    Atom = ID / NUMBER
+    Display = "apply" arguments:NUMBER+ "to" name:ID
+}
+operators Expr over Atom {
+    left "+" = core.add(left, right)
+    left "*" = core.multiply(left, right)
+}
+lower {
+    File = core.module(lines)
+    Definition = core.function(name, inputs, core.Int, core.return(result))
+    Parameter = core.parameter(variable, core.Int)
+    Display = core.print(core.call(name, arguments))
+}
