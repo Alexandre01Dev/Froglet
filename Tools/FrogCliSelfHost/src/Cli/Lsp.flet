@@ -6,6 +6,8 @@
 // The standard output carries the protocol and nothing else; logs go to the standard error (--verbose for each
 // analysis and its time).
 import Host.Files.{FileText, setOpenText};
+import Extensions.PackageCode.{setPackageCodeRunner};
+import Cli.LspLanguageFiles.{EditorMachine};
 import Host.InputLog.{Observation, observeInto};
 import Foreign.ForeignModel.{announcedLanguages, ForeignLanguage, ForeignModule};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignUnitSource};
@@ -910,6 +912,9 @@ export class LspServer {
         if (this.roots.length == 0 && root != null) {
             this.roots.add(this.pathOf(root));
         }
+        EditorMachine machine = EditorMachine();
+        machine.roots = this.roots;
+        setPackageCodeRunner(machine);
         this.strikes = if (arrayMember(member(completionItem, "tagSupport"), "valueSet").length > 0) 1 else if (boolMember(completionItem, "deprecatedSupport") ?? false) 2 else 0;
         JsonValue? options = member(params, "initializationOptions");
         if (options != null) {
@@ -1421,7 +1426,13 @@ export class LspServer {
         if (isGrammar(doc.path)) {
             doc.isStale = false;
             this.workspace.startTurn();
-            this.notify("textDocument/publishDiagnostics", jsonObject([stringField("uri", doc.uri), intField("version", doc.version), jsonField("diagnostics", jsonArray(grammarDiagnostics(this.grammarOf(doc), doc.path, this.showWarnings)))]));
+            List<Observation> inputs = [];
+            var diagnostics = "";
+            observeInto(inputs, fun() {
+                diagnostics = jsonArray(grammarDiagnostics(this.grammarOf(doc), doc.path, this.showWarnings));
+            });
+            doc.observed = inputs;
+            this.notify("textDocument/publishDiagnostics", jsonObject([stringField("uri", doc.uri), intField("version", doc.version), jsonField("diagnostics", diagnostics)]));
             return;
         }
         if (this.host == null) {

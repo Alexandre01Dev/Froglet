@@ -52,6 +52,8 @@ body 'return "combine=product";'
 run 42
 cp "$example/calc.fgram" "$grammar"
 
+python3 -B "$here/../../FrogCliSelfHost/tests/kernel_lsp.py" "$frog" "$work"
+
 # Even a missing module is not looked up without an explicit grant.
 sed 's/extend.flet/missing.flet/' "$example/calc.fgram" > "$grammar"
 sed '/features/d' "$example/project.pad" > "$pad"
@@ -116,6 +118,9 @@ refuse "expected only export fun extend" lower
 body 'while (true) {}
     return "combine=sum";'
 refuse "4096 instructions (FLET5001)" lower
+# Even a project that grants execution must not run a kernel for documentation.
+refuse FLET1750 doc
+refuse FLET1750 doc --json
 body "if (language == \"$(printf '%0600d' 0)\") { return \"$(printf '%0600d' 1)\"; }
     return \"combine=sum\";"
 refuse "FLET5002: kernel memory budget" lower

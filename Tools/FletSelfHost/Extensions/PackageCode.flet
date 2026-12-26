@@ -14,6 +14,8 @@ export class PackageCodeCall {
     var place: String = "sync";
     /// Only the restricted kernel profile may answer a grammar's request for an operation.
     var isKernel: Bool = false;
+    var grammarPath: String = "";
+    var manifestPath: String = "";
 }
 
 /// `allowsLoweringCode(permissions)` tests the project's explicit lowering-code grant.
@@ -28,6 +30,11 @@ export class PackageCodeAnswer {
 }
 
 export class PackageCodeRunner {
+    /// An editor can further restrict a grant to the projects it serves.
+    fun acceptsKernel(call: PackageCodeCall): Bool {
+        return true;
+    }
+
     // A name of its own: the code of a worker is found by the names of the methods it calls (FLET1983).
     fun answerPackageCode(call: PackageCodeCall): PackageCodeAnswer {
         return PackageCodeAnswer();
@@ -43,5 +50,6 @@ export fun setPackageCodeRunner(runner: PackageCodeRunner?): Void {
 /// Null when this frog runs no package's code.
 export fun runPackageCode(call: PackageCodeCall): PackageCodeAnswer? {
     PackageCodeRunner? runner = runnerOfProcess;
-    return if (runner == null) null else (runner as PackageCodeRunner).answerPackageCode(call);
+    if (runner == null || (call.isKernel && !runner.acceptsKernel(call))) { return null; }
+    return runner.answerPackageCode(call);
 }
