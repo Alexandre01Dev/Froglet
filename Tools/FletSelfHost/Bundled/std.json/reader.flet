@@ -1,0 +1,501 @@
+// Standalone reader for comparison with the native Json. Offsets are UTF-8 bytes throughout.
+export fun parse(text: String): Value {
+    return read(text, "parse");
+}
+
+export fun tryParse(text: String): Value? {
+    try { return read(text, "tryParse"); }
+    catch (e) {
+        if (e.code == "FLET3303") { return null; }
+        throw;
+    }
+}
+
+fun read(text: String, call: String): Value {
+    if (text.utf8Length > 33554432) {
+        throw Error("FLET3303", "The JSON text is longer than 33554432 bytes.");
+    }
+    List<UInt8> bytes = toUtf8(text);
+    if (bytes.length != text.length && fromUtf8(bytes) != text) {
+        throw Error("FLET3001", "Native function 'std.json.${call}' failed: Cannot transcode invalid UTF-16 string to UTF-8 JSON text.");
+    }
+    Document doc = Document(bytes);
+    doc.skip();
+    if (doc.at == bytes.length) {
+        throw doc.wrong("The input does not contain any JSON tokens. Expected the input to start with a valid JSON token, when isFinalBlock is true.");
+    }
+    doc.value(0);
+    doc.skip();
+    if (doc.at < bytes.length) {
+        throw doc.wrong("'${doc.shown()}' is invalid after a single JSON value. Expected end of data.");
+    }
+    // Syntax errors take precedence over the total number of values.
+    if (doc.values > 1000000) {
+        throw Error("FLET3303", "The JSON text holds more than 1000000 values.");
+    }
+    return Value(doc, 0);
+}
+
+fun space(c: Int): Bool { return c == 32 || c == 9 || c == 10 || c == 13; }
+fun digit(c: Int): Bool { return c >= 48 && c <= 57; }
+fun hexDigit(c: Int): Int {
+    if (digit(c)) { return c - 48; }
+    if (c >= 65 && c <= 70) { return c - 55; }
+    if (c >= 97 && c <= 102) { return c - 87; }
+    return -1;
+}
+
+fun hex(value: Int, width: Int): String {
+    var left = value;
+    var result = "";
+    while (left > 0 || result.length < width) {
+        result = "0123456789ABCDEF".substring(left % 16, 1) + result;
+        left = left / 16;
+    }
+    return result;
+}
+
+class Document {
+    var bytes: List<UInt8>;
+    var at: Int = 0;
+    var values: Int = 0;
+    // A scalar (including a property name) occupies two slots: start and end.
+    // A container holds its start, the slot after all its children and their count.
+    var nodes: List<Int> = [];
+
+    init(bytes: List<UInt8>) { this.bytes = bytes; }
+
+    fun code(): Int { return if (this.at < this.bytes.length) this.bytes[this.at] else -1; }
+
+    fun skip() {
+        while (this.at < this.bytes.length && space(this.bytes[this.at])) { this.at += 1; }
+    }
+
+    fun shown(): String {
+        Int index = if (this.at == this.bytes.length) this.at - 1 else this.at;
+        Int c = this.bytes[index];
+        return if (c < 32 || c >= 127) "0x" + hex(c, 2) else fromUtf8(this.bytes[index:index + 1]);
+    }
+
+    fun wrong(message: String): Error {
+        var line = 0;
+        var start = 0;
+        for (i in 0..this.at) {
+            if (this.bytes[i] == 10) { line += 1; start = i + 1; }
+        }
+        return Error("FLET3303", "Not JSON: ${message} LineNumber: ${line} | BytePositionInLine: ${this.at - start}.");
+    }
+
+    fun afterValue(): Error {
+        return this.wrong("'${this.shown()}' is invalid after a value. Expected either ',', '}', or ']'.");
+    }
+
+    fun inside() {
+        this.skip();
+        if (this.at == this.bytes.length) {
+            throw this.wrong("Expected depth to be zero at the end of the JSON payload. There is an open JSON object or array that should be closed.");
+        }
+        if (this.bytes[this.at] == 47) { throw this.afterValue(); }
+    }
+
+    fun value(depth: Int) {
+        this.values += 1;
+        Int start = this.at;
+        Int c = this.bytes[start];
+        if (c == 91 || c == 123) {
+            this.container(depth, c == 123);
+            return;
+        }
+        if (c == 34) { this.string(); }
+        else if (c == 116) { this.literal("true"); }
+        else if (c == 102) { this.literal("false"); }
+        else if (c == 110) { this.literal("null"); }
+        else if (c == 45 || digit(c)) { this.number(depth); }
+        else { throw this.wrong("'${this.shown()}' is an invalid start of a value."); }
+        if (this.values <= 1000000) {
+            this.nodes.add(start);
+            this.nodes.add(this.at);
+        }
+    }
+
+    fun container(depth: Int, object: Bool) {
+        String kind = if (object) "object" else "array";
+        if (depth >= 256) {
+            throw this.wrong("The maximum configured depth of 256 has been exceeded. Cannot read next JSON ${kind}.");
+        }
+        Int close = if (object) 125 else 93;
+        Int node = this.nodes.length;
+        if (this.values <= 1000000) {
+            this.nodes.add(this.at);
+            this.nodes.add(0);
+            this.nodes.add(0);
+        }
+        this.at += 1;
+        this.inside();
+        var count = 0;
+        while (this.bytes[this.at] != close) {
+            if (object) { this.name(); }
+            this.value(depth + 1);
+            count += 1;
+            this.inside();
+            Int c = this.bytes[this.at];
+            if (c == close) { break; }
+            if (c == 93 || c == 125) { throw this.wrong("'${this.shown()}' is invalid without a matching open."); }
+            if (c != 44) { throw this.afterValue(); }
+            this.at += 1;
+            Int after = this.at;
+            this.skip();
+            if (this.at == this.bytes.length) {
+                if (after == this.at) { this.at -= 1; }
+                throw this.wrong("Expected start of a property name or value, but instead reached end of data.");
+            }
+            if (this.bytes[this.at] == close) {
+                throw this.wrong("The JSON ${kind} contains a trailing comma at the end which is not supported in this mode. Change the reader options.");
+            }
+        }
+        if (this.values <= 1000000) {
+            this.nodes[node + 1] = this.nodes.length;
+            this.nodes[node + 2] = count;
+        }
+        this.at += 1;
+    }
+
+    fun name() {
+        if (this.bytes[this.at] != 34) {
+            throw this.wrong("'${this.shown()}' is an invalid start of a property name. Expected a '\"'.");
+        }
+        Int start = this.at;
+        this.string();
+        if (this.values < 1000000) {
+            this.nodes.add(start);
+            this.nodes.add(this.at);
+        }
+        this.skip();
+        if (this.at == this.bytes.length) { throw this.wrong("Expected a value, but instead reached end of data."); }
+        if (this.bytes[this.at] != 58) { throw this.wrong("'${this.shown()}' is invalid after a property name. Expected a ':'."); }
+        this.at += 1;
+        this.inside();
+    }
+
+    fun literal(word: String) {
+        Int start = this.at;
+        for (c in toUtf8(word)) {
+            if (this.code() != c) {
+                var end = start;
+                while (end < this.bytes.length && this.bytes[end] != 0) { end += 1; }
+                String rest = fromUtf8(this.bytes[start:end]);
+                throw this.wrong("'${rest}' is an invalid JSON literal. Expected the literal '${word}'.");
+            }
+            this.at += 1;
+        }
+    }
+
+    fun digits(point: Bool) {
+        if (this.at == this.bytes.length) { throw this.wrong("Expected a digit ('0'-'9'), but instead reached end of data."); }
+        if (!digit(this.bytes[this.at])) {
+            String after = if (point) "a decimal point ('.')" else "a sign character ('+' or '-')";
+            throw this.wrong("'${this.shown()}' is invalid within a number, immediately after ${after}. Expected a digit ('0'-'9').");
+        }
+        while (this.at < this.bytes.length && digit(this.bytes[this.at])) { this.at += 1; }
+    }
+
+    fun number(depth: Int) {
+        if (this.bytes[this.at] == 45) { this.at += 1; }
+        if (this.code() == 48) {
+            this.at += 1;
+            if (digit(this.code())) { throw this.wrong("Invalid leading zero before '${this.shown()}'."); }
+        } else { this.digits(false); }
+        Bool fraction = this.code() == 46;
+        if (fraction) { this.at += 1; this.digits(true); }
+        Bool exponent = this.code() == 69 || this.code() == 101;
+        if (exponent) {
+            this.at += 1;
+            if (this.code() == 43 || this.code() == 45) { this.at += 1; }
+            this.digits(false);
+        }
+        Int c = this.code();
+        if (c == 44 || c == 93 || c == 125 || c == 47 || space(c) || (c == -1 && depth == 0)) { return; }
+        String expected = if (fraction && !exponent && c != -1) "'E' or 'e'" else "a delimiter";
+        throw this.wrong("'${this.shown()}' is an invalid end of a number. Expected ${expected}.");
+    }
+
+    fun string() {
+        this.at += 1;
+        while (this.at < this.bytes.length) {
+            Int c = this.bytes[this.at];
+            if (c < 32) {
+                throw this.wrong("'${this.shown()}' is invalid within a JSON string. The string should be correctly escaped.");
+            }
+            this.at += 1;
+            if (c == 34) { return; }
+            if (c != 92) { continue; }
+            Int esc = this.code();
+            if (esc == -1) { break; }
+            if (esc == 117) {
+                for (i in 0..4) {
+                    this.at += 1;
+                    if (this.at == this.bytes.length) { throw this.wrong("Expected end of string, but instead reached end of data."); }
+                    if (hexDigit(this.bytes[this.at]) < 0) {
+                        throw this.wrong("'${this.shown()}' is not a hex digit following '\\u' within a JSON string. The string should be correctly escaped.");
+                    }
+                }
+            } else if (esc != 34 && esc != 92 && esc != 47 && esc != 98 && esc != 102 && esc != 110 && esc != 114 && esc != 116) {
+                throw this.wrong("'${this.shown()}' is an invalid escapable character within a JSON string. The string should be correctly escaped.");
+            }
+            this.at += 1;
+        }
+        throw this.wrong("Expected end of string, but instead reached end of data.");
+    }
+
+    fun first(node: Int): Int { return this.bytes[this.nodes[node]]; }
+
+    fun next(node: Int): Int {
+        Int c = this.first(node);
+        return if (c == 91 || c == 123) this.nodes[node + 1] else node + 2;
+    }
+
+    fun four(at: Int): Int {
+        var value = 0;
+        for (i in at..(at + 4)) { value = value * 16 + hexDigit(this.bytes[i]); }
+        return value;
+    }
+
+    // Escapes are checked for syntax while parsing, for valid surrogate pairs only on access.
+    fun decoded(node: Int, member: String): String {
+        var start = this.nodes[node] + 1;
+        Int end = this.nodes[node + 1] - 1;
+        var i = start;
+        List<String> parts = [];
+        while (i < end) {
+            if (this.bytes[i] != 92) { i += 1; continue; }
+            if (start < i) { parts.add(fromUtf8(this.bytes[start:i])); }
+            Int esc = this.bytes[i + 1];
+            i += 2;
+            if (esc == 117) {
+                var code = this.four(i);
+                i += 4;
+                if (code >= 55296 && code < 57344) {
+                    if (code >= 56320) { throw badSurrogate(member, code); }
+                    if (i + 6 > end || this.bytes[i] != 92 || this.bytes[i + 1] != 117) {
+                        throw failed(member, "Cannot read incomplete UTF-16 JSON text as string with missing low surrogate.");
+                    }
+                    Int low = this.four(i + 2);
+                    if (low < 56320 || low >= 57344) { throw badSurrogate(member, low); }
+                    code = 65536 + (code - 55296) * 1024 + low - 56320;
+                    i += 6;
+                }
+                parts.add(scalar(code));
+            } else {
+                parts.add(match (esc) {
+                    98 => scalar(8); 102 => scalar(12); 110 => "\n"; 114 => "\r"; 116 => "\t";
+                    34 => "\""; 47 => "/"; _ => "\\";
+                });
+            }
+            start = i;
+        }
+        if (parts.length == 0) { return fromUtf8(this.bytes[start:end]); }
+        if (start < end) { parts.add(fromUtf8(this.bytes[start:end])); }
+        return parts.join("");
+    }
+
+    // An escaped name is decoded only if its size and its literal prefix could match.
+    fun matches(node: Int, key: List<UInt8>, member: String): Bool {
+        Int start = this.nodes[node] + 1;
+        Int size = this.nodes[node + 1] - 1 - start;
+        if (key.length > size || key.length < size / 6) { return false; }
+        for (i in 0..size) {
+            Int c = this.bytes[start + i];
+            if (c == 92) { return this.decoded(node, member) == fromUtf8(key); }
+            if (i >= key.length || key[i] != c) { return false; }
+        }
+        return key.length == size;
+    }
+}
+
+fun failed(member: String, message: String): Error {
+    return Error("FLET3001", "Native function 'std.json.\$Json.${member}' failed: ${message}");
+}
+
+fun badSurrogate(member: String, code: Int): Error {
+    return failed(member, "Cannot read invalid UTF-16 JSON text as string. Invalid surrogate value: '0x${hex(code, 2)}'.");
+}
+
+fun scalar(code: Int): String {
+    UInt8 last = 128 + code % 64;
+    if (code < 128) {
+        UInt8 single = code;
+        return fromUtf8([single]);
+    }
+    if (code < 2048) {
+        UInt8 lead = 192 + code / 64;
+        return fromUtf8([lead, last]);
+    }
+    UInt8 middle = 128 + (code / 64) % 64;
+    if (code < 65536) {
+        UInt8 lead = 224 + code / 4096;
+        return fromUtf8([lead, middle, last]);
+    }
+    UInt8 first = 240 + code / 262144;
+    UInt8 second = 128 + (code / 4096) % 64;
+    return fromUtf8([first, second, middle, last]);
+}
+
+// A String has no code-unit accessor. Pair a lone surrogate with a known half of U+10000
+// to recover its ten bits before toUtf8 replaces it with U+FFFD.
+fun lone(unit: String): Int {
+    String pair = "𐀀";
+    List<UInt8> high = toUtf8(unit + pair.substring(1, 1));
+    if (high.length == 4) {
+        return 55296 + (Int(high[0]) - 240) * 256 + (Int(high[1]) - 128) * 4 + (Int(high[2]) - 128) / 16 - 64;
+    }
+    List<UInt8> low = toUtf8(pair.substring(0, 1) + unit);
+    return 56320 + (Int(low[2]) % 16) * 64 + Int(low[3]) - 128;
+}
+
+fun escape(c: Int): String {
+    return match (c) {
+        34 => "\\\""; 92 => "\\\\"; 8 => "\\b"; 12 => "\\f"; 10 => "\\n"; 13 => "\\r"; 9 => "\\t";
+        _ => "\\u" + hex(c, 4).toLower();
+    };
+}
+
+export fun quote(text: String): String {
+    List<UInt8> bytes = toUtf8(text);
+    List<String> parts = ["\""];
+    var start = 0;
+    var unit = 0;
+    for (i in 0..bytes.length) {
+        Int c = bytes[i];
+        if (c < 32 || c == 34 || c == 92) {
+            if (i > start) { parts.add(fromUtf8(bytes[start:i])); }
+            parts.add(escape(c));
+            start = i + 1;
+        } else if (c == 239 && i + 2 < bytes.length && bytes[i + 1] == 191 && bytes[i + 2] == 189) {
+            String original = text.substring(unit, 1);
+            if (original != "�") {
+                if (i > start) { parts.add(fromUtf8(bytes[start:i])); }
+                parts.add(escape(lone(original)));
+                start = i + 3;
+            }
+        }
+        if (c < 128 || c >= 192) { unit += if (c >= 240) 2 else 1; }
+    }
+    if (start == 0) { return "\"" + text + "\""; }
+    if (start < bytes.length) { parts.add(fromUtf8(bytes[start:])); }
+    parts.add("\"");
+    return parts.join("");
+}
+
+export class Value {
+    private var doc: Document;
+    private var node: Int;
+    private var kind: Int;
+
+    init(doc: Document, node: Int) {
+        this.doc = doc;
+        this.node = node;
+        this.kind = doc.first(node);
+    }
+
+    fun isNull(): Bool { return this.kind == 110; }
+    fun isNumber(): Bool { return this.kind == 45 || digit(this.kind); }
+    fun isString(): Bool { return this.kind == 34; }
+    fun isArray(): Bool { return this.kind == 91; }
+    fun isObject(): Bool { return this.kind == 123; }
+    fun bool(): Bool { return this.kind == 116; }
+
+    fun text(): String {
+        if (this.isArray() || this.isObject()) { return ""; }
+        if (this.isString()) { return this.doc.decoded(this.node, "text"); }
+        Int start = this.doc.nodes[this.node];
+        Int end = this.doc.nodes[this.node + 1];
+        return fromUtf8(this.doc.bytes[start:end]);
+    }
+
+    fun float(): Float {
+        if (!this.isNumber()) { return 0.0; }
+        // The native runtime also accepts a numeric String through Any.
+        Any number = this.text();
+        return Float(number);
+    }
+
+    fun int(): Int {
+        if (!this.isNumber()) { return 0; }
+        String s = this.text();
+        Any number = s;
+        if (s.contains(".") || s.contains("e") || s.contains("E")) {
+            Float real = Float(number);
+            return if (real > -9200000000000000000.0 && real < 9200000000000000000.0) Int(real) else 0;
+        }
+        Int whole = Int(number);
+        // Int(String) saturates on overflow.
+        return if (s.length < 19 || str(whole) == s) whole else 0;
+    }
+
+    fun length(): Int {
+        if (this.isString()) { return this.doc.decoded(this.node, "length").length; }
+        if (this.isObject()) { return this.names("length").length; }
+        return if (this.isArray()) this.doc.nodes[this.node + 2] else 0;
+    }
+
+    fun keys(): List<String> { return this.names("keys"); }
+
+    fun names(member: String): List<String> {
+        List<String> keys = [];
+        if (!this.isObject()) { return keys; }
+        Set<String> seen = Set<String>();
+        var name = this.node + 3;
+        while (name < this.doc.nodes[this.node + 1]) {
+            String key = this.doc.decoded(name, member);
+            if (!seen.contains(key)) { seen.add(key); keys.add(key); }
+            name = this.doc.next(name + 2);
+        }
+        return keys;
+    }
+
+    fun find(key: String, member: String): Int {
+        if (!this.isObject()) { return -1; }
+        List<UInt8> bytes = toUtf8(key);
+        if (bytes.length != key.length && fromUtf8(bytes) != key) { return -1; }
+        var found = -1;
+        var name = this.node + 3;
+        while (name < this.doc.nodes[this.node + 1]) {
+            if (this.doc.matches(name, bytes, member)) {
+                found = name + 2;
+                if (member == "has") { break; }
+            }
+            name = this.doc.next(name + 2);
+        }
+        return found;
+    }
+
+    fun has(key: String): Bool { return this.find(key, "has") >= 0; }
+
+    fun get(key: String): Value? {
+        Int found = this.find(key, "get");
+        return if (found < 0) null else Value(this.doc, found);
+    }
+
+    fun at(index: Int): Value? {
+        if (!this.isArray() || index < 0 || index >= this.length()) { return null; }
+        var item = this.node + 3;
+        if (this.doc.nodes[this.node + 1] - item == 2 * this.length()) {
+            item += 2 * index;
+        } else {
+            for (i in 0..index) { item = this.doc.next(item); }
+        }
+        return Value(this.doc, item);
+    }
+
+    fun items(): List<Value> {
+        List<Value> items = [];
+        if (this.isArray()) {
+            var item = this.node + 3;
+            while (item < this.doc.nodes[this.node + 1]) {
+                items.add(Value(this.doc, item));
+                item = this.doc.next(item);
+            }
+        }
+        return items;
+    }
+}

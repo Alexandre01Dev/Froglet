@@ -1,0 +1,11 @@
+// JsonLibrary.py prepends the same read() from Json.sh to both programs.
+fun main() {
+    List<UInt8> bytes = fs.readBytes("inputs");
+    var start = 0;
+    for (i in 0..bytes.length) {
+        if (bytes[i] == 30) {
+            read(fromUtf8(bytes[start:i]));
+            start = i + 1;
+        }
+    }
+}

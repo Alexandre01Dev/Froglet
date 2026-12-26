@@ -1,0 +1,12 @@
+include std.json as json;
+fun main() {
+    String sample = "{\"name\":\"a\\né😀\",\"id\":42,\"data\":[1,2,null,true,3.5],\"id\":9}";
+    var total = 0;
+    for (round in 0..30000) {
+        Json j = json.parse(sample);
+        total += j.get("id")?.int ?? 0;
+        total += j.get("data")?.at(4)?.int ?? 0;
+        total += json.quote(j.get("name")?.text ?? "").length;
+    }
+    print(total);
+}

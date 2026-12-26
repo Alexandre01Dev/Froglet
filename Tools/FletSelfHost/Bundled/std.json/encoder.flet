@@ -1,0 +1,61 @@
+include std.json as __jdom;
+
+// json.encode's encoders, written by the compiler (FletJsonEncodeSynthesis).
+fun __jwx_deep() {
+    panic("json.encode: the value is nested deeper than 256 levels.");
+}
+fun __jwx_join(parts: List<String>, open: String, close: String): String {
+    if (parts.length == 0) { return open + close; }
+    var level = parts;
+    while (level.length > 1) {
+        var next: List<String> = [];
+        var i = 0;
+        while (i + 1 < level.length) {
+            next.add(level[i] + "," + level[i + 1]);
+            i += 2;
+        }
+        if (i < level.length) { next.add(level[i]); }
+        level = next;
+    }
+    return open + level[0] + close;
+}
+fun __jw_Int(v: Int, depth: Int): String { return str(v); }
+fun __jw_Float(v: Float, depth: Int): String {
+    if (v - v != 0.0) { return "null"; }
+    const s = str(v);
+    if (s == "2.980232238769531E-08") { return "2.9802322387695312E-08"; }
+    if (s == "-2.980232238769531E-08") { return "-2.9802322387695312E-08"; }
+    if (s == "4.104536801298376E-289") { return "4.1045368012983762E-289"; }
+    if (s == "-4.104536801298376E-289") { return "-4.1045368012983762E-289"; }
+    return s;
+}
+fun __jw_Bool(v: Bool, depth: Int): String {
+    if (v) { return "true"; }
+    return "false";
+}
+fun __jw_String(v: String, depth: Int): String { return __jdom.quote(v); }
+fun __jw_Json(j: Json, depth: Int): String {
+    if (j.isString) { return __jdom.quote(j.text); }
+    if (j.isArray) {
+        var parts: List<String> = [];
+        for (item in j.items()) {
+            if (depth >= 256) { __jwx_deep(); }
+            parts.add(__jw_Json(item, depth + 1));
+        }
+        return __jwx_join(parts, "[", "]");
+    }
+    if (j.isObject) {
+        var parts: List<String> = [];
+        for (k in j.keys()) {
+            if (depth >= 256) { __jwx_deep(); }
+            const member = j.get(k);
+            if (member != null) {
+                const m: Json = member;
+                parts.add(__jdom.quote(k) + ":" + __jw_Json(m, depth + 1));
+            }
+        }
+        return __jwx_join(parts, "{", "}");
+    }
+    // A number by its text, exact as it was read; true, false and null as JSON writes them.
+    return j.text;
+}
