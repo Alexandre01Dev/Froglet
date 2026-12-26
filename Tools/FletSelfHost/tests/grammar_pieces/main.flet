@@ -498,6 +498,8 @@ fun checkDirect(root: String, cases: String, report: Report) {
         if (one.sections.containsKey("tree")) { checkCall(cases, one.sections["call"], one.name, true, report); }
     }
     checkCall(cases, "\"var x = 1;\"", "literal declaration template", false, report);
+    checkCall(cases, "core.module(core.function(\"say\", parameters: core.parameter(\"a\", core.Int), parameters: core.parameter(\"b\", core.Int, 1), body: core.print(\"a\"), body: core.return()), core.evaluate(core.call(\"say\", core.named(\"b\", 3), core.named(\"a\", 2))))", "optional and named arguments", true, report);
+    checkCall(cases, "core.module(core.print(core.call(\"await\", 1)))", "contextual await call", false, report);
     for (call in ["core.variable(\"if\", value: 1)", "core.variable(\"x\")", "core.assign(\"a.b\", 1)",
                   "core.assign(core.index(\"a\", 0), 1)", "core.assign(\"while\", 1)", "core.print(\"9lives\")",
                   "core.variable(\"x\", core.String, 1)", "core.print(\"true\")", "core.print(\"a + b\")",
@@ -507,7 +509,7 @@ fun checkDirect(root: String, cases: String, report: Report) {
     String examples = root + "/Examples/modular/";
     for (sample in ["translate sums example.sums", "translate words example.words", "grammar-doc tally answer.tally",
                     "division integer integer/example.calc", "division decimal decimal/example.calc",
-                    "division symbolic symbolic/example.calc", "countdown count example.count"]) {
+                    "division symbolic symbolic/example.calc", "countdown count example.count", "functions scale example.scale"]) {
         List<String> fields = splitAt(sample, 32);
         String folder = examples + fields[0];
         String path = folder + "/" + fields[2];
