@@ -834,6 +834,12 @@ class FullWriter {
     var called: Map<Int, Bool> = {};
     var calledDirect: Map<Int, Bool> = {};
     var readsMemoryState: Bool = false;
+    var bodyEnd: Int = 0;
+    // Set on each body: -1 for no reuse, -2 for a fixed base, otherwise
+    // the parameter whose value determines the cost of the inner loop.
+    var reuseBase: Int = 0;
+    var reuseSpan: Int = 0;
+    var plainLoop: Bool = false;
     var hasCheckedPrefix: Bool = false;
     var limitedBody: Bool = false;
     var projected: Bool = false;
@@ -2558,7 +2564,12 @@ class FullWriter {
 
     fun emitBody(fnName: String, funcId: Int, start: Int, end: Int, localCount: Int, paramCount: Int, capturedLocals: List<Int>) {
         this.limitedBody = false;
+        this.plainLoop = false;
         this.bodyWithCounts(fnName, funcId, start, end, localCount, paramCount, capturedLocals);
+        if (this.reuseBase >= 0) {
+            this.plainLoop = true;
+            this.bodyWithCounts(".plain." + fnName, funcId, start, end, localCount, paramCount, capturedLocals);
+        }
         if (this.projected) {
             this.limitedBody = true;
             this.bodyWithCounts(".limited." + fnName, funcId, start, end, localCount, paramCount, capturedLocals);
@@ -2578,6 +2589,9 @@ class FullWriter {
     }
 
     fun writeBody(fnName: String, funcId: Int, start: Int, end: Int, localCount: Int, paramCount: Int, capturedLocals: List<Int>) {
+        this.bodyEnd = end;
+        this.reuseBase = -1;
+        this.reuseSpan = -1;
         this.projected = false;
         Facts? facts = this.facts;
         if (funcId >= 0 && facts != null && !(facts as Facts).reached[funcId]) {
@@ -2700,11 +2714,26 @@ class FullWriter {
             // clang writes all of it at every call before it takes the rest away.
             String apart = if (code.length + this.cold.length > 4000) "noinline " else "";
             if (this.limitedBody) { apart = "cold noinline "; }
-            this.out.add("define ${if (this.limitedBody || this.staysInFile(funcId)) "internal " else ""}${resultType(this.resultWords())} @${directSymbolOf(fnName)}(ptr %mod, ${if (runsFor) "ptr %env, " else ""}${statusParameter()}${this.parameterNames(shape, paramCount)}) ${this.quiet()}${apart}{");
+            this.out.add("define ${if (this.plainLoop || this.limitedBody || this.staysInFile(funcId)) "internal " else ""}${resultType(this.resultWords())} @${directSymbolOf(fnName)}(ptr %mod, ${if (runsFor) "ptr %env, " else ""}${statusParameter()}${this.parameterNames(shape, paramCount)}) ${this.quiet()}${apart}{");
         } else {
             this.out.add("define void @${fnName}(ptr %mod, ptr %env, ptr %args, i32 %argc, ptr %ret, ${statusParameter()}) ${this.quiet()}{");
         }
         this.out.add("entry:");
+        if (this.reuseBase >= 0) {
+            // Choose once per invocation. In particular a short loop pays no
+            // lookup, miss or update cost on any iteration.
+            String worth = this.op("icmp sge i64 %p${this.reuseBase}.0, 32");
+            if (this.reuseSpan >= 0) {
+                String width = this.op("sub i64 %p${this.reuseSpan}.0, 1");
+                String small = this.op("icmp ult i64 ${width}, 3");
+                worth = this.op("and i1 ${worth}, ${small}");
+            }
+            this.line("br i1 ${worth}, label %remember, label %ordinary");
+            this.label("ordinary");
+            String value = this.op("call i64 @${directSymbolOf(".plain." + fnName)}(ptr %mod, ptr %status${this.parameterNames(shape, paramCount)})");
+            this.line("ret i64 ${value}");
+            this.label("remember");
+        }
         if (this.projected) {
             // A quota or an injected failure makes allocation observable.
             // Choose the ordinary body before taking ownership of any argument.
@@ -5246,6 +5275,163 @@ class FullWriter {
         return true;
     }
 
+    /// A closed Int leaf with one straight-line loop. A successful call must
+    /// run max(n, 0) turns: zero start, sole unit step, no early exit. An
+    /// upper bound alone would admit a loop starting at n - 1.
+    fun countedCalculation(id: Int): Bool {
+        Module m = this.module;
+        Function f = m.functions[id];
+        if (f.parameters.length != 1 || f.parameters[0].isReference || f.captures.length != 0 ||
+            f.capturedLocals.length != 0 || f.captureCount != 0 || f.capturedLocalCount != 0 ||
+            f.cellTypeSlots.length != 0 || f.returnTypeName != "Int" || typeOfParameter(m, id, 0) != "Int") { return false; }
+        Int start = f.entryPoint;
+        Int end = regionEnd(m, start);
+        if (end - start < 16 || end - start > 128) { return false; }
+        List<Int> ops = m.ops;
+        List<Int> a = m.operands;
+        var head = -1;
+        var jump = -1;
+        var returned = false;
+        for (p in start..end) {
+            if (returned) { break; }
+            if (!this.runs(p) || m.given.containsKey(p)) { return false; }
+            Int op = ops[p];
+            if (op == 0) {
+                if (m.constants[a[p]].kind != 3) { return false; }
+            } else if (op == 3 || op == 4 || (op >= 17 && op <= 22)) {
+                if (this.kindAt(p) != 2 || (op == 4 && a[p] == 0)) { return false; }
+            } else if (op == 13 || op == 15) {
+                if (this.flagAt(p) != 1 || (op == 13 && typeTestKind(m.constants[a[p]]) != 2)) { return false; }
+            } else if (op == 26) {
+                if (head >= 0 || p < start + 2 || p + 1 >= end || ops[p + 1] != 32) { return false; }
+                head = p - 2;
+            } else if (op == 32) {
+                if (head < 0 || p != head + 3) { return false; }
+            } else if (op == 31) {
+                if (jump >= 0 || head < 0 || p < head + 10 || a[p] != head || a[head + 3] != p + 1) { return false; }
+                jump = p;
+            } else if (op == 56) {
+                returned = true;
+            } else { return false; }
+        }
+        if (!returned || jump < 0 || ops[head] != 3 || ops[head + 1] != 3 || a[head + 1] != 0) { return false; }
+        Int index = a[head];
+        if (index == 0 || ops[jump - 4] != 3 || a[jump - 4] != index || !this.intLiteral(jump - 3, 1) ||
+            ops[jump - 2] != 17 || ops[jump - 1] != 4 || a[jump - 1] != index) { return false; }
+        var initialized = false;
+        for (p in start..jump - 1) {
+            if (ops[p] != 4 || a[p] != index) { continue; }
+            if (initialized || p >= head || p == start) { return false; }
+            Int value = this.beforeIntStore(p);
+            if (value < start || !this.intLiteral(value, 0)) { return false; }
+            initialized = true;
+        }
+        return initialized;
+    }
+
+    /// A loop-invariant count, optionally offset by a small remainder. Only
+    /// the cost decision uses this shape. Hits always compare the full,
+    /// already evaluated argument and never suppress a failure or effect.
+    fun repeatedCalculation(id: Int): Bool {
+        Module m = this.module;
+        Int ip = this.current;
+        if (this.refs != null || !m.directMemoryState || this.checks() || this.unchecked || this.plainLoop ||
+            this.limitedBody || this.reuseBase != -1 || this.bodyEnd - this.base > 512 || m.functions.length > 256 ||
+            ip <= this.base || m.ops[ip] != 33 || this.entryAt(0).kind != 2 || m.externs.length != 0 ||
+            this.tryIps.length != 0 || meetsOthers(m) || m.given.containsKey(ip)) { return false; }
+        List<Int> ops = m.ops;
+        List<Int> a = m.operands;
+        var at = ip - 1;
+        var span = -1;
+        if (ops[at] == 17 && at >= this.base + 4 && ops[at - 1] == 21) {
+            if (ops[at - 3] != 1 && ops[at - 3] != 3) { return false; }
+            if (ops[at - 2] == 3) {
+                span = a[at - 2];
+            } else if (!this.intLiteral(at - 2, 1) && !this.intLiteral(at - 2, 2) && !this.intLiteral(at - 2, 3)) {
+                return false;
+            }
+            at -= 4;
+        }
+        var loop = -1;
+        for (p in ip + 1..this.bodyEnd) {
+            if (ops[p] == 31 && a[p] <= at && this.runs(p)) { loop = a[p]; break; }
+        }
+        if (loop < this.base || !this.countedCalculation(id)) { return false; }
+        if (ops[at] == 3 && a[at] < this.paramKind.length) {
+            // Only clone a small scalar caller, and only for one call site.
+            if (this.function < 0 || this.env != "null" || this.resultFact != 2 || this.resultFloat ||
+                this.bodyEnd - this.base > 128 ||
+                this.paramKind.length > 8 || span >= this.paramKind.length) { return false; }
+            for (p in 0..this.paramKind.length) {
+                if (!this.borrowedParam[p] || this.paramKind[p] != 2) { return false; }
+            }
+            for (p in this.base..this.bodyEnd) {
+                Int op = ops[p];
+                if (p != ip && op != 0 && op != 3 && op != 4 && op != 13 && (op < 15 || op > 32) &&
+                    op != 49 && op != 56 && op != 57) { return false; }
+            }
+            this.reuseBase = a[at];
+            this.reuseSpan = span;
+            return true;
+        }
+        if (span >= 0) { return false; }
+        var source = at;
+        if (ops[at] == 1 || ops[at] == 3) {
+            source = -1;
+            for (p in this.base..this.bodyEnd) {
+                if (ops[p] != ops[at] + 1 || a[p] != a[at]) { continue; }
+                if (source >= 0 || p >= loop || p == this.base) { return false; }
+                source = this.beforeIntStore(p);
+            }
+        }
+        if (source < this.base || ops[source] != 0) { return false; }
+        Constant c = m.constants[a[source]];
+        if (c.kind != 3 || c.intValue < 32) { return false; }
+        this.reuseBase = -2;
+        return true;
+    }
+
+    /// Three successful results, local to this invocation. Zero denotes an
+    /// empty key and cannot hit. Keep the ordinary call and its status edge.
+    fun reuseCalculation(call: String, arg: String): String {
+        var found = "false";
+        var known = "0";
+        List<String> keys = [];
+        List<String> values = [];
+        for (i in 0..3) {
+            for (field in ["key", "value"]) {
+                this.framePlaces.add("%saved${i}.${field} = alloca i64");
+                this.framePlaces.add("store i64 0, ptr %saved${i}.${field}");
+            }
+            keys.add(this.op("load i64, ptr %saved${i}.key"));
+            values.add(this.op("load i64, ptr %saved${i}.value"));
+            String same = this.op("icmp eq i64 ${keys[i]}, ${arg}");
+            found = this.op("or i1 ${found}, ${same}");
+            known = this.op("select i1 ${same}, i64 ${values[i]}, i64 ${known}");
+        }
+        String positive = this.op("icmp sgt i64 ${arg}, 0");
+        String hit = this.op("and i1 ${positive}, ${found}");
+        String fast = this.freshLabel("reuse");
+        String slow = this.freshLabel("calculate");
+        String done = this.freshLabel("computed");
+        this.line("br i1 ${hit}, label %${fast}, label %${slow}");
+        this.label(fast);
+        this.line("br label %${done}");
+        this.label(slow);
+        String result = this.op(call);
+        this.checkStatus(false);
+        String ok = this.block;
+        for (i in 1..3) {
+            this.line("store i64 ${keys[i - 1]}, ptr %saved${i}.key");
+            this.line("store i64 ${values[i - 1]}, ptr %saved${i}.value");
+        }
+        this.line("store i64 ${arg}, ptr %saved0.key");
+        this.line("store i64 ${result}, ptr %saved0.value");
+        this.line("br label %${done}");
+        this.label(done);
+        return this.op("phi i64 [ ${known}, %${fast} ], [ ${result}, %${ok} ]");
+    }
+
     /// Calls the direct entry of function `id` with the `count` entries at the top, each passed by its words, as its fact
     /// has them (wordTypes), and borrowed for the call; its result takes their place.
     fun emitDirectCall(id: Int, count: Int, kind: Int) {
@@ -5263,6 +5449,11 @@ class FullWriter {
         List<String> types = if (fact == 60) noTexts() else this.wordTypes(fact);
         String type = resultType(types);
         String call = "call ${type} @${this.directSymbol(id)}(ptr %mod, ${if (runsFor) "ptr null, " else ""}ptr %status${args}${this.moreOf(types)})";
+        if (id != this.function && count == 1 && fact == 2 && !runsFor && shape[0] == 2 && this.repeatedCalculation(id)) {
+            String value = this.reuseCalculation(call, this.entryAt(0).bits);
+            this.finish(1, this.given(value, fact, kind));
+            return;
+        }
         if (reader) {
             String empty = this.op("icmp eq i64 ${this.entryAt(0).tag}, 0");
             String value = this.recursiveChoice(empty, this.nullBase, call);
@@ -10373,7 +10564,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 22 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 23 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");
