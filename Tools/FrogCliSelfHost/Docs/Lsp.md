@@ -121,6 +121,14 @@ Two things answer for it: the grammar (what may be written where, what each word
 
 While the file does not read, its names stay as they last did.
 
+For a [local kernel](../../../Examples/modular/kernel-many/README.md), the saved
+project must map the grammar and grant `lowering-code` inside the workspace.
+Completion lists all aliases from a successful answer. Hover shows each alias
+and its final operation. Definition follows the chain to that declaration,
+including from a source keyword when its rule calls the matching alias.
+An invalid answer or a revoked grant removes all aliases immediately and
+reports the problem in both the grammar and its source files.
+
 In a `.fgram`:
 
 - every mistake shows at its place, though the compiler stops at the first; so does a template that does not write Froglet, a

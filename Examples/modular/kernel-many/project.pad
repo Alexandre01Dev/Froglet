@@ -1,0 +1,6 @@
+project invoice {
+    include std
+    extensions = ["froglet-package.json"]
+    features { bill.kernel = [lowering-code] }
+    languages { bill = "bill.fgram" }
+}

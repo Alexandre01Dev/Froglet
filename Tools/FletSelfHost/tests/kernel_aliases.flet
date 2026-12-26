@@ -1,0 +1,52 @@
+// Inspect the caller's map after rejection, before a grammar assembler could discard it.
+import Extensions.PackageCode.{PackageCodeRunner, PackageCodeCall, PackageCodeAnswer, setPackageCodeRunner};
+import ProjectSystem.FletProjectManifest.{FletProjectFeatureAuthorization};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Workbench.Declaration.{OperationDeclaration, Template};
+import Workbench.FgramReader.{FgramLanguage};
+import Workbench.FgramSource.{FgramSource};
+import Workbench.KernelExtension.{extendOperations};
+
+class Answers extends PackageCodeRunner {
+    var output: String = "";
+
+    fun answerPackageCode(call: PackageCodeCall): PackageCodeAnswer {
+        PackageCodeAnswer answer = PackageCodeAnswer();
+        answer.output = this.output;
+        return answer;
+    }
+}
+
+fun main() {
+    Answers runner = Answers();
+    setPackageCodeRunner(runner);
+    FgramLanguage language = FgramLanguage();
+    language.id = "calc";
+    SourceText pad = SourceText.from("calc.kernel = [lowering-code]", "project.pad");
+    FletProjectFeatureAuthorization grant = FletProjectFeatureAuthorization("calc.kernel",
+        FletSyntaxSettings.permissionFlag("lowering-code"), pad, TextSpan(0, 11));
+    FgramSource source = FgramSource("calc.fgram", false, "");
+    OperationDeclaration sum = OperationDeclaration("calc", "sum", Template("sum", []), source, 0);
+    OperationDeclaration other = OperationDeclaration("other", "product", Template("product", []), source, 0);
+    Map<String, OperationDeclaration> operations = {};
+    operations["calc.sum"] = sum;
+    operations["other.product"] = other;
+    for (last in ["product", "later=product", "later=other.product", "a=later", "sum=a",
+                  "later=loop\nloop=later", "x".repeat(1024) + "=sum"]) {
+        runner.output = "a=sum\nb=a\n" + last;
+        String problem = extendOperations(language, "extend.flet", ".", source.path, [grant], operations);
+        assert(problem.startsWith("FLET1751:"), "Expected refusal: " + last);
+        assert(operations.length == 2 && operations["calc.sum"] == sum && operations["other.product"] == other,
+               "Rejected answer changed operations: " + last);
+    }
+    runner.output = "a=b\nb=sum\nc=a";
+    String result = extendOperations(language, "extend.flet", ".", source.path, [grant], operations);
+    assert(result == "" && operations.length == 5, "Expected three aliases: " + result);
+    for (key in ["calc.a", "calc.b", "calc.c"]) {
+        assert(operations[key].aliasOf == sum, "Expected final declaration for " + key);
+    }
+    setPackageCodeRunner(null);
+    print("ok   rejected answers leave the operation table intact");
+}

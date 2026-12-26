@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "bill",
+  "version": "1.0.0",
+  "features": [
+    { "name": "bill.kernel", "permissions": ["lowering-code"] }
+  ]
+}

@@ -95,7 +95,10 @@ extends "<file>" …       optional, once, right after language: the grammar thi
 unsupported versions are rejected before the host reads the extension. The language
 version passed to `extend` is independent. A language may also [read its own
 extension](../Examples/modular/kernel-self/README.md) with its declarative rules.
-See [choosing a local operation](../Examples/modular/kernel-extension/README.md) for the limits.
+`extend(language: String, version: String): String` returns one `alias=operation`
+or [up to 16 pairs separated by LF](../Examples/modular/kernel-many/README.md).
+The whole answer must resolve to existing operations in the language's own library.
+See [the kernel contract](../Examples/modular/kernel-extension/README.md) for the limits.
 
 Use `frog doc calc.fgram --declarations` to inspect a grammar without loading
 its kernel. The page lists the extension file, its API version and the lowerings

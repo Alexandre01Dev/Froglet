@@ -97,7 +97,7 @@ export class LanguageNames {
 
 /// The names of the grammar `text`. `root`: the folder of the project; `open`: the texts of files that an editor has not
 /// saved, by full path.
-export fun languageNames(text: String, path: String, root: String? = null, open: Map<String, String> = {}, alias: OperationDeclaration? = null): LanguageNames {
+export fun languageNames(text: String, path: String, root: String? = null, open: Map<String, String> = {}, assembled: Map<String, OperationDeclaration>? = null): LanguageNames {
     LanguageNames made = LanguageNames();
     List<NameCollector> collectors = [];
     Declared declared = Declared();
@@ -111,7 +111,12 @@ export fun languageNames(text: String, path: String, root: String? = null, open:
             collector.readDeclarations();
         }
     }
-    if (alias != null) { made.operations[alias.fullName()] = alias; }
+    if (assembled != null) {
+        for (key in assembled) {
+            OperationDeclaration operation = assembled[key];
+            if (operation.aliasOf != null) { made.operations[key] = operation; }
+        }
+    }
     for (collector in collectors) {
         collector.readUses();
     }

@@ -23,10 +23,20 @@ up the extension file.
 
 The only declaration is `export fun extend(language: String, version: String): String`.
 The arguments are the grammar's id and version. The result `combine=product`
-adds `calc.combine` with the signature and body of `calc.product`. Both names
-must be unqualified. The target must already exist in the language's operation
-library. The alias must be new. The ordinary grammar checks still reject
-cycles and wrong arguments. The VM cannot supply Froglet source or bytecode.
+adds `calc.combine` with the signature and body of `calc.product`.
+
+For [several aliases](../kernel-many/README.md), separate the pairs with
+`\n` (LF). Return 1 to 16 lines of `alias=operation`, without spaces, blank
+lines or a final newline. Both names must be unqualified identifiers.
+Each alias must be new and appear only once. A target may name another
+alias in the same answer, in either order. Every chain must end at an
+operation declared in the grammar's own language library. A kernel cannot
+extend `core` or refer to another language's operations.
+
+The compiler checks the whole answer before adding any aliases. A duplicate,
+missing target, cycle or malformed line rejects the entire answer (FLET1751).
+The ordinary grammar checks still reject cycles through operation bodies
+and wrong arguments. The VM cannot supply Froglet source or bytecode.
 
 ## Writing the extension in a project language
 
