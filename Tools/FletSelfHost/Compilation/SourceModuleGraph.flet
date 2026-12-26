@@ -78,7 +78,7 @@ import Compilation.FletExternGlueSynthesis.{FletExternGlueSynthesis};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.Catalog.{WorkbenchLanguageEntry, GrammarFile, loadGrammar};
 import Workbench.Declaration.{LanguageDeclaration};
-import Workbench.Engine.{lowerDocument};
+import Workbench.Engine.{lowerSourceDocument};
 import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchCodes};
 import Text.FletSourceMap.{FletSourceMap};
 import ProjectSystem.FletEdition.{FletEdition};
@@ -4949,7 +4949,7 @@ export class SourceModuleGraphBuilder {
                 this.diagnostics.report(WorkbenchCodes.declaration, "The declaration of the '${entry.id}' language is refused: ${grammar.problem}", source, TextSpan(0, 0));
                 return;
             }
-            LoweredDocument lowered = lowerDocument(found as LanguageDeclaration, source);
+            LoweredDocument lowered = lowerSourceDocument(found as LanguageDeclaration, source);
             for (problem in lowered.diagnostics) { this.diagnostics.report(problem.code, problem.message, source, problem.span); }
             if (!lowered.isClean()) { return; }
             FletModulePolicy? policy = this.modulePolicy();

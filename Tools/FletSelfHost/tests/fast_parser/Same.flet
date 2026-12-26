@@ -3,6 +3,7 @@ import Workbench.CompiledGrammar.{CompiledGrammar};
 import Workbench.Declaration.{TokenDeclaration};
 import Workbench.FastLexer.{FastTokens};
 import Workbench.FlatTree.{FlatTree, parseFast};
+import Workbench.FlatDocument.{expandTree};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.WorkbenchLexer.{WorkbenchLexer, WorkbenchDiagnostic, WorkbenchToken, WorkbenchTokenKind, LexedDocument};
 import Workbench.WorkbenchParser.{CstNode, CstElement};
@@ -19,7 +20,31 @@ export fun compareFast(grammar: CompiledGrammar, source: SourceText, document: L
     if (problems.length > 0) { return problems[0].message; }
     String difference = compareTokens(grammar, source, lexed, tree.tokens);
     if (difference != "") { return difference; }
-    return compareTree(document.root as CstNode, document.tokens, tree);
+    String shape = compareTree(document.root as CstNode, document.tokens, tree);
+    if (shape != "") { return shape; }
+    return compareExpanded(tree, document.tokens, document.trivia);
+}
+
+export fun compareExpanded(tree: FlatTree, tokens: List<WorkbenchToken>, trivia: List<WorkbenchToken>): String {
+    LexedDocument made = LexedDocument();
+    CstNode? root = expandTree(tree, made);
+    if (root == null || root.parent != null) { return "missing or attached root"; }
+    String shape = compareTree(root, made.tokens, tree);
+    if (shape != "") { return "expanded: " + shape; }
+    for (group in 0..2) {
+        List<WorkbenchToken> expected = if (group == 0) tokens else trivia;
+        List<WorkbenchToken> actual = if (group == 0) made.tokens else made.trivia;
+        if (expected.length != actual.length) { return "expanded token count"; }
+        for (i in 0..actual.length) {
+            WorkbenchToken a = expected[i];
+            WorkbenchToken b = actual[i];
+            if (a.name != b.name || a.kind != b.kind || a.semanticType != b.semanticType || a.text != b.text ||
+                a.span.start != b.span.start || a.span.length != b.span.length) {
+                return "expanded token ${i}: " + a.name;
+            }
+        }
+    }
+    return "";
 }
 
 fun sameToken(grammar: CompiledGrammar, source: SourceText, token: WorkbenchToken, kind: Int, start: Int, end: Int): String {
@@ -96,6 +121,7 @@ export fun compareTree(root: CstNode, tokens: List<WorkbenchToken>, tree: FlatTr
                 }
             } else {
                 if (tree.isToken(element)) { return "expected ${below.rule}, fast token ${tree.token(element)}"; }
+                if (below.parent != node) { return "wrong parent of " + below.rule; }
                 nodes.add(below);
                 places.add(element);
             }

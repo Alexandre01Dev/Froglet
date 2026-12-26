@@ -363,6 +363,13 @@ the default parser for diagnostics. The option is off by default while startup c
 and diagnostic parity are measured. `Tools/FrogCliSelfHost/tests/FrogletGrammar.sh` compares
 bytecode and errors; `Tools/FletSelfHost/tests/fast_parser.sh` also checks the trees directly.
 
+`FROG_FGRAM_TABLES=1` separately opts workbench source files into the table reader for
+`frog lower`, compilation and the language server. On a complete match the reader rebuilds
+the labelled nodes, tokens, comments and contextual colours used by the binder and lowering
+passes. On deferral or failure the ordinary reader handles recovery and errors. The experiment
+does not apply to data formats. `Tools/FrogCliSelfHost/tests/GrammarTables.sh` compares the
+generated text, source maps, bytecode and diagnostics with the default reader.
+
 ### 3.8 `extends`
 
 ```text

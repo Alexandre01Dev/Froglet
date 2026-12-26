@@ -1,5 +1,5 @@
 // The workbench and the fast parser on the same declarations and texts (fast_parser.sh).
-import Same.{compareTokens, compareTree};
+import Same.{compareTokens, compareTree, compareExpanded};
 import CompilerTokens.{checkCompilerTokens};
 import CompilerNodes.{checkCompilerNodes};
 import Host.Files.{readAllText, FileText};
@@ -87,7 +87,9 @@ class Proof {
             if (tree == null || root == null) { return "parseFast gave up"; }
             String tokens = compareTokens(grammar, source, replay, tree.tokens);
             if (tokens != "") { return "parseFast: " + tokens; }
-            return compareTree(root, lexed.tokens, tree);
+            String difference = compareTree(root, lexed.tokens, tree);
+            if (difference != "") { return difference; }
+            return compareExpanded(tree, lexed.tokens, lexed.trivia);
         }
         if (tree != null) { return "parseFast should have left this text to the workbench"; }
         CstNode? retried = WorkbenchParser.parseDocument(grammar.language, replay.tokens, again);

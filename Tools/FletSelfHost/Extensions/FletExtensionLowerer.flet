@@ -23,7 +23,7 @@ import Host.FileSystem.{combine, getFileName};
 import Parsing.AnchoredParser.{parseAnchored, reportLoweringErrors};
 import Workbench.Catalog.{GrammarFile, localGrammar};
 import Workbench.Declaration.{LanguageDeclaration};
-import Workbench.Engine.{lowerDocument, includingFolder};
+import Workbench.Engine.{lowerSourceDocument, includingFolder};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchCodes};
 import Syntax.SyntaxKind.{SyntaxKind};
@@ -295,7 +295,7 @@ export class FletExtensionLowerer {
             TextSpan body = (capture as FletSyntaxCapture).span;
             span = TextSpan.fromBounds(body.start + 1, body.end() - 1);
         }
-        LoweredDocument result = lowerDocument(grammar, SourceText.from(this.source.getText(span), this.source.filePath), this.fresh, includingFolder(this.source));
+        LoweredDocument result = lowerSourceDocument(grammar, SourceText.from(this.source.getText(span), this.source.filePath), this.fresh, includingFolder(this.source));
         for (problem in result.diagnostics) { this.report(problem.code, problem.message, TextSpan(span.start + problem.span.start, problem.span.length)); }
         if (!result.isClean()) { return null; }
         String text = result.froglet ?? "";
