@@ -173,7 +173,7 @@ export class BodyWriter {
     var labels: List<Int> = [];
     var free: Int = 0;
     var scratch: Int = 0;
-    var stack: List<Int> = [];
+    var stack: Int;
     var ip: Int = 0;
     /// The instruction after this one is already written.
     var skips: Bool = false;
@@ -185,6 +185,7 @@ export class BodyWriter {
         this.module = plan.module;
         this.body = body;
         this.pool = pool;
+        this.stack = -1;
         this.code = Code(0);
     }
 
@@ -293,9 +294,9 @@ export class BodyWriter {
     }
 
     /// The types of the operand stack as a frame lists them.
-    fun frameOf(stack: List<Int>): List<Int> {
+    fun frameOf(stack: Int): List<Int> {
         List<Int> out = [];
-        for (type in stack) {
+        for (type in this.body.typesOn(stack)) {
             FullType known = this.types.of(type);
             if (known.kind == TypeKind.Ref && known.place >= 0) {
                 if (known.parts.length > 1) {
@@ -332,7 +333,7 @@ export class BodyWriter {
             }
             this.ip = at;
             this.scratch = this.free;
-            this.stack = body.stackAt(at)[:];
+            this.stack = body.stackAt(at);
             Int label = this.labels[at - body.start];
             Int region = this.regionCaughtAt(at);
             if (label >= 0) {
@@ -370,7 +371,7 @@ export class BodyWriter {
 
     fun shownStack(): String {
         List<String> shown = [];
-        for (type in this.stack) {
+        for (type in this.body.typesOn(this.stack)) {
             shown.add(this.types.nameOf(type) + (if (this.types.kindOf(type) == TypeKind.Ref) "[${this.types.of(type).place}: ${this.types.of(type).parts}]" else ""));
         }
         return shown.join(", ");
@@ -488,12 +489,12 @@ export class BodyWriter {
 
     /// The type `depth` places below the top of the stack before the instruction.
     fun typeBelow(depth: Int): Int {
-        return this.stack[this.stack.length - 1 - depth];
+        return this.body.typeBelow(this.stack, depth);
     }
 
     /// The types of the `count` values on top, the lowest first.
     fun tops(count: Int): List<Int> {
-        return this.stack[this.stack.length - count:];
+        return this.body.typesOn(this.stack, count);
     }
 
     fun convertTop(from: Int, to: Int) {
@@ -529,7 +530,7 @@ export class BodyWriter {
     /// The `count` values on top as objects.
     fun coerceAny(count: Int) {
         List<Int> want = [];
-        for (type in this.tops(count)) {
+        for (k in 0..count) {
             want.add(this.types.orNull(this.types.anyType()));
         }
         this.coerce(this.tops(count), want);
@@ -549,8 +550,10 @@ export class BodyWriter {
             return;
         }
         List<Int> aside = [];
+        var top = this.stack;
         for (depth in 0..count) {
-            box(c, this.pool, this.types.repOf(this.typeBelow(depth)));
+            box(c, this.pool, this.types.repOf(this.body.stackTypes[top]));
+            top = this.body.below[top];
             aside.add(this.temporary(Rep.Any));
             storeAs(c, Rep.Any, aside[depth]);
         }
@@ -575,23 +578,29 @@ export class BodyWriter {
     }
 
     /// The stack, `have`, as the code at `target` expects it.
-    fun adapt(have: List<Int>, target: Int) {
-        List<Int> want = this.body.stackAt(target);
-        var from = 0;
-        while (from < have.length && !needsConversion(this.types, have[from], want[from])) {
-            from += 1;
+    fun adapt(have: Int, target: Int) {
+        Int want = this.body.stackAt(target);
+        Int count = this.conversionCount(have, want);
+        if (count > 0) {
+            this.coerce(this.body.typesOn(have, count), this.body.typesOn(want, count));
         }
-        this.coerce(have[from:], want[from:]);
     }
 
-    fun needsAdapting(have: List<Int>, target: Int): Bool {
-        List<Int> want = this.body.stackAt(target);
-        for (k in 0..have.length) {
-            if (needsConversion(this.types, have[k], want[k])) {
-                return true;
+    /// How many values to set aside or convert, down to the lowest conversion. Shared prefixes already agree.
+    fun conversionCount(have: Int, want: Int): Int {
+        var a = have;
+        var b = want;
+        var depth = 0;
+        var count = 0;
+        while (a != b) {
+            depth += 1;
+            if (needsConversion(this.types, this.body.stackTypes[a], this.body.stackTypes[b])) {
+                count = depth;
             }
+            a = this.body.below[a];
+            b = this.body.below[b];
         }
-        return false;
+        return count;
     }
 
     fun labelAt(target: Int): Int {
@@ -969,14 +978,16 @@ export class BodyWriter {
 
     /// A branch to `target` when the condition does not hold: `branch` takes it, `opposite` goes on.
     fun jumpFrom(branch: Int, opposite: Int, delta: Int, target: Int) {
-        List<Int> rest = this.body.after[(if (this.skips) this.ip + 1 else this.ip) - this.body.start];
-        if (!this.needsAdapting(rest, target)) {
+        Int rest = this.body.after[(if (this.skips) this.ip + 1 else this.ip) - this.body.start];
+        Int want = this.body.stackAt(target);
+        Int count = this.conversionCount(rest, want);
+        if (count == 0) {
             this.code.jump(branch, this.labelAt(target), delta);
             return;
         }
         Int past = this.code.newLabel();
         this.code.jump(opposite, past, delta);
-        this.adapt(rest, target);
+        this.coerce(this.body.typesOn(rest, count), this.body.typesOn(want, count));
         this.code.jump(op.goTo, this.labelAt(target), 0);
         this.code.bind(past);
         this.code.frame(this.frame, this.frameOf(rest));
@@ -1178,11 +1189,12 @@ export class BodyWriter {
             this.giveNull();
             return;
         }
-        JavaCall? java = nativeCall(this.types, name, this.tops(count));
+        List<Int> have = this.tops(count);
+        JavaCall? java = nativeCall(this.types, name, have);
         if (java == null) {
             throw this.refuse("'${name}' is not in the Java runtime yet");
         }
-        this.callJava(java as JavaCall, this.tops(count));
+        this.callJava(java as JavaCall, have);
     }
 
     fun nativeProperty(name: String) {
@@ -1204,11 +1216,12 @@ export class BodyWriter {
             return;
         }
         // The receiver under the arguments is an object already, but a number's.
+        List<Int> have = this.tops(count + 1);
         List<Int> want = [this.types.anyType()];
-        for (type in this.tops(count)) {
-            want.add(type);
+        for (k in 1..have.length) {
+            want.add(have[k]);
         }
-        this.coerce(this.tops(count + 1), want);
+        this.coerce(have, want);
         this.pack(count);
         pushText(this.code, this.pool, name);
         this.call(rt("Members"), "call", "(${objectLetter}[${objectLetter}Ljava/lang/String;)${objectLetter}");
@@ -1572,7 +1585,7 @@ export class BodyWriter {
         // Each argument is set aside, then loaded as the method takes it.
         List<Int> aside = [];
         for (depth in 0..count) {
-            Rep rep = this.types.repOf(this.typeBelow(depth));
+            Rep rep = this.types.repOf(have[count - 1 - depth]);
             aside.add(this.temporary(rep));
             storeAs(c, rep, aside[depth]);
         }
@@ -1617,7 +1630,7 @@ export class BodyWriter {
         List<Int> have = this.tops(count);
         List<Int> aside = [];
         for (depth in 0..count) {
-            Rep rep = this.types.repOf(this.typeBelow(depth));
+            Rep rep = this.types.repOf(have[count - 1 - depth]);
             aside.add(this.temporary(rep));
             storeAs(c, rep, aside[depth]);
         }

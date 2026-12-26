@@ -301,8 +301,8 @@ export class Plan {
             } else if (code == op.callMethod) {
                 Selector? selector = this.flow.selectors.get("${module.constants[operand].text} ${module.operands2[ip]}");
                 if (selector != null) {
-                    List<Int> before = body.stackAt(ip);
-                    for (function in this.flow.targetsOf(selector, before[before.length - 1 - module.operands2[ip]])) {
+                    Int receiver = body.typeBelow(body.stackAt(ip), module.operands2[ip]);
+                    for (function in this.flow.targetsOf(selector, receiver)) {
                         next.add(function);
                     }
                 }

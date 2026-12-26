@@ -29,10 +29,13 @@ export class Body {
     // Per instruction: whether it is reached, the types on the stack before it, what it pushes, whether a jump lands on it,
     // the try and the catch it runs in (Flow.tries), -1 for none.
     var isReached: List<Bool> = [];
-    var stacks: List<List<Int>> = [];
+    var stacks: List<Int> = [];
     var given: List<Int> = [];
-    /// The types on the stack once the instruction has run.
-    var after: List<List<Int>> = [];
+    var after: List<Int> = [];
+    // A stack is the index of its top, -1 for empty. Each push adds one immutable pair for this pass.
+    // An instruction's output and several inputs can share it, even when one input widens later.
+    var stackTypes: List<Int> = [];
+    var below: List<Int> = [];
     var isTarget: List<Bool> = [];
     var tryAt: List<Int> = [];
     var catchAt: List<Int> = [];
@@ -45,8 +48,45 @@ export class Body {
         this.end = end;
     }
 
-    fun stackAt(ip: Int): List<Int> { return this.stacks[ip - this.start]; }
+    fun stackAt(ip: Int): Int { return this.stacks[ip - this.start]; }
     fun reached(ip: Int): Bool { return ip < this.end && this.isReached[ip - this.start]; }
+
+    fun pushOn(stack: Int, type: Int): Int {
+        Int top = this.stackTypes.length;
+        this.stackTypes.add(type);
+        this.below.add(stack);
+        return top;
+    }
+
+    fun typeBelow(stack: Int, depth: Int): Int {
+        var top = stack;
+        for (k in 0..depth) {
+            top = this.below[top];
+        }
+        return this.stackTypes[top];
+    }
+
+    /// The top `count` values, lowest first. Only frames, handlers and diagnostics need the whole stack.
+    fun typesOn(stack: Int, count: Int = -1): List<Int> {
+        var size = count;
+        if (size < 0) {
+            size = 0;
+            var at = stack;
+            while (at >= 0) {
+                size += 1;
+                at = this.below[at];
+            }
+        }
+        List<Int> types = [];
+        types.resize(size, 0);
+        var top = stack;
+        while (size > 0) {
+            size -= 1;
+            types[size] = this.stackTypes[top];
+            top = this.below[top];
+        }
+        return types;
+    }
 }
 
 /// A try: where its catch starts, the constant that names what it catches, the tries and catches around it.
@@ -86,13 +126,14 @@ export class Flow {
     /// The references that are made as an object, since a call or a variable takes them: by their instruction.
     var isObjectReference: Map<Int, Bool> = {};
     var changed: Bool = false;
-    var stack: List<Int> = [];
+    var stack: Int;
     var work: List<Int> = [];
     var body: Body;
 
     init(module: Module, types: TypeTable) {
         this.module = module;
         this.types = types;
+        this.stack = -1;
         this.body = Body(-1, 0, 0);
         this.readEarly = Set<Int>();
         this.makeBodies();
@@ -551,15 +592,17 @@ export class Flow {
             body.stacks.clear();
             body.given.clear();
             body.after.clear();
+            body.stackTypes.clear();
+            body.below.clear();
             body.isTarget.clear();
             body.tryAt.clear();
             body.catchAt.clear();
             body.tries.clear();
             for (k in 0..length) {
                 body.isReached.add(false);
-                body.stacks.add(noTypes());
+                body.stacks.add(-1);
                 body.given.add(-1);
-                body.after.add(noTypes());
+                body.after.add(-1);
                 body.isTarget.add(false);
                 body.tryAt.add(-1);
                 body.catchAt.add(-1);
@@ -572,7 +615,7 @@ export class Flow {
             body.isReached[0] = true;
             while (this.work.length > 0) {
                 Int ip = this.work.pop();
-                this.stack = body.stackAt(ip)[:];
+                this.stack = body.stackAt(ip);
                 this.step(ip);
             }
             isAgain = this.localsChanged;
@@ -582,14 +625,16 @@ export class Flow {
     var localsChanged: Bool = false;
 
     fun pushType(type: Int) {
-        this.stack.add(type);
+        this.stack = this.body.pushOn(this.stack, type);
     }
 
     fun take(): Int {
-        if (this.stack.length == 0) {
+        if (this.stack < 0) {
             throw Error("FLETJVM9004", "the bytecode takes a value from an empty stack in ${this.bodyName(this.body)}");
         }
-        return this.stack.pop();
+        Int type = this.body.stackTypes[this.stack];
+        this.stack = this.body.below[this.stack];
+        return type;
     }
 
     fun bodyName(body: Body): String {
@@ -605,24 +650,53 @@ export class Flow {
         }
         if (!body.isReached[at]) {
             body.isReached[at] = true;
-            body.stacks[at] = this.stack[:];
+            body.stacks[at] = this.stack;
             body.tryAt[at] = inTry;
             body.catchAt[at] = inCatch;
             this.work.add(target);
             return;
         }
-        List<Int> known = body.stacks[at];
-        var isWider = false;
-        for (k in 0..known.length) {
-            Int joined = this.types.joinTypes(known[k], this.stack[k]);
-            if (joined != known[k]) {
-                known[k] = joined;
-                isWider = true;
-            }
+        Int known = body.stacks[at];
+        if (known == this.stack) {
+            return;
         }
-        if (isWider) {
+        Int joined = this.joinStacks(known, this.stack);
+        if (joined != known) {
+            body.stacks[at] = joined;
             this.work.add(target);
         }
+    }
+
+    /// Join from the shared prefix up, keeping the old index exactly when no type widened.
+    fun joinStacks(known: Int, incoming: Int): Int {
+        Body body = this.body;
+        List<Int> left = [];
+        List<Int> right = [];
+        var a = known;
+        var b = incoming;
+        while (a != b) {
+            if (a < 0 || b < 0) {
+                throw Error("FLETJVM9004", "different stack depths at a join in ${this.bodyName(body)}");
+            }
+            left.add(a);
+            right.add(b);
+            a = body.below[a];
+            b = body.below[b];
+        }
+        var stack = a;
+        while (left.length > 0) {
+            a = left.pop();
+            b = right.pop();
+            Int type = this.types.joinTypes(body.stackTypes[a], body.stackTypes[b]);
+            if (stack == body.below[a] && type == body.stackTypes[a]) {
+                stack = a;
+            } else if (stack == body.below[b] && type == body.stackTypes[b]) {
+                stack = b;
+            } else {
+                stack = body.pushOn(stack, type);
+            }
+        }
+        return stack;
     }
 
     /// Stores a value of `type` in a place that several bodies share.
@@ -724,7 +798,7 @@ export class Flow {
         var goesOn = true;
         if (code == op.jump) {
             body.isTarget[operand - body.start] = true;
-            body.after[at] = this.stack[:];
+            body.after[at] = this.stack;
             this.goTo(operand, inTry, inCatch);
             return;
         }
@@ -737,16 +811,17 @@ export class Flow {
             if (region < 0) {
                 region = this.tries.length;
                 this.tryOf[ip] = region;
-                this.tries.add(TryRegion(operand, operand2, inTry, inCatch, this.stack[:]));
+                this.tries.add(TryRegion(operand, operand2, inTry, inCatch, body.typesOn(this.stack)));
+            } else {
+                this.tries[region].stack = body.typesOn(this.stack);
             }
-            this.tries[region].stack = this.stack[:];
             if (!body.tries.contains(region)) {
                 body.tries.add(region);
             }
             body.isTarget[operand - body.start] = true;
             this.pushType(this.caughtType(operand2));
             this.goTo(operand, inTry, region);
-            this.stack.pop();
+            this.take();
             inTry = region;
         } else if (code == op.leaveTry) {
             inTry = if (inTry < 0) -1 else this.tries[inTry].outer;
@@ -794,7 +869,7 @@ export class Flow {
             this.pushType(given);
         }
         body.given[at] = given;
-        body.after[at] = this.stack[:];
+        body.after[at] = this.stack;
         if (goesOn && ip + 1 < body.end) {
             this.goTo(ip + 1, inTry, inCatch);
         }
