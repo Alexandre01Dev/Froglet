@@ -435,6 +435,17 @@ export class Template {
         this.owner = owner;
         this.parts = parts;
     }
+
+    /// Shared by all the literal segments this template writes. An expanded operation can
+    /// include text from another file, so its call site alone does not establish the origin.
+    var location: String? = null;
+    fun literalLocation(): String? {
+        FgramSource? file = this.source;
+        if (this.location == null && file != null && this.call == null && !file.isShipped && file.path.endsWith(".fgram")) {
+            this.location = "${file.path}:${file.lineOf(this.at)}";
+        }
+        return this.location;
+    }
 }
 
 export abstract class TemplatePart {

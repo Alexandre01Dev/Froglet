@@ -150,7 +150,7 @@ fun saysGenerated(path: String): Bool {
 
 /// Compiles every file as an entry, in the edition `frog migrate` set; an edition's refusal in one of `files` is a
 /// place to rewrite (once, however many entries reach it), any other error is an error.
-fun scanFiles(files: List<MigrateFile>, host: FletHost): MigrateScan {
+fun scanFiles(root: String, files: List<MigrateFile>, host: FletHost): MigrateScan {
     MigrateScan scan = MigrateScan();
     Map<String, Bool> own = {};
     for (file in files) {
@@ -169,12 +169,19 @@ fun scanFiles(files: List<MigrateFile>, host: FletHost): MigrateScan {
                 continue;
             }
             String path = getFullPath(d.filePath);
-            String key = "${path}:${d.position.line}:${d.position.column}:${d.code}:${d.message}";
+            String? template = d.shortcutTemplate;
+            String key = "${path}:${d.position.line}:${d.position.column}:${d.code}:${d.message}:${template ?? ""}";
             if (seen.containsKey(key)) {
                 continue;
             }
             seen[key] = true;
-            if (d.code == "FLET1759" && FletSyntaxPolicy.isEditionRefusal(d.message) && own.containsKey(path)) {
+            Bool retired = d.code == "FLET1759" && FletSyntaxPolicy.isEditionRefusal(d.message);
+            if (retired && template != null) {
+                // A rewrite of the generated line fits neither the template nor its input.
+                String grammar = projectPath(root, template);
+                String input = projectPath(root, path);
+                scan.errors.add("${grammar} ${d.code}: update the grammar template that emits ${refusedForm(d.message)} for ${input}:${d.position.line}.");
+            } else if (retired && own.containsKey(path)) {
                 scan.places.add(d);
             } else {
                 scan.errors.add("${shownPath(path, files)}:${d.position.line} ${d.code}: ${d.message}");
@@ -185,7 +192,7 @@ fun scanFiles(files: List<MigrateFile>, host: FletHost): MigrateScan {
 }
 
 /// Imports must see the same proposed edits as the entry point, including during --check.
-fun scanProposed(files: List<MigrateFile>, host: FletHost, manifestPath: String? = null, manifest: String = ""): MigrateScan {
+fun scanProposed(root: String, files: List<MigrateFile>, host: FletHost, manifestPath: String? = null, manifest: String = ""): MigrateScan {
     Map<String, String> proposed = {};
     for (file in files) {
         if (file.text != file.original) { proposed[file.path] = file.text; }
@@ -193,10 +200,16 @@ fun scanProposed(files: List<MigrateFile>, host: FletHost, manifestPath: String?
     if (manifestPath != null) { proposed[manifestPath] = manifest; }
     setReadInstead(proposed);
     try {
-        return scanFiles(files, host);
+        return scanFiles(root, files, host);
     } finally {
         setReadInstead(Map<String, String>());
     }
+}
+
+fun projectPath(root: String, path: String): String {
+    String prefix = root.replace("\\", "/") + "/";
+    String normalized = path.replace("\\", "/");
+    return if (normalized.startsWith(prefix)) normalized.substring(prefix.length) else path;
 }
 
 fun shownPath(path: String, files: List<MigrateFile>): String {
@@ -429,7 +442,7 @@ export fun runMigrate(args: CliArguments, host: FletHost): Int {
     for (path in paths) {
         FileText? read = readAllText(path);
         if (read != null) {
-            MigrateFile file = MigrateFile(path, path.substring(root.length + 1).replace("\\", "/"), (read as FileText).text);
+            MigrateFile file = MigrateFile(path, projectPath(root, path), (read as FileText).text);
             files.add(file);
             if (settings.modularity.languageOf(path) == null) { migrateAliases(file, changes, changeAt); }
         }
@@ -447,7 +460,7 @@ export fun runMigrate(args: CliArguments, host: FletHost): Int {
 
     // 1. The project compiles in its own edition, or there is nothing certain to move.
     setEditionOverride(from);
-    MigrateScan before = scanFiles(files, host);
+    MigrateScan before = scanFiles(root, files, host);
     if (before.errors.length > 0 || before.places.length > 0) {
         setEditionOverride(null);
         for (error in before.errors) {
@@ -465,7 +478,7 @@ export fun runMigrate(args: CliArguments, host: FletHost): Int {
     var rounds = 0;
     var refusal = "";
     while (refusal.length == 0) {
-        MigrateScan scan = scanProposed(files, host);
+        MigrateScan scan = scanProposed(root, files, host);
         if (scan.errors.length > 0) {
             for (error in scan.errors) {
                 print("refused ${error}");
@@ -548,7 +561,7 @@ export fun runMigrate(args: CliArguments, host: FletHost): Int {
         if (writeFiles && from != to && !writeAllText(manifestPath, newManifest)) {
             refusal = "project.pad cannot be written";
         } else {
-            MigrateScan after = if (checkOnly) scanProposed(files, host, manifestPath, newManifest) else scanFiles(files, host);
+            MigrateScan after = if (checkOnly) scanProposed(root, files, host, manifestPath, newManifest) else scanFiles(root, files, host);
             for (error in after.errors) {
                 print("refused ${error}");
             }

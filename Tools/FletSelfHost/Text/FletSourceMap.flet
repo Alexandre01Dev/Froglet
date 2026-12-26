@@ -15,11 +15,14 @@ export class FletSourceMapSegment {
     var generated: TextSpan;
     var source: TextSpan;
     var verbatim: Bool = false;
+    /// The grammar template that wrote this literal, when known. Other glue has no such origin.
+    var templateLocation: String? = null;
 
-    init(generated: TextSpan, source: TextSpan, verbatim: Bool) {
+    init(generated: TextSpan, source: TextSpan, verbatim: Bool, templateLocation: String? = null) {
         this.generated = generated;
         this.source = source;
         this.verbatim = verbatim;
+        this.templateLocation = templateLocation;
     }
 }
 
@@ -126,6 +129,13 @@ export class FletSourceMap {
         moved.notes = diagnostic.notes;
         moved.fixes = diagnostic.fixes;
         moved.platforms = diagnostic.platforms;
+        TextSpan? token = diagnostic.shortcutOperator;
+        if (token != null && token.length > 0) {
+            FletSourceMapSegment? part = this.segmentAt(token.start);
+            if (part != null && !part.verbatim && token.end() <= part.generated.end()) {
+                moved.shortcutTemplate = part.templateLocation;
+            }
+        }
         return moved;
     }
 
@@ -143,6 +153,15 @@ export class FletSourceMap {
     }
 
     fun tryMapOffset(offset: Int): TextSpan? {
+        FletSourceMapSegment? segment = this.segmentAt(offset);
+        if (segment == null) { return null; }
+        if (segment.verbatim) {
+            return TextSpan(segment.source.start + (offset - segment.generated.start), 1);
+        }
+        return segment.source;
+    }
+
+    fun segmentAt(offset: Int): FletSourceMapSegment? {
         var low = 0;
         var high = this.segments.length - 1;
         while (low <= high) {
@@ -153,10 +172,7 @@ export class FletSourceMap {
             } else if (offset >= segment.generated.end() && !(segment.generated.length == 0 && offset == segment.generated.start)) {
                 low = middle + 1;
             } else {
-                if (segment.verbatim) {
-                    return TextSpan(segment.source.start + (offset - segment.generated.start), 1);
-                }
-                return segment.source;
+                return segment;
             }
         }
         return null;

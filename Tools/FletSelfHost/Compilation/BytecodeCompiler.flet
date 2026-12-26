@@ -5740,7 +5740,7 @@ export class BytecodeCompiler {
         Bool clone = this.syntaxPolicy != null && slice.start == null && slice.end == null && slice.step == null &&
             BytecodeCompiler.isPlainListType(this.inferExpressionType(slice.receiver));
         if (!refused) {
-            this.deniedShortcut("shortcuts.slice", slice.span(), this.sliceMethod(slice), clone);
+            this.deniedShortcut("shortcuts.slice", slice.span(), this.sliceMethod(slice), clone, operatorSpan: slice.firstColonToken.span());
         }
         this.validateSlicePart(slice.start);
         this.validateSlicePart(slice.end);
@@ -6017,7 +6017,7 @@ export class BytecodeCompiler {
     /// Its hint (Hints.deniedShortcutHint) writes the line with `span` as `instead`, or `rewritten` as `replacement`
     /// when they are given; certain when `certain` (the method gives the same result for every program that reaches
     /// it), else to check. `form` is the shortcut as the message names it, when not the text of `span`.
-    fun deniedShortcut(feature: String, span: TextSpan, instead: String?, certain: Bool = false, form: String? = null, rewritten: TextSpan? = null, replacement: String? = null): Bool {
+    fun deniedShortcut(feature: String, span: TextSpan, instead: String?, certain: Bool = false, form: String? = null, rewritten: TextSpan? = null, replacement: String? = null, operatorSpan: TextSpan? = null): Bool {
         FletSyntaxPolicy? policy = this.syntaxPolicy;
         if (policy == null) {
             return false;
@@ -6034,8 +6034,14 @@ export class BytecodeCompiler {
             String shown = form ?? this.textOf(span);
             TextSpan target = this.authorSpan(rewritten ?? span);
             String? write = replacement ?? instead;
+            Int before = this.diagnostics.count();
             this.report("FLET1759", FletSyntaxPolicy.deniedShortcutMessage(shown, feature, deny as FletSyntaxSetting,
                 instead), span);
+            // Either operand may be spliced verbatim. Only the operator identifies who wrote the shortcut.
+            if (operatorSpan != null && deny.edition != null && this.diagnostics.count() > before &&
+                this.currentModule.source.syntaxTree.text.isAuthors(operatorSpan)) {
+                this.diagnostics.items[before].shortcutOperator = this.authorSpan(operatorSpan);
+            }
             this.attachHint("FLET1759", span, deniedShortcutHint(this.authorText(), target.start,
                 target.end(), feature, write, certain));
         }
@@ -7008,7 +7014,7 @@ export class BytecodeCompiler {
                     if (step != null) {
                         arguments = arguments + ", ${this.textOf((step as ExpressionSyntax).span())}";
                     }
-                    this.deniedShortcut("shortcuts.range", range.span(), "range(${arguments})", true);
+                    this.deniedShortcut("shortcuts.range", range.span(), "range(${arguments})", true, operatorSpan: range.dotDotToken.span());
                 }
             }
         }
