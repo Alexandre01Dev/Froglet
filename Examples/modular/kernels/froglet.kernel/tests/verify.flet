@@ -1,0 +1,69 @@
+include "../inspect.flet" as kernel;
+include "../compare.flet" as compare;
+
+fun refused(text: String, version: Int, code: String, detail: String) {
+    try { var page = kernel.read(text, version); }
+    catch (e: Error) {
+        assert(e.code == code && e.message.contains(detail), e.code + ": " + e.message);
+        return;
+    }
+    throw "Expected " + code;
+}
+
+/// Check the four unmodified `frog doc` results: `verify.kernels(documents);`.
+export fun kernels(documents: List<String>) {
+    var c = kernel.read(documents[0], 1);
+    var go = kernel.read(documents[1], 1);
+    var classroom = kernel.read(documents[2], 1);
+    var algebra = kernel.read(documents[3], 1);
+    var all = kernel.index([c, go, classroom, algebra]);
+    var load = all["minic.kernel.load"];
+    assert(c.language == "minic" && c.version == "0.0.0" && kernel.API_VERSION == 1, "versions");
+    assert(c.types.contains("core.Int: Type") && c.operations["core.Int"].declaration.result == "Type", "grammar type");
+    assert(c.libraries["froglet.kernel/pointer.flet"].types.contains("record Pointer<T>"), "pointer type");
+    assert(algebra.libraries["froglet.kernel/symbolic.flet"].types.contains("enum Term"), "enum type");
+    assert(load.declaration.shape == "kernel.load(pointer: Expression): Expression", "grammar signature");
+    assert(load.declaration.parameters[0].kind == "Expression" && load.declaration.result == "Expression", "kinds");
+    assert(load.declaration.from?.name == "load" && load.declaration.from?.file == "froglet.kernel/pointer.flet", "source");
+    var body = load.implementation;
+    assert(body != null && body.parameters[0].type == "Pointer<Int>" && body.result == "Int", "export types");
+    assert(body != null && body.declaredAvailability == null && c.compilerTargets.contains("web"), "unknown availability");
+    assert(all["minigo.kernel.load"].implementation?.signature == "load<T>(view: Slice<T>, index: Int): T", "generic load");
+    assert(all["minigo.kernel.store"].implementation?.result == null, "no declared result");
+    assert(all["minigo.kernel.slice"].declaration.parameters[0].many, "variadic parameter");
+    assert(all["minic.core.return"].declaration.parameters[0].optional, "optional parameter");
+    assert(all["minic.kernel.add"].declaration.doc.contains("modulo 2^32"), "operation docs");
+    var add = all["minigo.kernel.add"];
+    var calls = add.declaration.calls;
+    assert(add.implementation == null && calls != null && calls[0] == "core.add", "inline operation");
+    assert(go.operations.get("add") == null && go.operations.get("kernel.jump") == null, "exact local lookup");
+    assert(all["algebra.kernel.add"].implementation?.result == "Term", "distinct addition");
+    assert(all["classroom.kernel.add"].declaration.doc.contains("score"), "local docs");
+    var duplicate = "";
+    try { var both = kernel.index([c, c]); } catch (e: Error) { duplicate = e.code; }
+    assert(duplicate == "KernelCollision", "no silent overwrite");
+    refused(documents[0], 2, "KernelVersion", "froglet.kernel/2");
+    refused(documents[0].replace("frog-grammar-doc/1", "frog-grammar-doc/99"), 1, "KernelFormat", "frog-grammar-doc/99");
+    refused("{}", 1, "KernelFormat", "format");
+    refused("{", 1, "KernelDocument", "object");
+    refused("{\"format\":\"frog-grammar-doc/1\"}", 1, "KernelDocument", "language");
+    print(compare.describe(documents, "kernel.add"));
+}
+
+/// Check a second namespace, declared targets and invalid bindings: `verify.bindings(text, invalid);`.
+export fun bindings(text: String, invalid: List<String>) {
+    var page = kernel.read(text, 1);
+    var op = page.operations["extra.add"];
+    var file = page.libraries["extra.flet"];
+    var targets = file.declaredAvailability;
+    assert(file.inspected && targets != null && targets.contains("linux") && !targets.contains("web"), "file header");
+    var slots = op.implementation?.declaredAvailability;
+    assert(slots != null && slots.join(",") == "jvm:linux", "function selectors");
+    assert(page.operations["kernel.add"].implementation?.declaredAvailability == null, "two different add exports");
+    assert(!page.libraries["double.classe"].inspected && page.operations["extra.double"].implementation == null,
+           "uninspected foreign module");
+    refused(invalid[0], 1, "KernelCollision", "classroom.kernel.add");
+    refused(invalid[1], 1, "KernelCollision", "extra.flet");
+    refused(invalid[2], 1, "KernelCollision", "extra.flet:add");
+    refused(invalid[3], 1, "KernelDocument", "lost.flet");
+}
