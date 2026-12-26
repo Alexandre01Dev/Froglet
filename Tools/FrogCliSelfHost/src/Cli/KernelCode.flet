@@ -1,0 +1,73 @@
+// The first kernel profile runs one exported function on the package lowering VM.
+// Check the source before module resolution, and every instruction before VM startup.
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
+import Bytecode.Instruction.{Instruction};
+import Bytecode.OpCode.{OpCode};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Lexing.Lexer.{Lexer};
+import Runtime.FletValue.{FletValue, FletValueKind};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Text.SourceText.{SourceText};
+
+export const kernelFuel: Int = 4096;
+const signature = "expected only export fun extend(language: String, version: String): String";
+
+/// `kernelSourceProblem(source)` runs before the compiler can follow an import or a project setting.
+export fun kernelSourceProblem(source: SourceText): String {
+    if (Lexer(source).lexAll().length > 256) {
+        return "FLET5002: kernel source exceeds 256 tokens";
+    }
+    SyntaxTree tree = SyntaxTree.parse(source);
+    if (tree.diagnostics.length > 0) { return tree.diagnostics[0].message; }
+    if (tree.root.selectionHeaders.length == 0 && tree.root.statements.length == 1) {
+        if (tree.root.statements[0] is ExportDeclarationSyntax published) {
+            if (published.declaration is FunctionDeclarationSyntax entry) {
+                if (!published.isInternal() && entry.identifier.text == "extend" && !entry.isAsync() &&
+                    !entry.isExtern() && entry.typeParameters == null && entry.body != null) { return ""; }
+            }
+        }
+    }
+    return signature + "; no imports, externs or initializers";
+}
+
+/// `kernelCodeProblem(module, inputLength)` accounts for the complete text pool, including both arguments.
+/// No instruction can allocate a new text, collection, closure or frame. Each step pushes at most one value.
+export fun kernelCodeProblem(module: BytecodeModule, inputLength: Int): String {
+    if (module.functions.length != 1 || module.externs.length != 0 || module.eventHandlers.length != 0 ||
+        module.globalNames.length != 0 || module.instructions.length == 0 || module.instructions[0].opCode != OpCode.Halt) {
+        return signature;
+    }
+    FletFunction entry = module.functions[0];
+    if (entry.name != "extend" || entry.entryPoint != 1 || entry.returnTypeName != "String" ||
+        entry.parameters.length != 2 || entry.captures.length != 0 || entry.capturedLocals.length != 0) { return signature; }
+    for (parameter in entry.parameters) {
+        if (parameter.isReference || parameter.typeName != "String") { return signature; }
+    }
+    var characters = inputLength;
+    for (value in module.constants) {
+        if (value.kind == FletValueKind.String) { characters += value.stringValue.length; }
+        else if (value.kind != FletValueKind.Null && value.kind != FletValueKind.Bool) {
+            return "only String, Bool and null constants are allowed in a kernel";
+        }
+    }
+    if (characters > 1024 || module.constants.length > 64 || entry.localCount > 16 || module.instructions.length > 256) {
+        return "FLET5002: kernel memory budget exceeded (1024 characters, 64 constants, 16 locals, 256 instructions)";
+    }
+    for (instruction in module.instructions) {
+        OpCode op = instruction.opCode;
+        if (op == OpCode.Jump || op == OpCode.JumpIfFalse) {
+            if (instruction.operand < entry.entryPoint || instruction.operand >= module.instructions.length) {
+                return "jump outside extend";
+            }
+            continue;
+        }
+        if (op == OpCode.Halt || op == OpCode.LoadConstant || op == OpCode.LoadLocal || op == OpCode.StoreLocal ||
+            op == OpCode.Equal || op == OpCode.NotEqual || op == OpCode.Not || op == OpCode.ToBoolean ||
+            op == OpCode.Pop || op == OpCode.Return) { continue; }
+        return "instruction ${str(op)} is not allowed in a kernel";
+    }
+    return "";
+}

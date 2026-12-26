@@ -12,6 +12,13 @@ export class PackageCodeCall {
     var fileName: String = "";
     /// Where the construct stands: "async", "sync" or "expression".
     var place: String = "sync";
+    /// Only the restricted kernel profile may answer a grammar's request for an operation.
+    var isKernel: Bool = false;
+}
+
+/// `allowsLoweringCode(permissions)` tests the project's explicit lowering-code grant.
+export fun allowsLoweringCode(permissions: Int): Bool {
+    return permissions >= 0 && (permissions / 16) % 2 == 1;
 }
 
 export class PackageCodeAnswer {

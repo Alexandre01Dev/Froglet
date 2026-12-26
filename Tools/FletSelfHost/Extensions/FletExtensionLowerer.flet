@@ -18,7 +18,7 @@ import Extensions.FletActiveSyntaxSet.{FletActiveSyntaxSet, FletActiveAnnotation
 import Extensions.FletPackageLimits.{FletPackageLimits, FletPackageCodes};
 import Extensions.FletPackageModel.{Version, FletSyntaxExtension, FletLoweringTemplate, FletSyntaxContexts, FletHandlerReference, FletTemplateValue, FletExpressionTemplate, FletDeclarationTemplate, FletFieldTemplate, FletAnnotationTargets, FletAnnotationExtension, FletAnnotationParameter, FletPatternElementKind};
 import Extensions.FletFreshNames.{FletFreshNames};
-import Extensions.PackageCode.{PackageCodeCall, PackageCodeAnswer, runPackageCode};
+import Extensions.PackageCode.{PackageCodeCall, PackageCodeAnswer, runPackageCode, allowsLoweringCode};
 import Host.FileSystem.{combine, getFileName};
 import Parsing.AnchoredParser.{parseAnchored, reportLoweringErrors};
 import Workbench.Catalog.{GrammarFile, localGrammar};
@@ -325,7 +325,7 @@ export class FletExtensionLowerer {
         TextSpan keyword = node.keywordToken.span();
         TextSpan span = node.span();
         Int permissions = this.granted.get(featureName) ?? 0;
-        if ((permissions / 16) % 2 == 0) {
+        if (!allowsLoweringCode(permissions)) {
             this.report("FLET1750", "Syntax '${id}' of feature '${featureName}' is lowered by the package's own Froglet " +
                 "(froglet), which runs only where the project allows it: write " +
                 "'features { ${featureName} = [lowering-code] }' in its manifest, or generate the code instead.", keyword);

@@ -1142,6 +1142,7 @@ export fun fgramMeaning(word: String, block: String): String? {
             "module" => "A file of the language is a module that Froglet includes.",
             "embedded" => "The language is written inside a Froglet file.",
             "runtime" => "A Froglet module in the folder of the language, that the templates include as `{runtime}`.",
+            "kernel" => "A sibling .flet module whose extend(language: String, version: String): String selects a local operation alias. Requires lowering-code.",
             _ => null
         };
     }
@@ -1510,7 +1511,7 @@ fun languageOffers(index: FgramIndex, before: List<FgramToken>, isFirst: Bool, t
         for (item in index.items("language")) {
             written.add(item.name);
         }
-        for (word in ["version", "froglet", "forms", "start", "runtime", "layout", "indentation"]) {
+        for (word in ["version", "froglet", "forms", "start", "runtime", "kernel", "layout", "indentation"]) {
             if (!written.contains(word) || word == typed?.text) {
                 found.words([word], "language", "1");
                 found.offers[found.offers.length - 1].insert = word + " = ";
@@ -1979,6 +1980,8 @@ export fun faultsOf(index: FgramIndex, path: String, folder: String, root: Strin
                 continue;
             }
             faults.add(FgramFault(span, problem.message));
+            // Removing a refused kernel would make its operations look undeclared.
+            if (problem.message.startsWith("FLET1750:")) { continue; }
             if (item == null || left.contains(item)) {
                 // Not in a line of a block: the reader goes no further.
                 continue;

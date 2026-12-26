@@ -9,6 +9,8 @@ import Workbench.DomainCheck.{DomainCheck};
 import Workbench.Operators.{OperatorTable, operatorRules, operandLabels, indexOperators};
 import Workbench.Recovery.{Following};
 import Workbench.ShippedPieces.{shippedPiece};
+import Workbench.KernelExtension.{extendOperations};
+import ProjectSystem.FletProjectManifest.{FletProjectFeatureAuthorization};
 import Workbench.TextTools.{relativeInclude, splitAt, holdsName};
 import Host.Chars.{codeUnitsOf, utf8Bytes};
 import Host.Files.{readAllText, FileText};
@@ -27,12 +29,12 @@ export class FgramDetails {
 /// may not hold: an unknown block or key, a pattern that would need backtracking, left recursion, a repetition of
 /// something that can match nothing, a name nothing declares, more than the caps allow. The files it reads are inside
 /// `root`, or shipped with frog; `folder`, the language's, is taken when there is no root.
-export fun readFgram(text: String, path: String, folder: String, extensions: List<String>, root: String? = null, details: FgramDetails? = null, open: Map<String, String>? = null): FgramReading {
+export fun readFgram(text: String, path: String, folder: String, extensions: List<String>, root: String? = null, details: FgramDetails? = null, open: Map<String, String>? = null, grants: List<FletProjectFeatureAuthorization>? = null): FgramReading {
     FgramReading reading = FgramReading(path, null, List<FgramProblem>());
     if (open != null) {
         for (name in open) { reading.texts[name] = open[name]; }
     }
-    return assembleGrammar(reading, readFgramFile(text, path), folder, extensions, root, details);
+    return assembleGrammar(reading, readFgramFile(text, path), folder, extensions, root, details, grants);
 }
 
 /// Compile only the grammar embedded in frog. No project file, even one with the same
@@ -44,7 +46,7 @@ export fun shippedGrammar(name: String, extensions: List<String>): FgramReading?
     return assembleGrammar(reading, readFgramFile(text, name, true), "", extensions, null, null);
 }
 
-fun assembleGrammar(reading: FgramReading, grammar: FgramFile, folder: String, extensions: List<String>, root: String?, details: FgramDetails?): FgramReading {
+fun assembleGrammar(reading: FgramReading, grammar: FgramFile, folder: String, extensions: List<String>, root: String?, details: FgramDetails?, grants: List<FletProjectFeatureAuthorization>? = null): FgramReading {
     reading.files.add(grammar);
     FgramAssembler assembler = FgramAssembler(reading, grammar.source, root ?? folder);
     if (details != null) {
@@ -52,8 +54,13 @@ fun assembleGrammar(reading: FgramReading, grammar: FgramFile, folder: String, e
         assembler.moduleTexts = details.moduleTexts;
     }
     FgramParts parts = assembler.partsOf(grammar, folder, List<IncludeStep>());
-    assembler.finishGrammar(parts, details);
     FgramLanguage? language = grammar.language;
+    if (language != null && language.kernel != null && reading.problems.length == 0) {
+        FgramName kernel = language.kernel as FgramName;
+        String problem = extendOperations(language, kernel.text, folder, grants, parts.operations);
+        if (problem != "") { assembler.problemAt(grammar.source, kernel.at, problem); }
+    }
+    assembler.finishGrammar(parts, details);
     if (language == null || reading.problems.length > 0) {
         assembler.nameFiles();
         return reading;
@@ -518,6 +525,9 @@ class FgramAssembler {
         FgramParts parts = FgramParts();
         FgramLanguage? language = file.language;
         if (language != null) {
+            if (steps.length > 0 && language.kernel != null) {
+                this.problemAt(file.source, (language.kernel as FgramName).at, "a kernel cannot be inherited through extends");
+            }
             FgramName? start = language.start;
             if (start != null) {
                 parts.start = Replacements(steps).nameOf(start.text);

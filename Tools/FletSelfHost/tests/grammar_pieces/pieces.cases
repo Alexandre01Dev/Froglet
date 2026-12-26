@@ -552,11 +552,11 @@ rules {
 }
 %%% problems
 5:24: an annotation goes with the rule's own '=', not with alternatives added to it
-%%% case the kernel key is reserved
+%%% case the kernel key alone grants no permission
 %%% file grammar.fgram
 language mini { start = File kernel = "mini.flet" }
 %%% problems
-1:30: the kernel key is not implemented by this version of the workbench
+1:30: FLET1750: kernel 'mini.flet' requires 'features { mini.kernel = [lowering-code] }' in the project
 %%% case one piece as two forms, each with its words
 %%% file grammar.fgram
 language mini { start = File layout = source }

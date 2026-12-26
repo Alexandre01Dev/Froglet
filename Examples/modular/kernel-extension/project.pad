@@ -1,0 +1,6 @@
+project totals {
+    include std
+    extensions = ["froglet-package.json"]
+    features { calc.kernel = [lowering-code] }
+    languages { calc = "calc.fgram" }
+}

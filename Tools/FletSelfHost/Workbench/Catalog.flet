@@ -10,13 +10,14 @@
 // - Host/FileSystem cannot tell a symbolic link, so EnsureNoLinks only refuses a path outside its folder or missing.
 import Workbench.Declaration.{LanguageDeclaration, ModeGroup};
 import Workbench.FgramAssembler.{readFgram};
-import Workbench.FgramReader.{FgramReading, FgramProblem, FgramLimits};
+import Workbench.FgramReader.{FgramReading, FgramProblem, FgramLimits, FgramFile, FgramLanguage};
 import Workbench.JsonText.{JsonReader, JsonItem, JsonKind};
 import Workbench.TextTools.{relativeInclude, splitAt, isNameCode};
 import Host.Chars.{codeUnitsOf, utf8Bytes};
 import Host.Files.{readAllText, FileText};
 import Host.FileSystem.{combine, getFullPath, getDirectoryName, getFileName, getFileNameWithoutExtension, fileExists, getExtension};
 import Host.LanguagePatterns.{languageSelector, scopedLanguage};
+import ProjectSystem.FletProjectManifest.{FletProjectFeatureAuthorization};
 
 /// A registry entry with `"analyzer": "workbench"`: where its declaration is and what files it claims.
 export class WorkbenchLanguageEntry {
@@ -140,7 +141,7 @@ export fun dataLanguages(): List<String> {
 }
 
 /// The grammar `module`, a path written in the manifest of the folder `root`, or a data language (`interop.csv`...).
-export fun localGrammar(root: String, module: String, extensions: List<String>, group: ModeGroup? = null): GrammarFile {
+export fun localGrammar(root: String, module: String, extensions: List<String>, group: ModeGroup? = null, grants: List<FletProjectFeatureAuthorization>? = null): GrammarFile {
     String path = if (dataLanguages().contains(module)) combine(root, module) else getFullPath(combine(root, module));
     if (!dataLanguages().contains(module)) {
         String? refused = pathProblem(getFullPath(root), path);
@@ -148,7 +149,7 @@ export fun localGrammar(root: String, module: String, extensions: List<String>, 
             return GrammarFile(null, refused);
         }
     }
-    return loadGrammar(WorkbenchLanguageEntry(getFileNameWithoutExtension(module), getDirectoryName(path) ?? root, path, extensions), root, group);
+    return loadGrammar(WorkbenchLanguageEntry(getFileNameWithoutExtension(module), getDirectoryName(path) ?? root, path, extensions), root, group, grants);
 }
 
 /// EnsureNoLinks: why `path` may not be read as a file of the folder `root`, null when it may.
@@ -169,7 +170,7 @@ fun pathProblem(root: String, path: String): String? {
 
 /// The declaration of an entry, read again only when its file changed or one that it reads. These are inside `root`, the
 /// language's folder when it is not given.
-export fun loadGrammar(entry: WorkbenchLanguageEntry, root: String? = null, group: ModeGroup? = null): GrammarFile {
+export fun loadGrammar(entry: WorkbenchLanguageEntry, root: String? = null, group: ModeGroup? = null, grants: List<FletProjectFeatureAuthorization>? = null): GrammarFile {
     String id = getFileName(entry.grammarPath);
     if (dataLanguages().contains(id)) {
         LanguageDeclaration language = LanguageDeclaration(id, entry.folder, entry.extensions);
@@ -188,10 +189,12 @@ export fun loadGrammar(entry: WorkbenchLanguageEntry, root: String? = null, grou
     if (known != null && known.text == file.text && known.isCurrent()) {
         return known.grammar;
     }
-    GrammarFile grammar = GrammarFile.ofReading(readFgram(file.text, getFullPath(entry.grammarPath), entry.folder, suffixes, root));
+    FgramReading reading = readFgram(file.text, getFullPath(entry.grammarPath), entry.folder, suffixes, root, null, null, grants);
+    GrammarFile grammar = GrammarFile.ofReading(reading);
     LanguageDeclaration? loaded = grammar.language;
     if (loaded != null && group != null) { loaded.modeGroup = ModeGroup(group.starts, group.body); }
-    grammarCache[key] = CachedGrammar(file.text, grammar);
+    // Neither a grant nor an extension's bytecode belongs in the shared grammar cache.
+    if (reading.files[0].language?.kernel == null) { grammarCache[key] = CachedGrammar(file.text, grammar); }
     return grammar;
 }
 
