@@ -352,6 +352,17 @@ This is for a language that is Froglet with other words or a few more forms: `if
   includes this piece still reserves `__` for the lowering. `froglet.fgram` and languages that extend it
   preserve those names with `lower { GENERATED_NAME = "{text}" }` so they can read generated Froglet.
 
+#### Testing the embedded Froglet grammar
+
+`FROG_FGRAM_PARSER=1 frog check --no-cache main.flet` opts into an experimental reader for
+ordinary `.flet` entries and imports. It assembles `froglet.fgram` from the pieces embedded in
+the self-hosted compiler, builds parsing tables once per compilation pipeline and constructs
+compiler nodes from the flat tree. Local files cannot replace these pieces. Installed syntax
+providers and `.fletx` keep their readers. A rejected input or unsupported node goes back to
+the default parser for diagnostics. The option is off by default while startup cost, memory
+and diagnostic parity are measured. `Tools/FrogCliSelfHost/tests/FrogletGrammar.sh` compares
+bytecode and errors; `Tools/FletSelfHost/tests/fast_parser.sh` also checks the trees directly.
+
 ### 3.8 `extends`
 
 ```text

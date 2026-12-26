@@ -153,6 +153,9 @@ fun checkInvalid(syntax: FrogletSyntax, input: String, list: String) {
 
 export fun checkCompilerNodes(grammar: CompiledGrammar, folder: String) {
     FrogletSyntax syntax = FrogletSyntax(grammar);
+    FrogletSyntax? shipped = FrogletSyntax.shipped();
+    if (shipped == null) { throw Error("Parity", "could not load embedded froglet.fgram"); }
+    if (shipped.read(SourceText.from("print(1)", "page.fletx")) != null) { throw Error("Parity", "wrong file type"); }
     controls(syntax);
     List<String> cases = [
         "", "strict;\n\n", "print(1 + 2 * 3 - 4)", "x = y = (a - b) / -c",
@@ -203,6 +206,12 @@ export fun checkCompilerNodes(grammar: CompiledGrammar, folder: String) {
     ];
     for (text in cases) {
         if (!compare(syntax, "case: " + text, text)) { throw Error("Parity", "unexpected deferral: " + text); }
+        SourceText inputFile = SourceText.from(text, "embedded.flet");
+        CompilationUnitSyntax? built = shipped.read(inputFile);
+        CompilationUnitSyntax original = SyntaxTree.parse(inputFile).root;
+        if (built == null || !sameFlags(original, built) || dumpTree(original, []) != dumpTree(built, [])) {
+            throw Error("Parity", "embedded grammar: " + text);
+        }
     }
     var name = "";
     var accepted = 0;
@@ -227,6 +236,7 @@ export fun checkCompilerNodes(grammar: CompiledGrammar, folder: String) {
     for (text in invalidCases) {
         if (SyntaxTree.parseText(text).diagnostics.length == 0) { throw Error("Parity", "expected reference error: " + text); }
         if (compare(syntax, "invalid: " + text, text)) { throw Error("Parity", "expected deferral: " + text); }
+        if (shipped.read(SourceText.from(text, "bad.flet")) != null) { throw Error("Parity", "lost diagnostic: " + text); }
     }
     var chain = SourceText.from("1" + " + 1".repeat(5000), "long.flet");
     var flat = parseFast(grammar, chain);

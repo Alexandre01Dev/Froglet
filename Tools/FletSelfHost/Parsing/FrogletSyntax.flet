@@ -1,5 +1,5 @@
 // Experimental direct construction from froglet.fgram. Only complete supported trees are returned.
-// Parser.flet remains the reader of source files.
+// Parser.flet remains the default reader and supplies all syntax diagnostics.
 import Parsing.FrogletTokens.{FrogletVocabulary, FrogletTokens};
 import Parsing.Parser.{Parser};
 import Syntax.SyntaxKind.{SyntaxKind};
@@ -23,12 +23,30 @@ import Syntax.SyntaxNodes.{ExternBlockSyntax, ExternConstantDeclarationSyntax, E
 import Workbench.CompiledGrammar.{CompiledGrammar};
 import Workbench.Declaration.{LanguageDeclaration, OperatorDeclaration, OperatorFixity};
 import Workbench.FastLexer.{FastTokens};
-import Workbench.FlatTree.{FlatTree};
+import Workbench.FlatTree.{FlatTree, parseFast};
+import Workbench.FgramAssembler.{shippedGrammar};
+import Workbench.FgramReader.{FgramReading};
+import Workbench.WorkbenchParser.{WorkbenchParser};
 
 /// Index the wrappers and operator forms once. Precedence and associativity are already in the flat tree.
 export class FrogletSyntax {
     var vocabulary: FrogletVocabulary;
     var actions: List<String> = [];
+
+    static fun shipped(): FrogletSyntax? {
+        FgramReading? reading = shippedGrammar("froglet.fgram", [".flet"]);
+        if (reading == null || reading.problems.length > 0) { return null; }
+        LanguageDeclaration? language = reading.declaration;
+        if (language == null || language.id != "froglet" || !language.keepsLayout) { return null; }
+        CompiledGrammar grammar = CompiledGrammar(language, WorkbenchParser.maximumDepth, WorkbenchParser.maximumFrames);
+        return if (grammar.isUsable) FrogletSyntax(grammar) else null;
+    }
+
+    fun read(source: SourceText): CompilationUnitSyntax? {
+        if (!source.filePath.toLower().endsWith(".flet")) { return null; }
+        FlatTree? tree = parseFast(this.vocabulary.grammar, source);
+        return if (tree == null) null else this.build(tree);
+    }
 
     init(grammar: CompiledGrammar) {
         this.vocabulary = FrogletVocabulary(grammar);
