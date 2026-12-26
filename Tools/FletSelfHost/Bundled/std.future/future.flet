@@ -4,8 +4,20 @@
 //
 // The list an executor returns is of the Futures it waits for: cancel() stops those that nothing else waits for (§10.3).
 
+// A list passed through Any can contain a non-Future. Give just the first bad element to then or waited so it raises
+// its usual error before any other element gets a listener. A valid list keeps its order, duplicates and identity.
+fun inputs<T>(futures: List<Future<T>>): List<Future<T>> {
+    for (future in futures) {
+        if (!(future is Future)) {
+            return [future];
+        }
+    }
+    return futures;
+}
+
 /// Every value, in the order of the list, once all have completed; the first failure to arrive instead if one fails.
 export fun all<T>(futures: List<Future<T>>): Future<List<T>> {
+    futures = inputs(futures);
     return Future.from(fun(complete: fun(Result<List<T>, Error>): Void): List<Future<T>> {
         var count = futures.length;
         Map<Int, T> values = {};
@@ -47,6 +59,10 @@ export fun all<T>(futures: List<Future<T>>): Future<List<T>> {
 /// The first value to arrive. Fails only when every Future failed, with the error of the first in the list, or with
 /// FutureEmpty for an empty list.
 export fun any<T>(futures: List<Future<T>>): Future<T> {
+    return firstSuccess(inputs(futures));
+}
+
+fun firstSuccess<T>(futures: List<Future<T>>): Future<T> {
     return Future.from(fun(complete: fun(Result<T, Error>): Void): List<Future<T>> {
         var count = futures.length;
         Map<Int, Error> errors = {};
@@ -92,11 +108,11 @@ export async fun race<T>(futures: List<Future<T>>): T {
         throw Error("FutureEmpty", "Future.race needs at least one Future.");
     }
     List<Future<T>> runners = [];
-    for (future in futures) {
+    for (future in inputs(futures)) {
         runners.add(waited(future));
     }
     try {
-        return await any(runners);
+        return await firstSuccess(runners);
     } finally {
         for (runner in runners) {
             runner.cancel();
@@ -107,8 +123,9 @@ export async fun race<T>(futures: List<Future<T>>): T {
 /// What `future` gives if it comes within `limit`, else the error TimedOut. The Future is then cancelled, unless something
 /// else waits for it.
 export fun withTimeout<T>(future: Future<T>, limit: Duration): Future<T> {
-    const work = waited(future);
+    // sleep rejects a non-finite limit. No listener should remain on the caller's Future in that case.
     const timer = sleep(limit);
+    const work = waited(future);
     return Future.from(fun(complete: fun(Result<T, Error>): Void): List<Future<T>> {
         var settled = false;
         var late = false;
