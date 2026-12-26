@@ -414,9 +414,12 @@ bytecode and errors; `Tools/FletSelfHost/tests/fast_parser.sh` also checks the t
 `FROG_FGRAM_FLETX=1` tries the embedded `fletx.fgram` for ordinary screen entries
 and imports. The host checks elements, attributes, addresses and state assignments on
 the complete tree. Other languages can reuse the pieces without adopting these checks.
-The experimental reader converts grammar tokens to compiler tokens and shares the
-existing UI expansion and parser of the generated Froglet. Errors and unsupported
-forms go back to the default reader. `Tools/FletSelfHost/tests/fletx_reader.sh`
+The experimental reader uses the tree to locate component functions, `state`,
+`derived`, `store` and `effect`. It converts their bodies and initializers from
+grammar tokens and shares the compiler's code generation for these forms. The
+markup expander must consume exactly the tag span in the tree. The ordinary parser
+still reads the generated Froglet. Errors and unsupported forms go back to the
+default reader. `Tools/FletSelfHost/tests/fletx_reader.sh`
 compares tokens and compiler trees directly, without fallback.
 
 `FROG_FGRAM_TABLES=1` separately opts workbench source files into the table reader for

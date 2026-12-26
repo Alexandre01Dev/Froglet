@@ -221,8 +221,7 @@ export class Lexer {
         return this.source.getText(TextSpan.fromBounds(start, this.position));
     }
 
-    fun afterValue(): Bool {
-        SyntaxKind k = this.previous;
+    static fun afterValue(k: SyntaxKind): Bool {
         return k == SyntaxKind.IdentifierToken || k == SyntaxKind.NumberToken || k == SyntaxKind.UnitNumberToken ||
             k == SyntaxKind.StringToken || k == SyntaxKind.InterpolatedStringToken || k == SyntaxKind.CloseParenthesisToken ||
             k == SyntaxKind.CloseBracketToken || k == SyntaxKind.CloseBraceToken || k == SyntaxKind.TrueKeyword ||
@@ -230,32 +229,33 @@ export class Lexer {
             k == SyntaxKind.SuperKeyword || k == SyntaxKind.GreaterToken || k == SyntaxKind.QuestionToken;
     }
 
-    /// Expand one UI form at a grammar token boundary. The caller supplies the
-    /// preceding compiler tokens and resumes at the returned source offset.
-    fun expandScreenAt(start: Int, out: List<SyntaxToken>): Int {
+    /// Expand a tag at a grammar token boundary, retaining the nesting of enclosing UI forms.
+    fun expandScreenAt(start: Int, out: List<SyntaxToken>, depth: Int): Int {
         this.position = start;
-        if (start == this.limit) {
-            out.add(this.lex());
-        } else {
-            this.previousRaw = if (out.length == 0) SyntaxKind.BadToken else out[out.length - 1].kind;
-            this.previous = this.previousRaw;
-            var i = out.length - 1;
-            while (this.previous == SyntaxKind.NewLineToken) {
-                i -= 1;
-                this.previous = if (i < 0) SyntaxKind.BadToken else out[i].kind;
-            }
-            if (!this.tryMarkup()) { return start; }
-        }
-        while (this.taken < this.pending.length) { out.add(this.dequeue()); }
-        if (start == this.limit && out[out.length - 1].kind != SyntaxKind.EndOfFileToken) {
-            out.add(this.lex());
-        }
+        this.markupDepth = depth;
+        List<SyntaxToken> tag = [];
+        this.element(null, tag);
+        this.appendScreen(tag, out);
         return this.position;
+    }
+
+    /// The grammar supplies the body. Apply the same position rule as a queued UI statement.
+    fun appendScreen(tokens: List<SyntaxToken>, out: List<SyntaxToken>) {
+        this.uiNeeded = true;
+        this.enqueue(tokens);
+        while (this.taken < this.pending.length) { out.add(this.dequeue()); }
+    }
+
+    fun finishScreen(out: List<SyntaxToken>) {
+        this.position = this.limit;
+        out.add(this.lex());
+        while (this.taken < this.pending.length) { out.add(this.dequeue()); }
+        if (out[out.length - 1].kind != SyntaxKind.EndOfFileToken) { out.add(this.lex()); }
     }
 
     fun tryMarkup(): Bool {
         Int start = this.position;
-        if (this.current() != 60 || !(Lexer.asciiLetter(this.peek(1)) || this.peek(1) == 62) || this.afterValue()) {
+        if (this.current() != 60 || !(Lexer.asciiLetter(this.peek(1)) || this.peek(1) == 62) || Lexer.afterValue(this.previous)) {
             return this.uiStatement();
         }
         this.uiNeeded = true;
@@ -271,13 +271,15 @@ export class Lexer {
         return true;
     }
 
+    static fun uiBoundary(prior: SyntaxKind): Bool {
+        return prior == SyntaxKind.ExportKeyword || prior == SyntaxKind.BadToken || prior == SyntaxKind.NewLineToken ||
+            prior == SyntaxKind.SemicolonToken || prior == SyntaxKind.OpenBraceToken || prior == SyntaxKind.CloseBraceToken;
+    }
+
     fun uiStatement(): Bool {
         if (!Lexer.asciiLetter(this.current()) || this.markupDepth >= maxMarkupDepth) { return false; }
         SyntaxKind prior = this.previousRaw;
-        if (prior != SyntaxKind.ExportKeyword && prior != SyntaxKind.BadToken && prior != SyntaxKind.NewLineToken &&
-            prior != SyntaxKind.SemicolonToken && prior != SyntaxKind.OpenBraceToken && prior != SyntaxKind.CloseBraceToken) {
-            return false;
-        }
+        if (!Lexer.uiBoundary(prior)) { return false; }
         Int start = this.position;
         String word = this.uiName();
         Int end = this.position;
@@ -293,8 +295,7 @@ export class Lexer {
             } else if (word == "effect" && this.current() == 123) {
                 Int brace = this.position;
                 this.position += 1;
-                this.glue(tokens, start, "__ui.sg_effect(fun(): Void");
-                tokens.add(SyntaxToken(SyntaxKind.OpenBraceToken, brace, "{"));
+                this.beginEffect(tokens, start, brace);
                 ok = this.balanced(SyntaxKind.CloseBraceToken, tokens);
                 if (ok) { this.glue(tokens, this.position - 1, "})"); }
                 else { this.markupError("FLET1934", "This effect is not closed: expected '}'.", start, 6); }
@@ -322,6 +323,19 @@ export class Lexer {
         while (this.current() == 32 || this.current() == 9) { this.position += 1; }
     }
 
+    fun beginEffect(out: List<SyntaxToken>, start: Int, brace: Int) {
+        this.glue(out, start, "__ui.sg_effect(fun(): Void");
+        out.add(SyntaxToken(SyntaxKind.OpenBraceToken, brace, "{"));
+    }
+
+    fun beginComponent(out: List<SyntaxToken>, brace: Int, type: String) {
+        this.glue(out, brace, "\nconst __fx_obs = __ui.sg_off();\nconst __fx_res: " + type + " = (fun(): " + type + " {");
+    }
+
+    fun endComponent(out: List<SyntaxToken>, close: Int) {
+        this.glue(out, close, "\n})();\nreturn __ui.sg_on(__fx_obs, __fx_res);\n}");
+    }
+
     fun uiFunction(start: Int, out: List<SyntaxToken>): Bool {
         Lexer head = Lexer.nested(this.source, start, this.limit, this.interpolationDepth);
         SyntaxToken keyword = head.lex();
@@ -344,9 +358,9 @@ export class Lexer {
         out.add(type);
         out.add(brace);
         this.position = head.position;
-        this.glue(out, brace.position, "\nconst __fx_obs = __ui.sg_off();\nconst __fx_res: " + type.text + " = (fun(): " + type.text + " {");
+        this.beginComponent(out, brace.position, type.text);
         if (!this.balanced(SyntaxKind.CloseBraceToken, out)) { return false; }
-        this.glue(out, this.position - 1, "\n})();\nreturn __ui.sg_on(__fx_obs, __fx_res);\n}");
+        this.endComponent(out, this.position - 1);
         return true;
     }
 
@@ -398,6 +412,11 @@ export class Lexer {
             this.glue(out, start, "var " + name + " = null");
             return true;
         }
+        this.emitState(out, start, word, at, name, declaration, eq);
+        return true;
+    }
+
+    fun emitState(out: List<SyntaxToken>, start: Int, word: String, at: Int, name: String, declaration: List<SyntaxToken>, eq: Int) {
         this.glue(out, start, "const " + name + "__s = __ui.sg_new();");
         out.add(SyntaxToken(SyntaxKind.VarKeyword, start, "var", word));
         for (t in declaration) { out.add(t); }
@@ -408,7 +427,6 @@ export class Lexer {
             for (i in (eq + 1)..declaration.length) { out.add(declaration[i]); }
             this.glue(out, start, ";})");
         }
-        return true;
     }
 
     fun balanced(end: SyntaxKind, out: List<SyntaxToken>): Bool {
@@ -944,24 +962,28 @@ export class Lexer {
                 this.markupError("FLET1934", "The store's field '${name}' needs its type and its first value: ${name}: Type = value.", at, name.length);
                 continue;
             }
-            String variable = "__st_" + name;
-            String id = variable + "__s";
-            String capital = name.substring(0, 1).toUpper() + name.substring(1);
-            this.glue(out, at, "\nvar " + variable + ":");
-            for (p in type) { out.add(p); }
-            this.glue(out, at, "=");
-            for (p in value) { out.add(p); }
-            this.glue(out, at, ";\nconst " + id + " = __ui.sg_new();\nexport fun " + name + "():");
-            for (p in type) { out.add(p); }
-            this.glue(out, at, "{\n__ui.sg_t(" + id + ");\nreturn " + variable + ";\n}\nexport fun set" + capital + "(value:");
-            for (p in type) { out.add(p); }
-            this.glue(out, at, ") {\nif (" + variable + " == value) {\nreturn;\n}\n" + variable + " = value;\n__ui.sg_w(" +
-                id + ");\n}\nexport fun touch" + capital + "() {\n__ui.sg_w(" + id + ");\n}\n");
+            this.emitStoreField(out, at, name, type, value);
         }
         this.diagnostics.addRange(sub.diagnostics.items);
         this.position = sub.position;
         if (out.length == 0) { this.glue(out, start, "\n"); }
         return true;
+    }
+
+    fun emitStoreField(out: List<SyntaxToken>, at: Int, name: String, type: List<SyntaxToken>, value: List<SyntaxToken>) {
+        String variable = "__st_" + name;
+        String id = variable + "__s";
+        String capital = name.substring(0, 1).toUpper() + name.substring(1);
+        this.glue(out, at, "\nvar " + variable + ":");
+        for (p in type) { out.add(p); }
+        this.glue(out, at, "=");
+        for (p in value) { out.add(p); }
+        this.glue(out, at, ";\nconst " + id + " = __ui.sg_new();\nexport fun " + name + "():");
+        for (p in type) { out.add(p); }
+        this.glue(out, at, "{\n__ui.sg_t(" + id + ");\nreturn " + variable + ";\n}\nexport fun set" + capital + "(value:");
+        for (p in type) { out.add(p); }
+        this.glue(out, at, ") {\nif (" + variable + " == value) {\nreturn;\n}\n" + variable + " = value;\n__ui.sg_w(" +
+            id + ");\n}\nexport fun touch" + capital + "() {\n__ui.sg_w(" + id + ");\n}\n");
     }
 
     fun holeProblem(at: Int, message: String): Int {

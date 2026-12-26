@@ -103,58 +103,37 @@ export class FrogletTokens {
     /// One NEWLINE in the grammar can cover several blank lines, including indentation.
     fun all(): List<SyntaxToken>? {
         if (this.source.filePath.toLower().endsWith(".fletx")) { return null; }
-        return this.collect(null);
-    }
-
-    /// Screen forms expand to standard tokens, including the final synthetic UI import.
-    fun collect(screen: Lexer?): List<SyntaxToken>? {
         List<SyntaxToken> made = [];
-        var codes = this.source.codeUnits();
-        var index = 0;
-        while (index < this.tokens.count()) {
-            if (screen != null) {
-                Int start = this.tokens.starts[index];
-                if (start == this.source.length()) {
-                    screen.expandScreenAt(start, made);
-                    return if (screen.diagnostics.items.length == 0) made else null;
-                }
-                // A tag, fun, state, store, derived or effect can start an expansion.
-                Int code = codes[start];
-                if (code == 60 || code == 102 || code == 115 || code == 100 || code == 101) {
-                    Int until = screen.expandScreenAt(start, made);
-                    if (screen.diagnostics.items.length > 0) { return null; }
-                    if (until > start) {
-                        while (index < this.tokens.count() && this.tokens.starts[index] < until) {
-                            if (this.tokens.ends[index] > until) { return null; }
-                            index += 1;
-                        }
-                        continue;
-                    }
-                }
-            }
-            if (this.vocabulary.grammar.kindNames[this.tokens.kinds[index]] == "NEWLINE") {
-                var pos = this.tokens.starts[index];
-                var end = this.tokens.ends[index];
-                while (pos < end) {
-                    var code = codes[pos];
-                    if (code == 13 && pos + 1 < end && codes[pos + 1] == 10) {
-                        made.add(SyntaxToken(SyntaxKind.NewLineToken, pos, "\r\n"));
-                        pos += 2;
-                        continue;
-                    }
-                    if (code == 10 || code == 13) {
-                        made.add(SyntaxToken(SyntaxKind.NewLineToken, pos, if (code == 10) "\n" else "\r"));
-                    }
-                    pos += 1;
-                }
-                index += 1;
-            } else {
-                SyntaxToken? token = this.at(index);
-                if (token == null) { return null; }
-                made.add(token);
-                index = this.next;
-            }
+        this.next = 0;
+        while (this.next < this.tokens.count()) {
+            if (!this.append(this.next, made)) { return null; }
         }
         return made;
+    }
+
+    fun append(index: Int, made: List<SyntaxToken>): Bool {
+        if (this.vocabulary.grammar.kindNames[this.tokens.kinds[index]] != "NEWLINE") {
+            SyntaxToken? token = this.at(index);
+            if (token == null) { return false; }
+            made.add(token);
+            return true;
+        }
+        var codes = this.source.codeUnits();
+        var pos = this.tokens.starts[index];
+        var end = this.tokens.ends[index];
+        while (pos < end) {
+            var code = codes[pos];
+            if (code == 13 && pos + 1 < end && codes[pos + 1] == 10) {
+                made.add(SyntaxToken(SyntaxKind.NewLineToken, pos, "\r\n"));
+                pos += 2;
+                continue;
+            }
+            if (code == 10 || code == 13) {
+                made.add(SyntaxToken(SyntaxKind.NewLineToken, pos, if (code == 10) "\n" else "\r"));
+            }
+            pos += 1;
+        }
+        this.next = index + 1;
+        return true;
     }
 }
