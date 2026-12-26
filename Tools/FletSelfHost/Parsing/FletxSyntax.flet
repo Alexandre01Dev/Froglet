@@ -103,6 +103,10 @@ class ScreenTokens {
         return true;
     }
 
+    fun uiWord(word: String): Bool {
+        return word == "fun" || word == "state" || word == "derived" || word == "store" || word == "effect";
+    }
+
     fun write(first: Int, end: Int, out: List<SyntaxToken>, depth: Int): Bool {
         var i = first;
         while (i < end) {
@@ -128,11 +132,13 @@ class ScreenTokens {
                 if (until != this.tokens[i - 1].span.end() || this.screen.diagnostics.items.length > 0) { return false; }
                 continue;
             }
-            if (word == "fun" || word == "state" || word == "derived" || word == "store" || word == "effect") {
+            if (this.uiWord(word)) {
                 SyntaxKind prior = if (out.length == 0) SyntaxKind.BadToken else out[out.length - 1].kind;
                 if (Lexer.uiBoundary(prior) && (word == "fun" || prior != SyntaxKind.ExportKeyword) && this.inlineGap(i)) {
                     if (depth >= maxMarkupDepth) { return false; }
-                    if (node != 0 && (word != "fun" || this.component(node, i))) {
+                    Bool? expand = if (node != 0 && word == "fun") this.component(node, i, depth) else node != 0;
+                    if (expand == null) { return false; }
+                    if (expand) {
                         if (!this.statement(node, i, out, depth + 1)) { return false; }
                         i = this.tree.endToken(node);
                         continue;
@@ -149,15 +155,29 @@ class ScreenTokens {
     }
 
     // Exactly `fun Name(…): Node {…}` or `: Element`, with no intervening clause or line break.
-    fun component(node: Int, first: Int): Bool {
+    fun component(node: Int, first: Int, depth: Int): Bool? {
         Int initial = this.codes[this.tokens[first + 1].span.start];
-        if (initial < 65 || initial > 90) { return false; }
+        if (initial < 65 || initial > 90 || this.tokens[first + 2].text != "(") { return false; }
         List<Int> parts = this.tree.children(node);
-        if (parts.length != 6 || this.tree.label(parts[5]) != "body" || this.tree.label(parts[4]) != "result") {
-            return false;
+        if (parts.length == 6 && this.tree.label(parts[5]) == "body" && this.tree.label(parts[4]) == "result") {
+            String result = this.tree.text(parts[4]);
+            if (result == "Node" || result == "Element") { return true; }
         }
-        String result = this.tree.text(parts[4]);
-        return result == "Node" || result == "Element";
+        // uiFunction reads the parameters one level deeper before it knows the result type.
+        // Its diagnostics survive a failed probe, but its tokens do not. Keep the ordinary
+        // depth for emission. Defer if the probe could overflow, counting every possible UI
+        // statement as still open and releasing tags as they close.
+        Int after = this.tree.endToken(parts[2]);
+        if (this.at < 0 || this.at >= after) { return false; }
+        Int levels = depth + 1;
+        for (i in this.at..after) {
+            WorkbenchToken token = this.tokens[i];
+            if (token.name == "ELEMENT_OPEN" || token.name == "COMPONENT_OPEN" || this.uiWord(token.text)) {
+                levels += 1;
+                if (levels > maxMarkupDepth) { return null; }
+            } else if (token.name == "TAG_EMPTY" || token.name == "TAG_CLOSE") { levels -= 1; }
+        }
+        return false;
     }
 
     fun statement(node: Int, first: Int, out: List<SyntaxToken>, depth: Int): Bool {

@@ -1,13 +1,15 @@
 import CompilerNodes.{sameFlags};
 import CompilerTokens.{sameToken};
+import Diagnostics.Diagnostic.{Diagnostic};
 import Dump.TreeDump.{dumpTree};
 import Host.Files.{readAllText};
-import Lexing.Lexer.{Lexer};
+import Lexing.Lexer.{Lexer, maxMarkupDepth};
 import Parsing.FletxSyntax.{FletxSyntax};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxNodes.{CompilationUnitSyntax};
 import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
 import Workbench.TextTools.{splitAt};
 include std.env as env;
 
@@ -61,6 +63,49 @@ class Proof {
         this.compare("corrected.fletx", corrected, true);
     }
 
+    // Both entry points must defer so that the ordinary parser keeps the original diagnostics.
+    fun overflow(path: String, text: String, code: String, start: Int, length: Int) {
+        SourceText source = SourceText.from(text, path);
+        var errors = SyntaxTree.parse(source).diagnostics;
+        if (errors.length == 0 || errors[0].code != code || errors[0].span.start != start || errors[0].span.length != length) {
+            throw Error("Fixture", "${path}: expected ${code} at ${start}+${length}");
+        }
+        if (this.reader.tokens(source) != null || this.reader.read(source) != null) {
+            throw Error("Expected fallback", "${path}: lost ${code}");
+        }
+        this.refused += 1;
+    }
+
+    fun markup(name: String, prefix: String, suffix: String, levels: Int) {
+        Int count = maxMarkupDepth - levels;
+        String path = name + ".fletx";
+        this.compare(path, prefix + "<b>".repeat(count - 1) + "<i/>" + "</b>".repeat(count - 1) + suffix, true);
+        String start = prefix + "<b>".repeat(count);
+        this.overflow(path, start + "<i/>" + "</b>".repeat(count) + suffix, "FLET1911", start.length, 1);
+    }
+
+    fun depth() {
+        this.markup("ordinary", "fun lower(): Node { return ", "; }", 0);
+        this.markup("component", "export fun App(): Node {\r\nreturn ", "; }", 1);
+        this.markup("state", "fun App(): Node { state n = ", "; }", 2);
+        this.markup("effect", "effect { var n = ", "; }", 1);
+        this.markup("component-default", "fun App(n: Node = ", "): Node { return n; }", 1);
+        this.markup("ordinary-default", "fun lower(n: Node = ", "): Any { return n; }", 0);
+        this.markup("probed-default", "fun App(n: Node = ", "): Any { return n; }", 1);
+        this.markup("inner-default", "fun Outer(): Node { fun Inner(n: Node = ", "): Any { return n; } }", 2);
+        this.markup("after-default", "fun App(n: Node = <b>" + "<i/>".repeat(maxMarkupDepth) + "</b>): Any { return ", "; }", 0);
+        Int limit = Lexer.maxInterpolationDepth();
+        String open = "\"\${".repeat(limit);
+        String close = "}\"".repeat(limit);
+        for (inTag in [false, true]) {
+            String prefix = if (inTag) "fun App(): Node {\r\nreturn <b>{" else "state v = ";
+            String suffix = if (inTag) "}</b>; }" else ";";
+            String path = "interpolation-${inTag}.fletx";
+            this.compare(path, prefix + open + "x" + close + suffix, true);
+            this.overflow(path, prefix + open + "\"\${x}\"" + close + suffix, "FLET1007", prefix.length + open.length + 1, 2);
+        }
+    }
+
     fun files(list: String?, valid: Bool) {
         if (list == null || list == "") { return; }
         String base = env.get("PROOF_INPUT") ?? ".";
@@ -98,6 +143,7 @@ export fun main(): Int {
     proof.delegate("record R { i: Int }store { a: Int = 0 }", "record R { i: Int }\nstore { a: Int = 0 }");
     proof.delegate("const a = <p>{f)(}</p>", "const a = <p>{f()}</p>");
     proof.delegate("const a = <p>{Likes: n}</p>", "const a = <p>Likes: {n}</p>");
+    proof.depth();
     proof.files(env.get("PROOF_LIST"), true);
     proof.files(env.get("PROOF_INVALID"), false);
     print("fletx_reader: ok (${proof.accepted} trees, ${proof.count} tokens, ${proof.refused} refusals)");
