@@ -35,6 +35,10 @@ for name in ["froglet", "fletx", "moss", "receipt", "fgram"]:
 assert b"core.print" in first["languages/fgram.md"]
 assert b"### File" in first["languages/receipt.md"]
 assert b"### Module" in first["languages/froglet.md"]
+for name in ["froglet", "fletx", "moss"]:
+    book = first[f"languages/{name}-examples.md"]
+    assert book.count(b"\n### ") >= 200 and b"No example or kernel was run." in book
+    assert (b"in-memory Froglet bytecode" in book) == (name == "froglet")
 assert str(work).encode() not in b"".join(first.values())
 translated = "use demo.prices as prices\nshow subtotal of prices with 14 and 3"
 page = first["index.md"].decode()
@@ -55,6 +59,17 @@ run(*doc)
 assert "display subtotal" in (output / "index.md").read_text()
 assert "show subtotal" not in (output / "index.md").read_text()
 grammar.write_text(old)
+if sys.platform != "win32":
+    secret = work / "outside.fgram"
+    secret.write_text("/// PRIVATE_MARKER\nrules { Secret = NUMBER }\n")
+    (project / "linked.fgram").symlink_to(secret)
+    grammar.write_text(old + '\\ninclude "linked.fgram"\\n')
+    run(*doc, fail="linked.fgram")
+    grammar.write_text(old)
+    (output / "linked.md").symlink_to(secret)
+    run(*doc, fail="symbolic link")
+    assert (output / "linked.md").is_symlink() and "PRIVATE_MARKER" in secret.read_text()
+    (output / "linked.md").unlink()
 docs = project / "docs"
 docs.mkdir()
 hand = docs / "frogdoc.json"

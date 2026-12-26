@@ -1,6 +1,7 @@
 // `frog doc [folder] [--json] [--output path]`: the documentation package of a library, what `frog publish` puts in the archive
 // under docs/ and the registry shows, written to .frog/doc after the checks the registry makes; --json prints its api.json. Port
-// of Cli.Registry.cs (Doc) and Froglet.Packages/FrogDocPackage.cs. Nothing is compiled or run.
+// of Cli.Registry.cs (Doc) and Froglet.Packages/FrogDocPackage.cs. Only self-contained examples may
+// be compiled in memory. Examples and kernel extensions never run.
 //
 // The C# frog deletes the folder --output names, whatever it holds; this one replaces only a documentation package.
 import Cli.ApiModel.{apiJsonOf, packageFiles};
@@ -318,6 +319,10 @@ class DocPackage {
 
     /// Writes the files in `target`, and deletes those of an earlier package that are not of this one; false with the refusal kept.
     fun write(target: String): Bool {
+        if (isDirectory(target)) {
+            Set<String>? links = linksUnder(target, true);
+            if (links == null || links.length > 0) { return refused("Cannot safely replace a documentation folder with symbolic links."); }
+        }
         List<String> before = [];
         filesUnder(target, "", before);
         if (before.length > 0 && !fileExists(combine(target, "frogdoc.json"))) {
@@ -395,7 +400,7 @@ export fun projectDoc(args: CliArguments): Int? {
     String? found = findProjectRoot(getFullPath(folder));
     if (found == null) { return sayRefused("No project.pad in ${displayPath(folder)} or above it.", "frog doc documents a library project."); }
     String root = found as String;
-    Set<String>? links = linksUnder(root);
+    Set<String>? links = linksUnder(root, true);
     if (links == null || links.contains(combine(root, "project.pad")) || links.contains(combine(root, "froglet.fletproj"))) {
         return sayRefused("Cannot check package links or the manifest is a symbolic link.");
     }
@@ -416,8 +421,11 @@ export fun projectDoc(args: CliArguments): Int? {
     }
     DocPackage package = DocPackage();
     String target = getFullPath(output ?? combineAll([root, ".frog", "doc"]));
-    if (forRegistry && (target == root || target == combine(root, "docs"))) {
+    if (target == root || target == combine(root, "docs") || target.startsWith(combine(root, "docs") + "/")) {
         return sayRefused("Choose a staging folder outside the original docs/.");
+    }
+    for (link in links) {
+        if (target == link || target.startsWith(link + "/")) { return sayRefused("Cannot write documentation through a symbolic link."); }
     }
     if (!package.build(root, api as JsonValue, forRegistry, all) || !package.check() || !package.write(target)) { return sayKept(); }
     List<String> lines = ["in ${displayPath(target)}",

@@ -24,6 +24,7 @@ include std.cli as cli;
 
 /// `frog doc tally.fgram [--json] [--output path] [--check | --declarations]`.
 export fun grammarDoc(args: CliArguments): Int {
+    if (args.hasFlag("frogpkg")) { return sayUsage("doc", "--frogpkg needs a package folder"); }
     Bool catalogue = args.hasFlag("examples");
     if (catalogue && (args.hasFlag("declarations") || args.hasFlag("check"))) {
         return sayUsage("doc", "--examples cannot be combined with --check or --declarations");

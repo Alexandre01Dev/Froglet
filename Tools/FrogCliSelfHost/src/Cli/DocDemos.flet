@@ -79,7 +79,8 @@ export class DocDemos {
     }
 
     fun render(markdown: String): String {
-        if (this.targets.length == 0 || !markdown.contains("```") || markdown.length > 524288) { return markdown; }
+        if (this.targets.length == 0 || (this.targets.length == 1 && this.sources.containsKey(this.targets[0].id)) ||
+                !markdown.contains("```") || markdown.length > 524288) { return markdown; }
         List<String> lines = splitAt(markdown, 10);
         List<String> out = [];
         var i = 0;

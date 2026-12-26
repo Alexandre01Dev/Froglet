@@ -20,6 +20,8 @@ import Host.FileSystem.{combine, getFullPath, getDirectoryName, getFileName, fil
 export class FgramDetails {
     /// Documentation can describe local calls without resolving the kernel.
     var declarationsOnly: Bool = false;
+    /// A documentation package can only describe files from its own inventory.
+    var packagePaths: Set<String>? = null;
     var kernelFile: String = "";
     var kernelLibrary: String = "";
     var deferred: List<String> = [];
@@ -77,6 +79,7 @@ fun assembleGrammar(reading: FgramReading, grammar: FgramFile, folder: String, e
     if (details != null) {
         details.moduleTexts = Map<String, String>();
         assembler.moduleTexts = details.moduleTexts;
+        assembler.packagePaths = details.packagePaths;
     }
     FgramParts parts = assembler.partsOf(grammar, folder, List<IncludeStep>());
     FgramLanguage? language = grammar.language;
@@ -339,6 +342,7 @@ class NeededName {
 }
 
 class FgramAssembler {
+    var packagePaths: Set<String>? = null;
     var moduleTexts: Map<String, String>? = null;
     var remainingUnits: Int = 524288;
     var checkCount: Int = 0;
@@ -441,6 +445,8 @@ class FgramAssembler {
 
     /// The text of a file, null when it is not there. What is looked for is kept: the grammar is read again when it changes.
     fun textAt(path: String): String? {
+        Set<String>? paths = this.packagePaths;
+        if (paths != null && !paths.contains(path)) { return null; }
         if (!this.reading.texts.containsKey(path)) {
             FileText? file = readAllText(path);
             this.reading.texts[path] = if (file == null) null else file.text;
@@ -684,7 +690,7 @@ class FgramAssembler {
         String full = getFullPath(combine(getDirectoryName(source.path) ?? "", path));
         if (this.isOutside(full)) {
             this.problemAt(source, module.at, "\"" + path + "\" is outside the folder of the project, or of the language");
-        } else if (!fileExists(full)) {
+        } else if (!(this.packagePaths?.contains(full) ?? true) || !fileExists(full)) {
             this.reading.missing.add(full);
             this.problemAt(source, module.at, "the file \"" + path + "\" does not exist");
         } else if (path.endsWith(".flet")) {

@@ -3,6 +3,7 @@
 // select public languages. A .fgram file can also be a private include.
 import Cli.DocDemos.{DocDemos, frogletDemos};
 import Cli.GrammarDoc.{markdown};
+import Cli.GrammarCatalogue.{GrammarCatalogue};
 import Cli.GrammarExamples.{GrammarExamples};
 import Cli.GrammarLibraries.{libraryDocs};
 import Cli.PatternMatch.{matchesPattern};
@@ -86,6 +87,18 @@ export class LanguagePages {
         GrammarPage page = GrammarPage(reading, details);
         GrammarExamples examples = GrammarExamples(language);
         this.pages[path] = markdown(page, examples, patterns, libraryDocs(page));
+        if (details.kernelFile == "" && language.runtimePath == null) {
+            GrammarCatalogue book = GrammarCatalogue(page, "");
+            book.generate();
+            if (book.count > 0) {
+                String catalogue = "languages/" + id + "-examples.md";
+                if (this.pages.containsKey(catalogue)) {
+                    this.problem = "Repeated documentation page '${catalogue}'.";
+                    return;
+                }
+                this.pages[catalogue] = book.markdown();
+            }
+        }
         if (!embedded && details.kernelFile == "" && page.libraries.length == 0 && language.runtimePath == null) {
             this.demos.add(language);
         }
@@ -99,10 +112,12 @@ export class LanguagePages {
             this.register(full, [pattern], [extensionOf(pattern)]);
         }
         Set<String> allowed = Set<String>();
+        Set<String> inventory = Set<String>();
         var components = false;
         for (path in paths) {
             if (path.endsWith(".fletx")) { components = true; }
             String full = combine(root, path);
+            inventory.add(full);
             if (path.endsWith(".fgram")) { allowed.add(full); }
             if (getFileName(path) != "language.json") { continue; }
             WorkbenchLanguageEntry? entry = readLanguageEntry(full);
@@ -131,6 +146,7 @@ export class LanguagePages {
             if (text == null) { this.problem = "Cannot document a grammar outside the package: " + getFileName(path); return; }
             FgramDetails details = FgramDetails();
             details.declarationsOnly = true;
+            details.packagePaths = inventory;
             FgramReading reading = readFgram(text, path, getDirectoryName(path) ?? "", this.extensions[path], root, details);
             LanguageDeclaration? language = reading.declaration;
             if (language == null) { this.problem = reading.message(); return; }
