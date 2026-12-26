@@ -27,6 +27,21 @@ import Bytecode.Module.{ShimDef, Module, isFloatName, isShimHandle, Constant, Fu
 import Ir.Constructors.{Constructors};
 import Ir.StackEffects.{enumVariantArity, opPops, opPushes};
 
+/// Least value and cardinality of an exact-width integer type. The proof and
+/// the fallback runtime check must agree about both endpoints.
+export fun widthOf(c: Constant): List<Int> {
+    if (c.kind == 5) {
+        if (c.text == "UInt8" || c.text == "Byte") { return [0, 256]; }
+        if (c.text == "Int8") { return [-128, 256]; }
+        if (c.text == "UInt16") { return [0, 65536]; }
+        if (c.text == "Int16") { return [-32768, 65536]; }
+        if (c.text == "UInt32") { return [0, 4294967296]; }
+        if (c.text == "Int32") { return [-2147483648, 4294967296]; }
+    }
+    List<Int> none = [];
+    return none;
+}
+
 // 0: nothing (no value reaches this place), or null alone with 32.
 fun BOOL(): Int { return 1; }
 fun INT(): Int { return 2; }
@@ -198,6 +213,8 @@ export class Kinds {
     /// Divide, Remainder: 1 only the dividend is known nonnegative, 2 only the divisor (both: naturals).
     /// Remainder: 3 both are natural and the divisor is a positive power of two.
     /// Divide, Remainder: 4 the quotient is zero or one, 5 it is zero.
+    /// Integer Add, Multiply: 3 both operands and the result fit in 0..Int.max inclusive.
+    /// CheckType: 3 the incoming nonnegative integer fits the exact width.
     /// CallFlet giving an enum: the two variants' payload tags, three bits each (enumTags).
     /// CallFlet: 1 all arguments fit their scalar parameters, 2 the body too cannot fail (scalarCall).
     /// List.resize: 32 more when some alias can explicitly remove elements.
@@ -1286,6 +1303,17 @@ export class Kinds {
             return x + 64;
         }
         return this.natural;
+    }
+
+    // A comparison and subtraction can hide the range of a remainder from
+    // LLVM. Check the original bounds here, without evaluating the sum or
+    // product, even at Int.max. A later, wider incoming edge clears the flag.
+    fun fitsNatural(op: Int, x: Int, y: Int): Bool {
+        if (x % 64 != 2 || y % 64 != 2 || !this.isNatural(x) || !this.isNatural(y)) { return false; }
+        Int a = this.naturalHigh(x);
+        Int b = this.naturalHigh(y);
+        if (op == 17) { return a <= 9223372036854775807 - b; }
+        return b == 0 || a <= 9223372036854775807 / b;
     }
 
     /// LLVM already sees the bound of a remainder by a literal immediately
@@ -2760,7 +2788,9 @@ export class Kinds {
             Int x = this.popFact();
             this.escape(x);
             this.escape(y);
-            if (op >= 20) {
+            if (op == 17 || op == 19) {
+                this.flags[ip] = if (this.fitsNatural(op, x, y)) 3 else 0;
+            } else if (op >= 20) {
                 Bool left = this.isNatural(x);
                 Bool right = this.isNatural(y);
                 this.naturals[ip] = left && right;
@@ -3581,6 +3611,14 @@ export class Kinds {
             passes = !this.module.constants[type].text.startsWith("Float32");
         }
         this.flags[ip] = if (!passes) 0 else if (none) 2 else 1;
+        // A lowered remainder can lose its upper bound in LLVM. Use the
+        // incoming fact, never the octet inferred after this very check.
+        if (op == 13 && !passes && before % 64 == 2 && before >= this.residues && wanted == 2) {
+            List<Int> width = widthOf(this.module.constants[type]);
+            if (width.length == 2 && this.naturalHigh(before) < width[0] + width[1]) {
+                this.flags[ip] = 3;
+            }
+        }
         Int local = this.from[top];
         if (local >= 0) {
             if (after % 32 == 3 && before % 32 != 3) {

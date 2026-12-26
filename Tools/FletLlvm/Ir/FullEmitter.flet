@@ -20,7 +20,7 @@
 import Bytecode.Module.{Module, regionEnd, ModulePlaces, isShimHandle, isFloatName, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef, ExportedGlobal};
 import Bytecode.ByteSource.{hexDigit};
 import Ir.StackEffects.{enumVariantArity, opPops, opPushes};
-import Ir.Kinds.{Facts, afterDot, originsOf, resultTested, resultMark, freshGlobalsOf, takenAsFloat, givesFloat, declaresEquals, marksPersistent, Layout, packedEnum, byAddress, elementLayout};
+import Ir.Kinds.{Facts, afterDot, originsOf, resultTested, resultMark, freshGlobalsOf, takenAsFloat, givesFloat, declaresEquals, marksPersistent, Layout, packedEnum, byAddress, elementLayout, widthOf};
 import Ir.Frames.{factsOf};
 import Ir.Handlers.{keepCaught};
 import Ir.PairedProducts.{pairedCoefficient, productAxes, emitProducts};
@@ -450,23 +450,6 @@ fun scalarConstant(c: Constant): String {
         3 => "${c.intValue}",
         4 => "f${c.text}",
         _ => ""
-    };
-}
-
-/// The least value of an exact-width integer type and how many it has, or nothing for another type.
-fun widthOf(c: Constant): List<Int> {
-    if (c.kind != 5) {
-        return noNumbers();
-    }
-    return match (c.text) {
-        "UInt8" => [0, 256],
-        "Byte" => [0, 256],
-        "Int8" => [-128, 256],
-        "UInt16" => [0, 65536],
-        "Int16" => [-32768, 65536],
-        "UInt32" => [0, 4294967296],
-        "Int32" => [-2147483648, 4294967296],
-        _ => noNumbers()
     };
 }
 
@@ -6073,6 +6056,11 @@ class FullWriter {
         VEntry a = this.top(1);
         VEntry b = this.top(0);
         if (a.kind == 2 && b.kind == 2) {
+            if ((op == 17 || op == 19) && this.flagAt(this.current) == 3 && !this.checks()) {
+                String name = if (op == 17) "add" else "mul";
+                this.finish(2, this.intEntry(this.op("${name} nuw nsw i64 ${a.bits}, ${b.bits}")));
+                return;
+            }
             String r = this.integers(op, a.bits, b.bits);
             this.finish(2, this.intEntry(r));
             return;
@@ -9006,7 +8994,7 @@ class FullWriter {
     }
 
     fun checkType(ip: Int, typeConst: Int, kind: Int) {
-        if (this.flagAt(ip) == 1) {
+        if (this.flagAt(ip) == 1 || (this.flagAt(ip) == 3 && !this.checks())) {
             this.boundBy(this.entryAt(0), meet(this.entryAt(0).fact(), kind));
             return;
         }
@@ -12600,7 +12588,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 38 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 39 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");

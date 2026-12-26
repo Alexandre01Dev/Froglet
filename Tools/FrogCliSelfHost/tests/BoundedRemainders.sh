@@ -54,6 +54,25 @@ fun large(x: Int): Int {
     Int r = x % 9223372036854775807;
     return (r + 2) % 9223372036854775807;
 }
+fun pair(a: Int, b: Int): String { return "${a + b}:${a * b}"; }
+fun fold(a: Int, b: Int): String { return pair(a % 31, b % 1009); }
+fun nearly(x: Int): Int { return (x % 4611686018427387904) + 4611686018427387904; }
+fun square(x: Int): Int {
+    Int y = x % 3037000501;
+    return y * y;
+}
+fun widenPair(x: Int, b: Bool): Int {
+    Int p = x % 31;
+    if (b) { p = x; }
+    return p + 1;
+}
+fun signedProduct(n: Int): Int { return (n % 79) * 11; }
+fun throughNull(n: Int?): Int { return ((n ?? 1) % 31) + 1; }
+print(fold(30, 1008), fold(62, 2017), nearly(4611686018427387903));
+print(signedProduct(-55), throughNull(null), throughNull(61), throughNull(-30));
+print(widenPair(32, false), widenPair(32, true), square(3037000499));
+try { print(widenPair(9223372036854775807, true)); } catch (e: Error) { print(e.code); }
+try { print(square(3037000500)); } catch (e: Error) { print(e.code); }
 print(parts(0), parts(12), parts(13), parts(25), parts(26));
 print(guarded(-1), guarded(0), guarded(17), guarded(33), guarded(34));
 print(reverse(105), reverse(106));
@@ -71,6 +90,11 @@ print(large(9223372036854775805));
 try { print(large(9223372036854775806)); } catch (e: Error) { print(e.code); }
 FLET
 cat > "$d/want" <<'EXPECTED'
+1038:30240 1008:0 9223372036854775807
+-605 2 31 -29
+2 33 9223372030926249001
+FLET2003
+FLET2003
 0:0 0:12 1:0 1:12 0:0
 negative 0:0 1:0 1:16 large
 52 2
@@ -98,6 +122,8 @@ check() {
         grep -Eq 'urem i64 .*, 41$' "${ir[@]}"
         grep -Eq 'udiv i64 .*, 53$' "${ir[@]}"
         if [ "$1" = 0 ]; then
+            grep -q 'add nuw nsw i64 %p0.0, %p1.0' "${ir[@]}"
+            grep -q 'mul nuw nsw i64 %p0.0, %p1.0' "${ir[@]}"
             grep -q 'icmp uge i64 %p0.0, 13' "${ir[@]}"
             grep -Eq 'icmp uge i64 .*, 17$' "${ir[@]}"
             grep -Eq 'icmp uge i64 .*, 53$' "${ir[@]}"
@@ -105,6 +131,7 @@ check() {
             grep -Eq 'icmp uge i64 .*, 37$' "${ir[@]}"
             if grep -Eq 'u(div|rem) i64 .*, (13|43)$' "${ir[@]}"; then exit 1; fi
         else
+            if grep -Eq '(add|mul) nuw nsw i64 %p0.0, %p1.0' "${ir[@]}"; then exit 1; fi
             grep -q 'urem i64 %p0.0, 13' "${ir[@]}"
             grep -q 'udiv i64 %p0.0, 13' "${ir[@]}"
         fi
@@ -117,5 +144,60 @@ done
 # The new caller widens the dividend of both operations in an unchanged unit.
 echo 'print(split(26));' >> "$d/residues.flet"
 echo '2:0' >> "$d/want"
+echo 'try { print(pair(9223372036854775807, 1)); } catch (e: Error) { print(e.code); }' >> "$d/residues.flet"
+echo 'try { print(pair(4611686018427387904, 2)); } catch (e: Error) { print(e.code); }' >> "$d/residues.flet"
+printf 'FLET2003\nFLET2003\n' >> "$d/want"
 check 0 1
+# Exact widths: a remainder always fits when its modulus equals the
+# first excluded positive value. One more must keep the original check.
+cat > "$d/narrow.flet" <<'FLET'
+fun narrow(n: Int) {
+    UInt8 a = n % 256;
+    Int8 b = n % 128;
+    UInt16 c = n % 65536;
+    Int16 d = n % 32768;
+    UInt32 e = n % 4294967296;
+    Int32 f = n % 2147483648;
+    print(a, b, c, d, e, f);
+}
+narrow(0);
+narrow(4294967295);
+FLET
+for checked in 1 0; do
+    FROG_CHECK_KINDS=$checked "$frog" build --native --release --keep-ir --chunks 128 "$d/narrow.flet" -o "$d/prog"
+    "$d/prog" > "$d/got"
+    printf '0 0 0 0 0 0\n255 127 65535 32767 4294967295 2147483647\n' > "$d/want"
+    diff -u "$d/want" "$d/got"
+    calls=$(grep -h 'call void @fletllvm_check_width(' "$d"/.frog/cache/selfhost-rt/work_narrow-*/module.ll || true)
+    if [ "$checked" = 1 ]; then test -n "$calls"; else test -z "$calls"; fi
+done
+cat >> "$d/narrow.flet" <<'FLET'
+fun high(n: Int) {
+    try { UInt8 a = n % 257; print(a); } catch (e: Error) { print(e.code); }
+    try { Int8 b = n % 129; print(b); } catch (e: Error) { print(e.code); }
+    try { UInt16 c = n % 65537; print(c); } catch (e: Error) { print(e.code); }
+    try { Int16 d = n % 32769; print(d); } catch (e: Error) { print(e.code); }
+    try { UInt32 e = n % 4294967297; print(e); } catch (err: Error) { print(err.code); }
+    try { Int32 f = n % 2147483649; print(f); } catch (e: Error) { print(e.code); }
+}
+high(4294967296);
+high(2147483648);
+high(65536);
+high(32768);
+high(256);
+high(128);
+try { narrow(-1); } catch (e: Error) { print(e.code); }
+FLET
+for n in 4294967296 2147483648 65536 32768 256 128; do
+    for limit in 256 128 65536 32768 4294967296 2147483648; do
+        value=$((n % (limit + 1)))
+        if [ "$value" -eq "$limit" ]; then echo FLET2005; else echo "$value"; fi
+    done
+done >> "$d/want"
+echo FLET2005 >> "$d/want"
+for chunks in 128 1; do
+    FROG_CHECK_KINDS=0 "$frog" build --native --release --chunks "$chunks" "$d/narrow.flet" -o "$d/prog"
+    "$d/prog" > "$d/got"
+    diff -u "$d/want" "$d/got"
+done
 echo 'ok   bounded quotients, remainders, loop updates, widening, effects and overflow'
