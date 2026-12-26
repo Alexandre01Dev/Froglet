@@ -1,6 +1,14 @@
 // The syntax of a Moss style sheet. Property, token and style resolution follow parsing.
 /// A Moss sheet defines reusable styles for elements. Give a value a name with `tokens { space.m: 12px }`
 /// and use it in a style such as `style card { padding: space.m }`.
+///
+/// ```moss syntax
+/// tokens { space.m: 12px }
+/// style card {
+///     padding: space.m
+///     :hover { color: #246 }
+/// }
+/// ```
 language moss {
     start = MossFile
     layout = source

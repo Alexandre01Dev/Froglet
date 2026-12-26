@@ -1,4 +1,4 @@
-// `frog doc language.fgram`: examples are input to the compiler. No module resolution, project extensions or execution.
+// `frog doc language.fgram`: check examples without module resolution, project extensions or execution.
 import Cli.DefaultHostSurface.{defaultHostSurfaceText};
 import Compilation.BytecodeCompiler.{BytecodeCompiler, FletCompilationResult};
 import Compilation.SourceModuleGraph.{SourceModule, SourceModuleGraph};
@@ -6,6 +6,8 @@ import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
 import Hosting.FletFeatureRegistry.{FletFeatureRegistry};
 import Hosting.FletHost.{FletHost};
 import Host.JsonEscapes.{jsonQuoted};
+import Moss.MossParser.{mossParse};
+import Moss.MossText.{MossDiagnosticBag, MossDiagnostic};
 import ProjectSystem.FletEdition.{FletEdition};
 import Syntax.SyntaxNodes.{CompilationUnitSyntax, SyntaxNode, IncludeDeclarationSyntax, ImportDeclarationSyntax, ForeignImportDeclarationSyntax, InteropDirectiveSyntax, UseDeclarationSyntax, ExternBlockSyntax, FunctionDeclarationSyntax, ExpressionStatementSyntax, ExpressionSyntax, CallExpressionSyntax, NameExpressionSyntax, LiteralExpressionSyntax, ParenthesizedExpressionSyntax, UnaryExpressionSyntax, BinaryExpressionSyntax};
 import Syntax.SyntaxToken.{SyntaxToken};
@@ -18,14 +20,15 @@ import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.Engine.{lowerDocument};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.TextTools.{splitAt};
-import Workbench.WorkbenchLexer.{WorkbenchDiagnostic};
-import Workbench.WorkbenchParser.{CstNode, CstElement};
+import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchLexer, LexedDocument};
+import Workbench.WorkbenchParser.{CstNode, CstElement, WorkbenchParser};
 
 /// `examples.checkComment(comment, file, line)` checks the fenced examples above a declaration on `line`.
 export class GrammarExamples {
     var language: LanguageDeclaration;
     var host: FletHost? = null;
-    var count: Int = 0;
+    var compiled: Int = 0;
+    var syntaxChecked: Int = 0;
     var compared: Int = 0;
     var samples: Map<String, String> = {};
     var problem: String = "";
@@ -50,7 +53,9 @@ export class GrammarExamples {
                 this.problem = "${file}:${first + start - 1}: an output block needs a ${this.language.id} example before it";
                 return;
             }
-            Bool own = tag == this.language.id;
+            // A plain language tag always requires compilation, even for a custom language named moss or fletx.
+            Bool syntaxOnly = tag == this.language.id + " syntax" && (this.language.id == "fletx" || this.language.id == "moss");
+            Bool own = tag == this.language.id || syntaxOnly;
             if (own && (i == lines.length || i == start)) {
                 this.problem = "${file}:${first + start - 1}: empty or unclosed ${tag} example";
                 return;
@@ -71,14 +76,62 @@ export class GrammarExamples {
                 i += 1;
             }
             if (!own) { continue; }
-            this.count += 1;
-            this.problem = this.compileExample(text, expected, file, first + start);
+            Int at = first + start;
+            if (this.compiled + this.syntaxChecked >= 64 || text.length > 4096) {
+                this.problem = "${file}:${at}: example: at most 64 examples of 4096 characters each";
+                return;
+            }
+            if (syntaxOnly) {
+                if (expected != null) {
+                    this.problem = "${file}:${at}: example: a syntax-only example cannot have an output block";
+                    return;
+                }
+                this.problem = this.checkSyntax(text, file, at);
+                if (this.problem == "") { this.syntaxChecked += 1; }
+            } else {
+                this.problem = this.compileExample(text, expected, file, at);
+                if (this.problem == "") { this.compiled += 1; }
+            }
         }
+    }
+
+    // Read the original text twice: the documented grammar supplies the samples, and the screen
+    // or sheet parser checks its own syntax (including matching tag names). Neither loads a module.
+    fun checkSyntax(text: String, file: String, line: Int): String {
+        SourceText source = SourceText.from(text, "<example>." + this.language.id);
+        List<WorkbenchDiagnostic> problems = [];
+        LexedDocument lexed = WorkbenchLexer.lexDocument(this.language, source, problems);
+        CstNode? root = WorkbenchParser.parseDocument(this.language, lexed.tokens, problems);
+        for (problem in problems) {
+            Int at = line + source.getPosition(problem.span.start).line - 1;
+            return "${file}:${at}: example: ${problem.code}: ${problem.message}";
+        }
+        if (root == null) { return "${file}:${line}: example: expected a complete file"; }
+        if (this.language.id == "moss") {
+            MossDiagnosticBag diagnostics = MossDiagnosticBag();
+            mossParse(source, diagnostics);
+            for (error in diagnostics.items) {
+                if (error.isError) {
+                    Int at = line + source.getPosition(error.span.start).line - 1;
+                    return "${file}:${at}: example: ${error.code}: ${error.message}";
+                }
+            }
+        } else {
+            SyntaxTree tree = SyntaxTree.parse(source);
+            for (error in tree.diagnostics) {
+                if (error.severity == FletDiagnosticSeverity.Error) {
+                    return "${file}:${line + error.position.line - 1}: example: ${error.code}: ${error.message}";
+                }
+            }
+            String? dependency = dependencyError(tree, true);
+            if (dependency != null) { return "${file}:${line}: example: " + dependency; }
+        }
+        this.remember(source, root);
+        return "";
     }
 
     fun compileExample(text: String, expected: String?, file: String, line: Int): String {
         String place = "${file}:${line}: example: ";
-        if (this.count > 64 || text.length > 4096) { return place + "at most 64 examples of 4096 characters each"; }
         LoweredDocument doc = lowerDocument(this.language, SourceText.from(text, "<example>"));
         for (problem in doc.diagnostics) {
             Int at = line + doc.source.getPosition(problem.span.start).line - 1;
@@ -90,13 +143,8 @@ export class GrammarExamples {
         for (error in tree.diagnostics) {
             if (error.severity == FletDiagnosticSeverity.Error) { return placed(doc, error, file, line); }
         }
-        for (node in tree.root.descendantsAndSelf()) {
-            if (node is IncludeDeclarationSyntax || node is ImportDeclarationSyntax || node is ForeignImportDeclarationSyntax ||
-                    node is InteropDirectiveSyntax || node is UseDeclarationSyntax || node is ExternBlockSyntax ||
-                    (node is FunctionDeclarationSyntax && (node as FunctionDeclarationSyntax).isExtern())) {
-                return place + "only self-contained examples can be checked (no imports, includes, extensions or externs)";
-            }
-        }
+        String? dependency = dependencyError(tree);
+        if (dependency != null) { return place + dependency; }
         if (this.host == null) {
             FletHost host = FletHost.parse(defaultHostSurfaceText());
             host.takesExtern = false;
@@ -128,6 +176,23 @@ export class GrammarExamples {
         }
         for (child in node.children) { this.remember(source, child.node); }
     }
+}
+
+fun dependencyError(tree: SyntaxTree, screen: Bool = false): String? {
+    for (node in tree.root.descendantsAndSelf()) {
+        // The markup lexer appends `include std.ui as __ui;` at EOF. No source include can start
+        // with a keyword ending at EOF. The screen parser never resolves this synthetic module.
+        if (node is IncludeDeclarationSyntax ui) {
+            if (screen && ui.includeKeyword.span().end() >= tree.text.length() &&
+                    ui.moduleQualifiedName() == "std.ui" && ui.alias?.text == "__ui") { continue; }
+        }
+        if (node is IncludeDeclarationSyntax || node is ImportDeclarationSyntax || node is ForeignImportDeclarationSyntax ||
+                node is InteropDirectiveSyntax || node is UseDeclarationSyntax || node is ExternBlockSyntax ||
+                (node is FunctionDeclarationSyntax && (node as FunctionDeclarationSyntax).isExtern())) {
+            return "only self-contained examples can be checked (no imports, includes, extensions or externs)";
+        }
+    }
+    return null;
 }
 
 fun placed(doc: LoweredDocument, error: Diagnostic, file: String, line: Int): String {

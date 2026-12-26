@@ -115,8 +115,9 @@ fun refused(message: String): Int {
 }
 
 fun exampleSummary(examples: GrammarExamples): String {
-    return counted(examples.count, "example", "examples") + " compiled, " +
-        counted(examples.compared, "output", "outputs") + " checked statically";
+    return counted(examples.compiled, "example", "examples") + " compiled, " +
+        counted(examples.compared, "output", "outputs") + " checked statically, " +
+        counted(examples.syntaxChecked, "example", "examples") + " checked for syntax only";
 }
 
 fun formsOf(language: LanguageDeclaration): List<String> {
@@ -174,7 +175,8 @@ fun model(page: GrammarPage, examples: GrammarExamples, selectors: List<String>)
     putJson(root, "checks", jsonTexts(page.checks));
     putJson(root, "compilerTargets", jsonTexts(targetNames()));
     putJson(root, "undocumented", jsonTexts(page.missing));
-    putJson(root, "examplesCompiled", jsonNumber(examples.count));
+    putJson(root, "examplesCompiled", jsonNumber(examples.compiled));
+    putJson(root, "examplesSyntaxChecked", jsonNumber(examples.syntaxChecked));
     putJson(root, "outputsChecked", jsonNumber(examples.compared));
     return jsonIndented(root, false) + "\n";
 }
@@ -277,7 +279,7 @@ fun markdown(page: GrammarPage, examples: GrammarExamples, selectors: List<Strin
     lines.add("## Targets\n");
     lines.add("Compiler targets: " + code(targetNames().join(", ")) + ". The grammar declares no target restrictions. " +
         "Availability depends on the lowered program and its imports. This page does not check target support.\n");
-    if (examples.count > 0) {
+    if (examples.compiled + examples.syntaxChecked > 0) {
         lines.add(exampleSummary(examples) + ". No example was run.\n");
     }
     return lines.join("\n");

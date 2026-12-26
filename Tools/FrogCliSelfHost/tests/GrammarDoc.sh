@@ -4,7 +4,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 mkdir -p "$2"
 python3 -I - "$1" "$2" "$root" <<'PY'
-import json, os, pathlib, subprocess, sys, tempfile
+import json, os, pathlib, shutil, subprocess, sys, tempfile
 
 frog, work, root = (pathlib.Path(v).resolve() for v in sys.argv[1:])
 folder = pathlib.Path(tempfile.mkdtemp(dir=work))
@@ -36,6 +36,42 @@ for language, sample in [("froglet", "froglet/statements/flet-if.fgram"),
     assert sample in disk["pieces"] and all((bundled / path).is_file() for path in disk["pieces"])
 print("ok   direct reads of the bundled grammar tree")
 
+summary = "0 examples compiled, 0 outputs checked statically, 1 example checked for syntax only"
+for name in ("fletx", "moss"):
+    path = bundled / (name + ".fgram")
+    assert summary in run("doc", path, "--check")
+    assert summary + ". No example was run." in run("doc", path)
+
+# Mutate only copies. Keep the relative includes so the examples exercise the grammar on disk.
+copies = folder / "grammars"
+shutil.copytree(bundled, copies)
+for name, old, new, error in [
+    ("fletx", "{count}</p>", "{count}</span>", "FLET1914"),
+    ("fletx", "{count}", "{count + }", "FLW1002"),
+    ("fletx", "state count = 2;", 'include "missing.flet" as lib;', "only self-contained"),
+    ("moss", "///     padding: space.m", "///     padding space.m", "FLW1002"),
+    ("moss", ":hover", ":hovre", "FLW1002"),
+]:
+    path = copies / (name + ".fgram")
+    source = (bundled / path.name).read_text()
+    assert source.count(old) == 1
+    line = source[:source.index(old)].count("\n") + 1
+    path.write_text(source.replace(old, new))
+    run("doc", path, "--json", "-o", "failed.json", fail=f"{path.name}:{line}: example: {error}")
+    assert not (folder / "failed.json").exists()
+# Even if a local grammar accepts the misspelling, the sheet reader must reject it.
+(copies / "moss.fgram").write_text((bundled / "moss.fgram").read_text().replace(":hover", ":hovre"))
+state = copies / "moss/selectors/moss-state.fgram"
+state.write_text(state.read_text().replace('"hover"', '"hovre"'))
+run("doc", copies / "moss.fgram", fail="moss.fgram:9: example: LF1014")
+state.write_bytes((bundled / "moss/selectors/moss-state.fgram").read_bytes())
+for name in ("fletx", "moss"):
+    path = copies / (name + ".fgram")
+    source = (bundled / path.name).read_text()
+    path.write_text(source.replace("/// ```\nlanguage", "/// ```\n/// ```output\n/// 42\n/// ```\nlanguage"))
+    run("doc", path, fail="a syntax-only example cannot have an output block")
+print("ok   screen and sheet syntax, broken examples, dependencies and forbidden output blocks")
+
 page = run("doc", grammar)
 assert page.startswith("# tally\n")
 assert 'Total = "total" value:Calculation' in page and '"show"' not in page
@@ -47,6 +83,7 @@ assert "1 example compiled, 1 output checked statically" in run("doc", "--check"
 model = json.loads(run("doc", grammar, "--json"))
 assert model["language"] == "tally" and model["extensions"] == [".tally"]
 assert model["examplesCompiled"] == model["outputsChecked"] == 1
+assert model["examplesSyntaxChecked"] == 0
 assert "arithmetic.fgram" in model["pieces"] and model["undocumented"] == []
 assert [(op["priority"], op["fixity"], op["shape"]) for op in model["operators"]] == [(2, "left", '"times"'), (1, "left", '"+"')]
 assert model["operators"][0]["calls"] == ["core.multiply"]
@@ -103,6 +140,11 @@ def write(name, text):
 base = (example / "arithmetic.fgram").read_text()
 source = grammar.read_text()
 write("arithmetic.fgram", base)
+# An id alone never opts a custom grammar out of compilation.
+for name in ("fletx", "moss"):
+    custom = write(name + ".fgram", source.replace("tally", name))
+    result = json.loads(run("doc", custom, "--json"))
+    assert result["examplesCompiled"] == result["outputsChecked"] == 1 and result["examplesSyntaxChecked"] == 0
 changed = write("other.fgram", source.replace("tally", "other").replace("total", "emit")
                 .replace("times", "by").replace("2 + 5 by 8", "1 + 3 by 4").replace("42", "13"))
 other = json.loads(run("doc", changed, "--json"))
@@ -241,6 +283,15 @@ for name in ("froglet", "fletx", "moss"):
     for group in ("forms", "operators"):
         assert page[group] and all(item["doc"].strip() for item in page[group]), (name, group)
     if name == "froglet":
-        assert page["examplesCompiled"] >= 3 and page["outputsChecked"] >= 1
+        assert page["examplesCompiled"] >= 3 and page["outputsChecked"] >= 1 and page["examplesSyntaxChecked"] == 0
+    else:
+        assert page["examplesSyntaxChecked"] == 1 and page["examplesCompiled"] == page["outputsChecked"] == 0
+        forms = by_name(page["forms"])
+        if name == "fletx":
+            assert forms["State"]["example"] == "state count = 2"
+            assert forms["Element"]["example"] == "<p>Items: {count}</p>"
+        else:
+            assert forms["MossTokens"]["example"] == "tokens { space.m: 12px }"
+            assert forms["MossState"]["example"] == ":hover { color: #246 }"
 print("ok   Froglet, Fletx and Moss document every form and operator")
 PY

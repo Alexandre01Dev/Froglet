@@ -37,25 +37,56 @@ rules {
 }
 ````
 
-Each triple-backtick block tagged with the language id is a complete input file. Its lines are joined with `\n`.
-An optional `output` block immediately after it gives the expected lines, including a final newline per line.
-Other language tags are illustrations. A form that occurs in a checked example can show the fragment the parser
+Each checked block is a complete input file. Its lines are joined with `\n`. A plain language id such as `tally`
+requests compilation. An optional `output` block immediately after it gives the expected lines, including a final
+newline per line. The matching `fletx syntax` and `moss syntax` tags request syntax checks only. Blocks for other
+languages are illustrations. A form that occurs in either kind of checked example can show the fragment the parser
 read for it (up to 160 characters). A form without a matching example still shows its shape.
 
 ## What is checked
 
-The workbench lexes, parses, binds and lowers the input. The Froglet parser and bytecode compiler check the result
+No example runs. The two kinds share a limit of 64 examples per reference and 4096 UTF-16 code units per example.
+
+### Compiled examples
+
+With the language id alone, the workbench lexes, parses, binds and lowers the input. The Froglet parser and bytecode compiler check the result
 in memory as one self-contained module in the gradual edition. There is no resolution of imports, package code,
 project extensions or `extern` declarations. A dependency such as a `from` operation that emits an include makes
-an example ineligible. The limits are 64 examples, 4096 UTF-16 code units each before and after lowering.
+an example ineligible. The lowered text also has a limit of 4096 UTF-16 code units.
 
-No program runs. To check `output`, frog must be able to derive every line statically: the entire module must
+To check `output`, frog must be able to derive every line statically: the entire module must
 consist of `print` calls, each with one string literal or one integer expression (`+`, `-`, `*`, parentheses,
 unary minus; each value between −1,000,000 and 1,000,000). It rejects a mismatch and any output it cannot verify.
 Omit the output block to check compilation alone. Project policies beyond the grammar gate, platform availability,
 runtime errors and termination need separate checks on trusted programs.
 
+### Syntax-only examples
+
+The [Fletx](../../FletSelfHost/Bundled/froglet.grammar/fletx.fgram) and
+[Moss](../../FletSelfHost/Bundled/froglet.grammar/moss.fgram) references use these fences:
+
+````text
+/// ```fletx syntax
+/// state count = 2;
+/// var badge = <p>Items: {count}</p>;
+/// ```
+
+/// ```moss syntax
+/// tokens { space.m: 12px }
+/// style card { padding: space.m }
+/// ```
+````
+
+The documented grammar must parse the whole block. The screen parser also checks the original Fletx text,
+including matching tag names. The Moss parser reads the original sheet. Neither check loads dependencies,
+compiles bytecode, checks types or resolves styles. An `output` block is an error here. A plain `fletx` or
+`moss` tag still requests compilation in a grammar with that id, including a custom grammar.
+
 ## Reading the result
+
+Markdown and the `--check` summary give separate counts. In `frog-grammar-doc/1`, `examplesSyntaxChecked`
+counts only the syntax-only blocks, `examplesCompiled` counts only successful compilations, and `outputsChecked`
+counts the compiled examples whose output was verified statically.
 
 The model groups `words` by `use` on the page and keeps `mode` in JSON. It lists `forms`, `operators` (highest
 priority first in each table, equal numbers bind equally), `operations`, `types`, `imports`, `checks` and
