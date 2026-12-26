@@ -1,0 +1,16 @@
+let n = 6;
+let even = 0;
+let odd = 0;
+while n > 0 {
+    if n % 2 == 0 {
+        add n to even;
+    } else {
+        add n to odd;
+    }
+    set n = n - 1;
+}
+show even;
+show odd;
+if even > odd {
+    show even + odd;
+}

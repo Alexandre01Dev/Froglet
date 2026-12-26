@@ -511,14 +511,34 @@ Each defines `math.divide` independently. The result is `2`, `2.5` or a `Fractio
 
 #### Experimental direct construction of compiler nodes
 
-With the self-hosted CLI, `FROG_CORE_TREE=1 frog check --no-cache Examples/modular/translate/example.sums`
-tries to build the entry's syntax tree from its core operations. The experiment covers `core.module`,
-`core.print`, short unsigned decimal integer literals, `core.number`, `core.negate`, `core.add`,
-`core.subtract`, `core.multiply` and `core.divide`. Operations defined in terms of these work too.
-It preserves the generated source and its map, and only uses the new tree if its entire spelling matches.
-Other forms, long integers, installed syntax extensions and noncanonical layouts use the ordinary parser.
-The option is off by default. `Tools/FletSelfHost/tests/grammar_pieces.sh` compares the trees, and
-`Tools/FrogCliSelfHost/tests/CoreSyntax.sh` compares bytecode and diagnostics.
+With the self-hosted CLI, `FROG_CORE_TREE=1` tries to build the entry's syntax tree from its core
+operations. The option is off by default. Try the [countdown example](../Examples/modular/countdown/example.count):
+
+```sh
+frog lower --no-cache Examples/modular/countdown/example.count
+FROG_CORE_TREE=1 frog run --no-cache Examples/modular/countdown/example.count
+```
+
+The loop counts down from six, adding each number to the even or odd sum. It prints `12`, `9`
+and, because the even sum is larger, `21`. Its [grammar](../Examples/modular/countdown/count.fgram)
+uses several of the supported operations. The experiment accepts the following subset of `core`
+and operations defined in terms of it:
+
+- `module`, `statements`, `block` and `print`; `variable` and `constant` with `Int`, `Bool` or an
+  inferred type. Only a typed variable can omit its initializer.
+- Plain ASCII identifiers (excluding Froglet keywords), unsigned decimal integers of up to 18 digits,
+  `number`, `true`, `false`, `negate`, `add`, `subtract`, `multiply`, `divide` and `remainder`.
+- `equal`, `different`, `less`, `lessOrEqual`, `greater`, `greaterOrEqual`, `and`, `or` and `not`.
+- `branch` with or without an alternative, `choose` for conditional values, `loop` (while),
+  `breakLoop` and `continueLoop`.
+  The targets of `assign`, `addTo`, `subtractFrom`, `multiplyBy` and `divideBy` must be plain names.
+
+Lowering still supplies the generated source, diagnostics and source map. The entire tree must match
+the generated spelling, including separators. One unsupported operation, a member or index target,
+a long integer, a preserved layout or installed syntax extensions leave the whole entry to the parser.
+`PIECES_ONLY=direct` selects the strict tree comparisons and fallback checks in
+`Tools/FletSelfHost/tests/grammar_pieces.sh`. `Tools/FrogCliSelfHost/tests/CoreSyntax.sh` compares
+bytecode and diagnostics with the switch off and on, and checks the example's output with Node.js.
 
 ### 3.11 `checks`: shape and type rules
 

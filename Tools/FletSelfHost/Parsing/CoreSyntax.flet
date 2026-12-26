@@ -3,11 +3,17 @@
 // only if its spelling, down to every separator, agrees with that map's generated text.
 import Workbench.CoreForms.{CoreForms, CoreTerm};
 import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.TextTools.{isPlainName};
 import Workbench.LoweredDocument.{LoweredDocument};
+import Syntax.SyntaxFacts.{SyntaxFacts};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
-import Syntax.SyntaxNodes.{CompilationUnitSyntax, StatementSyntax, ExpressionStatementSyntax, ExpressionSyntax, NameExpressionSyntax, CallExpressionSyntax, LiteralExpressionSyntax, ParenthesizedExpressionSyntax, BinaryExpressionSyntax, UnaryExpressionSyntax};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, StatementSyntax, ExpressionStatementSyntax, ExpressionSyntax,
+    NameExpressionSyntax, CallExpressionSyntax, LiteralExpressionSyntax, ParenthesizedExpressionSyntax,
+    BinaryExpressionSyntax, UnaryExpressionSyntax, VariableDeclarationSyntax, TypeReferenceSyntax,
+    AssignmentExpressionSyntax, BlockStatementSyntax, IfStatementSyntax, WhileStatementSyntax,
+    BreakStatementSyntax, ContinueStatementSyntax, IfExpressionSyntax};
 import Text.SourceText.{SourceText};
 import Host.Chars.{codeUnitsOf};
 
@@ -19,17 +25,7 @@ export fun coreSyntax(document: LoweredDocument, source: SourceText): SyntaxTree
     if (term == null || term.name != "core.module" || term.slots.length != 1) { return null; }
     CoreBuilder builder = CoreBuilder();
     List<StatementSyntax> statements = [];
-    for (item in term.slots[0]) {
-        if (item.name != "core.print" || item.slots.length != 1 || item.slots[0].length != 1) { return null; }
-        if (statements.length > 0) { builder.write("\n"); }
-        NameExpressionSyntax target = NameExpressionSyntax(builder.token(SyntaxKind.IdentifierToken, "print"));
-        SyntaxToken open = builder.token(SyntaxKind.OpenParenthesisToken, "(");
-        ExpressionSyntax? value = builder.expression(item.slots[0][0], 0);
-        if (value == null) { return null; }
-        SyntaxToken close = builder.token(SyntaxKind.CloseParenthesisToken, ")");
-        statements.add(ExpressionStatementSyntax(CallExpressionSyntax(target, open, [value], close)));
-        builder.write(";");
-    }
+    if (!builder.statements(term.slots[0], statements, 0)) { return null; }
     if (builder.at != source.length() || builder.parts.join("") != source.toString()) { return null; }
     SyntaxToken end = SyntaxToken(SyntaxKind.EndOfFileToken, builder.at, "");
     return SyntaxTree.fromLoweredRoot(source, CompilationUnitSyntax(statements, end), []);
@@ -44,10 +40,139 @@ class CoreBuilder {
         this.at += text.length;
     }
 
-    fun token(kind: SyntaxKind, text: String): SyntaxToken {
+    fun token(kind: SyntaxKind, text: String, value: Any? = null): SyntaxToken {
         Int start = this.at;
         this.write(text);
-        return SyntaxToken(kind, start, text);
+        return SyntaxToken(kind, start, text, value);
+    }
+
+    // A token leaf can also be quoted text from a template. Never splice it as code.
+    fun identifier(leaf: CoreTerm): SyntaxToken? {
+        if (leaf.name != "token" || !isPlainName(leaf.text) ||
+            SyntaxFacts.getKeywordKind(leaf.text) != SyntaxKind.IdentifierToken) { return null; }
+        return this.token(SyntaxKind.IdentifierToken, leaf.text);
+    }
+
+    fun statements(items: List<CoreTerm>, into: List<StatementSyntax>, depth: Int): Bool {
+        if (depth > 64) { return false; }
+        for (item in items) {
+            if (item.name == "core.statements") {
+                if (item.slots.length != 1 || !this.statements(item.slots[0], into, depth + 1)) { return false; }
+                continue;
+            }
+            if (into.length > 0) { this.write("\n"); }
+            StatementSyntax? node = this.statement(item, depth);
+            if (node == null) { return false; }
+            into.add(node);
+        }
+        return true;
+    }
+
+    fun block(items: List<CoreTerm>, depth: Int): BlockStatementSyntax? {
+        SyntaxToken open = this.token(SyntaxKind.OpenBraceToken, "{");
+        this.write("\n");
+        List<StatementSyntax> body = [];
+        if (!this.statements(items, body, depth + 1)) { return null; }
+        this.write("\n");
+        return BlockStatementSyntax(open, body, this.token(SyntaxKind.CloseBraceToken, "}"));
+    }
+
+    fun statement(item: CoreTerm, depth: Int): StatementSyntax? {
+        if (item.name == "core.block" && item.slots.length == 1) { return this.block(item.slots[0], depth); }
+        if (item.name == "core.breakLoop" && item.slots.length == 0) {
+            SyntaxToken keyword = this.token(SyntaxKind.BreakKeyword, "break");
+            this.write(";");
+            return BreakStatementSyntax(keyword);
+        }
+        if (item.name == "core.continueLoop" && item.slots.length == 0) {
+            SyntaxToken keyword = this.token(SyntaxKind.ContinueKeyword, "continue");
+            this.write(";");
+            return ContinueStatementSyntax(keyword);
+        }
+        if (item.slots.length == 0 || item.slots[0].length != 1) { return null; }
+        if (item.name == "core.branch" || item.name == "core.loop") { return this.control(item, depth); }
+        if (item.name == "core.variable" || item.name == "core.constant") { return this.declaration(item, depth); }
+        if (item.name == "core.print" && item.slots.length == 1) {
+            NameExpressionSyntax target = NameExpressionSyntax(this.token(SyntaxKind.IdentifierToken, "print"));
+            SyntaxToken open = this.token(SyntaxKind.OpenParenthesisToken, "(");
+            ExpressionSyntax? value = this.expression(item.slots[0][0], depth);
+            if (value == null) { return null; }
+            SyntaxToken close = this.token(SyntaxKind.CloseParenthesisToken, ")");
+            this.write(";");
+            return ExpressionStatementSyntax(CallExpressionSyntax(target, open, [value], close));
+        }
+        if (item.slots.length != 2 || item.slots[1].length != 1) { return null; }
+        SyntaxToken? name = this.identifier(item.slots[0][0]);
+        if (name == null) { return null; }
+        this.write(" ");
+        SyntaxToken? op = match (item.name) {
+            "core.assign" => this.token(SyntaxKind.EqualsToken, "="),
+            "core.addTo" => this.token(SyntaxKind.PlusEqualsToken, "+="),
+            "core.subtractFrom" => this.token(SyntaxKind.MinusEqualsToken, "-="),
+            "core.multiplyBy" => this.token(SyntaxKind.StarEqualsToken, "*="),
+            "core.divideBy" => this.token(SyntaxKind.SlashEqualsToken, "/="),
+            _ => null
+        };
+        if (op == null) { return null; }
+        this.write(" ");
+        ExpressionSyntax? right = this.expression(item.slots[1][0], depth);
+        if (right == null) { return null; }
+        this.write(";");
+        return ExpressionStatementSyntax(AssignmentExpressionSyntax(name, op, right));
+    }
+
+    fun declaration(item: CoreTerm, depth: Int): StatementSyntax? {
+        if (item.slots.length != 3 || item.slots[1].length > 1 || item.slots[2].length > 1) { return null; }
+        Bool constant = item.name == "core.constant";
+        if (item.slots[2].length == 0 && (constant || item.slots[1].length == 0)) { return null; }
+        SyntaxToken keyword = if (constant) this.token(SyntaxKind.ConstKeyword, "const") else this.token(SyntaxKind.VarKeyword, "var");
+        this.write(" ");
+        SyntaxToken? name = this.identifier(item.slots[0][0]);
+        if (name == null) { return null; }
+        SyntaxToken? colon = null;
+        TypeReferenceSyntax? type = null;
+        if (item.slots[1].length == 1) {
+            CoreTerm annotation = item.slots[1][0];
+            if (annotation.slots.length != 0 || (annotation.name != "core.Int" && annotation.name != "core.Bool")) { return null; }
+            colon = this.token(SyntaxKind.ColonToken, ":");
+            this.write(" ");
+            type = TypeReferenceSyntax(this.token(SyntaxKind.IdentifierToken, if (annotation.name == "core.Int") "Int" else "Bool"));
+        }
+        SyntaxToken? equals = null;
+        ExpressionSyntax? value = null;
+        if (item.slots[2].length == 1) {
+            this.write(" ");
+            equals = this.token(SyntaxKind.EqualsToken, "=");
+            this.write(" ");
+            value = this.expression(item.slots[2][0], depth);
+            if (value == null) { return null; }
+        }
+        this.write(";");
+        return VariableDeclarationSyntax(keyword, name, colon, type, equals, value);
+    }
+
+    fun control(item: CoreTerm, depth: Int): StatementSyntax? {
+        Bool loop = item.name == "core.loop";
+        if (item.slots.length != (if (loop) 2 else 3)) { return null; }
+        SyntaxToken keyword = if (loop) this.token(SyntaxKind.WhileKeyword, "while") else this.token(SyntaxKind.IfKeyword, "if");
+        // Header delimiters belong to the statement. Only the test's own parentheses form a node.
+        this.write(" (");
+        ExpressionSyntax? test = this.expression(item.slots[0][0], depth);
+        if (test == null) { return null; }
+        this.write(") ");
+        BlockStatementSyntax? body = this.block(item.slots[1], depth);
+        if (body == null) { return null; }
+        if (loop) { return WhileStatementSyntax(keyword, test, body); }
+        SyntaxToken? otherwise = null;
+        BlockStatementSyntax? other = null;
+        if (item.slots[2].length > 0) {
+            this.write(" ");
+            otherwise = this.token(SyntaxKind.ElseKeyword, "else");
+            this.write(" ");
+            other = this.block(item.slots[2], depth);
+            if (other == null) { return null; }
+        }
+        return IfStatementSyntax(keyword, test, body, otherwise, other);
     }
 
     fun integer(leaf: CoreTerm): ExpressionSyntax? {
@@ -58,33 +183,74 @@ class CoreBuilder {
             if (c < 48 || c > 57) { return null; }
             value = value * 10 + (c - 48);
         }
-        Int start = this.at;
-        this.write(leaf.text);
-        return LiteralExpressionSyntax(SyntaxToken(SyntaxKind.NumberToken, start, leaf.text, value));
+        return LiteralExpressionSyntax(this.token(SyntaxKind.NumberToken, leaf.text, value));
+    }
+
+    // Unlike an if statement, an if expression retains both header tokens.
+    fun choice(term: CoreTerm, depth: Int): ExpressionSyntax? {
+        if (term.slots.length != 3 || term.slots[1].length != 1 || term.slots[2].length != 1) { return null; }
+        SyntaxToken keyword = this.token(SyntaxKind.IfKeyword, "if");
+        this.write(" ");
+        SyntaxToken open = this.token(SyntaxKind.OpenParenthesisToken, "(");
+        ExpressionSyntax? test = this.expression(term.slots[0][0], depth + 1);
+        if (test == null) { return null; }
+        SyntaxToken close = this.token(SyntaxKind.CloseParenthesisToken, ")");
+        this.write(" ");
+        ExpressionSyntax? yes = this.expression(term.slots[1][0], depth + 1);
+        if (yes == null) { return null; }
+        this.write(" ");
+        SyntaxToken otherwise = this.token(SyntaxKind.ElseKeyword, "else");
+        this.write(" ");
+        ExpressionSyntax? no = this.expression(term.slots[2][0], depth + 1);
+        if (no == null) { return null; }
+        return IfExpressionSyntax(keyword, open, test, close, yes, otherwise, no);
     }
 
     fun expression(term: CoreTerm, depth: Int): ExpressionSyntax? {
         if (depth > 64) { return null; }
-        if (term.name == "token") { return this.integer(term); }
-        if (term.slots.length < 1 || term.slots[0].length != 1) { return null; }
+        if (term.name == "token") {
+            SyntaxToken? name = this.identifier(term);
+            if (name != null) { return NameExpressionSyntax(name); }
+            return this.integer(term);
+        }
+        if (term.slots.length == 0) {
+            if (term.name == "core.true") { return LiteralExpressionSyntax(this.token(SyntaxKind.TrueKeyword, "true", true)); }
+            if (term.name == "core.false") { return LiteralExpressionSyntax(this.token(SyntaxKind.FalseKeyword, "false", false)); }
+            return null;
+        }
+        if (term.slots[0].length != 1) { return null; }
         if (term.name == "core.number" && term.slots.length == 1) { return this.integer(term.slots[0][0]); }
         SyntaxToken open = this.token(SyntaxKind.OpenParenthesisToken, "(");
         ExpressionSyntax? body = null;
-        if (term.name == "core.negate" && term.slots.length == 1) {
-            SyntaxToken minus = this.token(SyntaxKind.MinusToken, "-");
+        if (term.name == "core.choose") {
+            body = this.choice(term, depth);
+            if (body == null) { return null; }
+        } else if ((term.name == "core.negate" || term.name == "core.not") && term.slots.length == 1) {
+            SyntaxToken prefix = if (term.name == "core.negate") this.token(SyntaxKind.MinusToken, "-") else this.token(SyntaxKind.BangToken, "!");
             ExpressionSyntax? operand = this.expression(term.slots[0][0], depth + 1);
             if (operand == null) { return null; }
-            body = UnaryExpressionSyntax(minus, operand);
+            body = UnaryExpressionSyntax(prefix, operand);
         } else {
             if (term.slots.length != 2 || term.slots[1].length != 1) { return null; }
             ExpressionSyntax? left = this.expression(term.slots[0][0], depth + 1);
             if (left == null) { return null; }
             this.write(" ");
-            SyntaxToken? op = null;
-            if (term.name == "core.add") { op = this.token(SyntaxKind.PlusToken, "+"); }
-            if (term.name == "core.subtract") { op = this.token(SyntaxKind.MinusToken, "-"); }
-            if (term.name == "core.multiply") { op = this.token(SyntaxKind.StarToken, "*"); }
-            if (term.name == "core.divide") { op = this.token(SyntaxKind.SlashToken, "/"); }
+            SyntaxToken? op = match (term.name) {
+                "core.add" => this.token(SyntaxKind.PlusToken, "+"),
+                "core.subtract" => this.token(SyntaxKind.MinusToken, "-"),
+                "core.multiply" => this.token(SyntaxKind.StarToken, "*"),
+                "core.divide" => this.token(SyntaxKind.SlashToken, "/"),
+                "core.remainder" => this.token(SyntaxKind.PercentToken, "%"),
+                "core.equal" => this.token(SyntaxKind.EqualsEqualsToken, "=="),
+                "core.different" => this.token(SyntaxKind.BangEqualsToken, "!="),
+                "core.less" => this.token(SyntaxKind.LessToken, "<"),
+                "core.lessOrEqual" => this.token(SyntaxKind.LessOrEqualsToken, "<="),
+                "core.greater" => this.token(SyntaxKind.GreaterToken, ">"),
+                "core.greaterOrEqual" => this.token(SyntaxKind.GreaterOrEqualsToken, ">="),
+                "core.and" => this.token(SyntaxKind.AmpersandAmpersandToken, "&&"),
+                "core.or" => this.token(SyntaxKind.PipePipeToken, "||"),
+                _ => null
+            };
             if (op == null) { return null; }
             this.write(" ");
             ExpressionSyntax? right = this.expression(term.slots[1][0], depth + 1);
