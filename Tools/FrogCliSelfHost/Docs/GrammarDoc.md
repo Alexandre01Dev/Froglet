@@ -9,6 +9,7 @@ by name. Project `syntax.deny` entries still apply.
 | Command | Result |
 |---|---|
 | `frog doc tally.fgram --check` | Check examples and list every rule or operator missing `///`; exit 1 if any are missing. |
+| `frog doc tally.fgram --run-outputs` | Run examples that have `output` blocks in a restricted VM and compare their output before writing the reference. |
 | `frog doc tally.fgram -o tally.md` | Write the page to a new file. |
 | `frog doc tally.fgram --json` | Print the `frog-grammar-doc/1` model. Add `-o tally.json` to write it to a new file. |
 | `frog doc tally.fgram --output book` | Write `book/index.md` and `book/grammar.json`. Choose a folder where neither file exists. |
@@ -115,7 +116,7 @@ read for it (up to 160 characters). A form without a matching example still show
 
 ## What is checked
 
-No example runs. The two kinds share a limit of 64 examples per reference and 4096 UTF-16 code units per example.
+No example runs by default. The two kinds share a limit of 64 examples per reference and 4096 UTF-16 code units per example.
 
 ### Compiled examples
 
@@ -124,7 +125,7 @@ in memory as one self-contained module in the gradual edition. There is no resol
 project extensions or `extern` declarations. A dependency such as a `from` operation that emits an include makes
 an example ineligible. The lowered text also has a limit of 4096 UTF-16 code units.
 
-To check `output`, frog must be able to derive every line statically: the entire module must
+By default, to check `output`, frog must be able to derive every line statically: the entire module must
 consist of `print` calls with one argument each. A string literal, a small integer expression or a Boolean
 expression is allowed. Integer expressions support `+`, `-`, `*`, `/`, `%`, parentheses and unary minus.
 Every integer, including intermediate results, must be between −1,000,000 and 1,000,000. Divisors must be nonzero.
@@ -132,6 +133,39 @@ Boolean expressions support literals, comparisons of small integers, `!`, `&&` a
 verifiable even with short-circuit evaluation. Frog rejects a mismatch and any output it cannot verify.
 Omit the output block to check compilation alone. Project policies beyond the grammar gate, platform availability,
 runtime errors and termination need separate checks on trusted programs.
+
+### Running examples with expected output
+
+Put these lines immediately above `language` in a copy of [count.fgram](../../../Examples/modular/countdown/count.fgram):
+
+````text
+/// ```count
+/// let n = 3;
+/// while n > 0 { show n; set n = n - 1; }
+/// ```
+/// ```output
+/// 3
+/// 2
+/// 1
+/// ```
+````
+
+Run `frog doc count.fgram --run-outputs -o book`. This mode accepts only `--json` and `--output` (`-o`).
+Plain `doc` and `--check` reject this output because it needs execution. `--declarations` skips examples.
+Catalogues, packages and site generation never opt in.
+
+Each matching example with an `output` block starts a fresh VM. An empty block expects silence.
+Without that block the example only compiles. The VM captures `print(value)` in memory, including each
+final newline. A mismatch, refusal, VM error or exhausted budget stops the command before any reference
+is printed or written. There is no fallback to another runner.
+
+The grammar may use pieces and `core` operations. Kernels, runtime modules and operations `from` a file
+are refused. Only top-level scalar calculations, variables, comparisons, branches, loops and single-argument
+`print` are supported. Constants are integers, booleans, strings or null. An example with addition can only
+use string literals directly in `print`, so no loop can grow a string. There are no functions, collections,
+native members, clock, files, network or other host services. Each example is limited to 16 variables,
+64 constants, 256 bytecode instructions and 4096 executed instructions. The string constants together,
+the expected output and the captured output each have a limit of 4096 UTF-16 code units.
 
 ### Syntax-only examples
 
@@ -159,7 +193,7 @@ compiles bytecode, checks types or resolves styles. An `output` block is an erro
 
 Markdown and the `--check` summary give separate counts. In `frog-grammar-doc/1`, `examplesSyntaxChecked`
 counts only the syntax-only blocks, `examplesCompiled` counts only successful compilations, and `outputsChecked`
-counts the compiled examples whose output was verified statically.
+counts the compiled examples whose output was verified, statically by default or in the VM with `--run-outputs`.
 
 The model groups `words` by `use` on the page and keeps `mode` in JSON. It lists `forms`, `operators` (highest
 priority first in each table, equal numbers bind equally), `operations`, `libraries`, `types`, `imports`, `checks` and

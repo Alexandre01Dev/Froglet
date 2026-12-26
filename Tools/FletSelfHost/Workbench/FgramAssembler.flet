@@ -20,6 +20,8 @@ import Host.FileSystem.{combine, getFullPath, getDirectoryName, getFileName, fil
 export class FgramDetails {
     /// Documentation can describe local calls without resolving the kernel.
     var declarationsOnly: Bool = false;
+    /// Reject external code before looking up a module or asking for a kernel.
+    var selfContained: Bool = false;
     /// A documentation package can only describe files from its own inventory.
     var packagePaths: Set<String>? = null;
     var kernelFile: String = "";
@@ -80,6 +82,7 @@ fun assembleGrammar(reading: FgramReading, grammar: FgramFile, folder: String, e
         details.moduleTexts = Map<String, String>();
         assembler.moduleTexts = details.moduleTexts;
         assembler.packagePaths = details.packagePaths;
+        assembler.selfContained = details.selfContained;
     }
     FgramParts parts = assembler.partsOf(grammar, folder, List<IncludeStep>());
     FgramLanguage? language = grammar.language;
@@ -344,6 +347,7 @@ class NeededName {
 class FgramAssembler {
     var packagePaths: Set<String>? = null;
     var moduleTexts: Map<String, String>? = null;
+    var selfContained: Bool = false;
     var remainingUnits: Int = 524288;
     var checkCount: Int = 0;
     var reading: FgramReading;
@@ -586,7 +590,9 @@ class FgramAssembler {
         FgramParts parts = FgramParts();
         FgramLanguage? language = file.language;
         if (language != null) {
-            if (steps.length > 0 && language.kernel != null) {
+            if (this.selfContained && language.kernel != null) {
+                this.problemAt(file.source, (language.kernel as FgramName).at, "a self-contained grammar cannot use a kernel");
+            } else if (steps.length > 0 && language.kernel != null) {
                 this.problemAt(file.source, (language.kernel as FgramName).at, "a kernel cannot be inherited through extends");
             }
             FgramName? start = language.start;
@@ -596,6 +602,7 @@ class FgramAssembler {
             }
             FgramName? runtime = language.runtime;
             if (runtime != null) {
+                if (this.selfContained) { this.problemAt(file.source, runtime.at, "a self-contained grammar cannot use a runtime module"); }
                 parts.runtime = runtime.text;
                 parts.runtimePath = combine(folder, runtime.text);
             }
@@ -682,6 +689,10 @@ class FgramAssembler {
     /// The file of `from "robot.flet"`.
     fun findModule(module: ModulePart, operation: OperationDeclaration) {
         FgramSource source = operation.source;
+        if (this.selfContained) {
+            this.problemAt(source, module.at, "a self-contained grammar cannot load an operation from a file");
+            return;
+        }
         String path = module.written;
         if (path == "" || path.startsWith("/") || path.contains("\\") || path.contains(":")) {
             this.problemAt(source, module.at, "\"" + path + "\" is not the path of a module, written with / from the folder of this file");

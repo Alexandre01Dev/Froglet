@@ -1,0 +1,107 @@
+// Only compiler-produced, single-module examples with an explicit output fence reach this machine.
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.Instruction.{Instruction};
+import Bytecode.OpCode.{OpCode};
+import Ccmel.BytecodeWriter.{writeBytecode};
+import Hosting.FletHost.{FletHost, NativeFunctionDescriptor};
+import Runtime.FletValue.{FletValue, FletValueKind};
+import Vm.Bytecode.Serialization.FletBytecodeReader.{readBytecode};
+import Vm.Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult, IFletHostModule};
+import Vm.Runtime.Values.{FletRuntimeError};
+
+const outputLimit: Int = 4096;
+
+// Each instruction can push at most one scalar. No frames, collections, handlers or new strings.
+// Add also concatenates strings, so a loaded string in a program with Add must go straight to print.
+fun codeProblem(module: BytecodeModule, surface: FletHost): String {
+    // The compiler registers the built-in Result enum even for an empty program.
+    if (module.sources.length != 1 || module.functions.length != 0 || module.eventHandlers.length != 0 ||
+            module.externs.length != 0 || module.foreignUnits.length != 0 || module.classes.length != 0 ||
+            module.records.length != 0 || module.enums.length > 1) {
+        return "only self-contained top-level statements can run in documentation examples";
+    }
+    if (module.instructions.length > 256 || module.constants.length > 64 || module.globalNames.length > 16) {
+        return "FLET5002: example exceeds 256 instructions, 64 constants or 16 variables";
+    }
+    var characters = 0;
+    for (value in module.constants) {
+        if (value.kind == FletValueKind.String) { characters += value.stringValue.length; }
+        if (value.kind != FletValueKind.Integer && value.kind != FletValueKind.Bool &&
+                value.kind != FletValueKind.String && value.kind != FletValueKind.Null) {
+            return "only Int, Bool, String and null constants can run in documentation examples";
+        }
+    }
+    if (characters > 4096) { return "FLET5002: example constants exceed 4096 characters"; }
+    List<Instruction> code = module.instructions;
+    Bool adds = code.any(item -> item.opCode == OpCode.Add);
+    for (i in 0..code.length) {
+        Instruction item = code[i];
+        OpCode op = item.opCode;
+        if (op == OpCode.LoadConstant) {
+            if (adds && module.constants[item.operand].kind == FletValueKind.String &&
+                    (i + 1 == code.length || code[i + 1].opCode != OpCode.CallNative)) {
+                return "examples with addition can only print string literals directly";
+            }
+            continue;
+        }
+        if (op == OpCode.CheckType && ["Int", "Bool", "String"].contains(module.constants[item.operand].stringValue)) {
+            continue;
+        }
+        if (op == OpCode.CallNative) {
+            if (item.operand2 != 1 || surface.getFunction(item.operand).qualifiedName != "std.print") {
+                return "only print with one argument can be called in documentation examples";
+            }
+            continue;
+        }
+        if (op == OpCode.Jump || op == OpCode.JumpIfFalse) {
+            if (item.operand < 0 || item.operand >= code.length) { return "jump outside the example"; }
+            continue;
+        }
+        if (op == OpCode.Halt || op == OpCode.Pop || op == OpCode.Duplicate || op == OpCode.CopyValue || op == OpCode.LoadGlobal ||
+                op == OpCode.StoreGlobal || op == OpCode.Add || op == OpCode.Subtract || op == OpCode.Multiply ||
+                op == OpCode.Divide || op == OpCode.Remainder || op == OpCode.Negate || op == OpCode.Not ||
+                op == OpCode.Equal || op == OpCode.NotEqual || op == OpCode.Less || op == OpCode.LessOrEqual ||
+                op == OpCode.Greater || op == OpCode.GreaterOrEqual || op == OpCode.ToBoolean) { continue; }
+        return "instruction ${str(op)} is not allowed in documentation examples";
+    }
+    return "";
+}
+
+/// `output.run(module, surface, expected.length)` checks every instruction before capturing print in memory.
+export class GrammarOutput : IFletHostModule {
+    var lines: List<String> = [];
+    var length: Int = 0;
+
+    fun run(module: BytecodeModule, surface: FletHost, expectedLength: Int): String {
+        if (expectedLength > outputLimit) { return "FLET5002: expected output exceeds ${outputLimit} characters"; }
+        String problem = codeProblem(module, surface);
+        if (problem != "") { return problem; }
+        try {
+            FletVirtualMachine machine = FletVirtualMachine(readBytecode(writeBytecode(module, surface)), this);
+            FletExecutionResult result = machine.executeWithBudget(4096);
+            if (result.isSuccess) { return ""; }
+            FletRuntimeError? error = result.error;
+            return if (error == null) "example did not finish" else "${error.code}: ${error.message}";
+        } catch (failure: Error) {
+            return "${failure.code}: ${failure.message}";
+        }
+    }
+
+    // No standard library or host fallback. The VM resolves even the serialized names against this sink.
+    fun resolveFunction(qualifiedName: String): Int { return if (qualifiedName == "std.print") 0 else -1; }
+    fun callFunction(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        if (id != 0 || arguments.length != 1) { return vm.fail("FLETVM04", "Expected print with one argument."); }
+        String line = vm.toDisplayString(arguments[0]) + "\n";
+        if (this.length + line.length > outputLimit) { return vm.fail("FLET5002", "Example output exceeds ${outputLimit} characters."); }
+        this.length += line.length;
+        this.lines.add(line);
+        return null;
+    }
+    fun resolveMember(typeName: String, name: String, isProperty: Bool): Int { return -1; }
+    fun memberMinimumArguments(id: Int): Int { return 0; }
+    fun memberMaximumArguments(id: Int): Int { return 0; }
+    fun memberQualifiedName(id: Int): String { return ""; }
+    fun callMember(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        return vm.fail("FLETVM04", "Native members are unavailable.");
+    }
+}
