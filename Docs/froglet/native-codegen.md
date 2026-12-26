@@ -51,6 +51,12 @@ emitter relies on are checked by `_Static_assert`s in `fletllvm-full-rt.c`.
 
 ## Direct calls and returns (stage 4)
 
+- At a direct self-call with one borrowed integer argument and an integer result, an initial comparison
+  against a constant can settle the result. If the matching branch returns just the argument or a literal
+  integer, the caller uses that value. It evaluates the argument once and keeps the ordinary call and error
+  checks on the other branch. Captures, addressable locals, conversions and dynamic return checks prevent
+  this shortcut. The analysis uses the same facts in a whole module and in each compilation worker.
+
 - Every function has two entries. Its code is the direct entry, `@flcall_<symbol>(ptr %mod, ptr %env, ptr %status,
   i64, i64, ...)`, which takes each argument as two words (the payload, then the kind and auxiliary byte) and returns
   the result the same way, as `{ i64, i64 }`, in registers. The common entry `@<symbol>(ptr %mod, ptr %env, ptr

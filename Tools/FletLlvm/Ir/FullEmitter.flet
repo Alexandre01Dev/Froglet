@@ -4333,6 +4333,47 @@ class FullWriter {
 
     // ── Calls ──────────────────────────────────────────────────────────────────────────────────────────────────
 
+    /// Inline just the side-effect-free return at the start of an integer
+    /// recurrence. The argument has already been evaluated and checked.
+    /// The other edge still makes the complete call with its usual handler.
+    fun recursiveBase(call: String): String? {
+        Int at = this.base;
+        if (this.current < at + 6 || this.checks() || this.resultFloat) { return null; }
+        // An addressable local may need a cell before the first instruction.
+        for (home in this.homes) { if (home != 0) { return null; } }
+        // Use the proven call shape, also available to worker threads. A
+        // borrowed parameter is plain, never assigned and never widened.
+        if (!this.borrowedParam[0] || this.module.functions[this.function].captures.length != 0) { return null; }
+        List<Int> ops = this.module.ops;
+        List<Int> args = this.module.operands;
+        // LoadLocal 0; LoadConstant; compare; JumpIfFalse; load; Return.
+        Int cmp = ops[at + 2];
+        if (ops[at] != 3 || args[at] != 0 || ops[at + 1] != 0 || cmp < 26 || cmp > 29 ||
+            ops[at + 3] != 32 || ops[at + 5] != 56 || args[at + 5] >= 0) { return null; }
+        Constant limit = this.module.constants[args[at + 1]];
+        if (limit.kind != 3) { return null; }
+        String argument = this.entryAt(0).bits;
+        String value = argument;
+        if (ops[at + 4] == 0) {
+            Constant result = this.module.constants[args[at + 4]];
+            if (result.kind != 3) { return null; }
+            value = "${result.intValue}";
+        } else if (ops[at + 4] != 3 || args[at + 4] != 0) { return null; }
+        String predicate = match (cmp) { 26 => "slt", 27 => "sle", 28 => "sgt", _ => "sge" };
+        String test = this.op("icmp ${predicate} i64 ${argument}, ${limit.intValue}");
+        String before = this.block;
+        String recurse = this.freshLabel("recurse");
+        String done = this.freshLabel("baseCase");
+        this.line("br i1 ${test}, label %${done}, label %${recurse}");
+        this.label(recurse);
+        String result = this.op(call);
+        this.checkStatus(false);
+        String success = this.block;
+        this.line("br label %${done}");
+        this.label(done);
+        return this.op("phi i64 [ ${value}, %${before} ], [ ${result}, %${success} ]");
+    }
+
     /// Calls the direct entry of function `id` with the `count` entries at the top, each passed by its words, as its fact
     /// has them (wordTypes), and borrowed for the call; its result takes their place.
     fun emitDirectCall(id: Int, count: Int, kind: Int) {
@@ -4346,6 +4387,13 @@ class FullWriter {
         List<String> types = if (fact == 60) noTexts() else this.wordTypes(fact);
         String type = resultType(types);
         String call = "call ${type} @${this.directSymbol(id)}(ptr %mod, ${if (runsFor) "ptr null, " else ""}ptr %status${args}${this.moreOf(types)})";
+        if (id == this.function && count == 1 && fact == 2 && shape[0] == 2 && !runsFor) {
+            String? value = this.recursiveBase(call);
+            if (value != null) {
+                this.finish(1, this.given(value, fact, kind));
+                return;
+            }
+        }
         var r = "";
         if (type == "void") {
             this.line(call);
