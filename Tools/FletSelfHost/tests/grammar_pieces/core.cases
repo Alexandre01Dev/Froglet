@@ -114,6 +114,7 @@ enum Shape { Point, Box(Int, Int) }
 fun area(s: Shape): Int { return match (s) { Shape.Point => 0, Shape.Box(w, h) => w * h }; }
 print(area(Shape.Box(2, 3))); print(area(Shape.Point));
 %%% case typePattern, Any, isType, asType, asTypeOrNull
+%%% tree
 %%% call core.module(core.variable("a", core.Any, 3), core.match("a", core.arm(core.typePattern(core.Int, "n"), core.print(core.add("n", 1))), core.arm(core.anyPattern, core.print(core.orElse(core.asTypeOrNull("a", core.String), core.text("no"))))), core.print(core.isType("a", core.Int)), core.print(core.asType("a", core.Int)))
 %%% same
 var a: Any = 3;

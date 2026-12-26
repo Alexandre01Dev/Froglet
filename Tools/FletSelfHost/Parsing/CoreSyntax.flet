@@ -6,7 +6,7 @@ import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.TextTools.{isPlainName, splitAt};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.WorkbenchLowerer.{WorkbenchLowerer};
-import Syntax.SyntaxNodes.{ForStatementSyntax, RangeExpressionSyntax, TryStatementSyntax, CatchClauseSyntax,
+import Syntax.SyntaxNodes.{IsExpressionSyntax, CastExpressionSyntax, ForStatementSyntax, RangeExpressionSyntax, TryStatementSyntax, CatchClauseSyntax,
     FinallyClauseSyntax, ThrowStatementSyntax, DeferStatementSyntax};
 import Syntax.SyntaxNodes.{ListExpressionSyntax, MapExpressionSyntax, MapEntrySyntax, IndexExpressionSyntax,
     SliceExpressionSyntax, IndexAssignmentExpressionSyntax, MemberAssignmentExpressionSyntax, ResultPropagationExpressionSyntax};
@@ -798,8 +798,7 @@ class CoreBuilder {
         SyntaxToken? name = null;
         if (term.name == "core.new") {
             type = this.typeNode(term.slots[0][0], depth + 1);
-            // A qualified call has a member-access target, not a single name.
-            if (type == null || type.isNullable() || type.isFunction() || type.pathSegments.length != 1) { return null; }
+            if (type == null || type.isNullable() || type.isFunction() || depth + type.pathSegments.length > 64) { return null; }
             name = type.nameToken;
         } else {
             name = this.identifier(term.slots[0][0]);
@@ -807,6 +806,12 @@ class CoreBuilder {
         // `await(x)` parses as a contextual operator, including for a type named await.
         if (name == null || name.text == "await") { return null; }
         ExpressionSyntax target = NameExpressionSyntax(name);
+        // typeNode already emitted these tokens. A qualified call uses a chain of member accesses.
+        if (type != null && type.pathSegments.length > 1) {
+            for (i in 1..type.pathSegments.length) {
+                target = MemberAccessExpressionSyntax(target, type.dotTokens[i - 1], type.pathSegments[i]);
+            }
+        }
         List<CoreTerm> values = term.slots[1];
         if (variant) {
             if (values.length != 1) { return null; }
@@ -929,6 +934,19 @@ class CoreBuilder {
         } else if (term.name == "core.choose") {
             body = this.choice(term, depth);
             if (body == null) { return null; }
+        } else if (term.name == "core.isType" || term.name == "core.asType" || term.name == "core.asTypeOrNull") {
+            if (term.slots.length != 2 || term.slots[1].length != 1) { return null; }
+            ExpressionSyntax? value = this.expression(term.slots[0][0], depth + 1);
+            if (value == null) { return null; }
+            this.write(" ");
+            Bool test = term.name == "core.isType";
+            SyntaxToken keyword = if (test) this.token(SyntaxKind.IsKeyword, "is") else this.token(SyntaxKind.AsKeyword, "as");
+            SyntaxToken? question = if (term.name == "core.asTypeOrNull") this.token(SyntaxKind.QuestionToken, "?") else null;
+            this.write(" ");
+            TypeReferenceSyntax? type = this.typeNode(term.slots[1][0], depth + 1);
+            if (type == null) { return null; }
+            if (test) { body = IsExpressionSyntax(value, keyword, type); }
+            else { body = CastExpressionSyntax(value, keyword, question, type); }
         } else if ((term.name == "core.negate" || term.name == "core.not") && term.slots.length == 1) {
             SyntaxToken prefix = if (term.name == "core.negate") this.token(SyntaxKind.MinusToken, "-") else this.token(SyntaxKind.BangToken, "!");
             ExpressionSyntax? operand = this.expression(term.slots[0][0], depth + 1);
