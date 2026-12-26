@@ -1184,6 +1184,14 @@ class FullWriter {
         return if (facts == null) 0 else (facts as Facts).flags[ip] % 8;
     }
 
+    /// Direct calls use all six bits. The low bits alone may describe the
+    /// first payload of an enum, which says nothing about errors in the call.
+    fun directCallFlag(): Int {
+        Facts? facts = this.facts;
+        if (facts == null || this.module.ops[this.current] != 33) { return 0; }
+        return (facts as Facts).flags[this.current];
+    }
+
     /// That of an instruction that sets a field or makes the reference one is set through: 1 when the object is of its class,
     /// 2 when it can be null too, and 4 when the field may still have the null it started with, 8 when it does.
     fun fieldFlagAt(ip: Int): Int {
@@ -6857,7 +6865,10 @@ class FullWriter {
         } else {
             r = this.op(call);
         }
-        this.checkStatus(false);
+        Int proof = this.directCallFlag();
+        if (proof != 2 || this.checks()) {
+            this.checkStatus(false);
+        }
         if (fact == 60) {
             VEntry a = this.entryAt(count - 1);
             VEntry same = a.sameAgain();
@@ -6868,8 +6879,7 @@ class FullWriter {
             this.boundBy(same, meet(same.fact(), kind));
             return;
         }
-        Int tags = if (fact >= 64 && fact % 64 == 8 && this.module.ops[this.current] == 33)
-            (this.facts as Facts).flags[this.current] else 0;
+        Int tags = if (fact >= 64 && fact % 64 == 8) proof else 0;
         VEntry result = this.given(r, fact, kind, tags);
         if (id == this.function && this.plainResult) { result.tag = "4"; }
         this.finish(count, result);
@@ -8746,6 +8756,8 @@ class FullWriter {
     /// arguments of a call, or the value a field takes, which a Float field keeps as one.
     fun testGiven(op: Int, op1: Int, op2: Int, given: Int) {
         if (op == 33) {
+            Int proof = this.directCallFlag();
+            if ((proof == 1 || proof == 2) && !this.checks()) { return; }
             this.lendTop(op2);
             this.line("call void @fletllvm_check_given(ptr %mod, i32 ${this.tableRef("f", op1)}, ptr %s0, i32 ${op2}, i64 ${given}, ptr %status)");
             this.checkStatus(false);

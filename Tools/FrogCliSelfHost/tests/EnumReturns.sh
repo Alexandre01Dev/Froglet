@@ -105,6 +105,20 @@ fun nullable(yes: Bool): Result<Any?, String> {
 fun maybe(yes: Bool) {
     match (nullable(yes)) { Ok(x) => { print(x == null); }, Err(s) => { print(s); } }
 }
+// An Int or Bool in the first arm must not suppress the argument check
+// or the status check. The producer can fail before it builds either arm.
+fun guarded(n: Int, unused: Int): Result<Int, String> {
+    if (n < 0) { return Err("negative"); }
+    return Ok(42 / n);
+}
+fun boolArm(n: Int, unused: Int): Result<Bool, String> {
+    if (n < 0) { return Err("negative"); }
+    return Ok(n == 0);
+}
+Any wrong = "wrong";
+try { guarded(1, wrong); } catch (e: Error) { print(e.code); }
+try { boolArm(1, wrong); } catch (e: Error) { print(e.code); }
+try { guarded(0, 7); } catch (e: Error) { print(e.code); }
 show(2, 4);
 show(-7, 9);
 show(3, -2);
@@ -129,6 +143,9 @@ maybe(true);
 maybe(false);
 FLET
 cat > "$work/expected" <<'EXPECTED'
+FLET2005
+FLET2005
+FLET2002
 8 2
 bad -7 3
 bad -2 5
