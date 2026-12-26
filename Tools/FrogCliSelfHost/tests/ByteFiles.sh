@@ -5,7 +5,7 @@ frog=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 d=$(mktemp -d "$2/byte-files.XXXXXX")
 cd "$d"
 export HOME="$PWD" USERPROFILE="$PWD" NO_COLOR=1 FROG_CHECK_KINDS=0 FROG_FLETOBJ=0
-unset FROGLET_MEMORY_QUOTA FROGLET_FAIL_ALLOC_AT FROGLET_FAIL_ONE_IN
+unset FROGLET_MEMORY_QUOTA FROGLET_FAIL_ALLOC_AT FROGLET_FAIL_ALLOC_ONE_IN
 python3 -B - <<'PY'
 from pathlib import Path
 Path("empty").write_bytes(b"")

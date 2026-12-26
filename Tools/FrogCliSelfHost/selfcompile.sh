@@ -43,6 +43,8 @@ if [ "$verify" = 1 ]; then
     # Do not let a previous build or inherited diagnostic flags stand in for the candidate.
     export FROG_NO_CACHE=1
     unset FROG_CHECK_KINDS FROG_CHECK_NATIVE_MODULE FROG_DEV_OPT
+    # Each fault-injection test chooses the exact allocation to fail.
+    unset FROGLET_MEMORY_QUOTA FROGLET_FAIL_ALLOC_AT FROGLET_FAIL_ALLOC_ONE_IN
 fi
 # Windows starts a program by its extension: the self-hosted frog writes <path>.exe there for an -o without one, and
 # the programs built here are named so (a frog of before, without .exe, is still found).

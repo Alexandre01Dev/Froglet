@@ -8,7 +8,7 @@ esac
 frog=$1
 work=$(mktemp -d "$2/streams.XXXXXX")
 export HOME="$work" USERPROFILE="$work" FROG_CHECK_NATIVE_MODULE=1
-unset FROGLET_MEMORY_QUOTA FROGLET_FAIL_ALLOC_AT FROGLET_FAIL_ONE_IN FROG_CHECK_KINDS
+unset FROGLET_MEMORY_QUOTA FROGLET_FAIL_ALLOC_AT FROGLET_FAIL_ALLOC_ONE_IN FROG_CHECK_KINDS
 cat > "$work/bytes.flet" <<'FLET'
 extern "c" fun zeroPrefix(ref data: List<UInt8>, n: UInt64): Void as "bzero"
 extern "c" fun readBlock(fd: Int32, data: List<UInt8>): Int as "read"
