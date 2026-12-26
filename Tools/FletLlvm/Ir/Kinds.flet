@@ -4318,6 +4318,12 @@ export fun layoutWith(tags: List<Int>): Layout {
 
 /// What the emitter takes from Kinds, for a program that is entered by its entry function only.
 export class Facts {
+    /// Kind and type of a live instruction, or the unknown fact (47).
+    fun instructionKind(ip: Int): Int {
+        Int kind = this.kinds[ip] % 64;
+        return if (kind == 0 || kind % 32 == 13) 47 else kind + 64 * this.types[ip];
+    }
+
     /// Of each class, then each record, then each enum (one for all its variants): Kinds.layoutOf.
     var layouts: List<Layout> = [];
     /// For each instruction: 0 when it never runs, else 64 plus the fact, without its index, of what it pushes or

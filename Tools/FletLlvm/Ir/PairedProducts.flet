@@ -1,0 +1,294 @@
+// Fold two matrix-vector traversals into one row loop. The fallback runs
+// the original code, so every guard must precede the first list write.
+import Bytecode.Module.{Module, Function, Parameter, Constant, regionEnd};
+import Ir.Kinds.{Facts};
+
+fun productShape(m: Module, facts: Facts, id: Int, expected: List<Int>): Bool {
+    if (id < 0 || id >= m.functions.length || facts.valued[id]) { return false; }
+    Function f = m.functions[id];
+    List<Int> shape = facts.shapes[id];
+    if (shape.length != expected.length || f.parameters.length + 1 != shape.length ||
+            f.captures.length != 0 || f.capturedLocals.length != 0) { return false; }
+    for (k in 0..shape.length) {
+        if (shape[k] != expected[k]) { return false; }
+        if (k < f.parameters.length && (f.parameters[k].isReference ||
+                (shape[k] == 2 && f.parameterType(k) != "Int"))) { return false; }
+    }
+    return (f.runtimeReturnTypeName ?? f.returnTypeName) == (if (shape[shape.length - 1] == 3) "Float" else "Void");
+}
+
+/// Only straight-line arithmetic on two nonnegative indices below 2^20. A number of
+/// power p is zero or in [2^-p, 2^p]; positive rules out zero. All endpoints are
+/// representable, so rounding cannot enlarge these closed bounds. Reject any operation
+/// that could fail, observe the lists, or produce a non-finite value.
+/// Zero rejects the transformation; otherwise return an estimated size threshold.
+export fun productThreshold(m: Module, facts: Facts, id: Int): Int {
+    if (!productShape(m, facts, id, [2, 2, 3])) { return 0; }
+    Function f = m.functions[id];
+    Int first = f.entryPoint;
+    Int end = regionEnd(m, first);
+    Int base = f.localCount;
+    if (base < 2 || base > 16 || end - first < 4 || end - first > 64 ||
+            m.ops[end - 2] != 0 || m.constants[m.operands[end - 2]].kind != 0 ||
+            m.ops[end - 1] != 56) { return 0; }
+    List<Int> kind = [];
+    List<Int> power = [];
+    List<Bool> positive = [];
+    // Cost estimate only: -1 is known zero, 0 constant, 1 row, 2 column, 3 both.
+    // A constant or single-index coefficient often folds or moves out of a loop.
+    List<Int> axes = [];
+    for (k in 0..(base + end - first)) {
+        kind.add(if (k < 2) 2 else 0);
+        power.add(20);
+        axes.add(if (k < 2) k + 1 else 0);
+        positive.add(false);
+    }
+    var top = base - 1;
+    // Cheap coefficients need larger matrices to offset the extra stores.
+    // Even when the result is constant, a varying divisor needs a check
+    // that may remain in one or both of the original inner loops.
+    Int minimum = 0;
+    for (ip in first..end - 2) {
+        Int op = m.ops[ip];
+        Int a = m.operands[ip];
+        if (facts.kinds[ip] == 0 || m.given.containsKey(ip) ||
+                m.operands2[ip] != (if (op == 35) 1 else 0)) { return 0; }
+        if (op == 0) {
+            Constant c = m.constants[a];
+            top += 1;
+            axes[top] = if (c.kind == 3 && c.intValue == 0) -1 else 0;
+            if (c.kind == 3 && c.intValue >= 0 && c.intValue <= 65535) {
+                kind[top] = 2;
+                power[top] = 16;
+                positive[top] = c.intValue != 0;
+            } else if (c.kind == 4 && (c.text.startsWith("0x3FE") || c.text.startsWith("0x3FF"))) {
+                // Any positive binary64 literal in [0.5, 2).
+                kind[top] = 3;
+                power[top] = 1;
+                positive[top] = true;
+            } else { return 0; }
+        } else if (op == 3 || op == 4) {
+            if (a < 0 || a >= base || (op == 3 && kind[a] == 0) ||
+                    (op == 4 && (a < 2 || top < base))) { return 0; }
+            Int from = if (op == 3) a else top;
+            Int to = if (op == 3) top + 1 else a;
+            if (facts.instructionKind(ip) != kind[from]) { return 0; }
+            kind[to] = kind[from];
+            power[to] = power[from];
+            positive[to] = positive[from];
+            axes[to] = axes[from];
+            top += if (op == 3) 1 else -1;
+            continue;
+        } else if (op == 13 && top >= base && facts.flags[ip] % 8 == 1) {
+            if (m.constants[a].text != (if (kind[top] == 2) "Int" else "Float")) { return 0; }
+        } else if (op == 35 && top >= base && kind[top] == 2 && a >= 0 &&
+                a < m.nativeNames.length && m.nativeNames[a] == "std.Float") {
+            kind[top] = 3;
+        } else if ((op == 17 || op == 19 || op == 20) && top > base) {
+            Int rhs = top;
+            top -= 1;
+            if (kind[top] != kind[rhs]) { return 0; }
+            if (op == 20) {
+                if (kind[top] != 3 || !positive[rhs]) { return 0; }
+                Int cutoff = if (axes[rhs] == 3) 64 else (if (axes[rhs] > 0) 256 else 384);
+                if (minimum == 0 || cutoff < minimum) { minimum = cutoff; }
+            }
+            Int left = axes[top];
+            Int right = axes[rhs];
+            if (op != 17 && (left < 0 || right < 0)) {
+                axes[top] = -1;
+            } else if (left <= 0 || right <= 0) {
+                axes[top] = if (left > right) left else right;
+            } else if (left != right) {
+                axes[top] = 3;
+            }
+            if (op == 17) {
+                power[top] = 1 + (if (power[top] > power[rhs]) power[top] else power[rhs]);
+                positive[top] = positive[top] || positive[rhs];
+            } else {
+                power[top] += power[rhs];
+                positive[top] = positive[top] && positive[rhs];
+            }
+            if (power[top] > (if (kind[top] == 2) 62 else 128)) { return 0; }
+        } else {
+            if (op != 56 || ip != end - 3 || a != -1 || top != base ||
+                    kind[top] != 3 || minimum == 0) { return 0; }
+            return if (axes[top] == 3) 64 else minimum;
+        }
+        if (facts.instructionKind(ip) != kind[top]) { return 0; }
+    }
+    return 0;
+}
+
+/// dst[i] = sum_j coeff(i, j) * src[j], or coeff(j, i) for the transpose.
+/// Check the entire body, including both loop exits, the seeds and the index store.
+fun productCoefficient(m: Module, facts: Facts, id: Int, transpose: Bool): Int {
+    if (!productShape(m, facts, id, [2, 133, 133, 32])) { return -1; }
+    Function f = m.functions[id];
+    Int h = f.entryPoint;
+    if (f.localCount != 6 || regionEnd(m, h) != h + 44 || facts.flags[h + 34] / 8 % 2 != 1) { return -1; }
+    List<Int> a = m.operands;
+    List<Int> code = [0, 13, 4, 3, 3, 26, 32, 0, 13, 4, 0, 13, 4, 3, 3, 26, 32,
+        3, 3, 3, 33, 3, 3, 43, 19, 17, 4, 3, 0, 17, 4, 31, 3, 3, 9, 3, 12, 3, 0, 17, 4, 31, 0, 56];
+    List<Int> args = [a[h], a[h + 1], 3, 3, 0, 0, h + 42, a[h + 7], a[h + 8], 4, a[h], a[h + 1], 5, 5, 0, 0, h + 32,
+        4, if (transpose) 5 else 3, if (transpose) 3 else 5, a[h + 20], 1, 5, 0, 0, 0, 4,
+        5, a[h + 28], 0, 5, h + 13, 2, 3, 0, 4, 0, 3, a[h + 28], 0, 3, h + 3, a[h + 42], -1];
+    for (k in 0..code.length) {
+        Int ip = h + k;
+        if (m.ops[ip] != code[k] || a[ip] != args[k] || m.operands2[ip] != (if (k == 20) 2 else 0) ||
+                facts.kinds[ip] == 0 || m.given.containsKey(ip) || (code[k] == 13 && facts.flags[ip] % 8 != 1)) { return -1; }
+    }
+    Constant zero = m.constants[a[h]];
+    Constant seed = m.constants[a[h + 7]];
+    Constant step = m.constants[a[h + 28]];
+    if (zero.kind != 3 || zero.intValue != 0 || step.kind != 3 || step.intValue != 1 ||
+            seed.kind != 4 || seed.text != "0x0000000000000000" || m.constants[a[h + 42]].kind != 0 ||
+            m.constants[a[h + 1]].text != "Int" || m.constants[a[h + 8]].text != "Float" ||
+            facts.instructionKind(h + 21) != 133 || facts.instructionKind(h + 32) != 133) { return -1; }
+    for (k in [17, 20, 23, 24, 25, 26, 35]) {
+        if (facts.instructionKind(h + k) != 3) { return -1; }
+    }
+    return a[h + 20];
+}
+
+/// Recognize a full wrapper body: A times x, then the transpose times the result.
+/// The emitter checks the calling convention and the availability of the full module.
+export fun pairedCoefficient(m: Module, facts: Facts, caller: Int, h: Int): Int {
+    if (!productShape(m, facts, caller, [2, 133, 133, 133, 32])) { return -1; }
+    List<Int> a = m.operands;
+    List<Int> code = [3, 3, 3, 33, 57, 3, 3, 3, 33, 57, 0, 56];
+    List<Int> args = [0, 1, 2, a[h + 3], 0, 0, 2, 3, a[h + 8], 0, a[h + 10], -1];
+    for (k in 0..code.length) {
+        Int ip = h + k;
+        if (m.ops[ip] != code[k] || a[ip] != args[k] || m.operands2[ip] != (if (code[k] == 33) 3 else 0) ||
+                facts.kinds[ip] == 0 || m.given.containsKey(ip)) { return -1; }
+    }
+    if (m.constants[a[h + 10]].kind != 0) { return -1; }
+    for (native in m.nativeNames) {
+        if (native.startsWith("nativememory.")) { return -1; }
+    }
+    Int id = productCoefficient(m, facts, a[h + 3], false);
+    if (id < 0 || productCoefficient(m, facts, a[h + 8], true) != id) { return -1; }
+    return id;
+}
+
+/// Finish the fast path with a return. The caller emits the pair.original label.
+export fun emitProducts(out: List<String>, coefficient: String, minimum: Int) {
+    // Check counts, disjoint element ranges and |x| < 2^512 by bits before any store.
+    // Unsigned n - minimum <= 2^20 - minimum also excludes negative n.
+    // With coefficients <= 2^128 and n <= 2^20 neither sum can overflow. NaNs,
+    // infinities, extreme values and all possibly failing cases use the original body.
+    // Each row consumes x in order. Only the unfinished suffix of the intermediate
+    // list holds coefficients; every output accumulates rows in the original order.
+    out.add("  %span = sub i64 %p0.0, ${minimum}");
+    out.add("  %range = icmp ule i64 %span, ${1048576 - minimum}");
+    out.add("  br i1 %range, label %pair.check, label %pair.original");
+    out.add("pair.check:");
+    out.add("  %bytes = shl i64 %p0.0, 3");
+    out.add("  %src.cell = inttoptr i64 %p1.0 to ptr");
+    out.add("  %tmp.cell = inttoptr i64 %p2.0 to ptr");
+    out.add("  %dst.cell = inttoptr i64 %p3.0 to ptr");
+    out.add("  %src.len = getelementptr i8, ptr %src.cell, i64 8");
+    out.add("  %tmp.len = getelementptr i8, ptr %tmp.cell, i64 8");
+    out.add("  %dst.len = getelementptr i8, ptr %dst.cell, i64 8");
+    out.add("  %src.n = load i64, ptr %src.len");
+    out.add("  %tmp.n = load i64, ptr %tmp.len");
+    out.add("  %dst.n = load i64, ptr %dst.len");
+    out.add("  %src.ok = icmp uge i64 %src.n, %p0.0");
+    out.add("  %tmp.ok = icmp uge i64 %tmp.n, %p0.0");
+    out.add("  %dst.ok = icmp uge i64 %dst.n, %p0.0");
+    out.add("  %enough2 = and i1 %src.ok, %tmp.ok");
+    out.add("  %enough = and i1 %enough2, %dst.ok");
+    out.add("  br i1 %enough, label %pair.alias, label %pair.original");
+    out.add("pair.alias:");
+    out.add("  %src.buf = getelementptr i8, ptr %src.cell, i64 24");
+    out.add("  %tmp.buf = getelementptr i8, ptr %tmp.cell, i64 24");
+    out.add("  %dst.buf = getelementptr i8, ptr %dst.cell, i64 24");
+    out.add("  %src = load ptr, ptr %src.buf");
+    out.add("  %tmp.data = load ptr, ptr %tmp.buf");
+    out.add("  %dst = load ptr, ptr %dst.buf");
+    out.add("  %src.end = getelementptr double, ptr %src, i64 %p0.0");
+    out.add("  %tmp.end = getelementptr double, ptr %tmp.data, i64 %p0.0");
+    out.add("  %dst.end = getelementptr double, ptr %dst, i64 %p0.0");
+    out.add("  %st = icmp ule ptr %src.end, %tmp.data");
+    out.add("  %ts = icmp ule ptr %tmp.end, %src");
+    out.add("  %sd = icmp ule ptr %src.end, %dst");
+    out.add("  %ds = icmp ule ptr %dst.end, %src");
+    out.add("  %td = icmp ule ptr %tmp.end, %dst");
+    out.add("  %dt = icmp ule ptr %dst.end, %tmp.data");
+    out.add("  %st.ok = or i1 %st, %ts");
+    out.add("  %sd.ok = or i1 %sd, %ds");
+    out.add("  %td.ok = or i1 %td, %dt");
+    out.add("  %distinct2 = and i1 %st.ok, %sd.ok");
+    out.add("  %distinct = and i1 %distinct2, %td.ok");
+    out.add("  br i1 %distinct, label %pair.scan, label %pair.original");
+    out.add("pair.scan:");
+    out.add("  %pos = phi i64 [0, %pair.alias], [%more, %pair.next]");
+    out.add("  %check.at = getelementptr double, ptr %src, i64 %pos");
+    out.add("  %raw = load i64, ptr %check.at");
+    out.add("  %mag = and i64 %raw, 9223372036854775807");
+    out.add("  %small = icmp ult i64 %mag, 6913025428013711360");
+    out.add("  br i1 %small, label %pair.next, label %pair.original");
+    out.add("pair.next:");
+    out.add("  %more = add i64 %pos, 1");
+    out.add("  %scanned = icmp eq i64 %more, %p0.0");
+    out.add("  br i1 %scanned, label %pair.zero, label %pair.scan");
+    out.add("pair.zero:");
+    out.add("  call void @llvm.memset.p0.i64(ptr %dst, i8 0, i64 %bytes, i1 false)");
+    out.add("  br label %pair.row");
+    out.add("pair.row:");
+    out.add("  %i = phi i64 [0, %pair.zero], [%inext, %pair.store]");
+    out.add("  br label %pair.dot");
+    out.add("pair.dot:");
+    out.add("  %j = phi i64 [0, %pair.row], [%jnext, %pair.advance]");
+    out.add("  %acc = phi double [0.0, %pair.row], [%sum, %pair.advance]");
+    out.add("  %a = call double @${coefficient}(ptr %mod, ptr %status, i64 %i, i64 %j)");
+    out.add("  %x.at = getelementptr double, ptr %src, i64 %j");
+    out.add("  %x = load double, ptr %x.at");
+    out.add("  %ax = fmul double %a, %x");
+    out.add("  %sum = fadd double %acc, %ax");
+    out.add("  %unused = icmp uge i64 %j, %i");
+    out.add("  br i1 %unused, label %pair.cache, label %pair.advance");
+    out.add("pair.cache:");
+    out.add("  %cache.at = getelementptr double, ptr %tmp.data, i64 %j");
+    out.add("  store double %a, ptr %cache.at");
+    out.add("  br label %pair.advance");
+    out.add("pair.advance:");
+    out.add("  %jnext = add i64 %j, 1");
+    out.add("  %dot.done = icmp eq i64 %jnext, %p0.0");
+    out.add("  br i1 %dot.done, label %pair.split, label %pair.dot");
+    out.add("pair.split:");
+    out.add("  %first = icmp eq i64 %i, 0");
+    out.add("  br i1 %first, label %pair.tail, label %pair.prefix");
+    out.add("pair.prefix:");
+    out.add("  %u = phi i64 [0, %pair.split], [%unext, %pair.prefix]");
+    out.add("  %b = call double @${coefficient}(ptr %mod, ptr %status, i64 %i, i64 %u)");
+    out.add("  %left = getelementptr double, ptr %dst, i64 %u");
+    out.add("  %old = load double, ptr %left");
+    out.add("  %by = fmul double %b, %sum");
+    out.add("  %add = fadd double %old, %by");
+    out.add("  store double %add, ptr %left");
+    out.add("  %unext = add i64 %u, 1");
+    out.add("  %prefix.done = icmp eq i64 %unext, %i");
+    out.add("  br i1 %prefix.done, label %pair.tail, label %pair.prefix");
+    out.add("pair.tail:");
+    out.add("  %v = phi i64 [%i, %pair.split], [%i, %pair.prefix], [%vnext, %pair.tail]");
+    out.add("  %saved = getelementptr double, ptr %tmp.data, i64 %v");
+    out.add("  %c = load double, ptr %saved");
+    out.add("  %right = getelementptr double, ptr %dst, i64 %v");
+    out.add("  %before = load double, ptr %right");
+    out.add("  %cy = fmul double %c, %sum");
+    out.add("  %plus = fadd double %before, %cy");
+    out.add("  store double %plus, ptr %right");
+    out.add("  %vnext = add i64 %v, 1");
+    out.add("  %tail.done = icmp eq i64 %vnext, %p0.0");
+    out.add("  br i1 %tail.done, label %pair.store, label %pair.tail");
+    out.add("pair.store:");
+    out.add("  %y = getelementptr double, ptr %tmp.data, i64 %i");
+    out.add("  store double %sum, ptr %y");
+    out.add("  %inext = add i64 %i, 1");
+    out.add("  %done = icmp eq i64 %inext, %p0.0");
+    out.add("  br i1 %done, label %pair.end, label %pair.row");
+    out.add("pair.end:");
+    out.add("  ret void");
+}

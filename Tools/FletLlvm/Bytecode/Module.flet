@@ -67,6 +67,12 @@ export class Function {
         this.captureCount = captureCount;
     }
 
+    /// The runtime type takes precedence over the source spelling.
+    fun parameterType(index: Int): String? {
+        Parameter p = this.parameters[index];
+        return p.runtimeTypeName ?? p.typeName;
+    }
+
     /// The type the file declares for a local slot, or null.
     fun declaredLocalType(slot: Int): String? {
         for (k in 0..this.localTypeSlots.length) {
@@ -855,4 +861,15 @@ fun readLocalTypes(module: Module, source: ByteSource) {
             }
         }
     }
+}
+
+/// The next function entry after start, or the end of the module.
+export fun regionEnd(module: Module, start: Int): Int {
+    var end = module.ops.length;
+    for (f in module.functions) {
+        if (f.entryPoint > start && f.entryPoint < end) {
+            end = f.entryPoint;
+        }
+    }
+    return end;
 }
