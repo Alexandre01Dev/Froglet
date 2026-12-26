@@ -1,0 +1,261 @@
+/// Pin the interface when constructing a function: `var b = kernel.Builder(1, "Int");`.
+export const API_VERSION = 1;
+
+/// A branch target owned by one function. Example: `var done = b.label(); b.jump(done); b.mark(done);`.
+export class Label {}
+
+/// A typed slot owned by one function. Example: `var flag = b.local("Bool"); b.load(flag);`.
+export class Local {}
+
+record Instruction { op: String, arg: Int, region: String }
+
+fun kindOf(name: String): String {
+    if (name == "Int") { return "I"; }
+    if (name == "Bool") { return "B"; }
+    throw Error("BuilderType", "Expected Int or Bool.");
+}
+
+fun append(code: List<Instruction>, regions: List<String>, op: String, arg: Int) {
+    if (code.length >= 256) { throw Error("BuilderLimit", "At most 256 instructions."); }
+    code.add(Instruction(op: op, arg: arg, region: regions[regions.length - 1]));
+}
+
+// Check identity against the issuing function, even when two handles have the same ordinal.
+fun labelIndex(labels: List<Label>, target: Label): Int {
+    for (i in 0..labels.length) {
+        if (labels[i] == target) { return i; }
+    }
+    throw Error("BuilderLabel", "Label does not belong to this function.");
+}
+
+fun localIndex(locals: List<Local>, slot: Local): Int {
+    for (i in 0..locals.length) {
+        if (locals[i] == slot) { return i; }
+    }
+    throw Error("BuilderLocal", "Local does not belong to this function.");
+}
+
+/// Build one function of an Int. Example: `var b = kernel.Builder(1, "Int"); b.input(); b.ret(); print(b.source());`.
+export class Builder {
+    private var resultKind: String;
+    private var code: List<Instruction> = [];
+    private var labels: List<Label> = [];
+    private var targets: List<Int> = [];
+    private var locals: List<Local> = [];
+    private var kinds: List<String> = [];
+    private var regions: List<String>;
+    private var serial: Int = 0;
+
+    init(version: Int, resultType: String) {
+        if (version != API_VERSION) { throw Error("BuilderVersion", "Expected froglet.kernel.builder/1."); }
+        this.resultKind = kindOf(resultType);
+        this.regions = ["/"];
+    }
+
+    /// Reserve a forward or backward target: `var again = b.label();`.
+    fun label(): Label {
+        if (this.labels.length >= 64) { throw Error("BuilderLimit", "At most 64 labels."); }
+        Label target = Label();
+        this.labels.add(target);
+        this.targets.add(-1);
+        return target;
+    }
+
+    /// Bind a target at the current position: `b.mark(again);`.
+    fun mark(target: Label) {
+        Int index = labelIndex(this.labels, target);
+        if (this.targets[index] != -1) { throw Error("BuilderLabel", "Duplicate label definition."); }
+        append(this.code, this.regions, "mark", index);
+        this.targets[index] = this.code.length - 1;
+    }
+
+    /// Allocate a zero or false initialized slot: `var count = b.local("Int");`.
+    fun local(typeName: String): Local {
+        if (this.locals.length >= 32) { throw Error("BuilderLimit", "At most 32 locals."); }
+        this.kinds.add(kindOf(typeName));
+        Local slot = Local();
+        this.locals.add(slot);
+        return slot;
+    }
+
+    /// Push the function argument: `b.input();`.
+    fun input() { append(this.code, this.regions, "input", 0); }
+
+    /// Push a signed 32-bit literal: `b.integer(-1);`.
+    fun integer(value: Int) {
+        if (value < -2147483648 || value > 2147483647) {
+            throw Error("BuilderLimit", "Expected a signed 32-bit integer.");
+        }
+        append(this.code, this.regions, "integer", value);
+    }
+
+    /// Push a truth value: `b.boolean(false);`.
+    fun boolean(value: Bool) { append(this.code, this.regions, "boolean", if (value) 1 else 0); }
+
+    /// Push a local's current value: `b.load(count);`.
+    fun load(slot: Local) { append(this.code, this.regions, "load", localIndex(this.locals, slot)); }
+
+    /// Pop into a local: `b.store(count);`.
+    fun store(slot: Local) { append(this.code, this.regions, "store", localIndex(this.locals, slot)); }
+
+    /// Add two Int values: `b.input(); b.integer(1); b.add();`.
+    fun add() { append(this.code, this.regions, "add", 0); }
+
+    /// Compare two Int values in push order: `b.input(); b.integer(0); b.less();`.
+    fun less() { append(this.code, this.regions, "less", 0); }
+
+    /// Branch unconditionally: `b.jump(again);`.
+    fun jump(target: Label) { append(this.code, this.regions, "jump", labelIndex(this.labels, target)); }
+
+    /// Pop a Bool and take the branch when false: `b.jumpIfFalse(done);`.
+    fun jumpIfFalse(target: Label) { append(this.code, this.regions, "branch", labelIndex(this.labels, target)); }
+
+    /// Start a region entered only by fall-through: `b.beginProtected();`.
+    fun beginProtected() {
+        if (this.serial >= 32) { throw Error("BuilderLimit", "At most 32 protected regions."); }
+        this.serial += 1;
+        this.regions.add(this.regions[this.regions.length - 1] + "${this.serial}/");
+    }
+
+    /// Close the innermost region: `b.endProtected();`.
+    fun endProtected() {
+        if (this.regions.length == 1) { throw Error("BuilderRegion", "No protected region to close."); }
+        this.regions.pop();
+    }
+
+    /// Return the only value on the stack: `b.integer(42); b.ret();`.
+    fun ret() { append(this.code, this.regions, "return", 0); }
+
+    /// Verify without emitting source: `b.verify();`.
+    fun verify() {
+        verifyGraph(this.code, this.targets, this.kinds, this.resultKind, this.regions.length);
+    }
+
+    /// Verify again and produce a complete Froglet module: `print(b.source());`.
+    fun source(): String {
+        List<String> states = verifyGraph(this.code, this.targets, this.kinds, this.resultKind, this.regions.length);
+        return writeModule(this.code, this.targets, this.kinds, this.resultKind, states);
+    }
+}
+
+fun problem(code: String, pc: Int, detail: String): Error {
+    return Error(code, "Instruction ${pc}: " + detail);
+}
+
+// One character per stack slot, bottom first. Strings keep predecessor states immutable.
+fun consume(stack: String, suffix: String, pc: Int): String {
+    if (stack.length < suffix.length) { throw problem("BuilderStack", pc, "Stack underflow."); }
+    if (!stack.endsWith(suffix)) { throw problem("BuilderType", pc, "Expected stack suffix " + suffix + "."); }
+    return stack.substring(0, stack.length - suffix.length);
+}
+
+fun joinState(states: List<String>, pending: List<Int>, pc: Int, stack: String) {
+    if (pc >= states.length) { throw problem("BuilderFlow", pc, "Fall-through past the function."); }
+    if (stack.length > 32) { throw problem("BuilderLimit", pc, "At most 32 stack slots."); }
+    if (states[pc] == "?") {
+        states[pc] = stack;
+        pending.add(pc);
+    } else if (states[pc] != stack) {
+        throw problem("BuilderJoin", pc, "Incompatible stacks [${states[pc]}] and [${stack}].");
+    }
+}
+
+fun verifyGraph(code: List<Instruction>, targets: List<Int>, kinds: List<String>, resultKind: String, depth: Int): List<String> {
+    if (depth != 1) { throw Error("BuilderRegion", "Unclosed protected region."); }
+    for (target in targets) {
+        if (target < 0 || target >= code.length) { throw Error("BuilderLabel", "Undefined label."); }
+    }
+    List<String> states = [];
+    for (ins in code) { states.add("?"); }
+    List<Int> pending = [];
+    joinState(states, pending, 0, "");
+    Bool returned = false;
+    Int cursor = 0;
+    while (cursor < pending.length) {
+        Int pc = pending[cursor];
+        cursor += 1;
+        Instruction ins = code[pc];
+        String op = ins.op;
+        String stack = states[pc];
+        if (op == "return") {
+            if (consume(stack, resultKind, pc) != "") { throw problem("BuilderStack", pc, "Extra return operands."); }
+            returned = true;
+            continue;
+        }
+        if (op == "jump" || op == "branch") {
+            if (op == "branch") { stack = consume(stack, "B", pc); }
+            Int dest = targets[ins.arg];
+            // Delimit each unique region id so /1/ and /10/ cannot share a boundary.
+            if (!ins.region.startsWith(code[dest].region)) {
+                throw problem("BuilderRegion", pc, "Jump into a protected region.");
+            }
+            joinState(states, pending, dest, stack);
+            if (op == "jump") { continue; }
+        } else if (op == "input" || op == "integer") { stack += "I"; }
+        else if (op == "boolean") { stack += "B"; }
+        else if (op == "load") { stack += kinds[ins.arg]; }
+        else if (op == "store") { stack = consume(stack, kinds[ins.arg], pc); }
+        else if (op == "add") { stack = consume(stack, "II", pc) + "I"; }
+        else if (op == "less") { stack = consume(stack, "II", pc) + "B"; }
+        else if (op != "mark") { throw problem("BuilderFlow", pc, "Unknown instruction."); }
+        joinState(states, pending, pc + 1, stack);
+    }
+    for (i in 0..states.length) {
+        if (states[i] == "?") { throw problem("BuilderFlow", i, "Unreachable instruction."); }
+    }
+    if (!returned) { throw Error("BuilderFlow", "No reachable return."); }
+    return states;
+}
+
+fun declaration(kind: String, name: String): String {
+    if (kind == "I") { return "    Int " + name + " = 0;"; }
+    return "    Bool " + name + " = false;";
+}
+
+// Each verified stack position has a statically typed variable for each kind used there.
+fun writeModule(code: List<Instruction>, targets: List<Int>, kinds: List<String>, resultKind: String, states: List<String>): String {
+    String resultType = if (resultKind == "I") "Int" else "Bool";
+    List<String> lines = ["export fun built(arg: Int): " + resultType + " {", "    Int pc = 0;"];
+    for (i in 0..kinds.length) { lines.add(declaration(kinds[i], "v${i}")); }
+    Map<String, Bool> declared = {};
+    for (stack in states) {
+        if (stack.length > 0) {
+            Int top = stack.length - 1;
+            String kind = stack.substring(top, 1);
+            String name = kind + "${top}";
+            if (!declared.containsKey(name)) {
+                lines.add(declaration(kind, name));
+                declared[name] = true;
+            }
+        }
+    }
+    lines.add("    while (pc >= 0) {");
+    for (i in 0..code.length) {
+        Instruction ins = code[i];
+        String op = ins.op;
+        Int a = ins.arg;
+        Int n = states[i].length;
+        Int next = i + 1;
+        String step = "pc = ${next};";
+        String body = "";
+        if (op == "input") { body = "I${n} = arg; "; }
+        else if (op == "integer") { body = "I${n} = ${a}; "; }
+        else if (op == "boolean") { body = "B${n} = " + (if (a == 1) "true" else "false") + "; "; }
+        else if (op == "load") { body = kinds[a] + "${n} = v${a}; "; }
+        else if (op == "store") { body = "v${a} = " + kinds[a] + "${n - 1}; "; }
+        else if (op == "add") { body = "I${n - 2} = I${n - 2} + I${n - 1}; "; }
+        else if (op == "less") { body = "B${n - 2} = I${n - 2} < I${n - 1}; "; }
+        else if (op == "jump") { step = "pc = ${targets[a]};"; }
+        else if (op == "branch") { step = "pc = if (B${n - 1}) ${next} else ${targets[a]};"; }
+        else if (op == "return") {
+            lines.add("        if (pc == ${i}) { return " + resultKind + "0; }");
+            continue;
+        }
+        else if (op != "mark") { throw problem("BuilderFlow", i, "Missing instruction translation."); }
+        lines.add("        if (pc == ${i}) { " + body + step + " continue; }");
+    }
+    lines.add("    }");
+    lines.add("    throw \"Invalid program counter.\";");
+    lines.add("}");
+    return lines.join("\n") + "\n";
+}
