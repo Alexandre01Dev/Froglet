@@ -1,7 +1,7 @@
 // Port of Froglet/Text/SourceText.cs.
 //
 // C# reads a character with `_text[index]`; a Froglet String has no indexing and no character codes (GAPS.md §1),
-// so a SourceText keeps the UTF-16 code units of its text beside it (`codes`), computed once from the UTF-8 bytes.
+// so a SourceText caches the UTF-16 code units of its text beside it (`codes`).
 // `charAt(index)` is the C# indexer; `charText(index)` is the one-character String C# gets from `_text[index]`.
 import Text.TextSpan.{TextSpan};
 import Text.TextPosition.{TextPosition};
@@ -47,7 +47,7 @@ export class SourceText {
 
     /// The same characters followed by `suffix`, the lines of this text kept.
     fun append(suffix: String): SourceText {
-        List<Int> joined = this.codes[:];
+        List<Int> joined = this.codeUnits()[:];
         for (code in codeUnitsOf(suffix)) {
             joined.add(code);
         }
@@ -195,7 +195,7 @@ export class SourceText {
     var appendedAt: Int? = null;
 
     fun length(): Int {
-        return this.codes.length;
+        return this.text.length;
     }
 
     /// Number of lines, counting a trailing newline as opening one more.
@@ -217,10 +217,11 @@ export class SourceText {
             throw Error("ArgumentOutOfRange", "Specified argument was out of the range of valid values. (Parameter 'lineIndex')");
         }
         Int end = if (lineIndex + 1 < this.lineStarts.length) this.lineStarts[lineIndex + 1] else this.length();
-        if (end > this.lineStarts[lineIndex] && end <= this.length() && end > 0 && this.codes[end - 1] == 10) {
+        List<Int> units = this.codeUnits();
+        if (end > this.lineStarts[lineIndex] && end <= this.length() && end > 0 && units[end - 1] == 10) {
             end -= 1;
         }
-        if (end > this.lineStarts[lineIndex] && end > 0 && this.codes[end - 1] == 13) {
+        if (end > this.lineStarts[lineIndex] && end > 0 && units[end - 1] == 13) {
             end -= 1;
         }
         return end;
@@ -228,12 +229,24 @@ export class SourceText {
 
     /// The C# indexer `this[int index]`: the UTF-16 code unit at index.
     fun charAt(index: Int): Int {
-        return this.codes[index];
+        return this.codeUnits()[index];
     }
 
     /// The code units themselves, for a reader that walks many of them (the lexer): one call instead of one per unit.
     fun codeUnits(): List<Int> {
+        if (this.codes.length == 0 && this.text.length != 0) {
+            this.codes = codeUnitsOf(this.text);
+        }
         return this.codes;
+    }
+
+    /// Once the lexer is done, positions and spans still use the original line
+    /// index. Let a later diagnostic rebuild only the file it needs. Never clear
+    /// the shared buffer: a lexer or open editor document may still own it.
+    fun releaseCodeUnits() {
+        if (this.codes.length >= 4096 && this.codes.length == this.text.length) {
+            this.codes = List<Int>();
+        }
     }
 
     /// `_text[index].ToString()`: the code unit at index as a one-character String.
