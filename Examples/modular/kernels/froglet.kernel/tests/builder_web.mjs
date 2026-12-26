@@ -38,9 +38,9 @@ const status = parts.pop();
 assert.equal(status, "builder checks passed");
 console.log(status);
 const expressions = parts.splice(modules.length);
-assert.equal(expressions.length, 6);
-const [twice, before, literal, checked, branch, guarded] = expressions;
-for (const direct of [twice, before, literal, checked]) {
+assert.equal(expressions.length, 9);
+const [twice, before, literal, checked, branch, guarded, mixed, eight, constant] = expressions;
+for (const direct of [twice, before, literal, checked, mixed, eight, constant]) {
     assert.doesNotMatch(direct, /\b(pc|while)\b/);
 }
 for (const full of [branch, guarded]) { assert.match(full, /while \(pc >= 0\)/); }
@@ -69,6 +69,11 @@ List<Int> calls = [];
 Int doubled = ${twice}(next(calls));
 assert(doubled == 42 && calls.length == 1, "evaluate a repeated input once");
 assert(${literal}(next(calls)) == -2147483648 && calls.length == 2, "evaluate an unused argument once");
+List<Int> orderedCalls = [];
+Bool mixedResult = ${mixed}(next(orderedCalls), next(orderedCalls) < 0, next(orderedCalls));
+assert(mixedResult && orderedCalls.length == 3, "typed arguments run once from left to right, even when unused");
+assert(${eight}(1, 2, 3, 4, 5, 6, 7, 8) == 8, "last argument");
+assert(${constant}(), "no arguments");
 var positive = ${before};
 assert(positive(1) && !positive(-1), "load before store and compare in push order");
 var ordered = ${checked};

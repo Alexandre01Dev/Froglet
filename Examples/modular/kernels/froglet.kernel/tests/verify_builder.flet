@@ -511,6 +511,15 @@ fun expressions() {
     guarded.beginTry(); guarded.input(); guarded.throwError();
     guarded.beginCatch(); guarded.integer(2); guarded.add(); guarded.endTry(); guarded.ret();
     printModule(guarded.expression());
+    var mixed = kernel.Builder(1, "Bool", ["Int", "Bool", "Int"]);
+    mixed.argument(0); mixed.argument(0); mixed.add(); mixed.argument(2); mixed.less(); mixed.ret();
+    printModule(mixed.expression());
+    var eight = kernel.Builder(1, "Int", ["Int", "Int", "Int", "Int", "Int", "Int", "Int", "Int"]);
+    eight.argument(7); eight.ret();
+    printModule(eight.expression());
+    var constant = kernel.Builder(1, "Bool", []);
+    constant.boolean(true); constant.ret();
+    printModule(constant.expression());
 }
 
 assert(kernel.API_VERSION == 1, "builder API");
