@@ -148,6 +148,43 @@ payload from that slot on entry, preserving the full integer without
 parsing the message. Units without error instructions retain their previous
 source and function signatures.
 
+## Read a verified unit
+
+`graphs()` on any builder verifies the entire unit and returns a fresh
+`List<Graph>` in declaration order, starting with the entry. Each graph
+contains `parameters` (for example `"BI"`), `result` (`"B"` or `"I"`),
+`locals` (one such letter per slot), `targets` and `steps`. All indices
+are zero-based. The lists are detached: edits to one snapshot cannot
+affect the builder or another snapshot. A consumer that modifies a copy
+is responsible for verifying its changes.
+
+```flet
+var unit = b.graphs();
+var entry = unit[0];
+for (step in entry.steps) {
+    if (step.op == "branch" || step.op == "jump") {
+        print("target instruction", entry.targets[step.arg]);
+    }
+}
+```
+
+Each `Step` preserves the internal `op` and `arg`:
+
+| `op` | `arg` |
+| --- | --- |
+| `input` | Parameter index |
+| `integer`, `boolean` | Signed literal or 0/1 |
+| `load`, `store` | Local index |
+| `jump`, `branch`, `mark` | Label index in reservation order; `targets[arg]` is the index of its `mark` instruction. `branch` jumps on false. |
+| `call` | Function index in the unit |
+| `add`, `less`, `return`, `throw` | 0 |
+| `try` | Handler index in opening order |
+
+Version 1 omits region paths and handler intervals. `beginCatch()` and
+`endTry()` are delimiters without their own steps. A backend using only
+these snapshots should reject units containing `try` or `throw` before
+emission. `source()` uses the builder's internal handler table.
+
 ## Instruction and verification rules
 
 | Method | Effect |

@@ -7,6 +7,14 @@ export class Label {}
 /// A typed slot owned by one function. Example: `var flag = b.local("Bool"); b.load(flag);`.
 export class Local {}
 
+/// One verified instruction. Example: `var op = b.graphs()[0].steps[0].op;`.
+export record Step { op: String, arg: Int }
+
+/// A detached function snapshot. Example: `var entry = b.graphs()[0]; print(entry.parameters, entry.result);`.
+export record Graph {
+    parameters: String, result: String, locals: List<String>, targets: List<Int>, steps: List<Step>
+}
+
 record Instruction { op: String, arg: Int, region: String }
 
 // Half-open intervals: [start, catchAt) and [catchAt, after). Only the first
@@ -228,6 +236,22 @@ export class Builder {
     /// Verify the whole unit without emitting source: `b.verify();`.
     fun verify() {
         verifyUnit(this.functions);
+    }
+
+    /// Verify and copy the whole unit in declaration order: `var functions = b.graphs();`.
+    fun graphs(): List<Graph> {
+        verifyUnit(this.functions);
+        List<Graph> snapshots = [];
+        for (fn in this.functions) {
+            List<String> kinds = [];
+            List<Int> targets = [];
+            List<Step> steps = [];
+            for (kind in fn.kinds) { kinds.add(kind); }
+            for (target in fn.targets) { targets.add(target); }
+            for (ins in fn.code) { steps.add(Step(op: ins.op, arg: ins.arg)); }
+            snapshots.add(Graph(parameters: fn.parameters, result: fn.resultKind, locals: kinds, targets: targets, steps: steps));
+        }
+        return snapshots;
     }
 
     /// Verify again and produce a complete Froglet module: `print(b.source());`.

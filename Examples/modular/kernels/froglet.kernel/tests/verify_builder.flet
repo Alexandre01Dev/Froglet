@@ -399,6 +399,53 @@ fun badHandlers() {
     });
 }
 
+fun snapshots() {
+    var b = kernel.Builder(1, "Bool");
+    var f = b.helper(["Bool", "Int"], "Bool");
+    var done = b.label();
+    var other = b.label();
+    var slot = b.local("Int");
+    b.input(); b.store(slot); b.load(slot); b.integer(-2); b.less(); b.jumpIfFalse(other);
+    b.boolean(true); b.load(slot); b.call(f); b.jump(done);
+    b.mark(other); b.boolean(false); b.mark(done); b.ret();
+    f.argument(0); f.ret();
+
+    String source = b.source();
+    List<kernel.Graph> first = f.graphs();
+    var second = b.graphs();
+    assert(first.length == 2 && first[0].parameters == "I" && first[0].result == "B", "entry signature");
+    assert(first[1].parameters == "BI" && first[1].result == "B", "helper signature");
+    assert(first[0].locals.join("") == "I" && first[1].locals.length == 0, "local kinds");
+    assert(first[0].targets[0] == 12 && first[0].targets[1] == 10, "target order follows reservation");
+    List<String> instructions = [];
+    for (step in first[0].steps) { instructions.add(step.op + ":" + str(step.arg)); }
+    assert(instructions.join(" ") == "input:0 store:0 load:0 integer:-2 less:0 branch:1 boolean:1 load:0 call:1 jump:0 mark:1 boolean:0 mark:0 return:0", "op and arg unchanged");
+
+    first[0].locals[0] = "B";
+    first[0].targets[0] = -1;
+    first[0].steps[0] = kernel.Step(op: "invalid", arg: -1);
+    first[1].steps.pop();
+    first.pop();
+    assert(b.source() == source, "snapshot cannot change emitted source");
+    for (copy in [second, b.graphs()]) {
+        assert(copy.length == 2 && copy[1].steps.length == 2, "independent functions and steps");
+        assert(copy[0].locals[0] == "I" && copy[0].targets[0] == 12 && copy[0].steps[0].op == "input", "detached lists");
+    }
+    b.local("Bool");
+    assert(second[0].locals.length == 1 && b.graphs()[0].locals.join("") == "IB", "snapshot survives later edits");
+    f.ret();
+    String failure = "";
+    try { b.graphs(); }
+    catch (e: Error) { failure = e.code; }
+    assert(failure == "BuilderFlow", "graphs rechecks helpers before returning");
+
+    var guarded = kernel.Builder(1, "Int");
+    guarded.beginTry(); guarded.input(); guarded.throwError();
+    guarded.beginCatch(); guarded.ret(); guarded.endTry();
+    var steps = guarded.graphs()[0].steps;
+    assert(steps.length == 4 && steps[0].op == "try" && steps[0].arg == 0 && steps[2].op == "throw", "exception opcodes preserved");
+}
+
 // A single Web print truncates long strings. Split large modules at newlines.
 fun printModule(large: String) {
     Int start = 0;
@@ -420,6 +467,7 @@ limits();
 badCalls();
 callLimits();
 badHandlers();
+snapshots();
 var maximum = kernel.Builder(1, "Int");
 fullUnit(maximum);
 printModule(triangular());
