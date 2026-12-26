@@ -17,7 +17,7 @@
 //   on status->code != null without setjmp/longjmp.
 // - Supports both single-file output (emitFullModule) and multi-unit chunked output (emitFullModuleUnits) for
 //   large self-hosted programs.
-import Bytecode.Module.{Module, regionEnd, ModulePlaces, isShimHandle, isFloatName, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef};
+import Bytecode.Module.{Module, regionEnd, ModulePlaces, isShimHandle, isFloatName, Function, Constant, Parameter, Capture, ClassDef, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef, ExportedGlobal};
 import Bytecode.ByteSource.{hexDigit};
 import Ir.StackEffects.{enumVariantArity, opPops, opPushes};
 import Ir.Kinds.{Facts, afterDot, originsOf, resultTested, resultMark, freshGlobalsOf, takenAsFloat, givesFloat, declaresEquals, marksPersistent, Layout, packedEnum, byAddress, elementLayout};
@@ -825,6 +825,9 @@ class FullWriter {
     var called: Map<Int, Bool> = {};
     var calledDirect: Map<Int, Bool> = {};
     var readsMemoryState: Bool = false;
+    // Only the whole module can rule out a memory observer in another function.
+    var compactExtrema: Bool = false;
+    var extremaForms: Map<Int, Int> = {};
     var bodyEnd: Int = 0;
     // Set on each body: -1 for no reuse, -2 for a fixed base, otherwise
     // the parameter whose value determines the cost of the inner loop.
@@ -3190,8 +3193,108 @@ class FullWriter {
         this.label("pair.original");
     }
 
+    fun isExtreme(ip: Int): Bool {
+        Module m = this.module;
+        if (m.ops[ip] != 35 || m.operands2[ip] != 1) { return false; }
+        String name = m.nativeNames[m.operands[ip]];
+        return name == "std.min" || name == "std.max";
+    }
+
+    /// The first instruction to consume this load, only within a single block.
+    fun listConsumer(load: Int, flow: RegionFlow): Int {
+        Module m = this.module;
+        Int slot = flow.depthAt[load - this.base];
+        for (ip in load + 1..this.bodyEnd) {
+            Int rel = ip - this.base;
+            Int op = m.ops[ip];
+            if (this.leaders[rel] || !this.runs(ip) || op == 31 || op == 32 || op == 50) { break; }
+            Int first = flow.depthAt[rel] - opPops(m, op, m.operands[ip], m.operands2[ip]);
+            if (first <= slot) { return if (first == slot) ip else -1; }
+        }
+        return -1;
+    }
+
+    /// Keep Kinds' original escape and result facts. Only a fresh list with no
+    /// aliases can change representation here: every read must use the runtime's
+    /// iterator or the common header, and every append must agree on one kind.
+    /// A zero form leaves the decision to the initial elements in makeList.
+    fun findExtrema(flow: RegionFlow, start: Int, end: Int) {
+        Module m = this.module;
+        Map<Int, Int> forms = {};
+        this.extremaForms = forms;
+        Map<Int, Int> sites = {};
+        for (ip in start..end - 1) {
+            if (m.ops[ip] != 41 || this.kindAt(ip) != 5 || this.flagAt(ip) >= 4) { continue; }
+            var next = ip + 1;
+            while (next < end && !this.leaders[next - start] && (m.ops[next] == 13 || m.ops[next] == 15) &&
+                    this.flagAt(next) == 1) { next += 1; }
+            if (next >= end || this.leaders[next - start]) { continue; }
+            Int slot = m.operands[next];
+            if (this.isExtreme(next)) {
+                forms[ip] = 0;
+            } else if (m.ops[next] == 4 && this.isPlainLocal(slot) && slot >= this.paramKind.length) {
+                sites[slot] = ip;
+            } else if (m.ops[next] == 2 && this.function < 0) {
+                sites[-1 - slot] = ip;
+            }
+        }
+        if (sites.length == 0) { return; }
+        // Negative slots are globals. A closure can read one without a LoadGlobal.
+        if (this.function < 0) {
+            for (f in m.functions) {
+                for (capture in f.captures) {
+                    if (capture.source == 2) { sites.remove(-1 - capture.index); }
+                }
+            }
+            for (g in m.exportedGlobals) { sites.remove(-1 - g.slot); }
+        }
+        Map<Int, Bool> reduced = {};
+        Map<Int, Bool> stored = {};
+        Map<Int, Int> writes = {};
+        Map<Int, Int> added = {};
+        for (ip in start..if (this.function < 0) m.ops.length else end) {
+            Int op = m.ops[ip];
+            if ((op < 1 || op > 4) && op != 6 && op != 66) { continue; }
+            Bool local = op == 3 || op == 4;
+            if (local && ip >= end) { continue; }
+            Int slot = if (local) m.operands[ip] else -1 - m.operands[ip];
+            if (!sites.containsKey(slot)) { continue; }
+            if (op == 2 || op == 4) {
+                if (stored.containsKey(slot)) { sites.remove(slot); }
+                stored[slot] = true;
+                continue;
+            }
+            if (ip >= end || op == 6 || op == 66 || this.kindAt(ip) != 5) {
+                sites.remove(slot);
+                continue;
+            }
+            Int at = this.listConsumer(ip, flow);
+            if (at == ip + 1 && this.isExtreme(at)) {
+                reduced[slot] = true;
+            } else if (at == ip + 1 && m.ops[at] == 54 && listPropertyOf(m.constants[m.operands[at]]) > 0) {
+                continue;
+            } else if (at > ip + 1 && m.ops[at] == 55 && m.operands2[at] == 1 && this.flagAt(at) == 1 &&
+                    listMethodOf(m.constants[m.operands[at]]) == 1 && opPushes(m.ops[at - 1]) == 1) {
+                Int form = this.kindAt(at - 1) - 1;
+                if ((form != 1 && form != 2) || (added.get(slot) ?? form) != form) { sites.remove(slot); }
+                added[slot] = form;
+                writes[at] = slot;
+            } else {
+                sites.remove(slot);
+            }
+        }
+        for (slot in sites) {
+            if (reduced.containsKey(slot)) { forms[sites[slot]] = added.get(slot) ?? 0; }
+        }
+        for (ip in writes) {
+            Int slot = writes[ip];
+            if (sites.containsKey(slot) && reduced.containsKey(slot)) { forms[ip] = added[slot]; }
+        }
+    }
+
     /// The code in [start, end): each block the program reaches, its operand stack in registers.
     fun emitCode(flow: RegionFlow, start: Int, end: Int) {
+        if (this.compactExtrema) { this.findExtrema(flow, start, end); }
         if (end == start + 12 && this.function >= 0 && this.facts != null && this.module.ops[start + 3] == 33) {
             this.pairedProducts(start);
         }
@@ -7350,11 +7453,17 @@ class FullWriter {
         this.back(hot);
         this.label(room);
         String items = this.op("load ptr, ptr ${this.at(cell, 24)}${memoryNote(6)}");
-        String place = this.elementAt(items, count, receiver.type);
         if ((receiver.type == 0 || byAddress(receiver.type)) && a.state != 5) {
             this.retain(a.kind, a.bits, a.tag);
         }
-        this.elementTo(place, receiver.type, a);
+        Int compact = this.extremaForms.get(this.current) ?? 0;
+        if (compact > 0) {
+            String definition = this.op("load ptr, ptr ${this.at(cell, 32)}${memoryNote(11)}");
+            String row = this.op("call ptr @fletllvm_list_form(ptr %mod, i32 ${compact})");
+            this.writeNumbers(items, count, 1, compact, this.op("icmp ne ptr ${definition}, ${row}"));
+        } else {
+            this.elementTo(this.elementAt(items, count, receiver.type), receiver.type, a);
+        }
         String next = this.op("add i64 ${count}, 1");
         this.line("store i64 ${next}, ptr ${countAt}${memoryNote(5)}");
         this.moveVersionAfterAdd(cell, next);
@@ -8642,6 +8751,37 @@ class FullWriter {
         return limit.intValue;
     }
 
+    /// Only numeric values with exactly the same representation. In particular
+    /// never promote an Int to a Float before the reduction reaches that element.
+    fun extremaForm(ip: Int, count: Int): Int {
+        var form = this.extremaForms.get(ip) ?? -1;
+        if (form < 0) { return 0; }
+        for (i in 0..count) {
+            Int kind = this.entryAt(i).kind;
+            if ((kind != 2 && kind != 3) || (form != 0 && form != kind - 1)) { return 0; }
+            form = kind - 1;
+        }
+        return form;
+    }
+
+    /// Initial elements or a single append. Both layouts share the original
+    /// allocation, growth, failure handling and version update.
+    fun writeNumbers(items: String, index: String, count: Int, form: Int, tagged: String) {
+        String values = this.freshLabel("tagged");
+        String row = this.freshLabel("numbers");
+        String done = this.freshLabel("stored");
+        this.unlikely(tagged, values, row);
+        for (layout in [form, 0]) {
+            this.label(if (layout == 0) values else row);
+            for (i in 0..count) {
+                String at = if (count == 1) index else "${i}";
+                this.elementTo(this.elementAt(items, at, layout), layout, this.entryAt(count - 1 - i));
+            }
+            this.line("br label %${done}");
+        }
+        this.label(done);
+    }
+
     /// CreateList: a new list with room for the `count` values on top, which go into it as its fact says it holds them.
     fun makeList(ip: Int, count: Int, kind: Int) {
         Int form = if (kind % 64 == 5) kind / 64 else 0;
@@ -8657,7 +8797,17 @@ class FullWriter {
             this.shapedAt(k, this.elementFact(form));
         }
         Int room = if (count == 0 && form > 0 && form < 64 && !meetsOthers(this.module)) this.initialListRoom(ip) else count;
-        String bits = this.op("call i64 @fletllvm_new_list(ptr %mod, i32 ${known}, i64 ${room}, ptr %status)");
+        Int compact = if (form == 0) this.extremaForm(ip, count) else 0;
+        var selected = known;
+        var tagged = "";
+        var tag = if (known == "0" || (byAddress(form) && form % 2 == 1 && !apart)) "32773" else "5";
+        if (compact > 0) {
+            this.readsMemoryState = true;
+            tagged = this.needsAllocations();
+            selected = this.op("select i1 ${tagged}, i32 ${known}, i32 ${compact}");
+            if (!apart) { tag = this.op("select i1 ${tagged}, i64 32773, i64 5"); }
+        }
+        String bits = this.op("call i64 @fletllvm_new_list(ptr %mod, i32 ${selected}, i64 ${room}, ptr %status)");
         this.checkStatus(false);
         if (count == 0 && room > 0) {
             String empty = this.op("inttoptr i64 ${bits} to ptr");
@@ -8666,15 +8816,18 @@ class FullWriter {
         if (count > 0) {
             String cell = this.op("inttoptr i64 ${bits} to ptr");
             String items = this.op("load ptr, ptr ${this.at(cell, 24)}${memoryNote(6)}");
-            for (i in 0..count) {
-                VEntry e = this.entryAt(count - 1 - i);
-                this.ownCount(e);
-                this.elementTo(this.elementAt(items, "${i}", form), form, e);
+            if (compact > 0) {
+                this.writeNumbers(items, "0", count, compact, tagged);
+            } else {
+                for (i in 0..count) {
+                    VEntry e = this.entryAt(count - 1 - i);
+                    this.ownCount(e);
+                    this.elementTo(this.elementAt(items, "${i}", form), form, e);
+                }
             }
         }
         this.forget(count);
-        Bool cyclic = known == "0" || (byAddress(form) && form % 2 == 1 && !apart);
-        this.push(this.entry(5, kind, bits, if (cyclic) "32773" else "5"));
+        this.push(this.entry(5, kind, bits, tag));
     }
 
     /// CreateList of numbers, Bools or records of these that stays in the frame, its elements beside it: none has a count.
@@ -10287,6 +10440,12 @@ export fun emitFullModule(module: Module, entryFuncName: String? = null, library
         }
     }
     w.know(facts);
+    if (facts != null && module.directMemoryState && !check && !meetsOthers(module) && module.externs.length == 0) {
+        for (name in module.nativeNames) {
+            if (name.startsWith("nativememory.")) { w.compactExtrema = false; break; }
+            if (name == "std.min" || name == "std.max") { w.compactExtrema = true; }
+        }
+    }
     List<Int> emptyCaps = [];
     w.emitBody("flet_top", -1, 0, regionEnd(module, 0), 0, 0, emptyCaps);
     List<Int> ends = functionRegionEnds(module);
