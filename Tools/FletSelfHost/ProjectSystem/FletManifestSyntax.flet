@@ -186,8 +186,7 @@ export class FletManifestSyntax {
     }
 
     /// The entries of the project block `source`, in order; its errors go to `diagnostics`.
-    static fun lower(source: SourceText, diagnostics: DiagnosticBag, evaluate: Bool = false,
-                     expressionEnds: Map<Int, Int>? = null): List<FletManifestEntry> {
+    static fun lower(source: SourceText, diagnostics: DiagnosticBag, evaluate: Bool = false, expressionEnds: Map<Int, Int>? = null): List<FletManifestEntry> {
         List<FletManifestEntry> none = [];
         if (source.length() > FletManifestSyntax.maxTextLength) {
             diagnostics.report(FletManifestSyntax.limitCode,
