@@ -1,0 +1,234 @@
+// A lowering before its core operations become Froglet text. A pattern has label leaves;
+// a file has token leaves. Parameter boundaries matter, even for empty and repeated arguments.
+import Workbench.Declaration.{LanguageDeclaration, Template, SplicePart, TextPart, OperationCall, OperationDeclaration, OperationArgument, OperationParameter, RuleDeclaration, TokenDeclaration};
+import Workbench.FgramSource.{FgramSource};
+import Workbench.Operations.{Operations, CallPlace};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.WorkbenchParser.{CstNode, CstElement};
+import Workbench.WorkbenchLexer.{WorkbenchToken, WorkbenchTokenKind, WorkbenchDiagnostic, WorkbenchCodes};
+import Text.TextSpan.{TextSpan};
+
+export class CoreTerm {
+    var name: String;
+    var text: String;
+    var slots: List<List<CoreTerm>> = [];
+    var span: TextSpan;
+
+    init(name: String, text: String, span: TextSpan) {
+        this.name = name;
+        this.text = text;
+        this.span = span;
+    }
+
+    /// Bind a target pattern's labels or compare two concrete trees. Return the first differing term on this side.
+    fun mismatch(value: CoreTerm, labels: Map<String, List<CoreTerm>>, depth: Int = 0): CoreTerm? {
+        if (depth > 256) { return this; }
+        if (this.name == "label") {
+            if (labels.containsKey(this.text)) { return this; }
+            labels[this.text] = [value];
+            return null;
+        }
+        if (this.name != value.name || this.text != value.text || this.slots.length != value.slots.length) { return this; }
+        for (i in 0..this.slots.length) {
+            List<CoreTerm> pattern = this.slots[i];
+            List<CoreTerm> given = value.slots[i];
+            if (pattern.length == 1 && pattern[0].name == "label") {
+                String label = pattern[0].text;
+                if (labels.containsKey(label)) { return this; }
+                labels[label] = given;
+            } else {
+                if (pattern.length != given.length) { return this; }
+                for (j in 0..pattern.length) {
+                    CoreTerm? different = pattern[j].mismatch(given[j], labels, depth + 1);
+                    if (different != null) { return different; }
+                }
+            }
+        }
+        return null;
+    }
+}
+
+/// `CoreForms(language).read(lowered)` follows only calls with a known meaning, never guessed from emitted text.
+export class CoreForms {
+    var language: LanguageDeclaration;
+    var operations: Operations;
+    var problems: List<WorkbenchDiagnostic> = [];
+    var patterns: Map<String, CoreTerm> = {};
+    var steps: Int = 0;
+
+    init(language: LanguageDeclaration) {
+        this.language = language;
+        // The assembler has already checked these calls. Reuse its parameter order and treatment of bare calls.
+        this.operations = Operations(fun(file: FgramSource, line: Int, message: String, at: Int): Void {},
+            fun(path: List<String>): Bool => false, fun(template: Template, place: CallPlace): Void {});
+        for (name in language.operations) { this.operations.add(language.operations[name]); }
+    }
+
+    fun pattern(owner: String): CoreTerm? {
+        if (this.patterns.containsKey(owner)) { return this.patterns[owner]; }
+        Template? template = this.language.lowerings.get(owner);
+        if (template == null) { return null; }
+        OperationCall? call = template.call;
+        CoreTerm? form = null;
+        if (call != null) {
+            CallPlace place = CallPlace(owner, template.source as FgramSource, 0);
+            RuleDeclaration? rule = this.language.rules.get(owner);
+            if (rule != null) { place.countLabels(rule.body); }
+            this.steps = Operations.maximumParts;
+            form = this.follow(call, place, null, 0);
+        } else if (template.parts.length == 1) {
+            // An exact splice can carry an expression through grouping delimiters.
+            if (template.parts[0] is SplicePart splice) {
+                if (splice.type == null && splice.transforms.length == 0 && splice.path.length == 1) {
+                    form = CoreTerm("label", splice.path[0], TextSpan(0, 0));
+                }
+            }
+        }
+        if (form != null) { this.patterns[owner] = form; }
+        return form;
+    }
+
+    fun follow(call: OperationCall, place: CallPlace, outer: Map<String, List<CoreTerm>>?, depth: Int): CoreTerm? {
+        this.steps -= 1;
+        if (depth > 64 || this.steps < 0) { return null; }
+        OperationDeclaration? declaration = this.operations.find(call.library, call.name);
+        if (declaration == null) { return null; }
+        List<List<OperationArgument>>? grouped = this.operations.argumentsOf(call, declaration, null);
+        if (grouped == null) { return null; }
+        TextSpan here = TextSpan(call.at, 0);
+        CoreTerm term = CoreTerm(call.fullName(), "", here);
+        Map<String, List<CoreTerm>> bound = {};
+        for (i in 0..grouped.length) {
+            List<CoreTerm> values = [];
+            for (argument in grouped[i]) {
+                OperationCall? inner = this.operations.callOf(argument, place);
+                Template? quoted = argument.template;
+                if (inner != null) {
+                    CoreTerm? child = this.follow(inner, place, outer, depth + 1);
+                    if (child == null) { return null; }
+                    values.add(child);
+                } else if (quoted != null) {
+                    if (quoted.parts.length != 1 || !(quoted.parts[0] is TextPart)) { return null; }
+                    values.add(CoreTerm("token", (quoted.parts[0] as TextPart).text, here));
+                } else if (argument.path.length != 1) {
+                    return null;
+                } else if (outer == null) {
+                    if (!place.labels.containsKey(argument.path[0]) && !(argument.path[0] == "text" && this.language.tokensByName.containsKey(place.shown))) {
+                        return null;
+                    }
+                    values.add(CoreTerm("label", argument.path[0], here));
+                } else {
+                    for (each in outer[argument.path[0]]) { values.add(each); }
+                }
+            }
+            bound[declaration.parameters[i].name] = values;
+            term.slots.add(values);
+        }
+        if (call.library == "core") { return term; }
+        OperationCall? body = declaration.body.call;
+        if (body == null) { return null; }
+        CallPlace own = CallPlace(call.fullName(), declaration.source, 0);
+        own.parameters = declaration.parameters;
+        return this.follow(body, own, bound, depth + 1);
+    }
+
+    fun refuse(span: TextSpan, message: String): CoreTerm? {
+        this.problems.add(WorkbenchDiagnostic(WorkbenchCodes.translation, message, span));
+        return null;
+    }
+
+    fun read(document: LoweredDocument): CoreTerm? {
+        CstNode? root = document.root;
+        if (root == null) { return this.refuse(TextSpan(0, 0), "translation requires a grammar with a syntax tree"); }
+        CoreTerm? tree = this.element(document, CstElement(null, root, -1), 0);
+        if (tree != null && tree.name == "token") { return this.refuse(tree.span, "the file has no core operation"); }
+        return tree;
+    }
+
+    fun element(document: LoweredDocument, element: CstElement, depth: Int): CoreTerm? {
+        CstNode? node = element.node;
+        Map<String, List<CoreTerm>> labels = {};
+        if (node == null) {
+            WorkbenchToken token = document.tokens[element.tokenIndex];
+            if (token.kind != WorkbenchTokenKind.Declared || element.word > 0) {
+                return this.refuse(token.span, "cannot translate a Froglet hole or a rewritten token");
+            }
+            CoreTerm leaf = CoreTerm("token", token.text, token.span);
+            if (!this.language.lowerings.containsKey(token.name)) { return leaf; }
+            labels["text"] = [leaf];
+            return this.apply(token.name, labels, token.span);
+        }
+        if (depth > 128) { return this.refuse(node.span, "translation exceeds 128 nested nodes"); }
+        TextSpan anchor = node.span;
+        Bool operatorNode = this.language.operators.containsKey(node.rule);
+        if (operatorNode) {
+            for (part in node.children) {
+                if (part.label == null && part.isToken()) {
+                    anchor = document.tokens[part.tokenIndex].span;
+                    break;
+                }
+            }
+        }
+        if (!this.language.lowerings.containsKey(node.rule)) {
+            if (node.children.length == 1 && !operatorNode) {
+                return this.element(document, node.children[0], depth + 1);
+            }
+            return this.refuse(anchor, "no identifiable core operation for '${node.rule}'");
+        }
+        for (child in node.children) {
+            String? label = child.label;
+            if (label == null) {
+                if (child.node != null) { return this.refuse((child.node as CstNode).span, "unlabelled rule in '${node.rule}'"); }
+                WorkbenchToken token = document.tokens[child.tokenIndex];
+                if (token.kind != WorkbenchTokenKind.Declared ||
+                    (this.language.tokensByName[token.name].literal == null && !this.language.asked.containsKey(token.text))) {
+                    return this.refuse(token.span, "'${node.rule}' leaves a token without a core argument");
+                }
+                continue;
+            }
+            CoreTerm? value = this.element(document, child, depth + 1);
+            if (value == null) { return null; }
+            if (!labels.containsKey(label)) { labels[label] = List<CoreTerm>(); }
+            labels[label].add(value);
+        }
+        return this.apply(node.rule, labels, anchor);
+    }
+
+    fun apply(owner: String, labels: Map<String, List<CoreTerm>>, span: TextSpan): CoreTerm? {
+        CoreTerm? pattern = this.pattern(owner);
+        if (pattern == null) { return this.refuse(span, "no identifiable core operation for '${owner}'"); }
+        Set<String> used = Set<String>();
+        CoreTerm? made = this.fill(pattern, labels, used, span);
+        if (made == null) { return this.refuse(span, "cannot identify the arguments of '${owner}' uniquely"); }
+        for (label in labels) {
+            if (!used.contains(label)) { return this.refuse(labels[label][0].span, "'${owner}' leaves '${label}' untranslated"); }
+        }
+        return made;
+    }
+
+    fun fill(pattern: CoreTerm, labels: Map<String, List<CoreTerm>>, used: Set<String>, span: TextSpan): CoreTerm? {
+        if (pattern.name == "label") {
+            List<CoreTerm>? items = labels.get(pattern.text);
+            if (items == null || items.length != 1 || used.contains(pattern.text)) { return null; }
+            used.add(pattern.text);
+            return items[0];
+        }
+        CoreTerm term = CoreTerm(pattern.name, pattern.text, span);
+        for (slot in pattern.slots) {
+            List<CoreTerm> values = [];
+            for (item in slot) {
+                if (item.name == "label") {
+                    if (used.contains(item.text)) { return null; }
+                    used.add(item.text);
+                    for (value in labels.get(item.text) ?? List<CoreTerm>()) { values.add(value); }
+                } else {
+                    CoreTerm? inner = this.fill(item, labels, used, span);
+                    if (inner == null) { return null; }
+                    values.add(inner);
+                }
+            }
+            term.slots.add(values);
+        }
+        return term;
+    }
+}

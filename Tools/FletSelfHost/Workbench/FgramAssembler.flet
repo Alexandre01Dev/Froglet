@@ -82,6 +82,7 @@ export fun readFgram(text: String, path: String, folder: String, extensions: Lis
         }
     }
     made.lowerings = parts.lowerings;
+    made.operations = parts.operations;
     for (mode in parts.modes) {
         List<TokenDeclaration> tokens = parts.modes[mode];
         made.modes[mode] = ModeDeclaration(mode, tokens);

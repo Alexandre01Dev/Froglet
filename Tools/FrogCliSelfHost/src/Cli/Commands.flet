@@ -69,6 +69,7 @@ import Foreign.CTokens.{wholeNumber};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Cli.Watch.{runCheckWatch};
 import Cli.Languages.{runLower};
+import Cli.Translate.{runTranslate};
 import Cli.CommandNames.{canonicalCommand, refuseCommand, refuseOption, unportedOptions};
 import Cli.HelpTopics.{printHelpTopic};
 import Cli.Ported.{runPorted};
@@ -139,6 +140,7 @@ fun printHelp() {
     print("  debug                        Serve the Debug Adapter Protocol over stdio, for any editor: breakpoints, steps, variables");
     print("  lower <file> [--map]         The Froglet a file of another language becomes (tavern.dlg); --map: which text comes from which");
     print("  lower [file.flet]            Emit compiled module / bytecode disassembly dump");
+    print("  translate <file> --to <target.fgram>   Write the same core operations in another language");
     print("  explain <code>               Explain a diagnostic code (e.g. FLET1101)");
     print("  diagnose | doctor            Check native toolchain (runtime, clang, MSVC/vcvars)");
     print("  search [language] <words>    Packages of rust, python, java, csharp or c, in crates.io, PyPI, Maven Central, NuGet, Homebrew");
@@ -1800,6 +1802,7 @@ export fun runCli(rawArgs: List<String>): Int {
     if (args.command == "doc") { return printAnswer(lookupDoc(args.positionals.join(" "), args.hasFlag("all"))); }
     if (args.command == "brief") { return printAnswer(briefText(args.hasFlag("lines"))); }
     if (args.command == "lower") { return cmdLower(args); }
+    if (args.command == "translate") { return runTranslate(args); }
     if (args.command == "explain") { return cmdExplain(args); }
     if (args.command == "doctor" && args.hasFlag("ides")) { return printEditors(); }
     if (args.command == "diagnose" || args.command == "doctor") { return cmdDiagnose(args); }

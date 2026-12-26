@@ -372,6 +372,9 @@ fun explainForeignDiagnostic(c: String): String? {
 
 export fun explainDiagnostic(code: String): String? {
     String c = code.trim().toUpper();
+    if (c == "FLW1202") {
+        return "FLW1202: The source form has no verified translation.\nGive both grammars a lowering through the same core operation, with a label for each argument. Check that the target can group nested operators without changing the order of evaluation.";
+    }
     String? foreign = explainForeignDiagnostic(c);
     if (foreign != null) {
         return foreign;

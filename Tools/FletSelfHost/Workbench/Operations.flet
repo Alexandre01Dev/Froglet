@@ -310,6 +310,7 @@ export class Operations {
         this.partCount = 0;
         this.bodyCount = 0;
         Template made = Template(template.owner, this.partsOf(call, place, null));
+        made.call = call;
         made.source = template.source;
         made.at = template.at;
         made.bodyAt = template.bodyAt;

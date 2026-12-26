@@ -60,6 +60,8 @@ export class WorkbenchCodes {
     static var badName: String = "FLW1103";
     /// The lowering produced more than its cap.
     static var output: String = "FLW1201";
+    /// A source form has no verified spelling in the target grammar.
+    static var translation: String = "FLW1202";
 }
 
 export class LexedDocument {
