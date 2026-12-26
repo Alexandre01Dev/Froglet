@@ -7,6 +7,7 @@ import Cli.AgentFiles.{briefHint};
 import Cli.CompileFailure.{compilationFailureLines};
 import Cli.DebugProgram.{DebugBuild, buildForDebugging};
 import Cli.Diagnostics.{humanDiagnostics, pathFromHere};
+import Cli.ExampleProject.{exampleProject};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Cli.Json.{JsonValue, parseJson};
@@ -669,9 +670,25 @@ fun recordRuntimeFailure(example: RunExample, folder: String, run: ExampleRun, e
     run.said += report;
 }
 
+fun writeExampleProject(example: RunExample, folder: String) {
+    if (!example.onDisk || example.moduleFolders == 0) { return; }
+    Map<String, String>? files = exampleProject(example.names, example.texts, fun(name: String): String? {
+        String full = combine(example.origin, name);
+        if (!fileExists(full) || checkedChild(example.origin, full) != 1) { return null; }
+        return unixText(full);
+    });
+    if (files == null) { return; }
+    // Activate the project only after its whole lock and all child manifests.
+    for (name in files) {
+        if (name != "project.pad" && !writeAllText(combine(folder, name), files[name])) { return; }
+    }
+    writeAllText(combine(folder, "project.pad"), files["project.pad"]);
+}
+
 fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool): ExampleRun {
     ExampleRun run = ExampleRun();
     writtenExample(example, folder);
+    writeExampleProject(example, folder);
     DebugBuild build = buildForDebugging(combine(folder, "main.flet"), onlyCompile);
     // A documented rejection can be in the companion page, which is not an
     // import of the console program. Never run the page or suppress an earlier error.

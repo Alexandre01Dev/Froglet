@@ -1,0 +1,83 @@
+// Only literal project metadata for modules already in a disk example.
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletDependencyLockResult, FletLockedLibrary, LockJson};
+import ProjectSystem.FletManifestSyntax.{FletManifestSyntax, FletManifestDocument, FletManifestEntrySyntax, FletManifestValue};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectDependency};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import Text.SourceText.{SourceText};
+
+fun plainProject(text: String, path: String): FletProjectManifest? {
+    SourceText source = SourceText.from(text, path);
+    if (!FletManifestSyntax.isBlock(source)) { return null; }
+    DiagnosticBag problems = DiagnosticBag();
+    FletManifestDocument? block = FletManifestSyntax.parse(source, problems);
+    if (block == null || block.isPack || problems.count() != 0) { return null; }
+    // The compiler will read this exact text again. A binding can read an input
+    // even when nothing else in the manifest refers to it.
+    for (entry in block.entries) {
+        if (entry.expressionStart != null ||
+                !["version", "froglet", "include", "sources", "dependencies", "api"].contains(entry.key.text)) { return null; }
+    }
+    FletProjectManifest? project = FletProjectManifestLoader.parse(source, false, false).manifest;
+    if (project == null || project.package.foreign.length != 0) { return null; }
+    for (name in project.autoIncludes) {
+        if (name != "std") { return null; }
+    }
+    return project;
+}
+
+/// `exampleProject(names, texts, read)` returns the original metadata together
+/// or none. The caller has already checked every source path and checks each read.
+export fun exampleProject(names: List<String>, texts: List<String>, read: fun(String): String?): Map<String, String>? {
+    Map<String, String> files = {};
+    List<UInt8> zero = [0];
+    String nul = fromUtf8(zero);
+    var total = 0;
+    for (text in texts) { total += text.length; }
+    fun take(path: String): String? {
+        if (names.length + files.length >= 16 || files.containsKey(path)) { return null; }
+        String? text = read(path);
+        if (text == null || text.length > 65536 || total + text.length > 262144 || text.contains(nul)) { return null; }
+        total += text.length;
+        files[path] = text;
+        return text;
+    }
+    // No directory discovery or normalization of a path from the manifest.
+    // It must already be an exact prefix of a checked source name.
+    fun hasFolder(path: String): Bool {
+        return path != "" && names.any(fun(name: String): Bool => name.startsWith(path + "/"));
+    }
+    String? pad = take("project.pad");
+    if (pad == null) { return null; }
+    FletProjectManifest? project = plainProject(pad, "project.pad");
+    if (project == null) { return null; }
+    String? sources = project.sourcesFolder;
+    if (sources != null && !hasFolder(sources)) { return null; }
+    Int count = project.package.dependencies.length;
+    if (count == 0) { return if (sources == null) null else files; }
+    if (names.length + count + 2 > 16) { return null; }
+    String? pinned = take("frog.lock");
+    if (pinned == null) { return null; }
+    FletDependencyLock? lock = FletDependencyLock.read(pinned).lock;
+    if (lock == null || lock.packages.length != count || lock.aliases.length != 0 || lock.registries.length != 0 ||
+            lock.tools != null || lock.foreign.length != 0 || lock.foreignRequires.length != 0 ||
+            !lock.matchesManifest(project.package)) { return null; }
+    for (dependency in project.package.dependencies) {
+        String? folder = dependency.path;
+        if (folder == null || !hasFolder(folder)) { return null; }
+        FletLockedLibrary? package = lock.find(dependency.name);
+        if (package == null || package.path != folder || package.dependencies.length != 0 || package.written == null) { return null; }
+        for (field in (package.written as LockJson).keys) {
+            if (!["version", "path", "dependencies", "froglet"].contains(field)) { return null; }
+        }
+        String path = folder + "/project.pad";
+        String? text = take(path);
+        if (text == null) { return null; }
+        FletProjectManifest? child = plainProject(text, path);
+        if (child == null || child.package.dependencies.length != 0 || child.package.name != package.name ||
+                child.package.version != package.version) { return null; }
+        String? inner = child.sourcesFolder;
+        if (inner != null && !hasFolder(folder + "/" + inner)) { return null; }
+    }
+    return files;
+}

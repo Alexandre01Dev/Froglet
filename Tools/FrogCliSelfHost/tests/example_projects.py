@@ -1,0 +1,88 @@
+"""Disk examples can use their own literal source roots and locked folder packages."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+frog, work = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
+work.mkdir(parents=True)
+paths = []
+expected = []
+
+
+def case(name, files, error=None):
+    root = work / name
+    for path, text in files.items():
+        target = root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+    (root / "expected.txt").write_text("answer\n")
+    paths.append(root)
+    expected.append(error)
+    return root
+
+
+source = {
+    "main.flet": "import tools.answer;\nprint(answer());\n",
+    "project.pad": 'project demo { include std; sources = "code/src" }\n',
+    "code/src/tools.flet": 'export fun answer(): String { return "answer"; }\n',
+}
+case("source-root", {**source, "tools.flet": "invalid root module"})
+case("no-implicit-root", {k: v for k, v in source.items() if k != "project.pad"}, "FLET1302")
+case("parent", {**source, "project.pad": source["project.pad"].replace("code/src", "../source-root/code/src")}, "FLET1302")
+case("no-extra-rights", {**source, "main.flet": 'import tools.answer;\ninclude std.fs as fs;\nprint(fs.readText(answer()));'}, "FLET4202")
+
+pad = 'project demo { include std; dependencies { pond.tools { path = "lib" } } }\n'
+child = 'project pond.tools { version = "1.0.0"; include std; api { modules = ["tools"] } }\n'
+lock = json.dumps({"formatVersion": 2, "requires": {"pond.tools": "path:lib"},
+                   "packages": {"pond.tools": {"path": "lib", "version": "1.0.0", "dependencies": {}}}})
+package = {
+    "main.flet": "import pond.tools.answer;\nprint(answer());\n",
+    "project.pad": pad, "frog.lock": lock, "lib/project.pad": child,
+    "lib/tools.flet": source["code/src/tools.flet"],
+}
+case("package", package)
+case("private-module", {**package, "main.flet": "import pond.tools.extra.answer;\nprint(answer());\n",
+                        "lib/tools/extra.flet": package["lib/tools.flet"]}, "FLET1312")
+case("undeclared-access", {**package, "lib/tools.flet": 'include std.fs as fs;\n'
+                           'export fun answer(): String { return fs.readText("x"); }\n'}, "FLET1736")
+case("unlocked", {k: v for k, v in package.items() if k != "frog.lock"}, "FLET1302")
+case("outside-project", {**package, "project.pad": pad.replace('"lib"', '"../package/lib"'),
+                         "frog.lock": lock.replace("lib", "../package/lib")}, "FLET1302")
+for name, path, text in (
+    ("stale", "lib/project.pad", child.replace("1.0.0", "2.0.0")),
+    ("transitive", "lib/project.pad", child.replace("include std", 'include std; dependencies { other { path = "../other" } }')),
+    ("expression", "project.pad", pad.replace("include std", "include std; const answer = 42")),
+    ("binding", "lib/project.pad", child.replace("include std", 'include std; include "env.toml" using interop.toml as env')),
+    ("grant", "project.pad", pad.replace("include std", "include std; capabilities fs")),
+    ("lock-grant", "frog.lock", lock.replace('"dependencies": {}', '"dependencies": {}, "capabilities": ["fs"]')),
+    ("duplicate", "frog.lock", lock.replace('"path": "lib"', '"path": "../other", "path": "lib"')),
+    ("outside", "frog.lock", lock.replace('"lib"', '"../lib"')),
+    ("overlong", "frog.lock", lock.ljust(65537)),
+):
+    case(name, {**package, path: text}, "FLET1302")
+if os.name == "posix":
+    for name in ("project.pad", "frog.lock", "lib/project.pad"):
+        root = case("link-" + name.replace("/", "-"), {k: v for k, v in package.items() if k != name}, "FLET1302")
+        (root / name).symlink_to(work / "package" / name)
+limit = {**package, **{f"item{i}.flet": "" for i in range(11)}}
+case("sixteen", limit)
+case("seventeen", {**limit, "item11.flet": ""}, "FLET1302")
+case("total", {**package, **{f"part{i}.flet": " " * 65500 for i in range(4)}}, "FLET1302")
+
+result = subprocess.run([frog, "examples", "check", *paths, "--json"], capture_output=True,
+                        text=True, timeout=60, env=dict(os.environ, NO_COLOR="1"))
+assert result.returncode == 1, result
+rows = json.loads(result.stdout)["examples"]
+assert len(rows) == len(paths), rows
+for root, row, error in zip(paths, rows, expected):
+    assert Path(row["origin"]) == root, row
+    if error is None:
+        assert row["status"] == "passed" and row["result"]["stdout"] == "answer\n", row
+    else:
+        assert row["status"] == "failed" and error in row["result"]["stderr"], row
+        assert not row["result"]["stdout"], row
+    assert not (root / ".frog").exists()
+assert not (work / "unlocked/frog.lock").exists()
+print("ok   example source roots, package API and capability checks, rejected metadata and file limits")
