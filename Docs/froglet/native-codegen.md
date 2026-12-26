@@ -57,6 +57,16 @@ emitter relies on are checked by `_Static_assert`s in `fletllvm-full-rt.c`.
   checks on the other branch. Captures, addressable locals, conversions and dynamic return checks prevent
   this shortcut. The analysis uses the same facts in a whole module and in each compilation worker.
 
+- An integer function starting with `if (n < k) { return n; }` and returning
+  `f(n - a) + f(n - b)` can use a loop. The comparison can also be `<=`, the
+  first return can be an integer constant, and the final operator can also
+  be `-` or `*`. Both lags must be between one and eight, with at least one
+  equal to one. This makes every intermediate index necessary. Each result
+  is computed once, with at most eight previous results in registers. The
+  emitter proves the index arithmetic fits, keeps operand order, and reports
+  arithmetic overflow at the original operator. It requires two direct
+  self-calls, no captures, no other work and no dynamic conversion.
+
 - Every function has two entries. Its code is the direct entry, `@flcall_<symbol>(ptr %mod, ptr %env, ptr %status,
   i64, i64, ...)`, which takes each argument as two words (the payload, then the kind and auxiliary byte) and returns
   the result the same way, as `{ i64, i64 }`, in registers. The common entry `@<symbol>(ptr %mod, ptr %env, ptr
