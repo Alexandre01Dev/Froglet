@@ -161,7 +161,7 @@
     var key = "frogpkg-examples:" + name + "@" + version;
     var labels = new Map([["froglet", "Froglet"], ["fletx", "Fletx"], ["moss", "Moss"], ["fgram", ".fgram"]]);
     var local = "/docs/" + name + "/" + version + "/";
-    var selected = "froglet", timer, request, generation = 0;
+    var selected = "froglet", timer, request, generation = 0, refresh = false;
     var catalogue = new Map(), pending = [], currentQuery = "", notice = "";
     function title(id) { return labels.get(id) || id; }
     function remember(root, owner, ids) {
@@ -212,7 +212,9 @@
         kept && id !== "froglet" ? kept + " shown in the original language" : "";
       status.textContent = notice;
     }
-    function close() {
+    function close(focus) {
+      refresh = false;
+      if (focus) input.focus();
       generation++;
       clearTimeout(timer);
       if (request) request.abort();
@@ -222,12 +224,16 @@
       status.textContent = notice;
     }
     function choose(item) {
-      close();
+      close(true);
       show(item.id, item);
       if (!item.path) guides.forEach(function (guide) { if (!guide.hidden) guide.open = true; });
       try { sessionStorage.setItem(key, item.local ? item.id : "froglet"); } catch (e) { /* optional */ }
     }
     function results(query, busy) {
+      more.hidden = busy || !pending.length;
+      // Replacing a focused row loses keyboard focus. Paint the batch when focus leaves the list.
+      refresh = list.contains(document.activeElement);
+      if (refresh) { status.textContent = ""; return; }
       var rows = Array.from(catalogue.values()).filter(function (item) {
         return title(item.id).toLowerCase().includes(query) || item.owner.toLowerCase().includes(query);
       });
@@ -237,7 +243,6 @@
         }
         return rank(a) - rank(b) || a.id.localeCompare(b.id);
       });
-      if (list.contains(document.activeElement)) return;
       list.replaceChildren();
       rows.slice(0, 8).forEach(function (item) {
         var row = model.cloneNode(true), button = row.querySelector("button");
@@ -249,7 +254,6 @@
         list.appendChild(row);
       });
       list.hidden = false;
-      more.hidden = busy || !pending.length;
       status.textContent = busy ? "Searching…" : !rows.length ? "No matching language. Try its package name." :
         rows.length > 8 ? "Showing eight results. Type more to narrow the search." : "";
     }
@@ -310,8 +314,12 @@
     input.addEventListener("focus", function () { if (list.hidden) { input.select(); search(""); } });
     input.addEventListener("click", function () { if (list.hidden) { input.select(); search(""); } });
     input.addEventListener("input", function () { search(input.value.trim().toLowerCase()); });
+    bar.addEventListener("focusin", function (event) {
+      if (refresh && !list.contains(event.target)) results(currentQuery, false);
+    });
     bar.addEventListener("keydown", function (event) {
-      if (event.key === "Escape") { input.focus(); close(); return; }
+      if (event.isComposing) return;
+      if (event.key === "Escape") { event.preventDefault(); close(true); return; }
       if (list.hidden) return;
       var buttons = Array.from(list.querySelectorAll("button"));
       if (!buttons.length) return;
@@ -323,7 +331,7 @@
       }
     });
     bar.addEventListener("focusout", function (e) {
-      if (!bar.contains(e.relatedTarget) && !list.hidden) close();
+      if (!bar.contains(e.relatedTarget) && !list.hidden) close(false);
     });
     try {
       var saved = sessionStorage.getItem(key);
