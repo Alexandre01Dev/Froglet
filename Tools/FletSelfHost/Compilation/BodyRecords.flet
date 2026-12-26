@@ -1064,7 +1064,8 @@ export fun readModuleBodyRecord(text: String): ModuleBodyRecord? {
                 while (width > 0 && remaining > 0) { remaining /= 2; width -= 1; }
                 if (remaining != 0) { return null; }
             } else if (op == OpCode.CallValue) {
-                if (mask != 1 || site.operand2 <= 0) { return null; }
+                // This flag also marks a dynamically typed target called with no arguments.
+                if (mask != 1 || site.operand2 < 0) { return null; }
             } else {
                 if (op != OpCode.StoreReference && op != OpCode.StoreReferenceDiscard &&
                     op != OpCode.SetObjectField && op != OpCode.InitializeObjectField) { return null; }
