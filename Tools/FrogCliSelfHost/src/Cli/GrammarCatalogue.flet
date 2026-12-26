@@ -1,0 +1,260 @@
+// The catalogue describes successful whole files. The parser, even when it takes
+// another alternative than the generator intended, owns the list of forms.
+import Cli.GrammarExamples.{GrammarExamples};
+import Cli.GrammarDerivations.{GrammarDrafts, GrammarDraft, deriveFiles};
+import Cli.GrammarRecipes.{addRecipes};
+import Cli.Json.{JsonValue};
+import Cli.JsonTree.{jsonObject, jsonList, jsonText, jsonBool, jsonTexts, jsonNumber, jsonIndented, putJson};
+import Text.SourceText.{SourceText};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.DomainChecks.{DomainChecks};
+import Workbench.Engine.{lowerDocument};
+import Workbench.FgramAssembler.{FgramDetails};
+import Workbench.FgramDocs.{GrammarPage, GrammarItem};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.TextTools.{splitAt};
+import Workbench.WorkbenchLexer.{WorkbenchLexer, LexedDocument, WorkbenchDiagnostic, WorkbenchToken};
+import Workbench.WorkbenchParser.{WorkbenchParser, CstNode, CstElement};
+
+class CheckedFile {
+    var draft: GrammarDraft;
+    var forms: List<String> = [];
+    var operations: List<String> = [];
+    var validation: String;
+
+    init(draft: GrammarDraft, validation: String) {
+        this.draft = draft;
+        this.validation = validation;
+    }
+
+    fun matches(filter: String): Bool {
+        if (filter == "") { return true; }
+        for (text in [this.draft.need, this.draft.title]) { if (text.toLower().contains(filter)) { return true; } }
+        for (form in this.forms) { if (form.toLower().contains(filter)) { return true; } }
+        for (op in this.operations) { if (op.toLower().contains(filter)) { return true; } }
+        return false;
+    }
+}
+
+export class GrammarCatalogue {
+    var page: GrammarPage;
+    var language: LanguageDeclaration;
+    var filter: String;
+    var drafts: GrammarDrafts;
+    var checker: GrammarExamples;
+    var validation: String = "syntax";
+    var calls: Map<String, List<String>> = {};
+    var groups: Map<String, List<CheckedFile>> = {};
+    var seen: Set<String>;
+    var accepted: Int = 0;
+    var count: Int = 0;
+
+    init(page: GrammarPage, filter: String) {
+        this.page = page;
+        LanguageDeclaration language = page.language;
+        this.language = language;
+        this.filter = filter.toLower();
+        this.checker = GrammarExamples(language);
+        this.drafts = GrammarDrafts(language);
+        this.seen = Set<String>();
+        if (language.rules.containsKey("MossFile") && language.rules.containsKey("MossDeclaration")) {
+            this.validation = "sheet";
+        } else if (language.rules.containsKey("Markup") && language.rules.containsKey("Module")) {
+            this.validation = "screen";
+        } else if (page.details.kernelFile == "" && page.imports.length == 0 &&
+                (language.lowerings.length > 0 || (language.keepsLayout && language.rules.containsKey("Module")))) {
+            this.validation = "compiled";
+        }
+        for (items in [page.forms, page.operators, page.words, page.operations]) {
+            for (item in items) {
+                if (item.calls.length > 0) { this.calls[item.name] = item.calls; }
+            }
+        }
+        this.drafts.calls = this.calls;
+    }
+
+    fun generate() {
+        if (!this.language.rules.containsKey(this.language.start)) { return; }
+        for (source in this.page.comments) {
+            Map<Int, String> comments = this.page.comments[source];
+            for (line in comments) {
+                String text = comments[line];
+                if (text.contains("```") && text.length <= 16384) { this.documented(text); }
+            }
+        }
+        Int first = this.drafts.files.length;
+        Bool recipes = addRecipes(this.drafts);
+        this.drafts.adapt(first);
+        // A short derivation of a full programming language often consists
+        // solely of punctuation or an unbound name. Prefer task examples there.
+        if (recipes) {
+            for (entries in [this.page.forms, this.page.operators]) {
+                for (entry in entries) {
+                    if (entry.lowering != "") { this.drafts.focus.add(entry.name); }
+                }
+            }
+        }
+        if (!recipes || this.drafts.focus.length > 0) { deriveFiles(this.drafts); }
+        for (draft in this.drafts.files) {
+            if (this.accepted >= 512 || this.drafts.expired()) { this.drafts.limited = true; break; }
+            this.check(draft);
+        }
+    }
+
+    // A block is a candidate, never evidence of success. Recheck even the
+    // author's examples: an include may have changed a word or removed a form.
+    fun documented(text: String) {
+        List<String> lines = splitAt(text, 10);
+        var i = 0;
+        while (i < lines.length && this.drafts.files.length < 64) {
+            String opening = lines[i].trim();
+            i += 1;
+            if (!opening.startsWith("```")) { continue; }
+            String tag = opening.substring(3).trim();
+            Int first = i;
+            while (i < lines.length && lines[i].trim() != "```") { i += 1; }
+            if (i < lines.length && (tag == this.language.id || tag == this.language.id + " syntax")) {
+                this.drafts.add("Start with a documented example", "Read a complete file", lines[first:i].join("\n"), "", true);
+            }
+            i += 1;
+        }
+    }
+
+    fun check(draft: GrammarDraft) {
+        if (draft.code.length > 1024) { return; }
+        String suffix = match (this.validation) { "screen" => "fletx", "sheet" => "moss", _ => this.language.id };
+        SourceText source = SourceText.from(draft.code, "<example>." + suffix);
+        CstNode? root = null;
+        List<WorkbenchToken> tokens = [];
+        LoweredDocument? lowered = null;
+        if (this.validation == "compiled") {
+            LoweredDocument doc = lowerDocument(this.language, source, null, null, null, 4096);
+            if (doc.diagnostics.length != 0 || doc.froglet == null || (doc.froglet ?? "").trim() == "") { return; }
+            root = doc.root;
+            tokens = doc.tokens;
+            lowered = doc;
+        } else {
+            List<WorkbenchDiagnostic> errors = [];
+            LexedDocument lexed = WorkbenchLexer.lexDocument(this.language, source, errors);
+            if (errors.length > 0) { return; }
+            tokens = lexed.tokens;
+            root = WorkbenchParser.parseDocument(this.language, tokens, errors);
+            if (root != null && errors.length == 0 && this.language.checks.length > 0) {
+                DomainChecks(this.language, tokens, errors).run(root);
+            }
+            if (errors.length > 0) { return; }
+        }
+        if (root == null || tokens.length <= 1) { return; }
+        // Keep different literal kinds and units; ignore whitespace and changes
+        // to integer magnitude alone. Length prefixes preserve token boundaries.
+        List<String> parts = [];
+        for (token in tokens) {
+            String text = token.text;
+            var digits = text.length > 0;
+            for (i in 0..text.length) {
+                if (!"0123456789".contains(text.substring(i, 1))) { digits = false; break; }
+            }
+            parts.add(if (digits) "#" + token.name else "${text.length}:" + text);
+        }
+        String key = parts.join("|");
+        if (this.seen.contains(key)) { return; }
+        CheckedFile file = CheckedFile(draft, this.validation);
+        List<CstNode> queue = [root];
+        var at = 0;
+        while (at < queue.length) {
+            CstNode node = queue[at];
+            at += 1;
+            if (node.isError || at > 2048) { return; }
+            if (!file.forms.contains(node.rule)) {
+                file.forms.add(node.rule);
+                this.noteCalls(file, node.rule);
+            }
+            for (child in node.children) {
+                CstNode? sub = child.node;
+                if (sub != null) { queue.add(sub); }
+                else if (child.tokenIndex >= 0 && child.tokenIndex < tokens.length) {
+                    this.noteCalls(file, tokens[child.tokenIndex].name);
+                }
+            }
+        }
+        if (draft.form != "" && !file.forms.contains(draft.form)) { return; }
+        for (index in 0..128) {
+            if (index >= file.operations.length) { break; }
+            this.noteCalls(file, file.operations[index]);
+        }
+        if (lowered != null && this.checker.checkLowered(lowered, null, "", 1) != "") { return; }
+        if ((this.validation == "screen" || this.validation == "sheet") &&
+                this.checker.checkReader(source, "", 1, this.validation == "sheet") != "") { return; }
+        this.seen.add(key);
+        this.accepted += 1;
+        if (!this.groups.containsKey(draft.need)) { this.groups[draft.need] = List<CheckedFile>(); }
+        if (!file.matches(this.filter)) { return; }
+        this.count += 1;
+        this.groups[draft.need].add(file);
+    }
+
+    fun noteCalls(file: CheckedFile, owner: String) {
+        if (!this.calls.containsKey(owner)) { return; }
+        for (name in this.calls[owner]) {
+            if (!file.operations.contains(name)) { file.operations.add(name); }
+        }
+    }
+
+    fun model(): String {
+        JsonValue root = jsonObject();
+        putJson(root, "format", jsonText("frog-grammar-examples/1"));
+        putJson(root, "language", jsonText(this.language.id));
+        putJson(root, "version", jsonText(this.language.version));
+        putJson(root, "executed", jsonBool(false));
+        putJson(root, "limited", jsonBool(this.drafts.limited));
+        putJson(root, "count", jsonNumber(this.count));
+        JsonValue entries = jsonList();
+        for (group in this.groups) {
+            for (file in this.groups[group]) {
+                JsonValue item = jsonObject();
+                putJson(item, "need", jsonText(group));
+                putJson(item, "title", jsonText(file.draft.title));
+                putJson(item, "code", jsonText(file.draft.code));
+                putJson(item, "forms", jsonTexts(file.forms));
+                putJson(item, "operations", jsonTexts(file.operations));
+                putJson(item, "validation", jsonText(file.validation));
+                putJson(item, "origin", jsonText(if (file.draft.documented) "documented" else "generated"));
+                entries.items.add(item);
+            }
+        }
+        putJson(root, "examples", entries);
+        return jsonIndented(root, false) + "\n";
+    }
+
+    fun markdown(): String {
+        String check = match (this.validation) {
+            "compiled" => "Each file passed the grammar, binding, lowering and in-memory Froglet bytecode compilation.",
+            "sheet" => "Each file passed the grammar and Moss sheet parser. Styles were not resolved.",
+            "screen" => "Each file passed the grammar and Fletx screen parser. Types were not checked.",
+            _ => "Each file passed the grammar's lexer, parser and declared checks. No bytecode was compiled."
+        };
+        List<String> lines = ["# " + this.language.id + " examples\n", "${this.count} examples. " + check +
+            " No example or kernel was run. Output was not checked.\n"];
+        if (this.drafts.limited) { lines.add("The generation limit was reached.\n"); }
+        if (this.count == 0) { lines.add("No checked example matched.\n"); }
+        for (group in this.groups) {
+            if (this.groups[group].length == 0) { continue; }
+            lines.add("## " + heading(group) + "\n");
+            for (file in this.groups[group]) {
+                lines.add("### " + heading(file.draft.title) + "\n");
+                String text = file.draft.code;
+                var fence = "```";
+                while (text.contains(fence)) { fence += "`"; }
+                lines.add(fence + this.language.id + "\n" + text + "\n" + fence + "\n");
+                lines.add("Forms: " + heading(file.forms.join(", ")) + "\n");
+                if (file.operations.length > 0) { lines.add("Operations: " + heading(file.operations.join(", ")) + "\n"); }
+            }
+        }
+        return lines.join("\n");
+    }
+}
+
+fun heading(text: String): String {
+    String escaped = text.replace("\n", " ").replace("\r", " ").replace("&", "&amp;").replace("<", "&lt;");
+    return escaped.replace("[", "&#91;").replace("`", "&#96;").replace("*", "&#42;");
+}
