@@ -1888,6 +1888,85 @@ class Frames {
         return true;
     }
 
+    /// A scalar right-hand side alone says nothing about the previous value.
+    /// Check the field shared by all aliases after Kinds has finished joining stores.
+    fun scalarFieldStore(ip: Int): Bool {
+        Int site = this.kinds.storeSites.get(ip) ?? -1;
+        if (site < this.start || site >= ip || this.module.ops[site] != 7 ||
+                this.kinds.flags[site] % 4 != 1 || this.countedIn(ip)) { return false; }
+        Int field = this.kinds.referencePlace(site);
+        return field >= 0 && this.kinds.cellFact[this.kinds.find(field)] != 0 && this.levelOfPlace(field) == 2;
+    }
+
+    fun scalarMath(ip: Int): Bool {
+        String name = this.calledName(ip, 35);
+        return !this.countedIn(ip) && (name.startsWith("std.math.") || name.startsWith("nativemath."));
+    }
+
+    fun uncapturedByValue(fn: Function): Bool {
+        if (fn.captures.length != 0 || fn.capturedLocals.length != 0) { return false; }
+        for (p in fn.parameters) {
+            if (p.isReference) { return false; }
+        }
+        return true;
+    }
+
+    /// A library can expose a numeric intrinsic through a Froglet function.
+    /// Check the entire leaf, independent of the name used by its caller.
+    fun scalarLeaf(f: Int): Bool {
+        if (f < 0 || f >= this.ends.length || !this.kinds.reached[f] || this.levels[f] != 2) { return false; }
+        Function fn = this.module.functions[f];
+        if (!this.uncapturedByValue(fn)) { return false; }
+        for (ip in fn.entryPoint..this.ends[f]) {
+            if (this.kinds.kinds[ip] == 0) { continue; }
+            Int op = this.module.ops[ip];
+            if (op == 35 && this.scalarMath(ip)) { continue; }
+            if ((op == 0 || op == 3 || op == 13 || (op >= 16 && op <= 30) || op == 56) && !this.countedIn(ip)) { continue; }
+            return false;
+        }
+        return true;
+    }
+
+    /// Every object is reachable through arguments the caller still holds.
+    /// No instruction can sever an owning edge, even through a different alias.
+    /// Restrict new loans to acyclic objects: dropping one cannot queue a cycle.
+    fun onlyScalarUpdates(way: List<Int>): Bool {
+        if (this.levels[this.current] != 0 || this.kinds.foreign || this.made.length != 0 ||
+                this.plain.contains(false) || this.handlers.length != 0 ||
+                !this.uncapturedByValue(this.module.functions[this.current])) { return false; }
+        var writes = false;
+        var borrows = false;
+        for (ip in this.start..this.end) {
+            if (this.kinds.kinds[ip] == 0) { continue; }
+            Int op = this.module.ops[ip];
+            Int a = this.module.operands[ip];
+            if (op == 4 && a >= this.parameters) {
+                if (!this.countedIn(ip) || way[a] == 1) { continue; }
+                Int fact = this.kinds.wholes[ip];
+                Int k = fact / 64 - 1;
+                if (way[a] != 2 || fact % 32 != 9 || k < 0 || k >= this.module.classes.length || !this.module.classes[k].plain ||
+                        this.kinds.first[k] != this.kinds.last[k]) { return false; }
+                borrows = true;
+                continue;
+            }
+            if (op == 11 || op == 12) {
+                if (!this.scalarFieldStore(ip)) { return false; }
+                writes = true;
+                continue;
+            }
+            if (op == 3 || op == 7 || op == 13 || op == 16 || op == 31 || op == 32 || op == 38 ||
+                    op == 47 || op == 57) { continue; }
+            if ((op == 43 || op == 46 || op == 48 || (op == 54 && !this.countedIn(ip))) && this.kinds.lists[ip] >= 0) { continue; }
+            if (op == 15 && this.kinds.flags[ip] == 1) { continue; }
+            if ((op == 0 || op == 10 || (op >= 17 && op <= 30) || op == 56) &&
+                    !this.countedIn(ip) && this.changes[ip - this.start] == 2) { continue; }
+            if (op == 35 && this.scalarMath(ip)) { continue; }
+            if (op == 33 && !this.countedIn(ip) && this.scalarLeaf(a)) { continue; }
+            return false;
+        }
+        return writes && borrows;
+    }
+
     /// Which locals have no count to keep (uncounted).
     fun settleLocals() {
         List<Bool> free = [];
@@ -1914,6 +1993,7 @@ class Frames {
         }
         // What is borrowed is so while nothing may let go of it: the stores of the locals that then keep a count may.
         var again = way.contains(2);
+        Bool scalar = again && this.onlyScalarUpdates(way);
         while (again) {
             again = false;
             // How many instructions before each may let go of something.
@@ -1921,6 +2001,7 @@ class Frames {
             var count = 0;
             for (ip in this.start..this.end) {
                 Int change = this.changes[ip - this.start];
+                if (scalar && (this.module.ops[ip] == 11 || this.module.ops[ip] == 12)) { change = 2; }
                 if (change == 0 || (change == 3 && !free[this.module.operands[ip]])) {
                     count += 1;
                 }

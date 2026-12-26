@@ -284,6 +284,8 @@ export class Kinds {
     var upvalueCells: List<List<Int>> = [];
     /// The places made for an instruction: a new list's elements, a new map's keys, a reference's container and index.
     var siteCells: Map<Int, Int> = {};
+    /// StoreReference and StoreReferenceDiscard: which instruction made the reference, or -1.
+    var storeSites: Map<Int, Int> = {};
     /// The place of the captured or referenced local `local` of `function`: "function.local".
     var localCells: Map<String, Int> = {};
 
@@ -3609,6 +3611,8 @@ export class Kinds {
             // StoreReference, StoreReferenceDiscard
             Int value = this.stored(ip);
             Int reference = this.popFact();
+            // Replace an earlier answer if different reference sites have since met.
+            this.storeSites[ip] = if (reference % 64 == 13) reference / 64 - 1 else -1;
             if (reference % 32 == 25) {
                 this.storeCell(reference / 64 - 1, value);
             } else if (reference % 32 == 13) {
