@@ -34,6 +34,24 @@ if not hasattr(os, "mkfifo"):
     print("skip POSIX single-read checks: no named pipes")
     sys.exit(0)
 
+# A read through this link would wait for a writer. Both ends are synthetic.
+refused = base / "refused"
+refused.mkdir()
+os.mkfifo(base / "unopened")
+(refused / "alias.cfg").symlink_to("../unopened")
+(refused / "large.cfg").write_text("x" * 65537)
+link = 'include "alias.cfg" using interop.ini as data'
+for body, reason in [
+    (link + ' extra', "Unexpected"),
+    (link + '\nimport "../invalid" using interop.ini as other', "relative input path"),
+    ('include "large.cfg" using interop.ini as big\n' + link, "65536"),
+    ('const bad = unknown\n' + link, "Unknown manifest binding"),
+]:
+    (refused / "project.pad").write_text("project demo {\n" + body + "\n}\n")
+    result = invoke(refused, "check", "--no-fix", "--no-cache", success=False)
+    assert "FLET1522" in result.stderr and reason in result.stderr, result
+print("ok   rejected manifests skip unnecessary reads through a link")
+
 def deliver(path, text):
     # Opening the writer waits for the first reader. Replace the path while that reader
     # still holds the pipe, before giving it any bytes. Every subsequent open gets invalid text.

@@ -104,13 +104,12 @@ export fun readManifestInput(path: String): String? {
     noteUnsafeInput();
     noteInput("manifestInput", path, "");
     Map<String, String?>? inputs = manifestInputs;
-    if (inputs == null) { return manifestText(path); }
-    String key = getFullPath(path);
-    if (inputs.containsKey(key)) { return inputs[key]; }
+    String key = if (inputs == null) path else getFullPath(path);
+    if (inputs != null && inputs.containsKey(key)) { return inputs[key]; }
     String? text = manifestText(path);
-    // Keep a failed read for a missing or oversized input, never a large rejected payload.
+    // std.fs returns the whole text. Apply the same limit even outside a command snapshot.
     if (text != null && text.length > 65536) { text = null; }
-    inputs[key] = text;
+    if (inputs != null) { inputs[key] = text; }
     return text;
 }
 

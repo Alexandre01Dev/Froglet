@@ -68,6 +68,7 @@ export class ManifestExpressions {
     var at: Int = 0;
     var root: String;
     var values: Map<String, PadScalar> = {};
+    var privateInputs: Set<String>;
     var policies: Map<String, PadPolicy> = {};
     var reason: String = "";
     var steps: Int = 0;
@@ -77,6 +78,7 @@ export class ManifestExpressions {
     init(tokens: List<SyntaxToken>, path: String) {
         this.tokens = tokens;
         this.root = getDirectoryName(getFullPath(path)) ?? "";
+        this.privateInputs = Set<String>();
     }
 
     fun token(): SyntaxToken { return this.tokens[min(this.at, this.tokens.length - 1)]; }
@@ -143,6 +145,8 @@ export class ManifestExpressions {
         }
         this.inputs += 1;
         if (this.inputs > 16) { throw this.fail("A manifest may read at most 16 inputs."); }
+        // The syntax pass sees every reader before any alias can supply a startup path.
+        if (format == "env") { this.privateInputs.add(path); }
         if (!evaluate) {
             this.values[alias] = missingValue();
             return;
@@ -165,7 +169,7 @@ export class ManifestExpressions {
             // An env file may also be valid INI. A different reader must not make
             // an environment value eligible to supply the startup path.
             String file = getFileName(path).toLower();
-            this.values[alias] = PadScalar(item, format == "env" || file.endsWith(".env") || file.startsWith(".env."));
+            this.values[alias] = PadScalar(item, this.privateInputs.contains(path) || file.endsWith(".env") || file.startsWith(".env."));
         }
     }
 

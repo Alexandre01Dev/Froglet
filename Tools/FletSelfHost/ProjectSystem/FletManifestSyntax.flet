@@ -93,6 +93,8 @@ export class FletManifestValue {
 export class FletManifestEntrySyntax {
     var key: FletManifestValue;
     var shape: String;
+    /// First token of a binding or computed startup in the already lexed manifest.
+    var expressionStart: Int? = null;
     var arguments: List<FletManifestValue> = [];
     var value: FletManifestValue? = null;
     var entries: List<FletManifestEntrySyntax> = [];
@@ -206,18 +208,29 @@ export class FletManifestSyntax {
     /// The entries of the project block `source`, in order; its errors go to `diagnostics`.
     static fun lower(source: SourceText, diagnostics: DiagnosticBag, evaluate: Bool = false, expressionEnds: Map<Int, Int>? = null, evaluation: FletManifestEvaluation? = null): List<FletManifestEntry> {
         List<FletManifestEntry> none = [];
+        Bool active = evaluate && !syntaxOnly;
+        Int first = diagnostics.count();
         if (source.length() > FletManifestSyntax.maxTextLength) {
             diagnostics.report(FletManifestSyntax.limitCode,
                 "The manifest is ${source.length()} characters long; at most ${FletManifestSyntax.maxTextLength} are read.",
                 source, TextSpan(0, 0));
+            if (active && evaluation != null && evaluation.problem == null) { evaluation.problem = diagnostics.items[first]; }
             return none;
         }
         FletManifestParser parser = FletManifestParser(source, diagnostics);
-        parser.evaluate = evaluate && !syntaxOnly;
-        if (parser.evaluate) { parser.evaluation = evaluation; }
+        if (active) { parser.evaluation = evaluation; }
         parser.expressionEnds = expressionEnds;
         FletManifestDocument? document = parser.parseDocument();
-        return if (document == null) none else FletManifestLowering(source, diagnostics, document as FletManifestDocument).lowerAll();
+        if (document == null) { return none; }
+        if (active && parser.expressions != null) {
+            // Finish syntax and path checks before the first grant lookup or file read.
+            if (diagnostics.count() == first) { parser.evaluateEntries(document); }
+            if (diagnostics.count() > first) {
+                if (evaluation != null && evaluation.problem == null) { evaluation.problem = diagnostics.items[first]; }
+                return none;
+            }
+        }
+        return FletManifestLowering(source, diagnostics, document).lowerAll();
     }
 }
 
@@ -230,7 +243,6 @@ class FletManifestParser {
     var limitReported: Bool = false;
     var unclosedReported: Bool = false;
     var expressions: ManifestExpressions? = null;
-    var evaluate: Bool = false;
     var evaluation: FletManifestEvaluation? = null;
     var expressionEnds: Map<Int, Int>? = null;
     var isProject: Bool = false;
@@ -423,6 +435,26 @@ class FletManifestParser {
         }
     }
 
+    fun evaluateEntries(document: FletManifestDocument) {
+        ManifestExpressions checked = this.expressions as ManifestExpressions;
+        ManifestExpressions values = ManifestExpressions(this.tokens, this.source.filePath);
+        values.privateInputs = checked.privateInputs;
+        for (entry in document.entries) {
+            Int? start = entry.expressionStart;
+            if (start == null) { continue; }
+            String? path = values.readEntry(start, true);
+            if (values.reason != "") {
+                this.report(entry.key.span, "Manifest expression: " + values.reason);
+                return;
+            }
+            if (path != null) {
+                FletManifestValue value = entry.value as FletManifestValue;
+                value.text = path;
+                entry.shape = "property";
+            }
+        }
+    }
+
     fun parseEntry(depth: Int): FletManifestEntrySyntax? {
         if (this.isProject && depth == 1) {
             SyntaxToken first = this.current();
@@ -437,7 +469,7 @@ class FletManifestParser {
                 ManifestExpressions expressions = this.expressions ?? ManifestExpressions(this.tokens, this.source.filePath);
                 this.expressions = expressions;
                 Int start = this.position;
-                String? path = expressions.readEntry(start, this.evaluate);
+                String? path = expressions.readEntry(start, false);
                 this.position = min(expressions.at, this.tokens.length - 1);
                 FletManifestEvaluation? evaluation = this.evaluation;
                 if (evaluation != null) {
@@ -455,8 +487,9 @@ class FletManifestParser {
                 Map<Int, Int>? ends = this.expressionEnds;
                 if (ends != null) { ends[first.position] = span.end(); }
                 FletManifestValue word = FletManifestValue(FletManifestValueKind.Name, first.text, first.span());
-                String shape = if (binding) "binding" else if (this.evaluate) "property" else "computed";
+                String shape = if (binding) "binding" else "computed";
                 FletManifestEntrySyntax entry = FletManifestEntrySyntax(word, shape, span);
+                entry.expressionStart = start;
                 if (path != null) {
                     entry.value = FletManifestValue(FletManifestValueKind.String, path, TextSpan.fromBounds(this.tokens[start + 2].position, span.end()));
                 }

@@ -118,6 +118,17 @@ for access in ['build[0]', 'build["entry-points"]["0"]', 'build["entry-points"][
     refused(inputs + 'startup = ' + access)
 data.write_text("MODE=prod\nENTRY=release.flet\nTOKEN=" + secret + "\n")
 refused('import ".env" using interop.ini as settings\nstartup = settings.ENTRY')
+# One logical input stays private through every data alias, even a later env declaration.
+(folder / "shared.cfg").write_text("ENTRY=release.flet\nTOKEN=" + secret + "\n")
+ini = 'include "shared.cfg" using interop.ini as cfg\n'
+private = 'import "shared.cfg" using interop.env as vars\n'
+for body in [private + ini + 'startup = cfg.ENTRY', ini + 'startup = cfg.ENTRY\n' + private]:
+    change(body)
+    run("check", "--no-fix", "--no-cache", refusal="FLET1522")
+change(ini + private + 'startup = if (cfg.ENTRY == "release.flet") "dev.flet" else "release.flet"')
+run("check", "--no-fix", "--no-cache")
+change(ini + 'startup = cfg.ENTRY')
+run("check", "--no-fix", "--no-cache")
 build.write_text('{"paths":{"release":"release.flet"},"enabled":true}')
 print("ok   INI, TOML, YAML, quoted keys, list indices and private data")
 
@@ -171,6 +182,8 @@ for args in commands:
     run(*args, ".", refusal="FLET1506")
 entry_refused("FLET1506")
 (folder / "main.flet").write_text('print("default entry");\n')
+change(" " * 1048576)
+run("check", "--no-fix", "--no-cache", "src/absent.flet", refusal="FLET1525")
 change('import "build.json" using interop.json as paths\nstartup = paths.entry')
 build.write_text('{"entry":"release.flet"}')
 env.pop("FROG_PAD_ROOT")

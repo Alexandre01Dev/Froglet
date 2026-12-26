@@ -55,6 +55,19 @@ fun nextCommand(): Int {
     return 0;
 }
 
+fun bounds(): Int {
+    assert(readManifestInput("limit") == "x".repeat(65536));
+    assert(readManifestInput("large") == null);
+    fs.writeText("large", "short");
+    assert(readManifestInput("large") == null);
+    return 0;
+}
+
+fs.writeText("limit", "x".repeat(65536));
+fs.writeText("large", "x".repeat(65537));
+assert(readManifestInput("large") == null);
+assert(withManifestInputs(true, bounds) == 0);
+assert(readManifestInput("large") == "short");
 fs.writeText("data", "private-first");
 assert(withManifestInputs(true, first) == 7);
 assert(withManifestInputs(true, nextCommand) == 0);
