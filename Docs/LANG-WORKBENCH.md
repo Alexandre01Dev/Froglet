@@ -624,6 +624,11 @@ and operations defined in terms of it:
 - `function`, `asyncFunction`, `parameter` (including defaults), `return`, `await`, `call` on a
   plain name, `named` arguments and `evaluate` on a call. The [scaling example](../Examples/modular/functions/example.scale)
   defines `triple` and `twice` and prints `42` and `18`.
+- `class` and `abstractClass` with an optional base type and a list of interfaces. Use `property`,
+  `constructor`, `method`, `overrideMethod` and `staticMethod` for members, `abstractMethod` in
+  an abstract class, and `signature` in an `interface`. `makeBase` can be the first statement
+  of a constructor. For example, `core.constructor(body: core.makeBase())` emits `init() { super(); }`.
+  A misplaced member or base call leaves the whole file to the parser, even inside `core.statements`.
 - Plain ASCII identifiers (excluding Froglet keywords), unsigned decimal integers of up to 18 digits,
   `number`, `true`, `false`, `negate`, `add`, `subtract`, `multiply`, `divide` and `remainder`.
 - `equal`, `different`, `less`, `lessOrEqual`, `greater`, `greaterOrEqual`, `and`, `or` and `not`.

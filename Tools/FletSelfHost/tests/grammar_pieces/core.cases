@@ -185,6 +185,7 @@ record Pair { left: Int, right: Int }
 var p: Pair? = null; print(p?.left ?? 0);
 var q = Pair(left: 1, right: 2); print((q with { left: 3, right: 4 }).right);
 %%% case class, property, constructor, method, self, callMethod, Void
+%%% tree
 %%% call core.module(core.class("Counter", members: core.property("n", core.Int, 0), members: core.property("name", core.String), members: core.constructor(core.parameter("name", core.String), core.assign(core.member(core.self, "name"), "name")), members: core.method("next", result: core.Void, body: core.addTo(core.member(core.self, "n"), 1)), members: core.staticMethod("make", result: core.typeNamed("Counter"), body: core.return(core.new(core.typeNamed("Counter"), core.text("c"))))), core.variable("c", value: core.callMethod("Counter", "make")), core.evaluate(core.callMethod("c", "next")), core.print(core.member("c", "n")))
 %%% same
 class Counter {
@@ -196,6 +197,7 @@ class Counter {
 }
 var c = Counter.make(); c.next(); print(c.n);
 %%% case abstractClass, abstractMethod, overrideMethod, makeBase, callBase, interface, signature
+%%% tree
 %%% call core.module(core.interface("Named", core.signature("name", result: core.String)), core.abstractClass("Shape", interfaces: core.typeNamed("Named"), members: core.property("n", core.Int), members: core.constructor(core.parameter("n", core.Int), core.assign(core.member(core.self, "n"), "n")), members: core.method("name", result: core.String, body: core.return(core.text("shape"))), members: core.abstractMethod("area", result: core.Int)), core.class("Square", core.typeNamed("Shape"), members: core.constructor(core.parameter("n", core.Int), core.makeBase("n")), members: core.overrideMethod("name", result: core.String, body: core.return(core.add(core.text("square "), core.callBase("name")))), members: core.overrideMethod("area", result: core.Int, body: core.return(core.multiply(core.member(core.self, "n"), core.member(core.self, "n"))))), core.variable("s", core.typeNamed("Named"), core.new(core.typeNamed("Square"), 3)), core.print(core.callMethod("s", "name")))
 %%% same
 interface Named { fun name(): String; }

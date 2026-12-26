@@ -8,6 +8,7 @@ import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.WorkbenchLowerer.{WorkbenchLowerer};
 import Syntax.SyntaxNodes.{ForStatementSyntax, RangeExpressionSyntax, TryStatementSyntax, CatchClauseSyntax,
     FinallyClauseSyntax, ThrowStatementSyntax, DeferStatementSyntax};
+import Syntax.SyntaxNodes.{ClassDeclarationSyntax, InterfaceDeclarationSyntax, ConstructorDeclarationSyntax};
 import Syntax.SyntaxNodes.{ListExpressionSyntax, MapExpressionSyntax, MapEntrySyntax, IndexExpressionSyntax,
     SliceExpressionSyntax, IndexAssignmentExpressionSyntax, MemberAssignmentExpressionSyntax, ResultPropagationExpressionSyntax};
 import Syntax.SyntaxNodes.{SyntaxNode, MatchStatementSyntax, MatchExpressionSyntax, MatchArmSyntax, MatchPatternSyntax,
@@ -84,30 +85,45 @@ class CoreBuilder {
         return this.token(SyntaxKind.IdentifierToken, leaf.text);
     }
 
-    fun statements(items: List<CoreTerm>, into: List<StatementSyntax>, depth: Int): Bool {
+    fun statements(items: List<CoreTerm>, into: List<StatementSyntax>, depth: Int, owner: String = ""): Bool {
         if (depth > 64) { return false; }
         for (item in items) {
-            if (!this.appendStatement(item, into, depth)) { return false; }
+            if (!this.appendStatement(item, into, depth, owner)) { return false; }
         }
         return true;
     }
 
-    fun appendStatement(item: CoreTerm, into: List<StatementSyntax>, depth: Int): Bool {
+    fun appendStatement(item: CoreTerm, into: List<StatementSyntax>, depth: Int, owner: String = ""): Bool {
+        // A group keeps its enclosing member list or constructor body. A nested block starts a fresh scope.
         if (item.name == "core.statements") {
-            return item.slots.length == 1 && this.statements(item.slots[0], into, depth + 1);
+            return item.slots.length == 1 && this.statements(item.slots[0], into, depth + 1, owner);
         }
         if (into.length > 0) { this.write("\n"); }
-        StatementSyntax? node = this.statement(item, depth);
+        StatementSyntax? node = null;
+        if (owner == "") {
+            node = this.statement(item, depth);
+        } else if (owner != "core.constructor") {
+            node = this.memberDeclaration(item, depth, owner);
+        } else if (item.name == "core.makeBase") {
+            if (into.length != 0 || item.slots.length != 1) { return false; }
+            NameExpressionSyntax target = NameExpressionSyntax(this.token(SyntaxKind.SuperKeyword, "super"));
+            ExpressionSyntax? call = this.invocation(target, item.slots[0], depth, null);
+            if (call == null) { return false; }
+            this.write(";");
+            node = ExpressionStatementSyntax(call);
+        } else {
+            node = this.statement(item, depth);
+        }
         if (node == null) { return false; }
         into.add(node);
         return true;
     }
 
-    fun block(items: List<CoreTerm>, depth: Int): BlockStatementSyntax? {
+    fun block(items: List<CoreTerm>, depth: Int, owner: String = ""): BlockStatementSyntax? {
         SyntaxToken open = this.token(SyntaxKind.OpenBraceToken, "{");
         this.write("\n");
         List<StatementSyntax> body = [];
-        if (!this.statements(items, body, depth + 1)) { return null; }
+        if (!this.statements(items, body, depth + 1, owner)) { return null; }
         this.write("\n");
         return BlockStatementSyntax(open, body, this.token(SyntaxKind.CloseBraceToken, "}"));
     }
@@ -155,6 +171,9 @@ class CoreBuilder {
             return DeferStatementSyntax(key, value);
         }
         if (item.name == "core.record" || item.name == "core.enum") { return this.typeDeclaration(item, depth); }
+        if (item.name == "core.class" || item.name == "core.abstractClass" || item.name == "core.interface") {
+            return this.classNode(item, depth);
+        }
         if (item.name == "core.function" || item.name == "core.asyncFunction") { return this.functionNode(item, depth); }
         if (item.name == "core.evaluate" && item.slots.length == 1 &&
             (item.slots[0][0].name == "core.call" || item.slots[0][0].name == "core.callMethod" || item.slots[0][0].name == "core.callBase")) {
@@ -328,20 +347,86 @@ class CoreBuilder {
         return EnumDeclarationSyntax(keyword, name, open, variants, close);
     }
 
-    fun functionNode(item: CoreTerm, depth: Int): FunctionDeclarationSyntax? {
-        if (item.slots.length != 4 || item.slots[2].length > 1) { return null; }
-        SyntaxToken? modifier = null;
-        if (item.name == "core.asyncFunction") {
-            modifier = this.token(SyntaxKind.IdentifierToken, "async");
+    fun classNode(item: CoreTerm, depth: Int): StatementSyntax? {
+        Bool isInterface = item.name == "core.interface";
+        if (item.slots.length != (if (isInterface) 2 else 4)) { return null; }
+        SyntaxToken? abstractKeyword = null;
+        if (item.name == "core.abstractClass") {
+            abstractKeyword = this.token(SyntaxKind.AbstractKeyword, "abstract");
             this.write(" ");
         }
-        SyntaxToken keyword = this.token(SyntaxKind.FunKeyword, "fun");
+        SyntaxToken keyword = if (isInterface) this.token(SyntaxKind.InterfaceKeyword, "interface") else this.token(SyntaxKind.ClassKeyword, "class");
         this.write(" ");
         SyntaxToken? name = this.identifier(item.slots[0][0]);
         if (name == null) { return null; }
-        SyntaxToken open = this.token(SyntaxKind.OpenParenthesisToken, "(");
+        SyntaxToken? extendsKeyword = null;
+        TypeReferenceSyntax? base = null;
+        SyntaxToken? colon = null;
+        List<TypeReferenceSyntax> interfaces = [];
+        List<SyntaxToken> commas = [];
+        if (!isInterface) {
+            if (item.slots[1].length > 1) { return null; }
+            if (item.slots[1].length == 1) {
+                this.write(" ");
+                extendsKeyword = this.token(SyntaxKind.ExtendsKeyword, "extends");
+                this.write(" ");
+                base = this.typeNode(item.slots[1][0], depth + 1);
+                if (base == null) { return null; }
+            }
+            for (part in item.slots[2]) {
+                if (interfaces.length == 0) {
+                    this.write(" ");
+                    colon = this.token(SyntaxKind.ColonToken, ":");
+                } else {
+                    commas.add(this.token(SyntaxKind.CommaToken, ","));
+                }
+                this.write(" ");
+                TypeReferenceSyntax? type = this.typeNode(part, depth + 1);
+                if (type == null) { return null; }
+                interfaces.add(type);
+            }
+        }
+        this.write(" ");
+        BlockStatementSyntax? body = this.block(item.slots[item.slots.length - 1], depth, item.name);
+        if (body == null) { return null; }
+        if (isInterface) {
+            return InterfaceDeclarationSyntax(keyword, name, colon, interfaces, commas,
+                body.openBraceToken, body.statements, body.closeBraceToken);
+        }
+        return ClassDeclarationSyntax(abstractKeyword, keyword, name, extendsKeyword, base, colon, interfaces, commas,
+            body.openBraceToken, body.statements, body.closeBraceToken);
+    }
+
+    fun memberDeclaration(item: CoreTerm, depth: Int, owner: String): StatementSyntax? {
+        if (owner != "core.interface" && item.name == "core.constructor") {
+            if (item.slots.length != 2) { return null; }
+            SyntaxToken keyword = this.token(SyntaxKind.InitKeyword, "init");
+            SyntaxToken open = this.token(SyntaxKind.OpenParenthesisToken, "(");
+            List<ParameterSyntax>? parameters = this.parameterList(item.slots[0], depth);
+            if (parameters == null) { return null; }
+            SyntaxToken close = this.token(SyntaxKind.CloseParenthesisToken, ")");
+            this.write(" ");
+            BlockStatementSyntax? body = this.block(item.slots[1], depth, item.name);
+            if (body == null) { return null; }
+            return ConstructorDeclarationSyntax(keyword, open, parameters, close, body);
+        }
+        if (item.slots.length == 0 || item.slots[0].length != 1) { return null; }
+        if (owner == "core.interface") {
+            return if (item.name == "core.signature") this.functionNode(item, depth) else null;
+        }
+        if (item.name == "core.property" && item.slots.length == 3 && item.slots[1].length == 1) {
+            return this.declaration(item, depth);
+        }
+        if (item.name == "core.method" || item.name == "core.overrideMethod" || item.name == "core.staticMethod" ||
+            (item.name == "core.abstractMethod" && owner == "core.abstractClass")) {
+            return this.functionNode(item, depth);
+        }
+        return null;
+    }
+
+    fun parameterList(items: List<CoreTerm>, depth: Int): List<ParameterSyntax>? {
         List<ParameterSyntax> parameters = [];
-        for (part in item.slots[1]) {
+        for (part in items) {
             if (part.name != "core.parameter" || part.slots.length != 3 || part.slots[0].length != 1 ||
                 part.slots[1].length > 1 || part.slots[2].length > 1) { return null; }
             if (parameters.length > 0) { this.write(", "); }
@@ -366,6 +451,28 @@ class CoreBuilder {
             }
             parameters.add(ParameterSyntax(parameter, colon, type, null, equals, value));
         }
+        return parameters;
+    }
+
+    fun functionNode(item: CoreTerm, depth: Int): FunctionDeclarationSyntax? {
+        Bool signature = item.name == "core.signature" || item.name == "core.abstractMethod";
+        if (item.slots.length != (if (signature) 3 else 4) || item.slots[2].length > 1) { return null; }
+        SyntaxToken? asyncKeyword = null;
+        SyntaxToken? overrideKeyword = null;
+        SyntaxToken? staticKeyword = null;
+        SyntaxToken? abstractKeyword = null;
+        if (item.name == "core.asyncFunction") { asyncKeyword = this.token(SyntaxKind.IdentifierToken, "async"); }
+        else if (item.name == "core.overrideMethod") { overrideKeyword = this.token(SyntaxKind.OverrideKeyword, "override"); }
+        else if (item.name == "core.staticMethod") { staticKeyword = this.token(SyntaxKind.StaticKeyword, "static"); }
+        else if (item.name == "core.abstractMethod") { abstractKeyword = this.token(SyntaxKind.AbstractKeyword, "abstract"); }
+        if (asyncKeyword != null || overrideKeyword != null || staticKeyword != null || abstractKeyword != null) { this.write(" "); }
+        SyntaxToken keyword = this.token(SyntaxKind.FunKeyword, "fun");
+        this.write(" ");
+        SyntaxToken? name = this.identifier(item.slots[0][0]);
+        if (name == null) { return null; }
+        SyntaxToken open = this.token(SyntaxKind.OpenParenthesisToken, "(");
+        List<ParameterSyntax>? parameters = this.parameterList(item.slots[1], depth);
+        if (parameters == null) { return null; }
         SyntaxToken close = this.token(SyntaxKind.CloseParenthesisToken, ")");
         SyntaxToken? resultColon = null;
         TypeReferenceSyntax? result = null;
@@ -375,10 +482,16 @@ class CoreBuilder {
             result = this.typeNode(item.slots[2][0], depth);
             if (result == null) { return null; }
         }
-        this.write(" ");
-        BlockStatementSyntax? body = this.block(item.slots[3], depth);
-        if (body == null) { return null; }
-        return FunctionDeclarationSyntax(null, null, null, keyword, name, open, parameters, close, resultColon, result, body, asyncKeyword: modifier);
+        BlockStatementSyntax? body = null;
+        if (signature) {
+            this.write(";");
+        } else {
+            this.write(" ");
+            body = this.block(item.slots[3], depth);
+            if (body == null) { return null; }
+        }
+        return FunctionDeclarationSyntax(overrideKeyword, abstractKeyword, staticKeyword, keyword, name, open, parameters,
+            close, resultColon, result, body, asyncKeyword: asyncKeyword);
     }
 
     fun declaration(item: CoreTerm, depth: Int): StatementSyntax? {

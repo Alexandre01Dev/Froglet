@@ -539,10 +539,62 @@ fun checkCall(folder: String, call: String, sample: String, accepted: Bool, repo
     }
 }
 
+fun checkClassTrees(cases: String, report: Report) {
+    checkCall(cases, "core.module(core.interface(\"Store\", core.statements(core.signature(\"reset\"), " +
+        "core.signature(\"put\", parameters: core.parameter(\"key\", core.String), parameters: core.parameter(\"value\", " +
+        "core.List(core.nullable(core.Int))), result: core.Bool))), core.abstractClass(\"Cache\", core.typeNamed(\"api.Base\"), " +
+        "interfaces: core.typeNamed(\"Store\"), interfaces: core.typeNamed(\"api.Sized\"), " +
+        "members: core.statements(core.property(\"label\", core.String, core.text(\"🐸\")), core.abstractMethod(\"reset\")), " +
+        "members: core.method(\"clear\", body: core.return())))", "grouped signatures, inheritance and members", true, report);
+    checkCall(cases, "core.module(core.class(\"Child\", core.typeNamed(\"Parent\"), members: core.constructor(" +
+        "parameters: core.parameter(\"a\"), parameters: core.parameter(\"b\", core.Int, 2), " +
+        "body: core.statements(core.makeBase(\"a\", core.named(\"n\", \"b\")), core.print(\"b\"))), " +
+        "members: core.overrideMethod(\"get\", core.parameter(\"x\", core.Int), core.Int, core.return(core.callBase(\"get\", \"x\")))))",
+        "constructor defaults and named base arguments", true, report);
+    checkCall(cases, "core.module(core.class(\"Child\", core.typeNamed(\"Parent\"), members: core.constructor(body: core.makeBase())))",
+        "nullary constructor and base call", true, report);
+
+    String grammar = "language members { start = File }\ntokens { skip SPACE = / +/\n token NAME = /[A-Za-z]+/ }\n" +
+        "rules { File = name:NAME fields:Field* EOF\n Field = name:NAME }\n" +
+        "lower { File = core.module(core.class(name, members: fields))\n Field = core.property(name, core.Int) }\n";
+    FgramReading reading = readFgram(grammar, cases + "/members.fgram", cases, [".x"]);
+    LanguageDeclaration? language = reading.declaration;
+    if (language == null) { report.check("captured fields", "valid", reading.message()); return; }
+    String path = cases + "/input.x";
+    compareTree("empty class", lowerDocument(language, SourceText.from("Empty", path)), report);
+    LoweredDocument point = lowerDocument(language, SourceText.from("Point x y", path));
+    compareTree("captured fields", point, report);
+    SourceText changed = SourceText.from((point.froglet ?? "").replace("var y", "var z"), path);
+    report.check("changed field of equal length", "true", str(coreSyntax(point, changed) == null));
+}
+
+fun checkClassFallbacks(cases: String, report: Report) {
+    // Several of these render valid Froglet. Only a member operation can supply a class member.
+    for (call in ["core.property(\"x\", core.Int)", "core.method(\"f\", body: core.return())", "core.signature(\"f\")",
+                  "core.constructor(body: core.return())", "core.makeBase()", "core.interface(\"I\", core.property(\"x\", core.Int))",
+                  "core.interface(\"I\", core.method(\"f\", body: core.return()))", "core.interface(\"I\", core.signature(\"if\"))",
+                  "core.class(\"C\", members: core.signature(\"f\"))", "core.class(\"C\", members: core.variable(\"x\", core.Int))",
+                  "core.class(\"C\", members: core.abstractMethod(\"f\"))",
+                  "core.class(\"C\", members: core.function(\"f\", body: core.return()))",
+                  "core.class(\"C\", members: core.statements(core.property(\"x\", core.Int), core.print(1)))",
+                  "core.class(\"if\", members: core.property(\"n\", core.Int))", "core.class(\"C\", \"Base\", members: core.property(\"n\", core.Int))",
+                  "core.class(\"C\", interfaces: core.typeNamed(\"A.if\"), members: core.property(\"n\", core.Int))",
+                  "core.class(\"C\", members: core.property(\"n\", \"Int\"))",
+                  "core.class(\"C\", members: core.constructor(core.field(\"x\", core.Int), core.return()))",
+                  "core.class(\"C\", members: core.method(\"f\", body: core.makeBase()))",
+                  "core.class(\"C\", members: core.constructor(body: core.block(core.makeBase())))",
+                  "core.class(\"C\", members: core.constructor(body: core.print(1), body: core.makeBase()))",
+                  "core.class(\"C\", members: core.constructor(body: core.makeBase(\"x + y\")))"]) {
+        checkCall(cases, "core.module(" + call + ")", call, false, report);
+    }
+}
+
 fun checkDirect(root: String, cases: String, report: Report) {
     for (one in readCases(readFile(cases + "/core.cases"))) {
         if (one.sections.containsKey("tree")) { checkCall(cases, one.sections["call"], one.name, true, report); }
     }
+    checkClassTrees(cases, report);
+    checkClassFallbacks(cases, report);
     checkCall(cases, "\"var x = 1;\"", "literal declaration template", false, report);
     checkCall(cases, "core.module(core.forEach(\"v\", \"values\", core.print(\"v\")), core.forEntry(\"k\", \"v\", \"items\", core.print(\"k\"), core.print(\"v\")))", "iteration names and separators", true, report);
     checkCall(cases, "core.module(core.tryFinally(core.tryCatch(core.throw(\"e\"), \"caught\", core.throw(\"caught\")), core.print(1)))", "nested handlers", true, report);
