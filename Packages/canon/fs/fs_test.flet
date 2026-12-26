@@ -1,0 +1,149 @@
+import canon.fs.{File, FileStream, TextReader, FsError, createTempFile, remove, describeError};
+
+fun check(condition: Bool, message: String) {
+    if (!condition) {
+        throw Error("TestFailed", message);
+    }
+}
+
+fun withFile(run: fun(String): Result<Void, FsError>) {
+    match (createTempFile("reader")) {
+        Ok(path) => {
+            try {
+                match (run(path)) {
+                    Ok(_) => {},
+                    Err(error) => { throw Error("TestFailed", describeError(error)); }
+                }
+            } finally {
+                remove(path);
+            }
+        },
+        Err(error) => { throw Error("TestFailed", describeError(error)); }
+    }
+}
+
+fun testUnterminatedLinesAcrossWindows() {
+    withFile(fun(path: String): Result<Void, FsError> {
+        for (size in [0, 65535, 65536, 65537, 131072, 262144, 524288]) {
+            List<UInt8> bytes = [];
+            bytes.resize(size, 97);
+            File.writeBytes(path, bytes)?;
+            using var reader = File.openText(path)? {
+                String? line = reader.readLine()?;
+                check(if (size == 0) line == null else line == fromUtf8(bytes), "line of ${size} bytes");
+                check(reader.ended && reader.position == size && reader.stream.position()? == size, "end at ${size}");
+                check(reader.readLine()? == null && reader.readToEnd()? == "", "repeated end at ${size}");
+            }
+        }
+        return Ok(null);
+    });
+}
+
+fun testSplitUtf8AndCrLf() {
+    withFile(fun(path: String): Result<Void, FsError> {
+        List<UInt8> bytes = [239, 187, 191];
+        bytes.resize(65534, 97);
+        for (byte in toUtf8("🐸")) { bytes.add(byte); }
+        bytes.resize(131071, 98);
+        List<UInt8> tail = [13, 10, 10, 239, 187, 191, 255, 13];
+        for (byte in tail) { bytes.add(byte); }
+        File.writeBytes(path, bytes)?;
+        using var reader = File.openText(path)? {
+            check(reader.readLine()? == fromUtf8(bytes[3:131071]), "initial BOM, split character and split CRLF");
+            check(!reader.ended && reader.position == 131070, "position after LF, excluding the compacted BOM");
+            check(reader.readLine()? == "", "empty line");
+            check(reader.readLine()? == fromUtf8(tail[3:7]), "inner BOM, malformed byte and final CR");
+            check(reader.readLine()? == null, "end after final CR");
+        }
+        return Ok(null);
+    });
+}
+
+fun testSplitBomAndFillAliases() {
+    withFile(fun(path: String): Result<Void, FsError> {
+        List<UInt8> bytes = [239, 187, 191, 120, 10];
+        for (size in [1, 2]) {
+            List<UInt8> prefix = bytes[0:size];
+            File.writeBytes(path, prefix)?;
+            using var short = File.openText(path)? {
+                check(short.readToEnd()? == fromUtf8(prefix) && short.started && short.ended, "truncated BOM");
+            }
+            using var reader = File.openText(path)? {
+                check(reader.fill()?, "short first read");
+                List<UInt8> first = reader.pending;
+                File.appendBytes(path, bytes[size:bytes.length])?;
+                check(reader.fill()? && reader.position == 3, "BOM across reads");
+                first[0] = 0;
+                check(first.length == size && reader.pending[0] == 239, "fill detaches even at position zero");
+                List<UInt8> last = reader.pending;
+                check(!reader.fill()?, "empty fill");
+                last[3] = 121;
+                check(reader.readLine()? == "y" && reader.readLine()? == null, "EOF keeps the same buffer");
+            }
+        }
+        return Ok(null);
+    });
+}
+
+fun testLineThenRest() {
+    withFile(fun(path: String): Result<Void, FsError> {
+        List<UInt8> bytes = [97, 10];
+        bytes.resize(262144, 98);
+        for (byte in toUtf8("\r\nlast\r")) { bytes.add(byte); }
+        File.writeBytes(path, bytes)?;
+        using var reader = File.openText(path)? {
+            List<UInt8> initial = reader.pending;
+            check(reader.readLine()? == "a" && initial.length == 0, "first line detaches the initial buffer");
+            check(reader.position == 2 && reader.stream.position()? == 65536, "stop at the first window");
+            List<UInt8> first = reader.pending;
+            first[2] = 99;
+            bytes[2] = 99;
+            check(reader.readToEnd()? == fromUtf8(bytes[2:bytes.length]), "unread suffix and all line endings");
+            check(first.length == 65536 && first[0] == 97, "previous window unchanged");
+            check(reader.position == bytes.length - 2 && reader.ended, "consumed the compacted buffer");
+            check(reader.readLine()? == null && reader.readToEnd()? == "", "no more text");
+        }
+        return Ok(null);
+    });
+}
+
+fun testLineFromAnUnconsumedWindow() {
+    withFile(fun(path: String): Result<Void, FsError> {
+        List<UInt8> bytes = [];
+        bytes.resize(131073, 97);
+        File.writeBytes(path, bytes)?;
+        using var reader = File.openText(path)? {
+            check(reader.fill()? && reader.position == 0, "prefetch");
+            List<UInt8> first = reader.pending;
+            first[0] = 98;
+            bytes[0] = 98;
+            check(reader.readLine()? == fromUtf8(bytes), "read the edited prefix");
+            first[0] = 99;
+            check(first.length == 65536 && reader.pending[0] == 98, "readLine detaches the unconsumed window");
+        }
+        return Ok(null);
+    });
+}
+
+fun testCloseKeepsBufferedLinesAndFailedReadsKeepTheSuffix() {
+    withFile(fun(path: String): Result<Void, FsError> {
+        File.writeText(path, "a\nb\nc")?;
+        var reader = File.openText(path)?;
+        check(reader.readLine()? == "a", "first line");
+        List<UInt8> buffered = reader.pending;
+        reader.dispose();
+        reader.dispose();
+        check(!reader.stream.isOpen() && reader.readLine()? == "b", "buffered line after close");
+        match (reader.readLine()) {
+            Err(FsError.Closed(name)) => { check(name == path, "closed line path"); },
+            _ => { check(false, "line needs a read"); }
+        }
+        match (reader.readToEnd()) {
+            Err(FsError.Closed(name)) => { check(name == path, "closed rest path"); },
+            _ => { check(false, "rest needs a read"); }
+        }
+        buffered[4] = 100;
+        check(!reader.ended && reader.position == 4 && reader.pending[4] == 100, "failed reads keep the alias and cursor");
+        return Ok(null);
+    });
+}
