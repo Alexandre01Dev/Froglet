@@ -1,0 +1,322 @@
+// Additional frogdoc pages. Only the manifest and listed screen sources are opened.
+// In particular, do not resolve imports, lower the project or evaluate manifest inputs.
+import Cli.ApiModel.{docAbove};
+import Cli.Json.{JsonValue};
+import Host.FileSystem.{combine};
+import Host.Files.{readTextAlone};
+import ProjectSystem.FletPackageNaming.{FletPackageNaming};
+import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata};
+import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
+import ProjectSystem.FletVersions.{asciiDigits, asciiLetters, hasControlCharacter, madeOf, splitBlanks, splitText};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, LiteralExpressionSyntax, ParameterSyntax, TypeReferenceSyntax};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+
+fun textOf(object: JsonValue?, key: String): String {
+    if (object == null) { return ""; }
+    JsonValue? value = object.get(key);
+    return if (value == null) "" else value.text;
+}
+
+fun listOf(object: JsonValue, key: String): List<JsonValue> {
+    JsonValue? value = object.get(key);
+    List<JsonValue> empty = [];
+    return if (value == null) empty else value.items;
+}
+
+fun identifier(name: String): Bool {
+    return name.length > 0 && name.length <= 128 && (asciiLetters() + "_").contains(name.substring(0, 1)) &&
+        madeOf(name, asciiLetters() + asciiDigits() + "_");
+}
+
+// Keep documentation comments as prose. A comment cannot open a fence, a link,
+// a runnable example or a new heading. Omit path-like words even inside quotes.
+fun prose(text: String): String {
+    if (text == "" || text.length > 8192) { return ""; }
+    List<String> paragraphs = [];
+    for (part in splitText(text.replace("\r\n", "\n"), "\n\n")) {
+        List<String> words = [];
+        for (word in splitBlanks(part)) {
+            if (word.contains("/") || word.contains("\\") || hasControlCharacter(word)) {
+                words.add("…");
+            } else {
+                words.add(word);
+            }
+        }
+        if (words.length == 0) { continue; }
+        String line = words.join(" ").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        for (mark in ["`", "[", "]", "*", "_", "#", "!", "|", "~"]) {
+            line = line.replace(mark, "\\" + mark);
+        }
+        paragraphs.add(line);
+    }
+    return if (paragraphs.length == 0) "" else paragraphs.join("\n\n") + "\n\n";
+}
+
+fun codeBlock(language: String, text: String): String {
+    return "```" + language + "\n" + text + "\n```\n\n";
+}
+
+// The generator has its own budget inside frogdoc's limits. Stop at a whole
+// declaration, so the final page still has balanced fences and useful examples.
+class Pages {
+    var files: Map<String, String> = {};
+    var taken: Set<String>;
+    var remaining: Int = 499; // reserve index.md
+    var bytes: Int = 0;
+    var count: Int = 0;
+
+    init(paths: List<String>) {
+        this.taken = Set<String>();
+        for (path in paths) {
+            if (path.startsWith("docs/") && path.endsWith(".md")) {
+                this.taken.add(path.substring(5).toLower());
+                if (path != "docs/index.md" && !path.startsWith("docs/examples/")) { this.remaining -= 1; }
+            }
+        }
+    }
+
+    fun full(): Bool { return this.remaining <= 0 || this.count >= 100 || this.bytes >= 1048576; }
+
+    fun add(folder: String, name: String, page: String) {
+        if (this.full() || page.length > 131072) { return; }
+        Int size = toUtf8(page).length;
+        if (size > 131072 || this.bytes + size > 1048576) { return; }
+        String base = folder + "/" + (if (name.length > 88) name.substring(0, 88) else name);
+        String path = base + ".md";
+        Int number = 1;
+        while (this.taken.contains(path.toLower())) {
+            number += 1;
+            path = base + "-${number}.md";
+        }
+        this.taken.add(path.toLower());
+        this.files[path] = page;
+        this.bytes += size;
+        this.remaining -= 1;
+        this.count += 1;
+    }
+}
+
+// Module names are relative to sources, with the package owner added at
+// import time. A nested project is a different package even under sources.
+fun moduleName(path: String, prefix: String, package: String, manifest: FletProjectManifest, listed: Set<String>): String {
+    if (path.length > 300 || !path.startsWith(prefix) || !listed.contains(path)) { return ""; }
+    String dir = "";
+    List<String> parts = splitText(path, "/");
+    for (i in 0..(parts.length - 1)) {
+        String part = parts[i];
+        if (part == "" || part.startsWith(".") || !madeOf(part, asciiLetters() + asciiDigits() + "_-.") ||
+            ["bin", "obj", "build", "node_modules", "docs", "target"].contains(part.toLower())) { return ""; }
+        dir += part + "/";
+        if (listed.contains(dir + "project.pad") || listed.contains(dir + "froglet.fletproj")) { return ""; }
+    }
+    String stem = path.substring(prefix.length);
+    Int extension = if (stem.endsWith(".fletx")) 6 else 5;
+    if (stem.length <= extension || stem.endsWith("_test.fletx") || stem.endsWith("_test.flet")) { return ""; }
+    List<String> names = splitText(stem.substring(0, stem.length - extension), "/");
+    for (name in names) {
+        if (!identifier(name)) { return ""; }
+    }
+    String shortName = FletPackageNaming.shortName(package);
+    if (names[0] != shortName) { return ""; }
+    String inside = names[1:].join(".");
+    if (manifest.apiModules.length > 0 && !manifest.apiModules.contains(inside)) { return ""; }
+    return if (inside == "") package else package + "." + inside;
+}
+
+fun defaultText(parameter: ParameterSyntax): String {
+    if (!parameter.hasDefault()) { return ""; }
+    if (parameter.defaultValue is LiteralExpressionSyntax literal) {
+        String text = literal.literalToken.text;
+        if (text.length <= 64 && madeOf(text, asciiLetters() + asciiDigits() + "\" ._-")) { return " = " + text; }
+    }
+    return " = …";
+}
+
+fun componentPage(source: SourceText, path: String, module: String, anchor: Int, function: FunctionDeclarationSyntax, pages: Pages) {
+    String name = function.identifier.text;
+    if (!identifier(name) || !"ABCDEFGHIJKLMNOPQRSTUVWXYZ".contains(name.substring(0, 1)) ||
+        function.returnType == null || function.body == null || function.typeParameters != null ||
+        function.isAsync() || function.parameters.length > 64) { return; }
+    String result = (function.returnType as TypeReferenceSyntax).name();
+    if (result != "Node" && result != "Element") { return; }
+    List<String> params = [];
+    List<String> details = [];
+    List<String> attributes = [];
+    List<String> variables = [];
+    for (parameter in function.parameters) {
+        ParameterSyntax p = parameter;
+        String key = p.identifier.text;
+        if (!identifier(key) || p.isReference()) { return; }
+        String type = if (p.type == null) "" else (p.type as TypeReferenceSyntax).name();
+        if (type.length > 256) { return; }
+        String value = defaultText(p);
+        String declared = (if (p.isClone()) "clone " else "") + key + (if (type == "") "" else ": " + type);
+        params.add(declared + value);
+        String need = if (value == "") "required" else (if (value == " = …") "optional" else "optional, default `" + value.substring(3) + "`");
+        details.add("- `" + declared + "` — " + need);
+        if (value != "") { continue; }
+        if (type == "String") { attributes.add(key + "=\"Example\""); }
+        else if (type == "Int") { attributes.add(key + "={1}"); }
+        else if (type == "Bool") { attributes.add(key + "={true}"); }
+        else {
+            variables.add("`" + key + "`");
+            attributes.add(key + "={" + key + "}");
+        }
+    }
+    String page = "# " + name + "\n\n" + prose(docAbove(source, anchor) ?? "");
+    page += "Source: `" + path + ":${source.getPosition(anchor).line}`\n\n";
+    page += codeBlock("froglet", "export fun " + name + "(" + params.join(", ") + "): " + result);
+    if (details.length > 0) { page += "## Parameters\n\n" + details.join("\n") + "\n\n"; }
+    page += "## Use in a screen\n\n";
+    if (variables.length > 0) { page += "Supply " + variables.join(", ") + " from your screen.\n\n"; }
+    String tag = "<" + name + (if (attributes.length == 0) "" else " " + attributes.join(" ")) + " />";
+    String example = "import " + module + ".{" + name + "};\n\n";
+    if (variables.length == 0) {
+        String wrapper = if (name == "Example") "Preview" else "Example";
+        example = "include std.dom;\n" + example + "fun " + wrapper + "(): " + result + " {\n    return " + tag + ";\n}";
+    } else {
+        example += "// Inside your screen:\nreturn " + tag + ";";
+    }
+    page += codeBlock("fletx", example);
+    pages.add("components", name, page);
+}
+
+fun screens(root: String, paths: List<String>, listed: Set<String>, prefix: String, package: String, manifest: FletProjectManifest, pages: Pages) {
+    Int files = 0;
+    Int bytes = 0;
+    for (path in paths) {
+        if (pages.full() || files >= 256 || bytes >= 4194304) { break; }
+        if (!path.endsWith(".fletx")) { continue; }
+        String module = moduleName(path, prefix, package, manifest, listed);
+        if (module == "") { continue; }
+        files += 1;
+        String? text = readTextAlone(combine(root, path));
+        if (text == null) { continue; }
+        if (text.length > 262144) { bytes += text.length; continue; }
+        Int size = toUtf8(text).length;
+        bytes += size;
+        if (size > 262144 || bytes > 4194304) { continue; }
+        SyntaxTree tree = SyntaxTree.parseText(text, path);
+        if (tree.diagnostics.length != 0) { continue; }
+        for (statement in tree.root.statements) {
+            if (pages.full()) { break; }
+            if (statement is ExportDeclarationSyntax exported) {
+                if (exported.isInternal()) { continue; }
+                if (exported.declaration is FunctionDeclarationSyntax function) {
+                    componentPage(tree.text, path, module, exported.exportKeyword.position, function, pages);
+                }
+            }
+        }
+    }
+}
+
+// api.json contains folded source spans. A field without spaces around '='
+// can still carry its initializer. Keep only the declaration in that case.
+fun signatureOf(item: JsonValue): String {
+    String signature = textOf(item, "signature");
+    if (textOf(item, "kind") == "field" && signature.contains("=")) {
+        signature = signature.substring(0, signature.indexOf("=")).trim();
+    }
+    if (signature.length > 2048 || hasControlCharacter(signature) || signature.contains("`") ||
+        signature.contains("/") || signature.contains("\\") || signature.contains("{") || signature.contains("}")) { return ""; }
+    return signature;
+}
+
+fun symbolSection(item: JsonValue, owner: String): String {
+    String name = textOf(item, "name");
+    String kind = textOf(item, "kind");
+    if (name.length > 128 || !FletProjectManifestLoader.isIdentifier(name) || !identifier(kind)) { return ""; }
+    String heading = if (owner == "") "## " + name else "### " + owner + "." + name;
+    String section = heading + " (" + kind + ")\n\n" + prose(textOf(item, "summary")) + prose(textOf(item, "doc"));
+    String signature = signatureOf(item);
+    if (signature != "") { section += codeBlock("froglet", signature); }
+    List<String> arguments = [];
+    List<String> params = [];
+    List<JsonValue> parameters = listOf(item, "params");
+    if (parameters.length > 64) { return section; }
+    for (p in parameters) {
+        String key = textOf(p, "name");
+        String type = textOf(p, "type");
+        if (!FletProjectManifestLoader.isIdentifier(key) || !safeType(type)) { return section; }
+        arguments.add(key);
+        params.add("`" + key + (if (type == "") "" else ": " + type) + "`");
+    }
+    if (params.length > 0) { section += "Parameters: " + params.join(", ") + ".\n\n"; }
+    String result = textOf(item.get("returns"), "type");
+    if (result != "" && safeType(result)) { section += "Returns: `" + result + "`.\n\n"; }
+    if (kind == "function" && signature.startsWith("fun " + name + "(") && !signature.contains("ref ")) {
+        section += "Call: `" + name + "(" + arguments.join(", ") + ")`.\n\n";
+    }
+    return section;
+}
+
+fun safeType(type: String): Bool {
+    return type.length <= 256 && !type.contains("`") && !type.contains("/") && !type.contains("\\") && !hasControlCharacter(type);
+}
+
+fun libraryPage(module: JsonValue, path: String, symbols: Map<String, JsonValue>, pages: Pages) {
+    String name = textOf(module, "name");
+    List<String> imports = [];
+    List<String> sections = [];
+    Int size = 0;
+    Bool more = false;
+    for (id in listOf(module, "items")) {
+        if (more) { break; }
+        JsonValue? item = symbols.get(id.text);
+        if (item == null || item.get("parent") != null || textOf(item.get("source"), "path") != path) { continue; }
+        String section = symbolSection(item, "");
+        if (section == "") { continue; }
+        size += toUtf8(section).length;
+        if (size > 98304) { more = true; break; }
+        sections.add(section);
+        String symbol = textOf(item, "name");
+        if (imports.length < 8 && !imports.contains(symbol)) { imports.add(symbol); }
+        for (child in listOf(item, "children")) {
+            JsonValue? member = symbols.get(child.text);
+            if (member == null || textOf(member, "parent") != id.text || textOf(member.get("source"), "path") != path) { continue; }
+            String sub = symbolSection(member, symbol);
+            size += toUtf8(sub).length;
+            if (size > 98304) { more = true; break; }
+            sections.add(sub);
+        }
+    }
+    if (imports.length == 0) { return; }
+    String page = "# " + name + "\n\n" + prose(textOf(module, "doc")) + "Source: `" + path + "`\n\n";
+    page += "## Import\n\n" + codeBlock("froglet", "import " + name + ".{" + imports.join(", ") + "};");
+    page += "Import the names you need. Calls below use the parameter names as placeholders.\n\n";
+    page += sections.join("");
+    if (more) { page += "See `api.json` for the remaining declarations.\n"; }
+    pages.add("library", name, page);
+}
+
+/// `paths` is the package's sorted, link-free list. Returned paths are relative to docs/.
+export fun componentPages(root: String, paths: List<String>, api: JsonValue): Map<String, String> {
+    Pages pages = Pages(paths);
+    String package = textOf(api.get("package"), "name");
+    if (!FletPackageNaming.isValid(package) || pages.full()) { return pages.files; }
+    Set<String> listed = Set<String>();
+    for (path in paths) { listed.add(path); }
+    String pad = if (listed.contains("project.pad")) "project.pad" else "froglet.fletproj";
+    if (!listed.contains(pad)) { return pages.files; }
+    String? text = readTextAlone(combine(root, pad));
+    if (text == null || text.length > 262144) { return pages.files; }
+    FletProjectManifest? manifest = FletProjectManifestLoader.parse(SourceText.from(text, pad), false, false).manifest;
+    if (manifest == null || manifest.package.name != package || manifest.package.isPack) { return pages.files; }
+    String prefix = (manifest.sourcesFolder ?? "").replace("\\", "/");
+    if (prefix != "") { prefix += "/"; }
+    screens(root, paths, listed, prefix, package, manifest, pages);
+    pages.count = 0;
+    pages.bytes = 0;
+    Map<String, JsonValue> symbols = {};
+    for (item in listOf(api, "items")) { symbols[textOf(item, "id")] = item; }
+    for (module in listOf(api, "modules")) {
+        if (pages.full()) { break; }
+        String path = textOf(module.get("source"), "path");
+        if (!path.endsWith(".flet") || moduleName(path, prefix, package, manifest, listed) != textOf(module, "name")) { continue; }
+        libraryPage(module, path, symbols, pages);
+    }
+    return pages.files;
+}
