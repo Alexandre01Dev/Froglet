@@ -2268,6 +2268,15 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     Bool linksItself = cache.writer != "" && isWindowsHost();
     Bool workers = usesWorkers(mod);
     mod.directMemoryState = !workers && cache.writer == "" && !factsChecked();
+    mod.checkedVectorAdds = false;
+    if (mod.directMemoryState && optFlag == "-O2" && mod.functions.length <= chunksPerUnit &&
+        mod.externs.length == 0 && mod.shims.length == 0) {
+        try {
+            mod.checkedVectorAdds = nativePlatform(tc) == "osx-arm64";
+        } catch (error: Error) {
+            // A compiler wrapper need not support target queries.
+        }
+    }
     String rtFlags = runtimeFlags(linksItself, workers, tc.mimallocFlags());
     List<String>? runtime = runtimeObjects(tc, cache, rtFlags, rtSources, rtTag, cmds);
     if (runtime == null) {

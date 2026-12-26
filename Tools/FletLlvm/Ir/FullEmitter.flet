@@ -833,6 +833,7 @@ class FullWriter {
     var called: Map<Int, Bool> = {};
     var calledDirect: Map<Int, Bool> = {};
     var readsMemoryState: Bool = false;
+    var hasCheckedPrefix: Bool = false;
     var limitedBody: Bool = false;
     var projected: Bool = false;
     var temp: Int = 0;
@@ -3247,11 +3248,199 @@ class FullWriter {
                 continue;
             }
             open = !this.emitInstruction(ip, op, if (op == 3 && a == view) source else a, this.module.operands2[ip]);
+            if (op == 4 && this.module.checkedVectorAdds && depth == 1 && ip + 18 < end && this.module.ops[ip + 18] == 31 &&
+                    this.module.operands[ip + 18] == ip + 1 && this.module.directMemoryState &&
+                    this.refs == null && !this.limitedBody && view < 0 && iteration < 0 && !this.projected) {
+                this.checkedPrefix(ip + 1, end);
+            }
         }
         if (open) {
             this.push(this.nullEntry());
             this.emitReturn();
         }
+    }
+
+    /// Accelerate only the fall-through edge from i = 0. Keep every original
+    /// instruction and failure site for the tail or the first risky block.
+    fun checkedPrefix(h: Int, end: Int) {
+        Module m = this.module;
+        List<Int> a = m.operands;
+        List<Int> ops = m.ops;
+        if (this.function < 0 || end - this.base > 512 || this.checks() || this.facts == null || meetsOthers(m) ||
+                m.externs.length > 0 || this.tryIps.length != 0 || this.vs.length != 0 ||
+                m.functions[this.function].captures.length != 0 || m.functions[this.function].capturedLocals.length != 0 ||
+                ops[h] != 3 || ops[h + 1] != 3 || ops[h + 4] != 3 || ops[h + 9] != 3 ||
+                h < this.base + 5 || ops[h - 2] != 0 || ops[h + 6] != 9 || !this.unwatched(h + 6) ||
+                (this.refSites.get(h + 6 - this.base) ?? -1) != h + 11 - this.base) { return; }
+        for (name in m.nativeNames) {
+            if (name.startsWith("nativememory.")) { return; }
+        }
+        Int index = a[h];
+        Int limit = a[h + 1];
+        Int list = a[h + 4];
+        Int delta = a[h + 9];
+        Int params = m.functions[this.function].parameters.length;
+        if (index < params || list < params || index == list || limit < 0 || limit >= params ||
+                delta < 0 || delta >= params || !this.isPlainLocal(index) || !this.isPlainLocal(list) ||
+                !this.isPlainLocal(limit) || !this.isPlainLocal(delta) || this.placeType(index) != "i64" ||
+                this.localFlat[index] > 0 || !this.localBits[index] || this.localCounted[index] != 0) { return; }
+        List<Int> code = [0, 4, 3, 3, 26, 32, 3, 3, 9, 16, 10, 3, 17, 12, 3, 0, 17, 15, 4, 31];
+        List<Int> args = [a[h - 2], index, index, limit, 0, h + 18, list, index, 0, 0, 0, delta,
+            0, 0, index, a[h + 13], 0, 0, index, h];
+        for (k in 0..code.length) {
+            Int p = h - 2 + k;
+            if (ops[p] != code[k] || a[p] != args[k] || m.operands2[p] != 0 ||
+                    !this.runs(p) || m.given.containsKey(p)) { return; }
+        }
+        Constant zero = m.constants[a[h - 2]];
+        Constant one = m.constants[a[h + 13]];
+        if (zero.kind != 3 || zero.intValue != 0 || one.kind != 3 || one.intValue != 1 ||
+                this.kindAt(h + 4) != 69) { return; }
+        for (k in [0, 1, 5, 8, 9, 10, 12, 14, 15]) {
+            if (this.kindAt(h + k) != 2) { return; }
+        }
+        // A fresh list dominates the preheader. No other use except add(Int)
+        // while filling and single indexed reads after the update.
+        Int first = this.base;
+        if (ops[first] != 41 || a[first] != 0 || this.kindAt(first) != 69 ||
+                ops[first + 1] != 13 || this.flagAt(first + 1) != 1 ||
+                m.constants[a[first + 1]].text != "List<Int>" || ops[first + 2] != 4 ||
+                a[first + 2] != list) { return; }
+        for (p in first..end) {
+            Int op = ops[p];
+            if (op == 50 || op == 60 || m.given.containsKey(p)) { return; }
+            if (op == 31 || op == 32) {
+                if (a[p] <= first + 2 || (a[p] > h - 2 && a[p] < h + 18 && p != h + 17) ||
+                        (p >= h + 18 && a[p] < h + 18)) { return; }
+            }
+            if (a[p] != list) { continue; }
+            if (op == 5 || op == 65 || (op == 4 && p != first + 2)) { return; }
+            if (op != 3 || p == h + 4) { continue; }
+            if (p + 2 >= end || (ops[p + 1] != 0 && ops[p + 1] != 3) ||
+                    this.kindAt(p) != 69 || this.kindAt(p + 1) != 2) { return; }
+            if (p >= h + 18 && ops[p + 2] == 43) { continue; }
+            Int call = if (ops[p + 2] == 15 && this.kindAt(p + 2) == 2) p + 3 else p + 2;
+            if (call + 1 >= h - 2 || ops[call] != 55 || m.operands2[call] != 1 ||
+                    m.constants[a[call]].text != "add" || ops[call + 1] != 57) { return; }
+        }
+        this.readsMemoryState = true;
+        if (!this.hasCheckedPrefix) { this.emitCheckedPrefix(); }
+        String cell = this.cell(this.loadLocal(list, 69));
+        String n = this.loadLocal(limit, 2).bits;
+        String d = this.loadLocal(delta, 2).bits;
+        String done = this.op("call i64 @flet_checked_prefix(ptr ${cell}, i64 ${n}, i64 ${d})");
+        this.setLocal(index, this.intEntry(done));
+    }
+
+    /// For d < 0 compare ~x against MAX - |d|. Both subtractions wrap
+    /// deliberately for MIN. No store before the block's combined test.
+    fun emitCheckedPrefix() {
+        this.hasCheckedPrefix = true;
+        this.extraGlobals.add("define internal i64 @flet_checked_prefix(ptr %cell, i64 %n, i64 %d) alwaysinline {");
+        this.extraGlobals.add("entry:");
+        // Avoid the world lookup and vector setup for short updates.
+        this.extraGlobals.add("  %small = icmp slt i64 %n, 64");
+        this.extraGlobals.add("  br i1 %small, label %skip, label %bounds");
+        this.extraGlobals.add("bounds:");
+        this.extraGlobals.add("  %cp = getelementptr i8, ptr %cell, i64 8");
+        this.extraGlobals.add("  %count = load i64, ptr %cp, align 8");
+        this.extraGlobals.add("  %past = icmp ugt i64 %n, %count");
+        this.extraGlobals.add("  br i1 %past, label %skip, label %budget");
+        this.extraGlobals.add("budget:");
+        this.extraGlobals.add("  %world = call ptr @froglet_world_current()");
+        this.extraGlobals.add("  %missing = icmp eq ptr %world, null");
+        this.extraGlobals.add("  %quota = load i8, ptr @froglet_oom_catchable");
+        this.extraGlobals.add("  %limited = icmp ne i8 %quota, 0");
+        this.extraGlobals.add("  %guarded = or i1 %missing, %limited");
+        this.extraGlobals.add("  br i1 %guarded, label %skip, label %prepare");
+        this.extraGlobals.add("skip:");
+        this.extraGlobals.add("  ret i64 0");
+        this.extraGlobals.add("prepare:");
+        this.extraGlobals.add("  %pp = getelementptr i8, ptr %cell, i64 24");
+        this.extraGlobals.add("  %a = load ptr, ptr %pp, align 8");
+        this.extraGlobals.add("  %end = and i64 %n, -16");
+        this.extraGlobals.add("  %mask = ashr i64 %d, 63");
+        this.extraGlobals.add("  %flipped = xor i64 %d, %mask");
+        this.extraGlobals.add("  %abs = sub i64 %flipped, %mask");
+        this.extraGlobals.add("  %limit = sub i64 9223372036854775807, %abs");
+        this.extraGlobals.add("  %s_mask = insertelement <2 x i64> poison, i64 %mask, i32 0");
+        this.extraGlobals.add("  %v_mask = shufflevector <2 x i64> %s_mask, <2 x i64> poison, <2 x i32> zeroinitializer");
+        this.extraGlobals.add("  %s_limit = insertelement <2 x i64> poison, i64 %limit, i32 0");
+        this.extraGlobals.add("  %v_limit = shufflevector <2 x i64> %s_limit, <2 x i64> poison, <2 x i32> zeroinitializer");
+        this.extraGlobals.add("  %s_d = insertelement <2 x i64> poison, i64 %d, i32 0");
+        this.extraGlobals.add("  %v_d = shufflevector <2 x i64> %s_d, <2 x i64> poison, <2 x i32> zeroinitializer");
+        this.extraGlobals.add("  br label %block");
+        this.extraGlobals.add("block:");
+        this.extraGlobals.add("  %i = phi i64 [0, %prepare], [%next, %commit]");
+        this.extraGlobals.add("  %base = getelementptr i64, ptr %a, i64 %i");
+        this.extraGlobals.add("  %p0 = getelementptr i64, ptr %base, i64 0");
+        this.extraGlobals.add("  %x0 = load <2 x i64>, ptr %p0, align 8");
+        this.extraGlobals.add("  %sum0 = add <2 x i64> %x0, %v_d");
+        this.extraGlobals.add("  %t0 = xor <2 x i64> %x0, %v_mask");
+        this.extraGlobals.add("  %risk0 = icmp sgt <2 x i64> %t0, %v_limit");
+        this.extraGlobals.add("  %p2 = getelementptr i64, ptr %base, i64 2");
+        this.extraGlobals.add("  %x2 = load <2 x i64>, ptr %p2, align 8");
+        this.extraGlobals.add("  %sum2 = add <2 x i64> %x2, %v_d");
+        this.extraGlobals.add("  %t2 = xor <2 x i64> %x2, %v_mask");
+        this.extraGlobals.add("  %risk2 = icmp sgt <2 x i64> %t2, %v_limit");
+        this.extraGlobals.add("  %p4 = getelementptr i64, ptr %base, i64 4");
+        this.extraGlobals.add("  %x4 = load <2 x i64>, ptr %p4, align 8");
+        this.extraGlobals.add("  %sum4 = add <2 x i64> %x4, %v_d");
+        this.extraGlobals.add("  %t4 = xor <2 x i64> %x4, %v_mask");
+        this.extraGlobals.add("  %risk4 = icmp sgt <2 x i64> %t4, %v_limit");
+        this.extraGlobals.add("  %p6 = getelementptr i64, ptr %base, i64 6");
+        this.extraGlobals.add("  %x6 = load <2 x i64>, ptr %p6, align 8");
+        this.extraGlobals.add("  %sum6 = add <2 x i64> %x6, %v_d");
+        this.extraGlobals.add("  %t6 = xor <2 x i64> %x6, %v_mask");
+        this.extraGlobals.add("  %risk6 = icmp sgt <2 x i64> %t6, %v_limit");
+        this.extraGlobals.add("  %p8 = getelementptr i64, ptr %base, i64 8");
+        this.extraGlobals.add("  %x8 = load <2 x i64>, ptr %p8, align 8");
+        this.extraGlobals.add("  %sum8 = add <2 x i64> %x8, %v_d");
+        this.extraGlobals.add("  %t8 = xor <2 x i64> %x8, %v_mask");
+        this.extraGlobals.add("  %risk8 = icmp sgt <2 x i64> %t8, %v_limit");
+        this.extraGlobals.add("  %p10 = getelementptr i64, ptr %base, i64 10");
+        this.extraGlobals.add("  %x10 = load <2 x i64>, ptr %p10, align 8");
+        this.extraGlobals.add("  %sum10 = add <2 x i64> %x10, %v_d");
+        this.extraGlobals.add("  %t10 = xor <2 x i64> %x10, %v_mask");
+        this.extraGlobals.add("  %risk10 = icmp sgt <2 x i64> %t10, %v_limit");
+        this.extraGlobals.add("  %p12 = getelementptr i64, ptr %base, i64 12");
+        this.extraGlobals.add("  %x12 = load <2 x i64>, ptr %p12, align 8");
+        this.extraGlobals.add("  %sum12 = add <2 x i64> %x12, %v_d");
+        this.extraGlobals.add("  %t12 = xor <2 x i64> %x12, %v_mask");
+        this.extraGlobals.add("  %risk12 = icmp sgt <2 x i64> %t12, %v_limit");
+        this.extraGlobals.add("  %p14 = getelementptr i64, ptr %base, i64 14");
+        this.extraGlobals.add("  %x14 = load <2 x i64>, ptr %p14, align 8");
+        this.extraGlobals.add("  %sum14 = add <2 x i64> %x14, %v_d");
+        this.extraGlobals.add("  %t14 = xor <2 x i64> %x14, %v_mask");
+        this.extraGlobals.add("  %risk14 = icmp sgt <2 x i64> %t14, %v_limit");
+        this.extraGlobals.add("  %r8_0 = or <2 x i1> %risk0, %risk2");
+        this.extraGlobals.add("  %r8_2 = or <2 x i1> %risk4, %risk6");
+        this.extraGlobals.add("  %r8_4 = or <2 x i1> %risk8, %risk10");
+        this.extraGlobals.add("  %r8_6 = or <2 x i1> %risk12, %risk14");
+        this.extraGlobals.add("  %r4_0 = or <2 x i1> %r8_0, %r8_2");
+        this.extraGlobals.add("  %r4_2 = or <2 x i1> %r8_4, %r8_6");
+        this.extraGlobals.add("  %r2_0 = or <2 x i1> %r4_0, %r4_2");
+        this.extraGlobals.add("  %lo = extractelement <2 x i1> %r2_0, i32 0");
+        this.extraGlobals.add("  %hi = extractelement <2 x i1> %r2_0, i32 1");
+        this.extraGlobals.add("  %bad = or i1 %lo, %hi");
+        this.extraGlobals.add("  br i1 %bad, label %replay, label %commit");
+        this.extraGlobals.add("replay:");
+        this.extraGlobals.add("  ret i64 %i");
+        this.extraGlobals.add("commit:");
+        this.extraGlobals.add("  store <2 x i64> %sum0, ptr %p0, align 8");
+        this.extraGlobals.add("  store <2 x i64> %sum2, ptr %p2, align 8");
+        this.extraGlobals.add("  store <2 x i64> %sum4, ptr %p4, align 8");
+        this.extraGlobals.add("  store <2 x i64> %sum6, ptr %p6, align 8");
+        this.extraGlobals.add("  store <2 x i64> %sum8, ptr %p8, align 8");
+        this.extraGlobals.add("  store <2 x i64> %sum10, ptr %p10, align 8");
+        this.extraGlobals.add("  store <2 x i64> %sum12, ptr %p12, align 8");
+        this.extraGlobals.add("  store <2 x i64> %sum14, ptr %p14, align 8");
+        this.extraGlobals.add("  %next = add i64 %i, 16");
+        this.extraGlobals.add("  %more = icmp ult i64 %next, %end");
+        this.extraGlobals.add("  br i1 %more, label %block, label %done");
+        this.extraGlobals.add("done:");
+        this.extraGlobals.add("  ret i64 %end");
+        this.extraGlobals.add("}");
     }
 
     fun needsAllocations(): String {

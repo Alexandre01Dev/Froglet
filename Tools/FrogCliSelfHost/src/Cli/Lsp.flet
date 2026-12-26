@@ -21,6 +21,7 @@ import Text.SourceText.{SourceText};
 import Cli.Json.{JsonValue, parseJson};
 import Cli.Framing.{writeMessage};
 import Cli.LspJson.{member, memberAt, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
+import Cli.LspGrammarHistory.{GrammarHistory};
 import Cli.LspDocuments.{LspDocument, uriToPath, pathToUri, offsetIn, rangeJson};
 import Cli.LspNavigation.{LanguageFile, NamedModule, LspWorkspace, ParsedFile, ProjectHit, documentSymbolsJson, foldingRangesJson, semanticTokensJson, semanticTokensLegendJson, locationJson, projectRootOf};
 import Cli.LspNames.{NameTarget, targetAt, hoverAnswer, definitionsAt, typeDefinitionsAt, usesOf, placesOfItem};
@@ -85,6 +86,7 @@ export class LspServer {
     var followed: List<String> = [];
     /// The names of the open grammars (grammarOf).
     var grammars: Map<String, FgramIndex> = {};
+    var grammarHistory: GrammarHistory;
     /// Open grammars for which the manifests name no other grammar. Other open buffers are checked at each request.
     var standaloneGrammars: Map<String, Bool> = {};
     /// How the editor shows a completion that cannot be used struck out (LspEditing.CompletionAsked).
@@ -120,6 +122,7 @@ export class LspServer {
     var lastMessage: Duration;
 
     init() {
+        this.grammarHistory = GrammarHistory();
         this.workspace = LspWorkspace();
         this.lastEdit = now();
         this.lastMessage = now();
@@ -303,6 +306,7 @@ export class LspServer {
             return this.initialize(params);
         }
         if (method == "shutdown") {
+            this.grammarHistory = GrammarHistory();
             this.shutdownAsked = true;
             return "null";
         }
@@ -421,7 +425,7 @@ export class LspServer {
         if (known != null && known.source == doc.source) {
             return known;
         }
-        FgramIndex made = readIndex(doc.source);
+        FgramIndex made = if (known == null) readIndex(doc.source) else this.grammarHistory.changed(doc, known);
         this.grammars[doc.uri] = made;
         return made;
     }
@@ -598,7 +602,8 @@ export class LspServer {
                 this.markStale(doc);
             }
         }
-        if (this.standaloneGrammars.length > 0 && endsWithIgnoreCase(path, "froglet.fletproj")) {
+        if (endsWithIgnoreCase(path, "froglet.fletproj")) {
+            this.grammarHistory = GrammarHistory();
             this.standaloneGrammars.clear();
         }
         if (endsWithIgnoreCase(path, ".pad") || endsWithIgnoreCase(path, ".lock") || getFileName(path) == "language.json") {
@@ -609,6 +614,7 @@ export class LspServer {
     /// A project may name other languages: the open files that are of one now are checked, and those that are of none any more have
     /// no diagnostics.
     fun languagesChanged() {
+        this.grammarHistory = GrammarHistory();
         this.standaloneGrammars.clear();
         this.workspace.forgetLanguages();
         List<String> open = [];
@@ -939,6 +945,7 @@ export class LspServer {
     }
 
     fun initialize(params: JsonValue?): String {
+        this.grammarHistory = GrammarHistory();
         this.initialized = true;
         this.supportsConfiguration = boolMember(memberAt(params, ["capabilities", "workspace"]), "configuration") ?? false;
         this.canWatch = boolMember(memberAt(params, ["capabilities", "workspace", "didChangeWatchedFiles"]), "dynamicRegistration") ?? false;
@@ -1197,6 +1204,8 @@ export class LspServer {
             return;
         }
         LspDocument doc = LspDocument(uri as String, this.pathOf(uri as String), stringMember(item, "languageId") ?? "froglet", intMember(item, "version") ?? 0, text as String);
+        this.grammars.remove(doc.uri);
+        this.grammarHistory.remove(doc.uri);
         this.documents[doc.uri] = doc;
         this.holdText(doc);
         this.workspace.forgetProjectFiles();
@@ -1236,6 +1245,9 @@ export class LspServer {
         if (this.checkOnChange) {
             this.documentChanged(doc);
             this.fileChanged(doc.path);
+        } else if (endsWithIgnoreCase(doc.path, ".pad") || endsWithIgnoreCase(doc.path, ".lock") ||
+                endsWithIgnoreCase(doc.path, "froglet.fletproj") || getFileName(doc.path) == "language.json") {
+            this.grammarHistory = GrammarHistory();
         }
     }
 
@@ -1282,6 +1294,7 @@ export class LspServer {
         LspDocument doc = found as LspDocument;
         this.documents.remove(doc.uri);
         this.grammars.remove(doc.uri);
+        this.grammarHistory.remove(doc.uri);
         this.standaloneGrammars.remove(doc.path);
         this.workspace.languageFiles.remove(doc.path);
         setOpenText(doc.path, null);
@@ -1338,6 +1351,7 @@ export class LspServer {
     }
 
     fun markAllDirty() {
+        this.grammarHistory = GrammarHistory();
         for (uri in this.documents) {
             this.markDirty(this.documents[uri]);
         }
