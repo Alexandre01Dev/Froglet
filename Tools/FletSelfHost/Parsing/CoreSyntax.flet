@@ -11,7 +11,7 @@ import Syntax.SyntaxNodes.{ForStatementSyntax, RangeExpressionSyntax, TryStateme
 import Syntax.SyntaxNodes.{ListExpressionSyntax, MapExpressionSyntax, MapEntrySyntax, IndexExpressionSyntax,
     SliceExpressionSyntax, IndexAssignmentExpressionSyntax, MemberAssignmentExpressionSyntax, ResultPropagationExpressionSyntax};
 import Syntax.SyntaxNodes.{SyntaxNode, MatchStatementSyntax, MatchExpressionSyntax, MatchArmSyntax, MatchPatternSyntax,
-    MatchWildcardPatternSyntax, MatchLiteralPatternSyntax, MatchBindingPatternSyntax, EnumVariantPatternSyntax};
+    MatchWildcardPatternSyntax, MatchLiteralPatternSyntax, MatchBindingPatternSyntax, EnumVariantPatternSyntax, TypePatternSyntax};
 import Workbench.WorkbenchParser.{CstNode, CstElement};
 import Syntax.SyntaxFacts.{SyntaxFacts};
 import Syntax.SyntaxKind.{SyntaxKind};
@@ -508,6 +508,15 @@ class CoreBuilder {
         if (depth > 64) { return null; }
         if (term.name == "core.anyPattern" && term.slots.length == 0) {
             return MatchWildcardPatternSyntax(this.token(SyntaxKind.IdentifierToken, "_"));
+        }
+        if (term.name == "core.typePattern") {
+            if (term.slots.length != 2 || term.slots[0].length != 1 || term.slots[1].length != 1) { return null; }
+            TypeReferenceSyntax? type = this.typeNode(term.slots[0][0], depth + 1);
+            // A leading `_` is a wildcard; after the type it discards the binding.
+            if (type == null || type.nameToken.text == "_" || type.isNullable()) { return null; }
+            this.write(" ");
+            SyntaxToken? name = this.identifier(term.slots[1][0]);
+            return if (name == null) null else TypePatternSyntax(type, name);
         }
         if (term.name == "core.variantPattern") {
             if (term.slots.length != 3 || term.slots[0].length > 1 || term.slots[1].length != 1) { return null; }
