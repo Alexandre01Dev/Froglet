@@ -3434,6 +3434,12 @@ class FullWriter {
                     !this.limitedBody && view < 0 && iteration < 0 && !this.projected) {
                 this.intScanPrefix(ip + 1);
             }
+            if (op == 4 && depth == 1 && rel >= 4 && ip + 21 < end && this.module.ops[ip - 3] == 46 &&
+                    this.module.ops[ip + 14] == 55 && this.module.ops[ip + 20] == 31 && this.refs == null &&
+                    this.module.directMemoryState && facts != null && this.function >= 0 && this.tryIps.length == 0 &&
+                    !this.limitedBody && !this.projected && view < 0 && iteration < 0) {
+                this.appendRows(ip + 1);
+            }
             if (op == 4 && this.module.checkedVectorAdds && depth == 1 && ip + 18 < end && this.module.ops[ip + 18] == 31 &&
                     this.module.operands[ip + 18] == ip + 1 && this.module.directMemoryState &&
                     this.refs == null && !this.limitedBody && view < 0 && iteration < 0 && !this.projected) {
@@ -3793,8 +3799,8 @@ class FullWriter {
         return true;
     }
 
-    /// The original branch has already recorded the locals it would leave at
-    /// the exit. It now has a second predecessor. Reload on both joins.
+    /// The exit has a second predecessor. Discard any locals already recorded
+    /// by the original branch and reload on both joins.
     fun finishIntLoop(after: Int, retry: String) {
         this.line("br label %${this.labelOf(after)}");
         this.entries[after - this.base] += 1;
@@ -3877,6 +3883,78 @@ class FullWriter {
     fun copyIntWord(to: String, from: String, index: String) {
         String word = this.op("load i64, ptr ${this.elementAt(from, index, 1)}${memoryNote(7)}");
         this.line("store i64 ${word}, ptr ${this.elementAt(to, index, 1)}${memoryNote(7)}");
+    }
+
+    /// for (item in src) { dst.add(item); } with the version and zero index
+    /// just stored. Require the exact same unboxed representation on both sides.
+    fun appendRows(h: Int) {
+        Module m = this.module;
+        List<Int> a = m.operands;
+        Int src = a[h + 1];
+        Int ver = a[h + 2];
+        Int idx = a[h];
+        Int item = a[h + 10];
+        Int dst = a[h + 11];
+        Int after = h + 20;
+        if (this.checks() || meetsOthers(m) || m.externs.length != 0 || !this.runs(after) ||
+                !this.isPlainLocal(src) || !this.isPlainLocal(dst) || !this.isPlainLocal(item) ||
+                !this.plainIntWord(idx) || !this.plainIntWord(ver) ||
+                ver != src + 1 || idx != ver + 1 || item != idx + 1 || dst >= src ||
+                this.localCounted[item] != 0 || this.flagAt(h + 5) != 0 || this.flagAt(h + 13) != 1) { return; }
+        List<Int> code = [3, 46, 4, 0, 4,               // version, index = 0
+            3, 3, 3, 47, 26, 32,                       // index < count
+            3, 3, 3, 48, 4, 3, 3, 55, 57,              // item = src[index], dst.add(item)
+            3, 0, 17, 4, 31];                          // index += 1, back to h
+        List<Int> args = [src, 0, ver, a[h - 2], idx, idx, src, ver, 0, 0, after,
+            src, idx, ver, 0, item, dst, item, a[h + 13], 0, idx, a[h + 16], 0, idx, h];
+        for (i in 0..code.length) {
+            Int p = h - 5 + i;
+            if (m.ops[p] != code[i] || a[p] != args[i] || m.operands2[p] != (if (p == h + 13) 1 else 0) ||
+                    !this.runs(p) || m.given.containsKey(p) || this.entries[p - this.base] != (if (p == h) 1 else 0)) { return; }
+        }
+        Int list = this.kindAt(h + 1);
+        Int form = list / 64;
+        if (list % 64 != 5 || (form < 64 && (form < 1 || form > 3)) ||
+                this.kindAt(h - 5) != list || this.kindAt(h + 6) != list || this.kindAt(h + 11) != list ||
+                !this.intLiteral(h - 2, 0) || !this.intLiteral(h + 16, 1) ||
+                listMethodOf(m.constants[a[h + 13]]) != 1) { return; }
+        Int element = this.elementFact(form);
+        if (this.kindAt(h + 9) != element || this.kindAt(h + 10) != element || this.kindAt(h + 12) != element ||
+                (form >= 64 && (this.localFlat[item] != element || !this.inRow(element)))) { return; }
+
+        // Check the whole suffix before writing. Growth can fail after a prefix;
+        // a self-append invalidates the iterator after its first successful add.
+        String s = this.cell(this.loadLocal(src, list));
+        String n = this.op("load i64, ptr ${this.at(s, 8)}${memoryNote(5)}");
+        String test = this.freshLabel("append_room");
+        String copy = this.freshLabel("append_rows");
+        String retry = this.freshLabel("append_scalar");
+        this.line("br i1 ${this.op("icmp sgt i64 ${n}, 1")}, label %${test}, label %${retry}");
+        this.label(test);
+        String d = this.cell(this.loadLocal(dst, list));
+        String countAt = this.at(d, 8);
+        String count = this.op("load i64, ptr ${countAt}${memoryNote(5)}");
+        String capacity = this.op("load i64, ptr ${this.at(d, 16)}${memoryNote(6)}");
+        String room = this.op("sub i64 ${capacity}, ${count}");
+        String fits = this.both(this.op("icmp ne ptr ${s}, ${d}"), this.op("icmp sle i64 ${n}, ${room}"));
+        this.line("br i1 ${fits}, label %${copy}, label %${retry}");
+        this.label(copy);
+        String from = this.op("load ptr, ptr ${this.at(s, 24)}${memoryNote(6)}");
+        String items = this.op("load ptr, ptr ${this.at(d, 24)}${memoryNote(6)}");
+        String to = this.elementAt(items, count, form);
+        String bytes = this.op("mul i64 ${n}, ${this.elementSize(form)}");
+        // Distinct lists own their storage. A read-only slice can only cover
+        // existing elements, never the unused suffix of the destination.
+        String declaration = "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1 immarg)";
+        if (!this.extraGlobals.contains(declaration)) { this.extraGlobals.add(declaration); }
+        this.line("call void @llvm.memcpy.p0.p0.i64(ptr ${to}, ptr ${from}, i64 ${bytes}, i1 false)");
+        String total = this.op("add i64 ${count}, ${n}");
+        this.line("store i64 ${total}, ptr ${countAt}${memoryNote(5)}");
+        this.moveVersionAfterAdd(d, total, h + 13, n);
+        String last = this.elementAt(from, this.op("sub i64 ${n}, 1"), form);
+        this.setLocal(item, this.elementFrom(last, form, element, true));
+        this.setLocal(idx, this.intEntry(n));
+        this.finishIntLoop(after, retry);
     }
 
     /// for (i in start..end) { dst[i] = src[i]; }
@@ -6788,10 +6866,11 @@ class FullWriter {
         }
     }
 
-    fun moveVersion(cell: String) {
+    fun moveVersion(cell: String, added: String = "") {
         String at = this.at(cell, 4);
         String version = this.op("load i32, ptr ${at}${memoryNote(4)}");
-        String next = this.op("add i32 ${version}, 1");
+        String delta = if (added == "") "1" else this.op("trunc i64 ${added} to i32");
+        String next = this.op("add i32 ${version}, ${delta}");
         this.line("store i32 ${next}, ptr ${at}${memoryNote(4)}");
     }
 
@@ -6799,9 +6878,9 @@ class FullWriter {
     /// the low half of the count goes there, without a read. A loop that appends to a list larger than the first cache writes
     /// an element and the header in turn, and an Apple M2 takes 0.9 cycle an element with this second write to the header
     /// where it takes 1.9 to 2.5 without.
-    fun moveVersionAfterAdd(cell: String, count: String) {
-        if (!this.unwatched(this.current)) {
-            this.moveVersion(cell);
+    fun moveVersionAfterAdd(cell: String, count: String, ip: Int, added: String = "") {
+        if (!this.unwatched(ip)) {
+            this.moveVersion(cell, added);
             return;
         }
         this.line("store i32 ${this.op("trunc i64 ${count} to i32")}, ptr ${this.at(cell, 4)}${memoryNote(4)}");
@@ -7460,7 +7539,7 @@ class FullWriter {
         this.elementTo(place, if (bytes) 3 else 0, a);
         String next = this.op("add i64 ${count}, 1");
         this.line("store i64 ${next}, ptr ${countAt}${memoryNote(5)}");
-        this.moveVersionAfterAdd(cell, next);
+        this.moveVersionAfterAdd(cell, next, ip);
         String hitEnd = this.block;
         this.line("br label %${join}");
         List<String> hot = this.aside(slow);
@@ -7498,10 +7577,7 @@ class FullWriter {
         this.line("call void @llvm.memset.p0.i64(ptr ${first}, i8 0, i64 ${bytes}, i1 false)");
         this.line("store i64 ${size}, ptr ${countAt}${memoryNote(5)}");
         // The runtime advances the 32-bit iteration version once per append.
-        String versionAt = this.at(cell, 4);
-        String version = this.op("load i32, ptr ${versionAt}${memoryNote(4)}");
-        String delta = this.op("trunc i64 ${added} to i32");
-        this.line("store i32 ${this.op("add i32 ${version}, ${delta}")}, ptr ${versionAt}${memoryNote(4)}");
+        this.moveVersion(cell, added);
         this.line("br label %${join}");
         this.label(slow);
         this.result(call, 32);
@@ -7559,7 +7635,7 @@ class FullWriter {
         }
         String next = this.op("add i64 ${count}, 1");
         this.line("store i64 ${next}, ptr ${countAt}${memoryNote(5)}");
-        this.moveVersionAfterAdd(cell, next);
+        this.moveVersionAfterAdd(cell, next, this.current);
         if (a.state == 5) {
             // Its count is the list's now.
             a.state = 2;
