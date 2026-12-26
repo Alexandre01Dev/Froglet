@@ -1,0 +1,125 @@
+import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchToken};
+import Workbench.WorkbenchParser.{CstElement, CstNode};
+
+/// After a clean parse, `checkFletxState(root, tokens)` returns state diagnostics in source coordinates.
+/// The caller opts in for .fletx; a language reusing the state piece may have other binding rules.
+export fun checkFletxState(root: CstNode, tokens: List<WorkbenchToken>): List<WorkbenchDiagnostic> {
+    for (token in tokens) {
+        if (token.text == "state" || token.text == "derived") {
+            StateCheck checks = StateCheck(tokens);
+            checks.visit(root);
+            return checks.diagnostics;
+        }
+    }
+    return List<WorkbenchDiagnostic>();
+}
+
+class StateCheck {
+    var tokens: List<WorkbenchToken>;
+    var diagnostics: List<WorkbenchDiagnostic> = [];
+    var scopes: List<Map<String, String>> = [];
+    var pending: List<WorkbenchToken> = [];
+    var interpolations: Int = 0;
+
+    init(tokens: List<WorkbenchToken>) {
+        this.tokens = tokens;
+        this.scopes.add(Map<String, String>());
+    }
+
+    fun stateOf(name: String): String? {
+        Int i = this.scopes.length;
+        while (i > 0) {
+            i -= 1;
+            String? found = this.scopes[i].get(name);
+            if (found != null) { return found; }
+        }
+        return null;
+    }
+
+    fun firstToken(element: CstElement): WorkbenchToken? {
+        var first = element;
+        while (first.node != null) {
+            CstNode node = first.node as CstNode;
+            if (node.children.length == 0) { return null; }
+            first = node.children[0];
+        }
+        return this.tokens[first.tokenIndex];
+    }
+
+    fun declare(node: CstNode) {
+        for (child in node.children) {
+            if (child.label != "name") { continue; }
+            WorkbenchToken? id = this.firstToken(child);
+            if (id == null) { return; }
+            // After `export`, the lexer leaves `state` and `derived` as ordinary type names.
+            if (node.rule == "State" && node.parent?.parent?.rule != "Export") {
+                this.scopes[this.scopes.length - 1][id.text] = this.tokens[node.children[0].tokenIndex].text;
+            } else if (this.stateOf(id.text) != null) {
+                this.diagnostics.add(WorkbenchDiagnostic("FLET1931",
+                    "'${id.text}' is a state here: another variable or parameter cannot take its name.", id.span));
+            }
+            return;
+        }
+    }
+
+    fun assignment(node: CstNode) {
+        // A member or index may start with a state name, but only a bare name writes the state.
+        CstNode? target = node.children[0].node;
+        if (target == null || target.children.length != 1 || target.children[0].node?.rule != "NameExpression") { return; }
+        WorkbenchToken? id = this.firstToken(target.children[0]);
+        if (id == null) { return; }
+        String? marker = this.stateOf(id.text);
+        if (marker == "derived") {
+            this.diagnostics.add(WorkbenchDiagnostic("FLET1932",
+                "'${id.text}' is a derived value: it is computed, never assigned.", id.span));
+        } else if (marker != null && this.interpolations == 0 && node.parent?.parent?.rule != "ExpressionStatement") {
+            // Only ExpressionStatement -> Expression -> Assignment is a complete write.
+            this.pending.add(id);
+        }
+    }
+
+    // Visit children left to right, then check the declaration or assignment after its value.
+    // A long chain of binary operators can nest arbitrarily deeply on the left.
+    fun visit(root: CstNode) {
+        List<CstNode> nodes = [root];
+        List<Int> next = [0];
+        while (nodes.length > 0) {
+            Int top = nodes.length - 1;
+            CstNode node = nodes[top];
+            String rule = node.rule;
+            Bool block = rule == "Block" || rule == "ChildBody";
+            if (next[top] == 0) {
+                if (block) { this.scopes.add(Map<String, String>()); }
+                // Parser gives an interpolation its scopes but a separate list of pending writes.
+                if (rule == "StringHole") { this.interpolations += 1; }
+            }
+            if (next[top] < node.children.length) {
+                CstNode? child = node.children[next[top]].node;
+                next[top] += 1;
+                if (child != null) { nodes.add(child); next.add(0); }
+                continue;
+            }
+            if (block) {
+                this.scopes.pop();
+            } else if (rule == "StringHole") {
+                this.interpolations -= 1;
+            } else if (rule == "Assignment") {
+                this.assignment(node);
+            } else if (rule == "State" || rule == "Declarator" || rule == "TypedDeclarator" ||
+                       rule == "ChildVariable" || rule == "StoreVariable" || rule == "Parameter" ||
+                       rule == "ExternParameter" || rule == "LambdaParameter") {
+                // Parser constructs a bare `x -> ...` parameter and for-in names directly.
+                this.declare(node);
+            } else if (rule == "Resource" || rule == "HeaderResource") {
+                this.declare(node.children[0].node as CstNode);
+            }
+            nodes.pop();
+            next.pop();
+        }
+        for (id in this.pending) {
+            this.diagnostics.add(WorkbenchDiagnostic("FLET1933",
+                "The state '${id.text}' is assigned inside an expression: assign it in a statement of its own " +
+                "(a function written with '=>' takes a block: fun(e: Event) { ${id.text} = …; }).", id.span));
+        }
+    }
+}
