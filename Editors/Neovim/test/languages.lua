@@ -112,6 +112,18 @@ check(vim.tbl_contains(languages.filetypes, 'toy'), 'the server is attached to t
 check(link_of('@lsp.type.toyRune') == '@lsp.type.keyword', 'toyRune shows as a keyword')
 check(#languages.apply(answer, nil) == 0, 'a second answer adds nothing')
 
+-- Check the actual vim.filetype callback as well as the standalone path tests.
+local project = { id = 81, root_dir = root, is_stopped = function() return false end }
+languages.apply({ languages = {
+  { editorLanguage = 'archive', analyzer = 'workbench', match = { patterns = { 'old/**/*.temps' } } },
+  { editorLanguage = 'direct', analyzer = 'workbench', match = { patterns = { 'old/*.temps' } } },
+  { editorLanguage = 'report', analyzer = 'workbench', match = { patterns = { 'old/report.temps' } } },
+} }, project)
+check(vim.filetype.match({ filename = root .. '/old/report.TEMPS' }) == 'report', 'exact file wins')
+check(vim.filetype.match({ filename = root .. '/old/today.temps' }) == 'direct', 'direct folder wins')
+check(vim.filetype.match({ filename = root .. '/old/log/today.temps' }) == 'archive', 'recursive rule')
+check(vim.filetype.match({ filename = root .. '-copy/old/report.temps' }) == nil, 'outside the client root')
+
 if #failures > 0 then
   io.stderr:write('Language registry checks failed:\n  ' .. table.concat(failures, '\n  ') .. '\n')
   vim.cmd('cquit 1')

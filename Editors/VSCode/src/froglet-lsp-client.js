@@ -158,7 +158,7 @@ async function startClient(context, output) {
   const clientOptions = {
     documentSelector: [
       ...languages.staticSelector(),
-      ...languages.selectorFor(extras),
+      ...languages.selectorFor(extras, vscode),
       ...readOnlyContracts.documentSelector,
     ],
     uriConverters: readOnlyContracts.uriConverters,
@@ -221,7 +221,7 @@ async function startClient(context, output) {
       if (!languages.sameExtras(reported, extras)) {
         await context.workspaceState.update(EXTRA_LANGUAGES_KEY, reported);
         output.appendLine(`froglet-lsp: languages from the workspace: ${
-          reported.map((extra) => `${extra.id} (${extra.patterns.join(", ")})`).join("; ") || "none"}.`);
+          reported.map(extra => `${extra.id} (${extra.patterns.concat(extra.projectPatterns ?? []).join(", ")})`).join("; ") || "none"}.`);
         if (!restartedForLanguages) {
           restartedForLanguages = true;
           await stopClient(output);
@@ -244,6 +244,7 @@ function bindWorkbench(running, output) {
   async function identify(document) {
     if (document.uri.scheme !== "file" || document.isClosed || document.languageId !== "plaintext"
         || !path.extname(document.uri.fsPath)) return;
+    if (vscode.workspace.workspaceFolders?.length && !vscode.workspace.getWorkspaceFolder(document.uri)) return;
     try {
       const match = await running.sendRequest("froglet/documentLanguage", { uri: document.uri.toString() });
       if (match?.workbench && running === client && !document.isClosed && document.languageId === "plaintext") {
