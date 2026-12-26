@@ -74,11 +74,24 @@ fun candidate(op: kernel.Operation, file: kernel.Library, body: kernel.Implement
     if (name != prefix + body.name || !op.declaration.shape.startsWith(name) || body.signature == "") {
         throw Error("TargetSignature", "${label}: missing or inconsistent signature.");
     }
+    // The summary and the structured fields come from the same declaration.
+    // Reject a modified field even if the printed signatures still agree.
+    List<String> fields = [];
     for (argument in body.parameters) {
-        if (argument.type == null) { throw Error("TargetSignature", "${label}: no type for '${argument.name}'."); }
+        String kind = argument.type ?? "";
+        if (argument.name == "" || kind == "") { throw Error("TargetSignature", "${label}: incomplete parameter '${argument.name}'."); }
+        fields.add(argument.name + ": " + kind);
     }
-    if (op.declaration.result == "Expression" && body.result == null) {
+    if (body.result == "" || (op.declaration.result == "Expression" && body.result == null)) {
         throw Error("TargetSignature", "${label}: no declared expression result type.");
+    }
+    String suffix = "(" + fields.join(", ") + ")" + (if (body.result == null) "" else ": " + (body.result ?? ""));
+    if (!body.signature.endsWith(suffix)) {
+        throw Error("TargetSignature", "${label}: signature disagrees with parameter or result types.");
+    }
+    String head = body.signature.substring(0, body.signature.length - suffix.length);
+    if (head != body.name && !(head.startsWith(body.name + "<") && head.endsWith(">") && !head.contains("("))) {
+        throw Error("TargetSignature", "${label}: signature does not name the export.");
     }
     var choice = Choice(operation: op, file: file.file, signature: body.signature, slot: slot,
                         portable: available.length == slots().length);

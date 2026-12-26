@@ -74,7 +74,8 @@ version and the document format.
 1. All candidates must have the same grammar shape after removing the
    namespace and the same printed export signature, including parameter
    names. Parameters need explicit types, and an `Expression` needs a
-   declared result type. This compares declarations without resolving types.
+   declared result type. The export name, parameters and result must agree
+   with the printed signature. This compares declarations without resolving types.
 2. `declaredAvailability` on the function already incorporates file selectors.
    If the file lists slots, the function must stay within them. A function
    annotation can supply evidence when the file has no selector. Every named
