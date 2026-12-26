@@ -34,6 +34,7 @@ include std.cli as cli;
 
 class RunExample {
     var siteTranscripts: Bool = false;
+    var webTarget: Bool = false;
     var id: String = "";
     var origin: String = "";
     var problem: String = "";
@@ -96,11 +97,13 @@ class ExampleOutput : FletTextOutput {
 
 /// The standard library alone: a function of the system is unknown to an example, which declares none.
 class ExampleHost : IFletHostModule {
+    var platform: String;
     var standard: StandardFletModule;
     var errors: ExampleOutput;
     var json: ExampleJson;
 
-    init(output: ExampleOutput) {
+    init(output: ExampleOutput, platform: String) {
+        this.platform = platform;
         this.errors = ExampleOutput();
         this.standard = StandardFletModule();
         this.standard.output = output;
@@ -110,12 +113,16 @@ class ExampleHost : IFletHostModule {
     fun resolveFunction(qualifiedName: String): Int {
         if (qualifiedName == "std.cli.args") { return 10001; }
         if (qualifiedName == "std.cli.eprint") { return 10002; }
+        if (qualifiedName == "nativeplatform.name") { return 10003; }
         Int id = this.json.resolveFunction(qualifiedName);
         return if (id >= 0) id else this.standard.resolveFunction(qualifiedName);
     }
     fun callFunction(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
         // A page has no command line. Never expose the compiler's own arguments.
         if (id == 10001) { return vm.newList(List<Any?>()); }
+        // The compiler already selected this platform. Do not query the
+        // environment or expose the other native functions to the VM.
+        if (id == 10003) { return this.platform; }
         if (id == 10002) {
             String text = vm.toDisplayString(arguments[0]);
             if (vm.abortError == null) { this.errors.write(text + "\n"); }
@@ -794,12 +801,12 @@ fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool, page: B
         return run;
     }
     DebugBuild build = if (check != null && check.errors.length > 0) debugDiagnostics(check.errors)
-        else buildForDebugging(combine(folder, "main.flet"), onlyCompile);
+        else buildForDebugging(combine(folder, "main.flet"), onlyCompile, false, example.webTarget);
     // A documented rejection can be in the companion page, which is not an
     // import of the console program. Never run the page or suppress an earlier error.
     if (onlyCompile && build.errorCount == 0 && example.onDisk && (page || example.exitCode == 1) &&
             example.names.contains("main.fletx")) {
-        build = buildForDebugging(combine(folder, "main.fletx"), true, true, example.siteTranscripts);
+        build = buildForDebugging(combine(folder, "main.fletx"), true, true, example.siteTranscripts || example.webTarget);
         run.checkedPage = true;
     }
     if (onlyCompile && build.errorCount == 0) { return run; }
@@ -827,7 +834,7 @@ fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool, page: B
         return run;
     }
     ExampleOutput output = ExampleOutput();
-    ExampleHost host = ExampleHost(output);
+    ExampleHost host = ExampleHost(output, build.platform);
     FletVirtualMachine vm = FletVirtualMachine(readBytecode(bytes as List<UInt8>), host);
     vm.asNative = true;
     FletRuntimeError? problem = vm.loadError;
@@ -988,6 +995,10 @@ fun checkPageExample(example: RunExample, folder: String, outcomes: List<Example
 
 fun checkOne(example: RunExample, tiers: List<String>, folder: String, outcomes: List<ExampleOutcome>) {
     if (example.command.length > 0) {
+        if (example.webTarget) {
+            outcomes.add(ExampleOutcome(example, "frog", "skipped", "a command example sets its own target"));
+            return;
+        }
         outcomes.add(if (example.runs) commandOutcome(example, folder) else ExampleOutcome(example, "frog", "skipped", example.reason ?? "not run"));
         return;
     }
@@ -1102,6 +1113,9 @@ export fun runExamples(args: CliArguments): Int {
     }
     List<String> tiers = [];
     Bool pages = args.hasFlag("pages");
+    String? target = args.getValue("target");
+    if (target != null && target != "web") { return sayUsage("examples", "--target takes web for VM examples."); }
+    if (target != null && pages) { return sayUsage("examples", "--pages cannot be combined with --target."); }
     String transcripts = args.getValue("transcripts") ?? "cli";
     if (transcripts != "cli" && transcripts != "site") {
         return sayUsage("examples", "--transcripts takes cli or site.");
@@ -1132,6 +1146,7 @@ export fun runExamples(args: CliArguments): Int {
             else { found.add(failedExample(path, "No such file or folder.")); }
             for (example in found) {
                 example.siteTranscripts = transcripts == "site";
+                example.webTarget = target == "web";
                 if (example.problem != "") { outcomes.add(ExampleOutcome(example, if (pages) "web" else "", "invalid", example.problem)); continue; }
                 String folder = combine(scratch as String, "e${index}");
                 if (pages) { checkPageExample(example, folder, outcomes); }

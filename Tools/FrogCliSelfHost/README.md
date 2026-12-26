@@ -209,6 +209,14 @@ The virtual example gets a fresh empty list from each `std.cli.args()` call.
 output matched against `expected.txt`. Neither operation accesses the
 compiler's own command line or terminal.
 
+`std.platform.name()` in the VM returns the compiler's selected platform.
+Use `frog examples check path --target web` to select Web implementations
+of modules, `when platform` branches and `std.platform` constants. The
+console example still runs in the isolated VM with its usual budget and
+host restrictions. This command does not start a browser or provide DOM
+services. It skips command examples. Use `--pages` separately to compile
+companion pages without executing either entry.
+
 An expected compiler report includes the diagnostics in order, source
 locations, underlines, hints and summary. `result.stderr` always shows
 the isolated run. The checker also recognizes two complete transcripts:

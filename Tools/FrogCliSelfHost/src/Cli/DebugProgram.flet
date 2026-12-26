@@ -68,6 +68,7 @@ export fun findDebugTarget(program: String, folder: String?): DebugTarget {
 
 /// The compiled program, or its errors.
 export class DebugBuild {
+    var platform: String = "";
     var bytes: List<UInt8>? = null;
     var errorCount: Int = 0;
     var errors: String = "";
@@ -110,8 +111,8 @@ export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false, check
     setBytecodeBackend(false);
     // Never change the shared console host's platform or expose project
     // language extensions and external tools to a page checked in isolation.
-    FletHost host = if (checkPage) FletHost.parse(defaultHostSurfaceText()) else defaultHost();
-    if (checkPage) {
+    FletHost host = if (checkPage || webBuild) FletHost.parse(defaultHostSurfaceText()) else defaultHost();
+    if (checkPage || webBuild) {
         targetWeb(host, webBuild);
         host.isForPage = true;
         host.takesExtern = false;
@@ -124,6 +125,7 @@ export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false, check
     }
     CompiledSource compiled = compileSource(SourceText.fromCodes(read.text, read.codes, entryPath), host);
     DebugBuild build = debugDiagnostics(compiled.diagnostics);
+    build.platform = host.platform;
     BytecodeModule? module = compiled.module;
     if (build.errorCount != 0) { return build; }
     if (module == null) {

@@ -261,6 +261,31 @@ for flags in [[], ["--pages"]]:
         assert row["result"]["exitCode"] == 1 and not row["result"]["stdout"], row
 print("ok   companion pages, no execution, console precedence, expected rejections and isolated Web imports")
 
+native_system = {"darwin": "macos", "win32": "windows", "linux": "linux"}.get(sys.platform, "linux")
+platform = create("platform", """include std.platform as platform;
+import choice.{label};
+const selected = when platform { web => "page", _ => "machine" };
+print(platform.name(), platform.target(), platform.isWeb(), label, selected);
+""", native_system + " native false common machine\n")
+(platform / "choice.flet").write_text('export const label = "common";\n')
+(platform / "choice.web.flet").write_text('export const label = "browser";\n')
+assert check(platform, "passed")["stdout"].startswith(native_system + " native ")
+(platform / "expected.txt").write_text("web web true browser page\n")
+result = subprocess.run([frog, "examples", "check", "--target", "web", platform, command_page, "--json"],
+                        capture_output=True, text=True, timeout=30, env=env)
+assert result.returncode == 0, result
+ran, skipped = json.loads(result.stdout)["examples"]
+assert ran["tier"] == "vm" and ran["status"] == "passed" and ran["result"]["stdout"] == "web web true browser page\n", ran
+assert skipped["tier"] == "frog" and skipped["status"] == "skipped", skipped
+for flags in [["--target", "web", "--pages"], ["--target", "unknown"]]:
+    result = subprocess.run([frog, "examples", "check", platform, *flags], capture_output=True, text=True, timeout=30, env=env)
+    assert result.returncode == 64 and "--target" in result.stderr, result
+result = subprocess.run([frog, "examples", "check", blocked, "--target", "web", "--json"],
+                        capture_output=True, text=True, timeout=30, env=env)
+blocked_row, = json.loads(result.stdout)["examples"]
+assert result.returncode == 1 and "FLET1725" in blocked_row["result"]["stderr"] and not blocked_row["result"]["stdout"], result
+print("ok   VM platform constants, Web variants, platform branches and host restrictions")
+
 # Discovery must not read the unrelated examples, documents or command inputs.
 group = work / "all-pages"
 group.mkdir()
