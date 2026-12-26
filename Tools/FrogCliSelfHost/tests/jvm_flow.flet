@@ -1,0 +1,80 @@
+// JvmFlow.sh runs the back end from this checkout, using the supplied frog's jar for the runtime.
+import Llvm.Bytecode.Module.{Module, Constant, readModule};
+import Jvm.ClassFile.{ClassWriter, setJavaRelease};
+import Jvm.FullEmitter.{compileProgram};
+import Jvm.FullFlow.{Body, Flow, TryRegion};
+import Jvm.FullPlan.{JvmTarget};
+import Jvm.FullTypes.{TypeTable};
+include Jvm.FullOps as op;
+include std.fs as fs;
+
+fun put(m: Module, code: Int, x: Int = 0, y: Int = 0) {
+    m.ops.add(code);
+    m.operands.add(x);
+    m.operands2.add(y);
+}
+
+fun wide(size: Int) {
+    Module m = Module();
+    m.constants.add(Constant(3, 5, ""));
+    for (i in 0..size) { put(m, op.loadConstant); }
+    put(m, op.createList, size);
+    put(m, op.pop);
+    put(m, op.halt);
+    Flow flow = Flow(m, TypeTable(m, [], [], []));
+    Body b = flow.bodies[0];
+    assert(b.stackTypes.length == size + 1 && b.below.length == size + 1, "one node per push, including the list");
+    for (i in 0..size) {
+        assert(b.after[i] == b.stacks[i + 1] && b.below[b.after[i]] == b.stacks[i], "shared prefix at ${i}");
+    }
+}
+
+// The taken edge has an Int below a Bool. Fall-through widens just the Int at the try entry.
+fun joined() {
+    Module m = Module();
+    m.constants.add(Constant(3, 7, ""));
+    m.constants.add(Constant(5, 0, "test"));
+    m.constants.add(Constant(2, 0, ""));
+    m.constants.add(Constant(5, 0, "Error"));
+    put(m, op.loadConstant, 1);
+    put(m, op.loadConstant);
+    put(m, op.loadConstant, 2);
+    put(m, op.loadConstant);
+    put(m, op.loadConstant);
+    put(m, op.less);
+    put(m, op.jumpIfFalse, 11);
+    put(m, op.pop);
+    put(m, op.pop);
+    put(m, op.loadConstant, 1);
+    put(m, op.loadConstant, 2);
+    put(m, op.enterTry, 14, 3);
+    put(m, op.leaveTry);
+    put(m, op.jump, 16);
+    put(m, op.pop);
+    put(m, op.leaveCatch);
+    put(m, op.createList, 3);
+    put(m, op.pop);
+    put(m, op.halt);
+    TypeTable types = TypeTable(m, [], [], []);
+    Flow flow = Flow(m, types);
+    Body b = flow.bodies[0];
+    assert(b.typeBelow(b.after[6], 1) == types.intType(), "the taken edge still needs boxing");
+    assert(b.typeBelow(b.after[10], 1) == types.stringType(), "fall-through keeps its own type");
+    List<Int> saved = flow.tries[0].stack;
+    assert(saved.length == 3 && saved[0] == types.stringType() && saved[1] == types.someType() && saved[2] == types.boolType(),
+        "widened try stack in operand order");
+    assert(b.typeBelow(b.stackAt(14), 0) == types.errorType() && b.below[b.stackAt(14)] == b.stackAt(11), "handler prefix");
+    assert(b.typeBelow(b.stackAt(16), 1) == types.someType(), "join after catch");
+}
+
+for (size in [32, 256, 512, 1024]) { wide(size); }
+joined();
+print("ok   JVM stack sharing and widening");
+for (release in [8, 17]) {
+    setJavaRelease(release);
+    JvmTarget target = JvmTarget();
+    target.files.add("example.flet");
+    for (w in compileProgram(readModule(fs.readBytes("example.fletbc")), target, -1)) {
+        fs.writeBytes("${release}/${w.name}.class", w.toBytes());
+    }
+}
