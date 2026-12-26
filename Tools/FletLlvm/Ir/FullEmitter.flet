@@ -8979,7 +8979,80 @@ class FullWriter {
         this.lendTop(argc);
         String number = this.tableRef("n", native);
         String symbol = if (name == "std.print") this.printSymbol(argc) else this.nativeSymbol(name);
-        this.finish(argc, this.asHeld("call void @${symbol}(ptr %mod, i32 ${number}, ptr ${this.slotOr(argc)}, i32 ${argc}, ptr %tmp, ptr %status)", kind));
+        String call = "call void @${symbol}(ptr %mod, i32 ${number}, ptr ${this.slotOr(argc)}, i32 ${argc}, ptr %tmp, ptr %status)";
+        this.finish(argc, if (name == "std.range") this.rangeList(call, argc, kind) else this.asHeld(call, kind));
+    }
+
+    /// Only a whole program can rule out observers of the temporary list.
+    /// The operands are already evaluated and pinned for either path.
+    fun rangeList(call: String, argc: Int, kind: Int): VEntry {
+        Module m = this.module;
+        if (kind != 69 || (argc != 2 && argc != 3) || this.refs != null || !m.directMemoryState ||
+                this.checks() || this.unchecked || this.limitedBody || meetsOthers(m) || m.externs.length != 0) {
+            return this.asHeld(call, kind);
+        }
+        for (i in 0..argc) {
+            if (this.entryAt(i).kind != 2) { return this.asHeld(call, kind); }
+        }
+        for (name in m.nativeNames) {
+            if (name.startsWith("nativememory.")) { return this.asHeld(call, kind); }
+        }
+        String start = this.entryAt(argc - 1).bits;
+        String end = this.entryAt(argc - 2).bits;
+        String step = if (argc == 3) this.entryAt(0).bits else "1";
+        if (step == "0") { return this.asHeld(call, kind); }
+
+        this.readsMemoryState = true;
+        String original = this.freshLabel("range_native");
+        String size = this.freshLabel("range_size");
+        String allocate = this.freshLabel("range_allocate");
+        String fill = this.freshLabel("range_fill");
+        String done = this.freshLabel("range_done");
+        String limited = this.needsAllocations();
+        this.unlikely(this.op("or i1 ${limited}, ${this.op("icmp eq i64 ${step}, 0")}"), original, size);
+        this.label(size);
+        // For a nonempty range both the distance and |step| fit unsigned,
+        // even at Int.min. Subtract one before dividing to round up safely.
+        String up = this.op("icmp sgt i64 ${step}, 0");
+        String lo = this.op("select i1 ${up}, i64 ${start}, i64 ${end}");
+        String hi = this.op("select i1 ${up}, i64 ${end}, i64 ${start}");
+        String more = this.op("icmp slt i64 ${lo}, ${hi}");
+        String stride = this.op("select i1 ${up}, i64 ${step}, i64 ${this.op("sub i64 0, ${step}")}");
+        String span = this.op("sub i64 ${hi}, ${lo}");
+        String last = this.op("udiv i64 ${this.op("sub i64 ${span}, 1")}, ${stride}");
+        String count = this.op("select i1 ${more}, i64 ${this.op("add i64 ${last}, 1")}, i64 0");
+        // Keep both the inline capacity and the block size within Int32.
+        this.likely(this.op("icmp ule i64 ${count}, ${(2147483647 - 48) / 8}"), allocate, original);
+        this.label(allocate);
+        if (step != "1") {
+            // Prove every increment, including the native loop's final one.
+            String delta = this.affineChecked("smul", count, step, original);
+            this.affineChecked("sadd", start, delta, original);
+        }
+        // Like fletllvm_list_as, leave the new list's version at zero.
+        String bits = this.op("call i64 @fletllvm_new_list(ptr %mod, i32 1, i64 ${count}, ptr %status)");
+        this.checkStatus(false);
+        String ready = this.block;
+        String cell = this.op("inttoptr i64 ${bits} to ptr");
+        String items = this.op("load ptr, ptr ${this.at(cell, 24)}${memoryNote(6)}");
+        this.line("br i1 ${more}, label %${fill}, label %${done}");
+        this.label(fill);
+        String next = this.fresh();
+        String advance = this.fresh();
+        String i = this.op("phi i64 [ 0, %${ready} ], [ ${next}, %${fill} ]");
+        String value = this.op("phi i64 [ ${start}, %${ready} ], [ ${advance}, %${fill} ]");
+        this.elementTo(this.elementAt(items, i, 1), 1, this.intEntry(value));
+        this.line("${next} = add nuw nsw i64 ${i}, 1");
+        this.line("${advance} = add nsw i64 ${value}, ${step}");
+        this.line("br i1 ${this.op("icmp eq i64 ${next}, ${count}")}, label %${done}, label %${fill}");
+
+        this.label(original);
+        VEntry slow = this.asHeld(call, kind);
+        String after = this.block;
+        this.line("br label %${done}");
+        this.label(done);
+        String result = this.op("phi i64 [ ${bits}, %${ready} ], [ ${bits}, %${fill} ], [ ${slow.bits}, %${after} ]");
+        return this.entry(5, kind, result, "5");
     }
 
     /// The runtime's function for the method `name` of its own values, alone in it (FLETLLVM_METHOD_NAMES), or the one that finds a
