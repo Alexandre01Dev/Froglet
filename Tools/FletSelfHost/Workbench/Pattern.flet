@@ -598,6 +598,10 @@ export class Pattern {
         return this.root.kind == MatchKind.Set;
     }
 
+    fun isPrefixGuard(): Bool {
+        return this.onlyAtStart && this.root.emptiness == 0;
+    }
+
     /// The length of the match in `codes` from `position` on, the text before `position` being unseen; 0 for none.
     fun matchLength(codes: List<Int>, position: Int): Int {
         var start = position;
@@ -615,7 +619,7 @@ export class Pattern {
     }
 
     /// Where the match that starts at `start` ends, -1 for none.
-    fun matchEnd(codes: List<Int>, start: Int, begin: Int): Int {
+    fun matchEnd(codes: List<Int>, start: Int, begin: Int, prefix: Bool = false): Int {
         MatchNodes nodes = this.nodes;
         MatchNode nothing = nodes.nothingNode;
         var node = this.root;
@@ -624,12 +628,15 @@ export class Pattern {
         }
         var end = -1;
         var at = start;
-        Int length = codes.length;
+        // A lookahead only needs one successful prefix. Bound unsuccessful scans
+        // even for a guard like /a+b/ repeated at every character of a long run.
+        Int length = if (prefix) min(codes.length, start + 4096) else codes.length;
         while (node != nothing) {
             if (node.anchored) {
                 Int before = MatchPlace.kindAt(codes, at - 1, begin);
                 Int after = MatchPlace.kindAt(codes, at, begin);
                 if (nodes.matchesEmpty(node, before, after)) {
+                    if (prefix) { return at; }
                     end = at;
                 }
                 if (at >= length) {
@@ -639,6 +646,7 @@ export class Pattern {
                 node = nodes.withoutDeadAnchors(node, after);
             } else {
                 if (node.emptiness == 2) {
+                    if (prefix) { return at; }
                     end = at;
                 }
                 if (at >= length) {

@@ -253,3 +253,40 @@ tokens {
 aaa
 %%% lowered
 ok
+%%% case a positive guard on an included literal keeps its following text
+%%% file grammar.fgram
+language guards { start = File }
+include "piece.fgram"
+tokens {
+    token WORD = /[a-z]+/
+    skip SPACE = / +/
+    keywords "="
+}
+rules { File = FLAG "=" WORD WORD EOF }
+lower { File = "ok" }
+%%% file piece.fgram
+tokens {
+    token FLAG = "on" before / +=/
+}
+%%% input
+on  = option on
+%%% lowered
+ok
+%%% case a guard must inspect a nonempty prefix
+%%% file grammar.fgram
+language guards { start = File }
+tokens {
+    token A = "a" before /x*/
+}
+rules { File = A EOF }
+%%% problems
+3:26: before needs a pattern that matches a nonempty prefix
+%%% case only one following guard per token
+%%% file grammar.fgram
+language guards { start = File }
+tokens {
+    token A = "a" before /x/ not before /y/
+}
+rules { File = A EOF }
+%%% problems
+3:41: use only one 'before' or 'not before' guard

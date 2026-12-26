@@ -102,6 +102,14 @@ const b = g(f(x)<Limit)
 const c = <p>{f(x)<ui.limit}</p>
 const d = <p>{if (ready) <b/>}</p>
 const e = <p>{if (ready) <ui.Badge active/>}</p>
+==== after a call a name may end at whitespace, division, a comment or EOF
+const a = f(x)<limit + 1;
+const b = f(x)<Limit / 2;
+const c = <p>{f(x)<ui.limit /* comment */ + 1}</p>
+const d = <p>{if (ready) <ui.Badge
+    active/>}</p>
+const e = <p>{if (ready) <b />}</p>
+const f = f(x)<limit
 ==== headers
 include std.dom;
 include "app.moss" as s;

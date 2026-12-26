@@ -811,12 +811,14 @@ class FgramReader {
             throw this.stopAt(patternAt, "a token is a quoted text or a /pattern/");
         }
         this.skipInlineSpace();
-        Pattern? notBefore = null;
-        var notBeforeText = "";
+        Pattern? guard = null;
+        var guardText = "";
+        var positive = false;
         List<GrammarExpression>? notAfter = null;
-        while (this.takeWord("not")) {
+        while (true) {
+            Bool negative = this.takeWord("not");
             this.skipInlineSpace();
-            if (this.takeWord("after")) {
+            if (negative && this.takeWord("after")) {
                 if (notAfter != null) {
                     throw this.stopAt(this.position, "list the tokens of 'not after' once, separated by commas");
                 }
@@ -824,17 +826,28 @@ class FgramReader {
                 continue;
             }
             Bool isBefore = this.takeWord("before");
+            if (!negative && !isBefore) { break; }
             this.skipInlineSpace();
             Int followingAt = this.position;
-            if (!isBefore || this.current() != 47 || notBefore != null) {
+            if (guard != null) {
+                throw this.stopAt(followingAt, "use only one 'before' or 'not before' guard");
+            }
+            if (!negative && this.current() != 47) {
+                throw this.stopAt(followingAt, "before expects a /pattern/ for the following text");
+            }
+            if (!isBefore || this.current() != 47) {
                 throw this.stopAt(followingAt, "not before /[…]/, the character that may not follow the token");
             }
             Pattern following = this.regularExpression(followingAt);
-            if (!following.isOneCharacter()) {
+            if (negative && !following.isOneCharacter()) {
                 this.problemAt(followingAt, "not before looks at one character: a set, /[a-z(]/");
             }
-            notBefore = following;
-            notBeforeText = this.text.substring(followingAt, this.position - followingAt);
+            if (!negative && !following.isPrefixGuard()) {
+                this.problemAt(followingAt, "before needs a pattern that matches a nonempty prefix");
+            }
+            positive = !negative;
+            guard = following;
+            guardText = this.text.substring(followingAt, this.position - followingAt);
             this.skipInlineSpace();
         }
         TokenOptions options = this.readTokenOptions();
@@ -853,8 +866,9 @@ class FgramReader {
         token.literalAt = patternAt;
         token.targetAt = options.targetAt;
         token.patternText = patternText;
-        token.notBefore = notBefore;
-        token.notBeforeText = notBeforeText;
+        token.following = guard;
+        token.followingText = guardText;
+        token.requireFollowing = positive;
         token.notAfter = notAfter;
         token.skip = skip;
         token.finite = options.finite;

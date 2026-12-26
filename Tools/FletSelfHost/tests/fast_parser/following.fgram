@@ -1,0 +1,15 @@
+language following { start = File }
+tokens {
+    skip SPACE = /\s+/
+    token OPEN = /<[a-z]+/ before /\s*\/?>|\s+[a-z]/ not after NAME push tag
+    token NAME = /[a-z]+/
+    keywords "<" "+" "/"
+}
+mode tag {
+    skip GAP = /\s+/
+    token ATTRIBUTE = /[a-z]+/
+    token END = "/>" pop
+}
+rules {
+    File = (OPEN ATTRIBUTE* END / NAME? "<" NAME (("+" / "/") NAME)?) EOF
+}

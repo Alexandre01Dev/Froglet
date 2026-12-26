@@ -120,8 +120,8 @@ in a template is the include path of that file.
 In `tokens { … }` and `mode <name> { … }`, one declaration per line:
 
 ```text
-skip  <NAME> = <pattern> [not before /[…]/] [not after <token-or-text>, …] [as <type>]
-token <NAME> = <pattern> [not before /[…]/] [not after <token-or-text>, …] [finite] [as <type>] [push <mode> [until "<text>"] | pop | push froglet.<entry> until "<c>"] [named "<words>"]
+skip  <NAME> = <pattern> [before /…/ | not before /[…]/] [not after <token-or-text>, …] [as <type>]
+token <NAME> = <pattern> [before /…/ | not before /[…]/] [not after <token-or-text>, …] [finite] [as <type>] [push <mode> [until "<text>"] | pop | push froglet.<entry> until "<c>"] [named "<words>"]
 keywords "<word>" "<word>" … [as <type>] [named "<words>"]
 words "<word>" "<word>" … [as <type>] [named "<words>"]
 ```
@@ -142,6 +142,11 @@ words "<word>" "<word>" … [as <type>] [named "<words>"]
   The value is a decimal with optional sign and fractional part (`.5` is valid), optionally followed
   by ASCII letters or `%`. The pattern selects the units. Exponent notation is unsupported. A separate
   adjacent sign coloured `number` is included in the error span.
+- `before /…/` requires a nonempty match immediately after the token, without consuming it.
+  The pattern must not match empty text. The guard stops at the first successful prefix and
+  fails if none fits within 4,096 UTF-16 code units. For example, `token TAG = /<[a-z]+/ before /\s*\/?>|\s+[a-z]/`
+  recognizes `<p` in `<p class="note">` and `<p/>`, leaving the spaces and closing punctuation for the next token.
+  It does not recognize `<limit` in `f(x)<limit + 1` or at the end of the file.
 - `not before /[…]/` looks at the one character after the match, without reading it: with
   `token UNIT = /[0-9]+(px|%)/ not before /[\p{L}\p{Nd}_(]/`, `10%` is a unit and `10%3` starts with a number.
 - `not after NAME, NUMBER, "]"` checks the previous token, even across mode changes. Skipped tokens such as spaces

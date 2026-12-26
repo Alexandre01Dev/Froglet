@@ -812,7 +812,9 @@ class FgramAssembler {
             return false;
         }
         // Two words of a piece may be read as one: each place says which it writes.
-        return one.finite == other.finite && one.literal == other.literal && one.patternText == other.patternText && one.notBeforeText == other.notBeforeText && (one.isKeyword || one.written == other.written) && one.skip == other.skip && one.shown == other.shown &&
+        return one.finite == other.finite && one.literal == other.literal && one.patternText == other.patternText &&
+            one.followingText == other.followingText && one.requireFollowing == other.requireFollowing &&
+            (one.isKeyword || one.written == other.written) && one.skip == other.skip && one.shown == other.shown &&
             one.semanticType == other.semanticType && one.completionLanguage == other.completionLanguage && FgramAssembler.isSameAction(one, other);
     }
 
@@ -1059,8 +1061,9 @@ class FgramAssembler {
         made.until = token.until;
         made.opening = token.opening;
         made.patternText = token.patternText;
-        made.notBefore = token.notBefore;
-        made.notBeforeText = token.notBeforeText;
+        made.following = token.following;
+        made.followingText = token.followingText;
+        made.requireFollowing = token.requireFollowing;
         made.notAfter = token.notAfter;
         made.shown = token.shown;
         made.written = token.written;
@@ -1452,7 +1455,7 @@ class FgramAssembler {
                     words[token.name] = word;
                 }
                 TokenDeclaration? first = if (text == null) null else byText.get(text);
-                if (text != null && first == null && token.notAfter == null && token.notBefore == null) {
+                if (text != null && first == null && token.notAfter == null && token.following == null) {
                     byText[text] = token;
                 }
                 Bool isLowered = parts.lowerings.containsKey(token.name);
