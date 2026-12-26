@@ -59,9 +59,7 @@ test("a traversal or a filename with a separator never reaches the selector", ()
 
 const workspace = {
   workspace: { workspaceFolders: [
-    { uri: { scheme: "file", fsPath: "/work/[demo]" } },
     { uri: { scheme: "file", fsPath: "/second" } },
-    { uri: { scheme: "untitled", fsPath: "/other" } },
   ] },
   RelativePattern: class {
     constructor(folder, pattern) { this.base = folder.uri.fsPath; this.pattern = pattern; }
@@ -87,7 +85,25 @@ test("project selectors are relative to local folders, ordered by specificity an
   const filters = languages.selectorFor(extras, workspace);
   const expected = ["Old/log/top.[tT]", "root.[tT]", "Old/log/*.[tT]", "Old/log/**/*.[tT]", "Old/**/*.[tT]", "**/*.[tT]"];
   assert.deepEqual(filters.map(filter => [filter.scheme, filter.pattern.base, filter.pattern.pattern]),
-    ["/work/[demo]", "/second"].flatMap(root => expected.map(pattern => ["file", root, pattern])));
+    expected.map(pattern => ["file", "/second", pattern]));
+});
+
+test("a merged language list cannot assign one project's paths to another root", () => {
+  const extras = languages.extraLanguages({ languages: [...projectAnswer().languages, ...answer().languages] });
+  const multi = { ...workspace, workspace: { workspaceFolders: [
+    ...workspace.workspace.workspaceFolders, { uri: { scheme: "file", fsPath: "/work/[demo]" } },
+  ] } };
+  assert.deepEqual(languages.selectorFor(extras, multi), languages.selectorFor(languages.extraLanguages(answer())));
+});
+
+test("installed selectors stay scoped even when no extension fallback exists", () => {
+  const patterns = ["inn.TALE", "rooms/**/*.tale", "a".repeat(511) + ".x"];
+  const extras = languages.extraLanguages({ languages: [
+    { editorLanguage: "tale", analyzer: "workbench", match: { extensions: [], patterns } },
+  ] });
+  assert.deepEqual(extras[0].patterns, []);
+  assert.deepEqual(languages.selectorFor(extras, workspace).map(filter => filter.pattern.pattern),
+    ["inn.[tT][aA][lL][eE]", "rooms/**/*.[tT][aA][lL][eE]"]);
 });
 
 test("exact, direct, nearest recursive, then extension under the root", { skip: !path.posix.matchesGlob }, () => {
@@ -107,7 +123,7 @@ test("exact, direct, nearest recursive, then extension under the root", { skip: 
   assert.equal(first("/second/../outside/root.t"), undefined);
 });
 
-test("only project file selectors enter the workspace cache", () => {
+test("only valid workbench selectors reach the fallback filters", () => {
   const patterns = ["../a.t", "x/../a.t", "x/./a.t", "/abs.t", "C:/bad.t", "x\\y.t", "x//*.t",
     "x/*/a.t", "x/**/a.t", "**/a.t", "x/a*.t", "x/*", "x/[ab].t", "x/{a,b}.t", "x/?.t",
     "x/\na.t", "x/*.flet", "x/abc.pad", "x/*.*", "x/", 42, null, "Old (2)/ok.t"];

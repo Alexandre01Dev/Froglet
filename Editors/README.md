@@ -58,10 +58,25 @@ the two disagree on Froglet's extensions, comments or brackets.
 **A language without republishing an extension.** A package in the workspace (`frog new language <id>` writes one in
 `.froglet/languages/<id>/`: a manifest with the declarative analyzer and empty rules, and a corpus) is served as soon as
 the folder is opened. The server reads the workspace folders from the client's first message, before it registers its
-selectors and token legend. VS Code asks `froglet/languages`, remembers the new languages for the workspace and restarts
-its client once with their file patterns; Neovim adds their file names to `vim.filetype` and attaches the running
+selectors and token legend. VS Code asks `froglet/languages`, caches basename rules and restarts
+its client once when they change; Neovim adds their file names to `vim.filetype` and attaches the running
 client; both show a package's own token types as the standard type each declares as its `superType`. JetBrains claims
 only the generated list: a package's files are not handed to the server there.
+
+**Installed workbench grammars.** In a `language.json` with `"analyzer": "workbench"`, use
+`"match": { "patterns": ["data/current.calc", "archive/**/*.calc"] }` to select one file and a
+directory tree. Paths start at the consuming project's `project.pad`. `current.calc` alone selects a
+root file. `archive/*.calc` selects direct children. Only the final extension ignores case.
+`*.calc`, `**/*.calc` and `"extensions": [".calc"]` each claim the entire suffix, even without a project.
+The lists are alternatives. Leave `extensions` empty when only the named paths should match.
+
+Project settings take precedence. Among installed grammars the server tries an exact path, a direct
+child, the closest recursive directory and finally the suffix. Registry order breaks ties.
+Use `/`, literal directory names and a final extension of 1–64 ASCII letters, digits or underscores
+starting with a letter or underscore. `.flet`, `.fletx`, `.fleti`, `.fletproj` and `.pad` are reserved.
+The editor registry rejects invalid selectors, patterns longer than 512 UTF-16 units and lists of more
+than 64 patterns or extensions. The compiler skips invalid patterns and reads the first 64 entries
+of each list. Other analyzers and variants keep the single-star basename syntax, e.g. `*.web.flet`.
 
 **Corpus** (plan A16): `Languages/<id>/corpus/expect.json` says what each file beside it is and which diagnostic codes
 it gets. `generate.mjs --check` resolves every file against the registry, the LSP tests (`LanguageCorpusTests`) open

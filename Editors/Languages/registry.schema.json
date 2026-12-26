@@ -58,7 +58,7 @@
       "maxLength": 400
     },
     "match": {
-      "description": "How a file is recognised: by extension, by exact file name, or by a file-name pattern (one *, no folders). A file matched by several entries gets the most specific one, and every matching variant of the same language adds its options.",
+      "description": "Extensions, file names and patterns are alternatives. Workbench patterns select paths relative to the consuming project. Other analyzers use file names with one star.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -81,13 +81,7 @@
           "maxItems": 16
         },
         "patterns": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]*\\*[A-Za-z0-9._+-]*$",
-            "maxLength": 128
-          },
-          "maxItems": 16
+          "type": "array"
         }
       }
     },
@@ -402,7 +396,49 @@
       }
     }
   },
+  "if": {
+    "required": ["analyzer"],
+    "properties": { "analyzer": { "const": "workbench" } }
+  },
+  "then": {
+    "properties": {
+      "match": {
+        "properties": {
+          "extensions": { "maxItems": 64 },
+          "patterns": { "$ref": "#/$defs/workbenchPatterns" }
+        }
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "match": {
+        "properties": {
+          "extensions": { "maxItems": 16 },
+          "patterns": {
+            "items": {
+              "type": "string",
+              "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]*\\*[A-Za-z0-9._+-]*$",
+              "minLength": 2,
+              "maxLength": 128
+            },
+            "maxItems": 16
+          }
+        }
+      }
+    }
+  },
   "$defs": {
+    "workbenchPatterns": {
+      "description": "Exact path, dir/*.ext or dir/**/*.ext relative to the consuming project. Only the final extension ignores case. Both *.ext and **/*.ext claim the whole suffix.",
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "string",
+        "maxLength": 512,
+        "pattern": "^(?![\\s\\S]*[\\\\:?\\[\\]{}\\x00-\\x1f])(?:(?!\\.{1,2}/)[^*/]+/)*(?:[^*/]*|(?:\\*\\*/)?\\*)\\.(?!(?:[fF][lL][eE][tT](?:[xXiI]|[pP][rR][oO][jJ])?|[pP][aA][dD])$)[A-Za-z_][A-Za-z0-9_]{0,63}$"
+      }
+    },
     "pair": {
       "type": "array",
       "items": {

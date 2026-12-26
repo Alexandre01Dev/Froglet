@@ -35,14 +35,24 @@ local function project_language(path)
       owner, relative, depth = project, name, #root
     end
   end
-  if owner then return patterns.lookup(owner.selectors, relative), owner.client end
+  if not owner then return end
+  local filetype = patterns.lookup(owner.selectors, relative)
+  if filetype then
+    -- A nested project can exist before its first client starts.
+    local marker = vim.fs.find({ "project.pad", "froglet.fletproj" }, {
+      path = vim.fs.dirname(path), upward = true, type = "file", stop = owner.root,
+    })[1]
+    if marker and vim.fs.dirname(marker) ~= owner.root then return end
+  end
+  return filetype, owner.client
 end
 
 local function register_project(root, client, selectors)
   for folder, project in pairs(projects) do
     if call(project.client, "is_stopped") then projects[folder] = nil end
   end
-  projects[vim.fs.normalize(root)] = { client = client, selectors = selectors }
+  root = vim.fs.normalize(root)
+  projects[root] = { root = root, client = client, selectors = selectors }
   if detecting or not next(selectors) then return end
   -- Neovim passes the full path to patterns containing a slash. Match before extension defaults.
   local function detect(path)
@@ -117,7 +127,7 @@ function M.extra_languages(result)
         if entry.analyzer ~= "workbench" and type(pattern) == "string" and select(2, pattern:gsub("%*", "")) == 1
             and patterns.literal((pattern:gsub("%*", ""))) then
           table.insert(extra.patterns, pattern)
-        else
+        elseif entry.analyzer == "workbench" then
           project_pattern(pattern)
         end
       end
@@ -130,9 +140,7 @@ function M.extra_languages(result)
   extras = vim.tbl_filter(function(extra)
     return #extra.extensions + #extra.filenames + #extra.patterns + #extra.project_patterns > 0
   end, extras)
-  table.sort(extras, function(left, right)
-    return left.filetype < right.filetype
-  end)
+  -- Keep the server's registry order for ties between identical selectors.
   return extras
 end
 
@@ -143,15 +151,18 @@ end
 function M.apply(result, client)
   local root = client and (client.root_dir or (client.config or {}).root_dir)
   if type(root) ~= "string" or root == "" then root = nil end
+  -- froglet/languages combines all workspace folders without identifying each selector's owner.
+  local single_root = root and #(client.workspace_folders or {}) <= 1
   local extras = vim.tbl_filter(function(extra)
-    return (root and #extra.project_patterns > 0)
+    if not single_root then extra.project_patterns = {} end
+    return #extra.project_patterns > 0
       or ((root or not adopted[extra.filetype]) and #extra.extensions + #extra.filenames + #extra.patterns > 0)
   end, M.extra_languages(result))
   if root then
     local selectors = {}
     for _, extra in ipairs(extras) do
       for _, selector in ipairs(extra.project_patterns) do
-        selectors[selector] = extra.filetype
+        selectors[selector] = selectors[selector] or extra.filetype
       end
     end
     register_project(root, client, selectors)

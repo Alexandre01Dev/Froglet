@@ -13,9 +13,19 @@ local function safe_path(path)
     and not ("/" .. path .. "/"):find("/./", 1, true) and not ("/" .. path .. "/"):find("/../", 1, true)
 end
 
+-- Count UTF-16 units even on LuaJIT, where # measures bytes and there is no utf8 library.
+local function too_long(text)
+  if #text <= 512 then return false end
+  if #text > 3 * 512 then return true end
+  local _, continuation = text:gsub("[\128-\191]", "")
+  local _, supplementary = text:gsub("[\240-\244]", "")
+  return #text - continuation + supplementary > 512
+end
+
 -- Canonicalize only the extension. Accept literal paths, dir/*.ext and dir/**/*.ext.
 function M.selector(pattern)
-  if type(pattern) ~= "string" or not safe_path(pattern) or pattern:find("[\\:?%[%]{}%c]") then return end
+  if type(pattern) ~= "string" or too_long(pattern) or not safe_path(pattern)
+      or pattern:find("[\\:?%[%]{}%z\1-\31]") then return end
   local stem, ext = pattern:match("^(.*)(%.[A-Za-z_][A-Za-z0-9_]*)$")
   if not ext or #ext > 65 or reserved[ext:lower()] then return end
   if stem == "**/*" then stem = "*" end

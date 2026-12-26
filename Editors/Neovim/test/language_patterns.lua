@@ -5,11 +5,13 @@ local patterns = require("froglet.language_patterns")
 for _, bad in ipairs({
   "../a.t", "x/../a.t", "x/./a.t", "/abs.t", "C:/bad.t", "x\\y.t", "x//*.t",
   "x/*/a.t", "x/**/a.t", "**/a.t", "x/a*.t", "x/*", "x/[ab].t", "x/{a,b}.t", "x/?.t",
-  "x/\na.t", "x/*.flet", "x/abc.pad", "x/*.*", "x/", 42,
+  "x/\na.t", "x/*.flet", "x/abc.pad", "x/*.*", "x/", 42, string.rep("a", 511) .. ".t",
+  string.rep("🐸", 256) .. ".t", "x/*." .. string.rep("a", 65),
 }) do
   assert(not patterns.selector(bad), tostring(bad))
 end
 assert(patterns.selector("**/*.TEMP") == "*.temp")
+assert(patterns.selector(string.rep("🐸", 255) .. ".t"))
 assert(patterns.relative("C:\\Project\\", "C:\\Project\\Old\\a.t") == "Old/a.t")
 
 local detect, path, attached
@@ -26,7 +28,14 @@ vim = {
     return result
   end,
   fn = { has = function() return 1 end },
-  fs = { normalize = function(name) return name end },
+  fs = {
+    normalize = function(name) return name end,
+    dirname = function(name) return name:match("^(.*)/") end,
+    find = function(_, opts)
+      if opts.path:find("/rooms/separate", 1, true) then return { "/game/rooms/separate/project.pad" } end
+      return {}
+    end,
+  },
   api = {
     nvim_get_hl = function() return {} end,
     nvim_set_hl = function() end,
@@ -101,4 +110,29 @@ expect(root .. "nested/other.t", nil)
 expect(root .. "nested/new.t", "report", 3)
 first.stopped = true
 expect(root .. "root.t", nil)
+
+-- A package that owns just two paths, with no suffix fallback. The first equal selector wins.
+local game = client(4, "/game")
+languages.apply({ languages = {
+  entry("report", "inn.TALE"), entry("report", "rooms/**/*.tale"), entry("second", "inn.tale"),
+} }, game)
+expect("/game/inn.tale", "report", 4)
+expect("/game/Inn.tale", nil)
+expect("/game/other.tale", nil)
+expect("/game/rooms/a.TALE", "report", 4)
+expect("/game/rooms/sub/a.tale", "report", 4)
+expect("/game/rooms2/a.tale", nil)
+expect("/game/rooms/separate/a.tale", nil)
+expect("/game-copy/rooms/a.tale", nil)
+languages.apply({ languages = { entry("report", "other.tale") } }, game)
+expect("/game/inn.tale", nil)
+expect("/game/other.tale", "report", 4)
+game.workspace_folders = { { uri = "file:///game" }, { uri = "file:///other" } }
+languages.apply({ languages = { entry("report", "other.tale") } }, game)
+expect("/game/other.tale", nil)
+expect("/other/other.tale", nil)
+local toy = languages.extra_languages({ languages = {
+  { editorLanguage = "toy", analyzer = "declarative", match = { patterns = { "*.toy.txt", "prefix*suffix" } } },
+} })[1]
+assert(#toy.patterns == 2 and #toy.project_patterns == 0)
 print("Project language selectors and client attachment passed")
