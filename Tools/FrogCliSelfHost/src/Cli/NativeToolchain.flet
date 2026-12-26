@@ -2270,6 +2270,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     mod.directMemoryState = !workers && cache.writer == "" && !factsChecked();
     mod.checkedVectorAdds = false;
     mod.directByteReads = false;
+    mod.directUtf8 = false;
     if (mod.directMemoryState && optFlag == "-O2" && mod.functions.length <= chunksPerUnit &&
         mod.externs.length == 0 && mod.shims.length == 0) {
         try {
@@ -2277,6 +2278,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
             mod.checkedVectorAdds = appleArm;
             // Restricted programs need the runtime adapter's full FLET3006 diagnostics.
             mod.directByteReads = appleArm && mod.grants == null && mod.nativeNames.contains("std.fs.readBytes");
+            mod.directUtf8 = appleArm && mod.nativeNames.contains("std.toUtf8");
         } catch (error: Error) {
             // A compiler wrapper need not support target queries.
         }

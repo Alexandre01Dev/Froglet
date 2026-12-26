@@ -216,6 +216,8 @@ export class Kinds {
     var texts: List<Int> = [];
     /// Whether a place may hold bytes (std.fs.readBytes or an extern byte array), including through an alias.
     var cellBytes: List<Bool> = [];
+    /// Candidate toUtf8 calls, by the cell that owns their elements.
+    var encodings: Map<Int, Int> = {};
     /// The fact of an Int that is never below 0: 2, with the number after the last constant's.
     var natural: Int = 0;
     /// The next index above natural joins distinct positive powers of two.
@@ -404,8 +406,8 @@ export class Kinds {
         this.natural = 2 + 64 * (module.constants.length + 1);
         this.powerOfTwo = this.natural + 64;
         this.residues = this.natural + 192;
-        if (module.directMemoryState && module.shims.length == 0 && (module.externs.length > 0 || module.directByteReads)) {
-            if (module.directByteReads) { this.octet = this.powerOfTwo + 64; }
+        if (module.directMemoryState && module.shims.length == 0 && (module.externs.length > 0 || module.directByteReads || module.directUtf8)) {
+            if (module.directByteReads || module.directUtf8) { this.octet = this.powerOfTwo + 64; }
             for (definition in module.externs) {
                 if (this.byteParameter(definition, definition.takes.length) >= 0) {
                     this.octet = this.powerOfTwo + 64;
@@ -4037,6 +4039,22 @@ export class Kinds {
     /// given field by field (structResults).
     fun settle() {
         Module module = this.module;
+        // Only change the representation of an unmerged allocation site.
+        // A joined list, including one made by a different native function,
+        // must keep its original allocation and conversion under a quota.
+        if (this.encodings.length > 0) {
+            Map<Int, Bool> joined = {};
+            for (i in 0..this.cellUp.length) {
+                if (this.cellUp[i] != i) { joined[this.find(i)] = true; }
+            }
+            for (cell in this.encodings) {
+                if (this.cellUp[cell] == cell && !joined.containsKey(cell) && !this.cellBytes[cell] &&
+                        this.cellFact[cell] == this.octet && !this.cellReferred[cell]) {
+                    this.cellBytes[cell] = true;
+                    this.flags[this.encodings[cell]] = 2;
+                }
+            }
+        }
         Map<String, Bool> named = {};
         // The choices of each method name, number of arguments and class of the receiver, looked for once.
         Map<String, List<Int>> looked = {};
@@ -4241,6 +4259,10 @@ export class Kinds {
                     fact = if (natural) this.natural else 2;
                 }
             }
+        } else if (known == 201 && this.module.directUtf8 && name == "std.toUtf8" && this.octet != 0 &&
+                count == 1 && stack[depth - 1] == 6) {
+            fact = this.newListOf(ip, this.octet);
+            this.encodings[this.siteCells[ip]] = ip;
         } else if (known == 201) {
             fact = this.newListOf(ip, INT());
         } else if (known == 202) {
