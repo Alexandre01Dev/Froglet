@@ -118,5 +118,6 @@ PY
         exit 1
     fi
     echo "ok   compile-only extern, VM refusal and subsequent run in one JSON report"
+    python3 -I "$tests/example_descriptions.py" "$frog" "$work/descriptions" || exit 1
 fi
 finish
