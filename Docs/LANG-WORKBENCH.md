@@ -123,7 +123,7 @@ In `tokens { … }` and `mode <name> { … }`, one declaration per line:
 
 ```text
 skip  <NAME> = <pattern> [before /…/ | not before /[…]/] [not after <token-or-text>, …] [as <type>]
-token <NAME> = <pattern> [before /…/ | not before /[…]/] [not after <token-or-text>, …] [finite] [as <type>] [push <mode> [until "<text>"] | pop | push froglet.<entry> until "<c>"] [named "<words>"]
+token <NAME> = <pattern> [before /…/ | not before /[…]/] [not after <token-or-text>, …] [finite | numeric] [as <type>] [push <mode> [until "<text>"] | pop | push froglet.<entry> until "<c>"] [named "<words>"]
 keywords "<word>" "<word>" … [as <type>] [named "<words>"]
 words "<word>" "<word>" … [as <type>] [named "<words>"]
 ```
@@ -144,6 +144,12 @@ words "<word>" "<word>" … [as <type>] [named "<words>"]
   The value is a decimal with optional sign and fractional part (`.5` is valid), optionally followed
   by ASCII letters or `%`. The pattern selects the units. Exponent notation is unsupported. A separate
   adjacent sign coloured `number` is included in the error span.
+- `numeric` uses the same decimal syntax and suffixes as `finite`. Without a decimal point the value must
+  fit a signed 64-bit `Int` (−9223372036854775808 through 9223372036854775807). With a point it must fit
+  a finite `Float`. For example, `token AMOUNT = /[+-]?[0-9]+(\.[0-9]+)?(cm|%)?/ numeric as number`
+  accepts `-9223372036854775808cm` and `9223372036854775808.0%` but reports `FLW1001` on `9223372036854775808cm`.
+  Only a sign matched by the pattern counts toward the value. Choose at most one check per pattern token.
+  See [the tally example](../Examples/modular/grammar-doc/arithmetic.fgram).
 - `before /…/` requires a nonempty match immediately after the token, without consuming it.
   The pattern must not match empty text. The guard stops at the first successful prefix and
   fails if none fits within 4,096 UTF-16 code units. For example, `token TAG = /<[a-z]+/ before /\s*\/?>|\s+[a-z]/`
@@ -394,6 +400,10 @@ providers and `.fletx` keep their readers. A rejected input or unsupported node 
 the default parser for diagnostics. The option is off by default while startup cost, memory
 and diagnostic parity are measured. `Tools/FrogCliSelfHost/tests/FrogletGrammar.sh` compares
 bytecode and errors; `Tools/FletSelfHost/tests/fast_parser.sh` also checks the trees directly.
+
+The number, unit and percentage pieces use `numeric`. Froglet reads a leading minus as a separate
+operator, so even `-9223372036854775808` contains an out-of-range token. Unit conversion still belongs
+to the compiler. A literal or normalized value outside its range keeps the compiler's `FLET1002`.
 
 `FROG_FGRAM_FLETX=1` tries the embedded `fletx.fgram` for ordinary screen entries
 and imports. The host checks elements, attributes, addresses and state assignments on

@@ -1,0 +1,14 @@
+language decimal { start = File }
+tokens {
+    token AMOUNT = /[a-zA-Z0-9.+%-]+/ numeric push end
+    token OPEN = "[" push real
+}
+mode real {
+    token REAL = /[a-zA-Z0-9.+%-]+/ finite pop
+}
+mode end {
+    token END = ";" pop
+}
+rules {
+    File = (AMOUNT END / OPEN REAL)+ EOF
+}

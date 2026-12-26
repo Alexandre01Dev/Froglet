@@ -104,8 +104,8 @@ export fun lexFast(grammar: CompiledGrammar, source: SourceText): FastTokens? {
         }
         Int action = actions[kind];
         if (action >= 8) {
-            if (!finiteDecimal(source, codes, at, end)) { return null; }
-            action -= 8;
+            if (!finiteDecimal(source, codes, at, end, action >= 16)) { return null; }
+            action = action % 8;
         }
         if (indentation != null && around.length == 0) {
             TextSpan span = TextSpan.fromBounds(at, end);

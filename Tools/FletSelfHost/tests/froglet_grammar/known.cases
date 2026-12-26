@@ -1,8 +1,6 @@
 Texts that Froglet's parser and Froglet's grammar do not read alike, and why. A name starts with
 the verdict: A, only the grammar reads it; R, only the parser does; T, two trees. A case that has another verdict goes to
 accepted.cases or refused.cases.
-==== A FLET1002: a number too large (a check of a value)
-9223372036854775808
 ==== A FLET1473: one name twice in a for (a check of names)
 for (a, a in m) { }
 ==== A FLET1003: a line break in a string's hole (a mode less one token)

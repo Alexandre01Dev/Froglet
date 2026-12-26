@@ -28,7 +28,8 @@ for source in *.flet; do
     cmp 0.fletbc 1.fletbc
     echo "ok   $source: identical bytecode"
 done
-for source in 'print(9223372036854775808)' 'var x = )' 'print(noSuchName)' 'for (a, a in items) {}'; do
+for source in 'print(9223372036854775808)' 'print(9223372036854775808px)' 'print(9223372036854775808%)' \
+              'print("${9223372036854775808}")' 'var x = )' 'print(noSuchName)' 'for (a, a in items) {}'; do
     printf '%s\n' "$source" > bad.flet
     for mode in 0 1; do
         if FROG_FGRAM_PARSER=$mode "$frog" check --no-cache --no-fix bad.flet > "$mode.error" 2>&1; then
@@ -36,6 +37,7 @@ for source in 'print(9223372036854775808)' 'var x = )' 'print(noSuchName)' 'for 
             exit 1
         fi
         grep -Eq 'error FLET[0-9]+' "$mode.error"
+        case "$source" in *9223372036854775808*) grep -q 'error FLET1002' "$mode.error";; esac
     done
     cmp 0.error 1.error
     echo "ok   $source: identical diagnostics"

@@ -131,7 +131,8 @@ export class TokenDeclaration {
     var literalCodes: List<Int> = [];
     var pattern: Pattern? = null;
     var skip: Bool = false;
-    var finite: Bool = false;
+    /// `finite` checks every decimal as a Float; `numeric` checks integers as signed 64-bit values.
+    var numberCheck: String? = null;
     var isKeyword: Bool = false;
     /// The semantic-token type (`as keyword`).
     var semanticType: String? = null;

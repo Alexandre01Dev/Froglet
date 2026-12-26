@@ -209,6 +209,17 @@ fun main(): Int {
     proof.run(following, "lookahead just fits", "<p" + " ".repeat(4094) + "/>", true);
     proof.run(following, "lookahead limit", "<p" + " ".repeat(4095) + "/>", false);
 
+    CompiledGrammar decimal = compiled(folder, "decimal.fgram", ".x");
+    for (number in ["+9223372036854775807", "-9223372036854775808", "-0009223372036854775808cm",
+                    "9223372036854775808.0%", "+.5", "0".repeat(310) + "42", "1" + "0".repeat(308) + ".0"]) {
+        proof.run(decimal, "numeric " + number, number + ";[9223372036854775808", true);
+    }
+    for (number in ["9223372036854775808", "+09223372036854775808", "-9223372036854775809%",
+                    "10000000000000000000cm", "9".repeat(309) + ".0", "1e10", ".", "1.", "1.2.3", "cm", "+", "1%a"]) {
+        proof.run(decimal, "numeric " + number, number + ";", false, false,
+            "FLW1001 0+${number.length} expected a signed 64-bit integer or a finite decimal with a point");
+    }
+
     String cases = tests + "/froglet_grammar";
     for (name in ["pond", "still", "brook"]) {
         String path = "languages/" + name;

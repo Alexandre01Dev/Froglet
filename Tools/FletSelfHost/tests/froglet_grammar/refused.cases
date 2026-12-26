@@ -1,4 +1,14 @@
 Texts that Froglet's parser and Froglet's grammar both refuse. A case starts at a line `==== name`.
+==== one above the largest Int
+9223372036854775808
+==== the unary minus is a separate token
+-9223372036854775808
+==== an overflowing unit with leading zeros
+print(0009223372036854775808px)
+==== an overflowing percentage
+9223372036854775808%
+==== an overflowing interpolation
+print("${9223372036854775808}")
 ==== an empty include path
 include ""
 ==== missing module alias

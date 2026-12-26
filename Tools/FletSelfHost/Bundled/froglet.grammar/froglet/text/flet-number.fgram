@@ -1,6 +1,6 @@
 // `42`, `3.14`.
 tokens {
-    token NUMBER = /\p{Nd}+(\.\p{Nd}+)?/ as number
+    token NUMBER = /\p{Nd}+(\.\p{Nd}+)?/ numeric as number
 }
 rules {
     /// A value written directly, such as `42`, `3.14`, `"hello"`, `true` or `null`. Other pieces can add literal forms.

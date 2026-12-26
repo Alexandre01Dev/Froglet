@@ -823,7 +823,7 @@ class FgramAssembler {
             return false;
         }
         // Two words of a piece may be read as one: each place says which it writes.
-        return one.finite == other.finite && one.literal == other.literal && one.patternText == other.patternText &&
+        return one.numberCheck == other.numberCheck && one.literal == other.literal && one.patternText == other.patternText &&
             one.followingText == other.followingText && one.requireFollowing == other.requireFollowing &&
             (one.isKeyword || one.written == other.written) && one.skip == other.skip && one.shown == other.shown &&
             one.semanticType == other.semanticType && one.completionLanguage == other.completionLanguage && FgramAssembler.isSameAction(one, other);
@@ -1063,7 +1063,7 @@ class FgramAssembler {
     static fun copyToken(token: TokenDeclaration, name: String, read: String?): TokenDeclaration {
         TokenDeclaration made = TokenDeclaration(name, read, token.pattern);
         made.skip = token.skip;
-        made.finite = token.finite;
+        made.numberCheck = token.numberCheck;
         made.isKeyword = token.isKeyword;
         made.semanticType = token.semanticType;
         made.completionLanguage = token.completionLanguage;

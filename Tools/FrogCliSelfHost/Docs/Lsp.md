@@ -137,7 +137,8 @@ In a `.fgram`:
 - rename follows rules, tokens, keywords, labels (in the annotations and templates too), kinds and modes in the current file;
 - completion offers what goes there: rules and tokens in a rule, the labels of the rule in its template, Froglet around them, the
   colours after `as`. On a `token` or `skip` line it offers the remaining conditions after `not`, and names of tokens from all
-  modes after `not after` and each comma in its list.
+  modes after `not after` and each comma in its list. After a token pattern it offers `finite` and `numeric`
+  until one is chosen. Hover explains which range each checks.
 
 The files of a language use its grammar as it was last saved: saving it checks again those that are open, and the programs that
 include one. A grammar that is refused shows its error in them, and their names stay known by the last that was not. A language

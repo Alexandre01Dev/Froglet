@@ -66,3 +66,32 @@ for declaration in 'skip SPACE = / +/ finite' 'token WORD = "abc" finite' 'token
     grep -q 'finite' invalid.result
 done
 echo 'ok   finite decimals, overflow, mode changes and invalid declarations'
+
+# The check travels with a renamed token and distinguishes declarations in separate pieces.
+cat > digits.fgram <<'GRAMMAR'
+tokens { token DIGITS = /[0-9]+/ numeric }
+GRAMMAR
+cat > units.fgram <<'GRAMMAR'
+language units { start = File }
+include "digits.fgram" { DIGITS = VALUE }
+include "other.fgram"
+rules { File = VALUE EOF }
+lower { File = "print(42);" }
+GRAMMAR
+sed 's/DIGITS/VALUE/' digits.fgram > other.fgram
+printf '9223372036854775808' > number.units
+for mode in 0 1; do
+    if FROG_FGRAM_TABLES=$mode "$frog" lower number.units > "$mode.result" 2>&1; then exit 1; fi
+    grep -q 'FLW1001' "$mode.result"
+done
+cmp 0.result 1.result
+sed 's/DIGITS/VALUE/;s/numeric/finite/' digits.fgram > other.fgram
+if "$frog" doc units.fgram > invalid.result 2>&1; then exit 1; fi
+grep -q "token 'VALUE' is declared differently" invalid.result
+for declaration in 'skip SPACE = / +/ numeric' 'token WORD = "abc" numeric' 'words "go" numeric' \
+                   'token N = /[0-9]+/ numeric numeric' 'token N = /[0-9]+/ numeric finite' 'token N = /[0-9]+/ finite numeric'; do
+    printf 'language invalid { start = File }\ntokens { %s }\nrules { File = EOF }\n' "$declaration" > invalid.fgram
+    if "$frog" doc invalid.fgram > invalid.result 2>&1; then exit 1; fi
+    grep -q 'numeric' invalid.result
+done
+echo 'ok   numeric checks on renamed tokens, conflicting declarations and invalid options'
