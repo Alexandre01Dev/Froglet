@@ -54,20 +54,38 @@ fun run(n: Int, span: Int): Int {
 }
 fun fail(n: Int, span: Int): Int {
     Int sum = 0;
-    for (j in 0..11) { sum += checked(n + j % span); }
+    for (j in 0..11) {
+        Int group = j / 3;
+        sum += checked(n + group % span);
+    }
     return sum;
 }
-fun other(n: Int): Int {
+fun tail(n: Int): Int {
     Int sum = 0;
-    for (j in 0..11) { sum += last(n) + early(n) + step(n) + observed(n); }
+    for (j in 0..11) { sum += last(n); }
     return sum;
 }
-for (n in [-5, 0, 1, 4, 63, 64, 65, 112, 4097]) {
+fun exits(n: Int): Int {
+    Int sum = 0;
+    for (j in 0..11) { sum += early(n); }
+    return sum;
+}
+fun strides(n: Int): Int {
+    Int sum = 0;
+    for (j in 0..11) { sum += step(n); }
+    return sum;
+}
+fun writes(n: Int): Int {
+    Int sum = 0;
+    for (j in 0..11) { sum += observed(n); }
+    return sum;
+}
+for (n in [-5, 0, 1, 4, 31, 32, 33, 63, 64, 65, 112, 4097]) {
     for (span in [-3, 0, 1, 2, 3, 4, 97]) {
         try { print(run(n, span)); } catch (e: Error) { print(e.code); }
     }
 }
-print(other(103));
+print(tail(103) + exits(103) + strides(103) + writes(103));
 print(ticks);
 try { print(fail(64, 3)); } catch (e: Error) { print(e.code); }
 print(fail(64, 2));
@@ -79,7 +97,7 @@ FLET
 python3 -I - > "$d/want" <<'PY'
 def weighted(n):
     return 7 + sum(i * (i % 7) for i in range(n))
-for n in [-5, 0, 1, 4, 63, 64, 65, 112, 4097]:
+for n in [-5, 0, 1, 4, 31, 32, 33, 63, 64, 65, 112, 4097]:
     for span in [-3, 0, 1, 2, 3, 4, 97]:
         print(sum(weighted(n + j % abs(span)) for j in range(11)) if span else 'FLET2002')
 print(11 * (7 + 102 * (102 % 7) + 1 + sum(range(0, 103, 10))) + 103 * sum(range(11)))
@@ -88,13 +106,17 @@ print('FLET2002')
 print(-1008 * 6 - 2080 * 5)
 print(sum(weighted(1024 + k % 3) for k in range(12)))
 PY
+# Two successful groups before a new argument raises at the original division.
+sed '/^for (n in /,$d' "$d/counted.flet" > "$d/divide.flet"
+echo 'print(fail(64, 3));' >> "$d/divide.flet"
+line=$(grep -n 'return sum /' "$d/divide.flet" | cut -d: -f1)
 for chunks in 128 1; do
     for check in 0 1; do
         export FROG_CHECK_KINDS=$check
-        "$frog" build --native --no-cache --chunks "$chunks" "$d/counted.flet" -o "$d/prog"
+        "$frog" build --native --release --no-cache --chunks "$chunks" "$d/counted.flet" -o "$d/prog"
         "$d/prog" > "$d/got"
         diff -u "$d/want" "$d/got"
-        if [ "$chunks" = 128 ]; then
+        if [ "$chunks" = 128 ] && [[ $(uname -s) = Darwin || $(uname -s) = Linux ]]; then
             ir=("$d"/.frog/cache/selfhost-rt/work_counted-*/module.ll)
             if [ "$check" = 0 ]; then
                 [ "$(grep -c '^reuse_' "${ir[@]}")" = 3 ]
@@ -103,6 +125,11 @@ for chunks in 128 1; do
                 if grep -q '^reuse_' "${ir[@]}"; then exit 1; fi
             fi
         fi
+        rc=0
+        "$frog" run --release --no-cache --chunks "$chunks" "$d/divide.flet" > "$d/err" 2>&1 || rc=$?
+        [ "$rc" = 2 ]
+        grep -q 'FLET2002' "$d/err"
+        grep -q "divide.flet:$line:" "$d/err"
     done
 done
 echo "ok   counted calls, invariant inputs, short loops, effects and caught arithmetic failures"
