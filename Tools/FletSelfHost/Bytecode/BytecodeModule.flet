@@ -18,6 +18,8 @@ export class BytecodeModule {
     var globalNames: List<String> = [];
     var exportedGlobals: List<FletExportedGlobal> = [];
     var functions: List<FletFunction> = [];
+    /// Public functions of the entry module, by id, for the web writer only (not serialized).
+    var pageExports: List<Int> = [];
     var classes: List<FletClass> = [];
     var enums: List<FletEnumDefinition> = [];
     var records: List<FletRecordDefinition> = [];
@@ -26,6 +28,8 @@ export class BytecodeModule {
     var externs: List<FletExternFunction> = [];
     /// The files of other languages the program uses: their shims are compiled with it.
     var foreignUnits: List<ForeignUnit> = [];
+    /// Plain style sheets resolved by the compiler, in include order, for the page writer.
+    var cssFiles: List<String> = [];
     /// Statement starts and local names, for debuggers.
     var debugInfo: FletDebugInfo;
 

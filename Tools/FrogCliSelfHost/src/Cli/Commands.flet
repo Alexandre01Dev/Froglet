@@ -975,7 +975,7 @@ fun buildScreens(args: CliArguments, input: String): Int {
             return 1;
         }
         String shown = if (place == "") name else combine(place, name);
-        written.add("${shown}.html, ${shown}.js, froglet-vm.js, and ${shown}.css when it includes a .moss file");
+        written.add("${shown}.html, ${shown}.js, froglet-vm.js, and ${shown}.css when it includes a .moss or .css file");
     }
     // The logic of the site's pages: each its module, which runs its start once the page is loaded, and the style
     // sheets of the .moss files it includes, beside it.

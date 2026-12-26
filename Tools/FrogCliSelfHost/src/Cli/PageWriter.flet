@@ -6,7 +6,7 @@
 // Each module is written by writePageModule (the page of a program that includes an HTML file, Cli/WebEmitter.flet,
 // uses it too) and the runtime once per build by writePageRuntime: every page of a build loads the same froglet-vm.js,
 // cut to what the build's modules use (Cli/PageShake.flet; --keep-all writes all of it).
-import Host.Files.{writeAllText, createFolder, readAllText, FileText};
+import Host.Files.{writeAllText, createFolder, readAllText, readAllBytes, writeAllBytes, FileText};
 import Host.FileSystem.{combine, getDirectoryName, getFileName, getFullPath};
 import Host.Chars.{utf8Bytes, stringFromUtf8};
 import Moss.MossText.{MossDiagnosticBag};
@@ -223,7 +223,7 @@ fun namesMember(op: String): Bool {
     return op == "CallObjectMethod" || op == "CallNativeMethod" || op == "GetNativeProperty" || op == "CreateNativePropertyReference";
 }
 
-/// The functions of the module a page can run: those the top-level code and App/start reach through CallFlet and
+/// The functions of the module a page can run: those the top-level code and the roots reach through CallFlet and
 /// MakeClosure, the methods named by a member call or read anywhere in what is reached (a method of any class with
 /// that name), and every method of a class whose object is created (CreateObject). A function reached only through a
 /// name computed at run time does not exist in Froglet: a member's name is always a constant of the instruction.
@@ -316,7 +316,11 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
         if (showsScreen && f.name == "App" && app < 0) { app = i; }
         if (showsScreen && f.name == "start" && start < 0) { start = i; }
     }
-    List<Int> roots = [];
+    // A program's exports can be called from JavaScript. Put them first in the function table:
+    // the runtime's call(name, ...) takes the first match, even when an import uses the same name.
+    List<Int> order = [];
+    if (!showsScreen) { for (id in mod.pageExports) { order.add(id); } }
+    List<Int> roots = order[:];
     if (app >= 0) { roots.add(app); }
     if (start >= 0) { roots.add(start); }
     List<Int> errorHandlers = [];
@@ -345,13 +349,12 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
     }
     newAt.add(count);
     List<Int> newFunction = [];
-    var kept = 0;
+    for (f in mod.functions) { newFunction.add(-1); }
+    for (i in 0..order.length) { newFunction[order[i]] = i; }
     for (f in 0..mod.functions.length) {
-        if (keep[f]) {
-            newFunction.add(kept);
-            kept += 1;
-        } else {
-            newFunction.add(-1);
+        if (keep[f] && newFunction[f] < 0) {
+            newFunction[f] = order.length;
+            order.add(f);
         }
     }
 
@@ -422,8 +425,8 @@ export fun moduleJson(mod: BytecodeModule, host: FletHost, showsScreen: Bool, us
     List<String> funcs = [];
     Map<String, Int> typeNumbers = {};
     List<String> typeNames = [];
-    for (i in 0..mod.functions.length) {
-        if (keep[i]) { funcs.add(functionJson(mod.functions[i], newAt[entries[i]], typeNumbers, typeNames, tells)); }
+    for (i in order) {
+        funcs.add(functionJson(mod.functions[i], newAt[entries[i]], typeNumbers, typeNames, tells));
     }
     List<String> records = [];
     for (record in mod.records) {
@@ -502,8 +505,8 @@ fun escapeHtmlText(text: String): String {
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
 }
 
-/// The page: the templates, the style sheet when there is one, the module.
-export fun pageHtml(name: String, templates: Map<String, String>, styleSheet: String?): String {
+/// The page: the templates, the style sheets and the module.
+export fun pageHtml(name: String, templates: Map<String, String>, sheets: List<String>): String {
     List<String> ids = [];
     for (id in templates) { ids.add(id); }
     ids.sort();
@@ -515,8 +518,8 @@ export fun pageHtml(name: String, templates: Map<String, String>, styleSheet: St
     out.add("<meta charset=\"utf-8\">");
     out.add("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
     out.add("<title>${escapeHtmlText(name)}</title>");
-    if (styleSheet != null) {
-        out.add("<link rel=\"stylesheet\" href=\"${styleSheet as String}\">");
+    for (sheet in sheets) {
+        out.add("<link rel=\"stylesheet\" href=\"${escapeHtmlText(sheet).replace("\"", "&quot;")}\">");
     }
     out.add("</head>");
     out.add("<body>");
@@ -534,12 +537,22 @@ export fun pageHtml(name: String, templates: Map<String, String>, styleSheet: St
 /// Writes <name>.js, the module, which imports the runtime and hands it the module, into outDir, and adds what it
 /// uses of the runtime to `usage`: what a page of a screen and a page of a program both load. The runtime is written
 /// once per build, after every module, by writePageRuntime. `call` is exported, so a function of the module can be
-/// called from the browser's console: `(await import("./app.js")).call("name", …)` (a function the page never reaches
-/// is left out unless the build has --keep-all). `runtime` is where the module finds froglet-vm.js from its own folder
+/// called from the browser's console: `(await import("./app.js")).call("name", …)`. A program also exports its public
+/// functions by name, e.g. `graph.step(2)`. `runtime` is where the module finds froglet-vm.js from its own folder
 /// (`../froglet-vm.js` for a page of a subfolder of the build). Answers null, or what went wrong.
 export fun writePageModule(mod: BytecodeModule, host: FletHost, name: String, outDir: String, showsScreen: Bool, usage: PageUsage, runtime: String = "./froglet-vm.js"): String? {
     List<String> parts = ["// Generated by frog build --target web (the frog written in Froglet). Do not edit.",
-        "import {run} from " + jsonText(runtime) + ";", "export const {call} = run(" + moduleJson(mod, host, showsScreen, usage) + ");", ""];
+        "import {run} from " + jsonText(runtime) + ";", "export const {call} = run(" + moduleJson(mod, host, showsScreen, usage) + ");"];
+    if (!showsScreen) {
+        for (id in mod.pageExports) {
+            FletFunction f = mod.functions[id];
+            if (f.name == "call") { continue; } // Reachable as call("call", ...); keep the console API.
+            String key = jsonText(f.name);
+            String result = if (isFloatType(f.runtimeReturnTypeName ?? f.returnTypeName)) "?.f??null" else "";
+            parts.add("const fn${id}=(...a)=>call(${key},...a)${result}; export {fn${id} as ${key}};");
+        }
+    }
+    parts.add("");
     if (!writeAllText(combine(outDir, "${name}.js"), parts.join("\n"))) { return "cannot write ${name}.js"; }
     return null;
 }
@@ -578,7 +591,17 @@ export fun writeScreenPage(mod: BytecodeModule, host: FletHost, name: String, ou
     if (!hasApp) { return "the screen has no App to show: a screen declares export fun App(): Node"; }
     String? failure = writePageModule(mod, host, name, outDir, true, usage, runtime);
     if (failure != null) { return failure; }
-    if (!writeAllText(combine(outDir, "${name}.html"), pageHtml(name, templatesOfModule(mod), styleSheet))) {
+    List<String> sheets = [];
+    if (styleSheet != null) { sheets.add(styleSheet as String); }
+    // Keep each CSS file intact: a second sheet may start with its own @import.
+    for (file in mod.cssFiles) {
+        String sheet = if (sheets.length == 0) "${name}.css" else "${name}.${sheets.length + 1}.css";
+        List<UInt8>? bytes = readAllBytes(file);
+        if (bytes == null) { return "cannot read ${file}"; }
+        if (!writeAllBytes(combine(outDir, sheet), bytes as List<UInt8>)) { return "cannot write ${sheet}"; }
+        sheets.add(sheet);
+    }
+    if (!writeAllText(combine(outDir, "${name}.html"), pageHtml(name, templatesOfModule(mod), sheets))) {
         return "cannot write ${name}.html";
     }
     return null;

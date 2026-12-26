@@ -52,7 +52,7 @@ import Foreign.JavaModel.{simpleJavaName};
 import Diagnostics.Diagnostic.{FletDiagnosticSeverity};
 import Html.HtmlParser.{HtmlDocument, HtmlNode, HtmlProblem};
 import Syntax.SyntaxNodes.{MemberAccessExpressionSyntax, CallExpressionSyntax, NamedArgumentSyntax, MemberAssignmentExpressionSyntax};
-import Css.CssModule.{cssLoadModule, CssModuleResult, CssModuleInfo};
+import Css.CssModule.{cssLoadModule, CssModuleResult, CssModuleInfo, cssBindings};
 import Moss.MossText.{sortOrdinal};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Syntax.SyntaxNodes.{NameExpressionSyntax};
@@ -3195,7 +3195,8 @@ export class SourceModuleGraphBuilder {
         if (!builtIn) {
             this.providerModules.add(FletProviderModuleInfo(name, path, true, null));
         }
-        SyntaxTree tree = this.parseModuleTree(FileText(source, codeUnitsOf(source)), path);
+        String text = if (builtIn && this.host.cssProvider && this.host.isForPage) source + cssBindings() else source;
+        SyntaxTree tree = this.parseModuleTree(FileText(text, codeUnitsOf(text)), path);
         if (tree.diagnostics.length > 0) {
             this.diagnostics.addRange(tree.diagnostics);
             return null;

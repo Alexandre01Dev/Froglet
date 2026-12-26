@@ -48,5 +48,10 @@ function show(k) {
   $('code').innerHTML = tabs[k][1]();
   $('code').scrollTop = 0;
 }
+if (!wasm.length) {
+  $('t-wat').disabled = $('t-hex').disabled = true;
+  tabs.flet[0] = 'Froglet source. This build runs the graph in JavaScript.';
+  tabs.js[0] = 'Generated JavaScript module. No WebAssembly module is embedded.';
+}
 for (const k of Object.keys(tabs)) $('t-' + k).onclick = () => show(k);
-show('wat');
+show(wasm.length ? 'wat' : 'flet');

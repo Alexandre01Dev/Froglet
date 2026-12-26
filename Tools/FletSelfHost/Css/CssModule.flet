@@ -179,6 +179,42 @@ export fun cssApplyStyleSource(name: String): String {
     ].join("\n");
 }
 
+/// The web screen's two bindings for a Style, added to std.ui. A reactive binding remembers only
+/// the choices it set on this element, so it leaves unrelated data attributes alone.
+export fun cssBindings(): String {
+    return [
+        "",
+        "fun fx_setCss(h: List<Element>, i: Int, name: String, text: String, choices: List<String>) {",
+        "    if (name != \"class\") { fx_aS(h, i, name, text); return; }",
+        "    List<String> classes = [];",
+        "    for (word in fx_words(text)) {",
+        "        const at = word.indexOf(\"=\");",
+        "        if (at > 5 && word.startsWith(\"data-\")) {",
+        "            const key = word.substring(0, at);",
+        "            h[i].setAttribute(key, word.substring(at + 1));",
+        "            choices.add(key);",
+        "        } else { classes.add(word); }",
+        "    }",
+        "    fx_aS(h, i, name, classes.join(\" \"));",
+        "}",
+        "export fun fx_css(h: List<Element>, i: Int, name: String, v: Style): List<Element> {",
+        "    fx_setCss(h, i, name, v.value, []);",
+        "    return h;",
+        "}",
+        "export fun fx_cssBound(h: List<Element>, i: Int, name: String, f: fun(): String): List<Element> {",
+        "    var previous: List<String> = [];",
+        "    sg_effect(fun(): Void {",
+        "        List<String> current = [];",
+        "        fx_setCss(h, i, name, f(), current);",
+        "        for (key in previous) { if (!current.contains(key)) { h[i].removeAttribute(key); } }",
+        "        previous = current;",
+        "    });",
+        "    return h;",
+        "}",
+        ""
+    ].join("\n");
+}
+
 fun cssWords(value: String): List<String> {
     List<String> words = [];
     var rest = value.trim();

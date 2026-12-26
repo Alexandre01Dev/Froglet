@@ -36,6 +36,7 @@ import Host.Ordinal.{compareOrdinal, orderByOrdinal};
 import Host.StringBuilder.{StringBuilder, join};
 import Hosting.FletConstantModule.{FletConstantExport, FletConstantModule, FletConstantValue};
 import Hosting.FletFeatureRegistry.{FletFeatureRegistry};
+import Hosting.FletModuleProviders.{FletProviderModuleInfo};
 import Hosting.FletHost.{FletBuildTarget, FletHost, FletModuleInfo, FletNativeFunctionInterface, FletNativeMemberInterface, FletNativeParameterInfo, FletStandardFunction, NativeEventDescriptor, NativeFunctionDescriptor, NativeMemberDescriptor, NativeMemberKind};
 import Lexing.UnitLiteralTokenValue.{UnitLiteralDimension, UnitLiteralTokenValue};
 import ProjectSystem.FletEdition.{FletEdition};
@@ -764,6 +765,7 @@ export class BytecodeCompiler {
     // ==== Froglet/Compilation/BytecodeCompiler.cs (fields, constructor) ====
 
     var sourceGraph: SourceModuleGraph;
+    var cssFiles: List<String> = [];
     var host: FletHost;
     var diagnostics: DiagnosticBag;
     var constants: List<FletValue> = [];
@@ -1070,6 +1072,13 @@ export class BytecodeCompiler {
     }
 
     fun compile(): FletCompilationResult {
+        if (this.host.isForPage && this.host.cssProvider) {
+            for (provider in this.sourceGraph.providerModules) {
+                if (!provider.isGenerated && provider.filePath.toLower().endsWith(".css")) {
+                    this.cssFiles.add(provider.filePath);
+                }
+            }
+        }
         // A later build can replay bodies recorded by a check. Those records
         // still need the same debug data as a cold build.
         this.recordDebug = !this.host.omitDebugTables || this.bodyCache != null;
@@ -1303,6 +1312,18 @@ export class BytecodeCompiler {
         partStart = now();
         List<Instruction> code = if (this.host.omitDebugTables) this.instructions else this.instructions[:];
         BytecodeModule module = BytecodeModule(this.sourceGraph.sources[:], this.constants[:], code, this.globalNames[:], this.buildExportedGlobals(), functions, classes, enums, records, eventHandlers, this.externs[:], debugInfo);
+        module.cssFiles = this.cssFiles;
+        if (this.host.isForPage) {
+            const entry = this.sourceGraph.entry;
+            const locals = this.moduleStateOf(entry).localFunctions;
+            for (name in entry.exports) {
+                FunctionBuilder? fn = locals.get(name);
+                // Overloads have distinct bytecode names and no single JavaScript entry point.
+                if (fn != null && fn.name == name && !entry.internalExports.contains(name)) {
+                    module.pageExports.add(fn.id);
+                }
+            }
+        }
         this.numberForeignUnits(module);
         this.analyzeWorkerStatics(module);
         this.phaseTimes.add("module assembled (functions, classes, debug information): ${now() - stepStart}");
@@ -7602,6 +7623,9 @@ export class BytecodeCompiler {
             args = empty;
         }
         String method = name + suffix;
+        // Only a Style can carry CSS choices. A plain String class remains literal, even if it contains '='.
+        Bool css = method == "fx_aY" && this.cssFiles.length > 0;
+        if (css) { method = "fx_css"; }
         if ((name == "fx_c" || name == "fx_a" || name == "fx_k") && this.uiReads(value)) {
             args = call.arguments[:];
             if (suffix == "Y" && name == "fx_a") {
@@ -7612,6 +7636,7 @@ export class BytecodeCompiler {
                 suffix = "S";
             }
             method = if (name == "fx_k") "fx_q" else (if (name == "fx_c") "fx_r" else "fx_b") + suffix;
+            if (css) { method = "fx_cssBound"; }
             args[index] = BytecodeCompiler.uiFunction(value, suffix, name == "fx_k");
         }
         SyntaxToken id = SyntaxToken(SyntaxKind.IdentifierToken, target.nameToken.position, method);

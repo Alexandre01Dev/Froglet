@@ -11,20 +11,25 @@ does not have. The frog written in Froglet (Tools/FrogCliSelfHost) reads the sel
   `tone`, no attribute.
 
 The value of `css.badge(strong: true, tone: BadgeTone.green)` is the Style `badge strong data-tone=green`: the class
-names as `app.css` writes them, and the attribute an element needs. The frog checks the screen; it does not build it
-into a page (it has no page writer yet).
+names as `app.css` writes them, and the attribute an element needs. The web writer emits `class="badge strong"`
+and `data-tone="green"` separately. Changing a reactive choice updates the attribute; removing the choice clears it.
 
 ## Commands
 
 ```
 frog check Examples/Froglet/include_css/good.fletx
+frog build --target web Examples/Froglet/include_css/good.fletx -o out
 frog check Examples/Froglet/include_css/wrong.fletx
 frog check --format agent Examples/Froglet/include_css/wrong.fletx
 frog check --format agent-line Examples/Froglet/include_css/wrong.fletx
 ```
 
-`frog` here is the frog written in Froglet. A native build of it was not made: the commands ran on Linux (the agents
-machine, 2026-12-17) through that frog's `runCli`, hosted on the C# frog's IL tier, as
+Serve `out/` over HTTP and open `good.html`. The page loads a copy of `app.css` named `good.css`.
+The writer preserves the CSS bytes. Supply any files referenced by relative URLs beside the generated sheet.
+
+## Reproducing the original diagnostics
+
+The original checks below ran on Linux (2026-12-17) through the Froglet CLI's `runCli`, hosted on the C# frog's IL tier, as
 `Tools/FrogCliSelfHost/tests/Css.sh` runs it. The CLI's sources were assembled into `<src>` as Css.sh does (the
 `assemble.ps1` layout, plus the `capability env` and `capability fs` lines in `<src>/project.pad`), then:
 

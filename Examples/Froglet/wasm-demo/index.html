@@ -66,7 +66,15 @@ Chaque bouton repart du même graphe, lance les rounds et mesure le temps.</p>
 import * as g from './graph.js';
 const $ = id => document.getElementById(id);
 const times = {}, energies = {};
-if (typeof WebAssembly !== 'object') $('status').textContent = 'WebAssembly absent : la version wasm retombe sur JS.';
+const compute = globalThis.frogletCompute;
+const canCompare = typeof WebAssembly === 'object' && compute != null && 'wasm' in compute;
+if (!canCompare) {
+  $('wasm').disabled = true;
+  $('status').textContent = 'JavaScript only: this build has no WebAssembly engine.';
+  // Keep the first interactive run small when the page uses the bytecode interpreter.
+  $('nodes').value = 100;
+  $('n').textContent = $('nodes').value;
+}
 
 function draw(color) {
   const c = $('c'), ctx = c.getContext('2d'), n = g.count(), m = g.edges();
@@ -91,12 +99,12 @@ function run(kind) {
   setTimeout(() => {
     g.reset(n);
     const t = performance.now();
-    globalThis.frogletCompute.wasm = kind === 'wasm';
+    if (compute) compute.wasm = kind === 'wasm';
     const energy = g.step(rounds);
     times[kind] = performance.now() - t; energies[kind] = energy;
     $('t' + kind).textContent = times[kind].toFixed(0) + ' ms';
     $('e' + kind).textContent = energy.toPrecision(10);
-    if (times.js && times.wasm) {
+    if (canCompare && times.js && times.wasm) {
       $('gain').textContent = '× ' + (times.js / times.wasm).toFixed(1);
       $('same').textContent = energies.js === energies.wasm ? 'résultats identiques' : 'résultats différents (autres paramètres ?)';
     }
