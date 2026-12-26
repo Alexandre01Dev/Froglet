@@ -6887,6 +6887,71 @@ class FullWriter {
         return if (count == 1) ", i32 -1" + named else named;
     }
 
+    /// Give an otherwise empty list inline storage only for a complete, bounded
+    /// range fill. Keep every computation, append, version update and error path.
+    fun initialListRoom(ip: Int): Int {
+        List<Int> ops = this.module.ops;
+        List<Int> args = this.module.operands;
+        Int end = this.base + this.leaders.length;
+        if (ip + 34 >= end || ops[ip + 1] != 13 || ops[ip + 2] != 4 || ops[ip + 3] != 0 ||
+            ops[ip + 10] != 49 || ops[ip + 26] != 3 || this.flagAt(ip + 1) != 1) {
+            return 0;
+        }
+        Int dst = args[ip + 2];
+        if (!this.isPlainLocal(dst) || args[ip + 26] != dst) { return 0; }
+        List<Int> header = [0, 13, 4, 0, 13, 4, 0, 49, 4, 3, 0, 28, 32, 3, 3, 26, 31, 3, 3, 28, 32, 3, 4];
+        for (i in 0..header.length) {
+            if (ops[ip + 3 + i] != header[i]) { return 0; }
+        }
+        Constant start = this.module.constants[args[ip + 3]];
+        Constant limit = this.module.constants[args[ip + 6]];
+        Constant step = this.module.constants[args[ip + 9]];
+        if (start.kind != 3 || start.intValue != 0 || step.kind != 3 || step.intValue != 1 ||
+            limit.kind != 3 || limit.intValue < 4 || limit.intValue > 4096) { return 0; }
+        Int index = args[ip + 5];
+        Int bound = args[ip + 8];
+        Int stride = args[ip + 11];
+        if (index != dst + 1 || bound != dst + 2 || stride != dst + 3 || args[ip + 25] != dst + 4 ||
+            args[ip + 12] != stride || args[ip + 13] != args[ip + 3] || args[ip + 15] != ip + 20 ||
+            args[ip + 16] != index || args[ip + 17] != bound || args[ip + 19] != ip + 23 ||
+            args[ip + 20] != index || args[ip + 21] != bound || args[ip + 24] != index) { return 0; }
+        for (slot in index..dst + 5) { if (!this.isPlainLocal(slot)) { return 0; } }
+        // A single load, or a constructor with simple arguments, followed by add.
+        var call = ip + 27;
+        if (ops[call] == 36) {
+            call += 1;
+            while (call < ip + 33 && (ops[call] == 0 || ops[call] == 3)) { call += 1; }
+            if (ops[call] != 33 || this.module.operands2[call] != call - ip - 27) { return 0; }
+        } else if (ops[call] != 0 && ops[call] != 3) { return 0; }
+        call += 1;
+        if (call + 7 >= end || ops[call] != 55 || this.module.operands2[call] != 1 ||
+            listMethodOf(this.module.constants[args[call]]) != 1 || ops[call + 1] != 57 ||
+            ops[call + 2] != 3 || args[call + 2] != index || ops[call + 3] != 3 || args[call + 3] != stride ||
+            ops[call + 4] != 17 || ops[call + 5] != 4 || args[call + 5] != index ||
+            ops[call + 6] != 31 || args[call + 6] != ip + 12 || args[ip + 23] != call + 7) { return 0; }
+        // Growing again would leave the original inline storage unused. Require
+        // the only other use to be the source of a read-only iteration.
+        var iteration = -1;
+        for (p in this.base..end) {
+            if (args[p] != dst || p == ip + 2 || p == ip + 26) { continue; }
+            if (ops[p] == 4 || ops[p] == 5 || ops[p] == 65) { return 0; }
+            if (ops[p] != 3) { continue; }
+            if (iteration >= 0 || p < call + 7 || p + 3 >= end || ops[p + 1] != 4 ||
+                ops[p + 2] != 3 || args[p + 2] != args[p + 1] || ops[p + 3] != 46) { return 0; }
+            iteration = p;
+        }
+        if (iteration < 0 || !this.isPlainLocal(args[iteration + 1])) { return 0; }
+        Int alias = args[iteration + 1];
+        for (p in this.base..end) {
+            if (args[p] != alias) { continue; }
+            if (ops[p] == 3 && (p < iteration + 2 || (p != iteration + 2 &&
+                (p + 2 >= end || ops[p + 1] != 3 || (ops[p + 2] != 47 &&
+                (p + 3 >= end || ops[p + 2] != 3 || ops[p + 3] != 48)))))) { return 0; }
+            if (ops[p] == 4 && p != iteration + 1) { return 0; }
+        }
+        return limit.intValue;
+    }
+
     /// CreateList: a new list with room for the `count` values on top, which go into it as its fact says it holds them.
     fun makeList(ip: Int, count: Int, kind: Int) {
         Int form = if (kind % 64 == 5) kind / 64 else 0;
@@ -6901,8 +6966,13 @@ class FullWriter {
             // What is held by its parts goes into a cell before the list is there.
             this.shapedAt(k, this.elementFact(form));
         }
-        String bits = this.op("call i64 @fletllvm_new_list(ptr %mod, i32 ${known}, i64 ${count}, ptr %status)");
+        Int room = if (count == 0 && form > 0 && form < 64 && !meetsOthers(this.module)) this.initialListRoom(ip) else count;
+        String bits = this.op("call i64 @fletllvm_new_list(ptr %mod, i32 ${known}, i64 ${room}, ptr %status)");
         this.checkStatus(false);
+        if (count == 0 && room > 0) {
+            String empty = this.op("inttoptr i64 ${bits} to ptr");
+            this.line("store i64 0, ptr ${this.at(empty, 8)}${memoryNote(5)}");
+        }
         if (count > 0) {
             String cell = this.op("inttoptr i64 ${bits} to ptr");
             String items = this.op("load ptr, ptr ${this.at(cell, 24)}${memoryNote(6)}");
