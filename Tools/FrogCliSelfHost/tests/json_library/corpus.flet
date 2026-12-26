@@ -75,11 +75,54 @@ fun windowReads() {
     }
 }
 
+// Start each number near a window boundary. Check the original spelling too:
+// the signs of both zeros and the decimal and exponent forms must survive.
+fun scatteredNumbers() {
+    List<String> tokens = ["-0", "12345", "-12345", "0", "999999999999999999",
+        "-999999999999999999", "1000000000000000000", "-1000000000000000000", "1.25", "-2e+2"];
+    List<Int> values = [0, 12345, -12345, 0, 999999999999999999,
+        -999999999999999999, 1000000000000000000, -1000000000000000000, 1, -200];
+    String source = "[";
+    for (i in 0..tokens.length) {
+        if (i > 0) { source += ","; }
+        source += " " * ((i + 1) * 32768 - source.length - i - 1) + tokens[i];
+    }
+    Json j = json.parse(source + "]");
+    for (i in 0..30) {
+        Int index = i * 7 % tokens.length;
+        Json item = j.at(index) as Json;
+        if (!item.isNumber || item.int != values[index] || item.text != tokens[index]) {
+            throw Error("FLET3001", "Unexpected number at index ${index}: ${item.text}");
+        }
+    }
+}
+
+fun denseEscapes() {
+    String body = "\\u0041\\n" * 32768;
+    // The second prefix puts the first escape beyond the initial window.
+    for (prefix in ["", "x" * 16386]) {
+        String source = "\"" + prefix + body;
+        Json j = json.parse(source + "\\ud83d\\ude00\"");
+        if (j.length != prefix.length + 65538 || j.text != prefix + "A\n" * 32768 + "😀") {
+            throw Error("FLET3001", "An escape was lost in a long string.");
+        }
+        if (json.tryParse(source + "\\u00x0\"") != null) {
+            throw Error("FLET3001", "Accepted an invalid hex escape after a long run.");
+        }
+        Json bad = json.parse(source + "\\ud800\"");
+        if (measured(bad) != "FLET3001" || measured(bad) != "FLET3001") {
+            throw Error("FLET3001", "Expected a surrogate error on each access.");
+        }
+    }
+}
+
 fun main() {
     repeatedLengths();
     escapedNames();
     invalidText();
     windowReads();
+    scatteredNumbers();
+    denseEscapes();
     List<UInt8> bytes = fs.readBytes("inputs");
     var start = 0;
     for (i in 0..bytes.length) {

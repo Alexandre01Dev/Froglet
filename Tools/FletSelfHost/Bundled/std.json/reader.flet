@@ -4,6 +4,10 @@
 const WINDOW = 16384;
 const BYTE_LIMIT = 33554432;
 const CONTAINER_STRIDE = 2097152;
+// Ranges fit below 2^52. Store up to 18 digits above the ranges so that
+// scattered reads need no byte window. The low bit preserves the sign of -0.
+// Even 2^52 + 2 * (10^18 - 1) + 1 fits in a signed Int.
+const INLINE_INTEGER = 4503599627370496;
 const TRUE_BYTES = toUtf8("true");
 const FALSE_BYTES = toUtf8("false");
 const NULL_BYTES = toUtf8("null");
@@ -69,6 +73,9 @@ fun hexDigit(c: Int): Int {
     return -1;
 }
 
+// Syntax is already checked. A..F and a..f both have low five bits 1..6.
+fun nibble(c: Int): Int { return if (c <= 57) c - 48 else c % 32 + 9; }
+
 fun hex(value: Int, width: Int): String {
     var left = value;
     var result = "";
@@ -84,12 +91,20 @@ fun hex(value: Int, width: Int): String {
 fun scalarStart(entry: Int): Int { return entry % BYTE_LIMIT; }
 fun scalarEnd(entry: Int): Int { return entry / (2 * BYTE_LIMIT); }
 fun scalarFlag(entry: Int): Bool { return entry / BYTE_LIMIT % 2 == 1; }
+fun scalarRange(start: Int, end: Int, flagged: Bool): Int {
+    return (end * 2 + (if (flagged) 1 else 0)) * BYTE_LIMIT + start;
+}
+
+fun integerValue(entry: Int): Int {
+    Int magnitude = (entry - INLINE_INTEGER) / 2;
+    return if (entry % 2 == 1) -magnitude else magnitude;
+}
 
 class Document {
     var bytes: List<UInt8>;
     var at: Int = 0;
     var values: Int = 0;
-    // One Int per value or name. Positive entries give scalar byte ranges.
+    // One Int per value or name. Positive entries give byte ranges or integers.
     // Negative entries hold the next slot, a 20-bit child count and the object bit.
     var nodes: List<Int> = [];
 
@@ -206,19 +221,17 @@ class Document {
             this.container(depth, c == 123);
             return;
         }
-        Bool flagged = false;
-        if (c == 34) { flagged = this.string(); }
+        Bool escaped = false;
+        if (c == 34) { escaped = this.string(); }
         else if (c == 116) { this.literal(TRUE_BYTES); }
         else if (c == 102) { this.literal(FALSE_BYTES); }
         else if (c == 110) { this.literal(NULL_BYTES); }
-        else if (c == 45 || digit(c)) { flagged = this.number(depth, c); }
-        else { throw this.wrong("'${this.shown()}' is an invalid start of a value."); }
-        if (this.values <= 1000000) { this.scalar(start, flagged); }
-    }
-
-    fun scalar(start: Int, flagged: Bool) {
-        Int entry = (this.at * 2 + (if (flagged) 1 else 0)) * BYTE_LIMIT + start;
-        this.nodes.add(entry);
+        else if (c == 45 || digit(c)) {
+            Int entry = this.number(depth, c);
+            if (this.values <= 1000000) { this.nodes.add(entry); }
+            return;
+        } else { throw this.wrong("'${this.shown()}' is an invalid start of a value."); }
+        if (this.values <= 1000000) { this.nodes.add(scalarRange(start, this.at, escaped)); }
     }
 
     fun container(depth: Int, object: Bool) {
@@ -264,7 +277,7 @@ class Document {
         }
         Int start = this.at;
         Bool escaped = this.string();
-        if (this.values < 1000000) { this.scalar(start, escaped); }
+        if (this.values < 1000000) { this.nodes.add(scalarRange(start, this.at, escaped)); }
         Int c = this.skip();
         if (c == -1) { throw this.wrong("Expected a value, but instead reached end of data."); }
         if (c != 58) { throw this.wrong("'${this.shown()}' is invalid after a property name. Expected a ':'."); }
@@ -308,14 +321,29 @@ class Document {
         return -1;
     }
 
-    fun number(depth: Int, first: Int): Bool {
+    fun number(depth: Int, first: Int): Int {
+        Int start = this.at;
         Int c = first;
         if (c == 45) { this.at += 1; c = this.code(); }
+        Int firstDigit = this.at;
+        Int magnitude = 0;
         if (c == 48) {
             this.at += 1;
             c = this.code();
             if (digit(c)) { throw this.wrong("Invalid leading zero before '${this.shown()}'."); }
-        } else { c = this.digits(false); }
+        } else {
+            if (!digit(c)) { throw this.missingDigit(false); }
+            Int pos = firstDigit;
+            while (digit(c) && pos - firstDigit < 18) {
+                magnitude = magnitude * 10 + c - 48;
+                pos += 1;
+                if (pos == this.size) { c = -1; break; }
+                if (pos == this.limit) { this.refill(pos); }
+                c = this.bytes[pos - this.offset];
+            }
+            this.at = pos;
+            if (digit(c)) { c = this.digits(false); }
+        }
         Bool fraction = c == 46;
         if (fraction) { this.at += 1; c = this.digits(true); }
         Bool exponent = c == 69 || c == 101;
@@ -325,7 +353,12 @@ class Document {
             if (c == 43 || c == 45) { this.at += 1; }
             c = this.digits(false);
         }
-        if (c == 44 || c == 93 || c == 125 || c == 47 || space(c) || (c == -1 && depth == 0)) { return fraction || exponent; }
+        if (c == 44 || c == 93 || c == 125 || c == 47 || space(c) || (c == -1 && depth == 0)) {
+            if (!fraction && !exponent && this.at - firstDigit <= 18) {
+                return INLINE_INTEGER + magnitude * 2 + (if (first == 45) 1 else 0);
+            }
+            return scalarRange(start, this.at, fraction || exponent);
+        }
         String expected = if (fraction && !exponent && c != -1) "'E' or 'e'" else "a delimiter";
         throw this.wrong("'${this.shown()}' is an invalid end of a number. Expected ${expected}.");
     }
@@ -380,9 +413,11 @@ class Document {
         throw this.wrong("Expected end of string, but instead reached end of data.");
     }
 
-    fun first(node: Int): Int {
+    // A digit stands for any nonnegative integer stored in the index.
+    fun kind(node: Int): Int {
         Int entry = this.nodes[node];
         if (entry < 0) { return if (-entry % 2 == 1) 123 else 91; }
+        if (entry >= INLINE_INTEGER) { return if (entry % 2 == 1) 45 else 48; }
         return this.byte(scalarStart(entry));
     }
 
@@ -394,11 +429,11 @@ class Document {
     fun four(at: Int): Int {
         if (at >= this.offset && at + 4 <= this.limit) {
             Int i = at - this.offset;
-            return hexDigit(this.bytes[i]) * 4096 + hexDigit(this.bytes[i + 1]) * 256 +
-                hexDigit(this.bytes[i + 2]) * 16 + hexDigit(this.bytes[i + 3]);
+            return nibble(this.bytes[i]) * 4096 + nibble(this.bytes[i + 1]) * 256 +
+                nibble(this.bytes[i + 2]) * 16 + nibble(this.bytes[i + 3]);
         }
         Int value = 0;
-        for (i in at..(at + 4)) { value = value * 16 + hexDigit(this.byte(i)); }
+        for (i in at..(at + 4)) { value = value * 16 + nibble(this.byte(i)); }
         return value;
     }
 
@@ -629,7 +664,7 @@ export class Value {
     init(doc: Document, node: Int) {
         this.doc = doc;
         this.node = node;
-        this.kind = doc.first(node);
+        this.kind = doc.kind(node);
     }
 
     fun isNull(): Bool { return this.kind == 110; }
@@ -643,6 +678,7 @@ export class Value {
         if (this.isArray() || this.isObject()) { return ""; }
         if (this.isString()) { return this.doc.decoded(this.node, "text"); }
         Int entry = this.doc.nodes[this.node];
+        if (entry >= INLINE_INTEGER) { return if (entry == INLINE_INTEGER + 1) "-0" else str(integerValue(entry)); }
         return this.doc.raw(scalarStart(entry), scalarEnd(entry));
     }
 
@@ -656,22 +692,10 @@ export class Value {
     fun int(): Int {
         if (!this.isNumber()) { return 0; }
         Int entry = this.doc.nodes[this.node];
-        Bool decimal = scalarFlag(entry);
-        Int start = scalarStart(entry) + (if (this.kind == 45) 1 else 0);
-        Int end = scalarEnd(entry);
-        // All 18-digit magnitudes fit. Leave longer integers to the overflow check.
-        if (!decimal && end - start <= 18) {
-            var value = 0;
-            if (start >= this.doc.offset && end <= this.doc.limit) {
-                for (i in start..end) { value = value * 10 + Int(this.doc.bytes[i - this.doc.offset]) - 48; }
-            } else {
-                for (i in start..end) { value = value * 10 + this.doc.byte(i) - 48; }
-            }
-            return if (this.kind == 45) -value else value;
-        }
+        if (entry >= INLINE_INTEGER) { return integerValue(entry); }
         String s = this.text();
         Any number = s;
-        if (decimal) {
+        if (scalarFlag(entry)) {
             Float real = Float(number);
             return if (real > -9200000000000000000.0 && real < 9200000000000000000.0) Int(real) else 0;
         }
