@@ -832,6 +832,9 @@ class FullWriter {
     // common entry, and directly (emitDirectCall).
     var called: Map<Int, Bool> = {};
     var calledDirect: Map<Int, Bool> = {};
+    var readsMemoryState: Bool = false;
+    var limitedBody: Bool = false;
+    var projected: Bool = false;
     var temp: Int = 0;
     var labelCounter: Int = 0;
     // The first instruction of the body being written: labels and private globals are named from it, so that the IR of
@@ -2547,6 +2550,15 @@ class FullWriter {
     }
 
     fun emitBody(fnName: String, funcId: Int, start: Int, end: Int, localCount: Int, paramCount: Int, capturedLocals: List<Int>) {
+        this.limitedBody = false;
+        this.bodyWithCounts(fnName, funcId, start, end, localCount, paramCount, capturedLocals);
+        if (this.projected) {
+            this.limitedBody = true;
+            this.bodyWithCounts(".limited." + fnName, funcId, start, end, localCount, paramCount, capturedLocals);
+        }
+    }
+
+    fun bodyWithCounts(fnName: String, funcId: Int, start: Int, end: Int, localCount: Int, paramCount: Int, capturedLocals: List<Int>) {
         Int before = this.out.length;
         this.keepsCounts = false;
         this.countLost = false;
@@ -2559,6 +2571,7 @@ class FullWriter {
     }
 
     fun writeBody(fnName: String, funcId: Int, start: Int, end: Int, localCount: Int, paramCount: Int, capturedLocals: List<Int>) {
+        this.projected = false;
         Facts? facts = this.facts;
         if (funcId >= 0 && facts != null && !(facts as Facts).reached[funcId]) {
             // Nothing calls it: the module's table has fletllvm_unreached_fn in its place (emitModuleInit).
@@ -2673,17 +2686,35 @@ class FullWriter {
 
         this.out = unit;
         if (direct) {
-            if (!typed) {
+            if (!typed && !this.limitedBody) {
                 this.emitCommonEntry(fnName, paramCount);
             }
             // A body of thousands of lines stays one function: for a constant argument that picks one way of a long `match`,
             // clang writes all of it at every call before it takes the rest away.
             String apart = if (code.length + this.cold.length > 4000) "noinline " else "";
-            this.out.add("define ${if (this.staysInFile(funcId)) "internal " else ""}${resultType(this.resultWords())} @${directSymbolOf(fnName)}(ptr %mod, ${if (runsFor) "ptr %env, " else ""}${statusParameter()}${this.parameterNames(shape, paramCount)}) ${this.quiet()}${apart}{");
+            if (this.limitedBody) { apart = "cold noinline "; }
+            this.out.add("define ${if (this.limitedBody || this.staysInFile(funcId)) "internal " else ""}${resultType(this.resultWords())} @${directSymbolOf(fnName)}(ptr %mod, ${if (runsFor) "ptr %env, " else ""}${statusParameter()}${this.parameterNames(shape, paramCount)}) ${this.quiet()}${apart}{");
         } else {
             this.out.add("define void @${fnName}(ptr %mod, ptr %env, ptr %args, i32 %argc, ptr %ret, ${statusParameter()}) ${this.quiet()}{");
         }
         this.out.add("entry:");
+        if (this.projected) {
+            // A quota or an injected failure makes allocation observable.
+            // Choose the ordinary body before taking ownership of any argument.
+            this.readsMemoryState = true;
+            String limited = this.op("load i8, ptr @froglet_oom_catchable");
+            this.unlikely(this.op("icmp ne i8 ${limited}, 0"), "limited", "unlimited");
+            this.label("limited");
+            String type = resultType(this.resultWords());
+            String call = "call ${type} @${directSymbolOf(".limited." + fnName)}(ptr %mod, ${if (runsFor) "ptr %env, " else ""}ptr %status${this.parameterNames(shape, paramCount)})";
+            if (type == "void") {
+                this.line(call);
+                this.line("ret void");
+            } else {
+                this.line("ret ${type} ${this.op(call)}");
+            }
+            this.label("unlimited");
+        }
         this.emitEntryBlock(cells, paramCount);
         if (this.asksStatus && facts != null) {
             this.cleanStatus();
@@ -3175,8 +3206,9 @@ class FullWriter {
                     continue;
                 }
             }
-            if (op == 41 && a == 0 && depth == 0 && ip + 27 < end && this.module.ops[ip + 27] == 36 &&
+            if (op == 41 && !this.limitedBody && a == 0 && depth == 0 && ip + 27 < end && this.module.ops[ip + 27] == 36 &&
                     this.flagAt(ip + 27) == 2 && this.projectRows(ip, end)) {
+                this.projected = true;
                 // Snapshot the input words now, before the reader changes any locals.
                 // An empty word means the range variable, equal to the reader's index.
                 iteration = this.module.operands[ip + 23];
@@ -8828,6 +8860,7 @@ export fun emitFullModule(module: Module, entryFuncName: String? = null, library
     tellOthers(module, out);
     out.add("");
     emitRuntimeDecls(out);
+    if (w.readsMemoryState) { out.add("@froglet_oom_catchable = external global i8"); }
     programMainDeclarations(module, entryFuncName, out);
     pool.emitGlobals(out);
     for (g in w.extraGlobals) {
@@ -9748,6 +9781,7 @@ export fun functionUnitIr(module: Module, name: String, table: UnitRefs, functio
     tellOthers(module, u);
     u.add("");
     emitRuntimeDecls(u);
+    if (w.readsMemoryState) { u.add("@froglet_oom_catchable = external global i8"); }
     calledDeclarations(w, defined, u);
     refTableDeclaration(table, u);
     u.add("");

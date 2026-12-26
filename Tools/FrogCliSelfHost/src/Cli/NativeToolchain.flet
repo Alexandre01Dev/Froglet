@@ -1974,7 +1974,7 @@ fun linkFlags(dev: Bool): String {
 
 /// Whether the program can run workers: it names one of their functions. On Windows, whose runtime comes compiled
 /// (runtimeGiven), every program has the one that does.
-fun usesWorkers(mod: Module): Bool {
+export fun usesWorkers(mod: Module): Bool {
     if (isWindowsHost()) {
         return true;
     }
@@ -2266,7 +2266,9 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         rtTag = textTag(rtSources as String);
     }
     Bool linksItself = cache.writer != "" && isWindowsHost();
-    String rtFlags = runtimeFlags(linksItself, usesWorkers(mod), tc.mimallocFlags());
+    Bool workers = usesWorkers(mod);
+    mod.directMemoryState = !workers && cache.writer == "";
+    String rtFlags = runtimeFlags(linksItself, workers, tc.mimallocFlags());
     List<String>? runtime = runtimeObjects(tc, cache, rtFlags, rtSources, rtTag, cmds);
     if (runtime == null) {
         return false;

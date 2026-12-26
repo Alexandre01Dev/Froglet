@@ -43,10 +43,41 @@ FLET2002
 EXPECTED
 ir=("$work"/.frog/cache/selfhost-rt/work_columns-*/*.ll)
 grep -q 'define ' "${ir[@]}"
-if grep -E 'call i64 @fletllvm_new_(object|list)\(' "${ir[@]}"; then
-    echo "unexpected allocation for field reads" >&2
+FROGLET_MEMORY_QUOTA=16777216 "$work/columns" > "$work/limited"
+cmp "$work/got" "$work/limited"
+# The fast bodies must read just the input words. Their cold counterparts
+# retain all calls, including allocation errors under a quota.
+if grep -q '@froglet_oom_catchable' "${ir[@]}"; then
+    awk '
+        /^define / { limited = /@flcall_\.limited\./ }
+        /load i8, ptr @froglet_oom_catchable/ { guards++ }
+        /call i64 @fletllvm_new_(object|list)\(/ {
+            if (limited) kept++; else unexpected++
+        }
+        END { if (guards != 2 || kept != 4 || unexpected) exit 1 }
+    ' "${ir[@]}"
+elif [ "$(uname -s)" = Darwin ]; then
+    echo "missing guarded projection of integer fields" >&2
     exit 1
 fi
+
+cat > "$work/quota.flet" <<'FLET'
+class Row {
+    var value: Int;
+    init(value: Int) { this.value = value; }
+}
+fun sum(): Int {
+    var result = 0;
+    List<Row> rows = [];
+    for (i in 0..4096) { rows.add(Row(i)); }
+    for (row in rows) { result += row.value; }
+    return result;
+}
+try { print(sum()); } catch (e: Error) { print(e.code); }
+FLET
+"$frog" build --native --no-cache --chunks 2 "$work/quota.flet" -o "$work/quota"
+test "$("$work/quota")" = 8386560
+test "$(FROGLET_MEMORY_QUOTA=49152 "$work/quota")" = FLET9030
 
 cat > "$work/kept.flet" <<'FLET'
 class Point {
