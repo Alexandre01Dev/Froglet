@@ -1,6 +1,7 @@
 // The compiler and page writer use the same reader. Never load a project's grammar
 // under the name of the bundled one. Keep only the declaration between requests.
 import Host.Files.{environmentVariable};
+import Moss.MossErrors.{recoverMoss};
 import Moss.MossParser.{mossParse};
 import Moss.MossSyntax.{MossFile};
 import Moss.MossText.{MossDiagnosticBag};
@@ -17,8 +18,11 @@ import Workbench.WorkbenchParser.{CstNode};
 
 LanguageDeclaration? bundled = null;
 
-/// A separate entry for differential tests: null is a deferral, never a successful read.
-export fun readMossGrammar(source: SourceText): MossFile? {
+/// With no bag, require a clean tree. With a bag, keep the grammar's own diagnostics
+/// even on deferral, so differential tests can inspect them independently of readMoss.
+///
+///     MossFile? file = readMossGrammar(source, problems);
+export fun readMossGrammar(source: SourceText, problems: MossDiagnosticBag? = null): MossFile? {
     LanguageDeclaration? language = bundled;
     if (language == null) {
         FgramReading? reading = shippedGrammar("moss.fgram", [".moss"]);
@@ -29,19 +33,25 @@ export fun readMossGrammar(source: SourceText): MossFile? {
     }
     if (language == null) { return null; }
     FlatTree? flat = parseFast(sourceTables(language), source);
-    if (flat == null) { return null; }
+    if (flat == null) {
+        if (problems == null) { return null; }
+        return recoverMoss(language, source, problems);
+    }
     LexedDocument document = LexedDocument();
     CstNode? root = expandTree(flat, document);
     if (root == null) { return null; }
     return mossFileFromCst(root, document.tokens, source);
 }
 
-/// Only a complete tree can bypass the diagnostic reader. Resolution, module generation
-/// and CSS emission share their existing code in both modes.
+/// Publish diagnostics only with their tree. A deferral must leave the caller's bag untouched.
 export fun readMoss(source: SourceText, diagnostics: MossDiagnosticBag): MossFile {
     if (environmentVariable("FROG_FGRAM_MOSS") == "1") {
-        MossFile? file = readMossGrammar(source);
-        if (file != null) { return file; }
+        MossDiagnosticBag problems = MossDiagnosticBag();
+        MossFile? file = readMossGrammar(source, problems);
+        if (file != null) {
+            for (problem in problems.items) { diagnostics.add(problem); }
+            return file;
+        }
     }
     return mossParse(source, diagnostics);
 }
