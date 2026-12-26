@@ -1,0 +1,96 @@
+// Experimental compiler entry for an unambiguous subset of the shared operations.
+// The ordinary lowering still owns diagnostics and the source map. The tree is usable
+// only if its spelling, down to every separator, agrees with that map's generated text.
+import Workbench.CoreForms.{CoreForms, CoreTerm};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, StatementSyntax, ExpressionStatementSyntax, ExpressionSyntax, NameExpressionSyntax, CallExpressionSyntax, LiteralExpressionSyntax, ParenthesizedExpressionSyntax, BinaryExpressionSyntax, UnaryExpressionSyntax};
+import Text.SourceText.{SourceText};
+import Host.Chars.{codeUnitsOf};
+
+/// Return null for any unrecognised form, unsupported literal or noncanonical rendering.
+/// A grammar's own code can never be treated as an operation merely because its text looks similar.
+export fun coreSyntax(document: LoweredDocument, source: SourceText): SyntaxTree? {
+    if (!document.isClean() || document.root == null || document.language.keepsLayout) { return null; }
+    CoreTerm? term = CoreForms(document.language).read(document);
+    if (term == null || term.name != "core.module" || term.slots.length != 1) { return null; }
+    CoreBuilder builder = CoreBuilder();
+    List<StatementSyntax> statements = [];
+    for (item in term.slots[0]) {
+        if (item.name != "core.print" || item.slots.length != 1 || item.slots[0].length != 1) { return null; }
+        if (statements.length > 0) { builder.write("\n"); }
+        NameExpressionSyntax target = NameExpressionSyntax(builder.token(SyntaxKind.IdentifierToken, "print"));
+        SyntaxToken open = builder.token(SyntaxKind.OpenParenthesisToken, "(");
+        ExpressionSyntax? value = builder.expression(item.slots[0][0], 0);
+        if (value == null) { return null; }
+        SyntaxToken close = builder.token(SyntaxKind.CloseParenthesisToken, ")");
+        statements.add(ExpressionStatementSyntax(CallExpressionSyntax(target, open, [value], close)));
+        builder.write(";");
+    }
+    if (builder.at != source.length() || builder.parts.join("") != source.toString()) { return null; }
+    SyntaxToken end = SyntaxToken(SyntaxKind.EndOfFileToken, builder.at, "");
+    return SyntaxTree.fromLoweredRoot(source, CompilationUnitSyntax(statements, end), []);
+}
+
+class CoreBuilder {
+    var at: Int = 0;
+    var parts: List<String> = [];
+
+    fun write(text: String) {
+        this.parts.add(text);
+        this.at += text.length;
+    }
+
+    fun token(kind: SyntaxKind, text: String): SyntaxToken {
+        Int start = this.at;
+        this.write(text);
+        return SyntaxToken(kind, start, text);
+    }
+
+    fun integer(leaf: CoreTerm): ExpressionSyntax? {
+        // Longer literals can overflow. Leave those, signs, units, bases and separators to Lexer.
+        if (leaf.name != "token" || leaf.text.length == 0 || leaf.text.length > 18) { return null; }
+        var value = 0;
+        for (c in codeUnitsOf(leaf.text)) {
+            if (c < 48 || c > 57) { return null; }
+            value = value * 10 + (c - 48);
+        }
+        Int start = this.at;
+        this.write(leaf.text);
+        return LiteralExpressionSyntax(SyntaxToken(SyntaxKind.NumberToken, start, leaf.text, value));
+    }
+
+    fun expression(term: CoreTerm, depth: Int): ExpressionSyntax? {
+        if (depth > 64) { return null; }
+        if (term.name == "token") { return this.integer(term); }
+        if (term.slots.length < 1 || term.slots[0].length != 1) { return null; }
+        if (term.name == "core.number" && term.slots.length == 1) { return this.integer(term.slots[0][0]); }
+        SyntaxToken open = this.token(SyntaxKind.OpenParenthesisToken, "(");
+        ExpressionSyntax? body = null;
+        if (term.name == "core.negate" && term.slots.length == 1) {
+            SyntaxToken minus = this.token(SyntaxKind.MinusToken, "-");
+            ExpressionSyntax? operand = this.expression(term.slots[0][0], depth + 1);
+            if (operand == null) { return null; }
+            body = UnaryExpressionSyntax(minus, operand);
+        } else {
+            if (term.slots.length != 2 || term.slots[1].length != 1) { return null; }
+            ExpressionSyntax? left = this.expression(term.slots[0][0], depth + 1);
+            if (left == null) { return null; }
+            this.write(" ");
+            SyntaxToken? op = null;
+            if (term.name == "core.add") { op = this.token(SyntaxKind.PlusToken, "+"); }
+            if (term.name == "core.subtract") { op = this.token(SyntaxKind.MinusToken, "-"); }
+            if (term.name == "core.multiply") { op = this.token(SyntaxKind.StarToken, "*"); }
+            if (term.name == "core.divide") { op = this.token(SyntaxKind.SlashToken, "/"); }
+            if (op == null) { return null; }
+            this.write(" ");
+            ExpressionSyntax? right = this.expression(term.slots[1][0], depth + 1);
+            if (right == null) { return null; }
+            body = BinaryExpressionSyntax(left, op, right);
+        }
+        return ParenthesizedExpressionSyntax(open, body as ExpressionSyntax, this.token(SyntaxKind.CloseParenthesisToken, ")"));
+    }
+}

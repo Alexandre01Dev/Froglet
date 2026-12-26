@@ -18,6 +18,10 @@ import Workbench.FgramNames.{LanguageNames, WrittenName, FgramNameKind, FgramNam
 import Host.Files.{readAllText, writeAllText, createFolder, FileText};
 import CompileDriver.{compileSource, CompiledSource};
 import Dump.ModuleDump.{writeModuleDump};
+import Dump.TreeDump.{dumpTree};
+import Parsing.CoreSyntax.{coreSyntax};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, SyntaxNode};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Cli.AnalysisSession.{defaultHost};
 import Host.FileSystem.{getDirectoryName, getExtension};
@@ -460,6 +464,32 @@ fun checkKeptLayout(work: String, report: Report) {
     }
 }
 
+/// Include every token's position and value. A successful fallback would hide a missing builder.
+fun checkDirect(root: String, report: Report) {
+    String examples = root + "/Examples/modular/";
+    for (sample in ["translate sums example.sums", "translate words example.words", "grammar-doc tally answer.tally", "division integer integer/example.calc", "division decimal decimal/example.calc", "division symbolic symbolic/example.calc"]) {
+        List<String> fields = splitAt(sample, 32);
+        String folder = examples + fields[0];
+        String path = folder + "/" + fields[2];
+        GrammarFile file = localGrammar(folder, fields[1] + ".fgram", [getExtension(path)]);
+        LoweredDocument doc = lowerDocument(file.language as LanguageDeclaration, SourceText.from(readFile(path), path));
+        SourceText source = SourceText.from(doc.froglet ?? "", path);
+        SyntaxTree? direct = coreSyntax(doc, source);
+        if (fields[1] == "decimal" || fields[1] == "symbolic") {
+            report.check("delegate " + sample, "true", str(doc.isClean() && direct == null));
+            continue;
+        }
+        SyntaxTree reference = SyntaxTree.parse(source);
+        report.check("direct " + sample, dumpTree(reference.root, []), if (direct == null) "deferred" else dumpTree(direct.root, []));
+        report.check("changed source " + sample, "true", str(coreSyntax(doc, source.append(" ")) == null));
+        if (fields[1] == "sums") {
+            LoweredDocument large = lowerDocument(file.language as LanguageDeclaration, SourceText.from("show 9223372036854775808", path));
+            SourceText text = SourceText.from(large.froglet ?? "", path);
+            report.check("direct overflow defers to the lexer", "true", str(large.isClean() && coreSyntax(large, text) == null && SyntaxTree.parse(text).diagnostics[0].code == "FLET1002"));
+        }
+    }
+}
+
 fun main(): Int {
     String folder = env.get("PIECES_CASES") ?? "";
     String recorded = env.get("WORKBENCH_CASES") ?? "";
@@ -476,6 +506,7 @@ fun main(): Int {
             }
         }
     }
+    if (only == "" || only == "direct") { checkDirect(root, report); }
     if (only == "") {
         checkCore(readFile(folder + "/core.cases"), report);
         checkCaches(work, report);

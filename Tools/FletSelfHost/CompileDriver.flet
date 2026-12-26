@@ -208,7 +208,7 @@ fun compileSourceOnce(entrySource: SourceText, host: FletHost, isWritten: Bool):
     modules.isEntryWritten = isWritten;
     if (host.takesTestReplacements) { modules.entryPath = entrySource.filePath; }
     DiagnosticBag preparation = DiagnosticBag();
-    SourceText prepared = if (isWritten) entrySource else modules.prepare(entrySource, preparation);
+    SourceText prepared = if (isWritten) entrySource else modules.prepare(entrySource, preparation, true);
     if (preparation.count() > 0) {
         return CompiledSource(null, withWarnings(preparation.toArray(), manifestWarnings));
     }
@@ -415,7 +415,8 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     pipeline.syntaxPolicy = policy;
     pipeline.modules = modules;
     DiagnosticBag loweringDiagnostics = DiagnosticBag();
-    SyntaxTree parsed = pipeline.parseWithSyntaxes(source);
+    SyntaxTree? direct = modules.directEntry;
+    SyntaxTree parsed = if (direct != null && direct.text.filePath == source.filePath && direct.text.toString() == source.toString()) direct else pipeline.parseWithSyntaxes(source);
     if (parsed.diagnostics.length > 0) {
         if (pipeline.hasInstalledExtensions()) {
             // What is wrong with the module's `use` and `with syntax` explains what the parser says after it.
@@ -431,7 +432,7 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     source = selection.select(source, fun(text: SourceText): SyntaxTree => parsed);
     String? leftOut = selection.leftOut;
     // ReparseAndLowerEntry: with no installed extension, the parsed tree unless it holds extension nodes.
-    SyntaxTree entryTree = pipeline.parseAndLower(source, loweringDiagnostics);
+    SyntaxTree entryTree = pipeline.parseAndLower(source, loweringDiagnostics, parsed);
     if (entryTree.diagnostics.length > 0) {
         return CompiledSource(null, entryTree.diagnostics);
     }
