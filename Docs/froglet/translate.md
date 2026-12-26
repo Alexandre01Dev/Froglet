@@ -123,6 +123,27 @@ Both kinds of group need at least one labelled position. Labels must be distinct
 and each must correspond to an argument. Unlabelled elements must be literals
 or tokens with fixed spellings.
 
+### Nest a group inside each pair
+
+To omit `or` together with the false branch, use
+`("pair" yes:Command ("or" no:Command)?)+`. With two `yes` statements, zero or
+two `no` statements work. One `no` would leave its owner unknown. For
+`("pair" yes:Command ("or" no:Command)+)+`, a single pair can have several `or`
+clauses. Multiple pairs require one `or` clause each. The same count checks
+apply at every level.
+
+An inner choice can select a spelling from the operation in a single position:
+
+```text
+("pair" yes:Command ("or" no:Say / "otherwise" no:When)?)+
+```
+
+With `otherwise` declared as a keyword, this writes `or` before a print and
+`otherwise` before a nested branch. Each alternative must capture the same
+label once, through a named rule with a known core pattern. Exactly one pattern
+must match the value. If both rules lower to `core.print(value)`, Frog refuses
+the choice even when the keywords differ.
+
 ## Keep comments with their statements
 
 From `Examples/modular/countdown`, try `frog translate notes.count --to march.fgram`.
@@ -234,8 +255,11 @@ In [Commas](../../Examples/modular/functions/formula/commas.fgram), `inputs:Para
 requires at least one parameter. `(arguments:NUMBER % ",")?` also allows a call
 with no arguments. Each `%` takes one ordered argument list. Its element must be
 a labelled rule or token reference and its separator must have a fixed spelling.
-The map points each generated separator to the next element. A list inside a
-repeated group fails because the argument records no boundaries between lists.
+The map points each generated separator to the next element. Inside a repeated
+group, a list needs an earlier fixed position to determine the iteration count.
+For example, `("pair" yes:Command "or" no:Command % ",")+` can write several
+`no` statements for one pair, or exactly one per pair for multiple pairs.
+`(arguments:NUMBER % ",")+` has no such position and is refused.
 
 ## Call the same local Froglet function
 

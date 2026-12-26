@@ -42,7 +42,10 @@ class Piece {
     }
 }
 
-// One part of a shared, ordered slot, e.g. steps:Define+ steps:Show+.
+// Bounds for one iteration, including any groups around the label.
+record GroupPosition { label: String, item: GrammarExpression, minimum: Int, unbounded: Bool }
+
+// One rule that can consume a shared slot, e.g. steps:Define+ steps:Show+.
 class Section {
     var rule: String;
     var pattern: CoreTerm;
@@ -203,19 +206,58 @@ class Writer {
         return if (parts.length == 2) this.forms.fixedText(parts[0]) else null;
     }
 
-    fun groupLabels(item: GrammarExpression, found: List<LabeledExpression>, allowLists: Bool): Bool {
+    // Each alternative consumes the same single position. Its named rule must
+    // identify a core pattern before we can use it to distinguish the spellings.
+    fun choicePosition(choice: ChoiceExpression, alternatives: List<Section>): GroupPosition? {
+        GroupPosition? first = null;
+        for (alternative in choice.alternatives) {
+            List<GroupPosition> found = [];
+            if (!this.groupLabels(alternative, found, false) || found.length != 1) { return null; }
+            GroupPosition position = found[0];
+            if (first != null && position.label != first.label) { return null; }
+            if (first == null) { first = position; }
+            if (!(position.item is ReferenceExpression)) { return null; }
+            String rule = (position.item as ReferenceExpression).name;
+            CoreTerm? pattern = this.forms.pattern(rule);
+            if (pattern == null || pattern.name == "label") { return null; }
+            alternatives.add(Section(rule, pattern, 1));
+        }
+        return first;
+    }
+
+    fun groupLabels(item: GrammarExpression, found: List<GroupPosition>, allowGroups: Bool, minimum: Int = 1, unbounded: Bool = false): Bool {
+        this.remaining -= 1;
+        if (this.remaining < 0) { return false; }
         if (item is LabeledExpression labeled) {
-            found.add(labeled);
+            if (labeled.item is RepeatExpression inner) {
+                found.add(GroupPosition(label: labeled.label, item: labeled.item,
+                    minimum: minimum * inner.minimum, unbounded: unbounded || inner.unbounded));
+            } else {
+                found.add(GroupPosition(label: labeled.label, item: labeled.item, minimum: minimum, unbounded: unbounded));
+            }
             return true;
         }
-        if (item is CutExpression cut) { return this.groupLabels(cut.item, found, allowLists); }
+        if (item is CutExpression cut) { return this.groupLabels(cut.item, found, allowGroups, minimum, unbounded); }
+        if (allowGroups && item is RepeatExpression) {
+            RepeatExpression inner = item as RepeatExpression;
+            Int before = found.length;
+            return !inner.isList && this.groupLabels(inner.item, found, true,
+                minimum * inner.minimum, unbounded || inner.unbounded) && found.length > before;
+        }
+        if (allowGroups && item is ChoiceExpression) {
+            GroupPosition? position = this.choicePosition(item as ChoiceExpression, List<Section>());
+            if (position == null) { return false; }
+            found.add(GroupPosition(label: position.label, item: item, minimum: minimum, unbounded: unbounded));
+            return true;
+        }
         if (item is SequenceExpression sequence) {
-            if (allowLists && this.listSeparator(sequence) != null) {
-                found.add(sequence.items[0] as LabeledExpression);
+            if (allowGroups && this.listSeparator(sequence) != null) {
+                found.add(GroupPosition(label: (sequence.items[0] as LabeledExpression).label,
+                    item: item, minimum: minimum, unbounded: true));
                 return true;
             }
             for (part in sequence.items) {
-                if (!this.groupLabels(part, found, allowLists)) { return false; }
+                if (!this.groupLabels(part, found, allowGroups, minimum, unbounded)) { return false; }
             }
             return true;
         }
@@ -226,9 +268,22 @@ class Writer {
         return item is LiteralExpression;
     }
 
+    // CoreForms.groupStart recognizes a literal prefix only on a direct
+    // repetition. Inside another group leave the comment on the child itself.
+    fun hasGroupPrefix(repeat: RepeatExpression): Bool {
+        GrammarExpression body = this.language.rules[this.rules[this.rules.length - 1]].body;
+        if (!(body is SequenceExpression) || !(body as SequenceExpression).items.contains(repeat)) { return false; }
+        if (repeat.item is SequenceExpression sequence) {
+            for (part in sequence.items) {
+                if (this.forms.fixedText(part) == null) { return part is LabeledExpression; }
+            }
+        }
+        return false;
+    }
+
     fun group(repeat: RepeatExpression, value: CoreTerm, labels: Map<String, List<CoreTerm>>, table: OperatorsExpression?, op: OperatorDeclaration?): Bool {
-        List<LabeledExpression> found = [];
-        if (!this.groupLabels(repeat.item, found, !repeat.unbounded) || found.length == 0) {
+        List<GroupPosition> found = [];
+        if (!this.groupLabels(repeat.item, found, true) || found.length == 0) {
             return this.refuse(value, "a repeated or optional group needs labelled positions and fixed literals only");
         }
         Map<String, List<CoreTerm>> slots = {};
@@ -240,18 +295,19 @@ class Writer {
             List<CoreTerm>? values = labels.get(label);
             if (values == null) { return this.refuse(value, "no argument for group label '${label}'"); }
             if (repeat.unbounded) {
-                if (label == first && position.item is RepeatExpression) {
+                Bool variable = position.minimum == 0 || position.unbounded;
+                if (label == first && variable) {
                     return this.refuse(value, "cannot split '${label}' without a fixed first position");
                 }
-                if (position.item is RepeatExpression inner) {
+                if (variable) {
                     // The first position fixes the iteration count. A single
                     // iteration takes the whole slot. Otherwise a + must take
                     // one per iteration, a ? must be present in all or none,
                     // and a * is unambiguous only when empty.
                     Int count = slots[first].length;
                     Int size = values.length;
-                    Bool unique = if (count == 1) size >= inner.minimum && (inner.unbounded || size <= 1)
-                        else size == inner.minimum * count || (!inner.unbounded && size == count);
+                    Bool unique = if (count == 1) size >= position.minimum && (position.unbounded || size <= 1)
+                        else size == position.minimum * count || (!position.unbounded && size == count);
                     if (!unique) { return this.refuse(value, "cannot split '${label}' across ${count} iterations of a repeated group"); }
                 } else if (label != first && values.length != slots[first].length) {
                     List<CoreTerm> earlier = slots[first];
@@ -278,10 +334,31 @@ class Writer {
             }
             Int before = this.pieces.length;
             if (!this.body(repeat.item, anchors[i], one, table, op) || one.length != 0) { return false; }
-            if (anchors[i].leading != null && before < this.pieces.length) { this.pieces[before].leading = anchors[i].leading; }
+            if (anchors[i].leading != null && before < this.pieces.length && this.hasGroupPrefix(repeat)) {
+                this.pieces[before].leading = anchors[i].leading;
+            }
             if (i > 0 && before < this.pieces.length) { this.pieces[before].line = true; }
         }
         return true;
+    }
+
+    fun matchingSection(sections: List<Section>, label: String, term: CoreTerm): Int {
+        var selected = -1;
+        for (j in 0..sections.length) {
+            this.remaining -= 1;
+            if (this.remaining < 0) { return -1; }
+            CoreTerm pattern = sections[j].pattern;
+            if (pattern.name != term.name) { continue; }
+            Map<String, List<CoreTerm>> bindings = {};
+            if (pattern.mismatch(term, bindings) != null) { continue; }
+            if (selected >= 0) {
+                this.refuse(term, "ambiguous '${label}': both '${sections[selected].rule}' and '${sections[j].rule}' match");
+                return -1;
+            }
+            selected = j;
+        }
+        if (selected < 0) { this.refuse(term, "no section of '${label}' matches this operation"); }
+        return selected;
     }
 
     // The slot no longer records the boundaries between adjacent repetitions.
@@ -309,20 +386,8 @@ class Writer {
         var current = 0;
         for (i in 0..values.length) {
             CoreTerm term = values[i];
-            var selected = -1;
-            for (j in 0..sections.length) {
-                this.remaining -= 1;
-                if (this.remaining < 0) { return false; }
-                CoreTerm pattern = sections[j].pattern;
-                if (pattern.name != term.name) { continue; }
-                Map<String, List<CoreTerm>> bindings = {};
-                if (pattern.mismatch(term, bindings) != null) { continue; }
-                if (selected >= 0) {
-                    return this.refuse(term, "ambiguous '${label}': both '${sections[selected].rule}' and '${sections[j].rule}' match");
-                }
-                selected = j;
-            }
-            if (selected < 0) { return this.refuse(term, "no section of '${label}' matches this operation"); }
+            Int selected = this.matchingSection(sections, label, term);
+            if (selected < 0) { return false; }
             if (selected < current) { return this.refuse(term, "'${sections[selected].rule}' is out of order in '${label}'"); }
             current = selected;
             sections[current].count += 1;
@@ -342,6 +407,15 @@ class Writer {
     }
 
     fun body(expression: GrammarExpression, value: CoreTerm, labels: Map<String, List<CoreTerm>>, table: OperatorsExpression?, op: OperatorDeclaration?): Bool {
+        if (expression is ChoiceExpression choice) {
+            List<Section> alternatives = [];
+            GroupPosition? position = this.choicePosition(choice, alternatives);
+            if (position == null || table != null) { return false; }
+            List<CoreTerm>? values = labels.get(position.label);
+            if (values == null || values.length != 1) { return false; }
+            Int selected = this.matchingSection(alternatives, position.label, values[0]);
+            return selected >= 0 && this.body(choice.alternatives[selected], values[0], labels, table, op);
+        }
         if (expression is SequenceExpression sequence) {
             String? separator = if (table == null) this.listSeparator(sequence) else null;
             if (separator != null) {

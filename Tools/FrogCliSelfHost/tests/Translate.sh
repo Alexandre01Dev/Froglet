@@ -469,6 +469,103 @@ for target in empty optional; do
 done
 refuse "missing required group 'yes'" 'neither.empty:1:1' neither.empty --to pairs.fgram
 
+# An inner choice uses the same slot on both arms. The core operation selects
+# the spelling on each iteration; the optional prefix vanishes with its value.
+sed -e 's/keywords "when"/keywords "otherwise" "when"/' \
+    -e 's/"or" no:Command/("or" no:Say \/ "otherwise" no:When)?/' pairs.fgram > nested.fgram
+sed '/languages {/a\
+        nested = "nested.fgram"
+' project.pad > changed.pad
+cp changed.pad project.pad
+cat > nested.count <<'COUNT'
+if 2 > 1 {
+    # First 🐸
+    show 11;
+    show 12;
+} else {
+    show 21;
+    # Nested 🐸
+    if 4 > 3 { show 22; }
+}
+# End
+COUNT
+"$frog" translate nested.count --to nested.fgram > result.nested
+[[ $(cat result.nested) == $'when 2 above 1\n    // First 🐸\n    pair say 11 or say 21\n    pair say 12 otherwise\n    // Nested 🐸\n    when 4 above 3\n        pair say 22\n    end\nend\n// End' ]]
+"$frog" translate result.nested --to count.fgram > restored.count
+"$frog" translate restored.count --to nested.fgram > again.nested
+cmp result.nested again.nested
+"$frog" lower nested.count > nested.txt
+for file in result.nested restored.count; do
+    "$frog" lower "$file" > translated.txt
+    cmp nested.txt translated.txt
+done
+"$frog" translate nested.count --to nested.fgram --map > nested.json
+python3 - <<'PY'
+import json, pathlib
+source = pathlib.Path("nested.count").read_text().encode("utf-16-le")
+text = pathlib.Path("result.nested").read_text().encode("utf-16-le")
+at, prefixes, copied = 0, [], []
+for seg in json.loads(pathlib.Path("nested.json").read_text())["segments"]:
+    assert 2 * seg["generatedStart"] == at
+    start = 2 * seg["sourceStart"]
+    end = start + 2 * seg["sourceLength"]
+    assert 0 <= start < end <= len(source)
+    stop = at + 2 * seg["generatedLength"]
+    before = source[start:end].decode("utf-16-le")
+    after = text[at:stop].decode("utf-16-le")
+    if seg["verbatim"]:
+        assert before == after
+        copied.append(after)
+    if after in ("pair", "or", "otherwise"):
+        prefixes.append((after, before))
+    at = stop
+assert at == len(text)
+assert prefixes == [("pair", "show 11;"), ("or", "show 21;"), ("pair", "show 12;"),
+                    ("otherwise", "if 4 > 3 { show 22; }"), ("pair", "show 22;")]
+assert copied == ["2", "1", " First 🐸", "11", "21", "12", " Nested 🐸", "4", "3", "22", " End"]
+PY
+"$frog" translate none.count --to nested.fgram > none.txt
+[[ $(cat none.txt) == $'when 2 above 1\n    pair say 11\n    pair say 12\nend' ]]
+refuse "cannot split 'no'" 'short.count:1:1' short.count --to nested.fgram --map
+refuse "cannot split 'no'" 'long.count:1:1' long.count --to nested.fgram
+sed 's/no:When/no:Say/' nested.fgram > overlap.fgram
+refuse "ambiguous 'no'" 'choices.count:6:5' choices.count --to overlap.fgram --map
+sed 's/no:Say/no:When/' nested.fgram > unmatched.fgram
+refuse "no section of 'no'" 'choices.count:6:5' choices.count --to unmatched.fgram
+sed 's/no:When/no:Command/' nested.fgram > unknown.fgram
+refuse FLW1202 'choices.count:1:1' choices.count --to unknown.fgram
+
+# The earlier PEG arm can still shadow a unique structural match on re-reading.
+sed -e 's/"or" no:Say/"or" no:Shadow \/ "or" no:Say/' -e '/^rules {/a\
+    Shadow = "say" value:NUMBER
+' -e '/^lower {/a\
+    Shadow = core.statements(core.print(value))
+' nested.fgram > nested-shadow.fgram
+refuse 'changes the core operations at core.print' 'nested.count:6:5' nested.count --to nested-shadow.fgram --map
+
+# A nested + or separated list can consume all values for a single pair.
+# Across multiple pairs, each must take exactly its minimum.
+sed 's/"or" no:Command/("or" no:Command)+/' pairs.fgram > inner.fgram
+sed 's/keywords "when"/keywords "," "when"/;s/no:Command/no:Command % ","/' pairs.fgram > list.fgram
+for target in inner list; do
+    "$frog" translate choices.count --to "$target.fgram" > both.txt
+    cmp result.pairs both.txt
+    "$frog" translate long.count --to "$target.fgram" > "$target.txt"
+    refuse "cannot split 'no'" 'many.count:1:1' many.count --to "$target.fgram" --map
+    refuse "cannot split 'no'" 'short.count:1:1' short.count --to "$target.fgram"
+done
+[[ $(cat inner.txt) == $'when 2 above 1\n    // First choice\n    pair say 11 or say 21\n    or say 22\nend' ]]
+[[ $(cat list.txt) == $'when 2 above 1\n    // First choice\n    pair say 11 or say 21 , say 22\nend' ]]
+sed '/show 22;/i\
+    # Second false statement
+' choices.count > commented.count
+"$frog" translate commented.count --to inner.fgram > commented.txt
+[[ $(tail -n 4 commented.txt) == $'    pair say 12 or\n    // Second false statement\n    say 22\nend' ]]
+sed 's/("or" no:Command)+/("or" no:Command)*/' inner.fgram > inner-star.fgram
+refuse "cannot split 'no'" 'choices.count:1:1' choices.count --to inner-star.fgram
+"$frog" translate none.count --to inner-star.fgram > empty.txt
+cmp none.txt empty.txt
+
 # Conversely, the tree matches but the source grammar preserves extra whitespace.
 cat > kept.fgram <<'GRAM'
 language kept { start = File layout = source }
