@@ -15,9 +15,23 @@ fun kindOf(name: String): String {
     throw Error("BuilderType", "Expected Int or Bool.");
 }
 
-fun append(code: List<Instruction>, regions: List<String>, op: String, arg: Int) {
-    if (code.length >= 256) { throw Error("BuilderLimit", "At most 256 instructions."); }
-    code.add(Instruction(op: op, arg: arg, region: regions[regions.length - 1]));
+class FunctionBody {
+    var parameters: String = "I";
+    var resultKind: String;
+    var code: List<Instruction> = [];
+    var targets: List<Int> = [];
+    var kinds: List<String> = [];
+    var regions: List<String>;
+
+    init(resultType: String) {
+        this.resultKind = kindOf(resultType);
+        this.regions = ["/"];
+    }
+
+    fun append(op: String, arg: Int) {
+        if (this.code.length >= 256) { throw Error("BuilderLimit", "At most 256 instructions."); }
+        this.code.add(Instruction(op: op, arg: arg, region: this.regions[this.regions.length - 1]));
+    }
 }
 
 // Check identity against the issuing function, even when two handles have the same ordinal.
@@ -35,21 +49,50 @@ fun localIndex(locals: List<Local>, slot: Local): Int {
     throw Error("BuilderLocal", "Local does not belong to this function.");
 }
 
-/// Build one function of an Int. Example: `var b = kernel.Builder(1, "Int"); b.input(); b.ret(); print(b.source());`.
+/// Start a unit with an Int entry argument: `var b = kernel.Builder(1, "Int"); b.input(); b.ret(); print(b.source());`.
 export class Builder {
-    private var resultKind: String;
-    private var code: List<Instruction> = [];
+    private var body: FunctionBody;
+    private var functions: List<FunctionBody>;
     private var labels: List<Label> = [];
-    private var targets: List<Int> = [];
     private var locals: List<Local> = [];
-    private var kinds: List<String> = [];
-    private var regions: List<String>;
     private var serial: Int = 0;
 
     init(version: Int, resultType: String) {
         if (version != API_VERSION) { throw Error("BuilderVersion", "Expected froglet.kernel.builder/1."); }
-        this.resultKind = kindOf(resultType);
-        this.regions = ["/"];
+        this.body = FunctionBody(resultType);
+        this.functions = [this.body];
+    }
+
+    /// Declare a function in this unit: `var choose = b.helper(["Int", "Bool"], "Int");`.
+    fun helper(parameterTypes: List<String>, resultType: String): Builder {
+        if (this.functions.length >= 16) { throw Error("BuilderLimit", "At most 16 functions per unit."); }
+        if (parameterTypes.length > 8) { throw Error("BuilderLimit", "At most 8 parameters per function."); }
+        String signature = "";
+        for (name in parameterTypes) { signature += kindOf(name); }
+        Builder child = Builder(API_VERSION, resultType);
+        child.body.parameters = signature;
+        child.functions = this.functions;
+        this.functions.add(child.body);
+        return child;
+    }
+
+    /// Push a parameter by zero-based position: `choose.argument(1);`.
+    fun argument(index: Int) {
+        if (index < 0 || index >= this.body.parameters.length) {
+            throw Error("BuilderArgument", "Parameter index ${index} out of range.");
+        }
+        this.body.append("input", index);
+    }
+
+    /// Consume the declared arguments in push order and push one result: `b.input(); b.boolean(true); b.call(choose);`.
+    fun call(callee: Builder) {
+        for (i in 0..this.functions.length) {
+            if (this.functions[i] == callee.body) {
+                this.body.append("call", i);
+                return;
+            }
+        }
+        throw Error("BuilderCall", "Callee does not belong to this unit.");
     }
 
     /// Reserve a forward or backward target: `var again = b.label();`.
@@ -57,84 +100,89 @@ export class Builder {
         if (this.labels.length >= 64) { throw Error("BuilderLimit", "At most 64 labels."); }
         Label target = Label();
         this.labels.add(target);
-        this.targets.add(-1);
+        this.body.targets.add(-1);
         return target;
     }
 
     /// Bind a target at the current position: `b.mark(again);`.
     fun mark(target: Label) {
         Int index = labelIndex(this.labels, target);
-        if (this.targets[index] != -1) { throw Error("BuilderLabel", "Duplicate label definition."); }
-        append(this.code, this.regions, "mark", index);
-        this.targets[index] = this.code.length - 1;
+        if (this.body.targets[index] != -1) { throw Error("BuilderLabel", "Duplicate label definition."); }
+        this.body.append("mark", index);
+        this.body.targets[index] = this.body.code.length - 1;
     }
 
     /// Allocate a zero or false initialized slot: `var count = b.local("Int");`.
     fun local(typeName: String): Local {
         if (this.locals.length >= 32) { throw Error("BuilderLimit", "At most 32 locals."); }
-        this.kinds.add(kindOf(typeName));
+        this.body.kinds.add(kindOf(typeName));
         Local slot = Local();
         this.locals.add(slot);
         return slot;
     }
 
-    /// Push the function argument: `b.input();`.
-    fun input() { append(this.code, this.regions, "input", 0); }
+    /// Push the first argument: `b.input();`.
+    fun input() { this.argument(0); }
 
     /// Push a signed 32-bit literal: `b.integer(-1);`.
     fun integer(value: Int) {
         if (value < -2147483648 || value > 2147483647) {
             throw Error("BuilderLimit", "Expected a signed 32-bit integer.");
         }
-        append(this.code, this.regions, "integer", value);
+        this.body.append("integer", value);
     }
 
     /// Push a truth value: `b.boolean(false);`.
-    fun boolean(value: Bool) { append(this.code, this.regions, "boolean", if (value) 1 else 0); }
+    fun boolean(value: Bool) { this.body.append("boolean", if (value) 1 else 0); }
 
     /// Push a local's current value: `b.load(count);`.
-    fun load(slot: Local) { append(this.code, this.regions, "load", localIndex(this.locals, slot)); }
+    fun load(slot: Local) { this.body.append("load", localIndex(this.locals, slot)); }
 
     /// Pop into a local: `b.store(count);`.
-    fun store(slot: Local) { append(this.code, this.regions, "store", localIndex(this.locals, slot)); }
+    fun store(slot: Local) { this.body.append("store", localIndex(this.locals, slot)); }
 
     /// Add two Int values: `b.input(); b.integer(1); b.add();`.
-    fun add() { append(this.code, this.regions, "add", 0); }
+    fun add() { this.body.append("add", 0); }
 
     /// Compare two Int values in push order: `b.input(); b.integer(0); b.less();`.
-    fun less() { append(this.code, this.regions, "less", 0); }
+    fun less() { this.body.append("less", 0); }
 
     /// Branch unconditionally: `b.jump(again);`.
-    fun jump(target: Label) { append(this.code, this.regions, "jump", labelIndex(this.labels, target)); }
+    fun jump(target: Label) { this.body.append("jump", labelIndex(this.labels, target)); }
 
     /// Pop a Bool and take the branch when false: `b.jumpIfFalse(done);`.
-    fun jumpIfFalse(target: Label) { append(this.code, this.regions, "branch", labelIndex(this.labels, target)); }
+    fun jumpIfFalse(target: Label) { this.body.append("branch", labelIndex(this.labels, target)); }
 
     /// Start a region entered only by fall-through: `b.beginProtected();`.
     fun beginProtected() {
         if (this.serial >= 32) { throw Error("BuilderLimit", "At most 32 protected regions."); }
         this.serial += 1;
-        this.regions.add(this.regions[this.regions.length - 1] + "${this.serial}/");
+        List<String> regions = this.body.regions;
+        regions.add(regions[regions.length - 1] + "${this.serial}/");
     }
 
     /// Close the innermost region: `b.endProtected();`.
     fun endProtected() {
-        if (this.regions.length == 1) { throw Error("BuilderRegion", "No protected region to close."); }
-        this.regions.pop();
+        if (this.body.regions.length == 1) { throw Error("BuilderRegion", "No protected region to close."); }
+        this.body.regions.pop();
     }
 
     /// Return the only value on the stack: `b.integer(42); b.ret();`.
-    fun ret() { append(this.code, this.regions, "return", 0); }
+    fun ret() { this.body.append("return", 0); }
 
-    /// Verify without emitting source: `b.verify();`.
+    /// Verify the whole unit without emitting source: `b.verify();`.
     fun verify() {
-        verifyGraph(this.code, this.targets, this.kinds, this.resultKind, this.regions.length);
+        verifyUnit(this.functions);
     }
 
     /// Verify again and produce a complete Froglet module: `print(b.source());`.
     fun source(): String {
-        List<String> states = verifyGraph(this.code, this.targets, this.kinds, this.resultKind, this.regions.length);
-        return writeModule(this.code, this.targets, this.kinds, this.resultKind, states);
+        List<List<String>> states = verifyUnit(this.functions);
+        List<String> definitions = [];
+        for (i in 0..this.functions.length) {
+            definitions.add(writeFunction(this.functions, i, states[i]));
+        }
+        return definitions.join("\n");
     }
 }
 
@@ -160,8 +208,61 @@ fun joinState(states: List<String>, pending: List<Int>, pc: Int, stack: String) 
     }
 }
 
-fun verifyGraph(code: List<Instruction>, targets: List<Int>, kinds: List<String>, resultKind: String, depth: Int): List<String> {
-    if (depth != 1) { throw Error("BuilderRegion", "Unclosed protected region."); }
+// Count sites, including repeated calls to the same helper. Removing callers before
+// callees must exhaust the unit, with the entry as its only original root.
+fun verifyCalls(functions: List<FunctionBody>) {
+    List<Int> incoming = [];
+    for (fn in functions) { incoming.add(0); }
+    Int size = 0;
+    Int sites = 0;
+    for (fn in functions) {
+        size += fn.code.length;
+        if (size > 1024) { throw Error("BuilderLimit", "At most 1024 instructions per unit."); }
+        for (ins in fn.code) {
+            if (ins.op == "call") {
+                sites += 1;
+                if (sites > 64) { throw Error("BuilderLimit", "At most 64 call sites per unit."); }
+                incoming[ins.arg] += 1;
+            }
+        }
+    }
+    List<Int> ready = [];
+    for (i in 0..incoming.length) {
+        if (incoming[i] == 0) { ready.add(i); }
+    }
+    Bool singleEntry = ready.length == 1 && ready[0] == 0;
+    Int cursor = 0;
+    while (cursor < ready.length) {
+        FunctionBody caller = functions[ready[cursor]];
+        cursor += 1;
+        for (ins in caller.code) {
+            if (ins.op == "call") {
+                incoming[ins.arg] -= 1;
+                if (incoming[ins.arg] == 0) { ready.add(ins.arg); }
+            }
+        }
+    }
+    if (ready.length != functions.length) { throw Error("BuilderRecursion", "Recursive call cycle."); }
+    if (!singleEntry) { throw Error("BuilderCall", "Every helper must be reachable from the entry."); }
+}
+
+fun verifyUnit(functions: List<FunctionBody>): List<List<String>> {
+    verifyCalls(functions);
+    List<List<String>> states = [];
+    for (i in 0..functions.length) {
+        try { states.add(verifyGraph(functions, functions[i])); }
+        catch (e: Error) {
+            if (functions.length == 1) { throw e; }
+            throw Error(e.code, "Function ${i}: " + e.message);
+        }
+    }
+    return states;
+}
+
+fun verifyGraph(functions: List<FunctionBody>, fn: FunctionBody): List<String> {
+    List<Instruction> code = fn.code;
+    List<Int> targets = fn.targets;
+    if (fn.regions.length != 1) { throw Error("BuilderRegion", "Unclosed protected region."); }
     for (target in targets) {
         if (target < 0 || target >= code.length) { throw Error("BuilderLabel", "Undefined label."); }
     }
@@ -178,7 +279,7 @@ fun verifyGraph(code: List<Instruction>, targets: List<Int>, kinds: List<String>
         String op = ins.op;
         String stack = states[pc];
         if (op == "return") {
-            if (consume(stack, resultKind, pc) != "") { throw problem("BuilderStack", pc, "Extra return operands."); }
+            if (consume(stack, fn.resultKind, pc) != "") { throw problem("BuilderStack", pc, "Extra return operands."); }
             returned = true;
             continue;
         }
@@ -191,10 +292,14 @@ fun verifyGraph(code: List<Instruction>, targets: List<Int>, kinds: List<String>
             }
             joinState(states, pending, dest, stack);
             if (op == "jump") { continue; }
-        } else if (op == "input" || op == "integer") { stack += "I"; }
+        } else if (op == "call") {
+            FunctionBody callee = functions[ins.arg];
+            stack = consume(stack, callee.parameters, pc) + callee.resultKind;
+        } else if (op == "input") { stack += fn.parameters.substring(ins.arg, 1); }
+        else if (op == "integer") { stack += "I"; }
         else if (op == "boolean") { stack += "B"; }
-        else if (op == "load") { stack += kinds[ins.arg]; }
-        else if (op == "store") { stack = consume(stack, kinds[ins.arg], pc); }
+        else if (op == "load") { stack += fn.kinds[ins.arg]; }
+        else if (op == "store") { stack = consume(stack, fn.kinds[ins.arg], pc); }
         else if (op == "add") { stack = consume(stack, "II", pc) + "I"; }
         else if (op == "less") { stack = consume(stack, "II", pc) + "B"; }
         else if (op != "mark") { throw problem("BuilderFlow", pc, "Unknown instruction."); }
@@ -212,10 +317,39 @@ fun declaration(kind: String, name: String): String {
     return "    Bool " + name + " = false;";
 }
 
+fun typeName(kind: String): String {
+    return if (kind == "I") "Int" else "Bool";
+}
+
+fun argumentName(index: Int): String {
+    return if (index == 0) "arg" else "arg${index}";
+}
+
+fun header(fn: FunctionBody, index: Int): String {
+    String prefix = if (index == 0) "export fun built" else "fun helper${index}";
+    List<String> parameters = [];
+    for (i in 0..fn.parameters.length) {
+        parameters.add(argumentName(i) + ": " + typeName(fn.parameters.substring(i, 1)));
+    }
+    return prefix + "(" + parameters.join(", ") + "): " + typeName(fn.resultKind) + " {";
+}
+
+fun writeCall(callee: FunctionBody, index: Int, height: Int): String {
+    Int base = height - callee.parameters.length;
+    List<String> args = [];
+    for (i in 0..callee.parameters.length) {
+        args.add(callee.parameters.substring(i, 1) + "${base + i}");
+    }
+    return callee.resultKind + "${base} = helper${index}(" + args.join(", ") + "); ";
+}
+
 // Each verified stack position has a statically typed variable for each kind used there.
-fun writeModule(code: List<Instruction>, targets: List<Int>, kinds: List<String>, resultKind: String, states: List<String>): String {
-    String resultType = if (resultKind == "I") "Int" else "Bool";
-    List<String> lines = ["export fun built(arg: Int): " + resultType + " {", "    Int pc = 0;"];
+fun writeFunction(functions: List<FunctionBody>, index: Int, states: List<String>): String {
+    FunctionBody fn = functions[index];
+    List<Instruction> code = fn.code;
+    List<String> kinds = fn.kinds;
+    List<Int> targets = fn.targets;
+    List<String> lines = [header(fn, index), "    Int pc = 0;"];
     for (i in 0..kinds.length) { lines.add(declaration(kinds[i], "v${i}")); }
     Map<String, Bool> declared = {};
     for (stack in states) {
@@ -238,7 +372,8 @@ fun writeModule(code: List<Instruction>, targets: List<Int>, kinds: List<String>
         Int next = i + 1;
         String step = "pc = ${next};";
         String body = "";
-        if (op == "input") { body = "I${n} = arg; "; }
+        if (op == "input") { body = fn.parameters.substring(a, 1) + "${n} = " + argumentName(a) + "; "; }
+        else if (op == "call") { body = writeCall(functions[a], a, n); }
         else if (op == "integer") { body = "I${n} = ${a}; "; }
         else if (op == "boolean") { body = "B${n} = " + (if (a == 1) "true" else "false") + "; "; }
         else if (op == "load") { body = kinds[a] + "${n} = v${a}; "; }
@@ -248,7 +383,7 @@ fun writeModule(code: List<Instruction>, targets: List<Int>, kinds: List<String>
         else if (op == "jump") { step = "pc = ${targets[a]};"; }
         else if (op == "branch") { step = "pc = if (B${n - 1}) ${next} else ${targets[a]};"; }
         else if (op == "return") {
-            lines.add("        if (pc == ${i}) { return " + resultKind + "0; }");
+            lines.add("        if (pc == ${i}) { return " + fn.resultKind + "0; }");
             continue;
         }
         else if (op != "mark") { throw problem("BuilderFlow", i, "Missing instruction translation."); }

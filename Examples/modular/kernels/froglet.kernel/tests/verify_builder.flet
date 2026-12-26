@@ -158,15 +158,147 @@ fun atCapacity(): String {
     return full.source();
 }
 
+// Keep 100 below the arguments while calling adjust(n, negative(n)).
+// On the negative path adjust itself calls the nullary bonus function.
+fun nested(): String {
+    var b = kernel.Builder(1, "Int");
+    List<String> types = ["Int", "Bool"];
+    var adjust = b.helper(types, "Int");
+    types[0] = "Bool";
+    var negative = b.helper(["Int"], "Bool");
+    var bonus = adjust.helper([], "Int");
+    b.integer(100); b.input(); b.input(); b.call(negative); b.call(adjust); b.add(); b.ret();
+
+    negative.argument(0); negative.integer(0); negative.less(); negative.ret();
+    var done = adjust.label();
+    adjust.argument(0); adjust.argument(1); adjust.jumpIfFalse(done);
+    adjust.call(bonus); adjust.add();
+    adjust.mark(done); adjust.ret();
+    bonus.integer(10); bonus.ret();
+    b.verify();
+    String source = b.source();
+    assert(source == bonus.source(), "any member verifies and emits the same unit");
+    return source;
+}
+
+fun badCalls() {
+    refused("BuilderCall", "belong", fun(b: kernel.Builder) {
+        var foreign = kernel.Builder(1, "Int");
+        b.helper(["Int"], "Int");
+        b.call(foreign.helper(["Int"], "Int"));
+    });
+    refused("BuilderCall", "reachable", fun(b: kernel.Builder) {
+        var f = b.helper([], "Bool"); f.boolean(true); f.ret();
+        b.input(); b.ret();
+    });
+    refused("BuilderType", "Int or Bool", fun(b: kernel.Builder) { b.helper(["Int) { return 1; }"], "Bool"); });
+    refused("BuilderType", "Int or Bool", fun(b: kernel.Builder) { b.helper([], "Int; print(0);"); });
+    refused("BuilderArgument", "index -1", fun(b: kernel.Builder) { b.argument(-1); });
+    refused("BuilderArgument", "index 1", fun(b: kernel.Builder) { b.helper(["Bool"], "Int").argument(1); });
+    refused("BuilderArgument", "index 0", fun(b: kernel.Builder) { b.helper([], "Int").input(); });
+    refused("BuilderStack", "underflow", fun(b: kernel.Builder) {
+        var f = b.helper(["Int", "Bool"], "Int"); f.input(); f.ret();
+        b.boolean(true); b.call(f); b.ret();
+    });
+    refused("BuilderType", "suffix IB", fun(b: kernel.Builder) {
+        var f = b.helper(["Int", "Bool"], "Int"); f.input(); f.ret();
+        b.boolean(true); b.input(); b.call(f); b.ret();
+    });
+    refused("BuilderType", "Function 0", fun(b: kernel.Builder) {
+        var f = b.helper(["Bool"], "Bool"); f.input(); f.ret();
+        b.boolean(true); b.call(f); b.ret();
+    });
+    refused("BuilderType", "Function 1", fun(b: kernel.Builder) {
+        var f = b.helper(["Bool"], "Int"); f.input(); f.ret();
+        b.boolean(true); b.call(f); b.ret();
+    });
+    refused("BuilderFlow", "Function 1", fun(b: kernel.Builder) {
+        var f = b.helper([], "Int"); f.integer(1); f.ret();
+        b.call(f); b.ret(); b.verify(); f.ret();
+    });
+    refused("BuilderJoin", "Incompatible", fun(b: kernel.Builder) {
+        var f = b.helper([], "Bool"); f.boolean(false); f.ret();
+        var other = b.label(); var done = b.label();
+        b.boolean(true); b.jumpIfFalse(other); b.call(f); b.jump(done);
+        b.mark(other); b.input(); b.mark(done); b.ret();
+    });
+    refused("BuilderLimit", "stack", fun(b: kernel.Builder) {
+        var f = b.helper([], "Int"); f.integer(1); f.ret();
+        for (i in 0..32) { b.input(); }
+        b.call(f); b.ret();
+    });
+    refused("BuilderLabel", "belong", fun(b: kernel.Builder) { b.jump(b.helper([], "Int").label()); });
+    refused("BuilderLocal", "belong", fun(b: kernel.Builder) { b.helper([], "Int").load(b.local("Int")); });
+    refused("BuilderRecursion", "cycle", fun(b: kernel.Builder) { b.input(); b.call(b); b.ret(); });
+    refused("BuilderRecursion", "cycle", fun(b: kernel.Builder) {
+        var f = b.helper([], "Int"); var g = b.helper([], "Int");
+        b.call(f); b.ret(); f.call(g); f.ret(); g.call(f); g.ret();
+    });
+}
+
+// 16 functions, 64 sites (14 links followed by 50 calls), 1024 instructions.
+fun fullUnit(b: kernel.Builder) {
+    var caller = b.helper(["Bool", "Int", "Int", "Int", "Int", "Int", "Int", "Int"], "Int");
+    b.mark(b.label()); b.boolean(false);
+    for (i in 0..6) { b.integer(0); }
+    b.input(); b.call(caller); b.ret();
+    for (i in 0..13) {
+        var next = b.helper(["Int"], "Int");
+        caller.argument(if (i == 0) 7 else 0);
+        if (i < 10) {
+            for (j in 0..46) { caller.integer(0); caller.add(); }
+        }
+        caller.call(next); caller.ret();
+        caller = next;
+    }
+    var leaf = b.helper(["Int"], "Int");
+    caller.input();
+    for (i in 0..50) { caller.call(leaf); }
+    caller.ret(); leaf.input(); leaf.ret();
+    b.verify();
+}
+
+fun callLimits() {
+    refused("BuilderLimit", "8 parameters", fun(b: kernel.Builder) {
+        b.helper(["Int", "Int", "Int", "Int", "Int", "Int", "Int", "Int", "Int"], "Int");
+    });
+    refused("BuilderLimit", "16 functions", fun(b: kernel.Builder) {
+        for (i in 0..16) { b.helper([], "Bool"); }
+    });
+    refused("BuilderLimit", "64 call sites", fun(b: kernel.Builder) {
+        var f = b.helper(["Int"], "Int"); f.input(); f.ret(); b.input();
+        for (i in 0..65) { b.call(f); }
+        b.ret();
+    });
+    refused("BuilderLimit", "1024 instructions", fun(entry: kernel.Builder) { fullUnit(entry); entry.input(); });
+}
+
 assert(kernel.API_VERSION == 1, "builder API");
 badHandles();
 badFlow();
 badStacks();
 limits();
+badCalls();
+callLimits();
+var maximum = kernel.Builder(1, "Int");
+fullUnit(maximum);
 print(triangular());
 print("---");
 print(predicate());
 print("---");
 print(atCapacity());
+print("---");
+print(nested());
+print("---");
+// A single Web print truncates long strings. Split the large module at newlines.
+String large = maximum.source();
+Int start = 0;
+while (large.length - start > 12000) {
+    Int end = start + 12000;
+    while (large.substring(end, 1) != "\n") { end += 1; }
+    print(large.substring(start, end - start));
+    start = end + 1;
+}
+print(large.substring(start));
 print("---");
 print("builder checks passed");
