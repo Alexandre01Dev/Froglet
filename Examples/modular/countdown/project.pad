@@ -3,5 +3,6 @@ project countdown {
     languages {
         count = "count.fgram"
         march = "march.fgram"
+        pairs = "pairs.fgram"
     }
 }
