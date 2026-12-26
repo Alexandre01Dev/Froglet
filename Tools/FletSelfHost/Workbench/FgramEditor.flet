@@ -8,6 +8,7 @@
 import Workbench.Catalog.{GrammarFile};
 import Workbench.FgramAssembler.{readFgram};
 import Workbench.FgramReader.{FgramProblem, FgramReading};
+import Workbench.FgramSource.{FgramSource};
 import Workbench.TextTools.{isAsciiLetter, isNameCode, isPlainName, isWhiteSpace, splitAt, trimmed};
 import Host.Chars.{codeUnitsOf};
 import Host.StringBuilder.{StringBuilder};
@@ -249,7 +250,7 @@ export class FgramItem {
 }
 
 export class FgramBlock {
-    /// language, tokens, mode, rules or lower.
+    /// language, tokens, mode, rules, checks or lower.
     var kind: String;
     var name: String;
     var nameSpan: TextSpan;
@@ -283,6 +284,8 @@ export class FgramIndex {
     /// The labels of each rule, in order, and the rules and tokens that each may hold, by `rule\nlabel`.
     var labels: Map<String, List<String>> = {};
     var held: Map<String, List<String>> = {};
+    /// Local type names and the rules that give them to nodes, including operator forms.
+    var checkTypes: Map<String, List<String>> = {};
 
     init(source: SourceText) {
         this.source = source;
@@ -360,7 +363,11 @@ export class FgramIndex {
 }
 
 export fun fgramBlocks(): List<String> {
-    return ["language", "tokens", "mode", "rules", "lower"];
+    return ["language", "tokens", "mode", "rules", "checks", "lower"];
+}
+
+fun checkWords(): List<String> {
+    return ["count", "require", "forbid", "type"];
 }
 
 export fun frogletEntries(): List<String> {
@@ -460,6 +467,11 @@ class FgramIndexer {
         if (!this.isWord(at)) {
             return false;
         }
+        if (block.kind == "checks") {
+            FgramToken previous = this.tokens[at - 1];
+            return checkWords().contains(this.tokens[at].text) &&
+                (this.tokens[at].line != previous.line || !["(", ",", "=", "is"].contains(previous.text));
+        }
         return this.isSign(at + 1, "=") || this.isSign(at + 1, "/=") || (block.kind == "rules" && ["recover", "open"].contains(this.tokens[at].text) && this.isWord(at + 1));
     }
 
@@ -482,6 +494,10 @@ class FgramIndexer {
         }
         if (item.block.kind == "tokens" || item.block.kind == "mode") {
             this.readTokenLine(item, head);
+            return;
+        }
+        if (item.block.kind == "checks") {
+            this.readCheck(item, head);
             return;
         }
         if (item.block.kind == "rules" && head.text == "open" && item.first + 1 < item.end && this.isWord(item.first + 1)) {
@@ -517,6 +533,36 @@ class FgramIndexer {
                 if (this.tokens[at].mark == FgramMark.Text) {
                     this.readTemplate(item, this.tokens[at]);
                 }
+            }
+        }
+    }
+
+    /// Keep the rule and label of `require Walk.total is Length` separate, even in an unfinished check.
+    fun readCheck(item: FgramItem, head: FgramToken) {
+        Int at = item.first + 1;
+        if (!checkWords().contains(head.text) || at >= item.end || !this.isWord(at)) { return; }
+        FgramToken owner = this.tokens[at];
+        List<String> path = splitAt(owner.text, 46);
+        String rule = path[0];
+        this.index.names.add(FgramName(FgramKind.Rule, rule, "", TextSpan(owner.span.start, rule.length), false));
+        if (path.length == 2) {
+            this.index.names.add(FgramName(FgramKind.Label, path[1], rule, TextSpan(owner.span.start + rule.length + 1, path[1].length), false));
+        }
+        if (head.text == "require" && at + 3 < item.end && this.tokens[at + 2].text == "with" && this.isWord(at + 3)) {
+            this.add(FgramKind.Rule, this.tokens[at + 3], "", false);
+        }
+        if (head.text != "type") { return; }
+        var equals = at + 1;
+        if (equals < item.end && this.tokens[equals].mark == FgramMark.Text) { equals += 1; }
+        if (equals + 1 >= item.end || !this.isSign(equals, "=") || !this.isWord(equals + 1)) { return; }
+        String type = this.tokens[equals + 1].text;
+        if (type != "same") {
+            if (!this.index.checkTypes.containsKey(type)) { this.index.checkTypes[type] = List<String>(); }
+            this.index.checkTypes[type].add(if (equals == at + 1) rule else rule + " " + this.tokens[at + 1].text);
+        } else if (equals == at + 1 && this.isSign(equals + 2, "(")) {
+            for (index in (equals + 3)..item.end) {
+                if (this.isSign(index, ")")) { break; }
+                if (this.isWord(index)) { this.add(FgramKind.Label, this.tokens[index], rule, false); }
             }
         }
     }
@@ -973,6 +1019,17 @@ export fun fgramHover(index: FgramIndex, offset: Int): FgramHover? {
         }
     }
     FgramItem? item = index.itemAt(offset);
+    if (item != null && item.block.kind == "checks") {
+        for (at in (item.first + 1)..item.end) {
+            FgramToken token = index.written[at];
+            if (token.span.start <= offset && offset <= token.span.end() && ["=", "is"].contains(index.written[at - 1].text)) {
+                List<String>? rules = index.checkTypes.get(token.text);
+                if (rules != null) {
+                    return FgramHover(token.span, "Grammar type `" + token.text + "` declared by `" + rules.join("`, `") + "`.");
+                }
+            }
+        }
+    }
     for (splice in item?.splices ?? List<FgramSplice>()) {
         for (word in splice.words) {
             if (word.span.start <= offset && offset <= word.span.end()) {
@@ -1056,6 +1113,7 @@ export fun fgramMeaning(word: String, block: String): String? {
             "tokens" => "`tokens { … }`: the words of the language, the longest that matches being read.",
             "mode" => "`mode name { … }`: other words, read from a token with `push name` to one with `pop`.",
             "rules" => "`rules { … }`: how the words follow each other.",
+            "checks" => "`checks { … }`: Flint checks shapes (FLINT1008) and types (FLINT1009) on the source tree before lowering. A quoted message can follow a check.",
             "lower" => "`lower { … }`: the Froglet that each rule or token becomes. One with no template is written as its parts are.",
             "EOF" => "The end of the file.",
             "INDENT" => "The first token on a line indented further than the current level follows this marker.",
@@ -1102,6 +1160,23 @@ export fun fgramMeaning(word: String, block: String): String? {
             "default" => "`push default until \"}\"`: read the tokens of the initial mode up to the matching brace.",
             "pop" => "Back to the words of the mode before.",
             "until" => "The text that closes the pushed mode or Froglet fragment, after any nested brackets have closed.",
+            _ => null
+        };
+    }
+    if (block == "checks") {
+        return match (word) {
+            "count" => "`count Scene.lines at least 1` or `at most 3`: count direct children with this label, including tokens.",
+            "at" => "Use `at least` for a minimum count or `at most` for a maximum.",
+            "least" => "`at least 1`: require one or more matches. A missing child is reported on its parent.",
+            "most" => "`at most 2`: allow up to two matches. The first extra child is highlighted.",
+            "require" => "`require File.lines` requires a match. `require Walk.total is Length` checks every match. A rule can also require a first or last child.",
+            "starts" => "`require Scene starts with Greeting`: the first direct rule child must be a Greeting. Tokens are ignored.",
+            "ends" => "`require Scene ends with Choice`: the last direct rule child must be a Choice. Tokens are ignored.",
+            "with" => "Name the first or last direct rule child here. Tokens are ignored.",
+            "forbid" => "`forbid Jump` rejects the whole form. `forbid Choice.debug` rejects a match of that label.",
+            "type" => "`type Metres = Length` gives a rule a type local to this grammar. `type Quantity = same(value)` takes a child's type.",
+            "same" => "`same(left, right)` takes the first matching child's type in source order. Every other match must have that type (FLINT1009).",
+            "is" => "`require Walk.total is Length`: the label must match at least once and every match must have the declared type Length.",
             _ => null
         };
     }
@@ -1206,6 +1281,11 @@ export fun fgramColours(index: FgramIndex): List<FgramColour> {
         }
         if (known != null) {
             colours.add(known);
+            // `Rule.label` in a check is one word with two independently indexed names.
+            if (known.span.end() < token.span.end()) {
+                FgramColour? label = named.get(known.span.end() + 1);
+                if (label != null) { colours.add(label); }
+            }
         } else if (token.mark == FgramMark.Word) {
             // `as comment` shows what a comment looks like.
             colours.add(FgramColour(token.span, if (afterAs && fgramTypes().contains(token.text)) token.text else if (splitAt(token.text, 46)[0].length > 0 && codeUnitsOf(token.text)[0] < 58) "number" else "keyword"));
@@ -1370,6 +1450,15 @@ export fun fgramCompletion(index: FgramIndex, offset: Int): FgramOffers {
     }
     if (block.kind == "language") {
         languageOffers(index, before, isFirst, typed, found);
+    } else if (block.kind == "checks") {
+        if (typed?.mark != FgramMark.Text) {
+            if (prefix != "") {
+                labelOffers(index, prefix.substring(0, prefix.length - 1), found);
+            } else {
+                checkOffers(index, before, isFirst, found);
+            }
+        }
+        return found;
     } else if (block.kind == "tokens" || block.kind == "mode") {
         tokenOffers(index, before, isFirst, typed, found);
     } else if (block.kind == "rules") {
@@ -1462,6 +1551,51 @@ fun tokenOffers(index: FgramIndex, before: List<FgramToken>, isFirst: Bool, type
         found.words(["as"], "tokens", "1");
     } else if (last.mark == FgramMark.Text || last.mark == FgramMark.Pattern || (last.mark == FgramMark.Word && before.length > 1 && before[before.length - 2].text == "as")) {
         found.words(["as", "push", "pop", "complete"], "tokens", "1");
+    }
+}
+
+/// The grammar may be incomplete while the author asks for a label or a type.
+fun checkOffers(index: FgramIndex, before: List<FgramToken>, isFirst: Bool, found: FgramOffers) {
+    if (isFirst) {
+        found.words(checkWords(), "checks", "1");
+        return;
+    }
+    FgramToken last = before[before.length - 1];
+    FgramItem? item = index.itemAt(last.span.start);
+    if (item == null) { return; }
+    Int start = item.first;
+    String action = before[start].text;
+    if (!checkWords().contains(action)) { return; }
+    Int count = before.length - start;
+    if (count == 1 || (action == "require" && count == 4 && last.text == "with")) {
+        for (rule in index.declaredOf(FgramKind.Rule)) { found.add(rule, "rule", "rule", "1"); }
+        return;
+    }
+    String owner = before[start + 1].text;
+    if (action == "count") {
+        if (count == 3 && last.text == "at") { found.words(["least", "most"], "checks", "1"); }
+        else if (count == 2 && owner.contains(".")) { found.words(["at"], "checks", "1"); }
+    } else if (action == "require" && count == 2) {
+        found.words(if (owner.contains(".")) ["is"] else ["starts", "ends"], "checks", "1");
+    } else if (action == "require" && count == 3 && ["starts", "ends"].contains(last.text)) {
+        found.words(["with"], "checks", "1");
+    } else if ((action == "require" && count == 3 && last.text == "is") || (action == "type" && last.text == "=")) {
+        if (last.text == "=") { found.words(["same"], "checks", "1"); }
+        for (name in index.checkTypes) {
+            found.add(name, "type", "declared by " + index.checkTypes[name].join(", "), "1");
+        }
+    } else if (action == "type" && count >= 5 && ["(", ","].contains(last.text)) {
+        Set<String> used = Set<String>();
+        for (at in (start + 2)..before.length) { used.add(before[at].text); }
+        if (before[start + 2].mark == FgramMark.Text) {
+            if (!used.contains("value")) {
+                for (label in ["left", "right"]) { found.add(label, "label", "infix operand", "1"); }
+            }
+            if (!used.contains("left") && !used.contains("right")) { found.add("value", "label", "suffix operand", "1"); }
+        } else {
+            labelOffers(index, owner, found);
+        }
+        found.offers = found.offers.filter(offer -> !used.contains(offer.label));
     }
 }
 
@@ -1933,6 +2067,9 @@ fun isAbout(index: FgramIndex, problem: FgramProblem, all: List<FgramItem>, left
 /// message names the word.
 export fun placeOfProblem(index: FgramIndex, problem: FgramProblem): TextSpan {
     SourceText source = index.source;
+    if (problem.message.startsWith("checks: ") && problem.source?.path == source.filePath) {
+        return TextSpan(problem.start, problem.length);
+    }
     Int line = clamp(problem.line - 1, 0, source.lineCount() - 1);
     Int start = source.getLineStart(line) + problem.column - 1;
     FgramItem? around = null;

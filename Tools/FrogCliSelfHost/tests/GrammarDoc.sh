@@ -11,9 +11,12 @@ folder = pathlib.Path(tempfile.mkdtemp(dir=work))
 example = root / "Examples/modular/grammar-doc"
 grammar = example / "tally.fgram"
 
-def run(*args, fail=None):
-    result = subprocess.run([frog, *args], cwd=folder, env=dict(os.environ, PWD=str(folder), FROG_CWD=str(folder)),
+def invoke(*args):
+    return subprocess.run([frog, *args], cwd=folder, env=dict(os.environ, PWD=str(folder), FROG_CWD=str(folder)),
                             capture_output=True, text=True, timeout=90)
+
+def run(*args, fail=None):
+    result = invoke(*args)
     if fail is None:
         assert result.returncode == 0, (args, result.stdout, result.stderr)
     else:
@@ -68,6 +71,30 @@ assert (folder / "tally.md").read_text() == page
 run("doc", grammar, "--json", "--output", "tally.md", fail="new documentation file")
 assert (folder / "tally.md").read_text() == page
 print("ok   fields, inherited comments, effective spellings, priority, operation signatures, Markdown and JSON")
+
+# Exercise the same source spans through both commands. The skipped note includes a UTF-16 surrogate pair.
+units = root / "Examples/modular/units"
+sample = folder / "units"
+sample.mkdir()
+(sample / "project.pad").write_bytes((units / "project.pad").read_bytes())
+spec = (units / "units.fgram").read_text().replace("tokens {", "tokens {\n    skip NOTE = /#[^#]*#/")
+(sample / "units.fgram").write_text(spec.replace("checks {", "checks {\n    count File.lines at most 2"))
+bad = sample / "bad.units"
+bad.write_bytes("show 12s + 3s\r\nwalk 2m + 3m + #🐸# 15s\r\nshow 1s\r\n".encode())
+for command in [("check", "--no-fix", "--no-cache"), ("lower",)]:
+    result = invoke(*command, "--format", "agent", bad)
+    assert result.returncode == 1, (command, result)
+    assert "bad.units:2:21 FLINT1009 " in result.stderr and "expected Length, found Time" in result.stderr, result
+    assert "bad.units:3:1 FLINT1008 File.lines: expected at most 2" in result.stderr, result
+unit_book = json.loads(run("doc", sample / "units.fgram", "--json"))
+assert "FLINT1008 · count File.lines at most 2" in unit_book["checks"]
+assert 'FLINT1009 · type Sum "+" = same(left, right)' in unit_book["checks"]
+for code, example_text in [("FLINT1008", "count Scene.lines"), ("FLINT1009", "same(left, right)")]:
+    text = run("explain", code)
+    entry = json.loads(run("explain", code.lower(), "--json"))
+    assert entry["code"] == code and ".fgram" in entry["reason"] and example_text in entry["help"], entry
+    assert code in text and entry["reason"] in text and entry["help"] in text, text
+print("ok   Flint checks: grammar reference, check and lower positions, explain in text and JSON")
 
 def write(name, text):
     (folder / name).write_text(text)

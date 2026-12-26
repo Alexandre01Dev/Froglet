@@ -10,10 +10,11 @@ import Cli.Said.{sayFailure, sayUsage, cutShort, spaces};
 import ProjectSystem.FletVersions.{splitText};
 include std.cli as cli;
 
-/// flet1202, FLET1202 and 1202 are FLET1202; il1401 is FLETIL1401. Null for what cannot be a code.
+/// flet1202, FLET1202 and 1202 are FLET1202; il1401 is FLETIL1401. Flint codes keep their explicit prefix.
 fun normalCode(text: String): String? {
     var code = text.trim().toUpper();
     if (code.startsWith("FLW") && explainDiagnostic(code) != null) { return code; }
+    if (code.length == 9 && matchesPattern("FLINT[0-9]+", code)) { return code; }
     if (matchesPattern("[0-9]+", code) || code.startsWith("IL") || code.startsWith("C")) { code = "FLET" + code; }
     return if (code.length >= 8 && matchesPattern("FLET[A-Z0-9]*", code)) code else null;
 }
