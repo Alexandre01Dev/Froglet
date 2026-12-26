@@ -1,0 +1,21 @@
+language calc {
+    forms = module
+    version = "2.0.0"
+    start = File
+    kernel = "extend.flet"
+}
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    token NUMBER = /[0-9]+/
+    keywords "combine"
+}
+rules {
+    File = "combine" left:NUMBER right:NUMBER EOF
+}
+operations calc {
+    sum(left: Expression, right: Expression): Expression = core.add(left, right)
+    product(left: Expression, right: Expression): Expression = core.multiply(left, right)
+}
+lower {
+    File = core.module(core.print(calc.combine(core.number(left), core.number(right))))
+}

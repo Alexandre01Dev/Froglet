@@ -301,7 +301,9 @@ export class FletModulePolicy {
             return null;
         }
         String extension = extensionOf(source.filePath).toLower();
-        GrammarFile file = localGrammar(root, selected as String, [extension]);
+        // A dependency cannot grant itself permission through its own manifest.
+        GrammarFile file = localGrammar(root, selected as String, [extension], null,
+            if (owner == this.policy.settings && reader == null) owner.authorizedFeatures else null);
         LanguageDeclaration? found = file.language;
         if (found == null) {
             errors.report(WorkbenchCodes.declaration, file.problem, source, start);

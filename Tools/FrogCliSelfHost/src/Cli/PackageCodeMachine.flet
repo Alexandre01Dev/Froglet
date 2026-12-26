@@ -1,6 +1,7 @@
 // Runs a package's own lowering (Extensions/PackageCode.flet) on the bytecode machine `frog debug` has, as the C# frog does
 // (Froglet/Extensions/FletFrogletLowering.cs): its run and its answer are bounded, and print goes nowhere.
 import Cli.PackageCodeProgram.{PackageProgram, compilePackageCode};
+import Cli.KernelCode.{kernelFuel};
 import Extensions.PackageCode.{PackageCodeCall, PackageCodeAnswer, PackageCodeRunner};
 import Host.FileSystem.{combine, getFileName, getFullPath, fileExists};
 import Text.TextPosition.{TextPosition};
@@ -36,8 +37,9 @@ export class MachineOfPackageCode extends PackageCodeRunner {
             answer.problem = "the package has no '${call.module}'";
             return answer;
         }
-        if (!this.programs.containsKey(path)) { this.programs[path] = compilePackageCode(path); }
-        PackageProgram program = this.programs[path];
+        // A cached package lowering has not passed the kernel checks. Recheck the current text and arguments.
+        if (!call.isKernel && !this.programs.containsKey(path)) { this.programs[path] = compilePackageCode(path); }
+        PackageProgram program = if (call.isKernel) compilePackageCode(path, call.text.length + call.fileName.length) else this.programs[path];
         answer.problem = program.problem;
         if (answer.problem.length > 0) { return answer; }
         BytecodeModule? read = readBytecode(program.bytes);
@@ -59,9 +61,10 @@ export class MachineOfPackageCode extends PackageCodeRunner {
         library.output = NoOutput();
         FletVirtualMachine machine = FletVirtualMachine(code, library);
         machine.longestText = textLimit;
-        FletExecutionResult started = machine.executeWithBudget(instructionLimit);
+        Int fuel = if (call.isKernel) kernelFuel else instructionLimit;
+        FletExecutionResult started = machine.executeWithBudget(fuel);
         if (!started.isSuccess) {
-            answer.problem = "'${call.module}' failed to start: ${describe(started.error, program)}";
+            answer.problem = "'${call.module}' failed to start: ${describe(started.error, program, fuel)}";
             return answer;
         }
         machine.resetExecutionState(false);
@@ -70,7 +73,7 @@ export class MachineOfPackageCode extends PackageCodeRunner {
         List<FletReferenceCell> cells = [];
         FletExecutionResult ran = machine.finish(machine.invokeClosure(FletClosure(id, cells, 0), arguments));
         if (!ran.isSuccess) {
-            answer.problem = "${call.function} failed: ${describe(ran.error, program)}";
+            answer.problem = "${call.function} failed: ${describe(ran.error, program, fuel)}";
             return answer;
         }
         Any? value = ran.value;
@@ -87,13 +90,13 @@ export class MachineOfPackageCode extends PackageCodeRunner {
     }
 }
 
-fun describe(failure: FletRuntimeError?, program: PackageProgram): String {
+fun describe(failure: FletRuntimeError?, program: PackageProgram, fuel: Int): String {
     if (failure == null) { return "it did not end"; }
     FletRuntimeError error = failure as FletRuntimeError;
     SourceText source = program.source;
     TextPosition position = source.placeOf(error.spanStart);
     String place = "${getFileName(error.filePath)}:${position.line}";
-    if (error.code == "FLET5001") { return "it ran past its budget of ${instructionLimit} instructions (FLET5001), at ${place}"; }
+    if (error.code == "FLET5001") { return "it ran past its budget of ${fuel} instructions (FLET5001), at ${place}"; }
     if (error.code == "FLET5002") { return "it made a text of more than ${textLimit} characters (FLET5002), at ${place}"; }
     return "${place}:${position.column} ${error.code}: ${error.message}";
 }

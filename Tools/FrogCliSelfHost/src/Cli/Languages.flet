@@ -99,7 +99,8 @@ export fun readLanguageDocument(args: CliArguments, file: String): LoweredDocume
     GrammarFile? grammar = null;
     var id = own ?? "";
     if (own != null) {
-        grammar = localGrammar(settings.projectDirectory ?? "", own as String, [extension.toLower()]);
+        grammar = localGrammar(settings.projectDirectory ?? "", own as String, [extension.toLower()], null,
+            if (args.command == "lower" && problems.count() == 0) settings.authorizedFeatures else null);
     } else {
         List<WorkbenchLanguageEntry> entries = workbenchLanguages(settings.projectDirectory);
         WorkbenchLanguageEntry? chosen = installedFor(entries, settings.projectDirectory, path);

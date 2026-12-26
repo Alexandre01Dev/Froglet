@@ -5,9 +5,10 @@ import Bytecode.FletExternFunction.{FletExternFunction};
 import Bytecode.Instruction.{Instruction};
 import Ccmel.BytecodeWriter.{writeBytecode};
 import Cli.AnalysisSession.{defaultHost};
+import Cli.KernelCode.{kernelSourceProblem, kernelCodeProblem};
 import CompileDriver.{CompiledSource, compileApart};
 import Diagnostics.Diagnostic.{Diagnostic};
-import Host.Files.{readAllText, FileText};
+import Host.Files.{readTextAlone};
 import Host.FileSystem.{getFileName};
 import Hosting.FletHost.{FletHost, NativeFunctionDescriptor};
 import Text.SourceText.{SourceText};
@@ -23,13 +24,19 @@ export class PackageProgram {
     }
 }
 
-export fun compilePackageCode(path: String): PackageProgram {
-    FileText? file = readAllText(path);
-    PackageProgram program = PackageProgram(if (file == null) SourceText.from("", path) else SourceText.fromCodes((file as FileText).text, (file as FileText).codes, path));
+export fun compilePackageCode(path: String, kernelInputLength: Int? = null): PackageProgram {
+    String? text = readTextAlone(path);
     String name = getFileName(path);
-    if (file == null) {
-        program.problem = "'${name}' could not be read";
-        return program;
+    if (text == null || (kernelInputLength != null && text.length > 4096)) {
+        PackageProgram refused = PackageProgram(SourceText.from("", path));
+        refused.problem = if (text == null) "'${name}' could not be read" else "FLET5002: kernel source exceeds 4096 characters";
+        return refused;
+    }
+    // A synthetic entry has no project, package syntax, auto-includes or language mapping of its own.
+    PackageProgram program = PackageProgram(SourceText.from(text, if (kernelInputLength != null) "<kernel>" else path));
+    if (kernelInputLength != null) {
+        program.problem = kernelSourceProblem(program.source);
+        if (program.problem != "") { return program; }
     }
     FletHost host = defaultHost();
     CompiledSource compiled = compileApart(program.source, host);
@@ -46,6 +53,10 @@ export fun compilePackageCode(path: String): PackageProgram {
         return program;
     }
     BytecodeModule module = found as BytecodeModule;
+    if (kernelInputLength != null) {
+        program.problem = kernelCodeProblem(module, kernelInputLength);
+        if (program.problem != "") { return program; }
+    }
     if (module.externs.length > 0) {
         program.problem = "'${name}' declares extern '${module.externs[0].name}': a lowering calls no native code";
         return program;

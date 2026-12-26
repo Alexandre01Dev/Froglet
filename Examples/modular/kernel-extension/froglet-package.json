@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "calc",
+  "version": "1.0.0",
+  "features": [
+    { "name": "calc.kernel", "permissions": ["lowering-code"] }
+  ]
+}

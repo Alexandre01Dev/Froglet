@@ -1,0 +1,53 @@
+import Extensions.PackageCode.{PackageCodeCall, PackageCodeAnswer, allowsLoweringCode, runPackageCode};
+import ProjectSystem.FletProjectManifest.{FletProjectFeatureAuthorization};
+import Workbench.Declaration.{OperationDeclaration};
+import Workbench.FgramReader.{FgramLanguage};
+import Workbench.TextTools.{isPlainName, splitAt};
+
+/// `extendOperations(language, "extend.flet", folder, grants, operations)` adds one local alias
+/// before the usual operation, cycle and argument checks. The answer never becomes source text.
+export fun extendOperations(language: FgramLanguage, module: String, folder: String, grants: List<FletProjectFeatureAuthorization>?, operations: Map<String, OperationDeclaration>): String {
+    String id = language.id;
+    if (id == "core") { return "a kernel cannot change core"; }
+    String feature = id + ".kernel";
+    var granted = false;
+    if (grants != null) {
+        for (grant in grants) {
+            if (grant.name == feature) {
+                if (granted || !allowsLoweringCode(grant.permissions)) {
+                    return "FLET1750: '${feature}' needs a single lowering-code grant";
+                }
+                granted = true;
+            }
+        }
+    }
+    if (!granted) {
+        return "FLET1750: kernel '${module}' requires 'features { ${feature} = [lowering-code] }' in the project";
+    }
+
+    PackageCodeCall call = PackageCodeCall();
+    call.isKernel = true;
+    call.folder = folder;
+    call.module = module;
+    call.function = "extend";
+    call.text = id;
+    call.fileName = language.version;
+    PackageCodeAnswer? answer = runPackageCode(call);
+    if (answer == null) { return "FLET1750: this host does not run kernel extensions"; }
+    String refused = "FLET1751: kernel '${module}': ";
+    if (answer.problem != "") { return refused + answer.problem; }
+    List<String> names = splitAt(answer.output, 61);
+    if (names.length != 2 || !isPlainName(names[0]) || !isPlainName(names[1])) {
+        return refused + "extend must return 'alias=operation' with two unqualified names";
+    }
+    String alias = id + "." + names[0];
+    String target = id + "." + names[1];
+    if (operations.containsKey(alias)) { return refused + "cannot replace '${alias}'"; }
+    OperationDeclaration? original = operations.get(target);
+    if (original == null) { return refused + "unknown local operation '${target}'"; }
+    OperationDeclaration added = OperationDeclaration(id, names[0], original.body, original.source, original.at);
+    added.parameters = original.parameters;
+    added.result = original.result;
+    operations[alias] = added;
+    return "";
+}

@@ -124,6 +124,7 @@ export class FgramLanguage {
     var moduleForm: Bool = false;
     var start: FgramName? = null;
     var runtime: FgramName? = null;
+    var kernel: FgramName? = null;
     var layout: FgramName? = null;
     var indentation: String = "";
 }
@@ -661,7 +662,12 @@ class FgramReader {
                     this.problemAt(layoutAt, "unknown layout '" + layout + "' (tokens, source)");
                 }
             } else if (key == "kernel") {
-                throw this.stopAt(keyAt, "the kernel key is not implemented by this version of the workbench");
+                if (language.kernel != null) { throw this.stopAt(keyAt, "the language names only one kernel"); }
+                String module = this.quotedString();
+                if (!module.endsWith(".flet") || !isPlainName(module.substring(0, module.length - 5))) {
+                    throw this.stopAt(keyAt, "the kernel is a .flet file beside the grammar, such as \"extend.flet\"");
+                }
+                language.kernel = FgramName(module, keyAt);
             } else {
                 throw this.stopAt(keyAt, "unknown key '" + key + "' (version, froglet, forms, start, runtime)");
             }
