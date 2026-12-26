@@ -547,7 +547,7 @@ fun compareTree(sample: String, doc: LoweredDocument, report: Report) {
 }
 
 /// A literal keyword leaves no unconsumed token. Test the same operation calls as the bytecode cases.
-fun checkCall(folder: String, call: String, sample: String, accepted: Bool, report: Report) {
+fun checkCall(folder: String, call: String, sample: String, accepted: Bool, report: Report, diagnostic: String = "") {
     String grammar = "language operation { start = File }\ntokens { keywords \"x\" }\nrules { File = \"x\" EOF }\nlower { File = " + call + " }\n";
     FgramReading reading = readFgram(grammar, folder + "/grammar.fgram", folder, [".x"]);
     LanguageDeclaration? language = reading.declaration;
@@ -561,6 +561,10 @@ fun checkCall(folder: String, call: String, sample: String, accepted: Bool, repo
     } else {
         SourceText source = SourceText.from(doc.froglet ?? "", doc.source.filePath);
         report.check("delegate " + sample, "true", str(doc.isClean() && coreSyntax(doc, source) == null));
+        if (diagnostic != "") {
+            String result = compiled(source.toString(), folder + "/input.flet");
+            report.check("diagnostic " + sample, diagnostic, if (result.startsWith("refused: " + diagnostic + " ")) diagnostic else result);
+        }
     }
 }
 
@@ -660,6 +664,43 @@ fun checkLambdaFallbacks(cases: String, report: Report) {
     }
 }
 
+fun checkCallTrees(cases: String, report: Report) {
+    checkCall(cases, "core.module(core.evaluate(core.new(core.typeNamed(\"api.Widget\"), core.named(\"on\", core.true))), " +
+        "core.evaluate(core.new(core.List(core.Function(result: core.nullable(core.typeNamed(\"api.Item\")))))))",
+        "qualified and generic constructor statements", true, report);
+    checkCall(cases, "core.module(core.print(core.new(core.typeNamed(\"await.B\"))), core.print(core.new(core.typeNamed(\"api.await\"))), " +
+        "core.print(core.makeVariant(\"await\", \"Ready\")))",
+        "await next to a dot is a name", true, report);
+    checkCall(cases, "core.module(core.function(\"flag\", core.parameter(\"on\", core.Bool), body: core.return()), " +
+        "core.evaluate(core.call(\"flag\", core.named(\"on\", core.true))))", "contextual parameter and argument names", true, report);
+    checkCall(cases, "core.module(core.evaluate(core.call(core.memberOrNull(\"service\", \"on\"), core.named(\"on\", 1))), " +
+        "core.print(core.call(core.callMethod(\"service\", \"reader\"), 2)), core.print(core.call(core.callBase(\"factory\"))))",
+        "optional, method and base call targets", true, report);
+    checkCall(cases, "core.module(core.print(core.call(core.choose(\"test\", \"f\", \"g\"), 1)), " +
+        "core.print(core.call(core.matchValue(\"x\", core.armValue(core.anyPattern, \"f\")), 2)))",
+        "calling a selected function", true, report);
+    checkCall(cases, "core.module(core.match(\"x\", core.arm(core.variantPattern(variant: \"on\"), core.print(1)), " +
+        "core.arm(core.variantPattern(\"Box\", \"Some\", core.variantPattern(\"Switch\", \"on\"), core.valuePattern(\"+0\")), core.print(2))))",
+        "contextual variants and signed zero in nested patterns", true, report);
+    for (call in ["core.call(\"api.run\")", "core.call(core.member(\"x\", \"if\"))", "core.call(core.index(\"await\", 0))",
+                  "core.call(core.call(\"await\", 1))", "core.call(core.named(\"x\", 1))", "core.call(core.number(\"42\"))",
+                  "core.call(core.member(core.propagate(\"r\"), \"f\"))", "core.call(core.call(\"f\"), core.named(\"if\", 1))",
+                  "core.new(core.nullable(core.typeNamed(\"api.Item\")))", "core.copyWith(\"p\", core.fieldValue(\"on\", 1))"]) {
+        checkCall(cases, "core.module(core.print(" + call + "))", call, false, report);
+    }
+    checkCall(cases, "core.module(core.evaluate(core.new(core.nullable(core.List(core.Int)))))",
+        "nullable generic construction", false, report, "FLET1225");
+    checkCall(cases, "core.module(core.print(core.new(core.Function(core.Int, result: core.Int), 1)))",
+        "function type as constructor", false, report, "FLET1103");
+    checkCall(cases, "core.module(core.match(0, core.arm(core.valuePattern(\"-99999999999999999999\"), core.print(1))))",
+        "signed pattern overflow", false, report, "FLET1002");
+    for (pattern in ["core.valuePattern(\"+\")", "core.valuePattern(\"--1\")", "core.valuePattern(\"-3 + 2\")",
+                     "core.variantPattern(\"E\", \"Box\", core.namePattern(\"on\"))",
+                     "core.variantPattern(\"E\", \"Box\", core.variantPattern(variant: \"on\", values: core.anyPattern))"]) {
+        checkCall(cases, "core.module(core.match(\"x\", core.arm(" + pattern + ", core.print(1))))", pattern, false, report);
+    }
+}
+
 fun checkDirect(root: String, cases: String, report: Report) {
     for (one in readCases(readFile(cases + "/core.cases"))) {
         if (one.sections.containsKey("tree")) { checkCall(cases, one.sections["call"], one.name, true, report); }
@@ -668,6 +709,7 @@ fun checkDirect(root: String, cases: String, report: Report) {
     checkClassFallbacks(cases, report);
     checkLambdaTrees(cases, report);
     checkLambdaFallbacks(cases, report);
+    checkCallTrees(cases, report);
     checkCall(cases, "\"var x = 1;\"", "literal declaration template", false, report);
     checkCall(cases, "core.module(core.print(core.new(core.typeNamed(\"A.B\"))), " +
         "core.print(core.new(core.typeNamed(\"api.data.Item\"), core.named(\"n\", 1))))", "qualified construction targets", true, report);
@@ -746,7 +788,7 @@ fun checkDirect(root: String, cases: String, report: Report) {
                   "core.enum(\"E\", core.field(\"x\", core.Int))", "core.variable(\"x\", core.typeNamed(\"A..B\"))",
                   "core.variable(\"x\", core.typeNamed(\".B\"))", "core.variable(\"x\", core.typeNamed(\"A.\"))",
                   "core.variable(\"x\", core.typeNamed(\"A.if\"))", "core.variable(\"x\", core.typeNamed(\"A.B()\"))",
-                  "core.print(core.new(core.typeNamed(\"await.B\")))", "core.print(core.new(core.Function(result: core.Int)))",
+                  "core.print(core.new(core.Function(result: core.Int)))",
                   "core.variable(\"x\", core.nullable(core.nullable(core.Int)))", "core.print(core.new(core.nullable(core.Int)))",
                   "core.print(core.new(core.typeNamed(\"await\"), 1))", "core.print(core.makeVariant(\"E\", \"if\"))",
                   "core.print(core.copyWith(\"move\", core.fieldValue(\"x\", 1)))", "core.print(core.member(\"p\", \"x.y\"))",
