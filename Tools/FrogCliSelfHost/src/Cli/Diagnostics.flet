@@ -42,9 +42,9 @@ fun repeatStr(unit: String, count: Int): String {
     return parts.join("");
 }
 
-/// The path as a person in the current folder writes it when it is below that folder, else as it is.
-export fun pathFromHere(path: String): String {
-    String here = currentDirectory();
+/// A path below the current folder (or the example's own folder), relative to it.
+export fun pathFromHere(path: String, folder: String? = null): String {
+    String here = folder ?? currentDirectory();
     if (path.length <= here.length + 1 || !path.startsWith(here)) {
         return path;
     }
@@ -80,27 +80,36 @@ export fun printDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool, f
         List<String> noLines = [];
         return printAgentReport(agentDiagnostics(diagnostics), none, noLines, showWarnings, format == "agent-line");
     }
-    List<Diagnostic> shown = hintedDiagnostics(diagnostics);
+    return humanDiagnostics(hintedDiagnostics(diagnostics), showWarnings);
+}
+
+/// Render already hinted diagnostics once, either to the terminal or into an example's report.
+export fun humanDiagnostics(shown: List<Diagnostic>, showWarnings: Bool, lines: List<String>? = null, folder: String? = null): Int {
+    fun say(line: String) {
+        if (lines == null) { cli.eprint(line); } else { (lines as List<String>).add(line); }
+    }
+    // Messages can quote absolute paths, e.g. for missing imports. Leave source and edits verbatim.
+    fun message(text: String): String {
+        if (folder == null) { return text; }
+        String root = folder as String;
+        return text.replace(root + "/", "").replace(root + "\\", "");
+    }
     Map<String, List<String>> fileCache = {};
     var errors = 0;
-    var warnings = 0;
     for (d in shown) {
         String sevStr = str(d.severity);
         Bool isError = sevStr.endsWith("Error");
         if (isError) {
             errors += 1;
-        } else {
-            warnings += 1;
-            if (!showWarnings) {
-                continue;
-            }
+        } else if (!showWarnings) {
+            continue;
         }
         String label = if (isError) "error" else "warning";
-        cli.eprint("${label} ${d.code}: ${d.message}");
+        say("${label} ${d.code}: ${message(d.message)}");
         Int lineNo = d.position.line;
         Int colNo = d.position.column;
         String pad = repeatStr(" ", "${lineNo}".length + 1);
-        cli.eprint("${pad}--> ${pathFromHere(d.filePath)}:${lineNo}:${colNo}");
+        say("${pad}--> ${pathFromHere(d.filePath, folder)}:${lineNo}:${colNo}");
         if (!fileCache.containsKey(d.filePath)) {
             FileText? ft = readAllText(d.filePath);
             if (ft != null) {
@@ -113,21 +122,21 @@ export fun printDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool, f
         List<String> srcLines = fileCache[d.filePath];
         if (lineNo >= 1 && lineNo <= srcLines.length) {
             String srcLine = shownSource(srcLines[lineNo - 1]);
-            cli.eprint("${pad}|");
-            cli.eprint("${lineNo} | ${srcLine}");
+            say("${pad}|");
+            say("${lineNo} | ${srcLine}");
             Int caretPad = min(max(colNo - 1, 0), srcLine.length);
             Int caretLen = min(max(d.span.length, 1), max(1, srcLine.length - caretPad));
-            cli.eprint("${pad}| ${repeatStr(" ", caretPad)}${repeatStr("^", caretLen)}");
+            say("${pad}| ${repeatStr(" ", caretPad)}${repeatStr("^", caretLen)}");
         }
         String? help = d.help;
         if (help != null) {
-            cli.eprint("  = help: ${help}");
+            say("  = help: ${message(help as String)}");
         }
         String? write = d.write;
         if (write != null) {
-            cli.eprint(d.shownWrite("  = write"));
+            say(d.shownWrite("  = write"));
         }
-        cli.eprint("");
+        say("");
     }
     return errors;
 }
