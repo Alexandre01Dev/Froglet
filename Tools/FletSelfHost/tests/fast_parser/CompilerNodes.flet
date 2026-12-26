@@ -18,7 +18,7 @@ import Workbench.TextTools.{splitAt};
 include std.env as env;
 
 // Flags used by compilation that do not occur in properties().
-fun sameFlags(left: SyntaxNode, right: SyntaxNode): Bool {
+export fun sameFlags(left: SyntaxNode, right: SyntaxNode): Bool {
     if (left is ImportDeclarationSyntax imported) {
         var other = right as ImportDeclarationSyntax;
         if (imported.renames.length != other.renames.length) { return false; }
