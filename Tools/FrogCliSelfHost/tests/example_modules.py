@@ -265,17 +265,17 @@ native_system = {"darwin": "macos", "win32": "windows", "linux": "linux"}.get(sy
 platform = create("platform", """include std.platform as platform;
 import choice.{label};
 const selected = when platform { web => "page", _ => "machine" };
-print(platform.name(), platform.target(), platform.isWeb(), label, selected);
-""", native_system + " native false common machine\n")
+print(platform.name(), platform.target(), platform.isWeb(), label, selected, platform.form());
+""", native_system + " native false common machine desktop\n")
 (platform / "choice.flet").write_text('export const label = "common";\n')
 (platform / "choice.web.flet").write_text('export const label = "browser";\n')
 assert check(platform, "passed")["stdout"].startswith(native_system + " native ")
-(platform / "expected.txt").write_text("web web true browser page\n")
+(platform / "expected.txt").write_text("web web true browser page desktop\n")
 result = subprocess.run([frog, "examples", "check", "--target", "web", platform, command_page, "--json"],
                         capture_output=True, text=True, timeout=30, env=env)
 assert result.returncode == 0, result
 ran, skipped = json.loads(result.stdout)["examples"]
-assert ran["tier"] == "vm" and ran["status"] == "passed" and ran["result"]["stdout"] == "web web true browser page\n", ran
+assert ran["tier"] == "vm" and ran["status"] == "passed" and ran["result"]["stdout"] == "web web true browser page desktop\n", ran
 assert skipped["tier"] == "frog" and skipped["status"] == "skipped", skipped
 for flags in [["--target", "web", "--pages"], ["--target", "unknown"]]:
     result = subprocess.run([frog, "examples", "check", platform, *flags], capture_output=True, text=True, timeout=30, env=env)
@@ -285,6 +285,33 @@ result = subprocess.run([frog, "examples", "check", blocked, "--target", "web", 
 blocked_row, = json.loads(result.stdout)["examples"]
 assert result.returncode == 1 and "FLET1725" in blocked_row["result"]["stderr"] and not blocked_row["result"]["stdout"], result
 print("ok   VM platform constants, Web variants, platform branches and host restrictions")
+
+trace = create("trace", """include std.trace as trace;
+fun label(): String { print("label"); return "phase"; }
+trace.mark(label(), "enter");
+trace.frame();
+trace.frame("tick");
+trace.plot("size", 1.0);
+trace.measure("outer", fun() {
+    trace.measure("inner", fun() { print("inner"); return; });
+    print("outer");
+});
+print(trace.report("example"));
+""", "label\ninner\nouter\nfalse\n")
+assert check(trace, "passed")["stdout"] == "label\ninner\nouter\nfalse\n"
+assert not list(trace.glob("*.json"))
+trace_failure = create("trace-failure", """include std.trace as trace;
+try {
+    trace.measure("body", fun() { throw "failure"; });
+} catch (e: Error) { print(e.message); }
+""", "failure\n")
+check(trace_failure, "passed")
+trace_loop = create("trace-loop", """include std.trace as trace;
+trace.measure("loop", fun() { while (true) { trace.mark("again"); } });
+""")
+(trace_loop / "example.json").write_text('{"budget":1000}')
+check(trace_loop, "failed", "FLET5001")
+print("ok   unrecorded trace calls, nested bodies, failures and instruction limits")
 
 # Discovery must not read the unrelated examples, documents or command inputs.
 group = work / "all-pages"

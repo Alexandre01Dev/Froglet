@@ -114,6 +114,14 @@ class ExampleHost : IFletHostModule {
         if (qualifiedName == "std.cli.args") { return 10001; }
         if (qualifiedName == "std.cli.eprint") { return 10002; }
         if (qualifiedName == "nativeplatform.name") { return 10003; }
+        if (qualifiedName == "nativeplatform.form") { return 10004; }
+        // The VM has no recorder. The compiler emits the body of measure
+        // between begin and end, so the body keeps its budget and handlers.
+        // Do not claim a direct measure callback on targets without that lowering.
+        if (qualifiedName == "std.trace.report") { return 10005; }
+        if (qualifiedName == "std.trace.mark" || qualifiedName == "std.trace.frame" ||
+                qualifiedName == "std.trace.plot" || qualifiedName == "std.trace.__measureBegin" ||
+                qualifiedName == "std.trace.__measureEnd") { return 10006; }
         Int id = this.json.resolveFunction(qualifiedName);
         return if (id >= 0) id else this.standard.resolveFunction(qualifiedName);
     }
@@ -123,6 +131,10 @@ class ExampleHost : IFletHostModule {
         // The compiler already selected this platform. Do not query the
         // environment or expose the other native functions to the VM.
         if (id == 10003) { return this.platform; }
+        // A console VM has no touchscreen or browser media queries.
+        if (id == 10004) { return "desktop"; }
+        if (id == 10005) { return false; }
+        if (id == 10006) { return null; }
         if (id == 10002) {
             String text = vm.toDisplayString(arguments[0]);
             if (vm.abortError == null) { this.errors.write(text + "\n"); }

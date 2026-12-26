@@ -217,6 +217,11 @@ host restrictions. This command does not start a browser or provide DOM
 services. It skips command examples. Use `--pages` separately to compile
 companion pages without executing either entry.
 
+The console VM uses the desktop form factor and has no trace recorder.
+Trace annotations still evaluate their arguments, `trace.report` returns
+`false`, and compiler-lowered `trace.measure` bodies execute with the same
+instruction limit and error handling as the surrounding program.
+
 An expected compiler report includes the diagnostics in order, source
 locations, underlines, hints and summary. `result.stderr` always shows
 the isolated run. The checker also recognizes two complete transcripts:
