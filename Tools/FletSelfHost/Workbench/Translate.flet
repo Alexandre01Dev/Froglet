@@ -237,10 +237,20 @@ class Writer {
             List<CoreTerm>? values = labels.get(label);
             if (values == null) { return this.refuse(value, "no argument for group label '${label}'"); }
             if (repeat.unbounded) {
-                if (position.item is RepeatExpression) {
-                    return this.refuse(value, "cannot split '${label}' across iterations of a repeated group");
+                if (label == first && position.item is RepeatExpression) {
+                    return this.refuse(value, "cannot split '${label}' without a fixed first position");
                 }
-                if (label != first && values.length != slots[first].length) {
+                if (position.item is RepeatExpression inner) {
+                    // The first position fixes the iteration count. A single
+                    // iteration takes the whole slot. Otherwise a + must take
+                    // one per iteration, a ? must be present in all or none,
+                    // and a * is unambiguous only when empty.
+                    Int count = slots[first].length;
+                    Int size = values.length;
+                    Bool unique = if (count == 1) size >= inner.minimum && (inner.unbounded || size <= 1)
+                        else size == inner.minimum * count || (!inner.unbounded && size == count);
+                    if (!unique) { return this.refuse(value, "cannot split '${label}' across ${count} iterations of a repeated group"); }
+                } else if (label != first && values.length != slots[first].length) {
                     List<CoreTerm> earlier = slots[first];
                     CoreTerm unmatched = if (values.length > earlier.length) values[earlier.length] else earlier[values.length];
                     return this.refuse(unmatched, "group labels '${first}' and '${label}' have different lengths (${earlier.length} and ${values.length})");
@@ -254,12 +264,15 @@ class Writer {
             // A present optional group consumes whole slots, each with its own cardinality.
             return empty || (this.body(repeat.item, value, slots, table, op) && slots.length == 0);
         }
-        // Each iteration must consume exactly one element of each slot, in order.
+        // The checks above prove where each slot starts and ends.
         List<CoreTerm> anchors = slots[first];
         if (anchors.length < repeat.minimum) { return this.refuse(value, "missing required group '${first}'"); }
         for (i in 0..anchors.length) {
             Map<String, List<CoreTerm>> one = {};
-            for (position in found) { one[position.label] = [slots[position.label][i]]; }
+            for (position in found) {
+                List<CoreTerm> items = slots[position.label];
+                one[position.label] = if (anchors.length == 1 || items.length == 0) items else [items[i]];
+            }
             Int before = this.pieces.length;
             if (!this.body(repeat.item, anchors[i], one, table, op) || one.length != 0) { return false; }
             if (anchors[i].leading != null && before < this.pieces.length) { this.pieces[before].leading = anchors[i].leading; }
