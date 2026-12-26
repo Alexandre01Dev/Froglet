@@ -39,6 +39,7 @@ export fun runPorted(args: CliArguments, runHere: fun(List<String>): Int): Int? 
             return grammarDoc(args);
         }
         if (args.hasFlag("examples")) { return sayUsage("doc", "--examples needs a .fgram file"); }
+        if (args.hasFlag("run-outputs")) { return sayUsage("doc", "--run-outputs needs a .fgram file"); }
         if (args.positionals.length > 0 && isBundledName(args.positionals[0])) {
             // The page of the AI folder first, which lists the members (frog doc std.math); the package's card without one.
             LookupAnswer page = lookupDoc(args.positionals.join(" "), args.hasFlag("all"));

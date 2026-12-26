@@ -1,5 +1,7 @@
-// `frog doc language.fgram`: check examples without module resolution, project extensions or execution.
+// `frog doc language.fgram`: no module resolution or project extensions. Execution requires --run-outputs.
+import Bytecode.BytecodeModule.{BytecodeModule};
 import Cli.DefaultHostSurface.{defaultHostSurfaceText};
+import Cli.GrammarOutput.{GrammarOutput};
 import Compilation.BytecodeCompiler.{BytecodeCompiler, FletCompilationResult};
 import Compilation.SourceModuleGraph.{SourceModule, SourceModuleGraph};
 import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
@@ -26,6 +28,7 @@ import Workbench.WorkbenchParser.{CstNode, CstElement, WorkbenchParser};
 /// `examples.checkComment(comment, file, line)` checks the fenced examples above a declaration on `line`.
 export class GrammarExamples {
     var language: LanguageDeclaration;
+    var runOutputs: Bool;
     var host: FletHost? = null;
     var compiled: Int = 0;
     var syntaxChecked: Int = 0;
@@ -33,8 +36,9 @@ export class GrammarExamples {
     var samples: Map<String, String> = {};
     var problem: String = "";
 
-    init(language: LanguageDeclaration) {
+    init(language: LanguageDeclaration, runOutputs: Bool = false) {
         this.language = language;
+        this.runOutputs = runOutputs;
     }
 
     fun checkComment(comment: String, file: String, line: Int) {
@@ -168,7 +172,15 @@ export class GrammarExamples {
         }
         if (made.module == null) { return place + "the lowered example did not compile"; }
         if (expected != null) {
-            String? actual = constantOutput(tree);
+            String? actual = null;
+            if (this.runOutputs) {
+                GrammarOutput output = GrammarOutput();
+                String problem = output.run(made.module as BytecodeModule, this.host as FletHost, expected.length);
+                if (problem != "") { return place + problem; }
+                actual = output.lines.join("");
+            } else {
+                actual = constantOutput(tree);
+            }
             if (actual == null) { return place + "cannot verify output without execution; use only print of constant strings, booleans or small integers"; }
             if (actual != expected) { return place + "output mismatch: expected ${jsonQuoted(expected)}, got ${jsonQuoted(actual)}"; }
             this.compared += 1;
