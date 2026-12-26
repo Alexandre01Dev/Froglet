@@ -328,6 +328,10 @@ export class FletVirtualMachine {
     /// The fields each class's new objects start with (objectTemplateStart): templateStarts by class id gives where its
     /// fields begin in the four template lists, -1 not built yet, -2 none (a field defaults to a collection).
     var templateStarts: List<Int> = [];
+    // Type plan indices belong to a machine, while class definitions can be
+    // shared by multiple machines. Keep only the most recent field contract.
+    var lastStoreType: String? = null;
+    var lastStorePlan: Int = 0;
     var templateKinds: List<Int> = [];
     var templateInts: List<Int> = [];
     var templateFloats: List<Float> = [];
@@ -495,8 +499,10 @@ export class FletVirtualMachine {
         this.host = host;
         this.instructionBudget = -1;
         this.strNativeIndex = -1;
-        this.ensureStackLength(4096);
-        this.ensureFrameCapacity(512);
+        // Start with one operand block. Deep calls and translated functions
+        // extend the same lists before using their extra slots.
+        this.ensureStackLength(256);
+        this.ensureFrameCapacity(64);
         // Pre-unpack constants.
         for (c in module.constants) {
             if (c == null) {
@@ -1608,6 +1614,10 @@ export class FletVirtualMachine {
             if (this.stackRefs[sp - 2] is FletObject obj) {
                 Int rk = this.opFieldKind[ip];
                 Int lk = this.stackKinds[sp - 1];
+                if (rk == -1 && obj.classDefinition.id == operand2 && operand >= 0 &&
+                        operand < obj.fieldKinds.length && operand < obj.classDefinition.fields.length) {
+                    return this.storePlannedField(obj, operand, true, sp);
+                }
                 if (obj.classDefinition.id == operand2 && operand >= 0 && operand < obj.fieldKinds.length && rk >= 1) {
                     var kindOk = false;
                     if (rk <= 3) {
@@ -2206,6 +2216,41 @@ export class FletVirtualMachine {
         return false;
     }
 
+    // Only ordinary values are eligible. On a type mismatch the stack and
+    // field are unchanged, so the bytecode instruction reports its own error.
+    // stackAccepts may widen an accepted integer; copy the resulting slot.
+    fun storePlannedField(obj: FletObject, fieldSlot: Int, preserve: Bool, sp: Int): Int {
+        // The slow handler synchronizes the source span for a debugger
+        // stopping at the following instruction.
+        if (this.debugHook != null || this.instructionBudget >= 0 || this.stackKinds[sp - 1] > 4) { return -1; }
+        FletField field = obj.classDefinition.fields[fieldSlot];
+        String? declared = field.typeName;
+        if (field.isConst || declared == null) { return -1; }
+        String contract = field.runtimeTypeName ?? declared;
+        if (this.lastStoreType != contract) {
+            this.lastStorePlan = this.typeSlotOf(contract);
+            this.lastStoreType = contract;
+        }
+        if (!this.stackAccepts(sp - 1, this.lastStorePlan)) { return -1; }
+        Int kind = this.stackKinds[sp - 1];
+        if (kind == 4) {
+            obj.fieldRefs[fieldSlot] = this.stackRefs[sp - 1];
+        } else {
+            if (obj.fieldKinds[fieldSlot] == 4) { obj.fieldRefs[fieldSlot] = null; }
+            if (kind == 3) { obj.fieldFloats[fieldSlot] = this.stackFloats[sp - 1]; }
+            else if (kind != 0) { obj.fieldInts[fieldSlot] = this.stackInts[sp - 1]; }
+        }
+        obj.fieldKinds[fieldSlot] = kind;
+        if (preserve) { this.copyStackSlot(sp - 2, sp - 1); }
+        else {
+            this.stackRefs[sp - 2] = null;
+            this.stackKinds[sp - 2] = 0;
+        }
+        if (kind == 4) { this.stackRefs[sp - 1] = null; }
+        this.stackKinds[sp - 1] = 0;
+        return if (preserve) sp - 1 else sp - 2;
+    }
+
     fun tryFastStoreRef(preserve: Bool, sp: Int): Int {
         if (sp < 2) {
             return -1;
@@ -2234,6 +2279,9 @@ export class FletVirtualMachine {
                 Int slot = this.stackInts[sp - 2];
                 if (slot >= 0 && slot < obj.classDefinition.fieldExpectedKinds.length && slot < obj.fieldKinds.length) {
                     Int ek = obj.classDefinition.fieldExpectedKinds[slot];
+                    if (ek == -1 && slot < obj.classDefinition.fields.length) {
+                        return this.storePlannedField(obj, slot, preserve, sp);
+                    }
                     Int vk = this.stackKinds[sp - 1];
                     var kindOk = false;
                     if (ek >= 1 && ek <= 3) {
