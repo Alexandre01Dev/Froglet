@@ -371,16 +371,16 @@ class Frames {
     /// The loops over a collection while which nothing changes any: they need not look at its version, and a list that no
     /// other loop goes through needs none (Kinds.cellWatched).
     fun findStillLoops() {
-        this.stillIn(0, this.kinds.topEnd());
+        this.stillIn(0, this.kinds.topEnd(), -1);
         for (f in 0..this.module.functions.length) {
             if (this.kinds.reached[f]) {
-                this.stillIn(this.module.functions[f].entryPoint, this.ends[f]);
+                this.stillIn(this.module.functions[f].entryPoint, this.ends[f], f);
             }
         }
     }
 
     /// The same of the loops of the code in [start, end).
-    fun stillIn(start: Int, end: Int) {
+    fun stillIn(start: Int, end: Int, f: Int) {
         List<Int> ops = this.module.ops;
         List<Int> loops = [];
         List<Int> jumps = [];
@@ -405,6 +405,10 @@ class Frames {
             before.add(count);
         }
         for (at in loops) {
+            if (f >= 0 && at >= start + 6 && ops[at - 6] == 41 && this.copyRead(f, at - 6, jumps)) {
+                // CreateList: the writer can read the original in place of the copy (FullWriter.emitCode).
+                this.kinds.flags[at - 6] += 8;
+            }
             Int last = this.loopEnd(at, start, end, jumps);
             if (last < 0 || before[last + 1 - start] != before[at - start]) {
                 this.kinds.watch(this.kinds.lists[at]);
@@ -422,6 +426,162 @@ class Frames {
                 this.kinds.watch(this.kinds.lists[ip]);
             }
         }
+    }
+
+    /// An empty typed list, filled by a whole iteration in order. Only the two jumps of this loop may
+    /// enter it or its reads. The five slots belong to it alone, including on a later trip around an outer loop.
+    fun copyRead(f: Int, at: Int, jumps: List<Int>): Bool {
+        Module m = this.module;
+        CodeRegion region = this.kinds.regionOf(f);
+        List<Int> a = m.operands;
+        List<Int> ops = m.ops;
+        if (this.kinds.foreign || m.externs.length > 0 || at + 32 >= region.end || a[at] != 0 ||
+                ops[at + 23] != 55 || this.kinds.flags[at + 1] != 1 || this.kinds.stackFacts.containsKey(at + 10)) {
+            return false;
+        }
+        Int tmp = a[at + 2];
+        Int source = a[at + 3];
+        if (tmp < region.parameters || tmp > m.functions[f].localCount - 5 || tmp > region.cells.length - 5 ||
+                source < 0 || source >= tmp || region.cells[source] >= 0) {
+            return false;
+        }
+        for (slot in tmp..tmp + 5) {
+            if (region.cells[slot] >= 0) {
+                return false;
+            }
+        }
+        Int list = tmp + 1;
+        Int version = tmp + 2;
+        Int index = tmp + 3;
+        Int item = tmp + 4;
+        List<Int> code = [
+            41, 13, 4, 3, 4, 3, 46, 4, 0, 4, // 0: [], source, version, index = 0
+            3, 3, 3, 47, 26, 32,             // 10: index < count, else exit at 30
+            3, 3, 3, 48, 4, 3, 3, 55, 57,    // 16: item = list[index], tmp.add(item)
+            3, 0, 17, 4, 31];                // 25: index += 1, back to 10
+        List<Int> args = [0, a[at + 1], tmp, source, list, list, 0, version, a[at + 8], index,
+            index, list, version, 0, 0, at + 30, list, index, version, 0, item, tmp, item, a[at + 23],
+            0, index, a[at + 26], 0, index, at + 10];
+        for (i in 0..code.length) {
+            Int ip = at + i;
+            if (ops[ip] != code[i] || a[ip] != args[i] || (i != 0 && m.operands2[ip] != (if (i == 23) 1 else 0)) ||
+                    this.kinds.kinds[ip] == 0 || m.given.containsKey(ip)) {
+                return false;
+            }
+            if ((code[i] == 0 || code[i] == 13 || code[i] == 55) && (a[ip] < 0 || a[ip] >= m.constants.length)) {
+                return false;
+            }
+        }
+        Constant zero = m.constants[a[at + 8]];
+        Constant one = m.constants[a[at + 26]];
+        Constant add = m.constants[a[at + 23]];
+        if (zero.kind != 3 || zero.intValue != 0 || one.kind != 3 || one.intValue != 1 || add.kind != 5 || add.text != "add" ||
+                !this.copyTypes(at, m.constants[a[at + 1]])) {
+            return false;
+        }
+        var last = -1;
+        for (ip in region.start..region.end) {
+            if ((ip < at || ip >= at + 30) && (ops[ip] == 3 || ops[ip] == 4 || ops[ip] == 5 || ops[ip] == 65) &&
+                    a[ip] >= tmp && a[ip] <= item) {
+                if (ip < at || ops[ip] != 3 || a[ip] != tmp) {
+                    return false;
+                }
+                last = ip;
+            }
+        }
+        if (last < 0) {
+            return false;
+        }
+        Int end = this.copyReads(at, tmp, last, region);
+        if (end < 0) {
+            return false;
+        }
+        for (jump in jumps) {
+            if (jump != at + 15 && jump != at + 29 && a[jump] > at && a[jump] < end) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// The two lists have exactly the same representation and a known element type. A struct may have to
+    /// be copied; a List check alone says nothing about its elements.
+    fun copyTypes(at: Int, type: Constant): Bool {
+        Kinds k = this.kinds;
+        Int original = k.wholes[at + 3];
+        Int copy = k.wholes[at];
+        if (type.kind != 5 || original % 64 != 5 || original < 64 || copy % 64 != 5 || copy < 64 ||
+                k.typed(original) < 64 || k.typed(original) != k.typed(copy)) {
+            return false;
+        }
+        // Keep the class index: typed() erases it for objects. Only the width hint of this
+        // exact scalar type (FletListForms), or no hint, may accompany CreateList.
+        Int element = k.cellFact[k.find(original / 64 - 1)];
+        Int hint = this.module.operands2[at];
+        Int base = element % 64;
+        if (hint != 0 && hint != (if (base == 2) 1 else if (base == 3) 9 else if (base == 1) 10 else 0)) {
+            return false;
+        }
+        if (element != k.cellFact[k.find(copy / 64 - 1)] || element != k.wholes[at + 19] ||
+                element != k.wholes[at + 22] || k.lists[at + 23] < 0) {
+            return false;
+        }
+        if (base == 9) {
+            Int id = element / 64 - 1;
+            if (id < 0 || id >= this.module.classes.length || k.first[id] < 0 || k.first[id] != k.last[id]) {
+                return false;
+            }
+            ClassDef c = this.module.classes[id];
+            return c.id == id && !c.isStruct && !c.isInterface && !c.isAbstract && !c.isError && type.text == "List<${c.name}>";
+        }
+        return (base == 2 && type.text == "List<Int>") || (base == 1 && type.text == "List<Bool>") ||
+            (base == 3 && type.text == "List<Float>") || (base == 6 && type.text == "List<String>");
+    }
+
+    /// Only plain loads and the copy's own indexed reads up to the last one: even a call in the
+    /// index could change the source through an alias. Leave GetIndex itself and its failure site intact.
+    fun copyReads(at: Int, tmp: Int, last: Int, region: CodeRegion): Int {
+        Module m = this.module;
+        List<Int> ops = m.ops;
+        List<Int> a = m.operands;
+        var ip = at + 30;
+        while (ip <= last) {
+            if (!this.plainLoad(ip, region)) {
+                return -1;
+            }
+            if (ops[ip] == 3 && a[ip] == tmp) {
+                if (ip + 2 >= region.end || this.kinds.typed(this.kinds.wholes[ip]) != this.kinds.typed(this.kinds.wholes[at])) {
+                    return -1;
+                }
+                ip += 1;
+                if (!this.plainLoad(ip, region) || (ops[ip] == 3 && a[ip] == tmp) || this.kinds.wholes[ip] % 64 != 2) {
+                    return -1;
+                }
+                ip += 1;
+                if (ops[ip] == 22) {
+                    ip += 1;
+                }
+                if (ip >= region.end || ops[ip] != 43 || this.kinds.wholes[ip - 1] % 64 != 2 ||
+                        this.kinds.wholes[ip] != this.kinds.wholes[at + 19]) {
+                    return -1;
+                }
+            }
+            ip += 1;
+        }
+        for (i in at + 30..ip) {
+            if (this.kinds.kinds[i] == 0 || m.operands2[i] != 0 || m.given.containsKey(i) ||
+                    ((ops[i] == 22 || ops[i] == 43) && a[i] != 0)) {
+                return -1;
+            }
+        }
+        return ip;
+    }
+
+    fun plainLoad(ip: Int, region: CodeRegion): Bool {
+        Int op = this.module.ops[ip];
+        Int a = this.module.operands[ip];
+        return a >= 0 && ((op == 0 && a < this.module.constants.length) ||
+            (op == 3 && a < region.cells.length && region.cells[a] < 0));
     }
 
     /// Whether instruction `ip` looks at the version that local `version` holds.
