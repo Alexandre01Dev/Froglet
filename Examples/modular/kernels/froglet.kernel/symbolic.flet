@@ -1,0 +1,39 @@
+/// An unevaluated expression, for example `add(variable("x"), number(1))`.
+export enum Term {
+    Number(Int),
+    Variable(String),
+    Sum(Term, Term),
+    Product(Term, Term)
+}
+
+/// A literal, such as `number(2)`.
+export fun number(value: Int): Term { return Term.Number(value); }
+
+/// A name to look up later: `variable("x")`.
+export fun variable(name: String): Term { return Term.Variable(name); }
+
+/// Preserve both operands: `add(variable("x"), number(1))`.
+export fun add(left: Term, right: Term): Term { return Term.Sum(left, right); }
+
+/// Preserve both factors: `multiply(number(2), variable("x"))`.
+export fun multiply(left: Term, right: Term): Term { return Term.Product(left, right); }
+
+/// Show the grouping: `render(add(variable("x"), number(1)))` gives `(x + 1)`.
+export fun render(term: Term): String {
+    return match (term) {
+        Term.Number(n) => str(n),
+        Term.Variable(name) => name,
+        Term.Sum(a, b) => "(" + render(a) + " + " + render(b) + ")",
+        Term.Product(a, b) => "(" + render(a) + " * " + render(b) + ")"
+    };
+}
+
+/// Substitute values without changing the tree: `evaluate(variable("x"), {"x": 14})`.
+export fun evaluate(term: Term, values: Map<String, Int>): Int {
+    return match (term) {
+        Term.Number(n) => n,
+        Term.Variable(name) => values.get(name) ?? throw Error("MissingVariable", "No value for " + name),
+        Term.Sum(a, b) => evaluate(a, values) + evaluate(b, values),
+        Term.Product(a, b) => evaluate(a, values) * evaluate(b, values)
+    };
+}

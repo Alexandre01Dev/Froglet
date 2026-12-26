@@ -1,5 +1,8 @@
+include "math.algebra" as formulas;
+include "math.classe" as classroom;
 include "math.minigo" as go;
 include "math.minic" as c;
+include "froglet.kernel/symbolic.flet" as algebra;
 include "froglet.kernel/slice.flet" as views;
 include "froglet.kernel/int32.flet" as words;
 include std.json as json;
@@ -8,11 +11,36 @@ fun testLocalAddition() {
     Int maximum = 2147483647;
     assert(go.increment(maximum) == 2147483648, "wide addition");
     assert(c.increment(maximum) == -2147483648, "signed wrap");
+    assert(classroom.suivant(maximum) == 100, "classroom limit");
     assert(c.increment(4294967295) == 0, "wide argument");
     assert(words.add(-2147483648, -1) == maximum, "negative wrap");
     assert(words.add(9223372036854775807, 1) == 0, "reduce before host addition");
     assert(maximum + 1 == 2147483648, "Froglet addition after mini-C");
     assert(json.parse("2147483648").int == maximum + 1, "std.json keeps wide integers");
+}
+
+fun testClassroomScores() {
+    assert(classroom.suivant(0) == 1, "ordinary addition below the limit");
+    assert(classroom.bonus(92) == 99, "two additions below the limit");
+    assert(classroom.bonus(93) == 100, "reach the limit exactly");
+    assert(classroom.bonus(94) == 100, "the second addition saturates");
+    assert(classroom.suivant(9223372036854775807) == 100, "cap before overflowing");
+    var code = "";
+    try { var score = classroom.suivant(-1); } catch (e: Error) { code = e.code; }
+    assert(code == "NegativeScore", "scores are nonnegative");
+}
+
+fun testSymbolicTerms() {
+    var linear = formulas.linear();
+    assert(algebra.render(linear) == "(x + (2 * x))", "multiplication binds before addition");
+    assert(algebra.evaluate(linear, {"x": 14}) == 42, "substitute x");
+    assert(algebra.evaluate(linear, {"x": 50}) == 150, "reuse the tree above the classroom limit");
+    var shifted = formulas.shifted();
+    assert(algebra.render(shifted) == "((x + 1) * (-1 * y))", "grouping and composed negation");
+    assert(algebra.evaluate(shifted, {"x": 6, "y": 2}) == -14, "two different names");
+    var code = "";
+    try { var value = algebra.evaluate(shifted, {"x": 6}); } catch (e: Error) { code = e.code; }
+    assert(code == "MissingVariable", "a missing binding must not silently become zero");
 }
 
 fun testPointerAndJump() {

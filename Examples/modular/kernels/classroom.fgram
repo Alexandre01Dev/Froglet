@@ -1,0 +1,19 @@
+language classroom { start = File }
+include "froglet.kernel/sum.fgram"
+include "froglet.kernel/capped.fgram"
+
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "fonction" "de" "renvoie" "fin"
+    token ID = /[a-zA-Z][a-zA-Z0-9_]*/ as variable
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = functions:Function+ EOF
+    Function = "fonction" name:ID "de" arg:ID "renvoie" value:Sum "fin"
+    Atom = NUMBER / ID
+}
+lower {
+    File = core.module(functions)
+    Function = core.export(core.function(name, core.parameter(arg, core.Int), core.Int, core.return(value)))
+}

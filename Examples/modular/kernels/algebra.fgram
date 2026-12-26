@@ -1,0 +1,29 @@
+language algebra { start = File }
+include "froglet.kernel/sum.fgram"
+include "froglet.kernel/symbolic.fgram"
+
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "=" ";" "(" ")" "*" "-"
+    token ID = /[a-zA-Z][a-zA-Z0-9_]*/ as variable
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = formulas:Formula+ EOF
+    Formula = name:ID "=" value:Sum ";"
+    Factor = Number / Variable / Group
+    Number = value:NUMBER
+    Variable = name:ID
+    Group = "(" value:Sum ")"
+}
+operators Atom over Factor {
+    left "*" = kernel.multiply(left, right)
+    prefix "-" = kernel.negate(value)
+}
+lower {
+    File = core.module(formulas)
+    Formula = core.export(core.function(name, body: core.return(value)))
+    Number = kernel.number(value)
+    Variable = kernel.variable(name)
+    Group = "{value}"
+}

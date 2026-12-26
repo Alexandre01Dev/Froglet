@@ -3,5 +3,7 @@ project kernels {
     languages {
         minic = "minic.fgram"
         minigo = "minigo.fgram"
+        classe = "classroom.fgram"
+        algebra = "algebra.fgram"
     }
 }

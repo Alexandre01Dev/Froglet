@@ -1,0 +1,8 @@
+operations kernel {
+    number(value: Expression): Expression = from "symbolic.flet"
+    variable(name: Text): Expression = from "symbolic.flet"
+    add(left: Expression, right: Expression): Expression = from "symbolic.flet"
+    multiply(left: Expression, right: Expression): Expression = from "symbolic.flet"
+    /// Represent -x as a product using the same two constructors as -1 * x.
+    negate(value: Expression): Expression = kernel.multiply(kernel.number(core.negate(1)), value)
+}

@@ -1,10 +1,18 @@
 include "math.minic" as c;
 include "math.minigo" as go;
+include "math.classe" as classroom;
+include "math.algebra" as formulas;
+include "froglet.kernel/symbolic.flet" as algebra;
 include std.json as json;
 
 Int maximum = 2147483647;
 print(c.increment(maximum));
 print(go.increment(maximum));
+print(classroom.suivant(maximum));
+var expression = formulas.linear();
+print(algebra.render(expression));
+print(algebra.evaluate(expression, {"x": 14}));
+print(maximum + 1);
 print(json.parse("2147483648").int);
 print(c.count(40));
 print(go.shared(41));

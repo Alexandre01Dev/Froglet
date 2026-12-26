@@ -1,0 +1,7 @@
+fonction suivant de nombre
+    renvoie nombre + 1
+fin
+
+fonction bonus de points
+    renvoie points + 5 + 2
+fin

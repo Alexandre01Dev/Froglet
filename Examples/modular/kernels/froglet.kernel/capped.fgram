@@ -1,0 +1,4 @@
+operations kernel {
+    /// Keep a classroom score within the local limit.
+    add(left: Expression, right: Expression): Expression = from "capped.flet"
+}

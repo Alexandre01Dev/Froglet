@@ -1,0 +1,8 @@
+const limit = 100;
+
+/// Add nonnegative scores without overflowing the host integer: `add(99, 5)` gives 100.
+export fun add(left: Int, right: Int): Int {
+    if (left < 0 || right < 0) { throw Error("NegativeScore", "Scores must be nonnegative"); }
+    if (left >= limit || right >= limit - left) { return limit; }
+    return left + right;
+}
