@@ -18,3 +18,6 @@ and names the missing function and platform.
 For static tools, `frog doc notice.fgram --json` lists the three declarations.
 The [target query](../kernels/froglet.kernel/TARGETS.md) uses the explicit
 file header to identify the fallback. It never loads `channels.flet`.
+
+[Kernel interop](../kernel-interop/README.md) uses the same mechanism to
+call Rust, TypeScript and Java for one operation.

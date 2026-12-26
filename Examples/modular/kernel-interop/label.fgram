@@ -1,0 +1,19 @@
+language label {
+    forms = module
+    start = File
+}
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    token NUMBER = /[0-9]+/ numeric
+    keywords "label"
+}
+rules {
+    File = "label" id:NUMBER EOF
+}
+operations label {
+    /// Format an identifier with the service available on the current target.
+    format(id: Expression): Expression = from "services.flet"
+}
+lower {
+    File = core.module(core.print(label.format(core.number(id))))
+}

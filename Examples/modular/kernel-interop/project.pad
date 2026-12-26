@@ -1,0 +1,4 @@
+project labels {
+    include std
+    languages { label = "label.fgram" }
+}

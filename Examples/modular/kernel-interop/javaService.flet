@@ -1,0 +1,6 @@
+target jvm
+interop java
+
+extern "java:java.lang.Long" fun hex(id: Int): String as "toHexString(J)Ljava/lang/String;"
+
+export fun javaLabel(id: Int): String { return "Java: ${hex(id)}"; }

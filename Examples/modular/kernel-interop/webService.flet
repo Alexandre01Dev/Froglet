@@ -1,0 +1,6 @@
+target web
+using interop.typescript;
+
+import browser.{makeLabel}
+
+export fun browserLabel(id: Int): String { return makeLabel(str(id)); }
