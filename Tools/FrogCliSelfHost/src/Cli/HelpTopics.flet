@@ -800,6 +800,7 @@ fun helpBesides(name: String): List<String> {
     if (name == "bench") {
         return ["bench <file> [--vs file]... [--exe path]... [--entry fn] [--runs N] [--warmup N] [--memory] [--json] [-- args...]",
             "Build once, warm up, then time fresh processes in rotating order. All stdout must agree.",
+            "--gc reference|auto|static   repeat to compare native graph policies on each .flet source.",
             "Use trusted programs only. Sources: .flet, .c, .cpp, .rs and .go. --exe runs a local executable.",
             "--entry selects the entry function for all Froglet sources. On Windows use --exe only.",
             "Default: 7 samples after 1 warm-up. The first file is the reference. Build times are separate.",
@@ -829,6 +830,7 @@ fun helpBesides(name: String): List<String> {
     }
     if (name == "build") {
         return ["--native [file]       a standalone executable (--dev: built faster; --chunks <n>; --keep-ir; --clang)",
+            "--gc reference|auto|static  debug native graph elimination; static requires proof on the ordinary path.",
             "--bytecode [file]     a .fletbc file; --target web --keep-all: a page with nothing cut",
             "--lib --for <language>  the C library and a package of that language (python, java, csharp, javascript, go, swift…; several",
             "                      with commas, or all); --python: the same for Python. Docs/froglet/libraries.md",

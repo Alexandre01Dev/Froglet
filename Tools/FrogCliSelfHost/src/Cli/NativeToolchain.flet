@@ -2268,6 +2268,10 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     Bool linksItself = cache.writer != "" && isWindowsHost();
     Bool workers = usesWorkers(mod);
     mod.directMemoryState = !workers && cache.writer == "" && !factsChecked();
+    if (mod.graphMode == "static" && (!mod.directMemoryState || mod.functions.length > chunksPerUnit)) {
+        cli.eprint("error: --gc static requires one unchecked native clang unit without workers.");
+        return false;
+    }
     mod.checkedVectorAdds = false;
     mod.directByteReads = false;
     mod.directUtf8 = false;
@@ -2305,6 +2309,10 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         String llPath = combine(workDir, "module.ll");
         String objPath = combine(workDir, "module.o");
         String ir = emitFullModule(mod, entryFuncName, false, factsChecked(), collector, isWindowsHost());
+        if (mod.graphMode == "static" && mod.graphProblem != "") {
+            cli.eprint("error: --gc static cannot prove this program: ${mod.graphProblem}. Use --gc auto.");
+            return false;
+        }
         if (mod.shims.length > 0) {
             calledShims = shimsOfText(ir);
         }

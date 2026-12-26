@@ -436,6 +436,9 @@ export class Module {
     var resultsNamed: Bool = false;
     /// The standalone driver links the non-thread-local allocation controls.
     var directMemoryState: Bool = false;
+    /// Native build policy only. The bytecode never grants a lifetime proof.
+    var graphMode: String = "auto";
+    var graphProblem: String = "";
     /// Only enabled for a whole module on a verified target with 128-bit SIMD.
     var checkedVectorAdds: Bool = false;
     /// The standalone target passes and returns FrogletValue as two 64-bit words.

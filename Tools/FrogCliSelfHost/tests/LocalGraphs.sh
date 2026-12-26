@@ -164,4 +164,75 @@ FLET
 build "$d/handled.flet" handled
 check handled 0
 test "$("$d/handled")" = $'FLET2003\nfinally\nFLET2012'
+
+# The runtime interprets a name like Number before class-name equality.
+cat > "$d/cast.flet" <<'FLET'
+class Number { var peer: Number? = null; }
+fun probe(): Int {
+    var a = Number();
+    var temp = 0;
+    temp = a;
+    var b = temp as Number;
+    a.peer = b;
+    return 17;
+}
+print(probe());
+FLET
+cat > "$d/typed.flet" <<'FLET'
+class Number { var peer: Number? = null; }
+fun probe(x: Int): Int {
+    Number a = Number();
+    a.peer = a;
+    return x + 1;
+}
+print(probe(9223372036854775807));
+FLET
+for case in cast typed; do
+    build "$d/$case.flet" "$case"
+    check "$case" 0
+    if "$d/$case" > "$d/out" 2> "$d/err"; then exit 1; fi
+    test ! -s "$d/out"
+    if [ "$case" = cast ]; then grep -q FLET2012 "$d/err"; else grep -q FLET2005 "$d/err"; fi
+done
+
+# Reference and static must not share a build cache entry. Both produce
+# the same values. A retained result at even one other site defeats proof.
+graphs="$root/Docs/benchmarks/graphs"
+cp "$graphs/local.flet" "$d/pair.flet"
+for case in reference static; do
+    "$frog" build --native --gc "$case" --release --keep-ir "$d/pair.flet" -o "$d/$case"
+    test "$("$d/$case")" = '1074203578281370'
+    python3 - "$d" "$case" <<'PY'
+from pathlib import Path
+import re,sys
+ir,=Path(sys.argv[1]).glob('.frog/cache/selfhost-rt/work_pair-*/module.ll')
+t=ir.read_text()
+fast=re.search(r'^define [^\n]*i64 @flcall_flet_fn_1\([^\n]*\n(.*?)^}',t,re.M|re.S)[1]
+assert ('@flcall_flet_fn_0(' in fast)==(sys.argv[2]=='reference')
+assert ('label %unlimited' in fast)==(sys.argv[2]=='static')
+PY
+done
+"$frog" build --native --gc static "$source" -o "$d/proved"
+test "$("$d/proved")" = $'42\n31'
+cp "$d/pair.flet" "$d/kept.flet"
+echo 'var kept = pair(7, 9); print(kept.value);' >> "$d/kept.flet"
+for name in kept outside observed typed cast; do
+    if "$frog" build --native --gc static "$d/$name.flet" -o "$d/refused" 2>"$d/problem"; then exit 1; fi
+    grep -q -- '--gc static' "$d/problem"
+    test ! -f "$d/refused"
+done
+for args in '--native --gc off' '--native --gc auto --gc static' '--bytecode --gc static' '--native --gc static --chunks 1'; do
+    if "$frog" build $args "$d/pair.flet" -o "$d/refused" 2>"$d/problem"; then exit 1; fi
+    grep -q -- '--gc' "$d/problem"
+done
+"$frog" build --native --gc auto "$d/kept.flet" -o "$d/retained"
+test "$("$d/retained")" = $'1074203578281370\n9'
+for name in shared single; do
+    build "$graphs/$name.flet" "$name"
+    test "$("$d/$name")" = '35314902551300'
+done
+sed '/^class Node/,$d' "$graphs/single.flet" > "$d/withdraw.flet"
+cat "$root/Tools/FrogCliSelfHost/tests/graph_withdraw.flet" >> "$d/withdraw.flet"
+build "$d/withdraw.flet" withdraw
+test "$("$d/withdraw")" = 'ok'
 echo 'ok   local graphs, grammar lowering, aliases, escape, checked arithmetic, observers, limits and errors'

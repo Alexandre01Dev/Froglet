@@ -1038,12 +1038,22 @@ fun buildScreens(args: CliArguments, input: String): Int {
 
 fun cmdBuild(args: CliArguments): Int {
     if (!knowsTarget(args)) { return sayUsage("build", Refused.message); }
+    if (args.getValue("gc") != null) {
+        if (args.getValues("gc").length != 1 || !["auto", "reference", "static"].contains(args.getValue("gc") ?? "")) {
+            return sayUsage("build", "--gc requires exactly one of auto, reference or static.");
+        }
+        if (!args.hasFlag("native") || args.hasFlag("lib") || args.hasFlag("bytecode") ||
+                args.getValue("target") != null || args.getValue("for") != null || args.hasFlag("java") || args.hasFlag("python")) {
+            return sayUsage("build", "--gc requires a standalone --native executable.");
+        }
+    }
     // Everything the build reads from here on is recorded, for the build cache (Cli/BuildCache.flet).
     beginBuildObservation();
     String? targetOpt = args.getValue("target");
     Bool wantWeb = targetOpt != null && targetOpt == "web";
     SiteProject? site = siteProjectOf(args);
     if (site != null) {
+        if (args.getValue("gc") != null) { return sayUsage("build", "--gc does not apply to a site."); }
         return buildSite(args, site as SiteProject);
     }
     String? screen = args.firstPositional();
@@ -1265,6 +1275,7 @@ fun cmdBuild(args: CliArguments): Int {
             return 1;
         }
         Module native = made;
+        native.graphMode = args.getValue("gc") ?? "auto";
         if (args.hasFlag("verbose")) {
             print("  native module made in ${now() - converted}");
         }
@@ -1375,6 +1386,7 @@ fun nativeModuleChecked(native: Module, mod: BytecodeModule, host: FletHost, chu
     read.grants = native.grants;
     read.places = native.places;
     read.given = native.given;
+    read.graphMode = native.graphMode;
     Bool check = factsChecked();
     native.directMemoryState = !usesWorkers(native) && !check;
     read.directMemoryState = native.directMemoryState;

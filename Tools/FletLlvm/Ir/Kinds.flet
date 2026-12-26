@@ -5101,7 +5101,7 @@ fun runtimeType(bare: String): Bool {
 }
 
 /// Whether a type name is one that no record and no enum answers to, whatever theirs (fletllvm_matches_type_name).
-fun runtimeName(bare: String): Bool {
+export fun runtimeName(bare: String): Bool {
     return match (bare) {
         "Null" => true,
         "Bool" => true,

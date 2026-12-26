@@ -26,7 +26,7 @@ import Ir.Handlers.{keepCaught};
 import Ir.PairedProducts.{pairedCoefficient, productAxes, emitProducts};
 import Ir.IntegerExtrema.{emitIntegerExtreme};
 import Ir.Utf8Bytes.{emitUtf8Bytes};
-import Ir.LocalGraphs.{LocalGraph, GraphWord, localGraph};
+import Ir.LocalGraphs.{LocalGraph, GraphWord, localGraph, graphProblem};
 
 class StringPool {
     var literals: List<String> = [];
@@ -828,6 +828,9 @@ class FullWriter {
     var limitedBody: Bool = false;
     var projected: Bool = false;
     var graphPolicy: Int = 0;
+    var closedGraphs: Set<Int>;
+    var graphFactories: Set<Int>;
+    var graphReads: Set<Int>;
     var temp: Int = 0;
     var labelCounter: Int = 0;
     // The first instruction of the body being written: labels and private globals are named from it, so that the IR of
@@ -3295,11 +3298,10 @@ class FullWriter {
 
     // This requires a whole program. Check allocation observers once per
     // writer, including handlers outside the function under consideration.
-    fun emitLocalGraph(start: Int, end: Int): Bool {
+    fun allowsGraphs(): Bool {
         Module m = this.module;
         if (this.graphPolicy < 0 || this.refs != null || !m.directMemoryState || this.limitedBody ||
-                this.function < 0 || this.facts == null || this.resultFact != 2 || this.resultFloat ||
-                this.checks() || start >= end || m.ops[start] != 36 || this.refSites.length == 0) { return false; }
+                this.function < 0 || this.facts == null || this.checks() || m.graphMode == "reference") { return false; }
         if (this.graphPolicy == 0) {
             this.graphPolicy = -1;
             if (meetsOthers(m) || m.externs.length != 0 || m.ops.contains(50)) { return false; }
@@ -3309,8 +3311,16 @@ class FullWriter {
             this.graphPolicy = 1;
         }
         for (home in this.homes) { if (home != 0) { return false; } }
+        return true;
+    }
+
+    fun emitLocalGraph(start: Int, end: Int): Bool {
+        Module m = this.module;
+        if (start >= end || m.ops[start] != 36 || this.refSites.length == 0 || this.resultFact != 2 ||
+                this.resultFloat || !this.allowsGraphs()) { return false; }
         LocalGraph? graph = localGraph(m, this.facts as Facts, this.function, start, end, this.refSites);
         if (graph == null) { return false; }
+        if (m.graphMode == "static") { this.closedGraphs.add(this.function); }
         // The ordinary body still runs under a quota or failure injection.
         this.projected = true;
         this.filledNow = 0;
@@ -3323,6 +3333,39 @@ class FullWriter {
         }
         this.line("ret i64 ${words[graph.result].bits}");
         return true;
+    }
+
+    // Only this use is replaced. A different caller may keep the result.
+    // The factory accepts already evaluated scalar arguments. Do not move
+    // even checked arithmetic across the call (error sites must survive).
+    fun readGraph(ip: Int, end: Int, id: Int): Int {
+        Module m = this.module;
+        if (id < 0 || id >= m.functions.length || id == this.function || m.given.containsKey(ip) ||
+                this.tryIps.length != 0 || this.reuseBase >= 0 || this.plainLoop) { return ip; }
+        Function f = m.functions[id];
+        Int first = f.entryPoint;
+        Int count = m.operands2[ip];
+        if (count != f.parameters.length || count > this.vs.length || first >= m.ops.length ||
+                m.ops[first] != 36 || !this.allowsGraphs()) { return ip; }
+        Int last = regionEnd(m, first);
+        if (last - first > 256) { return ip; }
+        List<String> args = [];
+        for (p in 0..count) {
+            VEntry arg = this.entryAt(count - p - 1);
+            if (arg.kind != 2 || arg.parts != null || arg.state == 4 || arg.bits == "") { return ip; }
+            args.add(arg.bits);
+        }
+        Facts facts = this.facts as Facts;
+        var sites = virtualReferences(m, first, last, analyseFlow(m, first, last), blockLeaders(m, first, last));
+        LocalGraph? graph = localGraph(m, facts, id, first, last, sites, args);
+        if (graph == null || !graph.follow(m, facts, m.operands[first], ip, end, this.base, this.leaders)) { return ip; }
+        if (m.graphMode == "static") {
+            this.graphFactories.add(id);
+            this.graphReads.add(ip);
+        }
+        this.projected = true;
+        this.finish(count, this.intEntry(graph.words[graph.result].bits));
+        return graph.afterRead;
     }
 
     /// The code in [start, end): each block the program reaches, its operand stack in registers.
@@ -3396,6 +3439,11 @@ class FullWriter {
             }
             Int op = this.module.ops[ip];
             Int a = this.module.operands[ip];
+            if (op == 33 && ip + 1 < end && this.module.ops[ip + 1] == 38 && this.refs == null &&
+                    !this.limitedBody && iteration < 0 && view < 0 && repeatAt < 0 && !this.projected) {
+                resume = this.readGraph(ip, end, a);
+                if (resume > ip) { continue; }
+            }
             // Enter only after the original test: an empty loop touches neither list.
             if (op == 3 && depth == 0 && rel >= 4 && ip + 12 < end && this.refs == null &&
                     this.module.directMemoryState && iteration < 0 && view < 0 && !this.limitedBody && !this.projected &&
@@ -11988,6 +12036,10 @@ export fun emitFullModule(module: Module, entryFuncName: String? = null, library
     for (fi in 0..module.functions.length) {
         Function f = module.functions[fi];
         w.emitBody("flet_fn_${fi}", fi, f.entryPoint, ends[fi], f.localCount, f.parameters.length, f.capturedLocals);
+    }
+    if (module.graphMode == "static") {
+        module.graphProblem = graphProblem(module, entryFunctions(module, entryFuncName), ends,
+            w.closedGraphs, w.graphFactories, w.graphReads);
     }
     List<String> initOut = [];
     emitModuleInit(module, initOut, null, facts);

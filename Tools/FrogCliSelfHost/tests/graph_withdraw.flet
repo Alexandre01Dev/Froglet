@@ -1,0 +1,71 @@
+// Compare withdraw against an independent reachability walk. Four nodes,
+// five targets per edge (including null), every subset of roots. Start
+// with four extra roots, then delete them in turn. Keep a second alias
+// of the chosen root, reroute its edge and finally remove both aliases.
+fun verify(edges: List<Int>, counts: List<Int>, roots: List<Int>, freed: Int): Bool {
+    List<Bool> live = [false, false, false, false];
+    for (i in 0..4) {
+        if (roots[i] == 0) { continue; }
+        var q = i;
+        while (q >= 0 && !live[q]) {
+            live[q] = true;
+            q = edges[q];
+        }
+    }
+    var total = 0;
+    for (i in 0..4) {
+        if (!live[i]) {
+            total += 1;
+            if (counts[i] != -1) { return false; }
+        } else {
+            var n = 2 * roots[i];
+            for (p in 0..4) { if (live[p] && edges[p] == i) { n += 1; } }
+            if (counts[i] != n) { return false; }
+        }
+    }
+    return total == freed;
+}
+
+fun allGraphs(): Bool {
+    for (state in 0..10000) {
+        var code = state / 16;
+        var bits = state % 16;
+        List<Int> roots = [];
+        List<Int> counts = [];
+        List<Int> edges = [];
+        for (i in 0..4) {
+            roots.add(1 + bits % 2);
+            counts.add(2 * roots[i]);
+            edges.add(code % 5 - 1);
+            bits /= 2;
+            code /= 5;
+        }
+        for (p in edges) { if (p >= 0) { counts[p] += 1; } }
+        var real = edges[:];
+        Int freed = 0;
+        for (i in 0..4) {
+            roots[i] -= 1;
+            freed += withdraw(real, counts, i, 2);
+            if (!verify(edges, counts, roots, freed)) { return false; }
+        }
+        for (i in 0..4) {
+            if (roots[i] == 0) { continue; }
+            roots[i] += 1;
+            counts[i] += 2;
+            var old = edges[i];
+            counts[i] += 1;
+            edges[i] = i;
+            real[i] = i;
+            freed += withdraw(real, counts, old, 1);
+            if (!verify(edges, counts, roots, freed)) { return false; }
+            for (k in 0..2) {
+                roots[i] -= 1;
+                freed += withdraw(real, counts, i, 2);
+                if (!verify(edges, counts, roots, freed)) { return false; }
+            }
+        }
+        if (freed != 4) { return false; }
+    }
+    return true;
+}
+print(if (allGraphs()) "ok" else "failed");

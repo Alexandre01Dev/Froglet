@@ -27,6 +27,9 @@ def executable(name, body):
     return path
 
 assert "--memory" in run("--help")
+assert "--gc" in run("--help")
+for words in [["--gc=off"], ["--gc=static", "--exe", "/bin/sh"], ["--gc=auto", "--gc=auto", "x.flet"]]:
+    assert "--gc" in run(*words, code=64)
 for words in [[], ["--runs", "0"], ["--runs=1001"], ["--warmup", "-1"],
               ["--warmup=101"], ["--runs=abc"], ["--runs", "9"*40],
               ["--dry-run"], ["a.unknown"], ["missing.flet"], ["--exe", "."],
@@ -79,4 +82,7 @@ assert not (folder / "unwanted").exists()
 print("bench: arguments, failures, warm-ups, order, medians, reports and matching outputs:", *languages)
 (folder / "entry.flet").write_text('include std.cli as cli;\nfun main(): Int { print(cli.args()[0]); return 0; }\n')
 assert "All outputs matched" in run("entry.flet", "--entry", "main", "--exe", one, "--runs", "1", "--", arg)
+(folder / "static.flet").write_text("print(17);\n")
+data = json.loads(run("static.flet", "--gc", "reference", "--gc", "static", "--runs=2", "--json"))
+assert [(p["language"], p["gc"]) for p in data["programs"]] == [("Froglet", "reference"), ("Froglet", "static")]
 PY
