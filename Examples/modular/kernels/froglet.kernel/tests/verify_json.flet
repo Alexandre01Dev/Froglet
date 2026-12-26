@@ -1,0 +1,29 @@
+include "../inspect.flet" as kernel;
+
+fun refused(text: String, code: String) {
+    try { var page = kernel.read(text, 1); }
+    catch (e: Error) {
+        assert(e.code == code, e.code + ": " + e.message);
+        return;
+    }
+    throw "Expected " + code + " for " + text;
+}
+
+/// Check the JVM reader against a complete document: `reader.check(text, invalid, duplicate);`.
+export fun check(text: String, invalid: List<String>, duplicate: String) {
+    for (bad in invalid) { refused(bad, "KernelDocument"); }
+    refused(duplicate, "KernelCollision");
+    refused(text + " false", "KernelDocument");
+    refused("[]", "KernelDocument");
+    String rest = text.substring(1);
+    String prefix = "{\"extra\":";
+    // Unknown fields still have to be valid JSON. Without the bad value the document is valid.
+    for (bad in ["-", "01", "1.", "1e+", "truee", "nul", "[1,]", "{\"x\":1,}", "\"a\nb\"",
+                 "\"\\q\"", "\"\\u00xz\"", "\"\\ud800\"", "\"\\udc00\"", "\"\\ud800\\u0041\""]) {
+        refused(prefix + bad + "," + rest, "KernelDocument");
+    }
+    refused(prefix + "[".repeat(64) + "0" + "]".repeat(64) + "," + rest, "KernelDocument");
+    var valid = prefix + "[-0,1.25e-2,3E+4,true,false,null,{},[]]," + rest;
+    var escaped = valid.replace("\"doc\": \"\"", "\"doc\": \"é\\u20ac\\uD83D\\uDC38\\n\\t\\/\\\\\\\"\"");
+    assert(kernel.read(escaped, 1).doc == "é€🐸\n\t/\\\"", "UTF-8, surrogate pairs and escapes");
+}
