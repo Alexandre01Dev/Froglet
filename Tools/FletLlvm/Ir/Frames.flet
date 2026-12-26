@@ -8,6 +8,7 @@
 // nothing may then still hold what it made before (stillHeld). Whatever is not sure is in the heap.
 import Bytecode.Module.{Module, Function, Capture, ClassDef, ClassField, ClassConstructor, ClassMethod, Parameter, Constant};
 import Ir.Globals.{settleGlobals};
+import Ir.ObjectFolds.{foldTemporaryObjects};
 import Ir.Kinds.{Kinds, CodeRegion, Facts, analysed, factsFrom, byAddress};
 import Ir.StackEffects.{opPops, opPushes};
 
@@ -34,6 +35,9 @@ export fun factsOf(module: Module, ends: List<Int>, entries: List<Int>): Facts {
         facts.flags[ip] += 32;
     }
     facts.frameCells = frames.cells;
+    if (module.directMemoryState && !facts.ownEquals) {
+        foldTemporaryObjects(kinds, facts);
+    }
     return facts;
 }
 
@@ -414,7 +418,8 @@ class Frames {
                     this.kinds.flags[make] = 2;
                 }
             }
-            if (f >= 0 && at >= start + 6 && ops[at - 6] == 41 && this.copyRead(f, at - 6, jumps)) {
+            if (this.module.directMemoryState && f >= 0 && end - start <= 512 &&
+                    at >= start + 6 && ops[at - 6] == 41 && this.copyRead(f, at - 6, jumps)) {
                 // CreateList: the writer can read the original in place of the copy (FullWriter.emitCode).
                 this.kinds.flags[at - 6] += 8;
             }
@@ -478,6 +483,9 @@ class Frames {
     /// enter it or its reads. The five slots belong to it alone, including on a later trip around an outer loop.
     fun copyRead(f: Int, at: Int, jumps: List<Int>): Bool {
         Module m = this.module;
+        for (name in m.nativeNames) {
+            if (name.startsWith("nativememory.")) { return false; }
+        }
         CodeRegion region = this.kinds.regionOf(f);
         List<Int> a = m.operands;
         List<Int> ops = m.ops;

@@ -140,8 +140,17 @@ FLET2504
 END
 # There is no append outside the loops in read. The empty argument to attempt still allocates a list.
 cache=$work/home/.frog/cache/selfhost-rt
-if grep -E 'call void @fletllvm_list_(room|add)\(' "$cache"/work_read-*/*.ll; then
-    echo "The indexed reads still build a copy." >&2
+if grep -q '@froglet_oom_catchable' "$cache"/work_read-*/*.ll; then
+    awk '
+        /^define / { limited = /@flcall_\.limited\./ }
+        /load i8, ptr @froglet_oom_catchable/ { guards++ }
+        /call void @fletllvm_list_(room|add)\(/ { if (limited) kept++; else unexpected++ }
+        END { if (guards != 3 || !kept || unexpected) exit 1 }
+    ' "$cache"/work_read-*/module.ll
+    FROGLET_MEMORY_QUOTA=16777216 "$work/read" > "$work/limited"
+    cmp "$work/read.actual" "$work/limited"
+elif [ "$(uname -s)" = Darwin ]; then
+    echo "Missing guarded indexed reads." >&2
     exit 1
 fi
 grep -q 'call void @fletllvm_fail_index(' "$cache"/work_read-*/*.ll
