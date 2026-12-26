@@ -167,10 +167,12 @@ class Writer {
         return false;
     }
 
-    fun operatorTable(table: OperatorsExpression, value: CoreTerm, least: Int): Bool {
+    fun operatorTable(table: OperatorsExpression, value: CoreTerm, least: Int, afterPrefix: Bool = false): Bool {
         if (this.active.length >= 192 || this.remaining < 0) { return false; }
         for (op in table.operators) {
-            if (op.level < least) { continue; }
+            // matchOperand accepts another prefix even when its level equals
+            // the preceding prefix's. Following operators still bind tighter.
+            if (op.level < least && !(afterPrefix && op.fixity == OperatorFixity.Prefix && op.level == least - 1)) { continue; }
             this.remaining -= 1;
             if (this.remaining < 0) { return false; }
             CoreTerm? pattern = this.forms.pattern(op.name);
@@ -418,7 +420,7 @@ class Writer {
             if (table != null && op != null && (label == "left" || label == "right" || label == "value")) {
                 Bool same = (label == "left" && op.fixity == OperatorFixity.Left) ||
                     (label == "right" && op.fixity == OperatorFixity.Right) || op.fixity == OperatorFixity.Suffix;
-                if (!this.operatorTable(table, values[i], op.level + (if (same) 0 else 1))) { return false; }
+                if (!this.operatorTable(table, values[i], op.level + (if (same) 0 else 1), op.fixity == OperatorFixity.Prefix)) { return false; }
             } else if (!this.forward(item, values[i])) { return false; }
             if (i > 0 && separator == null && before < this.pieces.length) { this.pieces[before].line = true; }
         }
