@@ -175,6 +175,8 @@ export class CodeRegion {
     var parameters: Int = 0;
     /// Whether each local is given a value more than once: a constant it holds is then not worth following.
     var many: List<Bool> = [];
+    /// A candidate modulus for widening a loop's initial value, never a proof about the local.
+    var moduli: Map<Int, Int>? = null;
     /// The function has a try: each of its blocks keeps every local (its handlers can start from anywhere in it).
     var whole: Bool = false;
 }
@@ -195,6 +197,7 @@ export class Kinds {
     /// values (not bytes); CreateList: 1 it is never part of a cycle; CreateMap: 1 it is never part of a cycle; IsEnumVariant: 1 a value of that enum, whose tag tells its variant; JumpIfFalse: 1 always jumps, 2 never does; CopyValue, CheckType: 1 the value stays as it is.
     /// Divide, Remainder: 1 only the dividend is known nonnegative, 2 only the divisor (both: naturals).
     /// Remainder: 3 both are natural and the divisor is a positive power of two.
+    /// Divide, Remainder: 4 the quotient is zero or one, 5 it is zero.
     /// List.resize: 32 more when some alias can explicitly remove elements.
     var flags: List<Int> = [];
     /// What the operand stack holds at the start of each block that finds something on it, by its first instruction.
@@ -218,6 +221,8 @@ export class Kinds {
     var powerOfTwo: Int = 0;
     /// An integer proved in 0..255, or 0 when there are no eligible calls.
     var octet: Int = 0;
+    /// Two facts per constant d beyond the other Int facts: [0,d) and [0,2d).
+    var residues: Int = 0;
     /// Whether the index instruction `ip` takes, or both numbers it divides, are such.
     var naturals: List<Bool> = [];
     /// Whether something looks, by its version, for a change of a list whose elements are in a place: a loop over it, a sort
@@ -389,6 +394,7 @@ export class Kinds {
         this.conditionLocal = -1;
         this.natural = 2 + 64 * (module.constants.length + 1);
         this.powerOfTwo = this.natural + 64;
+        this.residues = this.natural + 192;
         if (module.directMemoryState && module.shims.length == 0 && (module.externs.length > 0 || module.directByteReads)) {
             if (module.directByteReads) { this.octet = this.powerOfTwo + 64; }
             for (definition in module.externs) {
@@ -1247,10 +1253,51 @@ export class Kinds {
             this.constantInt(fact) >= 0 && this.constantInt(fact) < 256));
     }
 
-    /// `fact` in a local that is assigned more than once: not which Bool or Int it is, which each turn of a loop would change,
-    /// but whether the Int can be below 0.
-    fun unsettled(fact: Int): Int {
+    /// The inclusive upper bound of a natural Int. Neither twice the modulus nor
+    /// the sum of two upper bounds needs to fit in the compiler's own Int.
+    fun naturalHigh(fact: Int): Int {
+        if (this.isConstant(fact)) { return this.constantInt(fact); }
+        if (fact == this.octet) { return 255; }
+        if (fact >= this.residues) {
+            Int index = fact - this.residues;
+            Int d = this.module.constants[index / 128].intValue;
+            if (index % 128 == 0) { return d - 1; }
+            if (d <= 9223372036854775807 / 2) { return d + d - 1; }
+        }
+        return 9223372036854775807;
+    }
+
+    /// Only a residue can supply the modulus of a sum. Repeated addition without
+    /// a new remainder must lose its bound instead of growing it on every turn.
+    fun residueSum(x: Int, y: Int): Int {
+        if (x >= this.residues && (x - this.residues) % 128 == 0 &&
+                this.naturalHigh(y) <= this.module.constants[(x - this.residues) / 128].intValue) {
+            return x + 64;
+        }
+        return this.natural;
+    }
+
+    /// LLVM already sees the bound of a remainder by a literal immediately
+    /// divided by another literal. Leave those operations and constants alone.
+    fun directDividend(ip: Int): Bool {
+        List<Int> ops = this.module.ops;
+        if (ip < this.region.start + 2 || ops[ip - 1] != 0) { return false; }
+        return ops[ip - 2] == 0 || (ip >= this.region.start + 3 && ops[ip - 2] == 21 &&
+            this.flags[ip - 2] < 4 && ops[ip - 3] == 0);
+    }
+
+    /// Widen a reassigned local, retaining an upper bound when its seed fits.
+    fun unsettled(fact: Int, slot: Int): Int {
         if (this.isOctet(fact)) { return this.octet; }
+        if (fact % 64 == 2) {
+            if (fact >= this.residues) { return fact; }
+            if (this.region.moduli != null && this.isConstant(fact)) {
+                Int index = (this.region.moduli as Map<Int, Int>).get(slot) ?? -1;
+                if (index >= 0 && this.constantInt(fact) >= 0 && this.constantInt(fact) < this.module.constants[index].intValue) {
+                    return this.residues + 128 * index;
+                }
+            }
+        }
         return if (this.isNatural(fact)) this.natural - 2 + fact % 64 else if (fact % 32 <= 2) fact % 64 else fact;
     }
 
@@ -1293,6 +1340,14 @@ export class Kinds {
                     return this.powerOfTwo + none;
                 }
                 if (this.isOctet(x) && this.isOctet(y)) { return this.octet; }
+                if (x >= this.residues || y >= this.residues) {
+                    Int a = withoutNull(x);
+                    Int b = withoutNull(y);
+                    Int hi = this.naturalHigh(a);
+                    Int other = this.naturalHigh(b);
+                    if (a >= this.residues && hi >= other) { return a + none; }
+                    if (b >= this.residues && other >= hi) { return b + none; }
+                }
                 return this.natural + none;
             }
             if (bx == 13) {
@@ -2279,6 +2334,19 @@ export class Kinds {
                             stores[k].add(b);
                         }
                     }
+                } else if (op == 21 && ip > start && ops[ip - 1] == 0) {
+                    // A nearby store suggests a useful bound. Every actual value,
+                    // including one arriving on another edge, must still fit it.
+                    Int index = operands[ip - 1];
+                    Int store = ip + 1;
+                    if (store < stop && ops[store] == 13) { store += 1; }
+                    if (store < stop && ops[store] == 4 && storedIn[operands[store]] != -1 &&
+                            index >= 0 && index < this.module.constants.length && this.module.constants[index].kind == 3) {
+                        Map<Int, Int> empty = {};
+                        Map<Int, Int> moduli = region.moduli ?? empty;
+                        moduli[operands[store]] = index;
+                        region.moduli = moduli;
+                    }
                 } else if (op == 31 || op == 32) {
                     Int target = operands[ip];
                     if (target >= start && target < end) {
@@ -2406,7 +2474,7 @@ export class Kinds {
                     fact = takenAsFloat(fact);
                 }
                 if (region.many[k]) {
-                    fact = this.unsettled(fact);
+                    fact = this.unsettled(fact, k);
                 }
                 if (region.cells[k] >= 0) {
                     this.joinCell(region.cells[k], fact);
@@ -2558,7 +2626,7 @@ export class Kinds {
 
     /// Local `k`, plain, now holds `fact`.
     fun joinLocal(k: Int, value: Int) {
-        Int fact = if (this.region.many[k]) this.unsettled(value) else value;
+        Int fact = if (this.region.many[k]) this.unsettled(value, k) else value;
         this.locals[k] = fact;
         List<Int> from = this.from;
         for (d in 0..from.length) {
@@ -2676,6 +2744,12 @@ export class Kinds {
                 this.flags[ip] = if (left == right) 0 else if (left) 1 else 2;
                 if (op == 21 && left && right && this.isPowerOfTwo(y)) {
                     this.flags[ip] = 3;
+                } else if (left && right && x % 64 == 2 && this.isConstant(y)) {
+                    Int d = this.constantInt(y);
+                    Int high = this.naturalHigh(x);
+                    if (high / 2 < d && (op == 21 || !this.isPowerOfTwo(y)) && !this.directDividend(ip)) {
+                        this.flags[ip] = if (high < d) 5 else 4;
+                    }
                 }
             }
             Int fact = this.factOfArithmetic(op, x, y);
@@ -3284,6 +3358,13 @@ export class Kinds {
             // The sum and the product of two that are never below 0 are not either: an overflow fails. A remainder has the
             // sign of what is divided.
             Bool natural = op != 18 && this.isNatural(x) && (op == 21 || this.isNatural(y));
+            if (natural && op == 21 && this.isConstant(y) && this.constantInt(y) > 0) {
+                return this.residues + 128 * (y / 64 - 1);
+            }
+            if (natural && op == 17 && x % 64 == 2 && y % 64 == 2 && (x >= this.residues || y >= this.residues)) {
+                Int sum = this.residueSum(x, y);
+                return if (sum == this.natural) this.residueSum(y, x) else sum;
+            }
             return if (natural) this.natural else 2;
         }
         Bool nx = bx == 2 || bx == 3 || bx == 10 || bx == 11;
@@ -3371,6 +3452,21 @@ export class Kinds {
                     this.whenTrue = if (left == (op >= 28)) this.natural else now;
                     this.whenFalse = if (left == (op >= 28)) now else this.natural;
                 }
+            } else if (x == this.natural || y == this.natural) {
+                // x < limit or limit > x, including the false edge of the
+                // opposite comparison. Only a still-identical plain local.
+                Bool left = op == 26 || op == 29;
+                Int local = if (left) fx else fy;
+                Int limit = if (left) y else x;
+                if (local >= 0 && (if (left) x else y) == this.natural && this.isConstant(limit) && this.constantInt(limit) > 0) {
+                    Int below = this.residues + 128 * (limit / 64 - 1);
+                    Bool strict = op == 26 || op == 28;
+                    this.conditionAt = ip;
+                    this.conditionLocal = local;
+                    this.conditionTwin = -1;
+                    this.whenTrue = if (strict) below else this.natural;
+                    this.whenFalse = if (strict) this.natural else below;
+                }
             }
         }
         this.set(ip, fact);
@@ -3433,7 +3529,8 @@ export class Kinds {
         }
         Int before = this.stack[top];
         var after = this.refine(before, type, op == 13);
-        if (this.octet != 0 && op == 13 && (after == 2 || after == this.natural) && type >= 0 &&
+        if (this.octet != 0 && op == 13 && (after == 2 || after == this.natural ||
+                (after % 64 == 2 && after >= this.residues)) && type >= 0 &&
                 type < this.module.constants.length && this.module.constants[type].kind == 5) {
             String name = this.module.constants[type].text;
             if (name == "UInt8" || name == "Byte") { after = this.octet; }

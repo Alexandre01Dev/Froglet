@@ -5671,11 +5671,21 @@ class FullWriter {
         if (this.natural(this.current)) {
             this.checkNatural(x);
             this.checkNatural(y);
-            // All callers may agree on a power of two without agreeing on
-            // its value. Keep the ordinary remainder in checked builds.
-            if (op == 21 && !literal && this.flagAt(this.current) == 3 && !this.checks()) {
-                String mask = this.op("sub i64 ${y}, 1");
-                return this.op("and i64 ${x}, ${mask}");
+            // Keep the ordinary operations in checked builds.
+            if (!this.checks()) {
+                Int flag = this.flagAt(this.current);
+                // All callers may agree on a power of two without agreeing on its value.
+                if (op == 21 && !literal && flag == 3) {
+                    String mask = this.op("sub i64 ${y}, 1");
+                    return this.op("and i64 ${x}, ${mask}");
+                }
+                if (flag == 5) { return if (op == 20) "0" else x; }
+                if (flag == 4) {
+                    String take = this.op("icmp uge i64 ${x}, ${y}");
+                    if (op == 20) { return this.op("zext i1 ${take} to i64"); }
+                    String less = this.op("sub i64 ${x}, ${y}");
+                    return this.op("select i1 ${take}, i64 ${less}, i64 ${x}");
+                }
             }
             return this.op("${if (op == 20) "udiv" else "urem"} i64 ${x}, ${y}");
         }
