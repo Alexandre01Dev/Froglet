@@ -34,7 +34,9 @@ else
 fi
 SH
 chmod +x "$FROG" "$driver/assemble.sh"
-for suite in CountedCalls ListTransfers PairedProducts RecordTransfers CheckedVectorAdds IntegerLoops NativeModule UnitCache BuildCache; do
+suites=(CountedCalls ListTransfers ListZeroFill PairedProducts RecordTransfers RecordLifetimes
+        CheckedVectorAdds IntegerLoops DivisionGuards PowerRemainders NativeModule UnitCache BuildCache)
+for suite in "${suites[@]}"; do
     test -f "$here/$suite.sh"
     cat > "$driver/tests/$suite.sh" <<'SH'
 set -eu
@@ -67,6 +69,7 @@ run 17 PairedProducts.sh
 test "$(tail -1 "$LOG")" = PairedProducts.sh
 run 0 none
 grep -qx 'release checks passed' "$work/log"
-test "$(grep -c '\.sh$' "$LOG")" -eq 9
-test "$(tail -1 "$LOG")" = BuildCache.sh
+printf '%s.sh\n' "${suites[@]}" > "$work/expected"
+grep '\.sh$' "$LOG" > "$work/actual"
+diff -u "$work/expected" "$work/actual"
 echo 'ok   release checks use the new compiler and stop on a mismatch or failing suite'

@@ -130,7 +130,8 @@ if [ "$verify" = 1 ]; then
     work=$(cd "$work" && pwd)
     echo "release checks: $candidate in $work"
     unset FROG_NO_CACHE FROG_RUNTIME_GC_THRESHOLD
-    for suite in CountedCalls ListTransfers PairedProducts RecordTransfers CheckedVectorAdds IntegerLoops NativeModule UnitCache BuildCache; do
+    for suite in CountedCalls ListTransfers ListZeroFill PairedProducts RecordTransfers RecordLifetimes \
+                 CheckedVectorAdds IntegerLoops DivisionGuards PowerRemainders NativeModule UnitCache BuildCache; do
         echo "release check: $suite"
         mkdir "$work/$suite"
         HOME="$work/$suite" USERPROFILE="$work/$suite" TMPDIR="$work/$suite" \
