@@ -1,0 +1,5 @@
+when 2 above 1
+    // First choice
+    pair say 11 or say 21
+    pair say 12 or say 22
+end

@@ -256,9 +256,9 @@ refuse "'negative' needs at least one value" 'example.count:14:1' example.count 
 sed 's/action:Command/action:Command+/' march.fgram > split.fgram
 refuse "cannot split 'action'" 'example.count:4:1' example.count --to split.fgram
 sed 's/action:Command)+ "done"/action:Command)+ "done"?/' march.fgram > uncounted.fgram
-refuse 'needs one labelled position' 'example.count:4:1' example.count --to uncounted.fgram
+refuse 'needs labelled positions' 'example.count:4:1' example.count --to uncounted.fgram
 sed 's/action:Command)+/action:Command extra:Command)+/' march.fgram > ambiguous.fgram
-refuse 'needs one labelled position' 'example.count:4:1' example.count --to ambiguous.fgram
+refuse "no argument for group label 'extra'" 'example.count:4:1' example.count --to ambiguous.fgram
 sed 's/ \/ Group//' march.fgram > flat.fgram
 refuse 'core.remainder' 'example.count:5:10' example.count --to flat.fgram
 
@@ -269,6 +269,77 @@ sed -e 's/Put \/ Increase/Put \/ Shadow \/ Increase/' -e '/^rules {/a\
     Shadow = core.statements(core.addTo(counter, amount))
 ' march.fgram > shadow.fgram
 refuse 'changes the core operations at core.addTo' 'example.count:6:9' example.count --to shadow.fgram --map
+
+# Pair the two branches by index. The prefix and its comment belong to the first
+# statement of each pair, while the numbers retain their own source positions.
+"$frog" translate choices.count --to pairs.fgram > result.pairs
+[[ $(cat result.pairs) == "$(cat choices.pairs)" ]]
+"$frog" translate result.pairs --to count.fgram > back.count
+"$frog" translate back.count --to pairs.fgram > again.pairs
+cmp result.pairs again.pairs
+"$frog" lower choices.count > choices.txt
+for file in result.pairs back.count; do
+    "$frog" lower "$file" > translated.txt
+    cmp choices.txt translated.txt
+done
+"$frog" translate choices.count --to pairs.fgram --map > map.json
+python3 - <<'PY'
+import json, pathlib
+source = pathlib.Path("choices.count").read_text()
+text = pathlib.Path("result.pairs").read_text()
+prefixes, numbers = [], []
+for s in json.loads(pathlib.Path("map.json").read_text())["segments"]:
+    start, at = s["sourceStart"], s["generatedStart"]
+    before = source[start:start+s["sourceLength"]]
+    after = text[at:at+s["generatedLength"]]
+    if after == "pair":
+        prefixes.append(before)
+    if after.isdigit():
+        assert s["verbatim"] and before == after
+        numbers.append(before)
+assert prefixes == ["show 11;", "show 12;"]
+assert numbers == ["2", "1", "11", "21", "12", "22"]
+PY
+
+# No truncation or padding, even if one of the two lists is empty.
+sed '/show 22;/d' choices.count > short.count
+refuse 'different lengths (2 and 1)' 'short.count:4:5' short.count --to pairs.fgram
+sed '/show 12;/d' choices.count > long.count
+refuse 'different lengths (1 and 2)' 'long.count:6:5' long.count --to pairs.fgram --map
+printf 'if 2 > 1 { show 1; }\n' > single.count
+refuse 'different lengths (1 and 0)' 'single.count:1:12' single.count --to pairs.fgram
+sed 's/no:Command/no:Command+/' pairs.fgram > split.fgram
+refuse "cannot split 'no'" 'choices.count:1:1' choices.count --to split.fgram
+sed 's/no:Command/no:Command no:Command/' pairs.fgram > duplicate.fgram
+refuse "duplicate group label 'no'" 'choices.count:1:1' choices.count --to duplicate.fgram
+
+# The target reads a different operation at the second position, even though
+# both lowerings print the very same Froglet.
+sed -e 's/no:Command/no:Other/' -e '/^rules {/a\
+    Other = Shadow / Say\
+    Shadow = "say" value:NUMBER
+' -e '/^lower {/a\
+    Shadow = core.statements(core.print(value))
+' pairs.fgram > shadow.fgram
+refuse 'changes the core operations at core.print' 'choices.count:6:5' choices.count --to shadow.fgram --map
+
+# A single optional group can hold different numbers of statements per label.
+# Its absence consumes all its empty slots; a present group must satisfy each +.
+sed 's/yes:Command "or" no:Command)+/yes:Command+ "or" no:Command+)?/' pairs.fgram > optional.fgram
+"$frog" translate short.count --to optional.fgram > optional.txt
+[[ $(cat optional.txt) == $'when 2 above 1 pair\n    // First choice\n    say 11\n    say 12\nor\n    say 21\nend' ]]
+refuse "'no' needs at least one value" 'single.count:1:1' single.count --to optional.fgram
+# The first slot alone cannot decide whether this group is present.
+sed 's/yes:Command+ "or" no:Command+/no:Command* "or" yes:Command+/' optional.fgram > reversed.fgram
+"$frog" translate single.count --to reversed.fgram > reversed.txt
+[[ $(cat reversed.txt) == $'when 2 above 1 pair or\n    say 1\nend' ]]
+sed 's/no:Command)+/no:Command)*/' pairs.fgram > empty.fgram
+printf 'when 2 above 1 end' > neither.empty
+for target in empty optional; do
+    "$frog" translate neither.empty --to "$target.fgram" > neither.txt
+    cmp neither.empty neither.txt
+done
+refuse "missing required group 'yes'" 'neither.empty:1:1' neither.empty --to pairs.fgram
 
 # Conversely, the tree matches but the source grammar preserves extra whitespace.
 cat > kept.fgram <<'GRAM'
@@ -354,4 +425,4 @@ for definition in 'triple ( x ) = x * 3' 'triple ( n ) = n + 3' 'triple ( n k ) 
 done
 printf 'define triple ( n ) = n * 3\napply 14 2 to triple\n' > formula/extra.formula
 refuse "'input' needs one value, got 2" 'extra.formula:2:1' formula/extra.formula --to scale.fgram
-echo 'translate: round trips, comments, functions, blocks, core calls, operators, maps and refusals passed'
+echo 'translate: round trips, comments, functions, blocks, grouped labels, core calls, operators, maps and refusals passed'

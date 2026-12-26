@@ -1,0 +1,8 @@
+if 2 > 1 {
+    # First choice
+    show 11;
+    show 12;
+} else {
+    show 21;
+    show 22;
+}

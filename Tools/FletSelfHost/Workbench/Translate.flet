@@ -187,17 +187,15 @@ class Writer {
         return this.forward(table.operand, value);
     }
 
-    // Exactly one label determines when to write a group's punctuation. Independent
-    // argument lists carry no information about how their elements were paired.
-    fun groupLabel(item: GrammarExpression, found: List<LabeledExpression>): Bool {
+    fun groupLabels(item: GrammarExpression, found: List<LabeledExpression>): Bool {
         if (item is LabeledExpression labeled) {
             found.add(labeled);
-            return found.length == 1;
+            return true;
         }
-        if (item is CutExpression cut) { return this.groupLabel(cut.item, found); }
+        if (item is CutExpression cut) { return this.groupLabels(cut.item, found); }
         if (item is SequenceExpression sequence) {
             for (part in sequence.items) {
-                if (!this.groupLabel(part, found)) { return false; }
+                if (!this.groupLabels(part, found)) { return false; }
             }
             return true;
         }
@@ -209,30 +207,44 @@ class Writer {
 
     fun group(repeat: RepeatExpression, value: CoreTerm, labels: Map<String, List<CoreTerm>>, table: OperatorsExpression?, op: OperatorDeclaration?): Bool {
         List<LabeledExpression> found = [];
-        if (!this.groupLabel(repeat.item, found) || found.length != 1) {
-            return this.refuse(value, "a repeated or optional group needs one labelled position surrounded only by literals");
+        if (!this.groupLabels(repeat.item, found) || found.length == 0) {
+            return this.refuse(value, "a repeated or optional group needs labelled positions and fixed literals only");
         }
-        LabeledExpression position = found[0];
-        String label = position.label;
-        List<CoreTerm>? values = labels.get(label);
-        if (values == null) { return this.refuse(value, "no argument for group label '${label}'"); }
+        Map<String, List<CoreTerm>> slots = {};
+        String first = found[0].label;
+        var empty = true;
+        for (position in found) {
+            String label = position.label;
+            if (slots.containsKey(label)) { return this.refuse(value, "duplicate group label '${label}'"); }
+            List<CoreTerm>? values = labels.get(label);
+            if (values == null) { return this.refuse(value, "no argument for group label '${label}'"); }
+            if (repeat.unbounded) {
+                if (position.item is RepeatExpression) {
+                    return this.refuse(value, "cannot split '${label}' across iterations of a repeated group");
+                }
+                if (label != first && values.length != slots[first].length) {
+                    List<CoreTerm> earlier = slots[first];
+                    CoreTerm unmatched = if (values.length > earlier.length) values[earlier.length] else earlier[values.length];
+                    return this.refuse(unmatched, "group labels '${first}' and '${label}' have different lengths (${earlier.length} and ${values.length})");
+                }
+            }
+            if (values.length > 0) { empty = false; }
+            slots[label] = values;
+            labels.remove(label);
+        }
         if (!repeat.unbounded) {
-            // ("else" "{" no:Step+ "}")? consumes the entire slot, even when absent.
-            if (values.length == 0) { labels.remove(label); return true; }
-            return this.body(repeat.item, value, labels, table, op);
+            // A present optional group consumes whole slots, each with its own cardinality.
+            return empty || (this.body(repeat.item, value, slots, table, op) && slots.length == 0);
         }
-        if (position.item is RepeatExpression) {
-            return this.refuse(value, "cannot split '${label}' across iterations of a repeated group");
-        }
-        if (values.length < repeat.minimum) { return this.refuse(value, "missing required group '${label}'"); }
-        labels.remove(label);
-        for (i in 0..values.length) {
-            // ("do" action:Command)+ writes its literals once per element, in slot order.
+        // Each iteration must consume exactly one element of each slot, in order.
+        List<CoreTerm> anchors = slots[first];
+        if (anchors.length < repeat.minimum) { return this.refuse(value, "missing required group '${first}'"); }
+        for (i in 0..anchors.length) {
             Map<String, List<CoreTerm>> one = {};
-            one[label] = [values[i]];
+            for (position in found) { one[position.label] = [slots[position.label][i]]; }
             Int before = this.pieces.length;
-            if (!this.body(repeat.item, values[i], one, table, op) || one.length != 0) { return false; }
-            if (values[i].leading != null && before < this.pieces.length) { this.pieces[before].leading = values[i].leading; }
+            if (!this.body(repeat.item, anchors[i], one, table, op) || one.length != 0) { return false; }
+            if (anchors[i].leading != null && before < this.pieces.length) { this.pieces[before].leading = anchors[i].leading; }
             if (i > 0 && before < this.pieces.length) { this.pieces[before].line = true; }
         }
         return true;

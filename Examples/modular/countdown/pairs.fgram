@@ -1,0 +1,20 @@
+language pairs { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    skip COMMENT = /\/\/[^\r\n]*/ as comment
+    keywords "when" "above" "pair" "or" "end" "say"
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = steps:Command+ EOF
+    Command = When / Say
+    When = "when" test:Test ("pair" yes:Command "or" no:Command)+ "end"
+    Test = a:NUMBER "above" b:NUMBER
+    Say = "say" value:NUMBER
+}
+lower {
+    File = core.module(steps)
+    When = core.branch(test, yes, no)
+    Test = core.greater(a, b)
+    Say = core.print(value)
+}

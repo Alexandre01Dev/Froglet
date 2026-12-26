@@ -63,11 +63,42 @@ The placement of a repetition determines which words are repeated:
 | `("do" action:Command)+` | Write `do` for each statement. `+` requires at least one; `*` also accepts an empty list. |
 | `("else" "{" no:Step+ "}")?` | Omit the entire group for an empty argument. Otherwise write one `else` block containing all its statements. |
 
-An optional or repeated group needs one labelled position. The other elements must be
-fixed literals or tokens with fixed spellings. A repeated group consumes one value per
-iteration. For example, `("do" action:Command+)+` loses the boundaries between groups;
-the writer refuses to guess how to partition the statements. A group with no label or
-several labels also fails. No prefix of the translation is printed on failure.
+## Pair statements from two branches
+
+The [Pairs grammar](../../Examples/modular/countdown/pairs.fgram) writes the two
+branches of `core.branch(test, yes, no)` side by side. From `Examples/modular/countdown`:
+
+```sh
+frog translate choices.count --to pairs.fgram > result.pairs
+frog translate result.pairs --to count.fgram
+```
+
+In [the source](../../Examples/modular/countdown/choices.count), the true branch prints
+`11` then `12`, and the false branch prints `21` then `22`. The target rule contains
+`("pair" yes:Command "or" no:Command)+`. Each iteration takes the next statement
+from each branch, in order:
+
+```text
+when 2 above 1
+    // First choice
+    pair say 11 or say 21
+    pair say 12 or say 22
+end
+```
+
+For `+` and `*`, each label must supply exactly one value per iteration. Removing
+`show 22;` leaves `show 12;` without a partner. Frog reports `FLW1202` there and
+prints nothing. A position such as `no:Command+` inside the repetition also fails:
+the argument no longer records where one iteration ended and the next began.
+
+An optional group `("pair" yes:Command+ "or" no:Command+)?` works differently.
+Frog omits it when both arguments are empty. Otherwise it writes the group once,
+with all the `yes` statements followed by all the `no` statements. Each `+` still
+requires at least one statement, but the two counts can differ.
+
+Both kinds of group need at least one labelled position. Labels must be distinct
+and each must correspond to an argument. Unlabelled elements must be literals
+or tokens with fixed spellings.
 
 ## Keep comments with their statements
 
