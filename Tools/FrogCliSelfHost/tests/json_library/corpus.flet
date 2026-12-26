@@ -116,6 +116,48 @@ fun denseEscapes() {
     }
 }
 
+fun escapedBlocks() {
+    String body = "\\t\\u00e9\\u20AC\\uD83d\\uDE00\\\"\\\\\\/" * 8192;
+    String expected = "\té€😀\"\\/" * 8192;
+    Json root = json.parse("\"" + body + "\"");
+    if (root.text != expected) { throw Error("FLET3001", "A decoded block crossed a string boundary."); }
+    Json invalid = json.parse("\"" + body + "\\ud800\"");
+    if (measured(invalid) != "FLET3001") { throw Error("FLET3001", "Expected a deferred length error."); }
+    String pad = "\\n" * 140000;
+    Json j = json.parse("[\"a" + pad + "z\",42,\"\\ud800\",\"\\t\\n\",false]");
+    for (index in [3, 0, 3, 0]) {
+        Json item = j.at(index) as Json;
+        String text = if (index == 0) "a" + "\n" * 140000 + "z" else "\t\n";
+        if (item.text != text || item.length != text.length || j.at(1)?.int != 42) {
+            throw Error("FLET3001", "A decoded block crossed a string boundary.");
+        }
+        Json bad = j.at(2) as Json;
+        try { bad.text; }
+        catch (e) {
+            if (e.code == "FLET3001" && e.message.contains("missing low surrogate")) { continue; }
+            throw;
+        }
+        throw Error("FLET3001", "Expected a deferred text error.");
+    }
+
+    // The first spelling of a duplicate name occupies most of this object.
+    String name = "\n" * 45000;
+    Json names = json.parse("{\"" + "\\u000a" * 45000 + "\":1,\"x\":\"ok\",\"" + "\\n" * 45000 + "\":2}");
+    if (names.keys().join(",") != name + ",x" || names.get(name)?.int != 2 || names.get("x")?.text != "ok") {
+        throw Error("FLET3001", "A decoded name was confused with another index entry.");
+    }
+
+    // A later syntax error must win over the unpaired surrogate, even across blocks.
+    String prefix = "\"" + pad + "\\ud800\\u00";
+    try { json.parse("[\n" + prefix + "x0\"]"); }
+    catch (e) {
+        if (e.code == "FLET3303" && e.message.contains("not a hex digit") &&
+            e.message.contains("LineNumber: 1 | BytePositionInLine: ${prefix.length}.")) { return; }
+        throw;
+    }
+    throw Error("FLET3001", "Accepted a bad hex digit after an unpaired surrogate.");
+}
+
 fun main() {
     repeatedLengths();
     escapedNames();
@@ -123,6 +165,7 @@ fun main() {
     windowReads();
     scatteredNumbers();
     denseEscapes();
+    escapedBlocks();
     List<UInt8> bytes = fs.readBytes("inputs");
     var start = 0;
     for (i in 0..bytes.length) {

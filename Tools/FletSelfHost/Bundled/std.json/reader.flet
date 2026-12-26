@@ -1,6 +1,5 @@
 // The reader used by the examples VM and for comparison with the native Json. Offsets are UTF-8 bytes throughout.
-// ASCII offsets are also String offsets. Keep a window for large documents,
-// unless the first block suggests that escapes will need a second scan.
+// ASCII offsets are also String offsets. Keep a window for large ASCII documents.
 const WINDOW = 16384;
 const BYTE_LIMIT = 33554432;
 const CONTAINER_STRIDE = 2097152;
@@ -24,6 +23,18 @@ fun controls(): List<String> {
 fun plain(block: String): Bool {
     if (block.contains("\\") || block.contains("\"")) { return false; }
     for (control in CONTROLS) { if (block.contains(control)) { return false; } }
+    return true;
+}
+
+// A closing quote before the midpoint suggests many smaller strings.
+// An escaped quote here can only leave decoding to the ordinary reader.
+fun noQuote(text: String, start: Int, end: Int): Bool {
+    Int i = start;
+    while (i < end) {
+        Int count = if (end - i < WINDOW) end - i else WINDOW;
+        if (text.substring(i, count).contains("\"")) { return false; }
+        i += count;
+    }
     return true;
 }
 
@@ -71,6 +82,23 @@ fun hexDigit(c: Int): Int {
     if (c >= 65 && c <= 70) { return c - 55; }
     if (c >= 97 && c <= 102) { return c - 87; }
     return -1;
+}
+
+fun checkedCode(bytes: List<UInt8>, i: Int): Int {
+    Int a = hexDigit(bytes[i]);
+    Int b = hexDigit(bytes[i + 1]);
+    Int c = hexDigit(bytes[i + 2]);
+    Int d = hexDigit(bytes[i + 3]);
+    if (a < 0 || b < 0 || c < 0 || d < 0) { return -1; }
+    return a * 4096 + b * 256 + c * 16 + d;
+}
+
+fun shortEscape(c: Int): Int {
+    return match (c) {
+        98 => 8; 102 => 12; 110 => 10; 114 => 13; 116 => 9;
+        34 => 34; 92 => 92; 47 => 47;
+        _ => -1;
+    };
 }
 
 // Syntax is already checked. A..F and a..f both have low five bits 1..6.
@@ -229,18 +257,24 @@ class Document {
     var limit: Int;
     var jumps: Int = 0;
     var ascii: Bool;
+    var savedNode: Int;
+    var savedText: String = "";
     var measuredNode: Int;
     var measuredUnits: Int = 0;
 
     init(text: String, ascii: Bool) {
+        this.savedNode = -1;
         this.measuredNode = -1;
         this.ascii = ascii;
-        String initial = text;
         // Below 256 KiB a second conversion after scattered reads can cost
         // as much as parsing the entire document.
+        String initial = text;
         if (ascii && text.length >= 16 * WINDOW) {
             String prefix = text.substring(0, WINDOW);
-            if (!prefix.contains("\\")) { initial = prefix; }
+            Int slash = prefix.indexOf("\\");
+            if (slash < 0 || prefix.trim().startsWith("\"") || noQuote(text, slash, text.length / 2)) {
+                initial = prefix;
+            }
         }
         this.source = if (initial.length < text.length) text else "";
         this.bytes = toUtf8(initial);
@@ -478,8 +512,81 @@ class Document {
         throw this.wrong("'${this.shown()}' is an invalid end of a number. Expected ${expected}.");
     }
 
+    // Only speculate on a root string or one spanning half the document.
+    // Reading the size of an array should not decode all its elements.
+    fun dominantString(pos: Int): Bool {
+        if (this.nodes.length == 0) { return true; }
+        Int end = this.at + this.size / 2;
+        return end < this.size && noQuote(this.source, pos, end);
+    }
+
+    // Validate and decode a heavily escaped ASCII string while its blocks are
+    // in memory. Until the closing quote, leave the scanner and index untouched:
+    // on failure string() must still report the first syntax error, and a bad
+    // surrogate must still fail only on access, with the right member name.
+    fun denseString(first: Int): Bool {
+        List<String> parts = [];
+        List<UInt8> out = [];
+        if (first > this.at + 1) { parts.add(this.source.substring(this.at + 1, first - this.at - 1)); }
+        Int pos = first;
+        while (pos < this.size) {
+            Int count = this.size - pos;
+            if (count > WINDOW) { count = WINDOW; }
+            String text = this.source.substring(pos, count);
+            if (plain(text)) { parts.add(text); pos += count; continue; }
+            List<UInt8> block = toUtf8(text);
+            // A pair of escaped surrogates takes 12 bytes. Start the next
+            // block at the first unread character, never inside an escape.
+            Int stop = if (pos + count == this.size) count else count - 11;
+            Int i = 0;
+            while (i < stop) {
+                Int c = block[i];
+                i += 1;
+                if (c < 32) { return false; }
+                if (c == 34) {
+                    if (out.length > 0) { parts.add(fromUtf8(out)); }
+                    // Both a value and a property name take the next index slot.
+                    this.savedNode = this.nodes.length;
+                    this.savedText = parts.join("");
+                    this.at = pos + i;
+                    if (this.at > this.limit) { this.offset = this.at; this.limit = this.at; }
+                    return true;
+                }
+                if (c != 92) { out.add(block[i - 1]); continue; }
+                if (i == count) { return false; }
+                Int esc = block[i];
+                i += 1;
+                if (esc == 117) {
+                    if (i + 4 > count) { return false; }
+                    Int code = checkedCode(block, i);
+                    if (code < 0) { return false; }
+                    i += 4;
+                    if (code >= 55296 && code < 57344) {
+                        if (code >= 56320 || i + 6 > count || block[i] != 92 || block[i + 1] != 117) { return false; }
+                        Int low = checkedCode(block, i + 2);
+                        if (low < 56320 || low >= 57344) { return false; }
+                        code = 65536 + (code - 55296) * 1024 + low - 56320;
+                        i += 6;
+                    }
+                    if (code < 128) { UInt8 b = code; out.add(b); }
+                    else { appendMultibyte(out, code); }
+                } else {
+                    Int value = shortEscape(esc);
+                    if (value < 0) { return false; }
+                    UInt8 b = value;
+                    out.add(b);
+                }
+            }
+            parts.add(fromUtf8(out));
+            out.clear();
+            pos += i;
+        }
+        return false;
+    }
+
     fun string(): Bool {
-        var escaped = false;
+        Int first = -1;
+        Int escapes = 0;
         Int pos = this.at + 1;
         while (pos < this.size) {
             if (pos == this.limit) {
@@ -495,34 +602,42 @@ class Document {
                 throw this.wrong("'${this.shown()}' is invalid within a JSON string. The string should be correctly escaped.");
             }
             pos += 1;
-            if (c == 34) { this.at = pos; return escaped; }
+            if (c == 34) { this.at = pos; return escapes != 0; }
             if (c != 92) { continue; }
-            escaped = true;
-            this.at = pos;
+            if (escapes == 0) { first = pos - 1; }
+            escapes += 1;
+            // Try once per string. Short strings and sparse escapes stay lazy.
+            if (escapes == 1024 && this.savedNode < 0 && this.source.length > 0 &&
+                this.dominantString(pos) && this.denseString(first)) { return true; }
             if (pos == this.size) { break; }
             if (pos == this.limit) { this.refill(pos); }
             Int esc = this.bytes[pos - this.offset];
             if (esc == 117) {
-                if (this.at + 4 < this.limit) {
-                    Int p = this.at + 1 - this.offset;
+                if (pos + 4 < this.limit) {
+                    Int p = pos + 1 - this.offset;
                     if (hexDigit(this.bytes[p]) >= 0 && hexDigit(this.bytes[p + 1]) >= 0 &&
                         hexDigit(this.bytes[p + 2]) >= 0 && hexDigit(this.bytes[p + 3]) >= 0) {
-                        pos = this.at + 5;
+                        pos += 5;
                         continue;
                     }
                 }
                 for (i in 0..4) {
-                    this.at += 1;
-                    if (this.at == this.size) { throw this.wrong("Expected end of string, but instead reached end of data."); }
-                    if (this.at == this.limit) { this.refill(this.at); }
-                    if (hexDigit(this.bytes[this.at - this.offset]) < 0) {
+                    pos += 1;
+                    if (pos == this.size) {
+                        this.at = pos;
+                        throw this.wrong("Expected end of string, but instead reached end of data.");
+                    }
+                    if (pos == this.limit) { this.refill(pos); }
+                    if (hexDigit(this.bytes[pos - this.offset]) < 0) {
+                        this.at = pos;
                         throw this.wrong("'${this.shown()}' is not a hex digit following '\\u' within a JSON string. The string should be correctly escaped.");
                     }
                 }
-            } else if (esc != 34 && esc != 92 && esc != 47 && esc != 98 && esc != 102 && esc != 110 && esc != 114 && esc != 116) {
+            } else if (shortEscape(esc) < 0) {
+                this.at = pos;
                 throw this.wrong("'${this.shown()}' is an invalid escapable character within a JSON string. The string should be correctly escaped.");
             }
-            pos = this.at + 1;
+            pos += 1;
         }
         this.at = pos;
         throw this.wrong("Expected end of string, but instead reached end of data.");
@@ -533,6 +648,7 @@ class Document {
         Int entry = this.nodes[node];
         if (entry < 0) { return if (-entry % 2 == 1) 123 else 91; }
         if (entry >= INLINE_INTEGER) { return if (entry % 2 == 1) 45 else 48; }
+        if (this.savedNode == node) { return 34; }
         return this.byte(scalarStart(entry));
     }
 
@@ -619,6 +735,7 @@ class Document {
     fun stringLength(node: Int): Int {
         Int entry = this.nodes[node];
         if (this.ascii && !scalarFlag(entry)) { return scalarEnd(entry) - scalarStart(entry) - 2; }
+        if (this.savedNode == node) { return this.savedText.length; }
         // Remember only the last successful scan. A failed surrogate check
         // must leave the previous node and its length together.
         if (node != this.measuredNode) {
@@ -684,6 +801,7 @@ class Document {
         Int start = scalarStart(entry) + 1;
         Int end = scalarEnd(entry) - 1;
         if (!scalarFlag(entry)) { return this.raw(start, end); }
+        if (this.savedNode == node) { return this.savedText; }
         Int i = start;
         List<UInt8> out = [];
         List<String> parts = [];
@@ -724,10 +842,7 @@ class Document {
                 if (code < 128) { UInt8 b = code; out.add(b); }
                 else { appendMultibyte(out, code); }
             } else {
-                UInt8 byte = match (esc) {
-                    98 => 8; 102 => 12; 110 => 10; 114 => 13; 116 => 9;
-                    _ => esc;
-                };
+                UInt8 byte = shortEscape(esc);
                 out.add(byte);
             }
         }
