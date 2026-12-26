@@ -1,0 +1,119 @@
+include "inspect.flet" as kernel;
+
+/// Pin the selection rules at the call site: `targets.select(1, page, "kernel.add", [], "web", "web")`.
+export const API_VERSION = 1;
+
+/// A documented binding, e.g. `print(choice.operation.qualifiedName, choice.file, choice.signature);`.
+export record Choice {
+    operation: kernel.Operation, file: String, signature: String, slot: String, portable: Bool
+}
+
+// The concrete slots of Hosting/FletPlatforms, in frog-grammar-doc/1 spelling.
+fun slots(): List<String> {
+    return ["windows", "macos", "linux", "android", "ios", "web", "jvm:windows", "jvm:macos", "jvm:linux"];
+}
+
+fun requestedSlot(target: String, platform: String, operation: String): String {
+    if (target == "web" && platform == "web") { return "web"; }
+    if (target == "native" && ["windows", "macos", "linux", "android", "ios"].contains(platform)) {
+        return platform;
+    }
+    if (target == "jvm" && ["windows", "macos", "linux"].contains(platform)) { return "jvm:" + platform; }
+    throw Error("TargetUnknown", "${operation}: unknown target/platform '${target}/${platform}'.");
+}
+
+fun subset(a: List<String>, b: List<String>): Bool {
+    for (item in a) { if (!b.contains(item)) { return false; } }
+    return true;
+}
+
+fun validate(values: List<String>, label: String) {
+    List<String> seen = [];
+    for (value in values) {
+        if (!slots().contains(value) || seen.contains(value)) {
+            throw Error("TargetEvidence", "${label}: unknown or repeated slot '${value}'.");
+        }
+        seen.add(value);
+    }
+    if (values.length == 0) { throw Error("TargetEvidence", "${label}: empty availability."); }
+}
+
+record Candidate { choice: Choice, shape: String, availability: List<String> }
+
+fun candidate(page: kernel.Language, name: String, slot: String, operation: String): Candidate {
+    var op = page.operations.get(name);
+    String label = "${operation} (${name})";
+    if (op == null) { throw Error("TargetUnavailable", "${label}: operation not documented."); }
+    var source = op.declaration.from;
+    var body = op.implementation;
+    if (source == null || body == null || !page.libraries[source.file].inspected) {
+        throw Error("TargetEvidence", "${label}: no inspected export.");
+    }
+    // The function's slots already include the file restrictions. A null function
+    // list can also mean conflicting selectors, even under a known file header.
+    var available = body.declaredAvailability;
+    if (available == null) { throw Error("TargetEvidence", "${label}: unknown function availability."); }
+    validate(available, label);
+    var header = page.libraries[source.file].declaredAvailability;
+    if (header != null) {
+        validate(header, label);
+        if (!subset(available, header)) { throw Error("TargetEvidence", "${label}: function exceeds file availability."); }
+    }
+    String prefix = op.declaration.library + ".";
+    if (name != prefix + body.name || !op.declaration.shape.startsWith(name) || body.signature == "") {
+        throw Error("TargetSignature", "${label}: missing or inconsistent signature.");
+    }
+    for (argument in body.parameters) {
+        if (argument.type == null) { throw Error("TargetSignature", "${label}: no type for '${argument.name}'."); }
+    }
+    if (op.declaration.result == "Expression" && body.result == null) {
+        throw Error("TargetSignature", "${label}: no declared expression result type.");
+    }
+    var choice = Choice(operation: op, file: source.file, signature: body.signature, slot: slot,
+                        portable: available.length == slots().length);
+    return Candidate(choice: choice, shape: op.declaration.shape.substring(prefix.length), availability: available);
+}
+
+/// Select by declared coverage: `targets.select(1, page, "kernel.add", ["fast.add"], "native", "linux")`.
+/// The unique narrowest match wins. A declaration covering every slot is the portable fallback.
+export fun select(apiVersion: Int, page: kernel.Language, name: String, alternatives: List<String>, target: String, platform: String): Choice {
+    String operation = page.language + "." + name;
+    if (apiVersion != API_VERSION) {
+        throw Error("TargetVersion", "${operation}: requested targets/${apiVersion}; expected targets/${API_VERSION}.");
+    }
+    String slot = requestedSlot(target, platform, operation);
+    if (!page.compilerTargets.contains(target)) {
+        throw Error("TargetUnavailable", "${operation}: compiler target '${target}' is absent.");
+    }
+    var base = candidate(page, name, slot, operation);
+    List<Candidate> matches = [];
+    if (base.availability.contains(slot)) { matches.add(base); }
+    var seen = Set<String>();
+    seen.add(name);
+    for (other in alternatives) {
+        if (seen.contains(other)) { throw Error("TargetAmbiguous", "${operation}: repeated candidate '${other}'."); }
+        seen.add(other);
+        var option = candidate(page, other, slot, operation);
+        if (option.shape != base.shape || option.choice.signature != base.choice.signature) {
+            throw Error("TargetSignature", "${operation}: '${other}' has a different signature.");
+        }
+        if (option.availability.contains(slot)) { matches.add(option); }
+    }
+    if (matches.length == 0) {
+        throw Error("TargetUnavailable", "${operation}: no declared implementation for ${target}/${platform}.");
+    }
+    // A smaller count alone cannot resolve overlapping platform and target selectors.
+    var best = matches[0];
+    for (option in matches) {
+        if (option.availability.length < best.availability.length) { best = option; }
+    }
+    String winner = best.choice.operation.qualifiedName;
+    for (other in matches) {
+        String rival = other.choice.operation.qualifiedName;
+        if (winner == rival) { continue; }
+        if (best.availability.length == other.availability.length || !subset(best.availability, other.availability)) {
+            throw Error("TargetAmbiguous", "${operation}: ambiguous for ${target}/${platform}: ${winner}, ${rival}.");
+        }
+    }
+    return best.choice;
+}

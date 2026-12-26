@@ -1,0 +1,63 @@
+include "../inspect.flet" as kernel;
+include "../targets.flet" as targets;
+
+fun show(page: kernel.Language, target: String, platform: String) {
+    List<String> alternatives = ["machine.add", "browser.add", "vm.add", "server.add"];
+    var choice = targets.select(1, page, "kernel.add", alternatives, target, platform);
+    assert(choice.signature == "add(left: Int, right: Int): Int", "same exported signature");
+    assert(choice.operation.declaration.from?.file == choice.file, "preserve the selected declaration");
+    print(target + "/" + platform + " -> " + choice.file + (if (choice.portable) " (portable)" else ""));
+}
+
+fun refused(page: kernel.Language, name: String, others: List<String>, target: String, platform: String, code: String, version: Int = 1) {
+    try { var choice = targets.select(version, page, name, others, target, platform); }
+    catch (e: Error) {
+        assert(e.code == code && e.message.contains(page.language + "." + name), e.code + ": " + e.message);
+        return;
+    }
+    throw "Expected " + code + " for " + name;
+}
+
+/// Check the generated grammar and two unmodified examples: `verify.run(documents);`.
+export fun run(documents: List<String>) {
+    var page = kernel.read(documents[0], 1);
+    assert(targets.API_VERSION == 1, "selection API");
+    show(page, "native", "linux");
+    show(page, "web", "web");
+    show(page, "jvm", "linux");
+    show(page, "jvm", "macos");
+    show(page, "native", "ios");
+    for (platform in ["windows", "linux", "macos"]) {
+        var host = targets.select(1, page, "machine.add", [], "native", platform);
+        assert(host.slot == platform && !host.portable, "native desktop");
+        var vm = targets.select(1, page, "vm.add", [], "jvm", platform);
+        assert(vm.slot == "jvm:" + platform && !vm.portable, "JVM desktop");
+    }
+    var fallback = targets.select(1, page, "machine.add", ["kernel.add"], "native", "android");
+    assert(fallback.portable && fallback.operation.qualifiedName == "classroom.kernel.add", "explicit fallback");
+    var narrow = targets.select(1, page, "server.add", ["vm.add", "penguin.add", "kernel.add"], "jvm", "linux");
+    assert(narrow.file == "server.flet" && narrow.slot == "jvm:linux", "one strict subset, independent of order");
+    refused(page, "machine.add", [], "native", "ios", "TargetUnavailable");
+    refused(page, "server.add", [], "native", "linux", "TargetUnavailable");
+    refused(page, "missing.add", [], "web", "web", "TargetUnavailable");
+    refused(page, "kernel.add", ["browser.add", "alsoWeb.add"], "web", "web", "TargetAmbiguous");
+    refused(page, "kernel.add", ["machine.add", "penguin.add"], "native", "linux", "TargetAmbiguous");
+    refused(page, "kernel.add", ["kernel.add"], "web", "web", "TargetAmbiguous");
+    refused(page, "kernel.add", ["unclear.add"], "native", "linux", "TargetEvidence");
+    refused(page, "kernel.add", ["wrongKind.add"], "web", "web", "TargetSignature");
+    refused(page, "kernel.add", ["wrongType.add"], "web", "web", "TargetSignature");
+    refused(page, "inferred.add", [], "web", "web", "TargetSignature");
+    refused(page, "untyped.add", [], "web", "web", "TargetSignature");
+    refused(page, "kernel.add", [], "jvm", "android", "TargetUnknown");
+    refused(page, "kernel.add", [], "native", "web", "TargetUnknown");
+    refused(page, "kernel.add", [], "web", "linux", "TargetUnknown");
+    refused(page, "kernel.add", [], "future", "linux", "TargetUnknown");
+    refused(page, "kernel.add", [], "native", "desktop", "TargetUnknown");
+    refused(page, "kernel.add", [], "web", "web", "TargetVersion", 2);
+    refused(kernel.read(documents[1], 1), "kernel.add", [], "web", "web", "TargetEvidence");
+    refused(kernel.read(documents[2], 1), "kernel.add", [], "web", "web", "TargetEvidence");
+    var damaged = kernel.read(documents[3], 1);
+    for (name in ["machine.add", "vm.add", "browser.add", "server.add"]) {
+        refused(damaged, "kernel.add", [name], "web", "web", "TargetEvidence");
+    }
+}
