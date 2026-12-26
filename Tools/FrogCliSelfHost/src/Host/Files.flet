@@ -134,31 +134,50 @@ fun manifestText(path: String): String? {
 fun checkManifestFile(full: String): Bool {
     String? grant = env.get("FROG_PAD_ROOT");
     if (grant == null || grant == "") { return false; }
-    String root = getFullPath(grant);
+    return checkedChild(getFullPath(grant), full, true) == 1;
+}
+
+/// Inspect a normalized path below a trusted root before opening it. 1 is a
+/// bounded file, 2 a directory, 0 an unavailable or rejected entry. Only the
+/// manifest reader accepts a local pipe for its single-producer snapshot.
+export fun checkedChild(root: String, full: String, pipe: Bool = false): Int {
+    try {
+        return childKind(getFullPath(root), getFullPath(full), pipe);
+    } catch (error: Error) {
+        return 0;
+    }
+}
+
+fun childKind(root: String, full: String, pipe: Bool): Int {
     String sep = separator();
     String prefix = if (root.endsWith(sep)) root else root + sep;
-    if (!full.startsWith(prefix) || full.length == prefix.length) { return false; }
+    if (!full.startsWith(prefix) || full.length == prefix.length) { return 0; }
     String relative = full.substring(prefix.length);
     // At most three UTF-8 bytes per UTF-16 code unit, plus an optional BOM.
     Int bytes = 3 * 65536 + 3;
     if (sep == "\\") {
         String windows = env.get("WINDIR") ?? "";
-        if (getRootLength(root) != 3 || getRootLength(windows) != 3) { return false; }
+        if (getRootLength(root) != 3 || getRootLength(windows) != 3) { return 0; }
         String shell = windows + "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
         String check = "\$ErrorActionPreference='Stop'; \$p=" + manifestWindowsText(root) + ";" +
             "foreach (\$part in " + manifestWindowsText(relative) + ".Split('\\')) {" +
             " \$p=[IO.Path]::Combine(\$p,\$part);" +
             " if ([IO.File]::GetAttributes(\$p) -band [IO.FileAttributes]::ReparsePoint) { exit 1 } };" +
-            "if (([IO.FileInfo]\$p).Length -le ${bytes}) { 'ok' }";
-        return process.output(shell, ["-NoProfile", "-NonInteractive", "-Command", check]).trim() == "ok";
+            "if ([IO.Directory]::Exists(\$p)) { 'directory' } " +
+            "elseif (([IO.FileInfo]\$p).Length -le ${bytes}) { 'ok' }";
+        String result = process.output(shell, ["-NoProfile", "-NonInteractive", "-Command", check]).trim();
+        return if (result == "ok") 1 else if (result == "directory") 2 else 0;
     }
-    if (!root.startsWith("/") || root.startsWith("//")) { return false; }
+    if (!root.startsWith("/") || root.startsWith("//")) { return 0; }
     // No PATH lookup, startup files, globbing or paths in shell source. A FIFO
     // under the root still supports a single producer and the command snapshot.
     String check = "set -f; IFS=/; p=\${1%/}; for part in \$2; do p=\"\$p/\$part\"; " +
         "[ ! -L \"\$p\" ] || exit 1; done; " +
-        "exec /usr/bin/find \"\$p\" -prune \\( -type p -o \\( -type f ! -size +${bytes}c \\) \\) -print";
-    return process.output("/usr/bin/env", ["-i", "/bin/sh", "-c", check, "sh", root, relative]) == full + "\n";
+        "if [ -d \"\$p\" ]; then echo directory; exit; fi; " +
+        "exec /usr/bin/find \"\$p\" -prune \\( " + (if (pipe) "-type p -o " else "") +
+        "\\( -type f ! -size +${bytes}c \\) \\) -print";
+    String result = process.output("/usr/bin/env", ["-i", "/bin/sh", "-c", check, "sh", root, relative]);
+    return if (result == full + "\n") 1 else if (result == "directory\n") 2 else 0;
 }
 
 // Only decimal code units enter the PowerShell expression, including for the root.

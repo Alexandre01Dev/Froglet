@@ -14,7 +14,7 @@ import Cli.PatternMatch.{matchesPattern};
 import Cli.LspAnalysis.{millisSince};
 import Cli.Said.{elapsedText, sayFailure, sayUsage, sayDone, sayWarning, counted, displayPath, variableOrNull};
 import Diagnostics.Diagnostic.{Diagnostic};
-import Host.Files.{readAllText, writeAllText, createFolder, listDir, FileText};
+import Host.Files.{readTextAlone, writeAllText, createFolder, listDir, checkedChild};
 import Host.FileSystem.{combine, combineAll, currentDirectory, fileExists, getDirectoryName, getFileName, getFullPath, isDirectory};
 import Host.Numbers.{tryParseInt};
 import Hosting.FletPlatforms.{platformNames};
@@ -32,6 +32,7 @@ class RunExample {
     var origin: String = "";
     var problem: String = "";
     var names: List<String> = [];
+    var moduleFolders: Int = 0;
     var texts: List<String> = [];
     var stdin: String? = null;
     var capabilities: List<String> = [];
@@ -73,6 +74,7 @@ class ExampleOutput : FletTextOutput {
     var cut: Bool = false;
 
     fun write(text: String) {
+        if (this.cut || text == "") { return; }
         if (this.length + text.length > 65536) {
             this.parts.add(text.substring(0, 65536 - this.length));
             this.length = 65536;
@@ -87,14 +89,29 @@ class ExampleOutput : FletTextOutput {
 /// The standard library alone: a function of the system is unknown to an example, which declares none.
 class ExampleHost : IFletHostModule {
     var standard: StandardFletModule;
+    var errors: ExampleOutput;
 
     init(output: ExampleOutput) {
+        this.errors = ExampleOutput();
         this.standard = StandardFletModule();
         this.standard.output = output;
     }
 
-    fun resolveFunction(qualifiedName: String): Int { return this.standard.resolveFunction(qualifiedName); }
-    fun callFunction(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? { return this.standard.callFunction(vm, id, arguments); }
+    fun resolveFunction(qualifiedName: String): Int {
+        if (qualifiedName == "std.cli.args") { return 10001; }
+        if (qualifiedName == "std.cli.eprint") { return 10002; }
+        return this.standard.resolveFunction(qualifiedName);
+    }
+    fun callFunction(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        // A page has no command line. Never expose the compiler's own arguments.
+        if (id == 10001) { return vm.newList(List<Any?>()); }
+        if (id == 10002) {
+            String text = vm.toDisplayString(arguments[0]);
+            if (vm.abortError == null) { this.errors.write(text + "\n"); }
+            return null;
+        }
+        return this.standard.callFunction(vm, id, arguments);
+    }
     fun resolveMember(typeName: String, name: String, isProperty: Bool): Int { return this.standard.resolveMember(typeName, name, isProperty); }
     fun memberMinimumArguments(id: Int): Int { return this.standard.memberMinimumArguments(id); }
     fun memberMaximumArguments(id: Int): Int { return this.standard.memberMaximumArguments(id); }
@@ -103,8 +120,8 @@ class ExampleHost : IFletHostModule {
 }
 
 fun unixText(path: String): String? {
-    FileText? read = readAllText(path);
-    return if (read == null) null else (read as FileText).text.replace("\r\n", "\n");
+    String? read = readTextAlone(path);
+    return if (read == null) null else read.replace("\r\n", "\n");
 }
 
 fun failedExample(origin: String, problem: String): RunExample {
@@ -126,6 +143,21 @@ fun shownWord(text: String): String {
 
 fun isDevice(stem: String): Bool { return matchesPattern("con|prn|aux|nul|(com|lpt)[0-9]", stem); }
 
+fun moduleFolder(name: String): Bool {
+    return matchesPattern("[a-z_][a-z0-9_]{0,63}", name) && !isDevice(name) && !isSkippedFolder(name);
+}
+
+// Only physical examples collect nested modules. Inline file maps keep their flat namespace.
+fun sourceName(path: String, folders: Bool): Bool {
+    if (!folders || !path.contains("/")) { return isExampleFileName(path); }
+    List<String> parts = splitText(path, "/");
+    if (parts.length > 9) { return false; }
+    for (i in 0..parts.length - 1) {
+        if (!moduleFolder(parts[i])) { return false; }
+    }
+    return isExampleFileName(parts[parts.length - 1]);
+}
+
 fun isExampleFileName(name: String): Bool {
     if (!name.endsWith(".flet")) { return false; }
     String stem = name.substring(0, name.length - 5);
@@ -145,7 +177,7 @@ fun exampleProblem(example: RunExample): String {
     for (i in 0..example.names.length) {
         String name = example.names[i];
         if (example.command.length == 0) {
-            if (!isExampleFileName(name)) { return "'${shownWord(name)}' is not a file name an example may have: lower-case letters, digits and '_', an optional platform suffix, then '.flet'."; }
+            if (!sourceName(name, example.moduleFolders > 0)) { return "'${shownWord(name)}' is not a file name an example may have: lower-case letters, digits and '_', an optional platform suffix, then '.flet'."; }
             if (example.names.indexOf(name) != i) { return "The example has two files named '${name}'."; }
             if (example.texts[i].length > 65536) { return "'${name}' is longer than 65536 characters."; }
         } else if (!matchesPattern("[A-Za-z0-9._/-]{1,200}", name) || name.contains("..") || name.startsWith("/")) {
@@ -262,13 +294,43 @@ fun sortedNames(folder: String): List<String> {
     return names;
 }
 
-fun addFiles(example: RunExample, folder: String, relative: String, onlyFroglet: Bool) {
+fun addFiles(example: RunExample, folder: String, relative: String, onlyFroglet: Bool, depth: Int = 0) {
     for (name in sortedNames(if (relative == "") folder else combine(folder, relative))) {
+        if (example.problem != "") { return; }
         String path = if (relative == "") name else "${relative}/${name}";
         String full = combine(folder, path);
-        if (isDirectory(full)) {
-            if (!onlyFroglet && !isSkippedFolder(name)) { addFiles(example, folder, path, false); }
-        } else if (if (onlyFroglet) name.endsWith(".flet") else !["example.json", "expected.txt", "stdin.txt"].contains(path)) {
+        if (onlyFroglet) {
+            // Do not list a new subtree until its components have been checked.
+            if (moduleFolder(name)) {
+                Int kind = checkedChild(folder, full);
+                if (kind == 1) { continue; }
+                if (kind != 2) { example.problem = "Cannot check module folder '${shownWord(path)}'."; return; }
+                if (depth >= 8 || example.moduleFolders >= 32) {
+                    example.problem = "An example can use at most 32 module folders, up to 8 levels deep.";
+                    return;
+                }
+                example.moduleFolders += 1;
+                addFiles(example, folder, path, true, depth + 1);
+                continue;
+            }
+            if (!name.endsWith(".flet")) { continue; }
+            if (!isExampleFileName(name)) { example.problem = "'${shownWord(path)}' is not a file name an example may have."; return; }
+            if (example.names.length >= 16) { example.problem = "The example has more than 16 files; at most 16 are run."; return; }
+            if (checkedChild(folder, full) != 1) {
+                example.problem = "Cannot check module file '${shownWord(path)}'.";
+                return;
+            }
+            String? text = unixText(full);
+            if (text == null) { example.problem = "Cannot read '${shownWord(path)}'."; return; }
+            if (text.length > 65536) { example.problem = "'${path}' is longer than 65536 characters."; return; }
+            var total = text.length;
+            for (saved in example.texts) { total += saved.length; }
+            if (total > 262144) { example.problem = "The example's files are longer than 262144 characters in all."; return; }
+            example.names.add(path);
+            example.texts.add(text);
+        } else if (isDirectory(full)) {
+            if (!isSkippedFolder(name)) { addFiles(example, folder, path, false); }
+        } else if (!["example.json", "expected.txt", "stdin.txt"].contains(path)) {
             example.names.add(path);
             example.texts.add(unixText(full) ?? "");
         }
@@ -446,6 +508,7 @@ class ExampleRun {
     var exitCode: Int = 0;
     var printed: String = "";
     var cut: Bool = false;
+    var errorCut: Bool = false;
     var said: String = "";
     var codes: List<String> = [];
     var firstMessage: String = "(no diagnostic)";
@@ -508,7 +571,8 @@ fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool): Exampl
         return run;
     }
     ExampleOutput output = ExampleOutput();
-    FletVirtualMachine vm = FletVirtualMachine(readBytecode(bytes as List<UInt8>), ExampleHost(output));
+    ExampleHost host = ExampleHost(output);
+    FletVirtualMachine vm = FletVirtualMachine(readBytecode(bytes as List<UInt8>), host);
     vm.asNative = true;
     FletRuntimeError? problem = vm.loadError;
     if (problem == null) {
@@ -516,13 +580,15 @@ fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool): Exampl
         if (!result.isSuccess) { problem = result.error; }
     }
     run.printed = output.parts.join("");
+    run.said = host.errors.parts.join("");
+    run.errorCut = host.errors.cut;
     run.cut = output.cut;
     if (problem != null) {
         FletRuntimeError error = problem as FletRuntimeError;
         run.exitCode = 2;
         run.codes.add(error.code);
         run.firstMessage = "${error.code}: ${error.message}";
-        run.said = "error ${run.firstMessage}\n";
+        run.said += "error ${run.firstMessage}\n";
     }
     return run;
 }
@@ -568,6 +634,7 @@ fun runJson(run: ExampleRun): JsonValue {
     putJson(result, "stdout", jsonText(run.printed));
     putJson(result, "stderr", jsonText(run.said));
     putJson(result, "stdoutTruncated", jsonBool(run.cut));
+    if (run.errorCut) { putJson(result, "stderrTruncated", jsonBool(true)); }
     return result;
 }
 
