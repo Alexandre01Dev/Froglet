@@ -6,7 +6,7 @@
 // a function that lets its parameter leave; worked out from what each instruction does with its operands, over the
 // functions such things are given to. A place of the frame serves again when the instruction that fills it runs again:
 // nothing may then still hold what it made before (stillHeld). Whatever is not sure is in the heap.
-import Bytecode.Module.{Module, Function, Capture, ClassDef, ClassField, ClassMethod, Parameter, Constant};
+import Bytecode.Module.{Module, Function, Capture, ClassDef, ClassField, ClassConstructor, ClassMethod, Parameter, Constant};
 import Ir.Globals.{settleGlobals};
 import Ir.Kinds.{Kinds, CodeRegion, Facts, analysed, factsFrom, byAddress};
 import Ir.StackEffects.{opPops, opPushes};
@@ -405,6 +405,14 @@ class Frames {
             before.add(count);
         }
         for (at in loops) {
+            if (f >= 0 && at >= start + 40 && ops[at - 11] == 33 && ops[at - 10] == 55) {
+                Int make = at - 11 - this.module.operands2[at - 11];
+                if (make >= start + 27 && make < at - 11 && ops[make - 27] == 41 && ops[make] == 36 && this.copiesInts(make, at - 11)) {
+                    // The constructor may be in another native unit. Keep this proof in
+                    // the caller's facts, including the unit key and the worker's copy.
+                    this.kinds.flags[make] = 2;
+                }
+            }
             if (f >= 0 && at >= start + 6 && ops[at - 6] == 41 && this.copyRead(f, at - 6, jumps)) {
                 // CreateList: the writer can read the original in place of the copy (FullWriter.emitCode).
                 this.kinds.flags[at - 6] += 8;
@@ -426,6 +434,40 @@ class Frames {
                 this.kinds.watch(this.kinds.lists[ip]);
             }
         }
+    }
+
+    /// Just `this.field = argument` for every field in order, then `return this`.
+    /// Even a conversion, checked store or captured receiver rules this out.
+    fun copiesInts(make: Int, call: Int): Bool {
+        Module m = this.module;
+        List<Int> a = m.operands;
+        Int k = a[make];
+        Int id = a[call];
+        if (k < 0 || k >= m.classes.length || id < 0 || id >= m.functions.length ||
+                this.kinds.foreign || m.externs.length > 0 || m.given.containsKey(call)) { return false; }
+        ClassDef c = m.classes[k];
+        Function f = m.functions[id];
+        Int count = c.fields.length;
+        Int start = f.entryPoint;
+        Int last = this.ends[id] - 1;
+        if (c.id != k || c.isError || c.isStruct || c.isInterface || c.isAbstract ||
+                c.unnamedConstructor == null || (c.unnamedConstructor as ClassConstructor).functionId != id ||
+                count < 1 || count > 5 || call != make + count + 1 || f.parameters.length != count + 1 ||
+                f.captures.length != 0 || f.capturedLocals.length != 0 || f.parameters[0].isReference ||
+                last != start + 4 * count + 1 || m.ops[last - 1] != 3 || a[last - 1] != 0 ||
+                m.ops[last] != 56 || a[last] >= 0) { return false; }
+        for (i in 0..count) {
+            Int p = start + i * 4;
+            ClassField field = c.fields[i];
+            Parameter arg = f.parameters[i + 1];
+            if ((field.runtimeTypeName ?? field.typeName) != "Int" || field.defaultKind != 0 ||
+                    (field.defaultConstant.kind != 0 && field.defaultConstant.kind != 3) ||
+                    (arg.runtimeTypeName ?? arg.typeName) != "Int" || arg.isReference ||
+                    m.ops[p] != 3 || a[p] != 0 || m.ops[p + 1] != 7 || a[p + 1] != i || m.operands2[p + 1] != k ||
+                    m.ops[p + 2] != 3 || a[p + 2] != i + 1 || m.ops[p + 3] != 12 ||
+                    m.given.containsKey(p + 3)) { return false; }
+        }
+        return true;
     }
 
     /// An empty typed list, filled by a whole iteration in order. Only the two jumps of this loop may
