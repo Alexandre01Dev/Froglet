@@ -14,6 +14,9 @@ export class GraphRegion {
     var steps: List<Int> = [];
     var loops: Set<Int>;
     var creationIndex: Int;
+    var creationLoop: Int = 0;
+    var indexedField: Int;
+    var indexedBase: Int = 0;
     var phase: Int = 0; // 0 before construction, 1 filling, 2 complete, 3 cleared
     // Slot kind: 0 unassigned, 1 integer, 2 node or null, 3 root list,
     // 4 current new node, 5 hidden loop temporary, 6 induction variable.
@@ -29,6 +32,7 @@ export class GraphRegion {
         this.roots = roots;
         this.loops = Set<Int>();
         this.creationIndex = -1;
+        this.indexedField = -1;
         this.pending = -1;
     }
 
@@ -116,6 +120,7 @@ export class GraphRegion {
                     ops[stop - 2] != 3 || a[stop - 2] != a[first + 1] || ops[stop - 1] != 12) { return -1; }
             this.phase = 1;
             this.creationIndex = item;
+            this.creationLoop = h;
             stop -= 5;
         }
         if (!this.segment(m, f, first, stop, depth)) { return -1; }
@@ -130,6 +135,46 @@ export class GraphRegion {
         this.endScope(depth);
         this.steps.add(after - 1);
         return after;
+    }
+
+    // Keep an immutable integer field of the form base + index as a formula.
+    // The creation body must contain just that initialization, optionally
+    // wrapped in an identity call checked by the emitter. Capture base once:
+    // a later iteration or assignment may change its local slot.
+    fun findIndexedField(m: Module) {
+        Int h = this.creationLoop;
+        Int first = h + 23;
+        var a = m.operands;
+        var ops = m.ops;
+        Int stop = a[h + 20] - 10;
+        if (stop != first + 8 && stop != first + 9) { return; }
+        if (ops[first + 2] != 3 || a[first + 2] != a[first + 1] || ops[first + 3] != 7 ||
+                ops[first + 4] != 3 || ops[first + 5] != 3 || ops[first + 6] != 17 ||
+                (stop == first + 9 && ops[first + 7] != 33) || ops[stop - 1] != 12) { return; }
+        Int field = a[first + 3];
+        Int left = a[first + 4];
+        Int right = a[first + 5];
+        Int item = this.creationIndex;
+        if (this.layout.links[field] || (left == item) == (right == item)) { return; }
+        // The captured value must dominate every read. A loop containing
+        // the whole lifetime might execute zero times.
+        var limit = m.ops.length;
+        for (ip in this.steps) {
+            if (ip < h && this.loops.contains(ip) && a[ip + 20] > h) { limit = a[ip + 20]; }
+            if (a[ip] == field) {
+                if (ops[ip] == 7 && ip != first + 3) { return; }
+                if (ops[ip] == 38 && (ip < stop || ip >= limit)) { return; }
+            }
+        }
+        this.indexedBase = if (left == item) right else left;
+        this.indexedField = field;
+    }
+
+    fun fieldWidth(field: Int): String {
+        // A link is null (-1) or an index in [0,count). Signed loads keep
+        // the sentinel distinct even at the 127/128 index boundary.
+        if (!this.layout.links[field]) { return "i64"; }
+        return if (this.count <= 128) "i8" else "i16";
     }
 
     fun segment(m: Module, f: Function, start: Int, end: Int, depth: Int): Bool {
@@ -240,5 +285,6 @@ export fun graphRegion(m: Module, facts: Facts, id: Int, start: Int, end: Int): 
             !r.regionName(m.constants[a[start + 28]], "add") || ops[start + 29] != 57) { return null; }
     r.endScope(1);
     if (!r.segment(m, f, start + 35, end - 2, 0) || r.phase < 2) { return null; }
+    r.findIndexedField(m);
     return r;
 }

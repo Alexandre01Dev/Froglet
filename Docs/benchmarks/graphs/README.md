@@ -86,7 +86,9 @@ same operations. See [the links example](../../../Examples/modular/links/README.
 The native `auto` policy can prove that a private list of nullable nodes
 is filled in index order with one fresh node per slot. Each node then has
 an identity equal to its index. The list itself needs no storage. Each
-field gets a separate array, with at most 4 KiB of field data in total.
+stored field gets a separate array, with at most 4 KiB of field data in total.
+Links use signed 8-bit indices for up to 128 nodes and signed 16-bit
+indices above that. The index `-1` represents null.
 Nodes can have several links and form arbitrary cycles. Clearing the
 list leaves the fields intact for any surviving local references.
 
@@ -96,6 +98,13 @@ references became inaccessible. A partial clear, permutation of list
 entries, effectful call or reference escaping the loop defeats the proof.
 The first implementation handles fixed positive capacities, structured
 unit-step ranges and an integer result. Parameters must be integers.
+
+For an immutable integer field initialized by `base + index` or
+`index + base`, the compiler can retain only the original base and
+reconstruct the value on each read. A guard checks the largest sum
+before skipping the initialization, even for an unread field. The
+captured base must be available on every path to every read. A later
+write through any alias keeps the full field array.
 
 The original function can run from the beginning with its original
 inputs if an index is negative or out of bounds, a cast encounters null

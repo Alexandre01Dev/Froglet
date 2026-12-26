@@ -3450,8 +3450,8 @@ class FullWriter {
         return this.op("extractvalue { i64, i1 } ${pair}, 0");
     }
 
-    fun regionRow(field: Int, index: String): String {
-        return this.op("getelementptr inbounds i64, ptr %region.field.${field}, i64 ${index}");
+    fun regionRow(field: Int, width: String, index: String): String {
+        return this.op("getelementptr inbounds ${width}, ptr %region.field.${field}, i64 ${index}");
     }
 
     fun emitGraphRegion(start: Int, end: Int): Bool {
@@ -3472,18 +3472,31 @@ class FullWriter {
         var ops = m.ops;
         String name = m.classes[r.owner].name;
         for (field in 0..r.layout.links.length) {
-            this.line("%region.field.${field} = alloca i64, i64 ${r.count}, align 16");
+            if (field != r.indexedField) {
+                this.line("%region.field.${field} = alloca ${r.fieldWidth(field)}, i64 ${r.count}, align 16");
+            }
         }
         for (slot in 0..f.localCount) {
             this.line("%region.slot.${slot} = alloca i64");
             if (slot < f.parameters.length) { this.line("store i64 %p${slot}.0, ptr %region.slot.${slot}"); }
         }
         List<String> stack = [];
+        String storeWidth = "";
         for (ip in r.steps) {
             this.current = ip;
             Int op = ops[ip];
             Int arg = a[ip];
+            if (r.indexedField >= 0 && ip > r.creationLoop + 23 && ip < a[r.creationLoop + 20] - 10) {
+                continue;
+            }
             if (r.loops.contains(ip)) {
+                if (ip == r.creationLoop && r.indexedField >= 0) {
+                    // The last index gives the largest sum. Test it even
+                    // if no index is ever read, and before skipping a store.
+                    this.line("%region.base = load i64, ptr %region.slot.${r.indexedBase}");
+                    Int high = 9223372036854775807 - (r.count - 1);
+                    this.regionGuard(this.op("icmp sle i64 %region.base, ${high}"));
+                }
                 Int item = a[ip + 22];
                 String stop = if (ops[ip + 3] == 0) "${m.constants[a[ip + 3]].intValue}"
                     else this.op("load i64, ptr %region.slot.${a[ip + 3]}");
@@ -3514,11 +3527,14 @@ class FullWriter {
             } else if (op == 36) {
                 String index = this.op("load i64, ptr %region.slot.${r.creationIndex}");
                 for (field in 0..r.layout.links.length) {
+                    if (field == r.indexedField) { continue; }
                     Int initial = r.layout.defaults[field];
                     String bits = if (initial == 0) "-1" else r.layout.words[-initial - 1].bits;
-                    this.line("store i64 ${bits}, ptr ${this.regionRow(field, index)}");
+                    String width = r.fieldWidth(field);
+                    this.line("store ${width} ${bits}, ptr ${this.regionRow(field, width, index)}");
                 }
-                stack.add(index);
+                // The indexed initializer is the entire creation body.
+                if (r.indexedField < 0) { stack.add(index); }
             } else if (op == 43) {
                 String index = stack.pop();
                 stack.pop();
@@ -3532,12 +3548,24 @@ class FullWriter {
             } else if (op == 7 || op == 38) {
                 String index = stack.pop();
                 this.regionGuard(this.op("icmp ne i64 ${index}, -1"));
-                String place = this.regionRow(arg, index);
-                stack.add(if (op == 7) place else this.op("load i64, ptr ${place}"));
+                if (arg == r.indexedField) {
+                    stack.add(this.op("add nsw i64 %region.base, ${index}"));
+                } else {
+                    String width = r.fieldWidth(arg);
+                    String place = this.regionRow(arg, width, index);
+                    if (op == 7) {
+                        storeWidth = width;
+                        stack.add(place);
+                    } else {
+                        String bits = this.op("load ${width}, ptr ${place}");
+                        stack.add(if (width == "i64") bits else this.op("sext ${width} ${bits} to i64"));
+                    }
+                }
             } else if (op == 12) {
                 String value = stack.pop();
                 String place = stack.pop();
-                this.line("store i64 ${value}, ptr ${place}");
+                String bits = if (storeWidth == "i64") value else this.op("trunc i64 ${value} to ${storeWidth}");
+                this.line("store ${storeWidth} ${bits}, ptr ${place}");
             } else if (op >= 17 && op <= 21) {
                 String right = stack.pop();
                 String left = stack.pop();
@@ -12871,7 +12899,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 44 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 45 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");
