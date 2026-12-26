@@ -455,7 +455,7 @@ export class LspServer {
             return grammarTokens(index);
         }
         if (method == "textDocument/completion") {
-            return grammarCompletion(index, doc.path, offset, this.workspace, this.completionAsked(params));
+            return grammarCompletion(index, doc.path, offset, this.workspace, this.completionAsked(params), this.documents);
         }
         if (method == "textDocument/prepareRename") {
             String? refused = grammarRenameRefusal(index, offset);

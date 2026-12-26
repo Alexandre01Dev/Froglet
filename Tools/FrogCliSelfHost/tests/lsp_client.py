@@ -2093,6 +2093,56 @@ operations own { negate(n: Expression): Expression = "(-{n})" }
     c.check("ordinary grammars cannot redefine core", notes and any("operations of core" in d["message"] for d in notes), notes)
     program.client.stop()
 
+    operations = '''operations math {
+    /// Scale one reading.
+    scale(n: Expression): Expression = from "scale.flet"
+}
+'''
+    implementation = 'fun helper(): Int { return 1; }\n/// Twice the input.\nexport fun scale(n: Int): Int { return n * 2; }\n'
+    program = Program(frog, work, "bindings", {
+        "project.pad": 'project bindings {\n    include std\n    languages { unit = "unit.fgram" }\n}\n',
+        "unit.fgram": 'language unit { start = File }\ninclude "math.fgram"\ntokens { token N = /[0-9]+/ }\n'
+                      'rules { File = n:N EOF }\nlower { File = math.scale(n) }\n',
+        "math.fgram": operations, "scale.flet": implementation,
+    })
+    try:
+        program.open("unit.fgram")
+        program.open("math.fgram")
+        h = program.hover("unit.fgram", "math.scale", delta=7)
+        c.check("operation hover includes both signatures and documentation, without bodies",
+                all(s in h for s in ["math.scale(n: Expression): Expression", "Scale one reading.",
+                                     "scale(n: Int): Int", "Twice the input."]) and "return" not in h, h)
+        p = program.places("definition", "unit.fgram", "math.scale", delta=7)
+        c.check("a lowering still navigates to the grammar operation", p == [("math.fgram", 3, "scale")], p)
+        p = program.places("definition", "math.fgram", "scale.flet", delta=3)
+        c.check("from selects the matching exported function", p == [("scale.flet", 3, "scale")], p)
+        program.open("scale.flet")
+        program.edit("scale.flet", "\n" + implementation.replace("Int", "Float"))
+        p = program.places("definition", "math.fgram", "scale.flet", delta=3)
+        h = program.hover("math.fgram", "scale.flet", delta=3)
+        c.check("an unsaved export moves the definition and changes the hover",
+                p == [("scale.flet", 4, "scale")] and "scale(n: Float): Float" in h, (p, h))
+        program.edit("scale.flet", implementation.replace("export ", ""))
+        p = program.places("definition", "math.fgram", "scale.flet", delta=3)
+        h = program.hover("unit.fgram", "math.scale", delta=7)
+        c.check("a private function supplies no signature or definition",
+                p == [("scale.flet", 1, "")] and "Twice the input." not in h and "scale(n: Int)" not in h, (p, h))
+        program.close("scale.flet")
+        h = program.hover("unit.fgram", "math.scale", delta=7)
+        c.check("closing an edited library restores the saved declaration", "scale(n: Int): Int" in h, h)
+        for prefix, expected in [("math.", "scale"), ("core.", "add")]:
+            items = program.complete("unit.fgram", "lower { Sample = " + prefix + "| }", ".")
+            c.check("qualified operation completion: " + prefix,
+                    any(i["label"] == expected and prefix + expected in i["detail"] for i in items), items[:3])
+        program.edit("math.fgram", operations.replace("scale(n:", "other(n:"))
+        items = program.complete("unit.fgram", "lower { Sample = math.| }", ".")
+        c.check("only operations of the edited piece are offered", labels(items) == ["other"], items)
+        program.edit("math.fgram", operations.replace("scale.flet", "../scale.flet"))
+        p = program.places("definition", "math.fgram", "scale.flet", delta=3)
+        c.check("a library outside the project is not inspected", p == [], p)
+    finally:
+        program.client.stop()
+
     bundled = pathlib.Path(__file__).resolve().parents[3] / "Tools/FletSelfHost/Bundled/froglet.grammar"
     files = {path.relative_to(bundled).as_posix(): read_text(path) for path in bundled.rglob("*.fgram")}
     program = Program(frog, work, "froglet.grammar", files)
