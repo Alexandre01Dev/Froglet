@@ -1,0 +1,16 @@
+[
+  {"click": "#fill"},
+  {"count": "li.plain[aria-selected=false]"},
+  {"click": "#row-12"},
+  {"text": "#said"},
+  {"count": "#row-12.chosen[aria-selected=true]"},
+  {"click": "#turn"},
+  {"text": "#rows li:nth-child(1)"},
+  {"count": "#row-12.chosen[aria-selected=true]"},
+  {"click": "#row-7"},
+  {"text": "#said"},
+  {"count": "#row-7.chosen[aria-selected=true]"},
+  {"count": "li.plain[aria-selected=false]"},
+  {"click": "#none"},
+  {"count": "#rows li"}
+]

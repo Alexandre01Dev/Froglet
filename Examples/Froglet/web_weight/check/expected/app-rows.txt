@@ -1,0 +1,9 @@
+li.plain[aria-selected=false]: 200
+#said: 200 rows, 12
+#row-12.chosen[aria-selected=true]: 1
+#rows li:nth-child(1): row 199 43
+#row-12.chosen[aria-selected=true]: 1
+#said: 200 rows, 7
+#row-7.chosen[aria-selected=true]: 1
+li.plain[aria-selected=false]: 199
+#rows li: 0

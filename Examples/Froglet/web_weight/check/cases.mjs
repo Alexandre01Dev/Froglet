@@ -1,8 +1,7 @@
 // The programs of the check, and how each is laid out in a folder of its own before it is built.
 //
 // Those of this folder (programs/, pages/), and those that the repository's tests already hold: page_values (the machine's
-// members), web_values, the programs of parity/, the page scripts of Tests/Froglet.Js.Tests/Web/dom, and the four pages of
-// 17 December beside this folder.
+// members), web_values, the programs of parity/, the page scripts of Tests/Froglet.Js.Tests/Web/dom, and the example pages.
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,6 +27,7 @@ export const CASES = [
     ...folders(DOM).map((name) => ({ name: `dom-${name}`, files: path.join(DOM, name), input: "", steps: path.join(DOM, name, "steps.json") })),
     { name: "app-counter", files: path.join(WEIGHT, "counter"), input: "app.fletx", steps: path.join(WEIGHT, "counter/checks.json") },
     { name: "app-filter", files: path.join(WEIGHT, "filter"), input: "app.fletx", steps: path.join(WEIGHT, "filter/checks.json") },
+    { name: "app-rows", files: path.join(WEIGHT, "speed/rows"), input: "app.fletx", steps: path.join(HERE, "steps/rows.json") },
     { name: "app-shared-store", files: path.join(WEIGHT, "../fletx/shared-store"), input: "app.fletx", steps: path.join(HERE, "steps/shared-store.json") },
     { name: "app-include-html", files: path.join(WEIGHT, "../web_one_runtime"), input: "main.flet", steps: path.join(HERE, "steps/include-html.json") },
 ];

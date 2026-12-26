@@ -9,8 +9,9 @@ fun made(count: Int): List<Row> {
     return all;
 }
 
-fun RowView(row: Row, chosen: Bool, pick: fun(Int): Void): Node {
-    return <li id={"row-${row.id}"} class={if (chosen) "chosen" else "plain"} aria-selected={chosen} onClick={fun(e: Event) { pick(row.id); }}>
+// A kept row is built once. Read the selection in each attribute so it follows later clicks.
+fun RowView(row: Row, chosen: fun(): Bool, pick: fun(Int): Void): Node {
+    return <li id={"row-${row.id}"} class={if (chosen()) "chosen" else "plain"} aria-selected={chosen()} onClick={fun(e: Event) { pick(row.id); }}>
         <b>{row.label}</b> <span title={"size ${row.size}"}>{row.size}</span>
     </li>;
 }
@@ -26,6 +27,6 @@ export fun App(): Node {
         <button id="turn" type="button" onClick={fun(e: Event) { rows = rows[::-1]; }}>turn</button>
         <button id="none" type="button" onClick={fun(e: Event) { rows = []; }}>none</button>
         <p id="said">{said}</p>
-        <ul id="rows">{for (row in rows) key(row.id) <RowView row={row} chosen={chosen == row.id} pick={pick}/>}</ul>
+        <ul id="rows">{for (row in rows) key(row.id) <RowView row={row} chosen={fun(): Bool { return chosen == row.id; }} pick={pick}/>}</ul>
     </main>;
 }
