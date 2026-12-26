@@ -438,6 +438,8 @@ export class Module {
     var directMemoryState: Bool = false;
     /// Only enabled for a whole module on a verified target with 128-bit SIMD.
     var checkedVectorAdds: Bool = false;
+    /// The standalone target passes and returns FrogletValue as two 64-bit words.
+    var directByteReads: Bool = false;
     /// By instruction, what the compiler says of a value it could not type (Bytecode.Instruction.given); empty for a module
     /// read from a file.
     var given: Map<Int, Int> = {};
