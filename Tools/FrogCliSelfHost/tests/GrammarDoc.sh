@@ -36,6 +36,31 @@ for language, sample in [("froglet", "froglet/statements/flet-if.fgram"),
     assert sample in disk["pieces"] and all((bundled / path).is_file() for path in disk["pieces"])
 print("ok   direct reads of the bundled grammar tree")
 
+standalone = folder / "static"
+standalone.mkdir()
+original = root / "Examples/modular/kernel-self"
+for name in ("project.pad", "froglet-package.json", "calc.fgram"):
+    shutil.copy(original / name, standalone / name)
+calc = standalone / "calc.fgram"
+# No extension file is present. A projection must still show the original call,
+# and must never manufacture a target, a signature or a passing example.
+run("doc", calc, fail="FLET1750")
+partial = json.loads(run("doc", "--declarations", calc, "--json"))
+assert partial["declarationsOnly"] is True
+assert partial["kernel"] == {"file": "extend.calc", "api": 1, "executed": False, "uncheckedLowerings": ["Calculation"]}
+assert "calc.combine" in by_name(partial["forms"])["Calculation"]["calls"]
+assert "calc.combine" not in by_name(partial["operations"])
+assert "calc.product" in by_name(partial["operations"])
+assert "unresolved call" in run("doc", calc, "--declarations")
+run("doc", calc, "--declarations", "--check", fail="cannot verify")
+(standalone / "extend.calc").write_text("choose missing")
+assert partial == json.loads(run("doc", calc, "--declarations", "--json"))
+calc.write_text(calc.read_text().replace('start = File', 'start = Missing'))
+assert invoke("doc", calc, "--declarations").returncode != 0
+plain = json.loads(run("doc", grammar, "--json", "--declarations"))
+assert "kernel" not in plain and plain["examplesCompiled"] == plain["outputsChecked"] == 0
+print("ok   declaration-only pages preserve calls without resolving kernels or checking examples")
+
 summary = "0 examples compiled, 0 outputs checked statically, 1 example checked for syntax only"
 for name in ("fletx", "moss"):
     path = bundled / (name + ".fgram")

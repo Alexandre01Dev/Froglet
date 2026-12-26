@@ -96,6 +96,15 @@ unsupported versions are rejected before the host reads the extension. The langu
 version passed to `extend` is independent. A language may also [read its own
 extension](../Examples/modular/kernel-self/README.md) with its declarative rules.
 See [choosing a local operation](../Examples/modular/kernel-extension/README.md) for the limits.
+
+Use `frog doc calc.fgram --declarations` to inspect a grammar without loading
+its kernel. The page lists the extension file, its API version and the lowerings
+that refer to the local operation namespace. Their calls are kept as written.
+An unresolved alias has no inferred signature. `--json` adds `declarationsOnly`
+and, for a grammar with an extension, `kernel.file`, `kernel.api`,
+`kernel.executed` (false) and `kernel.uncheckedLowerings`. Examples are
+skipped; `--check` requires the ordinary, fully checked mode.
+
 Any other block or key is refused. Every problem is reported with its line and column, all at once (code
 `FLW1000` in a source file that uses the language).
 

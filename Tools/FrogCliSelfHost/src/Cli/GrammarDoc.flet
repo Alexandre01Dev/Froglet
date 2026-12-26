@@ -21,10 +21,13 @@ import Workbench.TextTools.{splitAt};
 import Workbench.WorkbenchLexer.{WorkbenchCodes};
 include std.cli as cli;
 
-/// `frog doc tally.fgram [--json] [--output path] [--check]`.
+/// `frog doc tally.fgram [--json] [--output path] [--check | --declarations]`.
 export fun grammarDoc(args: CliArguments): Int {
     if (args.positionals.length != 1) {
-        return sayUsage("doc", "frog doc language.fgram [--json] [--output path] [--check]");
+        return sayUsage("doc", "frog doc language.fgram [--json] [--output path] [--check | --declarations]");
+    }
+    if (args.hasFlag("declarations") && args.hasFlag("check")) {
+        return sayUsage("doc", "--declarations cannot verify examples or kernel bindings; omit --check");
     }
     String file = args.positionals[0];
     String path = getFullPath(file);
@@ -57,6 +60,7 @@ export fun grammarDoc(args: CliArguments): Int {
         }
     }
     FgramDetails details = FgramDetails();
+    details.declarationsOnly = args.hasFlag("declarations");
     FgramReading reading = readFgram(text, path, folder, extensions, root, details);
     LanguageDeclaration? language = reading.declaration;
     if (language == null) {
@@ -75,6 +79,7 @@ export fun grammarDoc(args: CliArguments): Int {
     GrammarPage page = GrammarPage(reading, details);
     GrammarExamples examples = GrammarExamples(language);
     for (source in page.comments) {
+        if (details.declarationsOnly) { break; }
         Map<Int, String> lines = page.comments[source];
         for (line in lines) {
             examples.checkComment(lines[line], source, line);
@@ -222,6 +227,17 @@ fun model(page: GrammarPage, examples: GrammarExamples, selectors: List<String>,
     putJson(root, "format", jsonText("frog-grammar-doc/1"));
     putJson(root, "language", jsonText(language.id));
     putJson(root, "version", jsonText(language.version));
+    if (page.details.declarationsOnly) {
+        putJson(root, "declarationsOnly", jsonBool(true));
+        if (page.details.kernelFile != "") {
+            JsonValue kernel = jsonObject();
+            putJson(kernel, "file", jsonText(page.details.kernelFile));
+            putJson(kernel, "api", jsonNumber(1));
+            putJson(kernel, "executed", jsonBool(false));
+            putJson(kernel, "uncheckedLowerings", jsonTexts(page.details.deferred));
+            putJson(root, "kernel", kernel);
+        }
+    }
     putJson(root, "doc", jsonText(page.summary));
     putJson(root, "start", jsonText(language.start));
     putJson(root, "layout", jsonText(if (language.keepsLayout) "source" else "tokens"));
@@ -291,6 +307,10 @@ fun describe(lines: List<String>, entry: GrammarItem, page: GrammarPage, example
     if (entry.lowering != "") { lines.add("Lowering: " + code(entry.lowering) + "\n"); }
     if (entry.fromFile != "") { lines.add("Library: " + code(entry.fromFile) + " · function " + code(entry.functionName) + "\n"); }
     for (name in entry.calls) {
+        if (!page.details.operations.containsKey(name)) {
+            lines.add(code(name) + " — unresolved call (declarations only)\n");
+            continue;
+        }
         OperationDeclaration operation = page.details.operations[name];
         // An operation's examples and long descriptions appear once, under Operations.
         String text = page.comment(operation.source, operation.at);
@@ -323,6 +343,13 @@ fun describeLibraries(lines: List<String>, libraries: List<LibraryDoc>) {
 fun markdown(page: GrammarPage, examples: GrammarExamples, selectors: List<String>, libraries: List<LibraryDoc>): String {
     LanguageDeclaration language = page.language;
     List<String> lines = ["# " + language.id + "\n"];
+    if (page.details.declarationsOnly) {
+        lines.add("Declarations only. Examples were not checked.\n");
+        if (page.details.kernelFile != "") {
+            lines.add("Kernel: " + code(page.details.kernelFile) + " (API 1). The extension was not run.\n");
+            listOf(lines, "Unchecked lowerings", page.details.deferred);
+        }
+    }
     if (page.summary != "") { lines.add(prose(page.summary) + "\n"); }
     lines.add("Version " + code(language.version) + " · " + formsOf(language).join(", ") + " · start " + code(language.start) +
         " · layout " + code(if (language.keepsLayout) "source" else "tokens") + "\n");
