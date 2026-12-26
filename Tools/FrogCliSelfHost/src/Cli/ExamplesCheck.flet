@@ -6,7 +6,9 @@ import Cli.CliArgs.{CliArguments};
 import Cli.AgentFiles.{briefHint};
 import Cli.CompileFailure.{compilationFailureLines};
 import Cli.DebugProgram.{DebugBuild, buildForDebugging};
-import Cli.Diagnostics.{humanDiagnostics};
+import Cli.Diagnostics.{humanDiagnostics, pathFromHere};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
 import Cli.Json.{JsonValue, parseJson};
 import Cli.JsonTree.{jsonText, jsonNumber, jsonBool, jsonList, jsonObject, putJson, jsonIndented};
 import Cli.NativeToolchain.{frogFolder, isWindowsHost};
@@ -509,6 +511,7 @@ class ExampleRun {
     var printed: String = "";
     var cut: Bool = false;
     var errorCut: Bool = false;
+    var runtimeTranscript: String? = null;
     var said: String = "";
     var codes: List<String> = [];
     var firstMessage: String = "(no diagnostic)";
@@ -540,6 +543,56 @@ fun compilerReport(diagnostics: List<Diagnostic>, folder: String): String {
     // The isolated example has no project instructions above it.
     lines.add(briefHint());
     return lines.join("\n") + "\n";
+}
+
+// Some examples document the VM's final error after the program's stdout.
+// Render it from the actual failure, with the original input and span. Never
+// open a file named by an exception outside the example's source inventory.
+fun runtimeReport(example: RunExample, folder: String, error: FletRuntimeError): String? {
+    String name = pathFromHere(error.filePath, folder).replace("\\", "/");
+    Int index = example.names.indexOf(name);
+    if (index < 0 || error.spanStart < 0 || error.spanLength <= 0) { return null; }
+    String text = example.texts[index];
+    if (error.spanStart > text.length || error.spanLength > text.length - error.spanStart) { return null; }
+    String file = combine(folder, name);
+    SourceText source = SourceText.from(text, file);
+    Diagnostic d = Diagnostic(error.code, error.message, file,
+        TextSpan(error.spanStart, error.spanLength), source.getPosition(error.spanStart));
+    List<String> lines = [];
+    humanDiagnostics([d], false, lines, folder);
+    lines.pop();
+    if (error.code == "FLET5001") {
+        lines.add("error: The instruction budget ran out");
+        lines.add("  → Raise --max-instructions, or drop it: frog run has no cap by default.");
+    } else {
+        lines.add("error: Runtime error");
+    }
+    return lines.join("\n") + "\n";
+}
+
+fun recordRuntimeFailure(example: RunExample, folder: String, run: ExampleRun, error: FletRuntimeError) {
+    run.exitCode = 2;
+    run.codes.add(error.code);
+    run.firstMessage = "${error.code}: ${error.message}";
+    String report = "error ${run.firstMessage}\n";
+    if (example.exitCode == 2 && example.expected != null && !run.cut && !run.errorCut && run.said == "") {
+        String expected = example.expected as String;
+        // A plain stdout expectation stays a plain expectation. For a transcript,
+        // compare the entire stdout prefix and the exact diagnostic in order.
+        if (expected.startsWith(run.printed)) {
+            String rest = expected.substring(run.printed.length);
+            if (rest.startsWith("error ${error.code}: ")) {
+                String? located = runtimeReport(example, folder, error);
+                if (located != null) {
+                    report = located;
+                    run.runtimeTranscript = run.printed + report;
+                }
+            } else if (rest.startsWith("${error.code}: ")) {
+                run.runtimeTranscript = run.printed + run.firstMessage + "\n";
+            }
+        }
+    }
+    run.said += report;
 }
 
 fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool): ExampleRun {
@@ -584,11 +637,7 @@ fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool): Exampl
     run.errorCut = host.errors.cut;
     run.cut = output.cut;
     if (problem != null) {
-        FletRuntimeError error = problem as FletRuntimeError;
-        run.exitCode = 2;
-        run.codes.add(error.code);
-        run.firstMessage = "${error.code}: ${error.message}";
-        run.said += "error ${run.firstMessage}\n";
+        recordRuntimeFailure(example, folder, run, problem as FletRuntimeError);
     }
     return run;
 }
@@ -620,6 +669,11 @@ fun mismatchOf(example: RunExample, run: ExampleRun): String? {
             String wantedLine = if (at < want.length) oneLine(want[at]) else "(end of output)";
             String actualLine = if (at < got.length) oneLine(got[at]) else "(end of output)";
             return "it prints something else, from line ${at + 1}.\n  expected: ${wantedLine}\n  printed:  ${actualLine}";
+        }
+    } else if (run.runtimeTranscript != null) {
+        if (example.codes.length > 1) { return "a runtime error has only one code"; }
+        if (expected != run.runtimeTranscript) {
+            return "the runtime report differs.\n  expected: ${oneLine(expected)}\n  printed:  ${oneLine(run.runtimeTranscript as String)}";
         }
     } else if (comparable(run.printed) != comparable(expected)) {
         return "it prints something else.\n  expected: ${oneLine(expected)}\n  printed:  ${oneLine(run.printed)}";

@@ -125,3 +125,45 @@ for name, _, _ in mutations:
     assert row["result"]["stderr"] == expected and "from line" in row["detail"], row
 assert (folder / "main.flet").read_text() == source
 print(f"ok   exact compiler reports, stdout on failure and {report['failed']} rejected mismatches")
+
+# A runtime transcript includes the program output in front of the error.
+# Keep the two streams separate in the report, including on mismatch.
+runtime = work / "runtime"
+runtime.mkdir()
+manifest = runtime / "coderun-examples.json"
+code = 'print("before")\nFloat zero = 0.0\nprint(1.0 / zero)\n'
+short = "before\nFLET2002: Division by zero.\n"
+long = """before
+error FLET2002: Division by zero.
+  --> main.flet:3:7
+  |
+3 | print(1.0 / zero)
+  |       ^^^^^^^^^^
+error: Runtime error
+"""
+common = {"files": {"main.flet": code}, "expectExit": 2, "expectCodes": ["FLET2002"]}
+good = {"short": short, "located": long, "plain": "before\n"}
+bad = {"code": short.replace("FLET2002", "FLET2003"), "message": short.replace("zero", "one"),
+       "prefix": short.replace("before", "after"), "space": short.replace("zero.", "zero. "),
+       "truncated": short[:-1], "repeated": short + short, "line": long.replace(":3:", ":2:"),
+       "column": long.replace(":7", ":8"), "source": long.replace("1.0", "1.1"),
+       "span": long.replace("^^^^", "^^"), "summary": long.replace("Runtime", "Other")}
+cases = [dict(common, id=name, expected=text) for name, text in {**good, **bad}.items()]
+cases += [dict(common, id="duplicate", expected=short, expectCodes=["FLET2002"] * 2),
+          dict(common, id="wrong-exit", expected=long, expectExit=1),
+          dict(common, id="stderr", expected=short, files={"main.flet":
+               'include std.cli as cli;\ncli.eprint("extra");\n' + code})]
+manifest.write_text(json.dumps({"format": "coderun-examples/1", "examples": cases}))
+result = subprocess.run([frog, "examples", "check", manifest, "--json"], capture_output=True, text=True)
+assert result.returncode == 1 and not result.stderr, result
+rows = json.loads(result.stdout)["examples"]
+assert len(rows) == len(cases)
+for row in rows:
+    assert row["status"] == ("passed" if row["id"] in good else "failed"), row
+    assert row["result"]["stdout"] == "before\n", row
+    assert row["result"]["exitCode"] == 2, row
+    if row["id"] == "located":
+        assert row["result"]["stderr"] == long[len("before\n"):]
+    if row["id"] == "short":
+        assert row["result"]["stderr"] == "error FLET2002: Division by zero.\n"
+print(f"ok   exact runtime reports, {len(good)} formats and {len(cases)-len(good)} mismatches")
