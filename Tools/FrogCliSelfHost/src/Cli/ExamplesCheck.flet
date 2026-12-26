@@ -14,6 +14,7 @@ import Diagnostics.Diagnostic.{Diagnostic};
 import Host.Files.{readAllText, writeAllText, createFolder, listDir, FileText};
 import Host.FileSystem.{combine, combineAll, currentDirectory, fileExists, getDirectoryName, getFileName, getFullPath, isDirectory};
 import Host.Numbers.{tryParseInt};
+import Hosting.FletPlatforms.{platformNames};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
 import ProjectSystem.FletVersions.{splitText, splitBlanks};
 import Vm.Bytecode.Serialization.FletBytecodeReader.{readBytecode};
@@ -37,6 +38,8 @@ class RunExample {
     var budget: Int = 0;
     var packages: List<String> = [];
     var command: List<String> = [];
+    // The page checks add and prints only once the reader has edited the program.
+    var exercise: JsonValue? = null;
     var expected: String? = null;
     var exitCode: Int? = null;
     var codes: List<String> = [];
@@ -120,13 +123,27 @@ fun shownWord(text: String): String {
 
 fun isDevice(stem: String): Bool { return matchesPattern("con|prn|aux|nul|(com|lpt)[0-9]", stem); }
 
+fun isExampleFileName(name: String): Bool {
+    if (!name.endsWith(".flet")) { return false; }
+    String stem = name.substring(0, name.length - 5);
+    Int dot = stem.indexOf(".");
+    if (dot >= 0) {
+        if (!platformNames().contains(stem.substring(dot + 1))) { return false; }
+        stem = stem.substring(0, dot);
+    }
+    // Windows still opens the device for a name such as con.windows.flet.
+    return matchesPattern("[a-z_][a-z0-9_]{0,63}", stem) && !isDevice(stem);
+}
+
 /// Why the example cannot be run; an empty text when it can.
 fun exampleProblem(example: RunExample): String {
+    if (example.command.length == 0 && example.names.length > 16) { return "The example has ${example.names.length} files; at most 16 are run."; }
     var total = 0;
     for (i in 0..example.names.length) {
         String name = example.names[i];
         if (example.command.length == 0) {
-            if (!matchesPattern("[a-z_][a-z0-9_]{0,63}\\.flet", name) || isDevice(name.substring(0, name.length - 5))) { return "'${shownWord(name)}' is not a file name an example may have: lower-case letters, digits and '_', then '.flet'."; }
+            if (!isExampleFileName(name)) { return "'${shownWord(name)}' is not a file name an example may have: lower-case letters, digits and '_', an optional platform suffix, then '.flet'."; }
+            if (example.names.indexOf(name) != i) { return "The example has two files named '${name}'."; }
             if (example.texts[i].length > 65536) { return "'${name}' is longer than 65536 characters."; }
         } else if (!matchesPattern("[A-Za-z0-9._/-]{1,200}", name) || name.contains("..") || name.startsWith("/")) {
             return "The file '${shownWord(name)}' is not a relative path of letters, digits, '.', '_' and '-'.";
@@ -143,7 +160,6 @@ fun exampleProblem(example: RunExample): String {
         return if (total > 1048576) "A command example's files hold at most 1024 K characters." else "";
     }
     if (example.names.length == 0) { return "The example has no files."; }
-    if (example.names.length > 16) { return "The example has ${example.names.length} files; at most 16 are run."; }
     if (total > 262144) { return "The example's files are longer than 262144 characters in all."; }
     if (!example.names.contains("main.flet")) { return "The example has no 'main.flet', the file that runs."; }
     if (example.budget > 100000000) { return "An example runs at most 100000000 instructions."; }
@@ -165,6 +181,21 @@ fun checkedExample(example: RunExample): RunExample {
 fun commandWords(line: String): List<String> {
     List<String> words = splitBlanks(line);
     return if (words.length > 0 && words[0] == "frog") words[1:] else words;
+}
+
+fun exerciseProblem(value: JsonValue): String {
+    if (value.kind != 5) { return "A field has the wrong type: exercise"; }
+    for (i in 0..value.keys.length) {
+        String key = value.keys[i];
+        if (key != "add" && key != "prints") { return "Unknown field \"exercise.${shownWord(key)}\"."; }
+        if (value.keys.indexOf(key) != i) { return "Duplicate field \"exercise.${key}\"."; }
+        if (value.items[i].kind != 3) { return "A field has the wrong type: exercise.${key}"; }
+        if (key == "add" && value.items[i].text.trim() == "") { return "An exercise needs code in \"exercise.add\"."; }
+    }
+    for (key in ["add", "prints"]) {
+        if (!value.keys.contains(key)) { return "Missing field \"exercise.${key}\"."; }
+    }
+    return "";
 }
 
 /// What example.json, or an entry of a manifest, says.
@@ -201,6 +232,11 @@ fun describeExample(example: RunExample, json: JsonValue): RunExample {
         } else if (key == "values" || key == "run") {
             right = value.kind == 1;
             if (key == "run") { example.runs = value.text == "true"; }
+        } else if (key == "exercise") {
+            if (example.exercise != null) { return failedExample(example.origin, "Duplicate field \"exercise\"."); }
+            String problem = exerciseProblem(value);
+            if (problem != "") { return failedExample(example.origin, problem); }
+            example.exercise = value;
         } else if (key == "command") {
             if (value.kind == 0) { continue; }
             right = value.kind == 3 || allTexts;
@@ -266,9 +302,13 @@ fun examplesInManifest(text: String, origin: String, found: List<RunExample>) {
         JsonValue? files = each.get("files");
         if (files == null || (files as JsonValue).kind != 5) { found.add(failedExample(example.origin, "An example needs a \"files\" object.")); continue; }
         for (i in 0..(files as JsonValue).keys.length) {
-            example.names.add((files as JsonValue).keys[i]);
-            example.texts.add((files as JsonValue).items[i].text.replace("\r\n", "\n"));
+            String name = (files as JsonValue).keys[i];
+            JsonValue content = (files as JsonValue).items[i];
+            if (content.kind != 3) { example.problem = "The file '${shownWord(name)}' has no text."; break; }
+            example.names.add(name);
+            example.texts.add(content.text.replace("\r\n", "\n"));
         }
+        if (example.problem != "") { found.add(failedExample(example.origin, example.problem)); continue; }
         found.add(describeExample(example, each));
     }
 }
