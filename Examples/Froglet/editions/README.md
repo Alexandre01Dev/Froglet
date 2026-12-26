@@ -4,7 +4,8 @@ A project states its edition in `project.pad` (`edition = 2026`); a form a later
 older edition, for a stated time; `frog migrate` moves the project to the current edition with rewrites that keep what
 it does, or refuses and changes nothing (Docs/froglet/editions.md, Tools/FrogletEvals/DESIGN-EDITIONS.md).
 
-Today `2026` is the only edition and no form has changed, so this example runs on the **test editions**:
+Today `2026` is the only edition. `frog migrate` can already convert module aliases to `import … as …`.
+To demonstrate retired forms this example runs on the **test editions**:
 `FROGLET_EDITIONS_TEST=1` swaps in `test-old` (retired), `2026` (accepted until 2027-12-31) and `test-next` (current),
 where `test-next` retires the range of a `for` head and the slice, two forms that already pair with a method.
 
@@ -44,7 +45,7 @@ $FROG check --no-fix --warnings main.flet; echo "exit $?"
 <!-- output: check -->
 ```
 warning FLET1509: This project states no edition, so it is in edition 2026, which is accepted until 2027-12-31; the current edition is test-next. 'frog migrate' moves the project ('frog migrate --list' says what changes).
-  --> /tmp/editions-demo/project.pad:1:1
+  --> project.pad:1:1
   |
 1 | // A project in the base edition: it states none, so it is in edition 2026 (Docs/froglet/editions.md).
   | ^

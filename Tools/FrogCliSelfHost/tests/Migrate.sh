@@ -322,8 +322,7 @@ check "--to unknown: exit 2" exits bogus 2
 readme_block() { # <name>: the fenced block after the line `<!-- output: <name> -->` of the README
     awk -v m="<!-- output: $1 -->" '$0 == m { f = 1; next } f && /^```/ { if (b) exit; b = 1; next } f && b { print }' "$example/README.md"
 }
-demo=/tmp/editions-demo
-rm -rf "$demo"
+demo="$work/editions-demo"
 cp -R "$example" "$demo"
 for name in list check migrate run refused; do
     case $name in
@@ -333,10 +332,10 @@ for name in list check migrate run refused; do
         run) (cd "$demo" && FROGLET_EDITIONS_TEST=1 timeout 300 "$frog" run main.flet; echo "exit $?") > "$work/readme-$name.out" 2>&1 ;;
         refused) (cd "$demo/tocheck" && FROGLET_EDITIONS_TEST=1 timeout 300 "$frog" migrate; echo "exit $?") > "$work/readme-$name.out" 2>&1 ;;
     esac
-    readme_block "$name" > "$work/readme-$name.want"
+    # Only the absolute working directory varies between test runs.
+    readme_block "$name" | awk -v folder="$demo" '{ sub("/tmp/editions-demo", folder); print }' > "$work/readme-$name.want"
     check "README: $name" diff "$work/readme-$name.out" "$work/readme-$name.want"
 done
-rm -rf "$demo"
 
 echo "$passed of $total checks passed"
 [ "$passed" = "$total" ]

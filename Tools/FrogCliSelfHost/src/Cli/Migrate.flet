@@ -192,9 +192,11 @@ fun scanProposed(files: List<MigrateFile>, host: FletHost, manifestPath: String?
     }
     if (manifestPath != null) { proposed[manifestPath] = manifest; }
     setReadInstead(proposed);
-    MigrateScan scan = scanFiles(files, host);
-    setReadInstead(Map<String, String>());
-    return scan;
+    try {
+        return scanFiles(files, host);
+    } finally {
+        setReadInstead(Map<String, String>());
+    }
 }
 
 fun shownPath(path: String, files: List<MigrateFile>): String {
