@@ -75,3 +75,21 @@ OUT=~/build/frog-selfhost Tools/FrogCliSelfHost/selfcompile.sh --dev --fixed-poi
 
 `FROG` names another compiler; `--bootstrap` makes the first one from the C# frog. A release frog: the same without
 `--dev`.
+
+## Checking a native release
+
+From the repository root, use a working self-hosted compiler and a dedicated output folder:
+
+```sh
+FROG=/path/to/frog OUT="$HOME/build/frog-release" Tools/FrogCliSelfHost/selfcompile.sh --verify-release
+```
+
+This command rebuilds `frog-next` without the build cache. Both compilers must produce the same bytecode for the
+assembled compiler sources. The new executable then runs the tests for counted calls, list transfers, paired matrix
+products, record ownership, checked vector additions, integer loops, native module emission and the two build caches.
+Each suite has a fresh directory under `OUT/release-check.*`. A failed comparison or suite stops the command with a
+nonzero status. The command does not publish artifacts.
+
+Run this check on the target machine before distributing the native compiler. It needs Bash, Python 3, the native
+toolchain and GNU coreutils on `PATH`. `--dev` is incompatible with `--verify-release`. The optimization tests check
+the emitted code and observable behavior; timing measurements are separate.

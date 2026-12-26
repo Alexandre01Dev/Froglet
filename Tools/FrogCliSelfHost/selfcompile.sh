@@ -9,6 +9,7 @@
 #                                                         # LLVM objects of unchanged units are reused
 #   Tools/FrogCliSelfHost/selfcompile.sh --cold --runs 3  # three, each with every cache emptied first
 #   Tools/FrogCliSelfHost/selfcompile.sh --fixed-point    # also: the new frog compiles the tree to the same bytecode
+#   Tools/FrogCliSelfHost/selfcompile.sh --verify-release # release build, fixed point and native regression suites
 #   Tools/FrogCliSelfHost/selfcompile.sh --dev            # the fast development build (`frog build --native --dev`):
 #                                                         # what to run while working on the language
 #
@@ -21,18 +22,28 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 OUT=${OUT:-$HOME/build/frog-selfhost}
-cold=0; runs=1; bootstrap=0; fixed=0; dev=""
+cold=0; runs=1; bootstrap=0; fixed=0; dev=""; verify=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --cold) cold=1 ;;
         --runs) runs=$2; shift ;;
         --bootstrap) bootstrap=1 ;;
         --fixed-point) fixed=1 ;;
+        --verify-release) verify=1; fixed=1 ;;
         --dev) dev="--dev" ;;
         *) echo "unknown option $1" >&2; exit 2 ;;
     esac
     shift
 done
+if [ "$verify" = 1 ]; then
+    if [ -n "$dev" ] || ! [[ $runs =~ ^[1-9][0-9]*$ ]]; then
+        echo "--verify-release needs a release build and a positive number of runs" >&2
+        exit 2
+    fi
+    # Do not let a previous build or inherited diagnostic flags stand in for the candidate.
+    export FROG_NO_CACHE=1
+    unset FROG_CHECK_KINDS FROG_CHECK_NATIVE_MODULE FROG_DEV_OPT
+fi
 # Windows starts a program by its extension: the self-hosted frog writes <path>.exe there for an -o without one, and
 # the programs built here are named so (a frog of before, without .exe, is still found).
 exe=""
@@ -111,4 +122,19 @@ if [ "$fixed" = 1 ]; then
         echo "fixed point: the bytecode differs" >&2
         exit 1
     fi
+fi
+
+if [ "$verify" = 1 ]; then
+    candidate=$(cd "$OUT" && pwd)/frog-next$exe
+    work=$(mktemp -d "$OUT/release-check.XXXXXX")
+    work=$(cd "$work" && pwd)
+    echo "release checks: $candidate in $work"
+    unset FROG_NO_CACHE FROG_RUNTIME_GC_THRESHOLD
+    for suite in CountedCalls ListTransfers PairedProducts RecordTransfers CheckedVectorAdds IntegerLoops NativeModule UnitCache BuildCache; do
+        echo "release check: $suite"
+        mkdir "$work/$suite"
+        HOME="$work/$suite" USERPROFILE="$work/$suite" TMPDIR="$work/$suite" \
+            bash "$here/tests/$suite.sh" "$candidate" "$work/$suite"
+    done
+    echo "release checks passed"
 fi
