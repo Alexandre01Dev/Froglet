@@ -71,14 +71,30 @@ fun workbenchLanguages(projectRoot: String?): List<WorkbenchLanguageEntry> {
 
 /// `frog lower tavern.dlg [--map]`, for a file that is not Froglet.
 export fun runLower(args: CliArguments, file: String): Int {
+    LoweredDocument? lowered = readLanguageDocument(args, file);
+    if (lowered == null) { return 1; }
+    if (args.hasFlag("map")) {
+        print(mapJson(lowered.source.filePath, lowered.generatedPath, lowered.map));
+        return 0;
+    }
+    // As written: print would add a line break, and cut it at 16,384 characters.
+    cli.writeText(lowered.froglet ?? "");
+    return 0;
+}
+
+/// `readLanguageDocument(args, "tavern.dlg")` resolves the project's language and reports source errors once.
+export fun readLanguageDocument(args: CliArguments, file: String): LoweredDocument? {
     String path = getFullPath(file);
     if (!fileExists(path)) {
         cli.eprint("error: The file '${file}' does not exist.");
-        return 1;
+        return null;
     }
     String extension = getExtension(path);
     DiagnosticBag problems = DiagnosticBag();
     FletSyntaxSettings settings = FletSyntaxSettings.discover(path, problems);
+    if (args.command == "translate" && problems.items.length > 0 && printDiagnostics(problems.items, true, args.getValue("format") ?? "human") > 0) {
+        return null;
+    }
     String? own = settings.modularity.languageOf(path);
     GrammarFile? grammar = null;
     var id = own ?? "";
@@ -100,31 +116,26 @@ export fun runLower(args: CliArguments, file: String): Int {
             cli.eprint("error: No workbench language claims '${extension}' files (${if (claimed.length == 0) "no workbench language is installed" else "claimed: " + claimed.join(", ")})");
             cli.eprint("help: A language lives in .froglet/languages/<id>/ (language.json with \"analyzer\": \"workbench\" and its .fgram file),");
             cli.eprint("in a package's languages/ folder, or in a folder of FROGLET_LANGUAGES.");
-            return 1;
+            return null;
         }
     }
     GrammarFile read = grammar as GrammarFile;
     LanguageDeclaration? language = read.language;
     if (language == null) {
-        for (problem in read.problems) {
-            String place = if (problem.file == "") id else problem.file;
-            cli.eprint("error ${WorkbenchCodes.declaration}: ${problem.message}\n  --> ${place}:${problem.line}:${problem.column}");
-        }
-        if (read.problems.length == 0) { cli.eprint("error ${WorkbenchCodes.declaration}: ${read.problem}"); }
-        cli.eprint("error: The declaration of the '${id}' language is refused");
-        return 1;
+        printGrammarProblems(read, id);
+        return null;
     }
     LanguageDeclaration declared = language as LanguageDeclaration;
     for (entry in settings.entries) {
         if (own != null && entry.deny && (entry.name == declared.id || "." + entry.name == extension.toLower())) {
             cli.eprint("error: FLET1759: language '${declared.id}' is disabled by the project.");
-            return 1;
+            return null;
         }
     }
     FileText? text = readAllText(path);
     if (text == null) {
         cli.eprint("error: cannot read '${file}'.");
-        return 1;
+        return null;
     }
     SourceText source = SourceText.fromCodes((text as FileText).text, (text as FileText).codes, path);
     LoweredDocument lowered = lowerDocument(declared, source, null, if (own == null) null else includingFolder(source));
@@ -133,20 +144,24 @@ export fun runLower(args: CliArguments, file: String): Int {
         for (problem in lowered.diagnostics) { shown.add(Diagnostic(problem.code, problem.message, path, problem.span, source.getPosition(problem.span.start))); }
         Int errors = printDiagnostics(shown, true, args.getValue("format") ?? "human");
         cli.eprint("error: '${file}' does not lower: ${errors} error${if (errors == 1) "" else "s"}");
-        return 1;
+        return null;
     }
-    if (args.hasFlag("map")) {
-        print(mapJson(path, lowered));
-        return 0;
-    }
-    // As written: print would add a line break, and cut it at 16,384 characters.
-    cli.writeText(lowered.froglet ?? "");
-    return 0;
+    return lowered;
 }
 
-fun mapJson(path: String, lowered: LoweredDocument): String {
-    List<String> lines = ["{", "  \"source\": ${jsonQuote(path)},", "  \"generated\": ${jsonQuote(lowered.generatedPath)},", "  \"segments\": ["];
-    FletSourceMap? map = lowered.map;
+/// `printGrammarProblems(read, "tavern.fgram")` shows the location in each grammar piece.
+export fun printGrammarProblems(read: GrammarFile, id: String) {
+    for (problem in read.problems) {
+        String place = if (problem.file == "") id else problem.file;
+        cli.eprint("error ${WorkbenchCodes.declaration}: ${problem.message}\n  --> ${place}:${problem.line}:${problem.column}");
+    }
+    if (read.problems.length == 0) { cli.eprint("error ${WorkbenchCodes.declaration}: ${read.problem}"); }
+    cli.eprint("error: The declaration of the '${id}' language is refused");
+}
+
+/// `mapJson(source.filePath, "<translated>", translation.map)` gives the same offsets as `frog lower --map`.
+export fun mapJson(path: String, generated: String, map: FletSourceMap?): String {
+    List<String> lines = ["{", "  \"source\": ${jsonQuote(path)},", "  \"generated\": ${jsonQuote(generated)},", "  \"segments\": ["];
     List<FletSourceMapSegment> none = [];
     List<FletSourceMapSegment> segments = if (map == null) none else (map as FletSourceMap).segments;
     for (i in 0..segments.length) {

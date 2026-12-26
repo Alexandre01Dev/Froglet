@@ -1,0 +1,263 @@
+// Write a core tree through the target's start rule. Check the actual parse, bindings,
+// core tree and lowering before making any text available to the caller.
+import Workbench.CoreForms.{CoreForms, CoreTerm};
+import Workbench.Declaration.{LanguageDeclaration, GrammarExpression, RuleDeclaration, ModeDeclaration, TokenDeclaration, LiteralExpression, ReferenceExpression, SequenceExpression, LabeledExpression, RepeatExpression, ChoiceExpression, CutExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity};
+import Workbench.Pattern.{Pattern};
+import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchCodes};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.Engine.{lowerDocument};
+import Workbench.DataLowering.{outputCapFor};
+import Text.FletSourceMap.{FletSourceMap, FletSourceMapSegment};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Host.StringBuilder.{StringBuilder};
+
+/// `translateDocument(source, target).text` is null on any error. Diagnostics refer to the author's file.
+export class Translation {
+    var diagnostics: List<WorkbenchDiagnostic> = [];
+    var text: String? = null;
+    var map: FletSourceMap? = null;
+
+    fun problem(span: TextSpan, message: String) {
+        this.diagnostics.add(WorkbenchDiagnostic(WorkbenchCodes.translation, message, span));
+    }
+}
+
+class Piece {
+    var text: String;
+    var span: TextSpan;
+    var verbatim: Bool;
+    var line: Bool = false;
+
+    init(text: String, span: TextSpan, verbatim: Bool) {
+        this.text = text;
+        this.span = span;
+        this.verbatim = verbatim;
+    }
+}
+
+class Writer {
+    var language: LanguageDeclaration;
+    var forms: CoreForms;
+    var pieces: List<Piece> = [];
+    var remaining: Int;
+    var deepest: Int;
+    var failed: CoreTerm;
+    var active: List<CoreTerm> = [];
+    var rules: List<String> = [];
+
+    init(language: LanguageDeclaration, root: CoreTerm, limit: Int) {
+        this.language = language;
+        this.forms = CoreForms(language);
+        this.failed = root;
+        this.deepest = -1;
+        this.remaining = limit;
+    }
+
+    fun drop(mark: Int) {
+        while (this.pieces.length > mark) { this.pieces.pop(); }
+    }
+
+    fun word(text: String, value: CoreTerm, verbatim: Bool): Bool {
+        this.remaining -= text.length;
+        if (this.remaining < 0) { return false; }
+        this.pieces.add(Piece(text, value.span, verbatim));
+        return true;
+    }
+
+    fun write(name: String, value: CoreTerm): Bool {
+        this.remaining -= 1;
+        if (this.remaining < 0 || this.active.length >= 192) { return false; }
+        // A grouping rule can lead straight back to this table without consuming a core operation.
+        for (i in 0..this.active.length) {
+            if (this.active[i] == value && this.rules[i] == name) { return false; }
+        }
+        this.active.add(value);
+        this.rules.add(name);
+        Int mark = this.pieces.length;
+        Bool ok = this.rule(name, value);
+        this.active.pop();
+        this.rules.pop();
+        if (!ok) {
+            this.drop(mark);
+            if (this.active.length > this.deepest) {
+                this.failed = value;
+                this.deepest = this.active.length;
+            }
+        }
+        return ok;
+    }
+
+    fun rule(name: String, value: CoreTerm): Bool {
+        CoreTerm? pattern = this.forms.pattern(name);
+        if (pattern == null && this.language.lowerings.containsKey(name)) { return false; }
+        Map<String, List<CoreTerm>> labels = {};
+        if (pattern != null && pattern.mismatch(value, labels) != null) { return false; }
+        RuleDeclaration? declared = this.language.rules.get(name);
+        if (declared == null) {
+            if (!this.language.tokensByName.containsKey(name)) { return false; }
+            if (pattern == null) { return this.token(value); }
+            List<CoreTerm>? text = labels.get("text");
+            return text != null && labels.length == 1 && text.length == 1 && this.token(text[0]);
+        }
+        if (pattern != null) {
+            return this.body(declared.body, value, labels, null, null) && labels.length == 0;
+        }
+        return this.forward(declared.body, value);
+    }
+
+    fun token(value: CoreTerm): Bool {
+        return value.name == "token" && this.word(value.text, value, true);
+    }
+
+    // Rules without a lowering can forward exactly one element.
+    fun forward(body: GrammarExpression, value: CoreTerm): Bool {
+        if (body is ReferenceExpression reference) { return this.write(reference.name, value); }
+        if (body is LabeledExpression labeled) { return this.forward(labeled.item, value); }
+        if (body is CutExpression cut) { return this.forward(cut.item, value); }
+        if (body is ChoiceExpression choice) {
+            for (alternative in choice.alternatives) {
+                if (this.forward(alternative, value)) { return true; }
+            }
+        }
+        if (body is SequenceExpression sequence) {
+            if (sequence.items.length == 2 && sequence.items[1] is ReferenceExpression) {
+                if ((sequence.items[1] as ReferenceExpression).name == "EOF") { return this.forward(sequence.items[0], value); }
+            }
+        }
+        if (body is OperatorsExpression table) { return this.operatorTable(table, value, 0); }
+        return false;
+    }
+
+    fun operatorTable(table: OperatorsExpression, value: CoreTerm, least: Int): Bool {
+        if (this.active.length >= 192 || this.remaining < 0) { return false; }
+        for (op in table.operators) {
+            if (op.level < least) { continue; }
+            this.remaining -= 1;
+            if (this.remaining < 0) { return false; }
+            CoreTerm? pattern = this.forms.pattern(op.name);
+            Map<String, List<CoreTerm>> labels = {};
+            if (pattern == null || pattern.name == "label" || pattern.mismatch(value, labels) != null) { continue; }
+            Int mark = this.pieces.length;
+            this.active.add(value);
+            this.rules.add(op.name);
+            Bool ok = this.body(this.language.rules[op.name].body, value, labels, table, op);
+            this.active.pop();
+            this.rules.pop();
+            if (ok && labels.length == 0) { return true; }
+            this.drop(mark);
+        }
+        // A looser operator needs grouping. Only the grammar's own operand can supply it.
+        return this.forward(table.operand, value);
+    }
+
+    fun body(expression: GrammarExpression, value: CoreTerm, labels: Map<String, List<CoreTerm>>, table: OperatorsExpression?, op: OperatorDeclaration?): Bool {
+        if (expression is SequenceExpression sequence) {
+            for (item in sequence.items) {
+                if (!this.body(item, value, labels, table, op)) { return false; }
+            }
+            return true;
+        }
+        if (expression is CutExpression cut) { return this.body(cut.item, value, labels, table, op); }
+        if (expression is LiteralExpression literal) { return this.word(literal.text, value, false); }
+        if (expression is ReferenceExpression reference) {
+            if (reference.name == "EOF") { return true; }
+            TokenDeclaration? token = this.language.tokensByName.get(reference.name);
+            String? literal = token?.literal;
+            return literal != null && this.word(literal, value, false);
+        }
+        if (expression is LabeledExpression labeled) {
+            String label = labeled.label;
+            List<CoreTerm>? values = labels.get(label);
+            if (values == null) { return false; }
+            labels.remove(label);
+            GrammarExpression item = labeled.item;
+            if (item is RepeatExpression repeat) {
+                if (values.length < repeat.minimum || (!repeat.unbounded && values.length > 1)) { return false; }
+                item = repeat.item;
+            } else if (values.length != 1) { return false; }
+            for (i in 0..values.length) {
+                Int before = this.pieces.length;
+                if (table != null && op != null && (label == "left" || label == "right" || label == "value")) {
+                    Bool same = (label == "left" && op.fixity == OperatorFixity.Left) ||
+                        (label == "right" && op.fixity == OperatorFixity.Right) || op.fixity == OperatorFixity.Suffix;
+                    if (!this.operatorTable(table, values[i], op.level + (if (same) 0 else 1))) { return false; }
+                } else if (!this.forward(item, values[i])) { return false; }
+                if (i > 0 && before < this.pieces.length) { this.pieces[before].line = true; }
+            }
+            return true;
+        }
+        return false;
+    }
+}
+
+fun skips(target: LanguageDeclaration, text: String, code: Int): Bool {
+    ModeDeclaration? mode = target.modes.get(LanguageDeclaration.defaultMode);
+    if (mode == null) { return false; }
+    for (token in mode.tokens) {
+        if (!token.skip) { continue; }
+        Pattern? pattern = token.pattern;
+        if (token.literal == text || (pattern != null && pattern.matchLength([code], 0) == 1)) { return true; }
+    }
+    return false;
+}
+
+/// `translateDocument(lowerDocument(a, source), b)` checks that b reads exactly the same core operations.
+export fun translateDocument(document: LoweredDocument, target: LanguageDeclaration): Translation {
+    Translation result = Translation();
+    if (!document.isClean()) {
+        result.diagnostics = document.diagnostics[:];
+        return result;
+    }
+    CoreForms forms = CoreForms(document.language);
+    CoreTerm? tree = forms.read(document);
+    if (tree == null) {
+        result.diagnostics = forms.problems;
+        return result;
+    }
+    Writer writer = Writer(target, tree, outputCapFor(document.source.length()));
+    if (!writer.write(target.start, tree)) {
+        CoreTerm failed = writer.failed;
+        String what = if (failed.name == "token") "token '${failed.text}'" else failed.name;
+        result.problem(failed.span, if (writer.remaining < 0) "translation exceeded its work limit" else "no matching form for ${what} in '${target.id}'");
+        return result;
+    }
+    StringBuilder output = StringBuilder();
+    List<FletSourceMapSegment> segments = [];
+    Bool newline = skips(target, "\n", 10);
+    String space = if (skips(target, " ", 32)) " " else if (newline) "\n" else "";
+    String sourceText = document.source.toString();
+    for (piece in writer.pieces) {
+        if (output.length > 0 && space != "") {
+            segments.add(FletSourceMapSegment(TextSpan(output.length, 1), piece.span, false));
+            output.append(if (piece.line && newline) "\n" else space);
+        }
+        Bool verbatim = piece.verbatim && piece.text.length == piece.span.length &&
+            sourceText.substring(piece.span.start, piece.span.length) == piece.text;
+        segments.add(FletSourceMapSegment(TextSpan(output.length, piece.text.length), piece.span, verbatim));
+        output.append(piece.text);
+    }
+    String text = output.toString();
+    FletSourceMap map = FletSourceMap("<translated>", document.source, segments);
+    LoweredDocument check = lowerDocument(target, SourceText.from(text, map.generatedPath));
+    CoreForms back = CoreForms(target);
+    CoreTerm? actual = if (check.isClean()) back.read(check) else null;
+    for (problem in check.diagnostics) { back.problems.add(problem); }
+    for (problem in back.problems) {
+        result.diagnostics.add(WorkbenchDiagnostic(problem.code, "target '${target.id}': " + problem.message, map.tryMapToSource(problem.span) ?? tree.span));
+    }
+    if (result.diagnostics.length > 0) { return result; }
+    Map<String, List<CoreTerm>> none = {};
+    CoreTerm? different = if (actual == null) tree else tree.mismatch(actual, none);
+    if (different != null) {
+        result.problem(different.span, "target '${target.id}' changes the core operations at ${different.name}");
+        return result;
+    }
+    if (check.froglet != document.froglet) {
+        result.problem(tree.span, "target '${target.id}' changes the Froglet lowering");
+        return result;
+    }
+    result.text = text;
+    result.map = map;
+    return result;
+}

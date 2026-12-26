@@ -47,6 +47,8 @@ export class LanguageDeclaration {
     var recovers: Map<String, String> = {};
     /// The lowering templates, by rule or token name.
     var lowerings: Map<String, Template> = {};
+    /// Checked declarations for following calls through a language's own operations.
+    var operations: Map<String, OperationDeclaration> = {};
     /// Every token declared, in every mode, by name (the first declaration of a name wins).
     var tokensByName: Map<String, TokenDeclaration> = {};
     /// The texts of the literal tokens and keywords of every mode.

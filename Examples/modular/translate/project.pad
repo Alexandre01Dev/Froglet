@@ -1,0 +1,7 @@
+project translate {
+    include std
+    languages {
+        sums = "sums.fgram"
+        words = "words.fgram"
+    }
+}

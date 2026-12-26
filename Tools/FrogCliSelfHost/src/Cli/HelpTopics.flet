@@ -780,6 +780,12 @@ fun referenceHelp(name: String): List<String>? {
 }
 /// What this frog does besides the C# one, or in its place, for a command both have; the whole help of one it alone has.
 fun helpBesides(name: String): List<String> {
+    if (name == "translate") {
+        return ["translate <file> --to <target.fgram> [--map]",
+            "Resolve the source language as for frog lower. Write the target text to standard output",
+            "only if it reads back as the same core operations and lowers to the same Froglet.",
+            "--map   print the source map instead of the translated text"];
+    }
     if (name == "check") {
         return ["--no-fix          check the files as they are; without it the certain repairs of frog fix are applied first,",
             "                  each one printed (--dry-run prints them and writes nothing)",

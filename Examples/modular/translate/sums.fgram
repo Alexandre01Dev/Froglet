@@ -1,0 +1,24 @@
+language sums { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "show" "+" "*" "-" "(" ")"
+    token NUMBER = /[0-9]+/
+}
+rules {
+    File = lines:Show+ EOF
+    Show = "show" value:Sum
+    Atom = Number / Group
+    Number = digits:NUMBER
+    Group = "(" inner:Sum ")"
+}
+operators Sum over Atom {
+    left "+" = core.add(left, right)
+    left "*" = core.multiply(left, right)
+    prefix "-" = core.negate(value)
+}
+lower {
+    File = core.module(lines)
+    Show = core.print(value)
+    Number = core.number(digits)
+    Group = "{inner}"
+}

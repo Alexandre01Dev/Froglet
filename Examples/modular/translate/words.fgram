@@ -1,0 +1,28 @@
+language words { start = Page }
+tokens {
+    skip space = /[ \t\r\n]+/
+    keywords "answer" "is" "plus" "times" "minus" "begin" "end"
+    token DIGITS = /[0-9]+/
+}
+rules {
+    Page = entries:Answer+ EOF
+    Answer = "answer" "is" total:Calculation
+    Item = Integer / Together
+    Integer = n:DIGITS
+    Together = "begin" expression:Calculation "end"
+}
+// Here addition binds more tightly than multiplication.
+operators Calculation over Item {
+    left "times" = core.multiply(left, right)
+    left "plus" = core.add(right: right, left: left)
+    prefix "minus" = core.negate(value)
+}
+operations words {
+    display(result: Expression): Statements = core.print(result)
+}
+lower {
+    Page = core.module(entries)
+    Answer = words.display(total)
+    Integer = core.number(n)
+    Together = "{expression}"
+}

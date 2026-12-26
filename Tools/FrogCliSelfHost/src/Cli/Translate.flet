@@ -1,0 +1,49 @@
+import Cli.CliArgs.{CliArguments};
+import Cli.Diagnostics.{printDiagnostics};
+import Cli.Languages.{readLanguageDocument, printGrammarProblems, mapJson};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Host.FileSystem.{getFullPath, getDirectoryName, getFileName};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Workbench.Catalog.{GrammarFile, localGrammar};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.Translate.{Translation, translateDocument};
+import Workbench.WorkbenchLexer.{WorkbenchDiagnostic};
+include std.cli as cli;
+
+/// `frog translate example.sums --to words.fgram [--map]`.
+export fun runTranslate(args: CliArguments): Int {
+    String target = args.getValue("to") ?? "";
+    if (args.positionals.length != 1 || args.getValues("to").length != 1 || !target.toLower().endsWith(".fgram") || args.passthrough.length > 0) {
+        cli.eprint("usage: frog translate <file> --to <target.fgram> [--map]");
+        return 64;
+    }
+    for (name in args.values) {
+        if (name != "to" && name != "format") { cli.eprint("error: frog translate does not take --${name}"); return 64; }
+    }
+    for (flag in args.flags) {
+        if (flag != "map" && flag != "plain" && flag != "no-color") { cli.eprint("error: frog translate does not take --${flag}"); return 64; }
+    }
+    LoweredDocument? source = readLanguageDocument(args, args.positionals[0]);
+    if (source == null) { return 1; }
+    String path = getFullPath(target);
+    GrammarFile grammar = localGrammar(getDirectoryName(path) ?? "", getFileName(path), List<String>());
+    LanguageDeclaration? language = grammar.language;
+    if (language == null) {
+        printGrammarProblems(grammar, path);
+        return 1;
+    }
+    Translation translated = translateDocument(source, language);
+    String? text = translated.text;
+    if (text == null) {
+        List<Diagnostic> shown = [];
+        for (problem in translated.diagnostics) {
+            shown.add(Diagnostic(problem.code, problem.message, source.source.filePath, problem.span, source.source.getPosition(problem.span.start)));
+        }
+        printDiagnostics(shown, true, args.getValue("format") ?? "human");
+        return 1;
+    }
+    cli.writeText(if (args.hasFlag("map")) mapJson(source.source.filePath, "<translated>", translated.map) + "\n" else text);
+    return 0;
+}
