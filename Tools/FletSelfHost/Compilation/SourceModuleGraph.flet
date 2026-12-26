@@ -88,7 +88,7 @@ import Parsing.FletxSyntax.{FletxSyntax};
 import Foreign.PythonPackages.{projectEnvironment};
 import Syntax.CcmelLanguage.{withCcmelHelpers};
 import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, combine, combineAll, getExtension, getFileNameWithoutExtension, getFileName, isPathRooted, endsWithIgnoreCase, lastIndexOf};
-import Host.Ordinal.{orderByOrdinal};
+import Host.Ordinal.{orderedOrdinalStrings, orderByPureOrdinalKey};
 import Host.Chars.{codeUnitsOf, isLetter, isLetterOrDigit};
 import Extensions.FletBundledLowering.{FletBundledLowering};
 import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
@@ -2083,7 +2083,7 @@ export class SourceModuleGraphBuilder {
                     names.add(name);
                 }
             }
-            symbols = orderByOrdinal(names, fun(name: String): String => name);
+            symbols = orderedOrdinalStrings(names);
         } else {
             symbols = SourceModuleGraphBuilder.getRequestedSymbols(importValue);
         }
@@ -2293,7 +2293,7 @@ export class SourceModuleGraphBuilder {
                     return;
                 }
             }
-            List<NativeFunctionDescriptor> functions = orderByOrdinal(this.host.getFunctionsForModule(moduleName), fun(function: NativeFunctionDescriptor): String => function.name);
+            List<NativeFunctionDescriptor> functions = orderByPureOrdinalKey(this.host.getFunctionsForModule(moduleName), fun(function: NativeFunctionDescriptor): String => function.name);
             for (function in functions) {
                 this.addIncludedImport(module, includeValue.span(), alias, function.name, null, null, function, null, importedNames);
             }
@@ -3484,7 +3484,7 @@ export class SourceModuleGraphBuilder {
                 for (reached in reach.modules) {
                     reachedModules.add(reached);
                 }
-                for (reached in orderByOrdinal(reachedModules, fun(name: String): String => name)) {
+                for (reached in orderedOrdinalStrings(reachedModules)) {
                     this.checkHostModule(module, reached, generated, importValue, forbids, reported);
                 }
                 List<String> reachedCapabilities = [];
@@ -3838,7 +3838,7 @@ export class SourceModuleGraphBuilder {
             for (function in functions) {
                 names.add(function.name);
             }
-            symbols = orderByOrdinal(names, fun(name: String): String => name);
+            symbols = orderedOrdinalStrings(names);
         } else {
             symbols = SourceModuleGraphBuilder.getRequestedSymbols(importValue);
         }
@@ -3881,7 +3881,7 @@ export class SourceModuleGraphBuilder {
             }
 
             List<NativeFunctionDescriptor> functions = this.host.getFunctionsForModule(includeName);
-            for (function in orderByOrdinal(functions, fun(candidate: NativeFunctionDescriptor): String => candidate.name)) {
+            for (function in orderByPureOrdinalKey(functions, fun(candidate: NativeFunctionDescriptor): String => candidate.name)) {
                 if (explicitNames.contains(function.name)) {
                     continue;
                 }
@@ -4191,7 +4191,7 @@ export class SourceModuleGraphBuilder {
             }
         }
         if (code.length == 0) { return null; }
-        for (name in orderByOrdinal(names, fun(n: String): String => n)) {
+        for (name in orderedOrdinalStrings(names)) {
             FunctionDeclarationSyntax original = exports[name];
             List<String> params = [];
             for (p in original.parameters) { params.add(p.identifier.text); }
@@ -4780,7 +4780,7 @@ export class SourceModuleGraphBuilder {
     /// Binds what `file` offers: the names an import asks for, or all of them, behind `alias` when an include gives one.
     fun bindLanguageNames(module: SourceModule, span: TextSpan, alias: String?, importValue: ImportDeclarationSyntax?, file: LanguageModule, target: SourceModule, importedNames: Set<String>) {
         List<String> asked = if (importValue != null && !importValue.isWildcard()) SourceModuleGraphBuilder.getRequestedSymbols(importValue)
-            else orderByOrdinal(file.names.map((name, written) -> name), fun(name: String): String => name);
+            else orderedOrdinalStrings(file.names.map((name, written) -> name));
         List<FletConstantExport> constants = [];
         for (name in asked) {
             String? written = file.names.get(name);
@@ -5437,7 +5437,7 @@ export class SourceModuleGraphBuilder {
         for (key in map) {
             keys.add(key);
         }
-        return orderByOrdinal(keys, fun(name: String): String => name);
+        return orderedOrdinalStrings(keys);
     }
 
     /// constantExports.Keys.OrderBy(name => name, StringComparer.Ordinal).
@@ -5446,7 +5446,7 @@ export class SourceModuleGraphBuilder {
         for (key in map) {
             keys.add(key);
         }
-        return orderByOrdinal(keys, fun(name: String): String => name);
+        return orderedOrdinalStrings(keys);
     }
 }
 

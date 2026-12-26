@@ -1,5 +1,4 @@
-// string.CompareOrdinal and StringComparer.Ordinal ordering: Froglet's `<` takes numbers only and its standard
-// library has no String comparison (GAPS.md §34).
+// Ordinal ordering by the UTF-16 units returned by Host.Chars (including U+FFFD for lone surrogates).
 import Host.Chars.{codeUnitsOf};
 
 /// The sign of string.CompareOrdinal(left, right): UTF-16 code units compared one by one, then lengths.
@@ -7,8 +6,10 @@ export fun compareOrdinal(left: String, right: String): Int {
     if (left == right) {
         return 0;
     }
-    List<Int> leftUnits = codeUnitsOf(left);
-    List<Int> rightUnits = codeUnitsOf(right);
+    return compareUnits(codeUnitsOf(left), codeUnitsOf(right));
+}
+
+fun compareUnits(leftUnits: List<Int>, rightUnits: List<Int>): Int {
     Int count = if (leftUnits.length < rightUnits.length) leftUnits.length else rightUnits.length;
     for (i in 0..count) {
         if (leftUnits[i] != rightUnits[i]) {
@@ -21,25 +22,49 @@ export fun compareOrdinal(left: String, right: String): Int {
     return if (leftUnits.length < rightUnits.length) -1 else 1;
 }
 
-/// A copy of `items` ordered by `key` with StringComparer.Ordinal, keeping the order of equal keys (LINQ's OrderBy is
-/// stable).
+/// A stable sorted copy of names. Only ASCII has one UTF-8 byte per UTF-16 unit throughout.
+/// There the built-in string order agrees on every backend and we need no separate keys.
+export fun orderedOrdinalStrings(items: List<String>): List<String> {
+    for (name in items) {
+        if (name.utf8Length != name.length) {
+            return orderByPureOrdinalKey(items, fun(s: String): String => s);
+        }
+    }
+    List<String> result = items[:];
+    result.sort();
+    return result;
+}
+
+/// A stable sorted copy for pure selectors. Decode once per item, then let List.sort merge the indices.
+/// Keep codeUnitsOf's replacement of lone surrogates even when the original strings are distinct.
+export fun orderByPureOrdinalKey<T>(items: List<T>, key: fun(T): String): List<T> {
+    List<List<Int>> keys = [];
+    List<Int> order = [];
+    for (item in items) {
+        order.add(keys.length);
+        keys.add(codeUnitsOf(key(item)));
+    }
+    order.sort(fun(a: Int, b: Int): Int => compareUnits(keys[a], keys[b]));
+    List<T> result = [];
+    for (index in order) {
+        result.add(items[index]);
+    }
+    return result;
+}
+
+/// A stable sorted copy for arbitrary selectors. Calls (and failures) are observable: ask for each new
+/// item's key, then for previous keys from right to left until the insertion point is found.
 export fun orderByOrdinal<T>(items: List<T>, key: fun(T): String): List<T> {
     List<T> result = [];
     for (item in items) {
         String itemKey = key(item);
         var index = result.length;
+        result.add(item);
         while (index > 0 && compareOrdinal(key(result[index - 1]), itemKey) > 0) {
+            result[index] = result[index - 1];
             index -= 1;
         }
-        List<T> shifted = [];
-        for (i in 0..index) {
-            shifted.add(result[i]);
-        }
-        shifted.add(item);
-        for (i in index..result.length) {
-            shifted.add(result[i]);
-        }
-        result = shifted;
+        result[index] = item;
     }
     return result;
 }
