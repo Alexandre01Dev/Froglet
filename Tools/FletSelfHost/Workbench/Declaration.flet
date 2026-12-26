@@ -586,6 +586,8 @@ export class OperationParameter {
 
 /// An operation of a library: what a template cites, whatever says what it does.
 export class OperationDeclaration {
+    /// A kernel alias has no declaration of its own. Navigation goes to this operation.
+    var aliasOf: OperationDeclaration? = null;
     var library: String = "";
     var name: String = "";
     var parameters: List<OperationParameter> = [];

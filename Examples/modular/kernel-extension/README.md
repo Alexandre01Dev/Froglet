@@ -45,9 +45,28 @@ The operand stack can grow by at most one slot per instruction. These bounds
 cover VM values. The host still reads the whole source file, follows the
 filesystem's links and uses its own memory for compilation.
 
-This first step covers local project lowering and compilation. Grammar
-inspection, documentation and registry lookups receive no grant. A grammar
-cannot inherit a kernel through `extends`. There is no native extension,
-operation replacement, Builder access or editor index of generated aliases.
-The project permission applies only to restricted bytecode; it provides no
-machine-local approval for native code.
+## In the editor
+
+Open this project in `frog lsp`. The project must be inside a workspace
+folder and its saved manifest must map the grammar in `languages` and
+grant `lowering-code`. An open manifest can revoke that permission before
+it is saved. It cannot override a revocation on disk. Opening an
+unmapped grammar called `calc` does not give it this project's permission.
+The editor uses the same restricted VM as `frog lower`. `frog doc` and
+registry inspection never run the kernel.
+
+Hover over `calc.combine` in the lowering or `combine` in `totals.calc`.
+Go to Definition selects `product` in `calc.fgram`. Edit `extend.flet` to
+return `combine=sum` and the same request selects `sum`. A source keyword
+links to an alias only when the matching rule's lowering calls that alias.
+The grammar editor sees its own edits immediately. Source files use the
+saved grammar, as for other languages.
+
+Removing the grant or breaking the kernel clears the alias and reports the
+problem on the grammar and its source. Closing an unsaved kernel restores
+the version on disk. A kernel grammar and its generated module never serve
+as the last valid answer after a failed check.
+
+A grammar cannot inherit a kernel through `extends`. There is no native
+extension, operation replacement or Builder access. The project permission
+applies only to restricted bytecode.

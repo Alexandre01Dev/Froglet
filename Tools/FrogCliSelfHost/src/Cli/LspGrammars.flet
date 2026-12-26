@@ -6,7 +6,7 @@ import Cli.LspSymbols.{documentationAt};
 import Cli.LspDocuments.{LspDocument, rangeJson};
 import Cli.LspEditing.{CompletionAsked, Completions, completionJson};
 import Cli.LspJson.{jsonArray, jsonField, jsonObject, intField, stringField};
-import Cli.LspLanguageFiles.{isGrammar};
+import Cli.LspLanguageFiles.{grammarGrants, isGrammar};
 import Cli.LspNavigation.{LspWorkspace, ParsedFile, ProjectHit, tokenDataJson};
 import Cli.LspRename.{LanguageRename};
 import Cli.LspSymbols.{ClassifiedToken, classifyTokens, tokenTypeLegend};
@@ -17,6 +17,7 @@ import Host.Chars.{codeUnitsOf};
 import Host.FileSystem.{combine, combineAll, fileExists, getDirectoryName, getFileName, getFullPath};
 import Host.Files.{environmentVariable, readTextAlone};
 import ProjectSystem.FletModularity.{FletModularity};
+import ProjectSystem.FletProjectManifest.{FletProjectFeatureAuthorization};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Text.SourceText.{SourceText};
@@ -51,7 +52,8 @@ export fun grammarDiagnostics(index: FgramIndex, path: String, withWarnings: Boo
         for (grammar in roots) {
             String? text = readTextAlone(grammar);
             if (text == null || (!text.contains("include") && !text.contains("extends"))) { continue; }
-            FgramReading reading = readFgram(text, grammar, getDirectoryName(grammar) ?? ".", [], roots[grammar], null, open);
+            FgramReading reading = readFgram(text, grammar, getDirectoryName(grammar) ?? ".", [], roots[grammar], null, open,
+                if (text.contains("kernel")) grammarGrants(grammar, roots[grammar]) else null);
             if (!reading.files.any(file -> file.source.path == path)) { continue; }
             included = true;
             for (problem in reading.problems) {
@@ -70,10 +72,11 @@ export fun grammarDiagnostics(index: FgramIndex, path: String, withWarnings: Boo
         }
         return items;
     }
-    for (fault in faultsOf(index, path, folder, root)) {
+    List<FletProjectFeatureAuthorization>? grants = if (index.source.toString().contains("kernel")) grammarGrants(path, root) else null;
+    for (fault in faultsOf(index, path, folder, root, grants)) {
         items.add(diagnosticJson(problemAt(index, path, fault.span, fault.message), index.source, []));
     }
-    LanguageDeclaration? language = if (items.length > 0 || !withWarnings) null else readFgram(index.source.toString(), path, folder, [], root).declaration;
+    LanguageDeclaration? language = if (items.length > 0 || !withWarnings) null else readFgram(index.source.toString(), path, folder, [], root, null, null, grants).declaration;
     for (fault in if (language == null) List<TemplateFault>() else templateFaults(language)) {
         for (item in index.items("lower")) {
             if (item.name == fault.owner) {
@@ -97,6 +100,11 @@ class OperationLink {
 
     init(operation: OperationDeclaration, root: String, documents: Map<String, LspDocument>) {
         this.description = "`" + operation.fullSignature() + "`";
+        OperationDeclaration? target = operation.aliasOf;
+        if (target != null) {
+            this.description += "\n\nAlias of `" + target.fullSignature() + "`";
+            operation = target;
+        }
         String doc = operation.source.docAbove(operation.at);
         if (doc != "") { this.description += "\n\n" + doc; }
         for (part in operation.body.parts) {
@@ -148,6 +156,23 @@ fun openGrammars(documents: Map<String, LspDocument>): Map<String, String> {
     return open;
 }
 
+/// Use only the alias of a successful assembly of this exact grammar and its open pieces.
+fun editorNames(text: String, path: String, root: String, open: Map<String, String>): LanguageNames {
+    if (text.contains("kernel")) {
+        List<FletProjectFeatureAuthorization>? grants = grammarGrants(path, root);
+        if (grants != null) {
+            LanguageDeclaration? language = readFgram(text, path, getDirectoryName(path) ?? ".", [], root, null, open, grants).declaration;
+            if (language != null) {
+                for (key in language.operations) {
+                    OperationDeclaration op = language.operations[key];
+                    if (op.aliasOf != null) { return languageNames(text, path, root, open, op); }
+                }
+            }
+        }
+    }
+    return languageNames(text, path, root, open);
+}
+
 fun operationHover(index: FgramIndex, offset: Int, documents: Map<String, LspDocument>): FgramHover? {
     String path = index.source.filePath;
     Map<String, String> open = openGrammars(documents);
@@ -158,7 +183,7 @@ fun operationHover(index: FgramIndex, offset: Int, documents: Map<String, LspDoc
         if (grammar == path && found != null && !index.blocks.any(block -> block.kind == "language")) { continue; }
         String? text = open.get(grammar) ?? readTextAlone(grammar);
         if (text == null || (grammar != path && !text.contains("include") && !text.contains("extends"))) { continue; }
-        LanguageNames names = languageNames(text, grammar, roots[grammar], open);
+        LanguageNames names = editorNames(text, grammar, roots[grammar], open);
         for (name in names.namesAt(path, offset)) {
             OperationDeclaration? op = name.operation;
             if (name.kind == FgramNameKind.Module) { op = operationAtModule(names, path, name.start); }
@@ -318,7 +343,7 @@ export fun grammarPlaces(index: FgramIndex, path: String, offset: Int, documents
         if (text == null || (grammar != path && !text.contains("include") && !text.contains("extends"))) {
             continue;
         }
-        LanguageNames names = languageNames(text, grammar, roots[grammar], open);
+        LanguageNames names = editorNames(text, grammar, roots[grammar], open);
         List<WrittenName> asked = names.namesAt(path, offset);
         if (asked.length == 0) {
             continue;
@@ -494,10 +519,19 @@ fun operationCompletion(index: FgramIndex, path: String, offset: Int, documents:
     List<FgramToken> words = index.written;
     var i = words.length - 1;
     while (i >= 0 && words[i].span.start >= offset) { i -= 1; }
-    if (i >= 0 && words[i].mark == FgramMark.Word && words[i].span.end() >= offset) { i -= 1; }
-    if (i < 2 || words[i].text != "." || words[i - 1].mark != FgramMark.Word ||
-        !["=", "(", ","].contains(words[i - 2].text)) { return null; }
-    String library = words[i - 1].text;
+    var library = "";
+    if (i >= 0 && words[i].mark == FgramMark.Word && words[i].span.end() >= offset) {
+        // `calc.` ends with a separate dot; `calc.co` is one token.
+        Int dot = words[i].text.indexOf(".");
+        if (dot > 0 && offset > words[i].span.start + dot) { library = words[i].text.substring(0, dot); }
+        i -= 1;
+    }
+    if (library == "") {
+        if (i < 2 || words[i].text != "." || words[i - 1].mark != FgramMark.Word) { return null; }
+        library = words[i - 1].text;
+        i -= 2;
+    }
+    if (i < 0 || !["=", "(", ","].contains(words[i].text)) { return null; }
     Map<String, String> open = openGrammars(documents);
     Map<String, String> roots = grammarsFor(path, open);
     if (!roots.containsKey(path)) { roots[path] = getDirectoryName(path) ?? "."; }
@@ -506,7 +540,7 @@ fun operationCompletion(index: FgramIndex, path: String, offset: Int, documents:
     for (grammar in roots) {
         String? text = open.get(grammar) ?? readTextAlone(grammar);
         if (text == null) { continue; }
-        LanguageNames names = languageNames(text, grammar, roots[grammar], open);
+        LanguageNames names = editorNames(text, grammar, roots[grammar], open);
         if (grammar != path && !names.names.any(name -> name.source.path == path)) { continue; }
         for (key in names.operations) {
             OperationDeclaration op = names.operations[key];

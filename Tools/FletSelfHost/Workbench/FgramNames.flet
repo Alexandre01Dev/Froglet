@@ -97,7 +97,7 @@ export class LanguageNames {
 
 /// The names of the grammar `text`. `root`: the folder of the project; `open`: the texts of files that an editor has not
 /// saved, by full path.
-export fun languageNames(text: String, path: String, root: String? = null, open: Map<String, String> = {}): LanguageNames {
+export fun languageNames(text: String, path: String, root: String? = null, open: Map<String, String> = {}, alias: OperationDeclaration? = null): LanguageNames {
     LanguageNames made = LanguageNames();
     List<NameCollector> collectors = [];
     Declared declared = Declared();
@@ -111,6 +111,7 @@ export fun languageNames(text: String, path: String, root: String? = null, open:
             collector.readDeclarations();
         }
     }
+    if (alias != null) { made.operations[alias.fullName()] = alias; }
     for (collector in collectors) {
         collector.readUses();
     }
@@ -465,11 +466,12 @@ class NameCollector {
 
     fun useCall(call: OperationCall, rule: String, inside: OperationDeclaration?) {
         this.addOperation(call.fullName(), call.at);
+        String owner = this.made.operations.get(call.fullName())?.aliasOf?.fullName() ?? call.fullName();
         for (argument in call.arguments) {
             var at = argument.at;
             String? name = argument.name;
             if (name != null) {
-                this.add(FgramNameKind.Parameter, call.fullName() + "." + name, FgramNameRole.Used, at, name.length);
+                this.add(FgramNameKind.Parameter, owner + "." + name, FgramNameRole.Used, at, name.length);
                 at += name.length;
             }
             OperationCall? inner = argument.call;
@@ -485,7 +487,9 @@ class NameCollector {
     }
 
     fun addOperation(name: String, at: Int) {
-        this.add(FgramNameKind.Operation, name, FgramNameRole.Used, at, name.length).operation = this.made.operations.get(name);
+        OperationDeclaration? operation = this.made.operations.get(name);
+        String target = operation?.aliasOf?.fullName() ?? name;
+        this.add(FgramNameKind.Operation, target, FgramNameRole.Used, at, name.length).operation = operation;
     }
 
     /// `test`, `items.name`, `Rule.label`, the parameter of an operation, or an operation without parentheses.

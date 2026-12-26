@@ -3,21 +3,74 @@
 // claims (a language.json with its .fgram). A grammar is read as it is saved, never as an editor holds it: half written, it
 // would refuse every open file of its language at each key.
 import Cli.Languages.{InstalledLanguages};
+import Cli.PackageCodeMachine.{MachineOfPackageCode};
 import Cli.LspLowered.{LoweredSource};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Extensions.PackageCode.{PackageCodeCall};
 import Foreign.ForeignModel.{foreignLanguageOf};
-import Host.FileSystem.{combine, endsWithIgnoreCase, getExtension, getFileNameWithoutExtension, getFullPath};
-import Host.Files.{observesTheSame};
-import Host.InputLog.{Observation, noteInput, observeInto};
+import Host.FileSystem.{combine, endsWithIgnoreCase, getDirectoryName, getExtension, getFileNameWithoutExtension, getFullPath};
+import Host.Files.{observesTheSame, openTextOf};
+import Host.InputLog.{Observation, noteInput, observeInto, observedText};
 import Hosting.FletHost.{FletHost, LanguageFinder};
 import ProjectSystem.FletModularity.{FletModularity};
+import ProjectSystem.FletProjectManifest.{FletProjectFeatureAuthorization};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
 import Workbench.Catalog.{GrammarFile, WorkbenchLanguageEntry, dataLanguages, loadGrammar, localGrammar, installedFor};
 import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.Engine.{includingFolder, lowerSourceDocument};
 import Workbench.FgramReader.{FgramProblem};
+import Workbench.KernelExtension.{kernelManifest};
 import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.TextTools.{relativeInclude};
 import Text.SourceText.{SourceText};
+
+/// Also applies to checks through the compiler, including imports. Neither a loose file
+/// nor another grammar with the same language id may borrow a project's grant.
+export class EditorMachine extends MachineOfPackageCode {
+    var roots: List<String> = [];
+
+    fun acceptsKernel(call: PackageCodeCall): Bool {
+        String manifest = call.manifestPath;
+        String? project = getDirectoryName(manifest);
+        if (project == null) { return false; }
+        for (root in this.roots) {
+            if (root == "") { continue; }
+            String relative = relativeInclude(getFullPath(root), project);
+            if (relative == ".." || relative.startsWith("../")) { continue; }
+            if (kernelManifest(call.text, grammarGrants(call.grammarPath, project)) != manifest) { return false; }
+            // A buffer may revoke a permission immediately. It cannot grant one
+            // that the saved manifest lacks, or hide a revocation on disk.
+            String saved = observedText(manifest);
+            noteInput("savedManifest", manifest, saved);
+            if (!saved.startsWith("T")) { return false; }
+            if (openTextOf(manifest) == null) { return true; }
+            DiagnosticBag problems = DiagnosticBag();
+            FletSyntaxSettings settings = FletSyntaxSettings.parse(SourceText.from(saved.substring(1), manifest), problems);
+            return problems.count() == 0 && mapsGrammar(settings, project, call.grammarPath) &&
+                kernelManifest(call.text, settings.authorizedFeatures) == manifest;
+        }
+        return false;
+    }
+}
+
+/// Only a language explicitly mapped by its own project's manifest. In particular,
+/// grammarsFor also finds installed languages, open buffers and standalone pieces.
+export fun grammarGrants(path: String, root: String?): List<FletProjectFeatureAuthorization>? {
+    if (root == null) { return null; }
+    DiagnosticBag problems = DiagnosticBag();
+    FletSyntaxSettings settings = FletSyntaxSettings.discover(path, problems);
+    if (problems.count() != 0 || settings.projectDirectory != root) { return null; }
+    return if (mapsGrammar(settings, root, path)) settings.authorizedFeatures else null;
+}
+
+fun mapsGrammar(settings: FletSyntaxSettings, root: String, path: String): Bool {
+    for (pattern in settings.modularity.languages) {
+        if (getFullPath(combine(root, settings.modularity.languages[pattern])) == path) {
+            return true;
+        }
+    }
+    return false;
+}
 
 class SeenLanguages {
     var entries: List<WorkbenchLanguageEntry> = [];
@@ -101,7 +154,8 @@ export fun languageSeen(path: String, host: FletHost?, finder: LanguageFinder): 
     String? own = settings.modularity.languageOf(path);
     if (own != null) {
         Bool isData = dataLanguages().contains(own);
-        return LanguageSeen(if (isData) own else getFileNameWithoutExtension(own), localGrammar(root, own, [extension]), if (isData) "" else getFullPath(combine(root, own)), false);
+        GrammarFile grammar = localGrammar(root, own, [extension], null, settings.authorizedFeatures);
+        return LanguageSeen(if (isData) own else getFileNameWithoutExtension(own), grammar, if (isData) "" else getFullPath(combine(root, own)), false);
     }
     if (isReadByFroglet(path, host)) {
         return null;

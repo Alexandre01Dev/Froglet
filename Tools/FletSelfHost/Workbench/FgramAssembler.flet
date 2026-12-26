@@ -57,7 +57,7 @@ fun assembleGrammar(reading: FgramReading, grammar: FgramFile, folder: String, e
     FgramLanguage? language = grammar.language;
     if (language != null && language.kernel != null && reading.problems.length == 0) {
         FgramName kernel = language.kernel as FgramName;
-        String problem = extendOperations(language, kernel.text, folder, grants, parts.operations);
+        String problem = extendOperations(language, kernel.text, folder, grammar.source.path, grants, parts.operations);
         if (problem != "") { assembler.problemAt(grammar.source, kernel.at, problem); }
     }
     assembler.finishGrammar(parts, details);

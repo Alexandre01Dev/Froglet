@@ -18,6 +18,7 @@ import Cli.LspLowered.{LoweredSource};
 import Cli.LspReplacements.{TestModules};
 import Workbench.Catalog.{GrammarFile};
 import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.FgramReader.{FgramReading, FgramFile, FgramLanguage};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.WorkbenchLexer.{LexedDocument, WorkbenchLexer, WorkbenchToken, WorkbenchTokenKind};
 import Workbench.WorkbenchParser.{CstElement, CstNode};
@@ -357,9 +358,13 @@ export class LspWorkspace {
             return known;
         }
         LanguageFile file = LanguageFile(path, source, language);
+        FgramReading? reading = language.grammar.reading;
+        Bool kernel = reading != null && reading.files.length > 0 && reading.files[0].language?.kernel != null;
+        // A failed or revoked kernel must never fall back to a previous grammar or generated module.
+        if (kernel) { this.grammars.remove(language.grammarPath); }
         LanguageDeclaration? declaration = language.grammar.language ?? this.grammars.get(language.grammarPath);
         if (declaration != null) {
-            if (language.grammarPath != "") {
+            if (!kernel && language.grammarPath != "") {
                 this.grammars[language.grammarPath] = declaration;
             }
             LoweredDocument document = language.lower(declaration, source);
@@ -368,12 +373,18 @@ export class LspWorkspace {
         }
         ParsedFile? earlier = known?.module;
         LoweredSource? lowered = earlier?.lowered;
-        if (file.module == null && earlier != null && lowered != null && known?.language?.grammarPath == language.grammarPath &&
+        if (!kernel && file.module == null && earlier != null && lowered != null && known?.language?.grammarPath == language.grammarPath &&
                 known?.language?.id == language.id) {
             earlier.lowered = lowered.seenFrom(source);
             file.module = earlier;
         }
-        this.languageFiles[path] = file;
+        if (kernel) {
+            this.languageFiles.remove(path);
+            LoweredDocument? current = file.document;
+            if (current != null) { this.asked.add(current); }
+        } else {
+            this.languageFiles[path] = file;
+        }
         for (old in [known?.document, earlier?.lowered?.document]) {
             if (old != null && old != file.document && old != file.module?.lowered?.document) {
                 letGo(old);

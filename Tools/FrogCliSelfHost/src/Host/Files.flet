@@ -215,6 +215,7 @@ export fun environmentVariable(name: String): String? {
 /// Whether observing the same thing again gives what `before` holds.
 export fun observesTheSame(before: Observation): Bool {
     String kind = before.kind;
+    if (kind == "savedManifest") { return observedText(before.path) == before.value; }
     // Keep only the path and re-evaluate after a change, even if the data file was missing.
     if (kind == "manifestInput") { return false; }
     if (kind == "read") {

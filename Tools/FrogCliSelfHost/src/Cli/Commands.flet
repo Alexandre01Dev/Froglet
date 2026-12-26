@@ -1771,6 +1771,8 @@ export fun runCli(rawArgs: List<String>): Int {
         return 64;
     }
     args.command = canonicalCommand(args.command);
+    // Documentation only inspects declarations, including when it checks a project.
+    if (args.command == "doc") { setPackageCodeRunner(null); }
     if (args.hasFlag("version") || args.command == "version") {
         print(cliVersion());
         return 0;

@@ -24,14 +24,51 @@ import Syntax.SyntaxTree.{SyntaxTree};
 import Text.FletSourceMap.{FletSourceMap};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
-import Workbench.Declaration.{LanguageDeclaration, SplicePart, Template, TemplatePart, TextPart, TokenDeclaration};
+import Workbench.Declaration.{LanguageDeclaration, OperationArgument, OperationCall, OperationDeclaration, SplicePart, Template, TemplatePart, TextPart, TokenDeclaration};
+import Workbench.FgramSource.{FgramSource};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.WorkbenchBinder.{WorkbenchDefinition};
 import Workbench.WorkbenchEditor.{WorkbenchColour, WorkbenchCompletion, WorkbenchFold, WorkbenchRename, WorkbenchSymbol, annotatesNodes, coloursOf, completionsAt, definitionAt, expectedAt, foldsOf, nameHover, newNameProblem, placesNaming, readsAs, referenceAt, referredKinds, renameNamed, symbolsOf, tokenIndexAt};
 import Workbench.WorkbenchLexer.{WorkbenchCodes, WorkbenchDiagnostic, WorkbenchToken, WorkbenchTokenKind};
-import Workbench.WorkbenchParser.{ExpectedTerminal};
+import Workbench.WorkbenchParser.{CstElement, CstNode, ExpectedTerminal};
 
 // ---- hover, definition, references ----
+
+fun citesAlias(call: OperationCall?, alias: String): Bool {
+    if (call == null) { return false; }
+    if (call.fullName() == alias) { return true; }
+    for (argument in call.arguments) {
+        if ((argument.path.length == 2 && argument.path.join(".") == alias) || citesAlias(argument.call, alias)) { return true; }
+    }
+    return false;
+}
+
+/// A literal such as `combine` links to `calc.combine` only when the rule that
+/// matched that very token calls the alias. An identifier with that spelling is unrelated.
+fun aliasAt(document: LoweredDocument, offset: Int): OperationDeclaration? {
+    LanguageDeclaration language = document.language;
+    if (language.operations.length == 0) { return null; }
+    Int index = tokenIndexAt(document, offset);
+    if (index < 0 || index >= document.tokens.length) { return null; }
+    WorkbenchToken token = document.tokens[index];
+    if (offset < token.span.start || !language.literalTexts.contains(token.text)) { return null; }
+    OperationDeclaration? alias = language.operations.get(language.id + "." + token.text);
+    if (alias == null || alias.aliasOf == null) { return null; }
+    CstNode? node = document.root;
+    while (node != null && !node.isError) {
+        CstNode current = node as CstNode;
+        CstNode? inner = null;
+        for (child in current.children) {
+            if (child.tokenIndex == index && child.isToken()) {
+                return if (citesAlias(language.lowerings.get(current.rule)?.call, alias.fullName())) alias else null;
+            }
+            CstNode? part = child.node;
+            if (part != null && part.span.start <= offset && offset < part.span.end()) { inner = part; }
+        }
+        node = inner;
+    }
+    return null;
+}
 
 /// The word around `offset`, or null between two words.
 fun wordSpan(file: LanguageFile, offset: Int): TextSpan? {
@@ -88,6 +125,14 @@ export fun languageHover(file: LanguageFile, offset: Int, workspace: LspWorkspac
         }
     }
     if (parts.length == 0) {
+        OperationDeclaration? alias = aliasAt(document, offset);
+        OperationDeclaration? target = alias?.aliasOf;
+        if (alias != null && target != null) {
+            parts.add("`${alias.fullSignature()}`\n\nAlias of `${target.fullSignature()}`");
+            span = document.tokens[tokenIndexAt(document, offset)].span;
+        }
+    }
+    if (parts.length == 0) {
         return null;
     }
     return jsonObject([jsonField("contents", jsonObject([stringField("kind", "markdown"), stringField("value", parts.join("\n\n"))])), jsonField("range", rangeJson(file.source, span ?? TextSpan(offset, 0)))]);
@@ -117,6 +162,13 @@ export fun languageDefinitions(file: LanguageFile, offset: Int, files: List<Stri
     for (at in module?.lowered?.generatedAt(offset) ?? List<Int>()) {
         if (module != null && hits.length == 0) {
             hits = definitionsAt(module, at, files, workspace);
+        }
+    }
+    if (hits.length == 0 && document != null) {
+        OperationDeclaration? target = aliasAt(document, offset)?.aliasOf;
+        if (target != null) {
+            String path = target.source.path;
+            hits.add(ProjectHit(path, SourceText.fromCodes(target.source.text, target.source.codes, path), TextSpan(target.at, target.name.length)));
         }
     }
     return hits;

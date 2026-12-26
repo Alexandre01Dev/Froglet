@@ -6,6 +6,7 @@
 // a reading of its own that refuses nothing: words, texts, patterns and signs, cut into blocks and into the lines of each (a
 // token, a rule, a template). What is wrong stays the reader's to say (`faultsOf`).
 import Workbench.Catalog.{GrammarFile};
+import ProjectSystem.FletProjectManifest.{FletProjectFeatureAuthorization};
 import Workbench.FgramAssembler.{readFgram};
 import Workbench.FgramReader.{FgramProblem, FgramReading};
 import Workbench.FgramSource.{FgramSource};
@@ -1955,7 +1956,7 @@ fun mostReadings(): Int {
 /// Every problem of the file at `source.filePath`, whose folder is `folder`. The reader stops at the first line it cannot read,
 /// and says nothing of what the lines name while one is wrong: that line is left out and the file is read again, until nothing
 /// new is found.
-export fun faultsOf(index: FgramIndex, path: String, folder: String, root: String? = null): List<FgramFault> {
+export fun faultsOf(index: FgramIndex, path: String, folder: String, root: String? = null, grants: List<FletProjectFeatureAuthorization>? = null): List<FgramFault> {
     List<FgramFault> faults = [];
     String text = index.source.toString();
     List<FgramItem> all = [];
@@ -1966,7 +1967,7 @@ export fun faultsOf(index: FgramIndex, path: String, folder: String, root: Strin
     }
     List<FgramItem> left = [];
     for (round in 0..mostReadings()) {
-        FgramReading reading = readFgram(text, path, folder, [], root);
+        FgramReading reading = readFgram(text, path, folder, [], root, null, null, grants);
         var isNew = false;
         for (problem in reading.problems) {
             FgramItem? item = null;
@@ -1981,7 +1982,7 @@ export fun faultsOf(index: FgramIndex, path: String, folder: String, root: Strin
             }
             faults.add(FgramFault(span, problem.message));
             // Removing a refused kernel would make its operations look undeclared.
-            if (problem.message.startsWith("FLET1750:")) { continue; }
+            if (problem.message.startsWith("FLET1750:") || problem.message.startsWith("FLET1751:")) { continue; }
             if (item == null || left.contains(item)) {
                 // Not in a line of a block: the reader goes no further.
                 continue;
