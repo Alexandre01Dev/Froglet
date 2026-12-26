@@ -119,6 +119,51 @@ if os.name == "posix":
     assert not (work / "e0").exists()
 print("ok   example subfolders, limits, virtual arguments and separate standard error")
 
+meta = create("metadata & [1]", plain)
+for name in ("expected.txt", "example.json", "stdin.txt"):
+    path = meta / name
+    path.write_text("x" * 65537)
+    check(meta, "invalid", "Cannot read '" + name + "'")
+    path.write_bytes(b"x" * 196612)
+    check(meta, "invalid", "Cannot read '" + name + "'")
+    path.unlink()
+    if os.name == "posix":
+        for target in (example / "main.flet", work / "absent"):
+            path.symlink_to(target)
+            check(meta, "invalid", "Cannot read '" + name + "'")
+            path.unlink()
+        os.mkfifo(path)
+        check(meta, "invalid", "Cannot read '" + name + "'")
+        path.unlink()
+    if name == "expected.txt":
+        path.write_text("ok" + " " * 65534)
+        check(meta, "passed")
+(meta / "expected.txt").write_text("ok\n")
+check(meta, "passed")
+if os.name == "posix":
+    collection = work / "collection"
+    collection.mkdir()
+    (collection / "cycle").symlink_to(collection, target_is_directory=True)
+    (collection / "other").symlink_to(example, target_is_directory=True)
+    (collection / "guide.md").write_text("```froglet run\nprint(42);\n```\n```output\n42\n```\n")
+    assert check(collection, "passed")["stdout"] == "42\n"
+    for leaf in ("info.md", "coderun-examples.json"):
+        path = collection / leaf
+        path.symlink_to(collection / "guide.md")
+        check(path, "invalid", "regular file")
+        path.unlink()
+        os.mkfifo(path)
+        check(path, "invalid", "regular file")
+        path.unlink()
+    program = create("command", plain)
+    (program / "example.json").write_text('{"run":false,"command":"check main.flet"}')
+    (program / "future").symlink_to(example, target_is_directory=True)
+    check(program, "invalid", "Cannot check command input")
+    (program / "future").unlink()
+    os.mkfifo(program / "input.txt")
+    check(program, "invalid", "Cannot check command input")
+print("ok   bounded metadata, regular documents and no traversal of linked child folders")
+
 assets = create("assets", """include std.dom;
 include "theme.moss" as theme;
 include "page.html" as page;
@@ -160,3 +205,29 @@ assert [r["status"] for r in json.loads(isolated.stdout)["examples"]] == ["compi
 (web / "main.flet").write_text("const item = 1;\nitem = 2;\n")
 check(web, "failed", "FLET1206")
 print("ok   disk screens, styles and pages, companion diagnostics and original entry priority")
+
+local = create("local-inputs", """import calc.twice;
+include "data/items.csv" using interop.csv as items;
+include "settings.toml" using interop.toml as settings;
+print(items.all()[0].label, twice(settings.value));
+""", "Leap 42\n")
+(local / "calc.dew").write_text("export fun twice(x: Int): Int { return x + x }\n")
+(local / "data").mkdir()
+(local / "data/items.csv").write_text("id,label\n1,Leap\n")
+(local / "settings.toml").write_text("value = 21\n")
+assert check(local, "passed")["stdout"] == "Leap 42\n"
+(local / "settings.toml").write_text("value = broken\n")
+check(local, "failed", "FLW1002")
+for suffix in ("dew", "csv", "toml"):
+    root = create(f"bad-{suffix}", plain)
+    (root / f"part.web.{suffix}").write_text("")
+    check(root, "invalid", "is not a file name")
+    if os.name == "posix":
+        root = create(f"linked-{suffix}", plain)
+        (root / f"input.{suffix}").symlink_to(local / "calc.dew")
+        check(root, "invalid", "Cannot check module file")
+for name in ("Cargo.toml", "PYPROJECT.toml"):
+    root = create("manifest-" + name, f'include "{name}" using interop.toml as data;\nprint(data.value);\n')
+    (root / name).write_text('value = "ok"\n')
+    check(root, "failed", "FLET1302")
+print("ok   local DEW, CSV and TOML inputs, bad names, links and foreign manifests")

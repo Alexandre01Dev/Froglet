@@ -135,7 +135,7 @@ if [ "$verify" = 1 ]; then
     for suite in CountedCalls ListTransfers ListZeroFill PairedProducts RecordTransfers RecordLifetimes \
                  CheckedVectorAdds IntegerLoops DivisionGuards PowerRemainders ByteStreams ByteFiles ReverseBytes \
                  ScalarFieldBorrows IntegerScans RangeLists ListAppendRows SlicePeriods BoundedIndices CarryRanges \
-                 ListExtrema NativeModule UnitCache BuildCache; do
+                 ListExtrema SlotLookups CaughtPeriods StructCalls NativeModule UnitCache BuildCache; do
         echo "release check: $suite"
         mkdir "$work/$suite"
         HOME="$work/$suite" USERPROFILE="$work/$suite" TMPDIR="$work/$suite" \

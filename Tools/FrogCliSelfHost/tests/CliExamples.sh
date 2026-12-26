@@ -121,5 +121,6 @@ PY
     python3 -I "$tests/example_descriptions.py" "$frog" "$work/descriptions" || exit 1
     python3 -I "$tests/example_diagnostics.py" "$frog" "$work/diagnostics" || exit 1
     python3 -I "$tests/example_modules.py" "$frog" "$work/modules" || exit 1
+    python3 -I "$tests/example_projects.py" "$frog" "$work/projects" || exit 1
 fi
 finish

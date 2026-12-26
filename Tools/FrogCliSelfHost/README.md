@@ -88,8 +88,8 @@ This command rebuilds `frog-next` without the build cache. Both compilers must p
 assembled compiler sources. The new executable then runs the tests for counted calls, list transfers and refills,
 paired matrix products, record ownership and lifetimes, checked vector additions, integer loops, signed division,
 power-of-two remainders, byte streams and files, reversed byte copies, field borrows, integer scans,
-ranges, packed appends, periodic slice sums, indirect indices, carries, extrema, native module emission
-and the two build caches.
+ranges, packed appends, periodic slice sums, indirect indices, carries, extrema, numeric slot removal,
+periodic exception handlers, local struct calls, native module emission and the two build caches.
 Each suite has a fresh directory under `OUT/release-check.*`. A failed comparison or suite stops the command with a
 nonzero status. The command does not publish artifacts.
 
@@ -106,6 +106,8 @@ the most important conditions and what to test when changing them.
 | Operation | When the compiler can simplify it | What has to stay observable |
 |---|---|---|
 | Repeated integer calls | A pure counted loop from zero to an invariant upper bound, with unit step and no early exit. A sufficiently large input can reuse up to three successful results within one caller. | Arguments still run in order. Short or uncertain cases keep the ordinary body. A failing call never populates the cache. |
+| Local struct calculations | A repeated integer call and its helpers use only local, unboxed integer structs. Every field reference and every call target must be known. | A capture, a shared object, recursion, an allocation or an observable write prevents reuse. |
+| Periodic sums with a catch | The first period uses the original handler. Only constant, cached errors and a single addition or subtraction per path can repeat. | Check every intermediate sum via its minimum and maximum. Keep the original loop for allocation failures, quotas, tracing, rethrows and `finally`. |
 | Integer list copy and reversal | The complete unit-step loop matches, both ranges are valid, elements are packed and no iterator observes the version. Single-element copies use a load and a store. A self-copy can skip the writes at identical offsets. | Keep the final indices and forward copy order. Invalid and negative ranges take the original loop, including writes before an error. |
 | Integer list refill | A list or an alias has an explicit removal operation, the fill value is zero and the size grows within the current capacity. | Zero only the new suffix. Advance the iteration version once per added element. Shrinking, a negative size or growth requiring allocation uses the runtime, including partial growth under a quota. |
 | Nonnegative remainder | Every incoming divisor is a positive power of two, even if the constants differ. With a nonnegative dividend, the low bits give the remainder. | Preserve zero checks and signed arithmetic when the proof is lost. Changing a caller can invalidate the unit containing the remainder. |
@@ -116,6 +118,7 @@ the most important conditions and what to test when changing them.
 | Linear search and indirect reads | For a pure comparison, up to four adjacent values can be read together. Some indirect loops can check bounds at entry. | Stop at the first mismatch. A short list, a negative index or an uncertain bound keeps the original checked path. |
 | Periodic slice sums | Read-only slices repeat with a known positive period. The first period establishes the change and the intermediate extrema. | Skip whole periods only if the shift and all intermediate sums fit. Run the remainder in order. |
 | Carry propagation | A straight-line loop over packed integers splits values by the same power of two. | Check the inputs and signs before committing a step. Resume the checked loop at the first uncertain step. |
+| Removing a numeric SlotMap value | After the runtime verifies the handle, the last dense word can move into the hole without releasing a child. | Update the moved slot, version and free list. Retire a slot at generation 2,147,483,647. `FROG_LONG_TESTS=1` enables the full lifetime test in `SlotLookups.sh`. |
 
 `Ir/PairedProducts.flet` recognizes a matrix-vector product followed by its transpose using the same pure
 coefficient function. Both loop bodies and the coefficient must be visible together. Before writing anything,
@@ -144,14 +147,32 @@ In `frog examples check`, a folder example can import local Froglet modules
 such as `pond/weather.flet` from `main.flet`. Each directory name must be a
 lowercase module identifier. The runner checks each new directory and nested
 file before opening it and rejects links and pipes there. In addition to
-`.flet` sources, a disk example can include `.fletx`, `.moss`, `.css` and
-`.html` files with simple identifier names. For a compile-only example with
+`.flet` sources, a disk example can include `.fletx`, `.moss`, `.css`, `.html`,
+`.dew`, `.csv` and `.toml` files with simple identifier names. `Cargo.toml`
+and `pyproject.toml` are excluded. For a compile-only example with
 `expectExit: 1`, if `main.flet` succeeds, the runner checks `main.fletx`
 when present on a separate Web host. This never launches the page.
 Keep the directory unchanged during the check. A nested `project.pad`
 does not grant permissions. Up to 32 module directories and eight directory
 levels are allowed. The usual 16-file and text limits apply to the entire
 example. Inline `coderun-examples/1` file maps still use simple filenames.
+
+A literal `project.pad` can select an existing source directory or direct local
+packages pinned by `frog.lock`. The package names, versions, paths and source
+directories must match the checked files. The runner never installs packages.
+A standalone project may select an edition, platforms, `include std`, restrictions
+and a literal `startup = "main.flet"`. Unsupported project metadata stays outside
+the temporary folder. No computed settings, permission grants or extensions are
+copied. Project files share the source file count and size limits.
+
+Choose a trusted starting directory. Discovery skips linked subdirectories.
+The runner checks `example.json`, `expected.txt` and `stdin.txt` before
+reading them, including their physical size. Each must be a regular file
+of at most 65,536 UTF-16 code units. An unreadable expectation fails the
+check. Markdown and `coderun-examples.json` documents have a separate
+limit of 4,194,304 units. The path checks and the reads are separate
+operations; do not modify the tree concurrently. Command examples start
+another compiler process and should only be used with trusted projects.
 
 The virtual example gets a fresh empty list from each `std.cli.args()` call.
 `std.cli.eprint` goes to the report's `stderr`, separately from the program
