@@ -104,6 +104,10 @@ for fmt, text in [
     run("run", expected="development")
     path.write_text(text + text.splitlines(keepends=True)[1])
     refused(binding + 'startup = settings.paths["release-file"]')
+for text in ['paths = {a = 1, a = 2}', 'paths.a = 1\npaths.a = 2',
+             'paths = ' + '{a = ' * 65 + '1' + '}' * 65]:
+    (folder / "settings.toml").write_text(text)
+    refused('import "settings.toml" using interop.toml as settings\nstartup = "dev.flet"')
 build.write_text('{"entry-points":[{"file":"dev.flet"},{"file":"release.flet"}]}')
 change(inputs + 'startup = build["entry-points"][1].file')
 run("run", expected="production")

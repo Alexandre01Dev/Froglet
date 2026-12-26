@@ -917,6 +917,7 @@ export class YamlReader {
 
 /// A TOML document of tables, lists and scalars.
 export class TomlReader {
+    var uniqueKeys = false;
     var cursor: TextCursor;
     var said: DataProblem;
     /// The tables a header or an inline table has closed to other headers.
@@ -972,7 +973,7 @@ export class TomlReader {
         return root;
     }
 
-    fun readEntry(table: JsonItem) {
+    fun readEntry(table: JsonItem, depth: Int = 0) {
         List<String> path = this.readKey();
         if (!this.cursor.skipText("=")) {
             throw this.refuse("Expecting `=` after a key.");
@@ -996,10 +997,11 @@ export class TomlReader {
         if (this.cursor.codeHere() < 0 || this.cursor.codeHere() == 10 || this.cursor.codeHere() == 35) {
             throw this.refuse("Missing value after `=`.");
         }
-        JsonItem value = this.readValue(0);
+        JsonItem value = this.readValue(depth);
         // Tomlyn keeps the last value of a key written twice.
         Int known = target.keys.indexOf(key);
         if (known >= 0) {
+            if (this.uniqueKeys) { throw this.refuse("Duplicate configuration key."); }
             target.items[known] = value;
         } else {
             target.keys.add(key);
@@ -1114,7 +1116,7 @@ export class TomlReader {
         this.cursor.skipSpaces();
         if (!this.cursor.skipText("}")) {
             while (true) {
-                this.readEntry(table);
+                this.readEntry(table, depth + 1);
                 this.cursor.skipSpaces();
                 if (this.cursor.skipText("}")) {
                     break;
