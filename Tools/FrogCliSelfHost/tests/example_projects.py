@@ -36,6 +36,8 @@ for label, setting in (
     ("path", 'startup = "../main.flet"'),
     ("grants", 'capability fs "private"'),
     ("loader", 'extensions = ["external.json"]'),
+    ("blackbox-binding", 'blackbox { enabled = if (true) true else false }'),
+    ("blackbox-other", 'blackbox { other = true }'),
 ):
     # Unsupported metadata stays outside the scratch project. In particular
     # it cannot remove the script's implicit std or trigger an external read.
@@ -157,6 +159,34 @@ for i, row in enumerate(rows):
         assert row["result"]["exitCode"] == 0, row
     assert not (negative[i] / ".frog").exists()
 print("ok   in-memory project diagnostics, exact excerpts, no binding reads or grants")
+
+# The compiler may issue warnings and still produce a program. Only the
+# warnings of this compilation can match an expected code on a successful run.
+warn = work / "warning"
+warn.mkdir()
+(warn / "expected.txt").write_text("ran\n")
+(warn / "main.flet").write_text('print("ran");\n')
+for enabled, code, exit_code, success in [
+    ("maybe", "FLET1521", None, True), ("true", "FLET1521", None, False),
+    ("maybe", "FLET1521", 0, True), ("maybe", "FLET1501", 0, False),
+    ("maybe", "FLET1521", 1, False), ("maybe", "FLET1521", 2, False),
+]:
+    (warn / "project.pad").write_text("project pond {\n    include std\n    blackbox { enabled = " + enabled + " }\n}\n")
+    meta = {"expectCodes": [code]}
+    if exit_code is not None:
+        meta["expectExit"] = exit_code
+    (warn / "example.json").write_text(json.dumps(meta))
+    result = subprocess.run([frog, "examples", "check", warn, "--json"], capture_output=True,
+                            text=True, timeout=30, env=dict(os.environ, NO_COLOR="1"))
+    row, = json.loads(result.stdout)["examples"]
+    assert result.returncode == int(not success) and row["status"] == ("passed" if success else "failed"), row
+    actual = row["result"]
+    assert actual["exitCode"] == 0 and actual["stdout"] == "ran\n" and not actual["stderr"], row
+    if success:
+        assert actual["warningCodes"] == ["FLET1521"], row
+    if enabled == "true":
+        assert "warningCodes" not in actual, row
+print("ok   successful runs can document real warnings without masking errors")
 
 if os.name == "posix":
     # A failure to write a source file must not satisfy an expected compiler

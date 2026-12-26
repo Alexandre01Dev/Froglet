@@ -13,7 +13,7 @@ import Cli.ExplainCatalog.{CodeExplanation, codeExplanations};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Cli.Json.{JsonValue, parseJson};
-import Cli.JsonTree.{jsonText, jsonNumber, jsonBool, jsonList, jsonObject, putJson, jsonIndented};
+import Cli.JsonTree.{jsonText, jsonTexts, jsonNumber, jsonBool, jsonList, jsonObject, putJson, jsonIndented};
 import Cli.NativeToolchain.{frogFolder, isWindowsHost, powershellPath};
 import Cli.PatternMatch.{matchesPattern};
 import Cli.LspAnalysis.{millisSince};
@@ -827,6 +827,10 @@ fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool, page: B
     run.cut = output.cut;
     if (problem != null) {
         recordRuntimeFailure(example, folder, run, problem as FletRuntimeError);
+    } else if (example.codes.length > 0 && (example.exitCode == null || example.exitCode == 0)) {
+        // A successful run can document a warning. A warning must never
+        // satisfy an expected compiler rejection or an execution error.
+        run.codes = build.warningCodes;
     }
     return run;
 }
@@ -877,6 +881,9 @@ fun runJson(run: ExampleRun): JsonValue {
     putJson(result, "exitCode", jsonNumber(run.exitCode));
     putJson(result, "stdout", jsonText(run.printed));
     putJson(result, "stderr", jsonText(run.said));
+    if (run.exitCode == 0 && run.codes.length > 0) {
+        putJson(result, "warningCodes", jsonTexts(run.codes));
+    }
     if (run.compilerTranscript != null) { putJson(result, "compilerTranscript", jsonText(run.compilerTranscript as String)); }
     putJson(result, "stdoutTruncated", jsonBool(run.cut));
     if (run.errorCut) { putJson(result, "stderrTruncated", jsonBool(true)); }

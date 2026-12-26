@@ -14,9 +14,15 @@ import Text.SourceText.{SourceText};
 // unsupported platform still gets the compiler's ordinary diagnostic.
 fun localSettings(entries: List<FletManifestEntrySyntax>): Bool {
     for (entry in entries) {
-        if (entry.expressionStart != null || entry.isBlock()) { return false; }
+        if (entry.expressionStart != null) { return false; }
         String key = entry.key.text;
-        if (key == "include") {
+        if (entry.isBlock()) {
+            if (key != "blackbox" || entry.arguments.length != 0) { return false; }
+            for (child in entry.entries) {
+                if (!child.isProperty() || child.expressionStart != null || child.value == null ||
+                        !["enabled", "hitch"].contains(child.key.text)) { return false; }
+            }
+        } else if (key == "include") {
             if (!entry.isStatement() || entry.arguments.length != 1 || entry.arguments[0].kind != FletManifestValueKind.Name ||
                     entry.arguments[0].text != "std") { return false; }
         } else if (key == "startup") {

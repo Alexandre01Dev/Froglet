@@ -180,8 +180,11 @@ example. Inline `coderun-examples/1` file maps still use simple filenames.
 A literal `project.pad` can select an existing source directory or direct local
 packages pinned by `frog.lock`. The package names, versions, paths and source
 directories must match the checked files. The runner never installs packages.
-A standalone project may select an edition, platforms, `include std`, restrictions
-and a literal `startup = "main.flet"`. Unsupported project metadata stays outside
+A standalone project may select an edition, platforms, `include std`, restrictions,
+a literal `blackbox` block or `startup = "main.flet"`. A successful VM run with
+`expectCodes` can document compiler warnings. Its `result.warningCodes` lists
+those codes separately from stdout and stderr. Warnings cannot satisfy an
+expected failure. Unsupported project metadata stays outside
 the temporary folder. For `expectExit: 1`, the runner can still diagnose invalid
 literal settings and unregistered auto-includes in memory, using the checked
 text for the source excerpt. This does not activate the rejected manifest.

@@ -73,13 +73,19 @@ export class DebugBuild {
     var errors: String = "";
     // Keep spans and proposed edits for examples. The debugger still gets its compact text.
     var diagnostics: List<Diagnostic> = [];
+    var warningCodes: List<String> = [];
 }
 
 export fun debugDiagnostics(diagnostics: List<Diagnostic>): DebugBuild {
     DebugBuild build = DebugBuild();
     List<String> lines = [];
     for (diagnostic in hintedDiagnostics(diagnostics)) {
-        if (!str(diagnostic.severity).endsWith("Error")) { continue; }
+        if (!str(diagnostic.severity).endsWith("Error")) {
+            if (str(diagnostic.severity).endsWith("Warning") && !build.warningCodes.contains(diagnostic.code)) {
+                build.warningCodes.add(diagnostic.code);
+            }
+            continue;
+        }
         build.errorCount += 1;
         build.diagnostics.add(diagnostic);
         TextPosition position = diagnostic.position;
