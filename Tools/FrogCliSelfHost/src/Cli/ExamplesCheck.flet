@@ -829,8 +829,9 @@ fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool, page: B
         run.said = run.firstMessage + "\n";
         return run;
     }
+    Bool signatures = !page && !example.runs && example.onDisk && !example.hasProject && example.names.length == 1;
     DebugBuild build = if (check != null && check.errors.length > 0) debugDiagnostics(check.errors)
-        else buildForDebugging(combine(folder, "main.flet"), onlyCompile, false, example.webTarget, true);
+        else buildForDebugging(combine(folder, "main.flet"), onlyCompile, false, example.webTarget, true, signatures);
     // A documented rejection can be in the companion page, which is not an
     // import of the console program. Never run the page or suppress an earlier error.
     if (onlyCompile && build.errorCount == 0 && example.onDisk && (page || example.exitCode == 1) &&

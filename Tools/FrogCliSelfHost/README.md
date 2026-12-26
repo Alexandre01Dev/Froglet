@@ -198,6 +198,14 @@ loaded with `from`. The existing CSV and TOML inputs can use
 uses the compiler's built-in surface without installed language bundles or
 external compiler tools. The debugger retains its own host.
 
+For a single `main.flet` on disk with `run: false` and no `project.pad`,
+the native console checker may read signatures from an installed Python
+standard library, the JDK (`java.*`) and .NET reference assemblies (`System.*`).
+Only dotted identifiers up to 128 characters are eligible. Python virtual
+environments and third-party packages are excluded. This does not start
+another language's runtime, import foreign source files or grant the example
+access to the machine. Missing libraries still produce diagnostics.
+
 Unsupported project metadata stays outside
 the temporary folder. For `expectExit: 1`, the runner can still diagnose invalid
 literal settings and unregistered auto-includes in memory, using the checked

@@ -283,6 +283,9 @@ export class FletHost {
     /// Whether an import or an include may name a file of another language (Foreign/ForeignUnit.flet), the folders its
     /// `#include <name.h>` looks in, and the processor the program is for. Set only by the self-hosted `frog`, as mossProvider.
     var foreignProvider: Bool = false;
+    /// A compile-only host may inspect standard library signatures by name
+    /// in its entry file without claiming foreign files or bridges.
+    var standardSignatures: Bool = false;
     var foreignIncludes: List<String> = [];
     /// Folders with one folder per installed package, whose `include` is looked in last.
     var foreignPackages: List<String> = [];

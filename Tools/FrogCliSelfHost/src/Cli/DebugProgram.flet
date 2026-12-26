@@ -11,6 +11,8 @@ import Ccmel.BytecodeWriter.{writeBytecode};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletExternFunction.{FletExternFunction};
 import Cli.AnalysisSession.{defaultHost, machinePlatform, targetWeb};
+import Cli.ForeignTools.{javaHome};
+import Cli.ForeignCSharp.{dotnetReferences};
 import Dew.DewSlangFile.{DewSlangTools};
 import Cli.DefaultHostSurface.{defaultHostSurfaceText};
 import Cli.SlangTools.{SlangTools};
@@ -102,9 +104,10 @@ export fun debugDiagnostics(diagnostics: List<Diagnostic>): DebugBuild {
 // A separate console host for examples: no registry, foreign tools or
 // compiler callbacks from the user's session. Parse the large surface once.
 FletHost? consoleExamples = null;
+FletHost? signatureExamples = null;
 
-fun exampleConsole(): FletHost {
-    FletHost? known = consoleExamples;
+fun exampleConsole(signatures: Bool): FletHost {
+    FletHost? known = if (signatures) signatureExamples else consoleExamples;
     if (known != null) { return known; }
     FletHost host = FletHost.parse(defaultHostSurfaceText());
     host.platform = machinePlatform();
@@ -112,11 +115,18 @@ fun exampleConsole(): FletHost {
     host.cssProvider = true;
     host.htmlProvider = true;
     host.slang = DewSlangTools();
-    consoleExamples = host;
+    if (signatures) {
+        host.standardSignatures = true;
+        host.findJava = javaHome;
+        host.findDotnet = dotnetReferences;
+        signatureExamples = host;
+    } else {
+        consoleExamples = host;
+    }
     return host;
 }
 
-export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false, checkPage: Bool = false, webBuild: Bool = false, example: Bool = false): DebugBuild {
+export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false, checkPage: Bool = false, webBuild: Bool = false, example: Bool = false, signatures: Bool = false): DebugBuild {
     FileText? read = readAllText(entryPath);
     if (read == null) {
         DebugBuild missing = DebugBuild();
@@ -129,7 +139,7 @@ export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false, check
     setBytecodeBackend(false);
     // Never change the shared console host's platform or expose project
     // language extensions and external tools to a page checked in isolation.
-    FletHost host = if (checkPage || webBuild) FletHost.parse(defaultHostSurfaceText()) else if (example) exampleConsole() else defaultHost();
+    FletHost host = if (checkPage || webBuild) FletHost.parse(defaultHostSurfaceText()) else if (example) exampleConsole(onlyCompile && signatures) else defaultHost();
     if (checkPage || webBuild) {
         targetWeb(host, webBuild);
         host.isForPage = true;

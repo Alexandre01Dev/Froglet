@@ -286,6 +286,65 @@ blocked_row, = json.loads(result.stdout)["examples"]
 assert result.returncode == 1 and "FLET1725" in blocked_row["result"]["stderr"] and not blocked_row["result"]["stdout"], result
 print("ok   VM platform constants, Web variants, platform branches and host restrictions")
 
+# A standalone file that is explicitly compile-only may ask for names in
+# installed standard libraries. It cannot grant that ability to its neighbor.
+def signatures(label, source, compile_only=True):
+    root = create("signatures-" + label, source + '\nprint("must not run");\n', "")
+    if compile_only:
+        (root / "example.json").write_text('{"run":false}')
+    return root
+
+
+refused = [
+    signatures("path", 'import python "../outside" as m;'),
+    signatures("empty", 'import python "a..b" as m;'),
+    signatures("absolute", 'import python "/outside" as m;'),
+    signatures("file", 'import python "thing.py" as m;'),
+    signatures("rust", 'import rust "local" as m;'),
+    signatures("header", 'import c "stdlib.h" as m;'),
+    signatures("java-path", 'import java "java.lang../Test" as m;'),
+    signatures("java-file", 'import java "java.lang.Test.java" as m;'),
+    signatures("class", 'import java "other.Test" as m;'),
+    signatures("assembly", 'import csharp "Custom.Type" as m;'),
+    signatures("long", 'import python "' + 'a' * 129 + '" as m;'),
+    signatures("run", 'import python "math";', False),
+    signatures("project", 'import python "math";'),
+    signatures("multiple", 'import python "math";'),
+]
+(refused[-2] / "project.pad").write_text("project pond { include std }")
+(refused[-1] / "side.flet").write_text("export const value = 2;\n")
+positive = [
+    signatures("python", 'import python "math";\nprint(math.sqrt(9));'),
+    signatures("java", 'import java "java.lang.Math" as math;\nprint(math.sqrt(9.0));'),
+    signatures("dotnet", 'import csharp "System.IO.Path" as path;\nprint(path.Combine("a", "b"));'),
+]
+absent = [
+    signatures("missing-python", 'import python "froglet_missing_module_9821";'),
+    signatures("missing-java", 'import java "java.lang.MissingFrogletType9821";'),
+    signatures("missing-type", 'import csharp "System.MissingFrogletType9821";'),
+]
+inputs = positive + refused + absent
+checked = subprocess.run([frog, "examples", "check", *inputs, "--json"],
+                         capture_output=True, text=True, timeout=60,
+                         env=dict(env, FROG_PYTHON=str(work / "not-an-installation")))
+assert checked.returncode == 1, checked
+rows = json.loads(checked.stdout)["examples"]
+assert len(rows) == len(inputs)
+for root, row in zip(inputs, rows):
+    answer = row["result"]
+    assert Path(row["origin"]) == root and not answer["stdout"], row
+    if root in refused:
+        assert row["status"] == "failed" and "FLET1872" in answer["stderr"], row
+    elif root in absent:
+        assert row["status"] == "failed" and any(code in answer["stderr"] for code in ("FLET1392", "FLET1302")), row
+        assert "not-an-installation" not in answer["stderr"], row
+    elif row["status"] != "compiled":
+        # A machine without the appropriate SDK still reports a real error.
+        assert row["status"] == "failed" and "FLET1392" in answer["stderr"], row
+    else:
+        assert answer["ok"] and not answer["stderr"], row
+print("ok   named standard signatures only in single-file compile-only examples")
+
 trace = create("trace", """include std.trace as trace;
 fun label(): String { print("label"); return "phase"; }
 trace.mark(label(), "enter");
