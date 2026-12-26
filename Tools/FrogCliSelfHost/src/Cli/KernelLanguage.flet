@@ -9,9 +9,10 @@ import ProjectSystem.FletModularity.{FletModularity};
 import Text.SourceText.{SourceText};
 import Workbench.Declaration.{LanguageDeclaration, ModulePart, OperationDeclaration, Template};
 import Workbench.Engine.{lowerDocument};
-import Workbench.FgramAssembler.{readFgram};
+import Workbench.FgramAssembler.{readFgram, kernelSyntax};
 import Workbench.FgramReader.{FgramFile, FgramLanguage, FgramReading, FgramInclude, FgramOperations, FgramProblem, readFgramFile};
-import Workbench.WorkbenchLexer.{WorkbenchDiagnostic};
+import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchToken};
+import Workbench.WorkbenchParser.{CstNode, CstElement};
 import Workbench.LoweredDocument.{LoweredDocument};
 
 export class KernelLanguage {
@@ -29,7 +30,7 @@ export class KernelLanguage {
         }
         String grammar = getFullPath(combine(root, mapping));
         String route = getFileName(owner) + " -> " + getFileName(path) + " -> " + mapping;
-        if (grammar == owner) { return "kernel cycle: " + route; }
+        Bool own = grammar == owner;
         String? text = readTextAlone(grammar);
         if (text == null) { return "missing kernel grammar: " + route; }
         if (text.length > 65536) { return "FLET5002: kernel grammar exceeds 65536 characters"; }
@@ -39,7 +40,7 @@ export class KernelLanguage {
         if (language == null || file.base != null || language.runtime != null) {
             return route + ": expected a standalone grammar without extends or runtime";
         }
-        if (language.kernel != null) { return route + ": a kernel grammar cannot request a kernel"; }
+        if (!own && language.kernel != null) { return route + ": a kernel grammar cannot request a kernel"; }
         for (block in file.blocks) {
             if (block is FgramInclude) { return route + ": a kernel grammar cannot include files"; }
             if (block is FgramOperations library) {
@@ -50,17 +51,42 @@ export class KernelLanguage {
                 }
             }
         }
-        FgramReading reading = readFgram(text, grammar, getDirectoryName(grammar) ?? root, [getExtension(path)], root);
+        Set<String> deferred = Set<String>();
+        String folder = getDirectoryName(grammar) ?? root;
+        FgramReading reading = if (own) kernelSyntax(file, grammar, folder, [getExtension(path)], root, deferred)
+            else readFgram(text, grammar, folder, [getExtension(path)], root);
         LanguageDeclaration? syntax = reading.declaration;
-        if (syntax == null) { return reading.message(); }
+        if (syntax == null) { return route + ": " + reading.message(); }
         String? raw = readTextAlone(path);
         if (raw == null) { return "cannot read " + getFileName(path); }
         if (raw.length > 4096) { return "FLET5002: kernel source exceeds 4096 characters"; }
         LoweredDocument document = lowerDocument(syntax, SourceText.from(raw, path), null, null, null, 4096);
+        if (deferred.length > 0) {
+            String? used = this.dependency(document, deferred);
+            if (used != null) { return "kernel cycle: " + route + " -> " + used; }
+        }
         if (!document.isClean()) {
             return route + ": " + (if (document.diagnostics.length == 0) "kernel lowering failed" else document.diagnostics[0].message);
         }
         this.code = document.froglet as String;
         return "";
+    }
+
+    // Visit the actual parse, including captures ignored by a parent template.
+    // A deferred template must never contribute to a compiled extension.
+    fun dependency(document: LoweredDocument, deferred: Set<String>): String? {
+        for (token in document.tokens) { if (deferred.contains(token.name)) { return token.name; } }
+        for (token in document.trivia) { if (deferred.contains(token.name)) { return token.name; } }
+        CstNode? root = document.root;
+        if (root == null) { return null; }
+        List<CstNode> pending = [root as CstNode];
+        while (pending.length > 0) {
+            CstNode node = pending.pop();
+            if (deferred.contains(node.rule)) { return node.rule; }
+            for (child in node.children) {
+                if (child.node != null) { pending.add(child.node as CstNode); }
+            }
+        }
+        return null;
     }
 }

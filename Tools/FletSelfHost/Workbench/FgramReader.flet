@@ -619,6 +619,7 @@ class FgramReader {
         if (!FgramReader.isLowerWord(id)) {
             this.problemAt(nameAt, "'" + id + "' is not a language id here: lower-case letters and digits");
         }
+        var kernelApiAt = -1;
         this.expectCode(123);
         while (true) {
             this.skipSpace();
@@ -661,6 +662,13 @@ class FgramReader {
                 if (layout != "tokens" && layout != "source") {
                     this.problemAt(layoutAt, "unknown layout '" + layout + "' (tokens, source)");
                 }
+            } else if (key == "kernelApi") {
+                if (kernelApiAt >= 0) { throw this.stopAt(keyAt, "the language names only one kernel API version"); }
+                kernelApiAt = keyAt;
+                String api = this.quotedString();
+                if (api != "1") {
+                    throw this.stopAt(keyAt, "unsupported kernel API '" + api + "' for '" + id + "' (supported: 1)");
+                }
             } else if (key == "kernel") {
                 if (language.kernel != null) { throw this.stopAt(keyAt, "the language names only one kernel"); }
                 String module = this.quotedString();
@@ -673,6 +681,9 @@ class FgramReader {
             } else {
                 throw this.stopAt(keyAt, "unknown key '" + key + "' (version, froglet, forms, start, runtime)");
             }
+        }
+        if (kernelApiAt >= 0 && language.kernel == null) {
+            this.problemAt(kernelApiAt, "kernelApi requires a kernel in this language");
         }
         this.skipSpace();
         if (language.start == null && this.file.base == null && !this.wordFollows("extends")) {

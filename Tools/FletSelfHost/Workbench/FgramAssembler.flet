@@ -37,6 +37,26 @@ export fun readFgram(text: String, path: String, folder: String, extensions: Lis
     return assembleGrammar(reading, readFgramFile(text, path), folder, extensions, root, details, grants);
 }
 
+/// Assemble a private, already inspected copy for reading the language's
+/// extension. The caller must reject any use of a deferred lowering.
+export fun kernelSyntax(file: FgramFile, path: String, folder: String, extensions: List<String>, root: String, deferred: Set<String>): FgramReading {
+    FgramReading reading = FgramReading(path, null, List<FgramProblem>());
+    FgramLanguage? language = file.language;
+    if (language == null) { return assembleGrammar(reading, file, folder, extensions, root, null); }
+    language.kernel = null;
+    for (block in file.blocks) {
+        if (block is FgramLower lower) {
+            for (template in lower.templates) {
+                if (FgramAssembler.cites(template.call, language.id)) {
+                    deferred.add(template.owner);
+                    template.call = null;
+                }
+            }
+        }
+    }
+    return assembleGrammar(reading, file, folder, extensions, root, null);
+}
+
 /// Compile only the grammar embedded in frog. No project file, even one with the same
 /// name as a bundled piece, may be consulted for the compiler's own syntax.
 export fun shippedGrammar(name: String, extensions: List<String>): FgramReading? {

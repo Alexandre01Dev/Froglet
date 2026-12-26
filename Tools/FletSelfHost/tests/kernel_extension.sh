@@ -158,7 +158,9 @@ run 13
 refuse FLET1750 doc --json
 sed 's/policy.fgram/calc.fgram/' "$pad" > "$work/loop"
 cp "$work/loop" "$pad"
+echo 'combine 6 7' > "$work/extend.policy"
 refuse 'kernel cycle: calc.fgram -> extend.policy -> calc.fgram' lower
+echo 'combine = sum' > "$work/extend.policy"
 sed 's/languages {/languages { "extend.policy" = "policy.fgram",/' "$example/project.pad" > "$pad"
 run 13
 sed 's/start = File/start = File kernel = "extend.policy"/' "$example/policy.fgram" > "$work/policy.fgram"
