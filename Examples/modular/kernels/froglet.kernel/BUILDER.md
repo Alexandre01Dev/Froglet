@@ -6,6 +6,13 @@ and returning an `Int` or `Bool`. You can add private helpers to that unit.
 Pin version `1` at the call site. `kernel.API_VERSION` reports the version
 installed; the constructor rejects other versions with `BuilderVersion`.
 
+The optional third argument specifies zero to eight entry parameters:
+`Builder(1, "Int", ["Bool", "Int"])` takes a flag and an integer;
+`Builder(1, "Bool", [])` takes no arguments. Use `argument(i)` with a
+zero-based index. `input()` is shorthand for `argument(0)`.
+The VM adapter's `runGraphInputs(b, arguments, budget)` checks the count and
+types before execution, throwing `BuilderArgument` on a mismatch.
+
 ## A backward `goto`
 
 From `Examples/modular/kernels`, this program prints the source of a function

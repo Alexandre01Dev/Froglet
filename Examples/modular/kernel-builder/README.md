@@ -13,12 +13,23 @@ installing any operations. The resulting function runs in the user's program.
 Its `Int` argument is evaluated once, even when several steps use `input`.
 
 Use `name=builder1 Int …` or `name=builder1 Bool …` with single spaces.
-The result type is checked on every reachable return. Each definition takes
-one `Int`. A line may contain up to 64 steps:
+The result type is checked on every reachable return. By default an operation
+takes one `Int`. To accept one to eight `Int` or `Bool` arguments, put
+`args:` followed by comma-separated types after the result type. For example:
+
+```
+bonus=builder1 Int args:Int,Bool,Int arg:1 branch:skip input arg:2 add return mark:skip input return
+```
+
+In the grammar, `score.bonus(core.number(value), core.true, 7)` now adds 7.
+With `core.false` it returns the first value unchanged. The generated call
+evaluates all arguments once in order, even those skipped by a branch.
+Each definition may contain up to 64 steps:
 
 | Steps | Meaning |
 |---|---|
-| `input`, `int:-5`, `true`, `false` | Push the input, a signed 32-bit decimal literal or a Boolean. |
+| `input`, `arg:2` | Push the first argument or the argument at a zero-based index. |
+| `int:-5`, `true`, `false` | Push a signed 32-bit decimal literal or a Boolean. |
 | `add`, `less` | Consume two integers in push order. |
 | `Int:x`, `Bool:y`, `load:x`, `store:y` | Declare a zero-initialized local, read it or write it. |
 | `mark:L`, `jump:L`, `branch:L` | Mark a label, jump, or jump if the top Boolean is false. |

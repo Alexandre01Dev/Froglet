@@ -22,13 +22,20 @@ fun literal(text: String): Int {
 
 fun operation(id: String, name: String, spec: String, source: FgramSource, at: Int): OperationDeclaration {
     List<String> words = splitAt(spec, 32);
-    if (words.length < 3 || words.length > 66 || (words[1] != "Int" && words[1] != "Bool")) {
+    var first = 2;
+    List<String> inputs = ["Int"];
+    if (words.length > 2 && words[2].startsWith("args:")) {
+        inputs = splitAt(words[2].substring(5), 44);
+        first += 1;
+    }
+    if (words.length <= first || words.length > first + 64 || (words[1] != "Int" && words[1] != "Bool")) {
         throw Error("BuilderLimit", "Expected builder1 Int or Bool and 1 to 64 steps.");
     }
-    Builder b = Builder(1, words[1]);
+    if (inputs.length == 0 || inputs.contains("")) { throw Error("BuilderArgument", "Expected at least one argument type."); }
+    Builder b = Builder(1, words[1], inputs);
     Map<String, Label> labels = {};
     Map<String, Local> slots = {};
-    for (word in words[2:]) {
+    for (word in words[first:]) {
         if (word == "input") { b.input(); }
         else if (word == "add") { b.add(); }
         else if (word == "less") { b.less(); }
@@ -44,6 +51,7 @@ fun operation(id: String, name: String, spec: String, source: FgramSource, at: I
             String op = pair[0];
             String key = pair[1];
             if (op == "int") { b.integer(literal(key)); continue; }
+            if (op == "arg") { b.argument(literal(key)); continue; }
             if (!isPlainName(key)) { throw Error("BuilderArgument", "Expected a local or label name."); }
             if (op == "jump" || op == "branch" || op == "mark") {
                 if (!labels.containsKey(key)) { labels[key] = b.label(); }
@@ -59,14 +67,21 @@ fun operation(id: String, name: String, spec: String, source: FgramSource, at: I
             } else { throw Error("BuilderStep", "Unknown builder step."); }
         }
     }
-    // The argument is evaluated once, outside the generated function's scope.
+    // Arguments are evaluated once, in declaration order, outside the generated scope.
     String expression = b.expression();
-    Template body = Template(name, [TextPart(expression + "("), SplicePart(["value"], [], null), TextPart(")")]);
+    Template body = Template(name, [TextPart(expression + "(")]);
     body.source = source;
     body.at = at;
     OperationDeclaration made = OperationDeclaration(id, name, body, source, at);
     made.builderResult = words[1];
-    made.parameters.add(OperationParameter("value", "Expression", at));
+    made.builderInputs = inputs.join(", ");
+    for (i in 0..inputs.length) {
+        String parameter = if (i == 0) "value" else "value${i}";
+        made.parameters.add(OperationParameter(parameter, "Expression", at));
+        if (i > 0) { body.parts.add(TextPart(", ")); }
+        body.parts.add(SplicePart([parameter], [], null));
+    }
+    body.parts.add(TextPart(")"));
     made.result = "Expression";
     return made;
 }

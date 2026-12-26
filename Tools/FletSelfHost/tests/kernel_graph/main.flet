@@ -1,5 +1,5 @@
 import Kernel.Builder.{Builder, Local, Label};
-import Kernel.GraphMachine.{graphBytes, runGraph};
+import Kernel.GraphMachine.{graphBytes, runGraph, runGraphInputs};
 import Kernel.GraphBytecode.{graphModule};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.Instruction.{Instruction};
@@ -17,6 +17,20 @@ fun refused(expected: String, action: fun(): Void) {
 }
 
 fun errors() {
+    Builder select = Builder(1, "Int", ["Bool", "Int", "Int"]);
+    Label other = select.label();
+    select.input(); select.jumpIfFalse(other); select.argument(1); select.ret();
+    select.mark(other); select.argument(2); select.ret();
+    assert((runGraphInputs(select, [true, 42, 13]) as Int) == 42, "First choice");
+    assert((runGraphInputs(select, [false, 42, 13]) as Int) == 13, "Second choice");
+    refused("BuilderArgument", fun() { runGraph(select, 1); });
+    refused("BuilderArgument", fun() { runGraphInputs(select, [1, 42, 13]); });
+    refused("BuilderArgument", fun() { runGraphInputs(select, [false, null, 13]); });
+    refused("BuilderArgument", fun() { runGraphInputs(select, [true, "42", 13]); });
+    Builder zero = Builder(1, "Bool", []);
+    zero.boolean(true); zero.ret();
+    assert(runGraphInputs(zero, []) as Bool, "Nullary function");
+    print("ok   typed and nullary entry arguments");
     Builder b = Builder(1, "Int");
     Builder relay = b.helper(["Int"], "Int");
     Builder checked = b.helper(["Int"], "Int");
