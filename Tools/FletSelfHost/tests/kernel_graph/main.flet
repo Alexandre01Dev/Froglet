@@ -17,6 +17,15 @@ fun refused(expected: String, action: fun(): Void) {
 }
 
 fun errors() {
+    Builder score = Builder(1, "Int", ["Int", "Int"]);
+    score.input(); score.argument(1); score.subtract(); score.integer(-3); score.multiply(); score.ret();
+    assert((runGraphInputs(score, [2, 16]) as Int) == 42, "Subtraction order and signed product");
+    refused("BuilderExecution", fun() { runGraphInputs(score, [9223372036854775807, -1]); });
+    refused("BuilderExecution", fun() { runGraphInputs(score, [9223372036854775807, 0]); });
+    Builder invalid = Builder(1, "Int");
+    invalid.input(); invalid.boolean(true); invalid.multiply(); invalid.ret();
+    refused("BuilderType", fun() { graphBytes(invalid); });
+    print("ok   checked subtraction and multiplication");
     Builder select = Builder(1, "Int", ["Bool", "Int", "Int"]);
     Label other = select.label();
     select.input(); select.jumpIfFalse(other); select.argument(1); select.ret();

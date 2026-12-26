@@ -184,7 +184,7 @@ Each `Step` preserves the internal `op` and `arg`:
 | `load`, `store` | Local index |
 | `jump`, `branch`, `mark` | Label index in reservation order; `targets[arg]` is the index of its `mark` instruction. `branch` jumps on false. |
 | `call` | Function index in the unit |
-| `add`, `less`, `return`, `throw` | 0 |
+| `add`, `subtract`, `multiply`, `less`, `return`, `throw` | 0 |
 | `try` | Handler index in opening order |
 
 `beginCatch()` and `endTry()` are delimiters without their own steps.
@@ -221,7 +221,7 @@ print(twice.expression());
 This expression takes 46 bytes of Froglet source, down from 337 at `a0032651c`.
 The caller supplies one argument, evaluated once even if the body reads it
 several times or ignores it. A load saves the value before any later store.
-Each addition runs in instruction order with Froglet's checked `Int` arithmetic.
+Addition, subtraction and multiplication run in instruction order with Froglet's checked `Int` arithmetic.
 Marks alone need no code. Jumps, conditional branches, throws and handlers
 keep the full control-flow translation. Both paths verify the entire graph
 on every call. `source()` still uses a program counter for every function.
@@ -267,7 +267,7 @@ bash Tools/FletSelfHost/tests/kernel_graph.sh /absolute/path/to/frog "$TMPDIR"
 | `call(callee)` | Replace the argument slots with the callee's single result. |
 | `local(typeName)` | Allocate a function-local slot. `"Int"` starts at 0 and `"Bool"` at false. |
 | `load(slot)`, `store(slot)` | Push the slot's value or pop one value of its declared type into it. |
-| `add()`, `less()` | Pop two integers. Push their sum or the result of `first < second` in push order. |
+| `add()`, `subtract()`, `multiply()`, `less()` | Pop two integers. Push `first + second`, `first - second`, `first * second` or `first < second`, in push order. |
 | `label()`, `mark(label)` | Reserve a target, then bind it exactly once. Each mark counts as an instruction. |
 | `jump(label)`, `jumpIfFalse(label)` | Transfer control directly, or pop a `Bool` and transfer only when false. |
 | `beginProtected()`, `endProtected()` | Open and close a lexical region. Normal sequential entry is allowed. A jump may stay in its region or exit to an ancestor. |

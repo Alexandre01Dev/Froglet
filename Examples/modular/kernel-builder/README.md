@@ -30,7 +30,7 @@ Each definition may contain up to 64 steps:
 |---|---|
 | `input`, `arg:2` | Push the first argument or the argument at a zero-based index. |
 | `int:-5`, `true`, `false` | Push a signed 32-bit decimal literal or a Boolean. |
-| `add`, `less` | Consume two integers in push order. |
+| `add`, `subtract`, `multiply`, `less` | Consume two integers in push order. Arithmetic checks for overflow. `input int:2 subtract` computes the first argument minus two. |
 | `Int:x`, `Bool:y`, `load:x`, `store:y` | Declare a zero-initialized local, read it or write it. |
 | `mark:L`, `jump:L`, `branch:L` | Mark a label, jump, or jump if the top Boolean is false. |
 | `try`, `catch`, `end`, `throw` | Protect a region and pass an integer to its handler. |

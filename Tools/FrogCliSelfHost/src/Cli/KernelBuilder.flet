@@ -38,6 +38,8 @@ fun operation(id: String, name: String, spec: String, source: FgramSource, at: I
     for (word in words[first:]) {
         if (word == "input") { b.input(); }
         else if (word == "add") { b.add(); }
+        else if (word == "subtract") { b.subtract(); }
+        else if (word == "multiply") { b.multiply(); }
         else if (word == "less") { b.less(); }
         else if (word == "true" || word == "false") { b.boolean(word == "true"); }
         else if (word == "return") { b.ret(); }
