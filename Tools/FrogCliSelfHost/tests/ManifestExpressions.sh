@@ -90,6 +90,33 @@ run("run", expected="production")
 env["FROG_PAD_ROOT"] = str(folder)
 print("ok   trust, config edits, input changes, defaults, nested data, lazy choice and policy")
 
+for fmt, text in [
+    ("ini", "[paths]\nrelease-file=release.flet\n"),
+    ("toml", '[paths]\nrelease-file = "release.flet"\n'),
+    ("yaml", "paths:\n  release-file: release.flet\n"),
+]:
+    path = folder / ("settings." + fmt)
+    path.write_text(text)
+    binding = f'import "{path.name}" using interop.{fmt} as settings\n'
+    change(binding + 'startup = settings.paths["release-file"]')
+    run("run", expected="production")
+    path.write_text(text.replace("release.flet", "dev.flet"))
+    run("run", expected="development")
+    path.write_text(text + text.splitlines(keepends=True)[1])
+    refused(binding + 'startup = settings.paths["release-file"]')
+build.write_text('{"entry-points":[{"file":"dev.flet"},{"file":"release.flet"}]}')
+change(inputs + 'startup = build["entry-points"][1].file')
+run("run", expected="production")
+change(inputs + 'startup = build["entry-points"][3] ?? "dev.flet"')
+run("run", expected="development")
+for access in ['build[0]', 'build["entry-points"]["0"]', 'build["entry-points"][-1]',
+               'build["entry-points"][1.5]', 'build["entry-points"][env.MODE]', 'env["TOKEN"]']:
+    refused(inputs + 'startup = ' + access)
+data.write_text("MODE=prod\nENTRY=release.flet\nTOKEN=" + secret + "\n")
+refused('import ".env" using interop.ini as settings\nstartup = settings.ENTRY')
+build.write_text('{"paths":{"release":"release.flet"},"enabled":true}')
+print("ok   INI, TOML, YAML, quoted keys, list indices and private data")
+
 for text in ['const x = "dev.flet"\nconst x = "release.flet"', 'const x = y', 'const x = x',
              'import "../outside" using interop.env as env', 'import ".env" using interop.exe as env',
              'import ".env" using interop.env as env\ninclude "policy.flet" as env',

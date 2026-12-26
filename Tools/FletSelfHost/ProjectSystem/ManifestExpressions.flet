@@ -2,7 +2,8 @@
 // general function dispatch, process access or evaluation of arbitrary Froglet modules.
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Host.Chars.{codeUnitsOf};
-import Host.FileSystem.{combine, getDirectoryName, getFullPath};
+import Host.FileSystem.{combine, getDirectoryName, getFileName, getFullPath};
+import Host.Numbers.{tryParseInt};
 import Host.Files.{environmentVariable, readManifestInput};
 import Lexing.Lexer.{Lexer};
 import Syntax.SyntaxKind.{SyntaxKind};
@@ -11,6 +12,9 @@ import Text.SourceText.{SourceText};
 import Workbench.DataFormats.{DataReader};
 import Workbench.JsonText.{JsonItem, JsonKind};
 import Workbench.TextTools.{splitAt};
+
+/// Shared by the evaluator and editor. Each reader accepts data only.
+export fun manifestReaders(): List<String> { return ["env", "ini", "json", "toml", "yaml"]; }
 
 class PadScalar {
     var item: JsonItem;
@@ -127,7 +131,9 @@ export class ManifestExpressions {
             this.expect("interop");
             this.expect(".");
             format = this.name();
-            if (format != "env" && format != "json") { throw this.fail("Use interop.env or interop.json for manifest data."); }
+            if (!manifestReaders().contains(format)) {
+                throw this.fail("Use a manifest data reader: interop." + manifestReaders().join(", interop.") + ".");
+            }
         }
         this.expect("as");
         String alias = this.name();
@@ -156,7 +162,10 @@ export class ManifestExpressions {
         } else {
             JsonItem item = DataReader(text).readData(format);
             if (item.kind != JsonKind.Object) { throw this.fail("A manifest data input must be an object."); }
-            this.values[alias] = PadScalar(item, format == "env");
+            // An env file may also be valid INI. A different reader must not make
+            // an environment value eligible to supply the startup path.
+            String file = getFileName(path).toLower();
+            this.values[alias] = PadScalar(item, format == "env" || file.endsWith(".env") || file.startsWith(".env."));
         }
     }
 
@@ -285,7 +294,28 @@ export class ManifestExpressions {
         if (active && value == null) { throw this.fail("Unknown manifest binding."); }
         PadScalar result = value ?? missingValue();
         var nested = false;
-        while (this.take(".")) {
+        while (this.token().text == "." || this.token().text == "[") {
+            if (this.take("[")) {
+                nested = true;
+                SyntaxToken index = this.advance();
+                this.expect("]");
+                if (index.kind == SyntaxKind.StringToken) {
+                    if (active) {
+                        if (result.item.kind != JsonKind.Object) { throw this.fail("A key lookup needs a data object."); }
+                        result = PadScalar(result.item.propertyOf(index.value as String) ?? JsonItem(JsonKind.Null), result.privateData);
+                    }
+                } else {
+                    Int? position = if (index.kind == SyntaxKind.NumberToken) tryParseInt(index.text) else null;
+                    if (position == null || position < 0) { throw this.fail("Use a quoted key or a nonnegative integer index."); }
+                    if (active) {
+                        if (result.item.kind != JsonKind.Array) { throw this.fail("An index lookup needs a data array."); }
+                        JsonItem child = if (position < result.item.items.length) result.item.items[position] else JsonItem(JsonKind.Null);
+                        result = PadScalar(child, result.privateData);
+                    }
+                }
+                continue;
+            }
+            this.expect(".");
             String field = this.name();
             if (!nested && this.take("(")) { return this.callPolicy(key + "." + field, depth, active); }
             nested = true;
@@ -341,7 +371,7 @@ export class ManifestExpressions {
                 if (!evaluate) { return ""; }
                 if (path.privateData || path.item.kind != JsonKind.String || !localPath(path.item.text) ||
                     !path.item.text.toLower().endsWith(".flet")) {
-                    throw this.fail("Select a project-relative startup path from a string or JSON, never directly from env.");
+                    throw this.fail("Select a project-relative startup path from a string or public config, never directly from env.");
                 }
                 return path.item.text;
             }
