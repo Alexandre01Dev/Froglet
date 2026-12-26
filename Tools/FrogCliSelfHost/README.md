@@ -158,6 +158,15 @@ file before opening it and rejects links and pipes there. In addition to
 and `pyproject.toml` are excluded. For a compile-only example with
 `expectExit: 1`, if `main.flet` succeeds, the runner checks `main.fletx`
 when present on a separate Web host. This never launches the page.
+
+Use `frog examples check Site/examples --pages --json` to check all disk examples
+with a companion `main.fletx`, including runnable examples. The `web` rows report
+`compiled` for a successful check or a matching expected page rejection.
+`main.flet` must compile first, even when both files have the same error.
+The check never runs the console program, the page or command examples.
+It ignores runtime output expectations. Check those separately with the default
+VM command. `--pages` and `--tiers` are mutually exclusive.
+
 Keep the directory unchanged during the check. A nested `project.pad`
 does not grant permissions. Up to 32 module directories and eight directory
 levels are allowed. The usual 16-file and text limits apply to the entire

@@ -206,6 +206,50 @@ assert [r["status"] for r in json.loads(isolated.stdout)["examples"]] == ["compi
 check(web, "failed", "FLET1206")
 print("ok   disk screens, styles and pages, companion diagnostics and original entry priority")
 
+def pages(paths, failed=0):
+    p = subprocess.run([frog, "examples", "check", *paths, "--pages", "--json"],
+                       capture_output=True, text=True, timeout=30, env=env)
+    assert p.returncode == int(failed != 0), p
+    data = json.loads(p.stdout)
+    assert data["failed"] == failed and list(temp.iterdir()) == [old], data
+    assert all(row["tier"] == "web" for row in data["examples"]), data
+    return data["examples"]
+
+
+# Even the same error in the console cannot satisfy the page expectation.
+(web / "main.flet").write_text("print(unknown);\n")
+row, = pages([web], 1)
+assert "main.flet did not compile" in row["detail"], row
+(web / "main.flet").write_text('export fun title(): String { return "pond"; }\n')
+row, = pages([web])
+assert row["status"] == "compiled" and row["result"]["exitCode"] == 1, row
+(web / "example.json").write_text('{"run":false,"expectExit":1,"expectCodes":["FLET1206"]}')
+row, = pages([web], 1)
+assert "FLET1202" in row["detail"], row
+(web / "main.fletx").write_text("print(1);\n")
+row, = pages([web], 1)
+assert row["result"]["exitCode"] == 0, row
+(web / "example.json").write_text('{"run":true}')
+(web / "main.flet").write_text('print("console");\n')
+(web / "expected.txt").write_text("console\n")
+(web / "main.fletx").write_text('import calc.twice;\nprint(twice(2));\n')
+(web / "calc.dew").write_text("export fun twice(x: Int): Int { return x + x }\n")
+command_page = create("web-command", "print(unknown);\n")
+(command_page / "main.fletx").write_text("print(unknown);\n")
+(command_page / "example.json").write_text('{"command":"check main.flet"}')
+row, = pages([web, example, command_page])
+assert row["status"] == "compiled" and not row["result"]["stdout"], row
+(web / "calc.dew").write_text("export fun twice(x: Int): Int { return missing }\n")
+row, = pages([web], 1)
+assert "calc.dew" in row["result"]["stderr"], row
+assert check(web, "passed")["stdout"] == "console\n"
+bad = subprocess.run([frog, "examples", "check", web, "--tiers", "vm", "--pages"],
+                     capture_output=True, text=True, timeout=30, env=env)
+assert bad.returncode == 64 and "--pages cannot be combined" in bad.stderr, bad
+help_text = subprocess.check_output([frog, "help", "examples"], text=True, timeout=30, env=env)
+assert "--pages" in help_text
+print("ok   companion pages, no execution, console precedence, expected rejections and isolated Web imports")
+
 local = create("local-inputs", """import calc.twice;
 include "data/items.csv" using interop.csv as items;
 include "settings.toml" using interop.toml as settings;

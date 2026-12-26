@@ -1,4 +1,4 @@
-// `frog examples check [path…] [--tiers vm,il,native] [--json] [--output report.json]`: every runnable example under the paths,
+// `frog examples check [path…] [--pages | --tiers vm,il,native] [--json] [--output report.json]`: every runnable example under the paths,
 // run and compared with what it must give (Tools/FrogCli/Cli.Examples.cs, Froglet.CodeRun). An example on the tier vm runs on
 // the bytecode machine frog debug has, in this process, with its instruction budget and no file, process nor variable of the
 // system. This frog has no IL tier, and the C# frog checks none on native: those are reported as skipped.
@@ -614,6 +614,7 @@ class ExampleRun {
     var cut: Bool = false;
     var errorCut: Bool = false;
     var runtimeTranscript: String? = null;
+    var checkedPage: Bool = false;
     var compilerTranscript: String? = null;
     var said: String = "";
     var codes: List<String> = [];
@@ -736,7 +737,7 @@ fun writeExampleProject(example: RunExample, folder: String): Bool {
     return writeAllText(combine(folder, "project.pad"), files["project.pad"]);
 }
 
-fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool): ExampleRun {
+fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool, page: Bool = false): ExampleRun {
     ExampleRun run = ExampleRun();
     if (!writtenExample(example, folder) || !writeExampleProject(example, folder)) {
         run.preparationFailed = true;
@@ -748,9 +749,10 @@ fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool): Exampl
     DebugBuild build = buildForDebugging(combine(folder, "main.flet"), onlyCompile);
     // A documented rejection can be in the companion page, which is not an
     // import of the console program. Never run the page or suppress an earlier error.
-    if (onlyCompile && build.errorCount == 0 && example.onDisk && example.exitCode == 1 &&
+    if (onlyCompile && build.errorCount == 0 && example.onDisk && (page || example.exitCode == 1) &&
             example.names.contains("main.fletx")) {
         build = buildForDebugging(combine(folder, "main.fletx"), true, true);
+        run.checkedPage = true;
     }
     if (onlyCompile && build.errorCount == 0) { return run; }
     List<UInt8>? bytes = build.bytes;
@@ -895,6 +897,39 @@ fun commandOutcome(example: RunExample, folder: String): ExampleOutcome {
     return outcome;
 }
 
+// A console error cannot satisfy an expected rejection of the page, even
+// when the codes match. Runtime expectations concern the VM check only.
+fun checkPageExample(example: RunExample, folder: String, outcomes: List<ExampleOutcome>) {
+    if (!example.onDisk || example.command.length > 0 || !example.names.contains("main.fletx")) { return; }
+    if (example.packages.length > 0) {
+        outcomes.add(ExampleOutcome(example, "web", "skipped", "this page needs packages"));
+        return;
+    }
+    ExampleRun run = runOnMachine(example, folder, true, true);
+    String? mismatch = null;
+    if (run.preparationFailed) {
+        mismatch = run.firstMessage;
+    } else if (!run.checkedPage) {
+        mismatch = "main.flet did not compile: ${run.said.trim()}";
+    } else if (example.exitCode == 1 || (example.exitCode == null && example.codes.length > 0)) {
+        mismatch = mismatchOf(example, run);
+        if (mismatch == null && (run.exitCode != 1 || run.codes.length == 0)) {
+            mismatch = "the page did not report a compiler diagnostic";
+        }
+        if (mismatch == null && example.codes.length > 0) {
+            for (code in run.codes) {
+                if (!example.codes.contains(code)) { mismatch = "the page also reported ${code}"; break; }
+            }
+        }
+    } else if (run.exitCode != 0) {
+        mismatch = "main.fletx did not compile: ${run.said.trim()}";
+    }
+    ExampleOutcome outcome = ExampleOutcome(example, "web", if (mismatch == null) "compiled" else "failed",
+        mismatch ?? (if (run.exitCode == 1) "expected page diagnostics" else "console and page checked"));
+    outcome.result = runJson(run);
+    outcomes.add(outcome);
+}
+
 fun checkOne(example: RunExample, tiers: List<String>, folder: String, outcomes: List<ExampleOutcome>) {
     if (example.command.length > 0) {
         outcomes.add(if (example.runs) commandOutcome(example, folder) else ExampleOutcome(example, "frog", "skipped", example.reason ?? "not run"));
@@ -1010,7 +1045,9 @@ export fun runExamples(args: CliArguments): Int {
         return sayUsage("examples", if (verb == null) "frog examples needs a verb: frog examples check [path…]" else "unknown verb '${verb as String}' for frog examples: frog examples check [path…]");
     }
     List<String> tiers = [];
+    Bool pages = args.hasFlag("pages");
     if (args.getValue("tiers") != null) {
+        if (pages) { return sayUsage("examples", "--pages cannot be combined with --tiers"); }
         for (part in splitText(args.getValue("tiers") as String, ",")) {
             String tier = part.trim();
             if (tier == "") { continue; }
@@ -1035,7 +1072,9 @@ export fun runExamples(args: CliArguments): Int {
             else { found.add(failedExample(path, "No such file or folder.")); }
             for (example in found) {
                 if (example.problem != "") { outcomes.add(ExampleOutcome(example, "", "invalid", example.problem)); continue; }
-                checkOne(example, tiers, combine(scratch as String, "e${index}"), outcomes);
+                String folder = combine(scratch as String, "e${index}");
+                if (pages) { checkPageExample(example, folder, outcomes); }
+                else { checkOne(example, tiers, folder, outcomes); }
                 index += 1;
             }
         }

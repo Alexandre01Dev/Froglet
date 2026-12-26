@@ -160,6 +160,7 @@ fun referenceHelp(name: String): List<String>? {
     if (name == "examples") {
         return [
             "frog examples check [path…] [--tiers vm,il,native] [--json] [--output report.json]",
+            "frog examples check [path…] --pages [--json] [--output report.json]",
             "",
             "  Runs every runnable example under the paths (the current folder by default) as a",
             "  page runs it: the same runner, its instruction budget, a virtual clock, no network,",
@@ -169,10 +170,10 @@ fun referenceHelp(name: String): List<String>? {
             "",
             "  Each example must print its expected output and exit as it says (expectExit,",
             "  expectCodes). One that declares a capability (net, fs, process, env, ffi, ui) is",
-            "  compiled with frog's own host and not run. Packages come from the frog.lock of the",
-            "  project around the path, and frog's cache. --tiers checks only those tiers (the IL",
-            "  tier refuses some dynamic code, which is reported as skipped; the native tier is",
-            "  not checked here yet). --json prints a coderun-check/1 report, --output writes it.",
+            "  compiled with frog's own host and not run. --tiers filters the execution tiers.",
+            "  --pages checks disk examples with a companion main.fletx. It compiles main.flet",
+            "  first and checks the page on a separate Web host. No examples or commands run.",
+            "  --json prints a coderun-check/1 report, --output writes it.",
             "  Exits with 1 when an example fails.",
             "",
             "  A command example runs a frog command on its files instead: \"command\": \"check",

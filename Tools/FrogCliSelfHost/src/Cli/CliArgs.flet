@@ -170,6 +170,7 @@ export fun parseCliArgs(raw: List<String>): CliArguments {
                 continue;
             }
             if (isKnownFlag(rest) || referenceFlagOption(rest) || (parsed.command == "doc" && (rest == "examples" || rest == "run-outputs")) ||
+                (parsed.command == "examples" && rest == "pages") ||
                 (parsed.command == "bench" && rest == "memory")) {
                 parsed.flags[rest] = true;
                 i += 1;
