@@ -60,9 +60,13 @@ for args in [("check", "--no-fix"), ("build", "--bytecode", "-o", "out.fletbc"),
     data = folder / "settings.json"
     policy = folder / "policy.flet"
     entry = 'export fun entry(path: String): String { return path; }\n'
+    os.mkfifo(data)
+    os.mkfifo(policy)
+    if args[0] == "check":
+        # Even with a matching grant, a syntax-only edit cannot wait for either writer.
+        invoke(folder, "config", "set", "version", "0.2.0")
     writers = []
     for path, text in [(data, '{"dev":"dev.flet"}'), (policy, entry)]:
-        os.mkfifo(path)
         writer = threading.Thread(target=deliver, args=(path, text), daemon=True)
         writer.start()
         writers.append(writer)
@@ -80,4 +84,34 @@ for args in [("check", "--no-fix"), ("build", "--bytecode", "-o", "out.fletbc"),
     if args[0] == "run":
         assert result.stdout.strip() == "production", result
     print("ok  ", args[0], "reads each input once and observes replacements on later invocations")
+
+# Change the manifest while its first evaluation waits for data. The replacement
+# has a runnable default entry. It must not erase a refusal or a computed startup.
+def replace_manifest(path, text):
+    with path.open("w") as stream:
+        (path.parent / "project.pad").write_text("project changed { include std }\n")
+        stream.write(text)
+
+for args in [("run",), ("run", "explicit.flet"), ("lower", "explicit.flet")]:
+    for data, reason in [('{"entry":false}', "Select a project-relative startup"),
+                         ('{"entry":"explicit.flet"}', "changed during evaluation")]:
+        folder = pathlib.Path(tempfile.mkdtemp(dir=base))
+        (folder / "main.flet").write_text('print("fallback");\n')
+        (folder / "explicit.flet").write_text('print("explicit");\n')
+        (folder / "project.pad").write_text('''project choices {
+    include std
+    include "settings.json" using interop.json as paths
+    startup = paths.entry
+}
+''')
+        path = folder / "settings.json"
+        os.mkfifo(path)
+        writer = threading.Thread(target=replace_manifest, args=(path, data), daemon=True)
+        writer.start()
+        result = invoke(folder, *args, success=False)
+        writer.join(timeout=2)
+        assert not writer.is_alive() and not result.stdout, result
+        assert "FLET1522" in result.stderr and reason in result.stderr, result
+        assert invoke(folder, "run").stdout.strip() == "fallback"
+print("ok   a replacement manifest cannot hide a failed or inconsistent startup evaluation")
 PY

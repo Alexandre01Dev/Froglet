@@ -152,5 +152,52 @@ for text in ["MODE=prod\nMODE=" + secret, "MODE=" + "a" * 65536]:
 for cache in [home / ".frog", folder / ".frog"]:
     assert not any(secret.encode() in p.read_bytes() for p in cache.rglob("*") if p.is_file()), cache
 print("ok   malformed data, paths, policy restrictions, bounds and secret handling")
+
+# A file overrides a valid startup choice, but still belongs to the project. Refuse
+# the manifest before file lookup, compilation, a module dump or a fallback to main.
+sub = folder / "src"
+sub.mkdir()
+(sub / "other.flet").write_text('print("explicit");\n')
+commands = [("check", "--no-fix"), ("build", "--bytecode", "-o", "refused.fletbc"), ("run",), ("lower",)]
+def entry_refused(reason):
+    for args in commands:
+        for path in ["src/other.flet", "src/absent.flet"]:
+            run(*args, path, refusal=reason)
+    assert not (folder / "refused.fletbc").exists()
+
+change('const choice = "release.flet"\nstartup = choice\nstartup = choice')
+for args in commands:
+    run(*args, refusal="FLET1506")
+    run(*args, ".", refusal="FLET1506")
+entry_refused("FLET1506")
+(folder / "main.flet").write_text('print("default entry");\n')
+change('import "build.json" using interop.json as paths\nstartup = paths.entry')
+build.write_text('{"entry":"release.flet"}')
+env.pop("FROG_PAD_ROOT")
+entry_refused("FROG_PAD_ROOT")
+run("check", "--replay-check", "src/other.flet", refusal="FROG_PAD_ROOT")
+env["FROG_PAD_ROOT"] = str(sub)
+run("run", "main.flet", refusal="FROG_PAD_ROOT")
+env["FROG_PAD_ROOT"] = str(folder)
+run("run", expected="production")
+run("run", "src/other.flet", expected="explicit")
+run("run", "src/absent.flet", refusal="file not found")
+build.write_text('{"entry":false}')
+entry_refused("FLET1522")
+change('import "missing.flet" as policy\nstartup = policy.entry("dev.flet")')
+entry_refused("FLET1522")
+# Discovery uses the nearest project. Lowering a workbench document only needs
+# its language mapping; it does not select a Froglet program's startup.
+child = folder / "child"
+shutil.copytree(root / "Examples/modular/translate", child)
+(child / "main.flet").write_text('print("child");\n')
+run("run", "child/main.flet", expected="child")
+pad = child / "project.pad"
+pad.write_text(pad.read_text().replace("include std", 'include std\n    import "missing.json" using interop.json as paths\n    startup = paths.entry'))
+run("lower", "child/example.sums")
+run("run", "child/main.flet", refusal="FROG_PAD_ROOT")
+change("")
+run("run", expected="default entry")
+print("ok   explicit files, failed evaluations, conflicting startup and default entry")
 print(checks, "invocations passed")
 PY

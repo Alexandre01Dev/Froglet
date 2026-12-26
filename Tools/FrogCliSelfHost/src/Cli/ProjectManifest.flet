@@ -3,12 +3,13 @@
 import Cli.AnalysisSession.{defaultHost};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
 import Hosting.FletHost.{FletHost};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectStartup};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
-import ProjectSystem.FletManifestSyntax.{FletManifestSyntax};
+import ProjectSystem.FletManifestSyntax.{FletManifestSyntax, FletManifestEvaluation};
 import Text.SourceText.{SourceText};
-import Host.Files.{readAllText, FileText};
+import Host.Files.{readAllText, readTextAlone, FileText};
 import Host.FileSystem.{getDirectoryName, getFileName, getFullPath};
 include std.cli as cli;
 
@@ -30,7 +31,7 @@ export class ProjectManifest {
     var description: String = "";
     var license: String = "";
     var startupFile: String? = null;
-    var expressionProblem: String? = null;
+    var expressionProblem: Diagnostic? = null;
     var startupFunction: String? = null;
     var startupEvent: String? = null;
     var includes: List<String> = [];
@@ -258,7 +259,23 @@ export fun findProjectRoot(startDir: String): String? {
     return null;
 }
 
-export fun loadProjectManifest(rootDir: String): ProjectManifest? {
+/// Reading a policy or data file can take long enough for the project to change.
+/// Never replace a failed evaluation with the result of reading a different manifest.
+export fun entryManifestProblem(read: FletProjectManifestResult): Diagnostic? {
+    if (read.evaluation.problem != null) { return read.evaluation.problem; }
+    FletProjectManifest? manifest = read.manifest;
+    if (!read.evaluation.attempted || manifest == null) { return null; }
+    SourceText source = manifest.source as SourceText;
+    if (readTextAlone(source.filePath) == source.toString()) { return null; }
+    return Diagnostic(FletManifestSyntax.syntaxCode, "The project manifest changed during evaluation. Retry the command.",
+        source.filePath, TextSpan(0, 0), source.getPosition(0));
+}
+
+export fun entryProblemText(problem: Diagnostic): String {
+    return "${getFileName(problem.filePath)}:${problem.position.line}: ${problem.code}: ${problem.message}";
+}
+
+export fun loadProjectManifest(rootDir: String, forEntry: Bool = false): ProjectManifest? {
     String path = FletProjectManifest.pathIn(rootDir);
     FileText? ft = readAllText(path);
     if (ft == null) {
@@ -266,15 +283,13 @@ export fun loadProjectManifest(rootDir: String): ProjectManifest? {
     }
     ProjectManifest shown = parseProjectManifest(ft.text, path, rootDir);
     // The startup in each of its forms (`startup { file = "main.flet", function = main }`).
-    FletProjectManifestResult read = FletProjectManifestLoader.read(path, true);
+    FletProjectManifestResult read = FletProjectManifestLoader.parse(SourceText.fromCodes(ft.text, ft.codes, path), true);
     FletProjectManifest? manifest = read.manifest;
-    for (problem in read.diagnostics) {
-        if (problem.code == FletManifestSyntax.syntaxCode && problem.message.startsWith("Manifest expression: ")) {
-            shown.expressionProblem = "project.pad:${problem.position.line}: ${problem.code}: ${problem.message}";
-            shown.startupFunction = null;
-            shown.startupFile = null;
-            break;
-        }
+    shown.expressionProblem = if (forEntry) entryManifestProblem(read) else read.evaluation.problem;
+    if (shown.expressionProblem != null) {
+        shown.startupFunction = null;
+        shown.startupFile = null;
+        return shown;
     }
     FletProjectStartup? startup = if (manifest == null) null else manifest.startup;
     if (startup != null) {

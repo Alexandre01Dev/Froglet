@@ -22,7 +22,7 @@ import Cli.SlangTools.{SlangTools};
 import Dew.DewSlangFile.{DewSlangTools};
 import Cli.Allocator.{toolchainFor};
 import Cli.CliArgs.{CliArguments, parseCliArgs};
-import Cli.ProjectManifest.{ProjectManifest, findProjectRoot, loadProjectManifest, warnOldManifest};
+import Cli.ProjectManifest.{ProjectManifest, findProjectRoot, loadProjectManifest, warnOldManifest, entryProblemText};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import Cli.Install.{runInstall, runList, installIfNeeded};
 import Cli.ManifestEdit.{newManifest};
@@ -180,47 +180,37 @@ class ResolvedTarget {
 fun resolveEntryTarget(args: CliArguments): ResolvedTarget {
     ResolvedTarget res = ResolvedTarget();
     String? pos = args.firstPositional();
-    if (pos != null) {
-        String full = getFullPath(pos);
-        if (isDirectory(full)) {
-            ProjectManifest? proj = loadProjectManifest(full);
-            if (proj != null && proj.expressionProblem != null) {
-                res.error = proj.expressionProblem;
-                return res;
-            }
-            res.project = proj;
-            String file = if (proj != null && proj.startupFile != null) proj.startupFile as String else "main.flet";
-            res.entryPath = combine(full, file);
-        } else {
-            res.entryPath = full;
-            String? dir = getDirectoryName(full);
-            if (dir != null) {
-                String? root = findProjectRoot(dir);
-                if (root != null) {
-                    res.project = loadProjectManifest(root);
-                }
-            }
-        }
-        if (!fileExists(res.entryPath)) {
-            res.error = "file not found: '${res.entryPath}'.";
-        }
-        return res;
+    String full = if (pos == null) currentDirectory() else getFullPath(pos);
+    Bool explicitFile = pos != null && !isDirectory(full);
+    String? root = null;
+    if (explicitFile) {
+        String? dir = getDirectoryName(full);
+        if (dir != null) { root = findProjectRoot(dir); }
+    } else if (pos != null) {
+        root = full;
+    } else {
+        root = findProjectRoot(full);
     }
-    String? root = findProjectRoot(currentDirectory());
-    if (root == null) {
+    if (pos == null && root == null) {
         res.error = "no file given and no project.pad found in '${currentDirectory()}'.";
         return res;
     }
-    ProjectManifest? proj = loadProjectManifest(root);
+    // Naming a file overrides startup selection, but an evaluation failure still
+    // belongs to its project. Stop before file lookup, cache reuse or check's other entries.
+    ProjectManifest? proj = if (root == null) null else loadProjectManifest(root, true);
     if (proj != null && proj.expressionProblem != null) {
-        res.error = proj.expressionProblem;
+        res.error = entryProblemText(proj.expressionProblem as Diagnostic);
         return res;
     }
     res.project = proj;
-    String entryFile = if (proj != null && proj.startupFile != null) proj.startupFile as String else "main.flet";
-    res.entryPath = combine(root, entryFile);
+    if (explicitFile) {
+        res.entryPath = full;
+    } else {
+        String entryFile = if (proj != null && proj.startupFile != null) proj.startupFile as String else "main.flet";
+        res.entryPath = combine(root as String, entryFile);
+    }
     if (!fileExists(res.entryPath)) {
-        res.error = "entry file not found: '${res.entryPath}'.";
+        res.error = (if (pos == null) "entry " else "") + "file not found: '${res.entryPath}'.";
     }
     return res;
 }
@@ -238,7 +228,7 @@ fun projectInstalled(args: CliArguments): Bool {
     if (root != null) {
         warnOldManifest(root);
     }
-    return root == null || installIfNeeded(args, root as String);
+    return root == null || installIfNeeded(args, root as String, true);
 }
 
 /// What a program starts from after its top-level code: --entry, else the function project.pad's `startup` names when it is
