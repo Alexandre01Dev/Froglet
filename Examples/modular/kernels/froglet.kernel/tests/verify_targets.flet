@@ -39,6 +39,9 @@ export fun messages(documents: List<String>) {
     refused(kernel.readVariants(documents[3], 1), "notice.message", [], "web", "web", "TargetSignature");
     refused(kernel.readVariants(documents[4], 1), "notice.message", [], "web", "web", "TargetEvidence");
     refused(kernel.readVariants(documents[5], 1), "notice.message", [], "native", "linux", "TargetUnavailable");
+    for (text in documents[6:]) {
+        refused(kernel.readVariants(text, 1), "notice.message", [], "web", "web", "TargetSignature");
+    }
 }
 
 /// Check the generated grammar and two unmodified examples: `verify.run(documents);`.

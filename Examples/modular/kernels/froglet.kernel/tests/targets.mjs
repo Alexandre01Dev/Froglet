@@ -27,7 +27,11 @@ const messages = [
     change(items => items.push(items[1])),
     change(items => { items[2].signature = "message(id: Int): Int"; }),
     change(items => { items[0].declaredAvailability = null; }),
-    change(items => items.shift())
+    change(items => items.shift()),
+    change(items => { items[2].parameters[0].type = "Bool"; }),
+    change(items => { items[2].result = "Int"; }),
+    change(items => { items[2].parameters[0].name = "other"; }),
+    change(items => { for (const fn of items) fn.signature = "other(id: Int): String"; })
 ];
 
 const example = join(work, "example");
