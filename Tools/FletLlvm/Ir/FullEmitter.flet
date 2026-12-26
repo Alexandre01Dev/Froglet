@@ -820,6 +820,7 @@ class FullWriter {
     var out: List<String> = [];
     var cold: List<String> = [];
     var extraGlobals: List<String> = [];
+    var digitBlocks: Map<Int, Int> = {};
     /// The natives' own functions that the unit calls, each declared once (nativeSymbol).
     var calledNatives: Map<String, Bool> = {};
     // What the program's values can be (Kinds.flet), or null for a module other code may call (a library): every value
@@ -3238,6 +3239,13 @@ class FullWriter {
                 resume = iteration + 5;
                 continue;
             }
+            if (op == 3 && depth == 0 && this.entries[rel] == 1 && ip + 15 < end &&
+                    iteration < 0 && view < 0 && !this.limitedBody && !this.projected &&
+                    this.module.ops[ip + 3] == 32 && this.module.ops[ip + 7] == 21 &&
+                    this.emitDigitSum(ip, end)) {
+                resume = this.module.operands[ip + 3];
+                continue;
+            }
             if (op == 0 && facts != null && !this.checks()) {
                 Int? reduced = (facts as Facts).reductions.get(ip);
                 if (reduced != null && !this.leaders[rel + 1] && !this.leaders[rel + 2]) {
@@ -3256,6 +3264,10 @@ class FullWriter {
                 continue;
             }
             open = !this.emitInstruction(ip, op, if (op == 3 && a == view) source else a, this.module.operands2[ip]);
+            if (op == 4 && depth == 1 && rel >= 8 && this.module.ops[ip - 1] == 49 &&
+                    this.vs.length == 0 && !this.limitedBody && !this.projected) {
+                this.affineRange(flow, ip - 8, end);
+            }
             if (op == 4 && this.module.checkedVectorAdds && depth == 1 && ip + 18 < end && this.module.ops[ip + 18] == 31 &&
                     this.module.operands[ip + 18] == ip + 1 && this.module.directMemoryState &&
                     this.refs == null && !this.limitedBody && view < 0 && iteration < 0 && !this.projected) {
@@ -3266,6 +3278,123 @@ class FullWriter {
             this.push(this.nullEntry());
             this.emitReturn();
         }
+    }
+
+    /// One immutable table per radix and unit. At most 1024 bytes, at least
+    /// two digits per block. With b <= 16 even 10 digits sum to at most
+    /// 150; above 16 only two fit and their sum is at most 62.
+    fun digitBlock(radix: Int): Int {
+        Int? known = this.digitBlocks.get(radix);
+        if (known != null) { return known as Int; }
+        var size = radix;
+        while (size * radix <= 1024) { size *= radix; }
+        List<Int> values = [0];
+        TableWriter table = TableWriter();
+        table.byte(0);
+        for (i in 1..size) {
+            Int value = values[i / radix] + i % radix;
+            values.add(value);
+            table.byte(value);
+        }
+        this.extraGlobals.add("@.sums.${radix} = private unnamed_addr constant [${size} x i8] c\"" + table.parts.join("") + "\"");
+        this.digitBlocks[radix] = size;
+        return size;
+    }
+
+    fun blockSum(radix: Int, index: String): String {
+        String ptr = this.op("getelementptr inbounds i8, ptr @.sums.${radix}, i64 ${index}");
+        String byte = this.op("load i8, ptr ${ptr}");
+        return this.op("zext i8 ${byte} to i64");
+    }
+
+    /// while (n > 0) or while (n != 0) { sum += n % b; n /= b; }.
+    /// A handler in this frame could observe partial progress. Keep that
+    /// loop intact, along with narrowed, aliased or effectful variants.
+    fun emitDigitSum(ip: Int, end: Int): Bool {
+        Module m = this.module;
+        if (this.function < 0 || this.checks() || meetsOthers(m) || this.facts == null ||
+                this.tryIps.length != 0) { return false; }
+        List<Int> ops = m.ops;
+        List<Int> a = m.operands;
+        Int after = a[ip + 3];
+        Int n = a[ip];
+        Int sum = a[ip + 4];
+        Int cmp = ops[ip + 2];
+        if (after < ip + 15 || after > ip + 17 || after >= end || this.flagAt(ip + 3) != 0 ||
+                ops[ip + 1] != 0 || (cmp != 25 && cmp != 28) || ops[ip + 4] != 3 ||
+                ops[ip + 5] != 3 || a[ip + 5] != n || ops[ip + 6] != 0 || ops[ip + 8] != 17 ||
+                ops[after - 1] != 31 || a[after - 1] != ip || n == sum) { return false; }
+        for (k in [n, sum]) {
+            if (!this.plainIntWord(k) || this.borrowedParam[k]) { return false; }
+        }
+        Int store = if (ops[ip + 9] == 15 || ops[ip + 9] == 13) ip + 10 else ip + 9;
+        if (ops[store] != 4 || a[store] != sum || ops[store + 1] != 3 || a[store + 1] != n ||
+                ops[store + 2] != 0 || a[store + 2] != a[ip + 6] || ops[store + 3] != 20 ||
+                after != store + (if (ops[store + 4] == 15 || ops[store + 4] == 13) 7 else 6) ||
+                ops[after - 2] != 4 || a[after - 2] != n) { return false; }
+        for (p in ip..after) {
+            if (!this.runs(p) || m.given.containsKey(p) || m.operands2[p] != 0 ||
+                    (p != ip && this.entries[p - this.base] != 0) ||
+                    ((ops[p] == 13 || ops[p] == 15) && this.flagAt(p) != 1)) { return false; }
+            if (p != ip + 2 && p != ip + 3 && p != after - 1 && this.kindAt(p) != 2) { return false; }
+        }
+        Constant zero = m.constants[a[ip + 1]];
+        Constant divisor = m.constants[a[ip + 6]];
+        Int radix = divisor.intValue;
+        if (zero.kind != 3 || zero.intValue != 0 || divisor.kind != 3 || radix < 2 || radix > 32) { return false; }
+
+        Int size = this.digitBlock(radix);
+        String x = this.loadLocal(n, 2).bits;
+        String origin = this.block;
+        String single = this.freshLabel("single");
+        if (cmp == 25) {
+            // [-b+1, b-1] already is its signed digit. The offset wraps.
+            String offset = this.op("add i64 ${x}, ${radix - 1}");
+            String one = this.op("icmp ult i64 ${offset}, ${2 * radix - 1}");
+            String many = this.freshLabel("many");
+            this.line("br i1 ${one}, label %${single}, label %${many}");
+            this.label(many);
+        }
+        String neg = this.op("icmp slt i64 ${x}, 0");
+        // Unsigned magnitude: wrapping negation makes MIN exactly 2^63.
+        String below = if (cmp == 25) this.op("sub i64 0, ${x}") else "0";
+        String mag = this.op("select i1 ${neg}, i64 ${below}, i64 ${x}");
+        String before = this.block;
+        String header = this.freshLabel("digits");
+        String more = this.freshLabel("chunk");
+        String done = this.freshLabel("last");
+        this.line("br label %${header}");
+        this.label(header);
+        String rest = this.op("phi i64 [ ${mag}, %${before} ], [ %q_${header}, %${more} ]");
+        String acc = this.op("phi i64 [ 0, %${before} ], [ %s_${header}, %${more} ]");
+        String small = this.op("icmp ult i64 ${rest}, ${size}");
+        this.line("br i1 ${small}, label %${done}, label %${more}");
+        this.label(more);
+        String low = this.op("urem i64 ${rest}, ${size}");
+        this.line("%q_${header} = udiv i64 ${rest}, ${size}");
+        this.line("%s_${header} = add i64 ${acc}, ${this.blockSum(radix, low)}");
+        this.line("br label %${header}");
+        this.label(done);
+        String total = this.op("add i64 ${acc}, ${this.blockSum(radix, rest)}");
+        var left = "0";
+        if (cmp == 25) {
+            String opposite = this.op("sub i64 0, ${total}");
+            total = this.op("select i1 ${neg}, i64 ${opposite}, i64 ${total}");
+            this.line("br label %${single}");
+            this.label(single);
+            total = this.op("phi i64 [ ${x}, %${origin} ], [ ${total}, %${done} ]");
+        } else {
+            left = this.op("select i1 ${neg}, i64 ${x}, i64 0");
+        }
+        // All nonzero remainders have the same sign. Their sum fits in
+        // 64 * (radix - 1), even for MIN. With an arbitrary initial value
+        // the final addition overflows iff a prefix did, at this same site.
+        this.current = ip + 8;
+        this.filledNow = this.filled[this.current - this.base];
+        total = this.integers(17, this.loadLocal(sum, 2).bits, total);
+        this.setLocal(sum, this.intEntry(total));
+        this.setLocal(n, this.intEntry(left));
+        return true;
     }
 
     /// Accelerate only the fall-through edge from i = 0. Keep every original
@@ -7705,6 +7834,192 @@ class FullWriter {
         return if (count == 1) ", i32 -1" + named else named;
     }
 
+    /// An Int held by its own word, unreachable by a reference or a closure.
+    fun plainIntWord(k: Int): Bool {
+        return this.isPlainLocal(k) && this.localCounted[k] == 0 && this.localFlat[k] == 0 &&
+            !this.localTag[k] && !this.localReal[k] && this.placeType(k) == "i64" &&
+            (this.localBits[k] || (this.borrowedParam[k] && this.paramKind[k] == 2));
+    }
+
+    /// Require initialization before the range even for a value only read in the
+    /// body: an unchanged parameter, or a store in the same straight-line block.
+    fun affineInput(ip: Int, at: Int, index: Int, excluded: Int): Bool {
+        Int op = this.module.ops[ip];
+        Int k = this.module.operands[ip];
+        if (op == 0) { return this.module.constants[k].kind == 3; }
+        if (op != 3 || k == excluded || k >= index || !this.plainIntWord(k)) { return false; }
+        if (this.borrowedParam[k]) { return true; }
+        var p = at;
+        while (p > this.base && !this.leaders[p - this.base]) {
+            p -= 1;
+            if (this.module.ops[p] == 4 && this.module.operands[p] == k) {
+                return this.runs(p) && this.kindAt(p) == 2;
+            }
+        }
+        return p == this.base && k < this.paramKind.length && this.paramKind[k] == 2;
+    }
+
+    /// Just after storing a checked step, recognize the entire 0..n range,
+    /// including the expression tree sum + ((a * i) + b). In particular,
+    /// (sum + (a * i)) + b has a different intermediate and must not match.
+    fun affineRange(flow: RegionFlow, at: Int, end: Int) {
+        Module m = this.module;
+        List<Int> ops = m.ops;
+        List<Int> x = m.operands;
+        if (at + 32 >= end || ops[at] != 0 || ops[at + 23] != 3 || this.function < 0 ||
+                this.facts == null || this.checks() || meetsOthers(m) || this.tryIps.length != 0 ||
+                m.functions[this.function].captures.length != 0) { return; }
+        Int header = at + 9;
+        Int after = x[at + 20];
+        if (after < at + 32 || after > at + 37 || after >= end || !this.runs(after) ||
+                flow.depthAt[at - this.base] != 0 || flow.depthAt[header - this.base] != 0 ||
+                flow.depthAt[after - this.base] != 0 || this.entries[header - this.base] != 1 ||
+                this.flagAt(at + 12) == 1 || this.flagAt(at + 20) != 0) { return; }
+        Int limit = ops[at + 3];
+        if (limit != 0 && limit != 3) { return; }
+        if (limit == 0 && m.constants[x[at + 3]].intValue < 64) { return; }
+        List<Int> code = [0, 13, 4, limit, 13, 4, 0, 49, 4, 3, 0, 28, 32, 3, 3, 26, 31, 3, 3, 28, 32, 3, 4, 3];
+        for (i in 0..code.length) { if (ops[at + i] != code[i]) { return; } }
+        Constant zero = m.constants[x[at]];
+        Constant one = m.constants[x[at + 6]];
+        if (zero.kind != 3 || zero.intValue != 0 || one.kind != 3 || one.intValue != 1 ||
+                x[at + 10] != x[at] || x[at + 12] != at + 17 || x[at + 16] != at + 20) { return; }
+        Int index = x[at + 2];
+        Int bound = index + 1;
+        Int step = index + 2;
+        Int item = index + 3;
+        Int sum = x[at + 23];
+        if (index < this.paramKind.length || x[at + 5] != bound || x[at + 8] != step ||
+                x[at + 9] != step || x[at + 13] != index || x[at + 14] != bound ||
+                x[at + 17] != index || x[at + 18] != bound || x[at + 21] != index ||
+                x[at + 22] != item || !this.affineInput(at + 23, at, index, -1) ||
+                !this.affineInput(at + 3, at, index, sum)) { return; }
+        for (k in index..item + 1) { if (!this.plainIntWord(k)) { return; } }
+        Int store = after - 6;
+        if (ops[store] != 4 || x[store] != sum || ops[store + 1] != 3 || x[store + 1] != index ||
+                ops[store + 2] != 3 || x[store + 2] != step || ops[store + 3] != 17 ||
+                ops[store + 4] != 4 || x[store + 4] != index || ops[store + 5] != 31 ||
+                x[store + 5] != header) { return; }
+        Int add = store - (if (ops[store - 1] == 13 || ops[store - 1] == 15) 2 else 1);
+        if (ops[add] != 17) { return; }
+        var p = at + 24;
+        var scale = -1;
+        var offset = -1;
+        if (p + 2 < add && ops[p + 2] == 19) {
+            scale = if (ops[p] == 3 && x[p] == item) p + 1 else p;
+            Int other = if (scale == p) p + 1 else p;
+            if (ops[other] != 3 || x[other] != item || !this.affineInput(scale, at, index, sum)) { return; }
+            p += 3;
+        } else {
+            if (ops[p] != 3 || x[p] != item) { return; }
+            p += 1;
+        }
+        if (p != add) {
+            if (p + 2 != add || (ops[p + 1] != 17 && ops[p + 1] != 18) ||
+                    !this.affineInput(p, at, index, sum)) { return; }
+            offset = p;
+        }
+        // The descending test alone may be dead. Require ordinary Int loads,
+        // arithmetic and stores, and no narrowing or dynamic type checks.
+        for (ip in at..after) {
+            Int op = ops[ip];
+            if (m.operands2[ip] != 0 || m.given.containsKey(ip)) { return; }
+            if (ip >= at + 17 && ip < at + 20 && this.flagAt(at + 12) == 2) { continue; }
+            if (!this.runs(ip)) { return; }
+            if (op == 31 || op == 32) { continue; }
+            if (this.kindAt(ip) != (if (op == 26 || op == 28) 1 else 2)) { return; }
+            if (op == 15 && this.flagAt(ip) != 1) { return; }
+            if (op == 13 && (this.flagAt(ip) != 1 || typeTestKind(m.constants[x[ip]]) != 2)) { return; }
+        }
+        // No other entry, nor any way to observe a skipped store to the item.
+        for (ip in this.base..end) {
+            if (ip >= at && ip < after) { continue; }
+            Int op = ops[ip];
+            if ((op == 31 || op == 32 || op == 50) && x[ip] > at && x[ip] < after) { return; }
+            if ((op == 3 || op == 4 || op == 5 || op == 65) && x[ip] >= index && x[ip] <= item) { return; }
+        }
+        this.emitAffine(index, sum, scale, offset);
+    }
+
+    fun affineWord(ip: Int): String {
+        Int arg = this.module.operands[ip];
+        return if (this.module.ops[ip] == 0) "${this.module.constants[arg].intValue}" else this.loadLocal(arg, 2).bits;
+    }
+
+    /// An unsuccessful proof rejoins the unmodified loop. Only the original
+    /// instructions may report failure, at the first failing source operation.
+    fun affineChecked(name: String, x: String, y: String, retry: String): String {
+        String pair = this.op("call { i64, i1 } @llvm.${name}.with.overflow.i64(i64 ${x}, i64 ${y})");
+        String ok = this.freshLabel("affine_ok");
+        this.unlikely(this.op("extractvalue { i64, i1 } ${pair}, 1"), retry, ok);
+        this.label(ok);
+        return this.op("extractvalue { i64, i1 } ${pair}, 0");
+    }
+
+    /// P(k) = seed + k*(b + delta/2), delta = a*(k-1). The endpoints
+    /// b and b+delta fit. Round the exact midpoint toward zero. For odd k
+    /// it is integral; otherwise a missing half contributes +/-floor(k/2).
+    /// Add floor(k/2)*mid twice, then the remainder, all of one weak sign.
+    /// Even a valid change of 2^64-1 needs at most Int.max in each half.
+    fun affinePrefix(seed: String, k: String, b: String, delta: String, retry: String): String {
+        String pairs = this.op("lshr i64 ${k}, 1");
+        String floor = this.op("add i64 ${b}, ${this.op("ashr i64 ${delta}, 1")}");
+        String neg = this.op("icmp slt i64 ${floor}, 0");
+        String bit = this.op("and i64 ${delta}, 1");
+        String mid = this.op("add i64 ${floor}, ${this.op("select i1 ${neg}, i64 ${bit}, i64 0")}");
+        String signed = this.op("select i1 ${neg}, i64 ${this.op("sub i64 0, ${pairs}")}, i64 ${pairs}");
+        String evenTail = this.op("select i1 ${this.op("icmp ne i64 ${bit}, 0")}, i64 ${signed}, i64 0");
+        String odd = this.op("icmp ne i64 ${this.op("and i64 ${k}, 1")}, 0");
+        String tail = this.op("select i1 ${odd}, i64 ${mid}, i64 ${evenTail}");
+        String half = this.affineChecked("smul", pairs, mid, retry);
+        String first = this.affineChecked("sadd", seed, half, retry);
+        String both = this.affineChecked("sadd", first, half, retry);
+        return this.affineChecked("sadd", both, tail, retry);
+    }
+
+    fun emitAffine(index: Int, sum: Int, scale: Int, offset: Int) {
+        String n = this.loadLocal(index + 1, 2).bits;
+        String seed = this.loadLocal(sum, 2).bits;
+        String a = if (scale < 0) "1" else this.affineWord(scale);
+        String b = if (offset < 0) "0" else this.affineWord(offset);
+        String retry = this.freshLabel("affine_resume");
+        String test = this.freshLabel("affine_test");
+        this.line("br i1 ${this.op("icmp slt i64 ${n}, 64")}, label %${retry}, label %${test}");
+        this.label(test);
+        if (offset >= 0 && this.module.ops[offset + 1] == 18) {
+            // The first term is 0-b, so this also handles b == Int.min.
+            b = this.affineChecked("ssub", "0", b, retry);
+        }
+        // Both the product and the term are monotone. Check them separately.
+        String end = this.op("sub i64 ${n}, 1");
+        String delta = if (a == "1") end else this.affineChecked("smul", a, end, retry);
+        if (b != "0" && a != "0") {
+            String last = this.affineChecked("sadd", delta, b, retry);
+            // P has one interior extremum only if the endpoint signs differ
+            // strictly. That proves a != 0, the numerator fits and is not
+            // Int.min, and 0 <= q < n-1. q is the last index before the turn.
+            String neg = this.op("icmp slt i64 ${b}, 0");
+            String up = this.op("and i1 ${neg}, ${this.op("icmp sgt i64 ${last}, 0")}");
+            String down = this.op("and i1 ${this.op("icmp sgt i64 ${b}, 0")}, ${this.op("icmp slt i64 ${last}, 0")}");
+            String turn = this.freshLabel("affine_turn");
+            String finish = this.freshLabel("affine_finish");
+            this.line("br i1 ${this.op("or i1 ${up}, ${down}")}, label %${turn}, label %${finish}");
+            this.label(turn);
+            String sign = this.op("select i1 ${neg}, i64 -1, i64 1");
+            String q = this.op("sdiv i64 ${this.op("sub i64 ${sign}, ${b}")}, ${a}");
+            this.affinePrefix(seed, this.op("add i64 ${q}, 1"), b, this.op("mul i64 ${a}, ${q}"), retry);
+            this.line("br label %${finish}");
+            this.label(finish);
+        }
+        String total = this.affinePrefix(seed, n, b, delta, retry);
+        // Commit only on success. The original header reloads both locals
+        // (arrive), exits for index == n, and is still the sole loop entry.
+        this.setLocal(sum, this.intEntry(total));
+        this.setLocal(index, this.intEntry(n));
+        this.line("br label %${retry}");
+        this.label(retry);
+    }
+
     /// A complete range fill followed immediately by one traversal. Frames.copiesInts
     /// proves that each object just holds its arguments. Keep the reader's induction
     /// variable, checked operations and failure sites; only its field loads change.
@@ -10058,7 +10373,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 21 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 22 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");
