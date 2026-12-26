@@ -119,6 +119,51 @@ if os.name == "posix":
     assert not (work / "e0").exists()
 print("ok   example subfolders, limits, virtual arguments and separate standard error")
 
+meta = create("metadata & [1]", plain)
+for name in ("expected.txt", "example.json", "stdin.txt"):
+    path = meta / name
+    path.write_text("x" * 65537)
+    check(meta, "invalid", "Cannot read '" + name + "'")
+    path.write_bytes(b"x" * 196612)
+    check(meta, "invalid", "Cannot read '" + name + "'")
+    path.unlink()
+    if os.name == "posix":
+        for target in (example / "main.flet", work / "absent"):
+            path.symlink_to(target)
+            check(meta, "invalid", "Cannot read '" + name + "'")
+            path.unlink()
+        os.mkfifo(path)
+        check(meta, "invalid", "Cannot read '" + name + "'")
+        path.unlink()
+    if name == "expected.txt":
+        path.write_text("ok" + " " * 65534)
+        check(meta, "passed")
+(meta / "expected.txt").write_text("ok\n")
+check(meta, "passed")
+if os.name == "posix":
+    collection = work / "collection"
+    collection.mkdir()
+    (collection / "cycle").symlink_to(collection, target_is_directory=True)
+    (collection / "other").symlink_to(example, target_is_directory=True)
+    (collection / "guide.md").write_text("```froglet run\nprint(42);\n```\n```output\n42\n```\n")
+    assert check(collection, "passed")["stdout"] == "42\n"
+    for leaf in ("info.md", "coderun-examples.json"):
+        path = collection / leaf
+        path.symlink_to(collection / "guide.md")
+        check(path, "invalid", "regular file")
+        path.unlink()
+        os.mkfifo(path)
+        check(path, "invalid", "regular file")
+        path.unlink()
+    program = create("command", plain)
+    (program / "example.json").write_text('{"run":false,"command":"check main.flet"}')
+    (program / "future").symlink_to(example, target_is_directory=True)
+    check(program, "invalid", "Cannot check command input")
+    (program / "future").unlink()
+    os.mkfifo(program / "input.txt")
+    check(program, "invalid", "Cannot check command input")
+print("ok   bounded metadata, regular documents and no traversal of linked child folders")
+
 assets = create("assets", """include std.dom;
 include "theme.moss" as theme;
 include "page.html" as page;

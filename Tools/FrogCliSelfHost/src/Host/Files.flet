@@ -140,21 +140,22 @@ fun checkManifestFile(full: String): Bool {
 /// Inspect a normalized path below a trusted root before opening it. 1 is a
 /// bounded file, 2 a directory, 0 an unavailable or rejected entry. Only the
 /// manifest reader accepts a local pipe for its single-producer snapshot.
-export fun checkedChild(root: String, full: String, pipe: Bool = false): Int {
+export fun checkedChild(root: String, full: String, pipe: Bool = false, units: Int = 65536): Int {
     try {
-        return childKind(getFullPath(root), getFullPath(full), pipe);
+        if (units < 1 || units > 4194304 || (pipe && units != 65536)) { return 0; }
+        return childKind(getFullPath(root), getFullPath(full), pipe, units);
     } catch (error: Error) {
         return 0;
     }
 }
 
-fun childKind(root: String, full: String, pipe: Bool): Int {
+fun childKind(root: String, full: String, pipe: Bool, units: Int): Int {
     String sep = separator();
     String prefix = if (root.endsWith(sep)) root else root + sep;
     if (!full.startsWith(prefix) || full.length == prefix.length) { return 0; }
     String relative = full.substring(prefix.length);
     // At most three UTF-8 bytes per UTF-16 code unit, plus an optional BOM.
-    Int bytes = 3 * 65536 + 3;
+    Int bytes = 3 * units + 3;
     if (sep == "\\") {
         String windows = env.get("WINDIR") ?? "";
         if (getRootLength(root) != 3 || getRootLength(windows) != 3) { return 0; }

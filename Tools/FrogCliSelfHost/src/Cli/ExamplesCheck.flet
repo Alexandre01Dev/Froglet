@@ -312,8 +312,27 @@ fun sortedNames(folder: String): List<String> {
     return names;
 }
 
-fun addFiles(example: RunExample, folder: String, relative: String, onlyFroglet: Bool, depth: Int = 0) {
-    for (name in sortedNames(if (relative == "") folder else combine(folder, relative))) {
+// A typical example has three small files. Check their type and physical
+// size in one pass. Pass direct children only, with no path parsing or shell.
+// On failure check them individually so the diagnostic identifies the file.
+fun checkedLeaves(folder: String, names: List<String>): Bool {
+    if (isWindowsHost() || !folder.startsWith("/") || folder.startsWith("//")) { return false; }
+    List<String> paths = [];
+    for (name in names) {
+        if (["example.json", "expected.txt", "stdin.txt"].contains(name) || diskSourceName(name)) {
+            if (paths.length >= 19) { return false; }
+            paths.add(combine(folder, name));
+        }
+    }
+    if (paths.length == 0) { return false; }
+    String expected = paths.join("\n") + "\n";
+    for (word in ["-prune", "-type", "f", "!", "-size", "+196611c", "-print"]) { paths.add(word); }
+    try { return toolOutput("/usr/bin/find", paths) == expected; }
+    catch (error: Error) { return false; }
+}
+
+fun addFiles(example: RunExample, folder: String, relative: String, onlyFroglet: Bool, names: List<String>, checked: Bool, depth: Int = 0) {
+    for (name in names) {
         if (example.problem != "") { return; }
         String path = if (relative == "") name else "${relative}/${name}";
         String full = combine(folder, path);
@@ -328,14 +347,14 @@ fun addFiles(example: RunExample, folder: String, relative: String, onlyFroglet:
                     return;
                 }
                 example.moduleFolders += 1;
-                addFiles(example, folder, path, true, depth + 1);
+                addFiles(example, folder, path, true, sortedNames(full), false, depth + 1);
                 continue;
             }
             if (!name.endsWith(".flet") && !name.endsWith(".fletx") && !name.endsWith(".moss") &&
                     !name.endsWith(".html") && !name.endsWith(".css")) { continue; }
             if (!diskSourceName(name)) { example.problem = "'${shownWord(path)}' is not a file name an example may have."; return; }
             if (example.names.length >= 16) { example.problem = "The example has more than 16 files; at most 16 are run."; return; }
-            if (checkedChild(folder, full) != 1) {
+            if (!checked && checkedChild(folder, full) != 1) {
                 example.problem = "Cannot check module file '${shownWord(path)}'.";
                 return;
             }
@@ -347,13 +366,36 @@ fun addFiles(example: RunExample, folder: String, relative: String, onlyFroglet:
             if (total > 262144) { example.problem = "The example's files are longer than 262144 characters in all."; return; }
             example.names.add(path);
             example.texts.add(text);
-        } else if (isDirectory(full)) {
-            if (!isSkippedFolder(name)) { addFiles(example, folder, path, false); }
-        } else if (!["example.json", "expected.txt", "stdin.txt"].contains(path)) {
+        } else if (!["example.json", "expected.txt", "stdin.txt"].contains(path) && !isSkippedFolder(name)) {
+            if (!matchesPattern("[A-Za-z0-9._/-]{1,200}", path) || path.contains("..")) {
+                example.problem = "Cannot check command input '${shownWord(path)}'.";
+                return;
+            }
+            Int kind = checkedChild(folder, full, false, 1048576);
+            if (kind == 2) { addFiles(example, folder, path, false, sortedNames(full), false, depth + 1); continue; }
+            if (kind != 1) { example.problem = "Cannot check command input '${shownWord(path)}'."; return; }
+            String? text = unixText(full);
+            if (text == null) { example.problem = "Cannot read '${shownWord(path)}'."; return; }
+            var total = text.length;
+            for (saved in example.texts) { total += saved.length; }
+            if (total > 1048576) { example.problem = "A command example's files hold at most 1024 K characters."; return; }
             example.names.add(path);
-            example.texts.add(unixText(full) ?? "");
+            example.texts.add(text);
         }
     }
+}
+
+// Directory entries distinguish absent metadata from a dangling link. An
+// unreadable expectation must never silently turn into a run with no oracle.
+fun exampleMetadata(example: RunExample, names: List<String>, name: String, checked: Bool): String? {
+    if (example.problem != "" || !names.contains(name)) { return null; }
+    String path = combine(example.origin, name);
+    String? text = if (checked || checkedChild(example.origin, path) == 1) unixText(path) else null;
+    if (text == null || text.length > 65536) {
+        example.problem = "Cannot read '${name}' as a regular file of at most 65536 characters.";
+        return null;
+    }
+    return text;
 }
 
 fun exampleInFolder(folder: String, id: String): RunExample {
@@ -361,13 +403,16 @@ fun exampleInFolder(folder: String, id: String): RunExample {
     example.onDisk = true;
     example.id = id;
     example.origin = folder;
-    String? description = unixText(combine(folder, "example.json"));
+    List<String> names = sortedNames(folder);
+    Bool checked = checkedLeaves(folder, names);
+    String? description = exampleMetadata(example, names, "example.json", checked);
+    example.expected = exampleMetadata(example, names, "expected.txt", checked);
+    example.stdin = exampleMetadata(example, names, "stdin.txt", checked);
+    if (example.problem != "") { return example; }
     JsonValue? json = if (description == null) null else parseJson(description as String);
     if (description != null && json == null) { return failedExample(folder, "example.json is not JSON."); }
     JsonValue? command = if (json == null) null else (json as JsonValue).get("command");
-    addFiles(example, folder, "", command == null || (command as JsonValue).kind == 0);
-    example.expected = unixText(combine(folder, "expected.txt"));
-    example.stdin = unixText(combine(folder, "stdin.txt"));
+    addFiles(example, folder, "", command == null || (command as JsonValue).kind == 0, names, checked);
     return if (json == null) checkedExample(example) else describeExample(example, json as JsonValue);
 }
 
@@ -486,23 +531,34 @@ fun relativeId(root: String, path: String): String {
 fun examplesInFile(file: String, root: String, found: List<RunExample>) {
     String name = getFileName(file);
     String folder = getDirectoryName(file) ?? root;
-    if (name == "coderun-examples.json") { examplesInManifest(unixText(file) ?? "", relativeId(root, file), found); }
-    else if (name.toLower().endsWith(".md")) { examplesInPage(relativeId(root, file), unixText(file) ?? "", found); }
+    if (name == "coderun-examples.json" || name.toLower().endsWith(".md")) {
+        String? text = if (checkedChild(root, file, false, 4194304) == 1) unixText(file) else null;
+        if (text == null || text.length > 4194304) {
+            found.add(failedExample(file, "Cannot read this example document as a regular file of at most 4194304 characters."));
+        } else if (name == "coderun-examples.json") { examplesInManifest(text, relativeId(root, file), found); }
+        else { examplesInPage(relativeId(root, file), text, found); }
+    }
     else if (name == "main.flet" || name == "example.json") { found.add(exampleInFolder(folder, relativeId(root, folder))); }
 }
 
 fun examplesUnder(root: String, folder: String, found: List<RunExample>) {
-    if (fileExists(combine(folder, "main.flet")) || fileExists(combine(folder, "example.json"))) {
+    List<String> names = sortedNames(folder);
+    if (names.contains("main.flet") || names.contains("example.json")) {
         found.add(exampleInFolder(folder, relativeId(root, folder)));
         return;
     }
-    List<String> names = sortedNames(folder);
+    List<String> subfolders = [];
     for (name in names) {
-        if (!isDirectory(combine(folder, name))) { examplesInFile(combine(folder, name), root, found); }
+        if (isSkippedFolder(name)) { continue; }
+        String full = combine(folder, name);
+        if (name.contains("\\")) { found.add(failedExample(full, "Cannot check example path.")); continue; }
+        if (name == "coderun-examples.json" || name.toLower().endsWith(".md")) {
+            examplesInFile(full, root, found);
+        } else if (checkedChild(root, full, false, 4194304) == 2) {
+            subfolders.add(full);
+        }
     }
-    for (name in names) {
-        if (isDirectory(combine(folder, name)) && !isSkippedFolder(name)) { examplesUnder(root, combine(folder, name), found); }
-    }
+    for (child in subfolders) { examplesUnder(root, child, found); }
 }
 
 fun oneLine(text: String): String {
@@ -894,19 +950,22 @@ export fun runExamples(args: CliArguments): Int {
     if (scratch == null) { return sayFailure("Cannot create a temporary folder for the examples."); }
     List<ExampleOutcome> outcomes = [];
     var index = 0;
-    for (path in paths) {
-        String full = getFullPath(path);
-        List<RunExample> found = [];
-        if (isDirectory(full)) { examplesUnder(full, full, found); }
-        else if (fileExists(full)) { examplesInFile(full, getDirectoryName(full) ?? full, found); }
-        else { found.add(failedExample(path, "No such file or folder.")); }
-        for (example in found) {
-            if (example.problem != "") { outcomes.add(ExampleOutcome(example, "", "invalid", example.problem)); continue; }
-            checkOne(example, tiers, combine(scratch as String, "e${index}"), outcomes);
-            index += 1;
+    try {
+        for (path in paths) {
+            String full = getFullPath(path);
+            List<RunExample> found = [];
+            if (isDirectory(full)) { examplesUnder(full, full, found); }
+            else if (fileExists(full)) { examplesInFile(full, getDirectoryName(full) ?? full, found); }
+            else { found.add(failedExample(path, "No such file or folder.")); }
+            for (example in found) {
+                if (example.problem != "") { outcomes.add(ExampleOutcome(example, "", "invalid", example.problem)); continue; }
+                checkOne(example, tiers, combine(scratch as String, "e${index}"), outcomes);
+                index += 1;
+            }
         }
+    } finally {
+        removeScratch(scratch as String);
     }
-    removeScratch(scratch as String);
     Bool json = args.hasFlag("json");
     if (args.getValue("output") != null) { writeAllText(getFullPath(args.getValue("output") as String), reportText(outcomes) + "\n"); }
     else if (json) { cli.writeText(reportText(outcomes) + "\n"); }
