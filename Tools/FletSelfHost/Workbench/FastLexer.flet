@@ -4,7 +4,7 @@ import Workbench.CompiledGrammar.{CompiledGrammar};
 import Workbench.Indentation.{Indentation};
 import Workbench.TokenAutomaton.{TokenAutomaton};
 import Workbench.Declaration.{TokenDeclaration, ModeDeclaration};
-import Workbench.WorkbenchLexer.{ModeDepth, WorkbenchLexer, WorkbenchToken, WorkbenchDiagnostic};
+import Workbench.WorkbenchLexer.{ModeDepth, WorkbenchLexer, WorkbenchToken, WorkbenchDiagnostic, finiteDecimal};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 
@@ -103,6 +103,10 @@ export fun lexFast(grammar: CompiledGrammar, source: SourceText): FastTokens? {
             }
         }
         Int action = actions[kind];
+        if (action >= 8) {
+            if (!finiteDecimal(source, codes, at, end)) { return null; }
+            action -= 8;
+        }
         if (indentation != null && around.length == 0) {
             TextSpan span = TextSpan.fromBounds(at, end);
             if (action == 1 || action == 2) {

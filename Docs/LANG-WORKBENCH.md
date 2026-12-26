@@ -121,7 +121,7 @@ In `tokens { … }` and `mode <name> { … }`, one declaration per line:
 
 ```text
 skip  <NAME> = <pattern> [not before /[…]/] [not after <token-or-text>, …] [as <type>]
-token <NAME> = <pattern> [not before /[…]/] [not after <token-or-text>, …] [as <type>] [push <mode> [until "<text>"] | pop | push froglet.<entry> until "<c>"] [named "<words>"]
+token <NAME> = <pattern> [not before /[…]/] [not after <token-or-text>, …] [finite] [as <type>] [push <mode> [until "<text>"] | pop | push froglet.<entry> until "<c>"] [named "<words>"]
 keywords "<word>" "<word>" … [as <type>] [named "<words>"]
 words "<word>" "<word>" … [as <type>] [named "<words>"]
 ```
@@ -137,6 +137,11 @@ words "<word>" "<word>" … [as <type>] [named "<words>"]
   where a rule asks for `"match"`, and a name where it asks for `NAME`, so `match match { }` can be read. The editor colours
   it as what it was read as. Such a word is read by the token of names, which has to accept it whole; when another piece
   reserves it with `keywords`, it is reserved. An include replaces it like any other word.
+- `finite` checks the winning pattern token against the finite `Float` range. For example,
+  `token LENGTH = /[0-9]+(px|em)/ finite as number` rejects a length of 310 nines with `FLW1001`.
+  The value is a decimal with optional sign and fractional part (`.5` is valid), optionally followed
+  by ASCII letters or `%`. The pattern selects the units. Exponent notation is unsupported. A separate
+  adjacent sign coloured `number` is included in the error span.
 - `not before /[…]/` looks at the one character after the match, without reading it: with
   `token UNIT = /[0-9]+(px|%)/ not before /[\p{L}\p{Nd}_(]/`, `10%` is a unit and `10%3` starts with a number.
 - `not after NAME, NUMBER, "]"` checks the previous token, even across mode changes. Skipped tokens such as spaces

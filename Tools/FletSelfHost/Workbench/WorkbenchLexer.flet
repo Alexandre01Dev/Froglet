@@ -10,6 +10,39 @@ import Lexing.Lexer.{Lexer, maxMarkupDepth};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Host.Chars.{codeUnitsOf};
+import Host.Numbers.{tryParseFloat, isFinite};
+
+/// Check the winning token, never a shorter alternative. A decimal may have an
+/// attached unit. The overflow midpoint is an integer with 309 decimal digits:
+/// only at that length do we need conversion, and the fraction cannot change
+/// which side it falls on. Conversion work is bounded even for very long tokens.
+export fun finiteDecimal(source: SourceText, codes: List<Int>, start: Int, end: Int): Bool {
+    var at = start;
+    if (at < end && (codes[at] == 45 || codes[at] == 43)) { at += 1; }
+    Int whole = at;
+    while (at < end && codes[at] == 48) { at += 1; }
+    Int significant = at;
+    while (at < end && codes[at] >= 48 && codes[at] <= 57) { at += 1; }
+    Int digits = at - significant;
+    if (digits > 309) { return false; }
+    if (digits == 309) {
+        Float? value = tryParseFloat(source.getText(TextSpan(significant, digits)));
+        if (value == null || !isFinite(value)) { return false; }
+    }
+    if (at < end && codes[at] == 46) {
+        at += 1;
+        Int fraction = at;
+        while (at < end && codes[at] >= 48 && codes[at] <= 57) { at += 1; }
+        if (at == fraction) { return false; }
+    } else if (at == whole) { return false; }
+    if (at + 1 == end && codes[at] == 37) { return true; }
+    while (at < end) {
+        Int c = codes[at];
+        if (!(c >= 65 && c <= 90) && !(c >= 97 && c <= 122)) { return false; }
+        at += 1;
+    }
+    return true;
+}
 
 /// What a token of a source file is: one a mode declares, Froglet handed to Froglet's own lexer (`froglet.expression`
 /// and the like, copied verbatim when lowered), the end of the file or a change of indentation.
@@ -191,6 +224,16 @@ export class WorkbenchLexer {
             TextSpan span = TextSpan(position, this.bestLength);
             WorkbenchToken token = WorkbenchToken(best.name, WorkbenchTokenKind.Declared, span, this.text.substring(position, this.bestLength), best.semanticType);
             position += this.bestLength;
+            if (best.finite && !finiteDecimal(this.source, this.codes, span.start, position)) {
+                var start = span.start;
+                if (lexed.tokens.length > 0) {
+                    WorkbenchToken sign = lexed.tokens[lexed.tokens.length - 1];
+                    if (sign.semanticType == "number" && (sign.text == "-" || sign.text == "+") && sign.span.start + 1 == start) {
+                        start -= 1;
+                    }
+                }
+                this.diagnostics.add(WorkbenchDiagnostic(WorkbenchCodes.lexical, "expected a finite decimal number", TextSpan.fromBounds(start, position)));
+            }
             if (best.skip) {
                 if (indentation != null && this.modes.length == 1) { indentation.lineBreaksIn(span); }
                 if (best.semanticType != null || (this.language.keepsLayout && this.language.lowerings.containsKey(best.name))) {

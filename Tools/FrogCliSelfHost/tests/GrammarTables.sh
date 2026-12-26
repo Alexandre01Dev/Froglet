@@ -31,3 +31,38 @@ for text in 'walk 1s' 'show 2m + 3s' 'show 2m +' 'show @' ''; do
     cmp 0.error 1.error
     echo "ok   $text: identical diagnostics"
 done
+
+# Test the guard outside Moss, including a mode change on the checked token.
+cat > units.fgram <<'GRAMMAR'
+language units { start = File }
+tokens {
+    token VALUE = /[a-zA-Z0-9.+%-]+/ finite push end
+}
+mode end {
+    token END = ";" pop
+}
+rules {
+    File = value:VALUE END EOF
+}
+lower {
+    File = "print(42);"
+}
+GRAMMAR
+for text in '1em' '+.5%' '-25.25px' '1e500' '.' '2..1' 'em' "$(printf '%0310d' 0 | tr 0 9)px"; do
+    printf '%s;' "$text" > number.units
+    for mode in 0 1; do
+        if FROG_FGRAM_TABLES=$mode "$frog" lower number.units > "$mode.result" 2>&1; then
+            case "$text" in 1em|+.5%|-25.25px) grep -q 'print(42)' "$mode.result";; *) exit 1;; esac
+        else
+            case "$text" in 1em|+.5%|-25.25px) cat "$mode.result"; exit 1;; esac
+            grep -q 'FLW1001' "$mode.result"
+        fi
+    done
+    cmp 0.result 1.result
+done
+for declaration in 'skip SPACE = / +/ finite' 'token WORD = "abc" finite' 'token N = /[0-9]+/ finite finite' 'words "go" finite'; do
+    sed "s@token VALUE = .*@${declaration}@" units.fgram > invalid.fgram
+    if "$frog" doc invalid.fgram > invalid.result 2>&1; then exit 1; fi
+    grep -q 'finite' invalid.result
+done
+echo 'ok   finite decimals, overflow, mode changes and invalid declarations'

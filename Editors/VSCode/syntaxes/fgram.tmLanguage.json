@@ -13,7 +13,7 @@
       { "name": "constant.character.escape.fgram", "match": "\\\\." },
       { "begin": "\\[", "end": "\\]|$", "patterns": [{ "match": "\\\\." }] }
     ] },
-    { "name": "keyword.control.fgram", "match": "\\b(language|extends|include|without|needs|tokens|rules|operations|operators|lower|mode|open|recover|until|over|from|as|named|keywords|words|skip|token|push|pop|before|after|not|prefix|suffix|left|right|none|like|tighter|looser|than|loosest|tightest)\\b" },
+    { "name": "keyword.control.fgram", "match": "\\b(language|extends|include|without|needs|tokens|rules|operations|operators|lower|mode|open|recover|until|over|from|as|named|keywords|words|skip|token|finite|push|pop|before|after|not|prefix|suffix|left|right|none|like|tighter|looser|than|loosest|tightest)\\b" },
     { "name": "entity.name.function.fgram", "match": "\\b(?:core\\.)?[a-zA-Z_]\\w*(?=\\s*\\()" },
     { "name": "entity.name.type.fgram", "match": "\\b[A-Z]\\w*(?=\\s*(?:named\\b|/?=))" },
     { "name": "constant.language.fgram", "match": "\\b[A-Z][A-Z_0-9]*\\b" },

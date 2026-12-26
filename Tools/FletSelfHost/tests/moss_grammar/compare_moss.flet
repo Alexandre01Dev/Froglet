@@ -152,17 +152,16 @@ fun editor(language: LanguageDeclaration) {
     throw Error("Editor", "missing 'when' in a style");
 }
 
-// The grammar checks the spelling of a number. The Moss scanner also converts it to a finite Float.
 fun numericRange(proof: Proof) {
-    SourceText source = SourceText.from("style x { width: " + "9".repeat(310) + "px }", "overflow.moss");
-    MossDiagnosticBag problems = MossDiagnosticBag();
-    mossParse(source, problems);
-    LoweredDocument document = lowerDocument(proof.language, source);
-    if (problems.count() == 0 || problems.items[0].code != "LF1006" || !document.isClean() || parseFast(proof.fast, source) == null) {
-        throw Error("Range", "recheck the known difference on a number too large for a Float");
+    String edge = "1797693134862315";
+    for (number in ["9".repeat(310) + "px", "-" + "9".repeat(310) + "%", "9".repeat(309),
+                    edge + "9" + "0".repeat(292) + "em", "0".repeat(400) + "2" + "0".repeat(308) + ".0s"]) {
+        proof.compare(SourceText.from("style x { width: " + number + " }", "overflow.moss"), "LF1006", false);
     }
-    checkText(document);
-    print("known difference: LF1006 on a 310-digit number, both grammars accept its spelling");
+    for (number in ["0".repeat(400) + "1px", edge + "7" + "0".repeat(292), "9".repeat(308) + ".99%", "-.5em"]) {
+        proof.compare(SourceText.from("style x { width: " + number + " }", "finite.moss"), "=", false);
+    }
+    print("finite numbers: 5 matching refusals and spans, 4 accepted");
 }
 
 fun palette() {

@@ -129,6 +129,7 @@ export class TokenDeclaration {
     var literalCodes: List<Int> = [];
     var pattern: Pattern? = null;
     var skip: Bool = false;
+    var finite: Bool = false;
     var isKeyword: Bool = false;
     /// The semantic-token type (`as keyword`).
     var semanticType: String? = null;

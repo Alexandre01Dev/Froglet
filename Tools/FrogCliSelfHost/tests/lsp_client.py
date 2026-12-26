@@ -2153,7 +2153,10 @@ rules {
     program.open(name)
     pattern = "token TOKEN = /[0-9]+/"
     for needle, typed, wanted, unwanted in [
-            (pattern, " |", {"not", "as"}, {"before", "after"}),
+            (pattern, " |", {"not", "as", "finite"}, {"before", "after"}),
+            (pattern, " finite |", {"as", "push"}, {"finite", "not"}),
+            ("skip spaces = / +/", " |", {"as"}, {"finite"}),
+            ('token CLOSE = "]"', " |", {"as"}, {"finite"}),
             (pattern, " not |", {"before", "after"}, {"not", "as"}),
             (pattern, " not after |", {"IDENT", "CLOSE", "END"}, {"File", "spaces", "as"}),
             (pattern, " not after IDENT, |", {"CLOSE", "END"}, {"File", "spaces", "not"}),
@@ -2173,8 +2176,8 @@ rules {
                                   (pattern, " push default |", {"until"}), ("}\n", "|", {"include", "extends", "needs", "operators", "operations"})]:
         items = set(labels(program.offered(name, needle, typed)))
         c.check("completion in a grammar after " + needle.strip() + typed, wanted <= items, sorted(items))
-    program.edit(name, text.replace(pattern, pattern + ' not after IDENT, "]", END not before /x/'))
-    for needle, expected in [("not after", "either order"), ("after IDENT", "last kept token"), ("before /x/", "next character"),
+    program.edit(name, text.replace(pattern, pattern + ' not after IDENT, "]", END not before /x/ finite'))
+    for needle, expected in [("finite", "finite Float"), ("not after", "either order"), ("after IDENT", "last kept token"), ("before /x/", "next character"),
                              ("IDENT,", "token IDENT = /[a-z]+/"), ("END not", 'token END = "!"'), ('"]",', 'token CLOSE = "]"')]:
         h = program.hover(name, needle, delta=1)
         c.check("hover on a token condition: " + needle, expected in h, h)

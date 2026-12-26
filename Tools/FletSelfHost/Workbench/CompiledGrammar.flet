@@ -84,7 +84,7 @@ export class CompiledGrammar {
     // Virtual markers are recognized by number, never by a user token's spelling.
     var indentKind: Int = 0;
     var dedentKind: Int = 0;
-    /// 0 a token, 1 skipped, 2 skipped and kept beside, 3 push, 4 pop, 5 Froglet.
+    /// 0 a token, 1 skipped, 2 skipped and kept beside, 3 push, 4 pop, 5 Froglet. Add 8 for a finite decimal.
     var actions: List<Int> = [];
     /// By kind: the mode it pushes, or the kind of the Froglet that follows it.
     var targets: List<Int> = [];
@@ -258,7 +258,11 @@ export class CompiledGrammar {
             this.dedentKind = this.addKind(null, "DEDENT", "");
         }
         for (kind in 1..this.kindNames.length) {
-            if (this.actions[kind] != 3) { continue; }
+            TokenDeclaration? checked = this.kindTokens[kind];
+            if (checked != null && checked.finite && checked.name == this.kindNames[kind]) {
+                this.actions[kind] += 8;
+            }
+            if (this.actions[kind] % 8 != 3) { continue; }
             TokenDeclaration opener = this.kindTokens[kind] as TokenDeclaration;
             if (opener.until != null) {
                 this.brackets[kind] = this.bracketRows.length;

@@ -52,5 +52,5 @@ error, and the compiled grammar must defer. The test compares first diagnostic s
 records both as `@start+length/start+length` (Moss first, zero-based UTF-16 offsets). For example, Moss marks the
 unit of `3pxmore` and the grammar marks the whole token. The workbench does not reproduce Moss recovery or messages.
 
-One separate check records a difference in acceptance: a 310-digit number made of nines is syntactically a number.
-The Moss scanner also checks its value and reports `LF1006` when conversion to a finite `Float` fails.
+`MOSS_NUMBER` and `MOSS_DIMENSION` use the `finite` token option. Both grammar readers reject overflowing
+decimals. The workbench reports `FLW1001` on the same signed number and unit as the Moss scanner's `LF1006`.

@@ -310,6 +310,7 @@ export fun readFgramFile(text: String, path: String, isShipped: Bool = false): F
 
 /// What follows a token on its line: `as type`, `complete language`, `push mode`, `pop`, `push froglet.entry until "x"`.
 class TokenOptions {
+    var finite: Bool = false;
     var targetAt: Int = 0;
     var type: String? = null;
     var completion: String? = null;
@@ -762,6 +763,9 @@ class FgramReader {
             throw this.stopAt(lineAt, line + " lists quoted words");
         }
         TokenOptions options = this.readTokenOptions();
+        if (options.finite) {
+            this.problemAt(lineAt, "finite needs a token pattern for a decimal number");
+        }
         if (options.completion != null) {
             this.problemAt(lineAt, "Only a token can declare completion.");
         }
@@ -834,6 +838,9 @@ class FgramReader {
             this.skipInlineSpace();
         }
         TokenOptions options = this.readTokenOptions();
+        if (options.finite && (skip || pattern == null)) {
+            this.problemAt(lineAt, "finite needs a token pattern for a decimal number");
+        }
         if (skip && options.completion != null) {
             this.problemAt(lineAt, "A skipped token cannot declare completion.");
         }
@@ -850,6 +857,7 @@ class FgramReader {
         token.notBeforeText = notBeforeText;
         token.notAfter = notAfter;
         token.skip = skip;
+        token.finite = options.finite;
         token.semanticType = options.type;
         token.completionLanguage = options.completion;
         token.action = options.action;
@@ -896,7 +904,10 @@ class FgramReader {
             Int optionAt = this.position;
             String option = this.readIdentifier("as, complete, push or pop");
             this.skipInlineSpace();
-            if (option == "complete") {
+            if (option == "finite") {
+                if (options.finite) { this.problemAt(optionAt, "a token can only specify finite once"); }
+                options.finite = true;
+            } else if (option == "complete") {
                 if (options.completion != null) {
                     this.problemAt(optionAt, "A token can only select one completion language.");
                 }
