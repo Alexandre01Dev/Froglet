@@ -24,7 +24,7 @@ fletvm=${3:-}
 frog=$(cd "$(dirname "$frog")" && pwd)/$(basename "$frog")
 if [ -n "$fletvm" ]; then fletvm=$(cd "$(dirname "$fletvm")" && pwd)/$(basename "$fletvm"); fi
 mkdir -p "$work/home"; work=$(cd "$work" && pwd)
-export FROG_REPO_ROOT=$root HOME=$work/home USERPROFILE=$work/home
+export FROG_REPO_ROOT=$root HOME=$work/home USERPROFILE=$work/home NO_COLOR=1
 unset FROG_FLETVM
 passed=0; total=0
 check() { # check <name> <got file> <expected file>
@@ -48,17 +48,20 @@ codes() {
 # run <name> <folder> <file>: its output and exit status natively, and on FletVm when given.
 run() {
     (cd "$2" && timeout 300 "$frog" run "$3" > "$work/$1.llvm" 2>&1; echo "exit $?" >> "$work/$1.llvm")
-    sed -i 's/^error FLET/FLET/' "$work/$1.llvm"
     if [ -n "$fletvm" ]; then
         (cd "$2" && timeout 300 "$frog" build --bytecode "$3" -o "$work/$1.fletbc" > "$work/$1.bclog" 2>&1)
         FLETVM_FILE=$work/$1.fletbc timeout 30 "$fletvm" > "$work/$1.fletvm" 2>&1 < /dev/null
         echo "exit $?" >> "$work/$1.fletvm"
-        sed -i 's/^error FLET/FLET/' "$work/$1.fletvm"
+        sed 's/^error FLET/FLET/' "$work/$1.fletvm" > "$work/$1.vm-output"
     fi
 }
 same() { # same <name> <expected file>: native and FletVm against it
-    check "$1-llvm" "$work/$1.llvm" "$2"
-    if [ -n "$fletvm" ]; then check "$1-fletvm" "$work/$1.fletvm" "$2"; fi
+    local native=$2
+    # Native runtime errors include the source frame. Verify every line,
+    # including the location after both syntax passes.
+    if [ -f "$2.native" ]; then native=$2.native; fi
+    check "$1-llvm" "$work/$1.llvm" "$native"
+    if [ -n "$fletvm" ]; then check "$1-fletvm" "$work/$1.vm-output" "$2"; fi
 }
 [ -n "$fletvm" ] || echo "skip fletvm: no FletVm binary given"
 echo 1 > "$work/one.want"
@@ -181,6 +184,15 @@ enter Counter.take
 FLET2017: Counter.take(n = 4) breaks the invariant of Counter: this.count >= 0
 exit 2
 WANT
+sed -e 's/^FLET/error FLET/' -e '/^exit /d' "$work/two.want" > "$work/two.want.native"
+cat >> "$work/two.want.native" <<'WANT'
+   --> main.flet:16:27
+   |
+16 |     fun take(n: Int): Int traced requires Small(n) {
+   |                           ^^^^^^
+error: Runtime error
+exit 2
+WANT
 same two "$work/two.want"
 
 # 9. Idempotent on a module that is not the entry: an imported module's traced function prints once a call.
@@ -248,6 +260,15 @@ print(outer(0));
 FLET
 run nested "$work/nested" main.flet
 printf 'enter inner\n20\nFLET2016: outer(x = 0) breaks its requires: x > 0\nexit 2\n' > "$work/nested.want"
+sed -e 's/^FLET/error FLET/' -e '/^exit /d' "$work/nested.want" > "$work/nested.want.native"
+cat >> "$work/nested.want.native" <<'WANT'
+  --> main.flet:2:5
+  |
+2 |     requires x > 0
+  |     ^^^^^^^^^^^^^^
+error: Runtime error
+exit 2
+WANT
 same nested "$work/nested.want"
 
 # 13. The copy of std.contracts' manifest compiled in is the bundled file, white space aside.
