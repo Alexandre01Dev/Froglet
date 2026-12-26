@@ -65,16 +65,22 @@ fun recoverTokens(source: SourceText, raw: List<WorkbenchToken>, errors: List<Wo
                 Int size = if (at + 1 < span.end() && c >= 55296 && c <= 56319 &&
                     source.charAt(at + 1) >= 56320 && source.charAt(at + 1) <= 57343) 2 else 1;
                 TextSpan character = TextSpan(at, size);
-                problems.report("LF1001", character, "unexpected character `${source.getText(character)}`", "remove it; .moss values contain no logic or selectors");
+                String text = source.getText(character);
+                problems.report("LF1001", character, "unexpected character `${text}`", "remove it; .moss values contain no logic or selectors");
+                // A missing delimiter can also point at the first character of the run.
+                tokens.add(WorkbenchToken("MOSS_BAD_VALUE", WorkbenchTokenKind.Declared, character, text, null));
                 at += size;
             }
-            tokens.add(WorkbenchToken("MOSS_BAD_VALUE", WorkbenchTokenKind.Declared, span, source.getText(span), null));
             error += 1;
         }
         // The sign guard did not see the repaired token. An adjacent minus
-        // after a colour, dimension or bad token is a separate operator.
-        if (token.name == "MOSS_SIGN" && tokens.length > 0 &&
-            ["MOSS_COLOR", "MOSS_DIMENSION", "MOSS_BAD_VALUE"].contains(tokens[tokens.length - 1].name)) { token.name = "MOSS_MINUS"; }
+        // after a colour, dimension or bad token is a separate operator, as
+        // is the minus in `-.` without a digit after the point.
+        if (token.name == "MOSS_SIGN" && (i >= raw.length || raw[i].span.start != token.span.end() ||
+            (raw[i].name != "MOSS_NUMBER" && raw[i].name != "MOSS_DIMENSION") ||
+            (tokens.length > 0 && ["MOSS_COLOR", "MOSS_DIMENSION", "MOSS_BAD_VALUE"].contains(tokens[tokens.length - 1].name)))) {
+            token.name = "MOSS_MINUS";
+        }
         if (error < errors.length && errors[error].span.start == token.span.start) {
             var start = token.span.start;
             if (token.name == "MOSS_SIGN" || token.name == "MOSS_MINUS") {
@@ -147,13 +153,13 @@ class MossFailure {
     }
 
     // A successful sibling can leave failed alternatives in the memo table.
-    // Only the innermost failed block that actually opened owns this error.
-    fun lastFailure(rule: String, opened: Bool = false): Int {
+    // A block or group can own this error only if it actually opened.
+    fun lastFailure(rule: String, opener: String = ""): Int {
         var matches = this.parser.ruleMatches.get(rule);
         var last = -1;
         if (matches != null) {
             for (i in matches) {
-                if (i <= this.at && i > last && (!opened || this.tokens[i].text == "{") &&
+                if (i <= this.at && i > last && (opener == "" || this.tokens[i].text == opener) &&
                     this.parser.wouldMatch(ReferenceExpression(rule), i, null) < 0) { last = i; }
             }
         }
@@ -242,16 +248,23 @@ class MossFailure {
     // Keep recovery-specific method names out of unrelated dynamic dispatch sets.
     fun reportMossFailure(): Bool {
         // Only a failed primary consumes a bad token without a syntax error.
-        // A whole run can share one token: the rest is discarded with the value.
         if (this.tokens[this.at].name == "MOSS_BAD_VALUE") {
             this.start = this.lastFailure("MossDeclaration");
-            return this.start >= 0 && this.lastFailure("MossPrimary") == this.at && this.skipLine(this.at + 1);
+            if (this.start < 0) { return false; }
+            if (this.lastFailure("MossPrimary") == this.at) { return this.skipLine(this.at + 1); }
+            // A group holds one expression, unlike a call's sequence of arguments.
+            Int group = this.lastFailure("MossParenthesized", "(");
+            if (group <= this.start) { return false; }
+            Int end = this.parser.wouldMatch(ReferenceExpression("MossExpression"), this.next(group), null);
+            if (end != this.previous(this.at) + 1) { return false; }
+            this.expected("`)`");
+            return this.skipLine(this.at);
         }
         var open = -1;
         var block = "";
         for (name in ["MossStyleBlock", "MossStateBlock", "MossElementBlock", "MossQualifierBlock", "MossPageRuleBlock",
                       "MossBlock", "MossVariantBlock", "MossChoiceBlock", "MossPageBlock"]) {
-            Int i = this.lastFailure(name, true);
+            Int i = this.lastFailure(name, "{");
             if (i > open) { open = i; block = name; }
         }
         if (open < 0) {
@@ -417,11 +430,17 @@ class MossFailure {
             return true;
         }
         WorkbenchToken found = this.tokens[this.at];
-        if (found.text == ")" && this.parser.wouldMatch(ReferenceExpression("MossValueList"), this.next(second), null) > 0) {
+        // Only a complete value list immediately before a stray `)` survives.
+        if (found.text == ")" &&
+            this.parser.wouldMatch(ReferenceExpression("MossValueList"), index, null) == this.previous(this.at) + 1) {
             this.expected("end of the declaration", "put one declaration per line, or separate them with `;`");
-            return false;
+            this.start = this.at;
+            return this.skipLine(this.at);
         }
         this.expected("a value");
+        if (["|", "+", "*", "/"].contains(found.text) && this.lastFailure("MossPrimary") == this.at) {
+            return this.skipLine(this.at);
+        }
         // A colon cannot continue a sequence. A closing parenthesis immediately
         // after an opening parenthesis or comma has no expression to close.
         if (found.text == ":") {

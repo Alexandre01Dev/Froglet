@@ -218,10 +218,11 @@ fun recovery(text: String, count: Int, keep: Bool, tentative: Int = -1) {
     SourceText source = SourceText.from(text, "recovery.moss");
     MossDiagnosticBag expected = MossDiagnosticBag();
     MossFile before = mossParse(source, expected);
-    if (count > 0 && readMossGrammar(source) != null) { throw Error("Recovery", "expected a clean-read refusal: " + text); }
+    if (count != 0 && readMossGrammar(source) != null) { throw Error("Recovery", "expected a clean-read refusal: " + text); }
     MossDiagnosticBag direct = MossDiagnosticBag();
     MossFile? after = readMossGrammar(source, direct);
-    if (expected.count() != count || (after != null) != keep) { throw Error("Recovery", text + ": ${expected.count()} errors, recovered ${after != null}"); }
+    Bool countsMatch = if (count < 0) expected.hasErrors() else expected.count() == count;
+    if (!countsMatch || (after != null) != keep) { throw Error("Recovery", text + ": ${expected.count()} errors, recovered ${after != null}"); }
     if (tentative < 0 || after != null) { compareDiagnostics(expected, direct); }
     else {
         if (direct.count() != tentative) { throw Error("Recovery", "unexpected diagnostic count: " + text); }
@@ -252,12 +253,18 @@ fun recoveryCases() {
     recovery("style x { color: #xyz-3; width: 1e-3; height: ?; opacity: .5 }", 3, true);
     recovery("style x { a: 1 b: 2; width: 1; b: f(1,); c: (); opacity: .9 }", 3, true);
     recovery("style x { a: ; b: ; c: ; d: }", 4, true);
+    // Keep a complete value before a stray closer. An empty group or
+    // argument after a valid prefix still invalidates the entire declaration.
+    recovery("style x { width: 1) }", 1, true);
+    recovery("style x { width: ; color: 1) }", 2, true);
+    recovery("style x { margin: 1px 2px, f(3px) /**/ ) (a; b); color: #fff }", 1, true);
+    recovery("style x { width: 1 (); height: 1 f(2,); opacity: .5 }", 2, true);
+    recovery("style x { width: 1 /**/ + * ?; margin: 1 / / 2; height: 2px }", 3, true);
     // Keep diagnostics tentative until the entire tree is usable.
+    recovery("style x { width: 1 + ); height: 2px }", 1, false);
     recovery("style x { a: ; b: ; c: ; d: ; e: }", 5, false);
-    recovery("style x { width: ; color: 1) }", 2, false);
     recovery("style x { width: ; when in row(a b) {} height: 1 }", 2, false);
     recovery("style x { " + "width 1px; ".repeat(6) + "opacity: .5 }", 6, false, 5);
-    recovery("style x { width: 1) }", 1, false);
 }
 
 fun badValues() {
@@ -283,9 +290,28 @@ fun badValues() {
     // Count retries by broken declaration, independent of the run length.
     recovery("style x { " + "width: ?🌱; ".repeat(4) + "height: 1px }", 8, true);
     recovery("style x { " + "width: ?🌱; ".repeat(5) + "height: 1px }", 10, false);
-    // A group expects a closing parenthesis here, and a header expects a name.
-    recovery("style x { width: (1 ??); height: 2px }", 3, false, 2);
+    // A group expects a closer after one expression; a call can take another component.
+    recovery("style x { width: (1 ??); height: 2px }", 3, true);
+    recovery("style x { width: (f() /**/ 🌱?); height: 2px }", 3, true);
+    recovery("style x { width: f(1 🌱?); height: 2px }", 2, true);
+    recovery("style x { width: f((1 -.), 2); height: 2px }", 1, true);
     recovery("style 🌱? { width: 1px } style y {}", 3, false, 2);
+}
+
+fun recoveryMutations() {
+    String huge = "9".repeat(310);
+    var checked = 0;
+    for (prefix in ["", "1 ", "1 + ", "1-", "a, ", "a,\n", "a(", "a(1 ", "a(1,\n", "(", "(1 + ", "(1 ", "1) ",
+                    "3pt-", "#zz-", "1/**/", "f(1) ", "f(1 ", "- ", "x: ", "1 | ", "1 + + ", "(f() ", "1 -", "1 #ab-"]) {
+        for (bad in ["🌱?", "? 💫!", "!-1pt", huge, "-" + huge + "pt", "?" + huge + "px", "?-" + huge + "foo", "🥝" + huge + "q?", "?", "-."]) {
+            for (tail in ["; height: 2 }", "); color: #abc }", " 3pt\n width: 1 }", " (1;2) ; width: 3 }", ""]) {
+                recovery("style a { opacity: .8; width: " + prefix + bad + tail, -1, true);
+                checked += 1;
+            }
+        }
+    }
+    if (checked != 1250) { throw Error("Recovery", "incomplete mutation set"); }
+    print("Moss recovery: ${checked} matching mutations");
 }
 
 fun treeRefusals(language: LanguageDeclaration) {
@@ -409,6 +435,7 @@ fun main(): Int {
     numericRange(proof);
     recoveryCases();
     badValues();
+    recoveryMutations();
     treeRefusals(language);
     editor(language);
     palette();
