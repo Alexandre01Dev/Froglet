@@ -1,8 +1,10 @@
 %%% case module, statements, print
+%%% tree
 %%% call core.module(core.print(1), core.statements(core.print(2), core.print(3)))
 %%% same
 print(1); print(2); print(3);
 %%% case block, variable, assign
+%%% tree
 %%% call core.module(core.variable("a", core.Int), core.block(core.variable("b", core.Int, 2), core.assign("a", "b")), core.print("a"))
 %%% same
 var a: Int; { var b: Int = 2; a = b; }
@@ -44,21 +46,25 @@ var f: fun(Int): Int = fun(n: Int): Int => n + 1;
 f = fun(n: Int): Int { return -n; };
 print(f(1));
 %%% case constant, addTo, subtractFrom, multiplyBy, divideBy
+%%% tree
 %%% call core.module(core.constant("a", core.Int, 3), core.constant("c", value: 4), core.variable("b", value: "a"), core.addTo("b", 1), core.subtractFrom("b", 2), core.multiplyBy("b", "c"), core.divideBy("b", 4), core.print("b"))
 %%% same
 const a: Int = 3; const c = 4; var b = a;
 b += 1; b -= 2; b *= c; b /= 4; print(b);
 %%% case branch, with and without other
+%%% tree
 %%% call core.module(core.variable("a", value: 3), core.branch(core.less("a", 3), core.print(1), core.branch(core.equal("a", 3), core.print(2), core.print(3))), core.branch(core.greater("a", 0), core.print(4)))
 %%% same
 var a = 3;
 if (a < 3) { print(1); } else { if (a == 3) { print(2); } else { print(3); } }
 if (a > 0) { print(4); }
 %%% case choose, true, false
+%%% tree
 %%% call core.module(core.print(core.choose(core.or(core.true, core.false), 1, 2)))
 %%% same
 print(if (true || false) 1 else 2);
 %%% case loop, breakLoop, continueLoop
+%%% tree
 %%% call core.module(core.variable("a", value: 0), core.loop(core.true, core.addTo("a", 1), core.branch(core.equal("a", 2), core.continueLoop), core.branch(core.greater("a", 4), core.breakLoop()), core.print("a")))
 %%% same
 var a = 0;
@@ -121,13 +127,20 @@ match (read(1)) { Ok(n) => { print(n); }, Err(e) => { print(e); } }
 %%% same
 print(1.5); print("" + "a \$ {\n" + str(3) + "c"); print("");
 %%% case subtract, divide, remainder
+%%% tree
 %%% call core.module(core.print(core.subtract(7, core.divide(5, core.remainder(5, 3)))))
 %%% same
 print(7 - 5 / (5 % 3));
 %%% case different, lessOrEqual, greaterOrEqual, and, not, Bool
+%%% tree
 %%% call core.module(core.variable("a", core.Bool, core.and(core.different(1, 2), core.not(core.lessOrEqual(1, 2)))), core.print(core.greaterOrEqual(1, 2)), core.print("a"))
 %%% same
 var a: Bool = 1 != 2 && !(1 <= 2); print(1 >= 2); print(a);
+%%% case inferred boolean and a name with digits
+%%% tree
+%%% call core.module(core.variable("_ready2", value: core.or(core.false, core.true)), core.branch("_ready2", core.print("_ready2")))
+%%% same
+var _ready2 = false || true; if (_ready2) { print(_ready2); }
 %%% case orElse, memberOrNull, nullable, Float, null
 %%% call core.module(core.record("Point", core.field("x", core.Float)), core.variable("p", core.nullable(core.typeNamed("Point")), core.null), core.print(core.orElse(core.memberOrNull("p", "x"), 1.5)))
 %%% same

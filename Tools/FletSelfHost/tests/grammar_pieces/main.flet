@@ -464,24 +464,69 @@ fun checkKeptLayout(work: String, report: Report) {
     }
 }
 
-/// Include every token's position and value. A successful fallback would hide a missing builder.
-fun checkDirect(root: String, report: Report) {
+/// Require a real tree, including every token's position and value, with no parser recovery.
+fun compareTree(sample: String, doc: LoweredDocument, report: Report) {
+    SourceText source = SourceText.from(doc.froglet ?? "", doc.source.filePath);
+    SyntaxTree reference = SyntaxTree.parse(source);
+    SyntaxTree? direct = coreSyntax(doc, source);
+    report.check("clean " + sample, "true", str(doc.isClean() && reference.diagnostics.length == 0));
+    report.check("direct " + sample, dumpTree(reference.root, reference.diagnostics),
+        if (direct == null) "deferred" else dumpTree(direct.root, direct.diagnostics));
+    report.check("changed source " + sample, "true", str(coreSyntax(doc, source.append(" ")) == null));
+}
+
+/// A literal keyword leaves no unconsumed token. Test the same operation calls as the bytecode cases.
+fun checkCall(folder: String, call: String, sample: String, accepted: Bool, report: Report) {
+    String grammar = "language operation { start = File }\ntokens { keywords \"x\" }\nrules { File = \"x\" EOF }\nlower { File = " + call + " }\n";
+    FgramReading reading = readFgram(grammar, folder + "/grammar.fgram", folder, [".x"]);
+    LanguageDeclaration? language = reading.declaration;
+    if (language == null) {
+        report.check(sample, "a language", reading.message());
+        return;
+    }
+    LoweredDocument doc = lowerDocument(language, SourceText.from("x", folder + "/input.x"));
+    if (accepted) {
+        compareTree(sample, doc, report);
+    } else {
+        SourceText source = SourceText.from(doc.froglet ?? "", doc.source.filePath);
+        report.check("delegate " + sample, "true", str(doc.isClean() && coreSyntax(doc, source) == null));
+    }
+}
+
+fun checkDirect(root: String, cases: String, report: Report) {
+    for (one in readCases(readFile(cases + "/core.cases"))) {
+        if (one.sections.containsKey("tree")) { checkCall(cases, one.sections["call"], one.name, true, report); }
+    }
+    checkCall(cases, "\"var x = 1;\"", "literal declaration template", false, report);
+    for (call in ["core.variable(\"if\", value: 1)", "core.variable(\"x\")", "core.assign(\"a.b\", 1)",
+                  "core.assign(core.index(\"a\", 0), 1)", "core.assign(\"while\", 1)", "core.print(\"9lives\")",
+                  "core.variable(\"x\", core.String, 1)", "core.print(\"true\")", "core.print(\"a + b\")",
+                  "core.print(core.number(\"x\"))", "core.loop(core.true, core.print(core.text(\"x\")))"]) {
+        checkCall(cases, "core.module(" + call + ")", call, false, report);
+    }
     String examples = root + "/Examples/modular/";
-    for (sample in ["translate sums example.sums", "translate words example.words", "grammar-doc tally answer.tally", "division integer integer/example.calc", "division decimal decimal/example.calc", "division symbolic symbolic/example.calc"]) {
+    for (sample in ["translate sums example.sums", "translate words example.words", "grammar-doc tally answer.tally",
+                    "division integer integer/example.calc", "division decimal decimal/example.calc",
+                    "division symbolic symbolic/example.calc", "countdown count example.count"]) {
         List<String> fields = splitAt(sample, 32);
         String folder = examples + fields[0];
         String path = folder + "/" + fields[2];
         GrammarFile file = localGrammar(folder, fields[1] + ".fgram", [getExtension(path)]);
         LoweredDocument doc = lowerDocument(file.language as LanguageDeclaration, SourceText.from(readFile(path), path));
-        SourceText source = SourceText.from(doc.froglet ?? "", path);
-        SyntaxTree? direct = coreSyntax(doc, source);
         if (fields[1] == "decimal" || fields[1] == "symbolic") {
-            report.check("delegate " + sample, "true", str(doc.isClean() && direct == null));
+            SourceText source = SourceText.from(doc.froglet ?? "", path);
+            report.check("delegate " + sample, "true", str(doc.isClean() && coreSyntax(doc, source) == null));
             continue;
         }
-        SyntaxTree reference = SyntaxTree.parse(source);
-        report.check("direct " + sample, dumpTree(reference.root, []), if (direct == null) "deferred" else dumpTree(direct.root, []));
-        report.check("changed source " + sample, "true", str(coreSyntax(doc, source.append(" ")) == null));
+        compareTree(sample, doc, report);
+        if (fields[1] == "count") {
+            SourceText changed = SourceText.from((doc.froglet ?? "").replace("n > 0", "n < 0"), path);
+            report.check("changed comparison of equal length", "true", str(coreSyntax(doc, changed) == null));
+            List<String> terms = [];
+            for (i in 0..66) { terms.add("1"); }
+            LoweredDocument deep = lowerDocument(file.language as LanguageDeclaration, SourceText.from("let x = " + terms.join(" + ") + ";", path));
+            report.check("deep initializer defers", "true", str(deep.isClean() && coreSyntax(deep, SourceText.from(deep.froglet ?? "", path)) == null));
+        }
         if (fields[1] == "sums") {
             LoweredDocument large = lowerDocument(file.language as LanguageDeclaration, SourceText.from("show 9223372036854775808", path));
             SourceText text = SourceText.from(large.froglet ?? "", path);
@@ -506,7 +551,7 @@ fun main(): Int {
             }
         }
     }
-    if (only == "" || only == "direct") { checkDirect(root, report); }
+    if (only == "" || only == "direct") { checkDirect(root, folder, report); }
     if (only == "") {
         checkCore(readFile(folder + "/core.cases"), report);
         checkCaches(work, report);
