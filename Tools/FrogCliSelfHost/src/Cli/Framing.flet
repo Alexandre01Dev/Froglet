@@ -65,7 +65,7 @@ export fun readMessage(): String? {
 /// Writes one message, whole: writeText neither cuts a long text nor turns "\n" into "\r\n" on Windows, as
 /// print does.
 export fun writeMessage(json: String) {
-    cli.writeText("Content-Length: " + str(toUtf8(json).length) + "\r\n\r\n" + json);
+    cli.writeText("Content-Length: " + str(json.utf8Length) + "\r\n\r\n" + json);
 }
 
 /// Whether a short message has `value` under `key` ("method": "exit"), read without parsing the JSON. A string value in JSON

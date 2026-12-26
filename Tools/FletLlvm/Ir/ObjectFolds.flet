@@ -48,7 +48,7 @@ class ObjectFold {
         if (c.id != this.owner || c.isAbstract || c.isInterface ||
             c.isStruct || c.isError || c.baseClassId >= 0 || c.methods.length != 0 ||
             c.fields.length < 1 || c.fields.length > 4 || c.constructors.length != 1 ||
-            c.unnamedConstructor == null || toUtf8(c.name).length >= 255 ||
+            c.unnamedConstructor == null || c.name.utf8Length >= 255 ||
             this.kinds.declaredFact(c.name) != 9 + 64 * (c.id + 1)) { return false; }
         var ctor = c.constructors[0];
         Int f = ctor.functionId;
