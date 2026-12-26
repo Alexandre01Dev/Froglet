@@ -3341,6 +3341,13 @@ class FullWriter {
                             !this.limitedBody && !this.projected && iteration < 0 && view < 0 && this.tryIps.length == 0) {
                         this.boundedTraversal(flow, ip, end);
                     }
+                    // Only the fallthrough tries the block copy. Its scalar back edge stays unchanged.
+                    if (depth == 0 && this.module.directMemoryState && this.refs == null &&
+                            ip + 20 < end && this.module.ops[ip + 19] == 31 && this.module.operands[ip + 19] == ip &&
+                            iteration < 0 && view < 0 && !this.projected && !this.limitedBody &&
+                            this.function >= 0 && facts != null && this.reverseByteLoop(ip)) {
+                        this.copyBytesBackwards(ip);
+                    }
                     this.toPlaces(ip);
                     this.line("br label %${this.labelOf(ip)}");
                 }
@@ -4154,6 +4161,100 @@ class FullWriter {
         this.line("br i1 ${this.op("icmp eq i64 ${offset}, 4")}, label %${retry}, label %${found}");
         this.label(found);
         this.finishIntLoop(after, retry);
+    }
+
+    /// while (i < limit) { j -= 1; dst[i] = src[j]; i += 1; }
+    /// The reference must be virtual: creating a real one can fail.
+    fun reverseByteLoop(h: Int): Bool {
+        Module m = this.module;
+        // GetIndex marks possible bytes with 2. CreateIndexReference only
+        // marks known whole values with 1; both layouts still need testing.
+        if (this.checks() || meetsOthers(m) || this.tryIps.length != 0 || !this.runs(h + 20) ||
+                this.flagAt(h + 3) != 0 || this.flagAt(h + 13) != 2 || this.flagAt(h + 10) != 0 ||
+                (this.refSites.get(h + 10 - this.base) ?? -1) != h + 14 - this.base ||
+                !this.intLiteral(h + 5, 1) || !this.intLiteral(h + 16, 1)) { return false; }
+        List<Int> a = m.operands;
+        Int i = a[h];
+        Int limit = a[h + 1];
+        Int j = a[h + 4];
+        Int dst = a[h + 8];
+        Int src = a[h + 11];
+        if (i == j || i == limit || j == limit || dst == src ||
+                !this.isPlainLocal(dst) || !this.isPlainLocal(src)) { return false; }
+        for (k in [i, j, limit]) {
+            if (k == src || k == dst || !this.plainIntWord(k) || (k != limit && this.borrowedParam[k])) { return false; }
+        }
+        List<Int> code = [3, 3, 26, 32, 3, 0, 18, 4, 3, 3, 9, 3, 3, 43, 12, 3, 0, 17, 4, 31];
+        List<Int> args = [i, limit, 0, h + 20, j, a[h + 5], 0, j, dst, i, 0, src, j, 0, 0, i, a[h + 16], 0, i, h];
+        for (k in 0..code.length) {
+            Int p = h + k;
+            if (m.ops[p] != code[k] || a[p] != args[k] || m.operands2[p] != 0 ||
+                    !this.runs(p) || m.given.containsKey(p) || this.entries[p - this.base] != (if (k == 0) 1 else 0)) { return false; }
+            if (k == 2 || k == 3 || k == 10 || k == 19) { continue; }
+            if (this.kindAt(p) != (if (k == 8 || k == 11) 5 else 2)) { return false; }
+        }
+        return true;
+    }
+
+    fun copyBytesBackwards(h: Int) {
+        List<Int> a = this.module.operands;
+        String x = this.loadLocal(a[h], 2).bits;
+        String n = this.loadLocal(a[h + 1], 2).bits;
+        String retry = this.freshLabel("reverse_scalar");
+        String check = this.freshLabel("reverse_check");
+        // The subtraction may wrap before we know that 0 <= x < n.
+        String span = this.op("sub i64 ${n}, ${x}");
+        String forward = this.both(this.op("icmp sge i64 ${x}, 0"), this.op("icmp slt i64 ${x}, ${n}"));
+        this.likely(this.both(forward, this.op("icmp uge i64 ${span}, 16")), check, retry);
+        this.label(check);
+        String y = this.loadLocal(a[h + 4], 2).bits;
+        String dst = this.cell(this.loadLocal(a[h + 8], 5));
+        String src = this.cell(this.loadLocal(a[h + 11], 5));
+        String dn = this.op("load i64, ptr ${this.at(dst, 8)}${memoryNote(5)}");
+        String sn = this.op("load i64, ptr ${this.at(src, 8)}${memoryNote(5)}");
+        // Both entire ranges must fit before the first write. Negative indices
+        // count from the end; the original loop also owns every partial failure.
+        String fits = this.both(this.op("icmp ule i64 ${n}, ${dn}"), this.op("icmp ule i64 ${y}, ${sn}"));
+        String valid = this.both(fits, this.op("icmp ule i64 ${span}, ${y}"));
+        this.readsMemoryState = true;
+        String free = this.op("icmp eq i8 ${this.op("load i8, ptr @froglet_oom_catchable")}, 0");
+        String distinct = this.op("icmp ne ptr ${dst}, ${src}");
+        String layouts = this.freshLabel("reverse_layouts");
+        this.likely(this.both(valid, this.both(free, distinct)), layouts, retry);
+        this.label(layouts);
+        this.requireBytes(src, retry);
+        this.requireBytes(dst, retry);
+        String from = this.op("load ptr, ptr ${this.at(src, 24)}${memoryNote(6)}");
+        String to = this.op("load ptr, ptr ${this.at(dst, 24)}${memoryNote(6)}");
+        String low = this.op("sub nuw nsw i64 ${y}, ${span}");
+        String first = this.elementAt(from, low, 3);
+        String out = this.elementAt(to, x, 3);
+        String before = this.op("icmp ule ptr ${this.elementAt(from, y, 3)}, ${out}");
+        String after = this.op("icmp ule ptr ${this.elementAt(to, n, 3)}, ${first}");
+        String last = this.op("sub nuw nsw i64 ${span}, 16");
+        String start = this.block;
+        String loop = this.freshLabel("reverse_bytes");
+        String done = this.freshLabel("reverse_done");
+        this.likely(this.op("or i1 ${before}, ${after}"), loop, retry);
+        this.label(loop);
+        // The last full block can overlap the preceding one: the two stores
+        // agree on every common byte because the input and output are disjoint.
+        String next = this.fresh();
+        String i = this.op("phi i64 [ 0, %${start} ], [ ${next}, %${loop} ]");
+        String j = this.op("sub nuw nsw i64 ${last}, ${i}");
+        String v = this.op("load <16 x i8>, ptr ${this.elementAt(first, j, 3)}, align 1${memoryNote(7)}");
+        String order = "<i32 15, i32 14, i32 13, i32 12, i32 11, i32 10, i32 9, i32 8, i32 7, i32 6, i32 5, i32 4, i32 3, i32 2, i32 1, i32 0>";
+        String reversed = this.op("shufflevector <16 x i8> ${v}, <16 x i8> poison, <16 x i32> ${order}");
+        this.line("store <16 x i8> ${reversed}, ptr ${this.elementAt(out, i, 3)}, align 1${memoryNote(7)}");
+        String step = this.op("add nuw nsw i64 ${i}, 16");
+        String whole = this.op("icmp ult i64 ${step}, ${last}");
+        this.line("${next} = select i1 ${whole}, i64 ${step}, i64 ${last}");
+        this.line("br i1 ${this.op("icmp eq i64 ${i}, ${last}")}, label %${done}, label %${loop}");
+        this.label(done);
+        this.moveVersion(dst, span);
+        this.setLocal(a[h + 4], this.intEntry(low));
+        this.setLocal(a[h], this.intEntry(n));
+        this.finishIntLoop(h + 20, retry);
     }
 
     /// Keep a read and its matching write together even if storage overlaps.
