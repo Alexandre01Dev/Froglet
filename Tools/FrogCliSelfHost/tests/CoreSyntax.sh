@@ -22,6 +22,12 @@ for path in translate/example.sums translate/example.words grammar-doc/answer.ta
     compare_bytecode "$examples/$path"
 done
 compare_bytecode "$types/example.shapes"
+handlers="$root/Tools/FletSelfHost/tests/grammar_pieces/handlers"
+compare_bytecode "$handlers/example.guard"
+FROG_CORE_TREE=1 "$frog" build --target web --no-cache -o "$work/handlers" "$handlers/example.guard" > /dev/null
+node "$root/Tools/FletSelfHost/tests/shortcuts_web.mjs" "$work/handlers/handlers.js" > "$work/handlers.txt"
+diff -u <(printf '0\n2\n4\nincomplete\ndone\n') "$work/handlers.txt"
+echo "ok   range, throw, catch and finally"
 FROG_CORE_TREE=1 "$frog" build --target web --no-cache -o "$work/shapes" "$types/example.shapes" > /dev/null
 node "$root/Tools/FletSelfHost/tests/shortcuts_web.mjs" "$work/shapes/shapes.js" > "$work/shapes.txt"
 diff -u <(printf '3\n4\n') "$work/shapes.txt"
@@ -60,3 +66,6 @@ cp "$types"/{project.pad,shapes.fgram} "$work/types/"
 check_error "$work/types/bad.shapes" 'point Point x y make p Point x 3 y 4 show p missing'
 check_error "$work/types/bad.shapes" 'point Point x y shape Shape Empty At Point make p Point x 3 y 4 wrap s Shape Missing p'
 check_error "$work/types/bad.shapes" 'point Point return y'
+mkdir -p "$work/guard"
+cp "$handlers"/{project.pad,guard.fgram} "$work/guard/"
+check_error "$work/guard/bad.guard" 'attempt i until 6 by 2 fail missing catch if finally done'

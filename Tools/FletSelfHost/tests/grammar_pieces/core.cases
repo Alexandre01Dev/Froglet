@@ -16,6 +16,7 @@ print(a);
 fun twice(n: Int): Int { return n * 2; }
 twice(4);
 %%% case a function without a type, named, a parameter with a value
+%%% tree
 %%% call core.module(core.function("say", parameters: core.parameter("a", core.String), parameters: core.parameter("b", core.Int, 1), body: core.print("a"), body: core.print("b"), body: core.return()), core.evaluate(core.call("say", core.named("b", 3), core.named("a", core.text("x")))))
 %%% same
 fun say(a: String, b: Int = 1) { print(a); print(b); return; }
@@ -86,6 +87,7 @@ var k = "one";
 var a: Map<String, Int> = {(k): 1, "two": 2}; a = Map<String, Int>();
 for (name, n in a) { print(n); }
 %%% case forRange, with and without step
+%%% tree
 %%% call core.module(core.forRange("i", 0, 3, body: core.print("i")), core.forRange("i", 0, 9, 3, core.print("i")))
 %%% same
 for (i in 0..3) { print(i); }
@@ -108,12 +110,14 @@ var a: Any = 3;
 match (a) { Int n => { print(n + 1); }, _ => { print((a as? String) ?? "no"); } }
 print(a is Int); print(a as Int);
 %%% case throw, error, tryCatch, tryFinally
+%%% tree
 %%% call core.module(core.tryCatch(core.throw(core.error(core.text("Input"), core.text("bad"))), "e", core.print(core.member("e", "message")), core.print(1)), core.tryCatch(core.print(2), "e", core.print(3)), core.tryFinally(core.print(4), core.print(5)))
 %%% same
 try { throw Error("Input", "bad"); } catch (e) { print(e.message); } finally { print(1); }
 try { print(2); } catch (e) { print(3); }
 try { print(4); } finally { print(5); }
 %%% case defer
+%%% tree
 %%% call core.module(core.function("f", body: core.defer(core.call("print", 1)), body: core.print(2)), core.evaluate(core.call("f")))
 %%% same
 fun f() { defer print(1); print(2); }

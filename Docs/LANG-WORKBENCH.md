@@ -584,8 +584,11 @@ and operations defined in terms of it:
   `number`, `true`, `false`, `negate`, `add`, `subtract`, `multiply`, `divide` and `remainder`.
 - `equal`, `different`, `less`, `lessOrEqual`, `greater`, `greaterOrEqual`, `and`, `or` and `not`.
 - `branch` with or without an alternative, `choose` for conditional values, `loop` (while),
-  `breakLoop` and `continueLoop`.
+  `forEach`, `forEntry`, `forRange` (with or without a step), `breakLoop` and `continueLoop`.
   The targets of `assign`, `addTo`, `subtractFrom`, `multiplyBy` and `divideBy` must be plain names.
+- `text` for a literal or captured token, `textOf`, `error`, `throw`, `tryCatch`, `tryFinally`,
+  `defer`, `succeed` and `fail`. The [handler example](../Tools/FletSelfHost/tests/grammar_pieces/handlers/example.guard)
+  prints `0`, `2`, `4`, catches `incomplete` and prints `done` on exit.
 
 The [shapes test grammar](../Tools/FletSelfHost/tests/grammar_pieces/types/shapes.fgram) builds a
 `Point` with named fields, wraps it in `Shape.At(p)` and prints its coordinates. As in the parser,

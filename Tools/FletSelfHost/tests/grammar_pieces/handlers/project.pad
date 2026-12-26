@@ -1,0 +1,4 @@
+project handlers {
+    include std
+    languages { guard = "guard.fgram" }
+}

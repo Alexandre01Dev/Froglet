@@ -1,0 +1,17 @@
+language guard { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "attempt" "until" "by" "fail" "catch" "finally"
+    token NAME = /[a-zA-Z_][a-zA-Z_0-9]*/
+    token NUMBER = /[0-9]+/
+}
+rules {
+    File = "attempt" item:NAME "until" limit:NUMBER "by" stride:NUMBER
+           "fail" reason:NAME "catch" problem:NAME "finally" done:NAME EOF
+}
+lower {
+    File = core.module(core.tryCatch(core.statements(
+        core.forRange(item, 0, limit, stride, core.print(core.textOf(item))),
+        core.throw(core.error(core.text("Input"), core.text(reason)))),
+        problem, core.print(core.member(problem, "message")), core.print(core.text(done))))
+}

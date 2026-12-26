@@ -498,6 +498,11 @@ fun checkDirect(root: String, cases: String, report: Report) {
         if (one.sections.containsKey("tree")) { checkCall(cases, one.sections["call"], one.name, true, report); }
     }
     checkCall(cases, "\"var x = 1;\"", "literal declaration template", false, report);
+    checkCall(cases, "core.module(core.forEach(\"v\", \"values\", core.print(\"v\")), core.forEntry(\"k\", \"v\", \"items\", core.print(\"k\"), core.print(\"v\")))", "iteration names and separators", true, report);
+    checkCall(cases, "core.module(core.tryFinally(core.tryCatch(core.throw(\"e\"), \"caught\", core.throw(\"caught\")), core.print(1)))", "nested handlers", true, report);
+    checkCall(cases, "core.module(core.print(core.succeed(1)), core.print(core.fail(core.text(\"bad\\n🐸\\\"\"))))", "result values and escaped text", true, report);
+    checkCall(cases, "core.module(core.tryCatch(core.print(1), \"if\", core.print(2)))", "invalid catch name", false, report);
+    checkCall(cases, "core.module(core.forRange(\"i\", 0, \"await\", 2, core.print(1)))", "ambiguous range limit", false, report);
     checkCall(cases, "core.module(core.function(\"say\", parameters: core.parameter(\"a\", core.Int), parameters: core.parameter(\"b\", core.Int, 1), body: core.print(\"a\"), body: core.return()), core.evaluate(core.call(\"say\", core.named(\"b\", 3), core.named(\"a\", 2))))", "optional and named arguments", true, report);
     checkCall(cases, "core.module(core.print(core.call(\"await\", 1)))", "contextual await call", false, report);
     checkCall(cases, "core.module(core.record(\"Empty\"), core.enum(\"Nothing\"), core.print(core.new(core.typeNamed(\"Empty\"))))",
@@ -521,8 +526,16 @@ fun checkDirect(root: String, cases: String, report: Report) {
                   "core.print(core.new(core.typeNamed(\"await\"), 1))", "core.print(core.makeVariant(\"E\", \"if\"))",
                   "core.print(core.copyWith(\"move\", core.fieldValue(\"x\", 1)))", "core.print(core.member(\"p\", \"x.y\"))",
                   "core.print(core.copyWith(\"p\", core.field(\"x\", core.Int)))", "core.assign(core.member(\"p\", \"x\"), 1)",
-                  "core.print(core.number(\"x\"))", "core.loop(core.true, core.print(core.text(\"x\")))"]) {
+                  "core.print(core.number(\"x\"))", "core.forEntry(\"k\", \"if\", \"m\", core.print(1))"]) {
         checkCall(cases, "core.module(" + call + ")", call, false, report);
+    }
+    String handlers = cases + "/handlers";
+    GrammarFile guard = localGrammar(handlers, "guard.fgram", [".guard"]);
+    String guarded = handlers + "/example.guard";
+    if (guard.language == null) { report.check("handler grammar", "valid", guard.problem); }
+    else {
+        compareTree("range and handlers with captured names", lowerDocument(guard.language as LanguageDeclaration,
+            SourceText.from(readFile(guarded), guarded)), report);
     }
     String shapes = cases + "/types";
     GrammarFile grammar = localGrammar(shapes, "shapes.fgram", [".shapes"]);
