@@ -3,6 +3,7 @@ import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.WorkbenchLexer.{WorkbenchLexer, LexedDocument};
 import Workbench.WorkbenchParser.{WorkbenchParser, CstNode};
 import Workbench.CompiledGrammar.{CompiledGrammar};
+import Workbench.TokenAutomaton.{TokenAutomaton};
 import Workbench.FlatTree.{FlatTree, parseFast};
 import Workbench.FlatDocument.{expandTree};
 import Workbench.WorkbenchBinder.{WorkbenchBinder, WorkbenchBinding};
@@ -16,12 +17,39 @@ import Text.FletSourceMap.{FletSourceMap};
 import Host.FileSystem.{combine, getDirectoryName, getFileNameWithoutExtension, getFullPath};
 import Host.Files.{environmentVariable};
 
+// Catalog returns the same declaration until a source of the grammar changes. Keep
+// only two readers, so alternating languages share warm tables without retaining
+// every grammar ever edited. A reader never holds a source document.
+CompiledGrammar? recent = null;
+CompiledGrammar? previous = null;
+var readerDepth = 0;
+var readerFrames = 0;
+var readerStates = 0;
+
+export fun sourceTables(language: LanguageDeclaration): CompiledGrammar {
+    if (readerDepth != WorkbenchParser.maximumDepth || readerFrames != WorkbenchParser.maximumFrames ||
+        readerStates != TokenAutomaton.maximumStates) {
+        recent = null;
+        previous = null;
+        readerDepth = WorkbenchParser.maximumDepth;
+        readerFrames = WorkbenchParser.maximumFrames;
+        readerStates = TokenAutomaton.maximumStates;
+    }
+    CompiledGrammar? current = recent;
+    if (current != null && current.language == language) { return current; }
+    CompiledGrammar? other = previous;
+    CompiledGrammar made = if (other != null && other.language == language) other else CompiledGrammar(language, readerDepth, readerFrames);
+    previous = current;
+    recent = made;
+    return made;
+}
+
 /// Only real source documents opt into the experiment. Template validation and translation
 /// checks retain the independent workbench reader.
 export fun lowerSourceDocument(language: LanguageDeclaration, source: SourceText, names: FletFreshNames? = null, folder: String? = null): LoweredDocument {
     CompiledGrammar? grammar = null;
     if (language.dataFormat == null && environmentVariable("FROG_FGRAM_TABLES") == "1") {
-        grammar = CompiledGrammar(language, WorkbenchParser.maximumDepth, WorkbenchParser.maximumFrames);
+        grammar = sourceTables(language);
     }
     return lowerDocument(language, source, names, folder, grammar);
 }

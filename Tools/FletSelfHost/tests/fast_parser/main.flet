@@ -8,6 +8,7 @@ import Text.TextSpan.{TextSpan};
 import Workbench.Catalog.{localGrammar, GrammarFile};
 import Workbench.CompiledGrammar.{CompiledGrammar};
 import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.Engine.{sourceTables};
 import Workbench.FastLexer.{FastTokens, lexFast};
 import Workbench.FastParser.{FastParser};
 import Workbench.FlatTree.{FlatTree, parseFast};
@@ -171,6 +172,16 @@ fun main(): Int {
     proof.run(shallow, "depth guard", copies("if x: ", 10) + "say x;" + copies(" end", 10), true, true);
 
     CompiledGrammar guess = compiled(folder, "guess.fgram", ".x");
+    CompiledGrammar warm = sourceTables(dummy.language);
+    proof.run(warm, "first document", "say x;", true);
+    proof.run(sourceTables(guess.language), "another language", "! x; y; !", true);
+    proof.check("alternating languages reuse tables", if (sourceTables(dummy.language) == warm) "" else "recompiled");
+    proof.run(sourceTables(dummy.language), "refusal on warm tables", "say x; end", false);
+    proof.run(sourceTables(dummy.language), "after a refusal", "say y;", true);
+    LanguageDeclaration replacement = compiled(folder, "dummy.fgram", ".changed").language;
+    proof.check("same id with a new declaration", if (sourceTables(replacement) != warm) "" else "reused stale tables");
+    sourceTables(guess.language);
+    proof.check("bounded table retention", if (sourceTables(dummy.language) != warm) "" else "expected eviction");
     proof.run(guess, "items", "! x; y; !", true);
     proof.run(guess, "recovery", "! x y; !", false, true, "FLW1002 4+1 unexpected 'y'; expected SEMI");
     proof.run(guess, "recovery in a discarded alternative", "! x ?", true, true);
@@ -203,7 +214,9 @@ fun main(): Int {
     proof.run(froglet, "mode depth guard", copies("\"\${", WorkbenchLexer.maximumModeDepth), false);
 
     Int depth = WorkbenchParser.maximumDepth;
+    CompiledGrammar full = sourceTables(dummy.language);
     WorkbenchParser.maximumDepth = 16;
+    proof.check("changed reader limits", if (sourceTables(dummy.language) != full) "" else "reused stale limits");
     proof.run(compiled(folder, "loop.fgram", ".x"), "recursion through EOF", "", false, true);
     WorkbenchParser.maximumDepth = depth;
 
