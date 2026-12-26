@@ -17,6 +17,9 @@ import Workbench.LoweredDocument.{LoweredDocument};
 
 export class KernelLanguage {
     var code: String = "";
+    var grammarPath: String = "";
+    var grammarText: String = "";
+    var sourceText: String = "";
 
     fun lower(path: String, manifest: String, settings: String, owner: String, ownerText: String): String {
         String? root = getDirectoryName(manifest);
@@ -67,6 +70,9 @@ export class KernelLanguage {
         if (!document.isClean()) {
             return route + ": " + (if (document.diagnostics.length == 0) "kernel lowering failed" else document.diagnostics[0].message);
         }
+        this.grammarPath = grammar;
+        this.grammarText = text;
+        this.sourceText = raw;
         this.code = document.froglet as String;
         return "";
     }

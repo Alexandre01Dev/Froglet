@@ -1,0 +1,32 @@
+// Optional host policy for API 1 kernels in the restricted bytecode machine.
+// Never record the host's list in a project cache or accept it from a manifest.
+import Cli.Sha256.{sha256OfTexts};
+import Extensions.PackageCode.{PackageCodeCall};
+import Host.Chars.{codeUnitsOf};
+import Workbench.TextTools.{splitAt};
+import std.env as env;
+
+export fun kernelPins(): String? {
+    try { return env.get("FROG_KERNEL_PINS"); }
+    catch (error: Error) { return ""; }
+}
+
+export fun kernelPinProblem(pins: String, call: PackageCodeCall, path: String, raw: String, code: String, grammarPath: String, grammarText: String): String {
+    List<String> fields = ["frog-kernel-vm/1", call.text, call.fileName, call.function,
+        call.manifestPath, call.grantManifestText, call.grammarPath, call.ownerGrammarText,
+        call.module, path, raw, grammarPath, grammarText, code];
+    for (field in call.grammarPieces) { fields.add(field); }
+    String digest = sha256OfTexts(fields);
+    if (pins == "review") { return "kernel review: sha256:" + digest + " (execution refused)"; }
+    String invalid = "FROG_KERNEL_PINS expects 1 to 64 comma-separated SHA-256 digests in lowercase hex";
+    if (pins.length < 64 || pins.length > 64 * 65 - 1 || (pins.length + 1) % 65 != 0) { return invalid; }
+    Bool found = false;
+    for (pin in splitAt(pins, 44)) {
+        if (pin.length != 64) { return invalid; }
+        for (c in codeUnitsOf(pin)) {
+            if (!(c >= 48 && c <= 57) && !(c >= 97 && c <= 102)) { return invalid; }
+        }
+        if (pin == digest) { found = true; }
+    }
+    return if (found) "" else "kernel content is not approved by the host; review with FROG_KERNEL_PINS=review";
+}

@@ -22,6 +22,8 @@ export class PackageCodeCall {
     /// editor they can be different from the contents of the files on disk.
     var ownerGrammarText: String = "";
     var grantManifestText: String = "";
+    /// Ordered triples: kind, path and effective text of each included grammar.
+    var grammarPieces: List<String> = [];
 }
 
 /// `allowsLoweringCode(permissions)` tests the project's explicit lowering-code grant.
