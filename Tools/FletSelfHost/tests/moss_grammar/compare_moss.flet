@@ -218,6 +218,7 @@ fun recovery(text: String, count: Int, keep: Bool, tentative: Int = -1) {
     SourceText source = SourceText.from(text, "recovery.moss");
     MossDiagnosticBag expected = MossDiagnosticBag();
     MossFile before = mossParse(source, expected);
+    if (count > 0 && readMossGrammar(source) != null) { throw Error("Recovery", "expected a clean-read refusal: " + text); }
     MossDiagnosticBag direct = MossDiagnosticBag();
     MossFile? after = readMossGrammar(source, direct);
     if (expected.count() != count || (after != null) != keep) { throw Error("Recovery", text + ": ${expected.count()} errors, recovered ${after != null}"); }
@@ -256,9 +257,35 @@ fun recoveryCases() {
     recovery("style x { width: ; color: 1) }", 2, false);
     recovery("style x { width: ; when in row(a b) {} height: 1 }", 2, false);
     recovery("style x { " + "width 1px; ".repeat(6) + "opacity: .5 }", 6, false, 5);
-    recovery("style x { width: -" + "9".repeat(310) + "pt }", 2, false);
-    recovery("style x { width: 🌱? }", 2, false);
     recovery("style x { width: 1) }", 1, false);
+}
+
+fun badValues() {
+    String huge = "9".repeat(310);
+    recovery("style x { width: -" + huge + "pt }", 2, true);
+    recovery("style x { width: 🌱? }", 2, true);
+    // Replace a primary at different depths. The entire declaration is lost,
+    // including any valid prefix; the siblings on either side must survive.
+    for (prefix in ["", "2px ", "1 + ", "1 * -", "1,\n", "f(1, ", "(1 + "]) {
+        String start = "style x { color: #abc; width: " + prefix;
+        String end = (if (prefix.contains("(")) ")" else "") + "; height: -2px } style y {}";
+        recovery(start + "2px" + end, 0, true);
+        recovery(start + "🌱!💧" + end, 3, true);
+        recovery(start + huge + "px" + end, 1, true);
+    }
+    // Lexer errors precede syntax errors, even in a discarded suffix.
+    recovery("style x { a: ; b: /**/?! 3pt ?; c: #zz; d: 💧\r\n opacity: .8 }", 7, true);
+    recovery("tokens { x: ?" + huge + "pt; y: #zz-" + huge + "%; z: 1pt-" + huge + " }", 7, true);
+    recovery("style x { width: ?-" + huge + "px; opacity: .8 }", 2, true);
+    recovery("style x { width: ?(1; 2\n 3) !; height: 1px }", 2, true);
+    recovery("style x { :hover { width: 🌱! /* ignored ?", 5, true);
+    recovery("style x { width: 🌱!", 3, true);
+    // Count retries by broken declaration, independent of the run length.
+    recovery("style x { " + "width: ?🌱; ".repeat(4) + "height: 1px }", 8, true);
+    recovery("style x { " + "width: ?🌱; ".repeat(5) + "height: 1px }", 10, false);
+    // A group expects a closing parenthesis here, and a header expects a name.
+    recovery("style x { width: (1 ??); height: 2px }", 3, false, 2);
+    recovery("style 🌱? { width: 1px } style y {}", 3, false, 2);
 }
 
 fun treeRefusals(language: LanguageDeclaration) {
@@ -321,7 +348,7 @@ fun numericRange(proof: Proof) {
     List<String> overflows = ["9".repeat(310) + "px", "-" + "9".repeat(310) + "%", "9".repeat(309),
                              large + "em", "0".repeat(400) + "2" + "0".repeat(308) + ".0s", large, "-" + large + ".0%"];
     for (number in overflows) {
-        proof.compare(SourceText.from("style x { width: " + number + " }", "overflow.moss"), "LF1006", false);
+        proof.compare(SourceText.from("style x { width: " + number + " }", "overflow.moss"), "LF1006", true);
     }
     List<String> accepted = ["0".repeat(400) + "1px", edge + "7" + "0".repeat(292), "9".repeat(308) + ".99%", "-.5em",
                             finite, "-" + finite + "px", "0".repeat(310) + "1.5%", tiny + "2", "-" + tiny + "3em"];
@@ -381,6 +408,7 @@ fun main(): Int {
     if (proof.failures != 0 || files == 0 || accepted == 0 || refused == 0) { return 1; }
     numericRange(proof);
     recoveryCases();
+    badValues();
     treeRefusals(language);
     editor(language);
     palette();
