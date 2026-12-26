@@ -179,8 +179,11 @@ export fun isFunctionKind(kind: DeclarationKind): Bool {
 
 /// The functions of one name that `d` is one of, `d` alone when it is no function: those of the same type, or of the file.
 export fun overloadsOf(d: Declaration, declarations: List<Declaration>): List<Declaration> {
-    List<Declaration> found = [];
-    if (isFunctionKind(d.kind) && declarations.contains(d)) {
+    if (!isFunctionKind(d.kind)) {
+        return [d];
+    }
+    if (declarations.contains(d)) {
+        List<Declaration> found = [];
         for (other in declarations) {
             if (other.name == d.name && isFunctionKind(other.kind)) {
                 found.add(other);
@@ -189,7 +192,7 @@ export fun overloadsOf(d: Declaration, declarations: List<Declaration>): List<De
         return found;
     }
     for (owner in declarations) {
-        if (owner.children.contains(d) && isFunctionKind(d.kind)) {
+        if (owner.children.contains(d)) {
             return overloadsOf(d, owner.children);
         }
     }
@@ -872,24 +875,77 @@ fun nameAmong(nodes: List<SyntaxNode>, offset: Int): SyntaxToken? {
     return null;
 }
 
+/// The syntax at a name, when unambiguous. In `step(dt: dt)` only the first `dt` names an argument.
+export class NameOccurrence {
+    var span: TextSpan;
+    var node: SyntaxNode?;
+    var local: Declaration? = null;
+
+    init(span: TextSpan, node: SyntaxNode?) {
+        this.span = span;
+        this.node = node;
+    }
+}
+
 /// Every place a tree names `name` (ReferenceFinder.FindByName): uses, declarations and type names, in order.
-export fun spansNamed(root: SyntaxNode, name: String): List<TextSpan> {
-    List<TextSpan> spans = [];
+export fun occurrencesNamed(tree: SyntaxTree, name: String, declarations: List<Declaration>): List<NameOccurrence> {
+    List<NameOccurrence> spans = [];
     if (name.length == 0) {
         return spans;
     }
-    Set<Int> seen = Set<Int>();
-    for (node in root.descendantsAndSelf()) {
+    Map<Int, NameOccurrence> seen = {};
+    Bool complete = tree.diagnostics.length == 0;
+    var hasParameter = false;
+    for (node in tree.root.descendantsAndSelf()) {
         SyntaxToken? token = nameTokenOf(node);
         for (one in if (token == null) otherNameTokens(node) else [token]) {
-            if (one.text == name && !seen.contains(one.span().start)) {
-                seen.add(one.span().start);
-                spans.add(one.span());
+            if (one.text != name) {
+                continue;
+            }
+            NameOccurrence? earlier = seen.get(one.position);
+            if (earlier != null) {
+                earlier.node = null;
+                continue;
+            }
+            NameOccurrence occurrence = NameOccurrence(one.span(), if (complete) node else null);
+            seen[one.position] = occurrence;
+            spans.add(occurrence);
+            hasParameter = hasParameter || node is ParameterSyntax;
+        }
+    }
+    spans.sort(fun(a: NameOccurrence, b: NameOccurrence): Int => a.span.start - b.span.start);
+    if (complete && hasParameter && spans.length > 1) {
+        resolveParameters(spans, name, declarations);
+    }
+    return spans;
+}
+
+/// Match the sorted positions to their owners once. Check the declarations themselves: the enclosing exports of
+/// an extern block all start at the same place. Overlapping scopes still need the full search.
+fun resolveParameters(spans: List<NameOccurrence>, name: String, declarations: List<Declaration>) {
+    var end = -1;
+    for (d in declarations) {
+        if (d.fullSpan.start <= end || d.nameSpan.start < d.fullSpan.start || d.nameSpan.end() > d.fullSpan.end()) {
+            return;
+        }
+        end = d.fullSpan.end();
+    }
+    var i = 0;
+    for (one in spans) {
+        if (!(one.node is ParameterSyntax)) {
+            continue;
+        }
+        while (i < declarations.length && declarations[i].fullSpan.end() < one.span.start) {
+            i += 1;
+        }
+        if (i < declarations.length && declarations[i].fullSpan.start <= one.span.start) {
+            // Keep declarationFor's precedence for duplicate parameters, shadowing and members of a type.
+            Declaration? found = declarationFor([declarations[i]], name, one.span.start);
+            if (found != null && found.kind == DeclarationKind.Parameter) {
+                one.local = found;
             }
         }
     }
-    spans.sort(fun(a: TextSpan, b: TextSpan): Int => a.start - b.start);
-    return spans;
 }
 
 /// Why `name` cannot be a new name (ReferenceFinder.Validate), or null when it can.

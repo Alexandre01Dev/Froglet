@@ -21,7 +21,7 @@ import Foreign.ForeignUnit.{ForeignUnit};
 import Html.HtmlModule.{HtmlPageMember};
 import Cli.Install.{plural};
 import Cli.LspForeign.{wordIn};
-import Cli.LspSymbols.{Declaration, DeclarationKind, ModuleUse, overloadsOf, declarationFor, declarationText, identifierAt, isFunctionKind, isValueKind, nameTokenOf, pathTo, spansNamed, containsOffset};
+import Cli.LspSymbols.{Declaration, DeclarationKind, ModuleUse, NameOccurrence, overloadsOf, declarationFor, declarationText, identifierAt, isFunctionKind, isValueKind, nameTokenOf, pathTo, occurrencesNamed, containsOffset};
 import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, builtInTypes, declaredHover, hoverJson, isTypeKind, placeIn};
 import Cli.LspModules.{moduleNamed, modulesNamedBy};
 import Cli.LspReplacements.{TestModules, HeaderName, replacementHelp};
@@ -81,7 +81,7 @@ export fun targetAt(file: ParsedFile, offset: Int, workspace: LspWorkspace): Nam
 }
 
 /// What `name`, written at `span` in `file`, is.
-export fun targetOf(file: ParsedFile, name: String, span: TextSpan, workspace: LspWorkspace): NameTarget {
+export fun targetOf(file: ParsedFile, name: String, span: TextSpan, workspace: LspWorkspace, occurrence: NameOccurrence? = null): NameTarget {
     NameTarget target = NameTarget(name, span);
     for (behind in modulesNamedBy(file, workspace)) {
         if (!containsOffset(behind.named.span, span.start)) {
@@ -101,13 +101,17 @@ export fun targetOf(file: ParsedFile, name: String, span: TextSpan, workspace: L
         target.isUnknownMember = target.item == null;
         return target;
     }
-    NamedArgumentSyntax? argument = if (isBeforeColon(file.text, span.end())) argumentNamed(file, span.start) else null;
-    if (argument != null) {
-        target.item = parameterItem(file, argument, workspace);
-        target.isUnknownMember = target.item == null;
-        return target;
+    SyntaxNode? node = occurrence?.node;
+    if ((node == null || node is NamedArgumentSyntax) && isBeforeColon(file.text, span.end())) {
+        List<SyntaxNode> path = pathTo(file.tree.root, span.start);
+        NamedArgumentSyntax? argument = argumentNamed(path, span.start);
+        if (argument != null) {
+            target.item = parameterItem(file, argument, path, workspace);
+            target.isUnknownMember = target.item == null;
+            return target;
+        }
     }
-    Declaration? declared = declarationFor(file.declarations, name, span.start);
+    Declaration? declared = occurrence?.local ?? declarationFor(file.declarations, name, span.start);
     if (declared == null) {
         target.item = broughtName(file, name, workspace);
     } else if (declared.kind == DeclarationKind.Import) {
@@ -153,8 +157,8 @@ fun isBeforeColon(text: String, at: Int): Bool {
 }
 
 /// The argument whose name (`dt` in `step(dt: 0.5)`) starts at `start`.
-fun argumentNamed(file: ParsedFile, start: Int): NamedArgumentSyntax? {
-    for (node in pathTo(file.tree.root, start)) {
+fun argumentNamed(path: List<SyntaxNode>, start: Int): NamedArgumentSyntax? {
+    for (node in path) {
         if (node is NamedArgumentSyntax argument) {
             if (argument.nameToken.span().start == start) {
                 return argument;
@@ -165,11 +169,11 @@ fun argumentNamed(file: ParsedFile, start: Int): NamedArgumentSyntax? {
 }
 
 /// The parameter or the field a named argument gives.
-fun parameterItem(file: ParsedFile, argument: NamedArgumentSyntax, workspace: LspWorkspace): MemberItem? {
+fun parameterItem(file: ParsedFile, argument: NamedArgumentSyntax, path: List<SyntaxNode>, workspace: LspWorkspace): MemberItem? {
     String name = argument.nameToken.text;
     CallExpressionSyntax? around = null;
     String? copied = null;
-    for (node in pathTo(file.tree.root, argument.nameToken.span().start)) {
+    for (node in path) {
         if (node is CallExpressionSyntax call) {
             if (call.openParenthesisToken.span().start < argument.nameToken.span().start) {
                 around = call;
@@ -797,11 +801,11 @@ export fun usesOf(file: ParsedFile, target: NameTarget, files: List<String>, wor
         if (other == null || !other.text.contains(target.name)) {
             continue;
         }
-        for (span in spansNamed(other.tree.root, target.name)) {
-            NameTarget found = targetOf(other, target.name, span, workspace);
+        for (one in occurrencesNamed(other.tree, target.name, other.declarations)) {
+            NameTarget found = targetOf(other, target.name, one.span, workspace, one);
             String identity = identityOf(found, other);
             Bool same = if (identity == "" || wanted == "") found.isUnknownMember == member && (member || other == file) else identity == wanted;
-            ProjectHit? place = if (same) placeIn(other, span, true) else null;
+            ProjectHit? place = if (same) placeIn(other, one.span, true) else null;
             if (place != null && other.lowered == null) {
                 hits.add(place);
             } else if (place != null) {

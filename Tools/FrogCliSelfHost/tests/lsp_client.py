@@ -590,6 +590,7 @@ def run_checks(frog, repo, work):
     if c.passed != c.total and client.stderr:
         print("     server's standard error (last lines):\n       " + "\n       ".join(client.stderr[-15:]))
     check_modules(c, frog, work)
+    check_highlight_positions(c, frog, work)
     check_futures(c, frog, work)
     check_test_modules(c, frog, work)
     check_result_profile(c, frog, work)
@@ -853,6 +854,58 @@ class Program:
 
 def labels(items):
     return [item["label"] for item in items]
+
+
+def check_highlight_positions(c, frog, work):
+    """Highlights, references and rename must agree on every UTF-16 range, in source order."""
+    file = "main.flet"
+    externs = ('export extern "demo" {\r\n'
+               '    fun first(arg1: Int32): Int32\r\n'
+               '    fun second(arg1: Int32): Int32\r\n'
+               '    fun third(arg1: Int32): Int32\r\n'
+               '}\r\n'
+               'print("😀", first(arg1: second(arg1: 7)));\r\n')
+    program = Program(frog, work, "highlight positions", {file: externs})
+    uri = program.uri(file)
+
+    def positions(label, word, caret, occurrences):
+        text = program.texts[file]
+        ranges = [{"start": position_of(text, word, i), "end": position_of(text, word, i, len(word))} for i in occurrences]
+        highlights = program.ask("documentHighlight", file, word, caret, 1)
+        c.check("documentHighlight: " + label, highlights == [{"range": r} for r in ranges], highlights)
+        refs = program.ask("references", file, word, caret, 1, context={"includeDeclaration": True})
+        c.check("references: " + label, refs == [{"uri": uri, "range": r} for r in ranges], refs)
+        edits = program.ask("rename", file, word, caret, 1, newName="changed")
+        c.check("rename: " + label, edits == {"changes": {uri: [{"range": r, "newText": "changed"} for r in ranges]}}, edits)
+
+    try:
+        program.open(file)
+        positions("overlapping exports and an argument after an emoji", "arg1", 0, [0, 3])
+        positions("the inner call's argument", "arg1", 4, [1, 4])
+        positions("an unused parameter of the same name", "arg1", 2, [2])
+
+        program.edit(file, "fun take(value: Int): Int { return value; }\n"
+                           "fun take(value: Int, by: Int): Int { return value + by; }\n"
+                           "var value = 2;\n"
+                           "print(take(value: value), take(value: 3, by: 1));\n")
+        positions("a parameter of the first overload", "value", 1, [0, 1, 5])
+        positions("a named argument of the second overload", "value", 7, [2, 3, 7])
+        positions("the variable passed under its own name", "value", 6, [4, 6])
+        positions("the overload set", "take", 3, [0, 1, 2, 3])
+
+        program.edit(file, "fun show(value: Int): Int { for (value in [1]) { print(value); } return value; }\n"
+                           "record Box { value: Int }\n"
+                           "Box box = Box(value: 1);\n"
+                           "print(box with { value: show(value: box.value) });\n")
+        positions("a parameter shadowed by a loop binding", "value", 0, [0, 3, 7])
+        positions("a field in a record copy and a nested call", "value", 6, [4, 5, 6, 8])
+
+        since = program.edit(file, "fun take(value: Int): Int { return value; }\nprint(take(value: ")
+        errors = program.errors(file, since)
+        c.check("the unfinished call has diagnostics", bool(errors), errors)
+        positions("a call being typed", "value", 0, [0, 1, 2])
+    finally:
+        program.client.stop()
 
 
 def check_modules(c, frog, work):
