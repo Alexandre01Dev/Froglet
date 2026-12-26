@@ -202,6 +202,66 @@ trun uncertain "$c/uncertain" migrate
 check "an uncertain edition rewrite also refuses the alias change" has uncertain "no certain rewrite"
 check "no partial alias migration" same_tree "$work/uncertain.before" "$c/uncertain"
 
+# Both bounds are copied from the input. The included template supplies the range operator and a slice.
+project counting 'project counting {
+    include std
+    languages { count = "grammars/loops.fgram" }
+}
+' 'include std as io;
+include "two.count" as loops;
+io.print(loops.total());
+'
+mkdir -p "$c/counting/grammars"
+printf '0 2\n' > "$c/counting/two.count"
+printf 'language loops { start = File }\ninclude "count.fgram"\n' > "$c/counting/grammars/loops.fgram"
+cat > "$c/counting/grammars/count.fgram" <<'FGRAM'
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    token RANGE = /[0-9]+\.\.[0-9]+/
+    token NUMBER = /[0-9]+/
+}
+rules {
+    File = Bounds EOF / Copied EOF
+    Bounds = start:NUMBER n:NUMBER
+    Copied = r:RANGE
+}
+lower {
+    Copied = "export fun total(): Int { var s = 0; for (i in {r}) { s += i; }; return s; }"
+    Bounds = """
+        export fun total(): Int {
+            List<Int> xs = [1];
+            var sum = xs[:].length;
+            for (i in {start}..{n}) { sum += i; }
+            return sum;
+        }
+    """
+}
+FGRAM
+cp -R "$c/counting" "$work/counting.before"
+for mode in preview apply; do
+    if [ "$mode" = preview ]; then
+        trun "$mode" "$c/counting" migrate --check
+    else
+        trun "$mode" "$c/counting" migrate
+    fi
+    check "$mode: grammar migration refused" exits "$mode" 1
+    for form in range slice; do
+        check "$mode: locate the template emitting $form" has "$mode" \
+            "refused grammars/count.fgram:13 FLET1759: update the grammar template that emits shortcuts.$form for two.count:1."
+    done
+    check "$mode: no generated rewrite proposed" lacks "$mode" "Write '"
+    check "$mode: no partial migration" same_tree "$work/counting.before" "$c/counting"
+done
+
+# The same range spliced verbatim belongs to the input, even inside a template.
+printf '0..2\n' > "$c/counting/two.count"
+cp -R "$c/counting" "$work/spliced.before"
+trun spliced "$c/counting" migrate
+check "verbatim range: refused" exits spliced 1
+check "verbatim range: report the input" has spliced "two.count:1 FLET1759: '0..2' (shortcuts.range)"
+check "verbatim range: no template blamed" lacks spliced "update the grammar template"
+check "verbatim range: no files changed" same_tree "$work/spliced.before" "$c/counting"
+
 # An older edition keeps compiling and running, with one warning.
 fresh old
 trun old-check "$c/old" check --no-fix --warnings main.flet

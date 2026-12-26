@@ -415,11 +415,11 @@ export class WorkbenchLowerer {
         for (index in first..end) {
             TemplatePart part = template.parts[index];
             if (part is TextPart text) {
-                this.writeGlue(text.text, anchor);
+                this.writeGlue(text.text, anchor, template.literalLocation());
             } else if (part is SplicePart splice) {
                 this.renderSplice(splice, node, token, anchor);
             } else if (part is EachPart each) {
-                this.renderEach(each, node);
+                this.renderEach(each, node, template);
             } else if (part is JoinPart join) {
                 this.renderJoin(join, template, node, token);
             } else if (part is ModulePart module) {
@@ -463,12 +463,12 @@ export class WorkbenchLowerer {
         for (group in join.groups) {
             LoweredText captured = this.capture(null, Template(template.owner, group), node, token);
             if (captured.text.length > 0) {
-                this.writeGlue(if (any) join.separator else join.before, anchor);
+                this.writeGlue(if (any) join.separator else join.before, anchor, template.literalLocation());
                 this.writeCaptured(captured);
                 any = true;
             }
         }
-        this.writeGlue(if (any) join.after else join.empty ?? "", anchor);
+        this.writeGlue(if (any) join.after else join.empty ?? "", anchor, template.literalLocation());
         if (type != null) {
             this.writeGlue(")", anchor);
         }
@@ -529,7 +529,7 @@ export class WorkbenchLowerer {
         this.lowerSpliced(element, node);
     }
 
-    fun renderEach(each: EachPart, node: CstNode) {
+    fun renderEach(each: EachPart, node: CstNode, template: Template) {
         var any = false;
         for (element in WorkbenchLowerer.resolvePath(each.path, node)) {
             LoweredText captured = this.captureElement(element, node);
@@ -537,14 +537,14 @@ export class WorkbenchLowerer {
                 continue;
             }
             if (any) {
-                this.writeGlue(each.separator, this.spanOfElement(element));
+                this.writeGlue(each.separator, this.spanOfElement(element), template.literalLocation());
             }
             this.writeCaptured(captured);
             any = true;
         }
         String? empty = each.empty;
         if (!any && empty != null) {
-            this.writeGlue(empty, node.span);
+            this.writeGlue(empty, node.span, template.literalLocation());
         }
     }
 
@@ -702,12 +702,12 @@ export class WorkbenchLowerer {
         }
     }
 
-    fun writeGlue(text: String, anchor: TextSpan) {
+    fun writeGlue(text: String, anchor: TextSpan, templateLocation: String? = null) {
         if (text.length == 0) {
             return;
         }
         this.spendOutput(text.length);
-        this.segments.add(FletSourceMapSegment(TextSpan(this.output.length, text.length), anchor, false));
+        this.segments.add(FletSourceMapSegment(TextSpan(this.output.length, text.length), anchor, false, templateLocation));
         this.output.append(text);
     }
 
@@ -751,7 +751,8 @@ export class WorkbenchLowerer {
     fun writeCaptured(captured: LoweredText) {
         Int offset = this.output.length;
         for (segment in captured.segments) {
-            this.segments.add(FletSourceMapSegment(TextSpan(segment.generated.start + offset, segment.generated.length), segment.source, segment.verbatim));
+            this.segments.add(FletSourceMapSegment(TextSpan(segment.generated.start + offset, segment.generated.length),
+                segment.source, segment.verbatim, segment.templateLocation));
         }
         this.output.append(captured.text);
     }
