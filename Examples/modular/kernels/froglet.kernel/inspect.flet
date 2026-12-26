@@ -118,3 +118,244 @@ export fun index(languages: List<Language>): Map<String, Operation> {
     }
     return entries;
 }
+
+// The JVM has no std.json bindings. Keep the alternate decoder and reader under
+// target selection so the other builds retain the original synthesized decoder.
+@target(jvm)
+fun document(text: String): Document {
+    var reader = DocumentReader(text);
+    var root = reader.value(0);
+    reader.skipSpace();
+    if (reader.peek() != -1 || root.kind != "object") { throw reader.failure(); }
+    DocumentValue? format = root.fields.get("format");
+    if (format == null || format.kind != "string" || format.text != "frog-grammar-doc/1") {
+        String found = if (format == null || format.kind != "string") "missing or invalid format" else format.text;
+        throw Error("KernelFormat", "Expected frog-grammar-doc/1; received ${found}.");
+    }
+    String language = root.string("language");
+    List<Library> libraries = [];
+    for (lib in root.array("libraries")) {
+        List<Implementation> functions = [];
+        for (fn in lib.array("functions")) {
+            List<Argument> args = [];
+            for (p in fn.array("parameters")) {
+                args.add(Argument(name: p.string("name"), type: p.optionalString("type")));
+            }
+            functions.add(Implementation(name: fn.string("name"), signature: fn.string("signature"),
+                parameters: args, result: fn.optionalString("result"), declaredAvailability: fn.optionalStrings("declaredAvailability")));
+        }
+        libraries.add(Library(file: lib.string("file"), names: lib.strings("names"), inspected: lib.flag("inspected"),
+            types: lib.strings("types"), functions: functions, declaredAvailability: lib.optionalStrings("declaredAvailability")));
+    }
+    List<Declaration> operations = [];
+    for (op in root.array("operations")) {
+        List<Parameter> parameters = [];
+        for (p in op.array("parameters")) {
+            parameters.add(Parameter(name: p.string("name"), kind: p.string("kind"),
+                optional: p.flag("optional"), many: p.flag("many")));
+        }
+        Source? source = null;
+        DocumentValue? link = op.fields.get("from");
+        if (link != null && link.kind != "null") {
+            source = Source(file: link.string("file"), name: link.string("name"));
+        }
+        operations.add(Declaration(name: op.string("name"), library: op.string("library"), shape: op.string("shape"),
+            parameters: parameters, result: op.optionalString("result"), doc: op.string("doc"), origins: op.strings("origins"),
+            lowering: op.optionalString("lowering"), calls: op.optionalStrings("calls"), from: source));
+    }
+    return Document(language: language, version: root.string("version"), doc: root.string("doc"),
+        types: root.strings("types"), compilerTargets: root.strings("compilerTargets"), libraries: libraries, operations: operations);
+}
+
+@target(jvm)
+class DocumentValue {
+    var kind: String;
+    var text: String = "";
+    var fields: Map<String, DocumentValue> = {};
+    var items: List<DocumentValue> = [];
+
+    init(kind: String) { this.kind = kind; }
+
+    fun require(name: String, kind: String): DocumentValue {
+        DocumentValue? value = this.fields.get(name);
+        if (value == null || value.kind != kind) { throw Error("KernelDocument", "Expected ${kind} in '${name}'."); }
+        return value;
+    }
+
+    fun absent(name: String): Bool {
+        DocumentValue? value = this.fields.get(name);
+        return value == null || value.kind == "null";
+    }
+
+    fun flag(name: String): Bool { return this.require(name, "boolean").text == "true"; }
+    fun string(name: String): String { return this.require(name, "string").text; }
+    fun array(name: String): List<DocumentValue> { return this.require(name, "array").items; }
+
+    fun strings(name: String): List<String> {
+        List<String> result = [];
+        for (item in this.array(name)) {
+            if (item.kind != "string") { throw Error("KernelDocument", "Expected strings in '${name}'."); }
+            result.add(item.text);
+        }
+        return result;
+    }
+
+    fun optionalString(name: String): String? { return if (this.absent(name)) null else this.string(name); }
+    fun optionalStrings(name: String): List<String>? { return if (this.absent(name)) null else this.strings(name); }
+}
+
+// Adapted from Tools/FrogletEvals/grader/Json.flet. Also validate skipped
+// fields, bound nesting and reject malformed numbers, controls and surrogates.
+@target(jvm)
+class DocumentReader {
+    var bytes: List<UInt8>;
+    var at: Int = 0;
+
+    init(text: String) { this.bytes = toUtf8(text); }
+
+    fun failure(): Error {
+        return Error("KernelDocument", "Expected a grammar document object; invalid JSON at byte ${this.at}.");
+    }
+
+    fun peek(): Int {
+        return if (this.at >= this.bytes.length) -1 else Int(this.bytes[this.at]);
+    }
+
+    fun take(c: Int): Bool {
+        if (this.peek() != c) { return false; }
+        this.at += 1;
+        return true;
+    }
+
+    fun expect(c: Int) { if (!this.take(c)) { throw this.failure(); } }
+
+    fun skipSpace() {
+        var c = this.peek();
+        while (c == 32 || c == 9 || c == 10 || c == 13) {
+            this.at += 1;
+            c = this.peek();
+        }
+    }
+
+    fun value(depth: Int): DocumentValue {
+        this.skipSpace();
+        Int c = this.peek();
+        if (c == 123 || c == 91) {
+            if (depth >= 64) { throw this.failure(); }
+            this.at += 1;
+            var value = DocumentValue(if (c == 123) "object" else "array");
+            Int end = if (c == 123) 125 else 93;
+            this.skipSpace();
+            if (this.take(end)) { return value; }
+            while (true) {
+                if (c == 123) {
+                    this.skipSpace();
+                    String name = this.string();
+                    this.skipSpace();
+                    this.expect(58);
+                    value.fields[name] = this.value(depth + 1);
+                } else {
+                    value.items.add(this.value(depth + 1));
+                }
+                this.skipSpace();
+                if (this.take(end)) { return value; }
+                this.expect(44);
+            }
+        }
+        if (c == 34) {
+            var value = DocumentValue("string");
+            value.text = this.string();
+            return value;
+        }
+        if (c == 116 || c == 102 || c == 110) {
+            String word = if (c == 116) "true" else if (c == 102) "false" else "null";
+            for (byte in toUtf8(word)) { this.expect(Int(byte)); }
+            var value = DocumentValue(if (c == 110) "null" else "boolean");
+            value.text = word;
+            return value;
+        }
+        // The v1 projection has no numeric fields, but the rest of the document does.
+        this.take(45);
+        if (!this.take(48)) { this.digits(); }
+        if (this.take(46)) { this.digits(); }
+        if (this.take(101) || this.take(69)) {
+            if (!this.take(43)) { this.take(45); }
+            this.digits();
+        }
+        return DocumentValue("number");
+    }
+
+    fun digits() {
+        Int start = this.at;
+        while (this.peek() >= 48 && this.peek() <= 57) { this.at += 1; }
+        if (this.at == start) { throw this.failure(); }
+    }
+
+    fun string(): String {
+        this.expect(34);
+        List<UInt8> out = [];
+        while (!this.take(34)) {
+            if (this.peek() < 32) { throw this.failure(); }
+            if (!this.take(92)) {
+                out.add(this.bytes[this.at]);
+                this.at += 1;
+                continue;
+            }
+            Int e = this.peek();
+            this.at += 1;
+            if (e == 110) { out.add(10); }
+            else if (e == 116) { out.add(9); }
+            else if (e == 114) { out.add(13); }
+            else if (e == 98) { out.add(8); }
+            else if (e == 102) { out.add(12); }
+            else if (e == 34 || e == 92 || e == 47) { out.add(this.byteOf(e)); }
+            else if (e == 117) {
+                var point = this.hex4();
+                if (point >= 55296 && point <= 56319) {
+                    this.expect(92);
+                    this.expect(117);
+                    Int low = this.hex4();
+                    if (low < 56320 || low > 57343) { throw this.failure(); }
+                    point = 65536 + (point - 55296) * 1024 + (low - 56320);
+                } else if (point >= 56320 && point <= 57343) { throw this.failure(); }
+                this.appendUtf8(out, point);
+            } else { throw this.failure(); }
+        }
+        return fromUtf8(out);
+    }
+
+    fun hex4(): Int {
+        var value = 0;
+        for (i in 0..4) {
+            Int c = this.peek();
+            value = value * 16;
+            if (c >= 48 && c <= 57) { value += c - 48; }
+            else if (c >= 97 && c <= 102) { value += c - 87; }
+            else if (c >= 65 && c <= 70) { value += c - 55; }
+            else { throw this.failure(); }
+            this.at += 1;
+        }
+        return value;
+    }
+
+    fun byteOf(value: Int): UInt8 {
+        UInt8 byte = value;
+        return byte;
+    }
+
+    fun appendUtf8(out: List<UInt8>, point: Int) {
+        if (point < 128) { out.add(this.byteOf(point)); return; }
+        if (point < 2048) {
+            out.add(this.byteOf(192 + point / 64));
+        } else {
+            if (point < 65536) {
+                out.add(this.byteOf(224 + point / 4096));
+            } else {
+                out.add(this.byteOf(240 + point / 262144));
+                out.add(this.byteOf(128 + (point / 4096) % 64));
+            }
+            out.add(this.byteOf(128 + (point / 64) % 64));
+        }
+        out.add(this.byteOf(128 + point % 64));
+    }
+}

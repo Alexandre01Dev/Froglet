@@ -1,9 +1,9 @@
 # Inspect a language kernel
 
 Copy [inspect.flet](inspect.flet) into a project with `std`. It reads the text
-of a `frog-grammar-doc/1` document using `std.json`. It has no file or process
-access. It never imports a referenced module, evaluates a lowering or changes
-the caller's kernel.
+of a `frog-grammar-doc/1` document on native, web and JVM. It has no file or
+process access. It never imports a referenced module, evaluates a lowering or
+changes the caller's kernel.
 
 Generate the input separately, for example from `Examples/modular/kernels`:
 
@@ -88,3 +88,26 @@ checks passed
 The [Froglet checks](tests/verify.flet) also cover a temporary grammar with a
 second `add`, explicit target selectors and a foreign module, plus invalid
 documents derived from the generated data.
+
+## JVM
+
+Use the same `include`, `kernel.read(text, 1)` and `kernel.index` calls.
+Native and web keep the `std.json` decoder. The JVM runtime lacks those
+bindings, so `@target(jvm)` selects a local UTF-8 reader adapted from
+`Tools/FrogletEvals/grader/Json.flet`. It accepts at most 64 nested JSON
+containers and checks syntax even in unused fields. The JVM projection builds
+the same records before the shared reference and collision checks.
+
+Run the [JVM test](tests/jvm.mjs) from `Examples/modular/kernels` with Node.js
+and Java 8 or later. Set `JAVA` to the Java executable if it is outside `PATH`.
+As for the web test, set `RUNTIME` to a full checkout when using a sparse one.
+
+```sh
+FROG=/path/to/frog JAVA=/path/to/java node froglet.kernel/tests/jvm.mjs
+```
+
+The driver collects the four grammar documents again and builds the consumer
+with `frog build --target jvm --java-release 8`. The jar runs the shared
+kernel checks and [reader checks](tests/verify_json.flet) for Unicode escapes,
+incorrect field types, malformed JSON, broken references and excessive nesting.
+It prints the four comparison lines followed by `JVM checks passed`.
