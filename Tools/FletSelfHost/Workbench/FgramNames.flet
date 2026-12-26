@@ -4,6 +4,8 @@
 import Workbench.Declaration.{GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, GrammarAnnotation, DefineAnnotation, RefAnnotation, NodeAnnotation, ModeAction, TokenDeclaration, RuleDeclaration, OperationArgument, OperationParameter, Template, TemplatePart, SplicePart, EachPart, JoinPart, ModulePart, OperationCall, OperationDeclaration};
 import Workbench.FgramAssembler.{FileVisit, IncludeStep, Replacements, visitedFiles};
 import Workbench.FgramReader.{FgramFile, FgramName, FgramLanguage, FgramBinding, FgramLevel, FgramOperator, RecoverLine, FgramInclude, FgramTokens, FgramRules, FgramLower, FgramOperators, FgramOperations};
+import Workbench.FgramReader.{FgramDomainChecks};
+import Workbench.DomainCheck.{DomainCheck};
 import Workbench.FgramSource.{FgramSource};
 import Host.FileSystem.{combine, getDirectoryName, getFullPath};
 
@@ -323,6 +325,18 @@ class NameCollector {
                 }
             } else if (block is FgramOperators table) {
                 this.useTable(table);
+            } else if (block is FgramDomainChecks checks) {
+                for (line in checks.lines) {
+                    this.addReference(line.rule, FgramNameRole.Used, line.at);
+                    if (line.namesChild()) { this.addReference(line.argument, FgramNameRole.Used, line.argumentAt); }
+                    if (line.operatorText != "") {
+                        this.addWord(line.operatorText, FgramNameRole.Used, line.operatorAt);
+                    } else {
+                        for (index in 0..line.labels.length) {
+                            this.usePath([line.labels[index]], line.labelAt[index], this.replacements.nameOf(line.rule), null);
+                        }
+                    }
+                }
             } else if (block is FgramLower lower) {
                 for (template in lower.templates) {
                     this.addReference(template.owner, FgramNameRole.Used, template.at);

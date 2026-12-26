@@ -134,7 +134,7 @@ CASES = [
     ("unknown key", MINI.replace("start = File", 'start = File\n    colour = "green"'), "a"),
     ("unknown block", MINI + "\nwidgets { }", "a"),
     ("layout block", MINI + "\nlayout { }", "a"),
-    ("checks block", MINI + "\nchecks { }", "a"),
+    # `checks` now belongs to the self-hosted workbench (checks.cases).
     ("both forms", MINI.replace("start = File", "start = File\n    forms = module, embedded"), "a b"),
     ("unknown form", MINI.replace("start = File", "start = File\n    forms = module, other"), "a"),
     ("endless repetition", MINI.replace("File = WORD* EOF", "File = (WORD?)* EOF"), "a"),

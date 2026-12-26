@@ -75,11 +75,12 @@ rules { … }              required: the grammar
 operators <Name> …       any number: a table of operators, read as the rule Name (§3.9)
 lower { … }              the lowering templates
 operations <name> { … }  any number: operations that templates cite (§3.10)
+checks { … }             any number: Flint rules on the source tree (§3.11)
 include "<file>" …       any number: a piece of grammar, read here (§3.6)
 extends "<file>" …       optional, once, right after language: the grammar this one changes (§3.8)
 ```
 
-`layout { … }` and `checks { … }`, and the key `kernel` of the `language` block, are reserved: the reader refuses them
+`layout { … }` and the key `kernel` of the `language` block are reserved: the reader refuses them
 with "not implemented by this version".
 Any other block or key is refused. Every problem is reported with its line and column, all at once (code
 `FLW1000` in a source file that uses the language).
@@ -490,6 +491,56 @@ operations robot {
 In [the division example](../Examples/modular/division/), three grammars share the same rule for `5 / 2`.
 Each defines `math.divide` independently. The result is `2`, `2.5` or a `Fraction(5, 2)` record.
 
+### 3.11 `checks`: shape and type rules
+
+Flint checks the parsed source before lowering, so it can distinguish two forms even when both become the same
+Froglet type. A grammar selects the checks for its own files. They need no project profile and run no user code.
+
+```text
+checks {
+    count Scene.lines at least 1
+    count Scene.lines at most 200
+    require Scene starts with Greeting
+    require Scene ends with Choice "End the scene with a choice."
+    forbid Choice.debug
+    forbid Jump
+}
+```
+
+- `count` counts the direct children with the given label, tokens included. `require Rule.label` means at least
+  one. `forbid Rule.label` forbids any; `forbid Rule` forbids the node itself. Counts range from 0 to 1,000,000.
+- `starts with` and `ends with` inspect the first or last direct **rule** child, ignoring punctuation and other
+  tokens. Both checks fail if there are no rule children. A missing child is reported on its parent, an excess child on
+  the first one over the limit.
+
+In [the units example](../Examples/modular/units/), `walk 2m + 3s` fails at `3s`. The same sum in metres passes.
+
+```text
+checks {
+    type Metres = Length
+    type Seconds = Time
+    type Quantity = same(value)
+    type Sum "+" = same(left, right)
+    require Walk.total is Length "Walk expects a distance in metres."
+}
+```
+
+- `type Rule = Name` gives each node of that rule a type local to the grammar. Names are case-sensitive.
+  `require Rule.label is Name` requires at least one match and checks every match against a declared type.
+- `type Rule = same(label, …)` gives the node the type of the first matching child in source order and requires
+  all other matches to have that type. A repeated label works too. At least one child must match across the
+  labels. A token or a node with no declared type fails where its type is needed. An error already reported
+  in a child's type is not repeated at the parent.
+- `type Sum "+"` names the first non-prefix operator of §3.9 starting with that literal. The table passes through the
+  result type, including when there was just one operand. For a check against a Froglet type after lowering,
+  use a typed splice (§3.5).
+
+A final quoted message replaces a failed check's default text. Checks from pieces and bases accumulate;
+include replacements apply to rule names and operator words. Unknown rules, labels and required types, and
+giving a rule two types, are errors in the grammar. A grammar including all its pieces takes up to 256 checks;
+`same` takes up to 16 different labels. Source checks run only after successful lexing and parsing, children
+before parents, and report at most 100 errors per file.
+
 ## 4. Using a language from Froglet
 
 ```froglet
@@ -532,7 +583,7 @@ For a file of a workbench language the server offers:
 
 | Feature | From |
 |---|---|
-| Diagnostics | the lexer, parser and binding (`FLW…`); on a clean file, Froglet's diagnostics on the lowered module, mapped back |
+| Diagnostics | the lexer, parser and binding (`FLW…`), and `checks` (`FLINT…`); on a clean file, Froglet's diagnostics on the lowered module, mapped back |
 | Semantic tokens | each token's `as` type; inside Froglet text, Froglet's own colours; definitions marked as declarations |
 | Document symbols | `@node(outline:)`, nested as the nodes are |
 | Folding | `@node(fold)` nodes and runs of comment lines |
@@ -552,11 +603,13 @@ For a file of a workbench language the server offers:
 | FLW1102 | a `unique` name defined twice |
 | FLW1103 | a name the lowering cannot write (a Froglet keyword, or `__…`) |
 | FLW1201 | the lowering went past a bound: its output, its work, or a template splicing a node it is inside of (§3.5) |
+| FLINT1008 | a node fails a shape check (§3.11) |
+| FLINT1009 | a node has no type where one is needed, or its type differs from the one required (§3.11) |
 | FLET1736 | (Froglet) the language's code uses a module that needs a capability its package is not granted (§4) |
 | FLET1738 | (Froglet) the language's code includes a file outside the language's folder (§4) |
 
 ## 8. Not implemented
 
-The embedded form (a language inside a `.flet` file), `use syntax`, `layout`, `checks`, translators written in
+The embedded form (a language inside a `.flet` file), `use syntax`, `layout`, translators written in
 Froglet or compiled to WASM, `std.lang`, `frog lang eject`, TextMate grammar generation, incremental lexing, and
 error recovery by inserting an expected token. See the design for what each is meant to be.

@@ -1,0 +1,197 @@
+%%% case checks block
+%%% grammar
+language mini {
+    start = File
+}
+tokens {
+    skip  ws   = /[ \t\n]+/
+    token WORD = /[a-z]+/
+}
+rules {
+    File = WORD* EOF
+}
+checks { }
+%%% input
+a
+%%% lowered
+a
+%%% map
+0+1 0+1 =
+%%% case checks units example
+%%% grammar-file Examples/modular/units/units.fgram
+%%% input-file Examples/modular/units/main.units
+%%% lowered
+print((12 + 3));
+print(((2 + 3) + 5));
+%%% case checks mixed units in a chain
+%%% grammar-file Examples/modular/units/units.fgram
+%%% input
+show 2s
+walk 2m + 3m + 15s
+%%% problems
+FLINT1009 2:16 3 Sum "+".right: expected Length, found Time
+%%% case checks type of a single operand
+%%% grammar-file Examples/modular/units/units.fgram
+%%% input
+walk 42s
+%%% problems
+FLINT1009 1:6 3 Walk expects a distance in metres.
+%%% case checks empty program
+%%% grammar-file Examples/modular/units/units.fgram
+%%% input
+%%% problems
+FLINT1008 1:1 1 Write at least one show or walk instruction.
+%%% case checks boundaries and first and last child ignore punctuation
+%%% grammar
+language scene { start = Scene }
+tokens { keywords "x" "!" "(" ")" }
+rules {
+    Scene = "(" lines:(Say / Choice)* ")" EOF
+    Say = "x"
+    Choice = "!"
+}
+checks {
+    require Scene starts with Say
+    require Scene ends with Choice
+    count Scene.lines at least 2
+    count Scene.lines at most 2
+}
+%%% input (x!)
+%%% lowered (x!)
+%%% case checks boundaries point to offending nodes
+%%% grammar
+language scene { start = Scene }
+tokens { keywords "x" "!" "(" ")" }
+rules {
+    Scene = "(" lines:(Say / Choice)* ")" EOF
+    Say = "x"
+    Choice = "!"
+}
+checks {
+    require Scene starts with Say
+    require Scene ends with Choice
+    count Scene.lines at most 1
+    count Scene.lines at least 4
+}
+%%% input (!xx)
+%%% problems
+FLINT1008 1:2 1 Scene must start with Say
+FLINT1008 1:4 1 Scene must end with Choice
+FLINT1008 1:3 1 Scene.lines: expected at most 1
+FLINT1008 1:1 5 Scene.lines: expected at least 4, found 3
+%%% case checks forbidden rule and optional token
+%%% grammar
+language test { start = File }
+tokens { keywords "x" "!" }
+rules {
+    File = Unsafe? flag:"!"? EOF
+    Unsafe = "x"
+}
+checks { forbid Unsafe forbid File.flag "No flags here." }
+%%% input x!
+%%% problems
+FLINT1008 1:1 1 Unsafe is forbidden
+FLINT1008 1:2 1 No flags here.
+%%% case checks no forbidden matches
+%%% grammar
+language test { start = File }
+tokens { keywords "x" "!" }
+rules {
+    File = Unsafe? flag:"!"? EOF
+    Unsafe = "x"
+}
+checks { forbid Unsafe forbid File.flag }
+%%% input
+%%% lowered
+%%% case checks absent and untyped values never satisfy a type requirement
+%%% grammar
+language test { start = File }
+tokens { keywords "x" "y" }
+rules {
+    File = first:A? other:B EOF
+    A = "x"
+    B = "y"
+}
+checks {
+    type A = Length
+    require File.first is Length
+    require File.other is Length
+}
+%%% input y
+%%% problems
+FLINT1009 1:1 1 File: expected a typed element (first)
+FLINT1009 1:1 1 File.other has no declared type
+%%% case checks no cascade after a lexical error
+%%% grammar-file Examples/modular/units/units.fgram
+%%% input walk 5s@
+%%% problems
+FLW1001 1:8 1 '@' is not a token of this language here (mode default)
+%%% case checks reject arbitrary predicates
+%%% grammar
+language test { start = File }
+tokens { keywords "x" }
+rules { File = "x" EOF }
+checks { run File }
+%%% input x
+%%% problems
+FLW1000 4:10 - unknown check 'run' (count, require, forbid, type)
+%%% case checks reject negative counts
+%%% grammar
+language test { start = File }
+tokens { keywords "x" }
+rules { File = items:"x"* EOF }
+checks { count File.items at least -1 }
+%%% input x
+%%% problems
+FLW1000 4:36 - expected a non-negative count
+%%% case checks cap
+%%% grammar
+language test { start = File }
+tokens { keywords "x" }
+rules { File = "x" EOF }
+checks { <<257*forbid File >>}
+%%% input x
+%%% problems
+FLW1000 4:3082 - more than 256 checks
+%%% case checks documentation and repeated labels
+%%% grammar
+language measures { start = File }
+tokens { keywords "m" }
+rules {
+    File = values:Distance+ EOF
+    Distance = "m"
+}
+checks {
+    count File.values at most 3
+    type Distance = Length
+    type File = same(values)
+    require File.values is Length "Use lengths."
+}
+%%% input mmm
+%%% lowered mmm
+%%% checks
+FLINT1008 · count File.values at most 3
+FLINT1009 · type File = same(values)
+FLINT1009 · require File.values is Length: Use lengths.
+%%% types
+type File = same(values)
+type Distance = Length
+%%% case checks diagnostic cap
+%%% grammar
+language capped { start = File }
+tokens { keywords "x" }
+rules {
+    File = X* EOF
+    X = "x"
+}
+checks { forbid X }
+%%% input <<101*x>>
+%%% diagnostic-count 100
+%%% case checks operator mismatch does not hide an independent error
+%%% grammar-file Examples/modular/units/units.fgram
+%%% input
+show 3s + 1m + 2s
+walk 2s + 4s
+%%% problems
+FLINT1009 1:11 2 Sum "+".right: expected Time, found Length
+FLINT1009 2:6 7 Walk expects a distance in metres.

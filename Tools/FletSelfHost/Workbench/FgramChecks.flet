@@ -3,6 +3,7 @@
 import Workbench.Declaration.{LanguageDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, SplicePart, EachPart, JoinPart, OperationCall, OperationParameter, OperationDeclaration};
 import Workbench.FgramReader.{FgramProblem, FgramLimits, FgramOperators, RecoverLine, problemIn};
 import Workbench.FgramSource.{FgramSource};
+import Workbench.DomainCheck.{DomainCheck, CheckKind};
 import Workbench.Operations.{Operations, CallPlace};
 import Workbench.Pattern.{Pattern};
 import Host.Chars.{codeUnitsOf};
@@ -18,6 +19,7 @@ export class FgramParts {
     /// `Rule /= …`, by rule, in the order they are read.
     var additions: Map<String, List<RuleDeclaration>> = {};
     var recovers: Map<String, RecoverLine> = {};
+    var checks: List<DomainCheck> = [];
     /// The tables of operators, each by its names.
     var tables: Map<String, FgramOperators> = {};
     /// `operators Name /= …`: those of the grammar that all the others extend first, the grammar's own last.
@@ -188,7 +190,59 @@ export class FgramChecks {
                 this.operations.checkOperation(parts.operations[name]);
             }
         }
+        if (parts.checks.length > 0) { this.checkDomainChecks(); }
         this.checkLeftRecursion();
+    }
+
+    fun checkProblem(line: DomainCheck, at: Int, message: String) {
+        if (this.problems.length >= FgramLimits.maximumProblems) { return; }
+        Int number = line.source.lineOf(at);
+        FgramProblem problem = problemIn(line.source, number, at - line.source.lineStarts[number - 1] + 1, "checks: " + message, at);
+        // A path is normally one span. Here the owner and its label have separate diagnostics.
+        if (at == line.at) {
+            Int dot = line.source.text.substring(at, problem.length).indexOf(".");
+            if (dot >= 0) { problem.length = dot; }
+        }
+        this.problems.add(problem);
+    }
+
+    /// Validate against the assembled rules, including the labels of added alternatives and operators.
+    fun checkDomainChecks() {
+        Set<String> types = Set<String>();
+        Set<String> typed = Set<String>();
+        Map<String, Set<String>> labels = {};
+        for (line in this.parts.checks) {
+            if (line.kind == CheckKind.Fixed) { types.add(line.argument); }
+        }
+        for (line in this.parts.checks) {
+            String owner = line.owner();
+            RuleDeclaration? rule = this.rules.get(owner);
+            if (rule == null) {
+                Int at = if (line.operatorText == "" || !this.rules.containsKey(line.rule)) line.at else line.operatorAt;
+                this.checkProblem(line, at, "no rule is named '${owner}'");
+                continue;
+            }
+            if (line.definesType()) {
+                if (typed.contains(owner)) { this.checkProblem(line, line.at, "'${owner}' is given a type twice"); }
+                typed.add(owner);
+            }
+            if (line.namesChild() && !this.rules.containsKey(line.argument)) {
+                this.checkProblem(line, line.argumentAt, "no rule is named '${line.argument}'");
+            }
+            if (line.kind == CheckKind.Expected && !types.contains(line.argument)) {
+                this.checkProblem(line, line.argumentAt, "no type is named '${line.argument}'");
+            }
+            if (line.labels.length > 0 && !labels.containsKey(owner)) {
+                Set<String> names = Set<String>();
+                for (name in CallPlace.countsOf(rule.body)) { names.add(name); }
+                labels[owner] = names;
+            }
+            for (index in 0..line.labels.length) {
+                if (!labels[owner].contains(line.labels[index])) {
+                    this.checkProblem(line, line.labelAt[index], "no element of '${owner}' is labelled '${line.labels[index]}'");
+                }
+            }
+        }
     }
 
     /// Whether a path that starts with no label names something.

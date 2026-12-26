@@ -5,6 +5,7 @@ import Workbench.FgramAssembler.{FgramDetails};
 import Workbench.FgramChecks.{FgramChecks};
 import Workbench.FgramReader.{FgramFile, FgramLanguage, FgramReading};
 import Workbench.FgramSource.{FgramSource};
+import Workbench.DomainCheck.{DomainCheck, CheckKind};
 import Workbench.Operators.{firstLeaf};
 import Workbench.TextTools.{relativeInclude};
 import Workbench.WorkbenchLexer.{WorkbenchCodes};
@@ -159,6 +160,15 @@ export class GrammarPage {
         FgramFile main = reading.files[0];
         this.summary = this.comment(main.source, (main.language as FgramLanguage).at);
         for (file in reading.files[1:]) { this.pieces.add(this.fileOf(file.source)); }
+        for (owner in language.checks) {
+            for (line in language.checks[owner]) {
+                String text = line.shown();
+                if (line.kind == CheckKind.Fixed || line.kind == CheckKind.Same) { this.types.add(text); }
+                if (line.kind != CheckKind.Fixed) {
+                    this.checks.add(line.code() + " · " + text + (if (line.message == "") "" else ": " + line.message));
+                }
+            }
+        }
         String? runtime = language.runtimePath;
         if (runtime != null) { this.imports.add("runtime " + quoted(relativeInclude(language.folder, runtime))); }
         // A keywords line can reserve an operator without giving it an editor colour.

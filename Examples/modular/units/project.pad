@@ -1,0 +1,6 @@
+project units {
+    include std
+    languages {
+        units = "units.fgram"
+    }
+}
