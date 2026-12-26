@@ -4,5 +4,6 @@ project division {
         "integer/*.calc" = "integer.fgram"
         "decimal/*.calc" = "decimal.fgram"
         "symbolic/*.calc" = "symbolic.fgram"
+        parts = "parts.fgram"
     }
 }

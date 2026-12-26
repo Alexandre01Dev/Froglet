@@ -138,7 +138,8 @@ export fun readLanguageDocument(args: CliArguments, file: String): LoweredDocume
         return null;
     }
     SourceText source = SourceText.fromCodes((text as FileText).text, (text as FileText).codes, path);
-    LoweredDocument lowered = lowerSourceDocument(declared, source, null, if (own == null) null else includingFolder(source));
+    // Translation compares both spellings as modules beside the original file.
+    LoweredDocument lowered = lowerSourceDocument(declared, source, null, if (own != null || args.command == "translate") includingFolder(source) else null);
     if (!lowered.isClean()) {
         List<Diagnostic> shown = [];
         for (problem in lowered.diagnostics) { shown.add(Diagnostic(problem.code, problem.message, path, problem.span, source.getPosition(problem.span.start))); }
