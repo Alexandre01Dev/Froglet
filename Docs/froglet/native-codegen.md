@@ -176,6 +176,10 @@ does not know (a callback of the runtime, an extern function, another thread) ma
   nothing else has the object (`Constructors.settles`). A chain or a tree built from its ends costs the collector nothing.
 - A method call whose receiver can only be of a few classes compares its class and calls each method directly.
 - An Int that is never below 0 (`Kinds.isNatural`) needs no path for an index counted from the end.
+- A fresh local list filled by one `add` per iteration of `0..N` can start with
+  room for `N` elements (4 to 4096) when its only other use is iteration.
+  The logical count starts at zero. Constructors, appends, version changes
+  and error paths still run in order, even when a constructor fails partway.
 - A list moves its version only where a loop or a sort looks at it (`Kinds.cellWatched`), and a loop looks at it only when
   what it runs may change a collection (`Frames.still`).
 
