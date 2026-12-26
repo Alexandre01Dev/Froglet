@@ -1351,8 +1351,11 @@ export class SourceModuleGraphBuilder {
         this.sources.add(entryTree.text);
     }
 
-    static fun build(entryTree: SyntaxTree, host: FletHost, projectSettings: FletProjectSettings, extensions: EmptyExtensionPipeline? = null, platforms: DefaultPlatformSelection? = null, validationEntryTree: SyntaxTree? = null, isEntryWritten: Bool = false): SourceModuleGraphResult {
+    var releaseUnits: Bool = false;
+
+    static fun build(entryTree: SyntaxTree, host: FletHost, projectSettings: FletProjectSettings, extensions: EmptyExtensionPipeline? = null, platforms: DefaultPlatformSelection? = null, validationEntryTree: SyntaxTree? = null, isEntryWritten: Bool = false, releaseUnits: Bool = false): SourceModuleGraphResult {
         SourceModuleGraphBuilder builder = SourceModuleGraphBuilder(entryTree, host, projectSettings, extensions, platforms);
+        builder.releaseUnits = releaseUnits;
         builder.validationEntryTree = validationEntryTree;
         builder.isEntryWritten = isEntryWritten;
         builder.validateAutoIncludes();
@@ -1603,6 +1606,12 @@ export class SourceModuleGraphBuilder {
 
         this.visitStates[key] = VisitState.Visited;
         this.dependencyOrder.add(module);
+        // Cold builds do not need to hash the bodies later. Reuse this memory
+        // while reading the rest of the graph; keep line starts and mappings.
+        if (this.releaseUnits) {
+            module.syntaxTree.text.releaseCodeUnits();
+            module.syntaxTree.text.author().releaseCodeUnits();
+        }
     }
 
     /// `import c "physics.h" as physics`: a file of another language by its path, or a thing of that language by the name it

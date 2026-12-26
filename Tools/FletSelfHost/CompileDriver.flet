@@ -462,7 +462,7 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     if (!validation.isEmpty()) {
         validationEntry = validationTree;
     }
-    SourceModuleGraphResult graph = SourceModuleGraphBuilder.build(entryTree, host, settings, pipeline, selection, validationEntry, modules.isEntryWritten);
+    SourceModuleGraphResult graph = SourceModuleGraphBuilder.build(entryTree, host, settings, pipeline, selection, validationEntry, modules.isEntryWritten, frontendBodyCache == null);
     phaseTimes.add("modules read, lowered and parsed (the module graph): ${now() - phaseStart}");
     phaseStart = now();
     if (!graph.isSuccess()) {

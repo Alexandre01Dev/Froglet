@@ -1071,14 +1071,6 @@ export class BytecodeCompiler {
         // A later build can replay bodies recorded by a check. Those records
         // still need the same debug data as a cold build.
         this.recordDebug = !this.host.omitDebugTables || this.bodyCache != null;
-        // A cold compile does not hash bodies. Keep the text, source maps and
-        // line starts, but release large lexer buffers before binding modules.
-        if (this.bodyCache == null) {
-            for (file in this.sourceGraph.modules) {
-                file.syntaxTree.text.releaseCodeUnits();
-                file.syntaxTree.text.author().releaseCodeUnits();
-            }
-        }
         this.phaseTimes = List<String>();
         var stepStart = now();
         FletValidationPolicy? validation = this.validationPolicy;
