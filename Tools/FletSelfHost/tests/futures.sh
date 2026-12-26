@@ -68,22 +68,109 @@ example=$root/Examples/Froglet/futures
 "$frog" run "$example/main.flet" > got 2>&1
 check "Examples/Froglet/futures/main.flet" got "$example/expected.txt"
 
-# An invalid call gets one diagnostic on the public name, including when the function in std.future would reject it too.
+# Invalid calls have no result to discard in strict mode or to assign to the declared type. Still check each argument.
 cat > arity.flet <<'FLET'
+strict;
 Future.race();
 Future.any([Future.resolved(1)], [Future.resolved(2)]);
 Future.all(futures: [Future.resolved(3)]);
 Future.withTimeout(Future.resolved(4));
+Future.withTimeout(future: Future.resolved(5), 1ms);
+Future.withTimeout(Future.race(), limit: missing);
+Future.resolved(1, 2);
+Future.failed();
+Future.from(executor: fun(complete) {});
+Future<String> named = Future.any(futures: [Future.resolved(1)]);
+async fun check() {
+    String first = await Future.race([Future.resolved(1)], []);
+    String second = await Future.withTimeout(Future.resolved(1), 1s, 2s);
+}
+Future.race([Future.resolved(1)]);
 FLET
-"$frog" check --no-fix arity.flet > arity.log 2>&1
+"$frog" check --no-cache --no-fix arity.flet > arity.log 2>&1
 grep '^error FLET' arity.log > got
 cat > expected <<'END'
 error FLET1205: Future.race takes one argument, a List of Futures.
 error FLET1205: Future.any takes one argument, a List of Futures.
 error FLET1205: Future.all takes one argument, a List of Futures.
 error FLET1205: Future.withTimeout takes two arguments, a Future and a Duration.
+error FLET1205: Future.withTimeout takes two arguments, a Future and a Duration.
+error FLET1205: Future.withTimeout takes two arguments, a Future and a Duration.
+error FLET1205: Future.race takes one argument, a List of Futures.
+error FLET1202: Undefined name 'missing'.
+error FLET1205: Future.resolved expects exactly one argument, but received 2.
+error FLET1205: Future.failed expects exactly one argument, but received 0.
+error FLET1294: Named argument 'executor' is not supported: Future.from takes one positional argument.
+error FLET1205: Future.any takes one argument, a List of Futures.
+error FLET1961: This Future is ignored: nothing awaits it, so its result and any error are lost. Await it, call then or detach on it, or keep it in a variable.
+error FLET1205: Future.race takes one argument, a List of Futures.
+error FLET1205: Future.withTimeout takes two arguments, a Future and a Duration.
 END
 check "the arguments of the Future functions" got expected
+
+cat > types.flet <<'FLET'
+Future.withTimeout(42, 1s);
+Future.withTimeout(Future.resolved(1), 2);
+Future.any([Future.resolved(1), null]);
+Future.race(Future.resolved(1));
+Future<String> wrong = Future.race([Future.resolved(1)]);
+FLET
+"$frog" check --no-cache --no-fix types.flet > types.log 2>&1
+grep '^error FLET' types.log > got
+cat > expected <<'END'
+error FLET1216: Argument for parameter 'future' expects 'Future<Any>', but received 'Int'.
+error FLET1216: Argument for parameter 'limit' expects 'Duration', but received 'Int'.
+error FLET1216: Argument for parameter 'futures' expects 'List<Future<Any>>', but received 'List<Any>'.
+error FLET1216: Argument for parameter 'futures' expects 'List<Future<Any>>', but received 'Future<Int>'.
+error FLET1215: Cannot assign a value of type 'Future<Int>' to variable 'wrong' of type 'Future<String>'.
+END
+check "the types of Future arguments and results" got expected
+
+# Rejecting an input must neither stop the pending work nor leave a listener that protects it from the next race.
+cat > invalid.flet <<'FLET'
+include std.math as math;
+
+async fun check(name: String) {
+    var stops = 0;
+    Future<String> pending = Future.from(fun(complete): fun(): Void {
+        return fun() { stops += 1; };
+    });
+    Any mixed = [pending, 7, false];
+    try {
+        if (name == "all") { print(await Future.all(mixed)); }
+        if (name == "any") { print(await Future.any(mixed)); }
+        if (name == "race") { print(await Future.race(mixed)); }
+        if (name == "timeout") { print(await Future.withTimeout(pending, 1s * math.sqrt(-1.0))); }
+    } catch (e) {
+        print(name, e.code, e.message, stops);
+    }
+    print(await Future.race([pending, Future.resolved("winner")]), stops);
+}
+
+async fun main() {
+    await check("all");
+    await check("any");
+    await check("race");
+    await check("timeout");
+}
+main().detach();
+FLET
+cat > expected <<'END'
+all FLET2033 await and then need a Future, but found Int. 0
+winner 1
+any FLET2033 await and then need a Future, but found Int. 0
+winner 1
+race FLET2005 Parameter 'future' expects 'Future<Any?>', but received 'Int'. 0
+winner 1
+timeout FLET3002 sleep needs a finite Duration. 0
+winner 1
+END
+"$frog" build --no-cache --target web invalid.flet -o web-invalid > got 2>&1 && timeout 30 node "$here/shortcuts_web.mjs" web-invalid/invalid.js > got 2>&1
+check "listeners after invalid Future arguments, web" got expected
+# The VM names the declared parameter type; the page names its runtime type.
+sed 's/Future<Any[?]>/Future<T>/' expected > expected-vm
+"$frog" build --no-cache --bytecode invalid.flet -o invalid.fletbc > got 2>&1 && FLETVM_FILE=invalid.fletbc timeout 30 "$fletvm" > got 2>&1
+check "listeners after invalid Future arguments, FletVm" got expected-vm
 
 if [ -n "${CSFROG:-}" ]; then
     mkdir -p plugin && cd plugin
