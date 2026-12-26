@@ -83,6 +83,26 @@ fun main() {
     check("embedded", subprocess.check_output([build("embedded", driver)], text=True), expected)
 
 
+def compare_integers(build, work, frog, targets):
+    source = (here / "json_library/integers.flet").read_text()
+    expected = subprocess.check_output([build("integer_reference", source)], text=True)
+    if not expected:
+        raise SystemExit("Empty integer reference output")
+    source = standalone(source)
+    check("integers (native)", subprocess.check_output([build("integers", source)], text=True), expected)
+    if "jvm" in targets:
+        subprocess.run([frog, "build", "--target", "jvm", "--java-release", "8", "--entry", "main",
+                        "integers.flet", "-o", "integers.jar"], cwd=work, check=True)
+        command = [os.environ.get("JAVA", "java"), "-jar", "integers.jar"]
+        check("integers (jvm)", subprocess.check_output(command, cwd=work, text=True), expected)
+    if "web" in targets:
+        (work / "integer_page.flet").write_text(source + "\nmain();\n")
+        subprocess.run([frog, "build", "--target", "web", "integer_page.flet", "-o", "integer_web"],
+                       cwd=work, check=True)
+        command = ["node", here / "page_values.mjs", "integer_web/integer_page.js"]
+        check("integers (web)", subprocess.check_output(command, cwd=work, text=True), expected)
+
+
 def compare_corpus(build, work):
     rng = random.Random(631)
 
@@ -146,6 +166,7 @@ def compare_corpus(build, work):
     for offset in (-11, -7, -4, -1, 0):
         prefix = '"' + 'x' * (17 * 16384 - 1 + offset)
         boundaries.extend([prefix + '\\ud83d\\ude00\\t"', prefix + '\\u123X"',
+                           '[' + prefix + '",-9223372036854775808,9223372036854775808]',
                            '[' + prefix + '",-123456789012345678,{"b":true}]'])
     boundaries.extend(['"' + 'a' * 150000 + '\\n' + 'b' * 150000 + '"',
                        '{"' + 'z' * 270000 + '":123,"x":false}'])
@@ -178,6 +199,8 @@ def main():
     parser.add_argument("frog", type=Path)
     parser.add_argument("work", type=Path, help="dedicated output directory")
     parser.add_argument("--runtime", type=Path, default=here.parents[2])
+    parser.add_argument("--integer-target", action="append", choices=("web", "jvm"), default=[],
+                        help="also compare integer access on this target (repeatable)")
     parser.add_argument("--limits", action="store_true", help="include Json.sh's large inputs")
     parser.add_argument("--corpus", action="store_true", help="compare generated texts with the native reader")
     parser.add_argument("--measure", action="store_true", help="time the two compiled readers")
@@ -197,6 +220,7 @@ def main():
         return binary
 
     embedded(build, work, frog, runtime)
+    compare_integers(build, work, frog, args.integer_target)
     for case in ["reads", "members", "types"] + (["limits"] if args.limits else []):
         source = fixture(case, "flet", "END")
         expected = fixture(case, "expected", "SAID")
