@@ -123,6 +123,7 @@ export class FgramLanguage {
     var start: FgramName? = null;
     var runtime: FgramName? = null;
     var layout: FgramName? = null;
+    var indentation: String = "";
 }
 
 /// A block of a .fgram file.
@@ -524,6 +525,13 @@ class FgramReader {
                 }
             } else if (key == "forms") {
                 this.readForms(language);
+            } else if (key == "indentation") {
+                Int at = this.position;
+                String value = this.readIdentifier("an indentation policy (off, spaces)");
+                if (value != "off" && value != "spaces") {
+                    this.problemAt(at, "unknown indentation '" + value + "' (off, spaces)");
+                }
+                language.indentation = value;
             } else if (key == "layout") {
                 Int layoutAt = this.position;
                 String layout = this.readIdentifier("a layout (tokens, source)");

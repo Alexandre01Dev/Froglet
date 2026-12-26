@@ -271,6 +271,7 @@ export class FgramBlock {
 /// A .fgram file as an editor sees it.
 export class FgramIndex {
     var source: SourceText;
+    var readsIndentation: Bool = false;
     /// Every word, and those that are no comment.
     var tokens: List<FgramToken>;
     var written: List<FgramToken> = [];
@@ -504,6 +505,8 @@ class FgramIndexer {
         if (item.block.kind == "language") {
             if (head.text == "start" && item.first + 2 < item.end && this.isWord(item.first + 2)) {
                 this.add(FgramKind.Rule, this.tokens[item.first + 2], "", false);
+            } else if (head.text == "indentation" && item.first + 2 < item.end) {
+                this.index.readsIndentation = this.tokens[item.first + 2].text == "spaces";
             }
         } else if (item.block.kind == "rules") {
             this.add(FgramKind.Rule, head, "", true);
@@ -732,7 +735,9 @@ class FgramIndexer {
             this.resolvePath(path);
         }
         for (name in this.index.names) {
-            if (name.kind == FgramKind.Rule && !this.index.declares(FgramKind.Rule, name.name) && this.index.declares(FgramKind.Token, name.name)) {
+            if (this.index.readsIndentation && name.kind == FgramKind.Rule && (name.name == "INDENT" || name.name == "DEDENT")) {
+                name.kind = FgramKind.Kernel;
+            } else if (name.kind == FgramKind.Rule && !this.index.declares(FgramKind.Rule, name.name) && this.index.declares(FgramKind.Token, name.name)) {
                 name.kind = FgramKind.Token;
             }
             name.isKnown = name.kind == FgramKind.Kernel || this.index.declared.containsKey(name.key());
@@ -876,6 +881,9 @@ export fun fgramNameProblem(index: FgramIndex, name: FgramName, word: String): S
     }
     if ((name.kind == FgramKind.Rule || name.kind == FgramKind.Token) && word == "EOF") {
         return "'EOF' is the end of the file in every grammar.";
+    }
+    if (index.readsIndentation && (name.kind == FgramKind.Rule || name.kind == FgramKind.Token) && (word == "INDENT" || word == "DEDENT")) {
+        return "'${word}' is supplied by indentation = spaces.";
     }
     if (name.kind == FgramKind.Mode && word == "default") {
         return "'default' is the mode of the tokens block.";
@@ -1041,6 +1049,8 @@ export fun fgramMeaning(word: String, block: String): String? {
             "rules" => "`rules { … }`: how the words follow each other.",
             "lower" => "`lower { … }`: the Froglet that each rule or token becomes. One with no template is written as its parts are.",
             "EOF" => "The end of the file.",
+            "INDENT" => "The first token on a line indented further than the current level follows this marker.",
+            "DEDENT" => "The end of one indentation level, including at the end of the file.",
             "froglet.expression" => "A Froglet expression, read by Froglet up to the text that closes it.",
             "froglet.block" => "A Froglet block, read by Froglet up to the text that closes it.",
             "froglet.statements" => "Froglet statements, read by Froglet up to the text that closes them.",
@@ -1060,6 +1070,7 @@ export fun fgramMeaning(word: String, block: String): String? {
             "froglet" => "The version of Froglet it was written for, a quoted text.",
             "start" => "The rule that a whole file matches.",
             "layout" => "`layout = source`: keep the spaces, line breaks and comments of the source. The default is `tokens`.",
+            "indentation" => "`indentation = spaces`: supply INDENT and DEDENT before the first token of a line. The default is `off`.",
             "forms" => "`module`: a file is a module that Froglet includes. `embedded`: the language is written inside a Froglet file.",
             "module" => "A file of the language is a module that Froglet includes.",
             "embedded" => "The language is written inside a Froglet file.",
@@ -1391,6 +1402,8 @@ fun languageOffers(index: FgramIndex, before: List<FgramToken>, isFirst: Bool, t
         }
     } else if (previous == "=" && key == "layout") {
         found.words(["tokens", "source"], "language", "1");
+    } else if (previous == "=" && key == "indentation") {
+        found.words(["off", "spaces"], "language", "1");
     } else if ((previous == "=" && key == "forms") || previous == ",") {
         found.words(["module", "embedded"], "language", "1");
     } else if (isFirst) {
@@ -1398,7 +1411,7 @@ fun languageOffers(index: FgramIndex, before: List<FgramToken>, isFirst: Bool, t
         for (item in index.items("language")) {
             written.add(item.name);
         }
-        for (word in ["version", "froglet", "forms", "start", "runtime", "layout"]) {
+        for (word in ["version", "froglet", "forms", "start", "runtime", "layout", "indentation"]) {
             if (!written.contains(word) || word == typed?.text) {
                 found.words([word], "language", "1");
                 found.offers[found.offers.length - 1].insert = word + " = ";
@@ -1573,6 +1586,7 @@ fun ruleOffers(index: FgramIndex, before: List<FgramToken>, typed: FgramToken?, 
         for (text in index.declaredOf(FgramKind.Literal)) {
             found.add(quotedText(text), "text", "token", "3");
         }
+        if (index.readsIndentation) { found.words(["INDENT", "DEDENT"], "", "4"); }
         if (!isUntil) {
             for (item in index.items("tokens")) {
                 for (at in item.first..item.end) {
@@ -1663,6 +1677,11 @@ fun lowerOffers(index: FgramIndex, before: List<FgramToken>, typed: FgramToken?,
         for (name in index.declaredOf(FgramKind.Token)) {
             if (!written.contains(name)) {
                 found.add(name, "token", tokenSaid(index, index.itemOf(FgramKind.Token, name)), "2");
+            }
+        }
+        if (index.readsIndentation) {
+            for (name in ["INDENT", "DEDENT"]) {
+                if (!written.contains(name)) { found.words([name], "", "2"); }
             }
         }
         for (offer in found.offers) {

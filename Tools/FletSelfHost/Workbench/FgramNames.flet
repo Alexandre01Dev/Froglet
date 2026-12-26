@@ -118,6 +118,7 @@ export fun languageNames(text: String, path: String, root: String? = null, open:
 /// What the files of a language declare, all together.
 class Declared {
     var tokens: Set<String>;
+    var indentation: String = "";
     /// The labels of each rule, and the rules that each may hold.
     var rules: Map<String, Map<String, List<String>>> = {};
     /// The files already read, with the names they were given; the places already told.
@@ -178,6 +179,9 @@ class NameCollector {
             return;
         }
         String full = this.replacements.nameOf(name);
+        if (this.declared.indentation == "spaces" && (full == "INDENT" || full == "DEDENT")) {
+            return;
+        }
         this.add(if (this.declared.tokens.contains(full)) FgramNameKind.Token else FgramNameKind.Rule, full, role, at, name.length);
     }
 
@@ -192,6 +196,10 @@ class NameCollector {
     // ---------------------------------------------------------------- what the file declares
 
     fun readDeclarations() {
+        // The derived grammar is visited before the one it extends.
+        if (this.declared.indentation == "") {
+            this.declared.indentation = this.file.language?.indentation ?? "";
+        }
         for (block in this.file.blocks) {
             if (block is FgramTokens tokens) {
                 if (tokens.mode != "" && tokens.mode != "default") {

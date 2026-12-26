@@ -1,0 +1,138 @@
+import Host.Files.{readAllText, writeAllText, FileText};
+import Host.FileSystem.{getFullPath};
+import Text.FletSourceMap.{FletSourceMap};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Workbench.CompiledGrammar.{CompiledGrammar};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.Engine.{lowerDocument};
+import Workbench.FastLexer.{lexFast};
+import Workbench.FlatTree.{parseFast};
+import Workbench.FgramAssembler.{readFgram};
+import Workbench.FgramEditor.{readIndex, fgramCompletion, FgramIndex, FgramOffers, FgramOffer, FgramName, FgramKind};
+import Workbench.FgramNames.{languageNames, LanguageNames, WrittenName};
+import Workbench.FgramReader.{FgramReading};
+import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.WorkbenchLexer.{WorkbenchTokenKind, WorkbenchToken, WorkbenchDiagnostic};
+import Workbench.WorkbenchParser.{WorkbenchParser};
+
+fun check(name: String, expected: String, actual: String) {
+    if (expected != actual) {
+        throw Error("Indentation", name + ": expected [" + expected + "], got [" + actual + "]");
+    }
+}
+
+fun language(grammar: String): LanguageDeclaration {
+    FgramReading reading = readFgram(grammar, getFullPath("test.fgram"), getFullPath("."), [".steps"]);
+    LanguageDeclaration? made = reading.declaration;
+    if (made == null) { throw Error("Indentation", reading.message()); }
+    return made;
+}
+
+fun read(language: LanguageDeclaration, text: String): LoweredDocument {
+    LoweredDocument doc = lowerDocument(language, SourceText.from(text, "main.steps"));
+    if (!doc.isClean()) { throw Error("Indentation", doc.diagnostics[0].message); }
+    return doc;
+}
+
+fun markers(doc: LoweredDocument): String {
+    List<String> found = [];
+    for (token in doc.tokens) {
+        if (token.kind == WorkbenchTokenKind.Indentation || token.kind == WorkbenchTokenKind.EndOfFile) {
+            check("virtual token", "0:", "${token.span.length}:" + token.text);
+            found.add("${token.name}@${token.span.start}");
+        }
+    }
+    return found.join(" ");
+}
+
+fun diagnostics(language: LanguageDeclaration, text: String): String {
+    LoweredDocument doc = lowerDocument(language, SourceText.from(text, "main.steps"));
+    List<String> found = [];
+    for (item in doc.diagnostics) {
+        found.add("${item.code} ${item.span.start}+${item.span.length} ${item.message}");
+    }
+    return found.join("\n");
+}
+
+fun compiled(language: LanguageDeclaration): CompiledGrammar {
+    return CompiledGrammar(language, WorkbenchParser.maximumDepth, WorkbenchParser.maximumFrames);
+}
+
+fun exampleAndInheritance() {
+    LanguageDeclaration steps = language(readAllText("steps.fgram")?.text ?? "");
+    LoweredDocument example = read(steps, readAllText("main.steps")?.text ?? "");
+    check("example", "if (1 > 0) {print(10);if (0 > 0) {print(20);}\nprint(30);}\nprint(40);", example.froglet ?? "");
+    check("write example", "true", str(writeAllText("generated.flet", example.froglet ?? "")));
+    LanguageDeclaration inherited = language("language child { }\nextends \"steps.fgram\"");
+    check("inherited policy", "if (1 > 0) {print(8);}\n", read(inherited, "when 1\n    show 8").froglet ?? "");
+    LanguageDeclaration braces = language("language braces { indentation = off }\nextends \"steps.fgram\"\n" +
+        "tokens {\n token INDENT = \"{\"\n token DEDENT = \"}\"\n}");
+    check("override policy", "if (1 > 0) {print(8);}\n", read(braces, "when 1 {\n\tshow 8\n}").froglet ?? "");
+    CompiledGrammar fast = compiled(steps);
+    check("delegate", "true", str(!fast.isUsable && lexFast(fast, example.source) == null && parseFast(fast, example.source) == null));
+}
+
+fun checkGrammar(grammar: String) {
+    FgramIndex index = readIndex(SourceText.from(grammar));
+    Int marker = grammar.indexOf("INDENT");
+    check("editor token", "true", str(index.namesAt(marker)[0].kind == FgramKind.Kernel));
+    LanguageNames names = languageNames(grammar, getFullPath("test.fgram"));
+    check("no user declaration", "0", str(names.namesAt(getFullPath("test.fgram"), marker).length));
+    FgramOffers offers = fgramCompletion(index, marker);
+    check("editor completion", "true", str(offers.offers.any(fun(item: FgramOffer): Bool => item.label == "DEDENT")));
+    check("off", "true", str(readFgram(grammar.replace("= spaces", "= off"), "test.fgram", ".", []).message().contains("neither a rule nor a token")));
+    check("unknown policy", "true", str(readFgram(grammar.replace("= spaces", "= tabs"), "test.fgram", ".", []).message().contains("unknown indentation 'tabs'")));
+    check("reserved", "true", str(readFgram(grammar.replace("token ID", "token INDENT"), "test.fgram", ".", []).message().contains("INDENT is supplied")));
+    check("reserved rule", "true", str(readFgram(grammar + "\nrules { DEDENT = ID }", "test.fgram", ".", []).message().contains("DEDENT is supplied")));
+}
+
+fun checkLayout(grammar: String) {
+    LanguageDeclaration tree = language(grammar);
+    check("empty", "EOF@0", markers(read(tree, "")));
+    check("blank", "EOF@6", markers(read(tree, " \t\r\n  ")));
+    check("EOF", "INDENT@4 INDENT@10 DEDENT@11 DEDENT@11 EOF@11", markers(read(tree, "a\n  b\n    c")));
+    check("multiple levels", "INDENT@4 INDENT@10 DEDENT@12 DEDENT@12 EOF@13", markers(read(tree, "a\n  b\n    c\nd")));
+    check("explicit lines", "INDENT@4 DEDENT@8 EOF@8", markers(read(tree, "a\r  b\r  ")));
+    String text = "# head\r\na\r\n   b\r\n\t\r\n# blank\r\n   c\r\n     d\r\n   e\r\nf\r\n  g # tail\r\n";
+    LoweredDocument kept = read(tree, text);
+    check("source layout", text, kept.froglet ?? "");
+    check("verbatim source map", "1", str(kept.map?.segments?.length ?? 0));
+    check("comments", "3", str(kept.trivia.length));
+    LanguageDeclaration rewritten = language(grammar + "\nlower { COMMENT = \"// {text}\" }");
+    check("comment template", "a\n  b\n// # c\nd // # e\n", read(rewritten, "a\n  b\n# c\nd # e\n").froglet ?? "");
+    check("tab", "FLW1001 3+1 a tab cannot indent a line; use spaces", diagnostics(tree, "a\n \tb"));
+    check("dedent", "FLW1001 8+2 inconsistent indentation: no open level at column 3; nearest outer level at column 1", diagnostics(tree, "a\n    b\n  c"));
+    check("unexpected indent", "true", str(diagnostics(tree, "  a").contains("unexpected INDENT")));
+}
+
+fun checkModes() {
+    String lineGrammar = "language lines { start = File indentation = spaces }\n" +
+        "tokens {\n token NL = /\\r?\\n/\n token ID = /[a-z]+/\n}\nrules { File = ID NL+ INDENT ID NL DEDENT EOF }";
+    LanguageDeclaration lines = language(lineGrammar);
+    check("kept newlines", "INDENT@5 DEDENT@7 EOF@7", markers(read(lines, "a\n\n  b\n")));
+    LanguageDeclaration greedy = language(lineGrammar.replace("\\n/", "\\n */"));
+    check("newline consumes spaces", "INDENT@5 DEDENT@7 EOF@7", markers(read(greedy, "a\n\n  b\n")));
+    String nested = "language nested { start = File indentation = spaces }\n" +
+        "tokens {\n skip WS = /[ \\n]+/\n token OPEN = \"[\" push inner\n}\n" +
+        "mode inner {\n skip WS = /[ \\n]+/\n token END = \"]\" pop\n}\nrules { File = OPEN END INDENT OPEN END DEDENT EOF }";
+    check("pushed mode", "INDENT@9 DEDENT@11 EOF@11", markers(read(language(nested), "[\n   ]\n  []")));
+    LanguageDeclaration closing = language(nested.replace("\"]\" pop", "/\\]\\n/ pop"));
+    check("mode closes on newline", "INDENT@5 DEDENT@8 EOF@8", markers(read(closing, "[]\n  []\n")));
+    LanguageDeclaration plain = language("language plain { start = File layout = source }\n" +
+        "tokens {\n skip WS = /[ \\t\\n]+/\n token INDENT = /[a-z]+/\n}\nrules { File = INDENT+ EOF }");
+    check("opt out", "a\n\tb", read(plain, "a\n\tb").froglet ?? "");
+    check("ordinary fast grammar", "true", str(parseFast(compiled(plain), SourceText.from("a\n\tb")) != null));
+}
+
+export fun main(): Int {
+    String grammar = "language tree { start = File layout = source indentation = spaces }\n" +
+        "tokens {\n skip WS = /[ \\t\\r\\n]+/\n skip COMMENT = /#[^\\r\\n]*/ as comment\n token ID = /[a-z]+/\n}\n" +
+        "rules {\n File = Item* EOF\n Item = ID (INDENT Item+ DEDENT)?\n}";
+    exampleAndInheritance();
+    checkGrammar(grammar);
+    checkLayout(grammar);
+    checkModes();
+    print("indentation: ok");
+    return 0;
+}

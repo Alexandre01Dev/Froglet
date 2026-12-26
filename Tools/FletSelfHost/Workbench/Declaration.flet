@@ -25,6 +25,8 @@ export class LanguageDeclaration {
     var start: String = "";
     /// `layout = source`: what has no template is written as it was, with the text between its tokens.
     var keepsLayout: Bool = false;
+    /// `indentation = spaces`: the lexer supplies INDENT and DEDENT.
+    var readsIndentation: Bool = false;
     /// The words written in place of others, from 1; the first is empty.
     var words: List<String> = [];
     /// The words of the `words` lines, which are names where no rule asks for them, each with its semantic-token type.

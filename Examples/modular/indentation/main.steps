@@ -1,0 +1,8 @@
+when 1
+  show 10
+  when 0
+    show 20
+
+# Still inside the first branch.
+  show 30
+show 40

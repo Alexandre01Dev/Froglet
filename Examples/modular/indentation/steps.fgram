@@ -1,0 +1,23 @@
+language steps {
+    start = File
+    indentation = spaces
+}
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    skip COMMENT = /#[^\r\n]*/ as comment
+    keywords "when" "show"
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = Step* EOF
+    Step = Branch / Show
+    Branch = Condition INDENT Step+ DEDENT
+    Condition = "when" value:NUMBER
+    Show = "show" value:NUMBER
+}
+lower {
+    Condition = "if ({value} > 0)"
+    INDENT = " {"
+    DEDENT = "}\n"
+    Show = "print({value});"
+}

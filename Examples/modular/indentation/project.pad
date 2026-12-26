@@ -1,0 +1,6 @@
+project indentation {
+    include std
+    languages {
+        steps = "steps.fgram"
+    }
+}
