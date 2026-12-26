@@ -103,4 +103,17 @@ for chunks in 1 4; do
         if [ "$n" != 8 ]; then echo "expected 8 loops, got $n" >&2; exit 1; fi
     fi
 done
+cat > "$work/overflow.flet" <<'FLET'
+fun squared(n: Int): Int {
+    if (n < 1) { return 2; }
+    return squared(n - 1) * squared(n - 1);
+}
+print(squared(6));
+FLET
+if NO_COLOR=1 "$frog" run --no-cache --chunks 2 "$work/overflow.flet" > "$work/error" 2>&1; then
+    echo "expected an uncaught arithmetic error" >&2
+    exit 1
+fi
+grep -F 'FLET2003' "$work/error"
+grep -F 'overflow.flet:3:12' "$work/error"
 echo "ok   checked integer recurrences, operand order, effects, overflow and shared compilation"
