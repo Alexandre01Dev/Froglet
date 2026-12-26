@@ -1,5 +1,6 @@
 // Only compiler-produced, single-module examples with an explicit output fence reach this machine.
 import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
 import Bytecode.Instruction.{Instruction};
 import Bytecode.OpCode.{OpCode};
 import Ccmel.BytecodeWriter.{writeBytecode};
