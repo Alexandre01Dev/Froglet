@@ -357,7 +357,10 @@ class FgramAssembler {
     var reported: Set<String>;
     var needed: List<NeededName> = [];
     var includes: Int = 0;
-    var bytes: Int = 0;
+    // At most three UTF-8 bytes per UTF-16 unit. Most grammars fit even
+    // this upper bound, so no file needs encoding a second time for size.
+    var byteBound: Int = 0;
+    var exactBytes: Bool = false;
     /// A file is missing or cannot be read: what the others lack may be there.
     var isIncomplete: Bool = false;
 
@@ -369,6 +372,14 @@ class FgramAssembler {
         this.added = Set<String>();
         this.reported = Set<String>();
         this.takeProblems(reading.files[0]);
+        this.byteBound = grammar.text.length * 3;
+        if (this.byteBound > FgramLimits.maximumAllBytes) {
+            this.byteBound = utf8Bytes(grammar.text).length;
+            this.exactBytes = true;
+            if (this.byteBound > FgramLimits.maximumAllBytes) {
+                this.problemAt(grammar, 0, "the grammar reads more than ${FgramLimits.maximumAllBytes} bytes");
+            }
+        }
     }
 
     static fun showToken(language: LanguageDeclaration, token: TokenDeclaration) {
@@ -476,8 +487,7 @@ class FgramAssembler {
                 return known;
             }
         }
-        this.bytes += utf8Bytes(text).length;
-        if (this.reading.files.length >= FgramLimits.maximumFiles || this.bytes > FgramLimits.maximumAllBytes) {
+        if (this.reading.files.length >= FgramLimits.maximumFiles || !this.fitsGrammar(text)) {
             this.problemAt(source, line.path.at, "the grammar reads more than ${FgramLimits.maximumFiles} files, or more than ${FgramLimits.maximumAllBytes} bytes");
             return null;
         }
@@ -487,6 +497,20 @@ class FgramAssembler {
         this.reading.files.add(file);
         this.takeProblems(file);
         return file;
+    }
+
+    /// Count the root and every distinct piece, including cached pieces.
+    /// Switch to exact lengths once, when the conservative bound no longer fits.
+    fun fitsGrammar(text: String): Bool {
+        Int limit = FgramLimits.maximumAllBytes;
+        if (text.length > limit || this.byteBound > limit) { return false; }
+        if (!this.exactBytes && this.byteBound + 3 * text.length > limit) {
+            this.byteBound = 0;
+            for (file in this.reading.files) { this.byteBound += utf8Bytes(file.source.text).length; }
+            this.exactBytes = true;
+        }
+        this.byteBound += if (this.exactBytes) utf8Bytes(text).length else 3 * text.length;
+        return this.byteBound <= limit;
     }
 
     /// Whether a `without` of an include around this one leaves it out.

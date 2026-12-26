@@ -5,7 +5,7 @@ import Workbench.Declaration.{LanguageDeclaration, OperationDeclaration};
 import Workbench.Engine.{lowerDocument};
 import Workbench.FgramAssembler.{readFgram};
 import Workbench.FgramEditor.{readIndex, fgramCompletion, fgramHover, FgramIndex, FgramHover, FgramOffers, FgramOffer};
-import Workbench.FgramReader.{FgramReading, FgramProblem, FgramBlock, FgramFile, FgramOperations, readFgramFile};
+import Workbench.FgramReader.{FgramLimits, FgramReading, FgramProblem, FgramBlock, FgramFile, FgramOperations, readFgramFile};
 import Workbench.ShippedPieces.{shippedPiece};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.FgramSource.{FgramSource};
@@ -361,6 +361,31 @@ fun loweredBy(folder: String, grammar: String, input: String): String {
 }
 
 /// A grammar is read again when one of its files changes, appears or goes; the same piece serves two languages.
+fun checkGrammarBudget(work: String, report: Report) {
+    String folder = work + "/budget";
+    String path = folder + "/sample.fgram";
+    String source = "// é\nlanguage sample { start = File }\ninclude \"terms.fgram\"\ninclude \"forms.fgram\"\n";
+    String terms = "// 🍃\ntokens { token ID = /[a-z]+/ }\n";
+    String forms = "rules { File = ID EOF }\n";
+    writeFile(folder + "/terms.fgram", terms);
+    writeFile(folder + "/forms.fgram", forms);
+    // é adds one byte and the surrogate pair adds two, relative to UTF-16 units.
+    Int total = source.length + terms.length + forms.length + 3;
+    Int saved = FgramLimits.maximumAllBytes;
+    try {
+        for (limit in [total, total - 1, total, total * 3]) {
+            FgramLimits.maximumAllBytes = limit;
+            FgramReading read = readFgram(source, path, folder, [".sample"]);
+            if (limit == total - 1) {
+                report.check("the total includes the root and both pieces", "true",
+                    str(read.message().contains("more than ${limit} bytes")));
+            } else {
+                report.check("a grammar within its byte limit ${limit}", "0", str(read.problems.length));
+            }
+        }
+    } finally { FgramLimits.maximumAllBytes = saved; }
+}
+
 fun checkCaches(work: String, report: Report) {
     String folder = work + "/caches";
     String head = " { start = File }\ntokens {\n    skip ws = /[ \\n]+/\n    token ID = /[a-z]+/\n}\ninclude \"say.fgram\"";
@@ -840,6 +865,7 @@ fun main(): Int {
     if (only == "" || only == "direct") { checkDirect(root, folder, report); }
     if (only == "" || only == "highlight") { checkHighlights(work, report); }
     if (only == "" || only == "units") { checkSourceUnits(report); }
+    if (only == "" || only == "budget") { checkGrammarBudget(work, report); }
     if (only == "") {
         checkNameScan(report);
         checkCore(readFile(folder + "/core.cases"), report);

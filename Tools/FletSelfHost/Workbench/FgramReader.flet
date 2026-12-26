@@ -301,7 +301,8 @@ export class FgramFile {
 
 /// Reads one .fgram file, a grammar or a piece, and none of those it includes.
 export fun readFgramFile(text: String, path: String, isShipped: Bool = false): FgramFile {
-    if (text.length * 3 > FgramLimits.maximumBytes && utf8Bytes(text).length > FgramLimits.maximumBytes) {
+    if (text.length > FgramLimits.maximumBytes ||
+        (text.length * 3 > FgramLimits.maximumBytes && utf8Bytes(text).length > FgramLimits.maximumBytes)) {
         FgramFile refused = FgramFile(FgramSource(path, isShipped, ""));
         refused.problems = [problemIn(refused.source, 1, 1, "the declaration is larger than ${FgramLimits.maximumBytes} bytes", 0)];
         return refused;
