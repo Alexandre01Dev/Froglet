@@ -87,7 +87,9 @@ FROG=/path/to/frog OUT="$HOME/build/frog-release" Tools/FrogCliSelfHost/selfcomp
 This command rebuilds `frog-next` without the build cache. Both compilers must produce the same bytecode for the
 assembled compiler sources. The new executable then runs the tests for counted calls, list transfers and refills,
 paired matrix products, record ownership and lifetimes, checked vector additions, integer loops, signed division,
-power-of-two remainders, native module emission and the two build caches.
+power-of-two remainders, byte streams and files, reversed byte copies, field borrows, integer scans,
+ranges, packed appends, periodic slice sums, indirect indices, carries, extrema, native module emission
+and the two build caches.
 Each suite has a fresh directory under `OUT/release-check.*`. A failed comparison or suite stops the command with a
 nonzero status. The command does not publish artifacts.
 
@@ -108,6 +110,12 @@ the most important conditions and what to test when changing them.
 | Integer list refill | A list or an alias has an explicit removal operation, the fill value is zero and the size grows within the current capacity. | Zero only the new suffix. Advance the iteration version once per added element. Shrinking, a negative size or growth requiring allocation uses the runtime, including partial growth under a quota. |
 | Nonnegative remainder | Every incoming divisor is a positive power of two, even if the constants differ. With a nonnegative dividend, the low bits give the remainder. | Preserve zero checks and signed arithmetic when the proof is lost. Changing a caller can invalidate the unit containing the remainder. |
 | Record construction and traversal | Transfer an eligible local child only after allocation succeeds. A recursive reader can borrow an unchanged child. | Keep shared, cyclic and dynamically marked references alive. Errors, cleanup and allocation counts stay observable. |
+| Packed byte reversal | The two ranges are in bounds, use byte storage and do not overlap. The compiler can reverse blocks of 16 bytes at a time. | Check both layouts before writing, preserve the version and both final indices, and keep the original loop for unsupported aliasing. |
+| Appending rows | A simple iteration copies packed scalars or records without references to a distinct list with enough free space. | Increment the version by the number appended. A growing list keeps its partial updates on allocation failure. |
+| Minimum and maximum | The list holds dense integers and is nonempty. The generated loop selects signed extrema. | Mixed types, empty lists and floating point use the generic iterator, including its errors and rounding. |
+| Linear search and indirect reads | For a pure comparison, up to four adjacent values can be read together. Some indirect loops can check bounds at entry. | Stop at the first mismatch. A short list, a negative index or an uncertain bound keeps the original checked path. |
+| Periodic slice sums | Read-only slices repeat with a known positive period. The first period establishes the change and the intermediate extrema. | Skip whole periods only if the shift and all intermediate sums fit. Run the remainder in order. |
+| Carry propagation | A straight-line loop over packed integers splits values by the same power of two. | Check the inputs and signs before committing a step. Resume the checked loop at the first uncertain step. |
 
 `Ir/PairedProducts.flet` recognizes a matrix-vector product followed by its transpose using the same pure
 coefficient function. Both loop bodies and the coefficient must be visible together. Before writing anything,
@@ -145,3 +153,10 @@ The virtual example gets a fresh empty list from each `std.cli.args()` call.
 `std.cli.eprint` goes to the report's `stderr`, separately from the program
 output matched against `expected.txt`. Neither operation accesses the
 compiler's own command line or terminal.
+
+An example with `expectExit: 2` can document stdout alone or follow it
+with the uncaught error. A short transcript ends with `CODE: message` and
+a newline. A full transcript includes the `error CODE: message` header,
+source location, excerpt, underline and summary. The runner compares the
+entire transcript exactly after CRLF conversion. Output written explicitly
+to stderr cannot stand in for an uncaught error.

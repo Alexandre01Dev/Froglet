@@ -35,7 +35,9 @@ fi
 SH
 chmod +x "$FROG" "$driver/assemble.sh"
 suites=(CountedCalls ListTransfers ListZeroFill PairedProducts RecordTransfers RecordLifetimes
-        CheckedVectorAdds IntegerLoops DivisionGuards PowerRemainders ByteStreams NativeModule UnitCache BuildCache)
+        CheckedVectorAdds IntegerLoops DivisionGuards PowerRemainders ByteStreams ByteFiles ReverseBytes
+        ScalarFieldBorrows IntegerScans RangeLists ListAppendRows SlicePeriods BoundedIndices CarryRanges
+        ListExtrema NativeModule UnitCache BuildCache)
 for suite in "${suites[@]}"; do
     test -f "$here/$suite.sh"
     cat > "$driver/tests/$suite.sh" <<'SH'
@@ -69,6 +71,10 @@ run 17 PairedProducts.sh
 test "$(tail -1 "$LOG")" = PairedProducts.sh
 run 17 ByteStreams.sh
 test "$(tail -1 "$LOG")" = ByteStreams.sh
+run 17 CarryRanges.sh
+test "$(tail -1 "$LOG")" = CarryRanges.sh
+run 17 ListExtrema.sh
+test "$(tail -1 "$LOG")" = ListExtrema.sh
 run 0 none
 grep -qx 'release checks passed' "$work/log"
 printf '%s.sh\n' "${suites[@]}" > "$work/expected"

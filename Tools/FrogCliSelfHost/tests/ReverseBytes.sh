@@ -94,7 +94,7 @@ case "$(uname -s)" in
     Darwin|Linux) ;;
     *) echo 'skip  reverse byte copies need POSIX read'; exit 0 ;;
 esac
-unset FROGLET_MEMORY_QUOTA FROGLET_FAIL_ALLOC_AT FROGLET_FAIL_ONE_IN FROG_CHECK_KINDS
+unset FROGLET_MEMORY_QUOTA FROGLET_FAIL_ALLOC_AT FROGLET_FAIL_ALLOC_ONE_IN FROG_CHECK_KINDS
 if [ "$1" = --exe ]; then
     work=$(mktemp -d "${TMPDIR:-/tmp}/reverse.XXXXXX")
     exe=$2
