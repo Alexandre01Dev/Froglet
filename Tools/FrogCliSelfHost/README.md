@@ -177,7 +177,11 @@ packages pinned by `frog.lock`. The package names, versions, paths and source
 directories must match the checked files. The runner never installs packages.
 A standalone project may select an edition, platforms, `include std`, restrictions
 and a literal `startup = "main.flet"`. Unsupported project metadata stays outside
-the temporary folder. No computed settings, permission grants or extensions are
+the temporary folder. For `expectExit: 1`, the runner can still diagnose invalid
+literal settings and unregistered auto-includes in memory, using the checked
+text for the source excerpt. This does not activate the rejected manifest.
+Manifests with bindings or computed startup are excluded from this extra check.
+No computed settings, permission grants or extensions are
 copied. Project files share the source file count and size limits.
 
 Choose a trusted starting directory. Discovery skips linked subdirectories.

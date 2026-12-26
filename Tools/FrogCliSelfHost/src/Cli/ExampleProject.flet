@@ -1,4 +1,7 @@
 // Only literal project metadata for modules already in a disk example.
+import Cli.AnalysisSession.{defaultHost};
+import Compilation.SourceModuleGraph.{SourceModuleGraphBuilder};
+import Diagnostics.Diagnostic.{Diagnostic};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletDependencyLockResult, FletLockedLibrary, LockJson};
 import ProjectSystem.FletManifestSyntax.{FletManifestSyntax, FletManifestDocument, FletManifestEntrySyntax, FletManifestValue, FletManifestValueKind};
@@ -50,9 +53,39 @@ fun plainProject(text: String, path: String, block: FletManifestDocument): FletP
     return project;
 }
 
-/// `exampleProject(names, texts, read)` returns the original metadata together
+// A documented compile-time rejection can be in a manifest that must never
+// be installed in the scratch folder. Check its literal settings in memory.
+// The only host lookup is the same registration check as in a module graph.
+export class ExampleProjectCheck {
+    var path: String;
+    var source: SourceText? = null;
+    var errors: List<Diagnostic> = [];
+
+    init(path: String) { this.path = path; }
+
+    fun rejected(pad: String, block: FletManifestDocument): Bool {
+        var simple = true;
+        for (entry in block.entries) {
+            if (entry.expressionStart != null) { return false; }
+            if (entry.isBlock() || !["include", "version", "froglet", "edition"].contains(entry.key.text)) { simple = false; }
+        }
+        SourceText source = SourceText.from(pad, this.path);
+        FletProjectManifestResult parsed = FletProjectManifestLoader.parse(source, false, false);
+        this.errors = parsed.diagnostics;
+        if (simple && parsed.manifest != null) {
+            DiagnosticBag bag = DiagnosticBag();
+            SourceModuleGraphBuilder.validateAutoIncludes(defaultHost(), (parsed.manifest as FletProjectManifest).includes, bag);
+            this.errors = bag.toArray();
+        }
+        if (this.errors.length == 0) { return false; }
+        this.source = source;
+        return true;
+    }
+}
+
+/// `exampleProject(names, texts, read, check)` returns the original metadata together
 /// or none. The caller has already checked every source path and checks each read.
-export fun exampleProject(names: List<String>, texts: List<String>, read: fun(String): String?): Map<String, String>? {
+export fun exampleProject(names: List<String>, texts: List<String>, read: fun(String): String?, check: ExampleProjectCheck?): Map<String, String>? {
     Map<String, String> files = {};
     List<UInt8> zero = [0];
     String nul = fromUtf8(zero);
@@ -76,6 +109,7 @@ export fun exampleProject(names: List<String>, texts: List<String>, read: fun(St
     FletManifestDocument? block = projectSyntax(pad, "project.pad");
     if (block == null) { return null; }
     if (localSettings(block.entries)) { return files; }
+    if (check != null && check.rejected(pad, block)) { return null; }
     FletProjectManifest? project = plainProject(pad, "project.pad", block);
     if (project == null) { return null; }
     String? sources = project.sourcesFolder;

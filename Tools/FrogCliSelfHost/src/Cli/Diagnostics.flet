@@ -84,7 +84,7 @@ export fun printDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool, f
 }
 
 /// Render already hinted diagnostics once, either to the terminal or into an example's report.
-export fun humanDiagnostics(shown: List<Diagnostic>, showWarnings: Bool, lines: List<String>? = null, folder: String? = null): Int {
+export fun humanDiagnostics(shown: List<Diagnostic>, showWarnings: Bool, lines: List<String>? = null, folder: String? = null, snapshot: SourceText? = null): Int {
     fun say(line: String) {
         if (lines == null) { cli.eprint(line); } else { (lines as List<String>).add(line); }
     }
@@ -95,6 +95,7 @@ export fun humanDiagnostics(shown: List<Diagnostic>, showWarnings: Bool, lines: 
         return text.replace(root + "/", "").replace(root + "\\", "");
     }
     Map<String, List<String>> fileCache = {};
+    if (snapshot != null) { fileCache[snapshot.filePath] = splitSourceLines(snapshot.toString()); }
     var errors = 0;
     for (d in shown) {
         String sevStr = str(d.severity);

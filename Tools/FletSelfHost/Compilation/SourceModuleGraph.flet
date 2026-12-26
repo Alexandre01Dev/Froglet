@@ -1358,7 +1358,7 @@ export class SourceModuleGraphBuilder {
         builder.releaseUnits = releaseUnits;
         builder.validationEntryTree = validationEntryTree;
         builder.isEntryWritten = isEntryWritten;
-        builder.validateAutoIncludes();
+        SourceModuleGraphBuilder.validateAutoIncludes(host, projectSettings.autoIncludes, builder.diagnostics);
         builder.validateFeatureAuthorizations();
         if (builder.diagnostics.count() > 0) {
             return SourceModuleGraphResult(null, builder.diagnostics.toArray());
@@ -3896,13 +3896,13 @@ export class SourceModuleGraphBuilder {
         }
     }
 
-    fun validateAutoIncludes() {
-        for (autoInclude in this.projectSettings.autoIncludes) {
-            if (this.host.tryGetModuleInfo(autoInclude.moduleName) != null) {
+    static fun validateAutoIncludes(host: FletHost, includes: List<FletAutoInclude>, diagnostics: DiagnosticBag) {
+        for (autoInclude in includes) {
+            if (host.tryGetModuleInfo(autoInclude.moduleName) != null) {
                 continue;
             }
 
-            this.diagnostics.report("FLET1504", "Auto-included native module '${autoInclude.moduleName}' is not registered by the host.", autoInclude.source, autoInclude.span);
+            diagnostics.report("FLET1504", "Auto-included native module '${autoInclude.moduleName}' is not registered by the host.", autoInclude.source, autoInclude.span);
         }
     }
 

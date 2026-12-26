@@ -5,10 +5,10 @@
 import Cli.CliArgs.{CliArguments};
 import Cli.AgentFiles.{briefHint};
 import Cli.CompileFailure.{compilationFailureLines};
-import Cli.DebugProgram.{DebugBuild, buildForDebugging};
+import Cli.DebugProgram.{DebugBuild, buildForDebugging, debugDiagnostics};
 import Cli.Diagnostics.{humanDiagnostics, pathFromHere};
 import Cli.ExampleJson.{ExampleJson};
-import Cli.ExampleProject.{exampleProject};
+import Cli.ExampleProject.{exampleProject, ExampleProjectCheck};
 import Cli.ExplainCatalog.{CodeExplanation, codeExplanations};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
@@ -654,9 +654,9 @@ fun guidedAdvice(diagnostics: List<Diagnostic>): String {
     return "  → frog check lists every problem of the project without running it.";
 }
 
-fun compilerReport(diagnostics: List<Diagnostic>, folder: String, expected: String, run: ExampleRun): String {
+fun compilerReport(diagnostics: List<Diagnostic>, folder: String, expected: String, run: ExampleRun, snapshot: SourceText?): String {
     List<String> lines = [];
-    Int errors = humanDiagnostics(diagnostics, false, lines, folder);
+    Int errors = humanDiagnostics(diagnostics, false, lines, folder, snapshot);
     List<String> summary = compilationFailureLines(errors, diagnostics, "run", folder);
     String body = lines.join("\n");
     String project = body + "\n" + summary.join("\n") + "\n";
@@ -722,13 +722,13 @@ fun recordRuntimeFailure(example: RunExample, folder: String, run: ExampleRun, e
     run.said += report;
 }
 
-fun writeExampleProject(example: RunExample, folder: String): Bool {
+fun writeExampleProject(example: RunExample, folder: String, check: ExampleProjectCheck?): Bool {
     if (!example.onDisk || !example.hasProject) { return true; }
     Map<String, String>? files = exampleProject(example.names, example.texts, fun(name: String): String? {
         String full = combine(example.origin, name);
         if (checkedChild(example.origin, full) != 1) { return null; }
         return unixText(full);
-    });
+    }, check);
     if (files == null) { return true; }
     // Activate the project only after its whole lock and all child manifests.
     for (name in files) {
@@ -739,14 +739,17 @@ fun writeExampleProject(example: RunExample, folder: String): Bool {
 
 fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool, page: Bool = false): ExampleRun {
     ExampleRun run = ExampleRun();
-    if (!writtenExample(example, folder) || !writeExampleProject(example, folder)) {
+    ExampleProjectCheck? check = if (example.hasProject && example.exitCode == 1)
+        ExampleProjectCheck(combine(folder, "project.pad")) else null;
+    if (!writtenExample(example, folder) || !writeExampleProject(example, folder, check)) {
         run.preparationFailed = true;
         run.exitCode = 1;
         run.firstMessage = "Cannot prepare the example's files.";
         run.said = run.firstMessage + "\n";
         return run;
     }
-    DebugBuild build = buildForDebugging(combine(folder, "main.flet"), onlyCompile);
+    DebugBuild build = if (check != null && check.errors.length > 0) debugDiagnostics(check.errors)
+        else buildForDebugging(combine(folder, "main.flet"), onlyCompile);
     // A documented rejection can be in the companion page, which is not an
     // import of the console program. Never run the page or suppress an earlier error.
     if (onlyCompile && build.errorCount == 0 && example.onDisk && (page || example.exitCode == 1) &&
@@ -763,7 +766,7 @@ fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool, page: B
             for (d in build.diagnostics) {
                 if (!run.codes.contains(d.code)) { run.codes.add(d.code); }
             }
-            run.said = compilerReport(build.diagnostics, folder, example.expected as String, run);
+            run.said = compilerReport(build.diagnostics, folder, example.expected as String, run, if (check == null) null else check.source);
             return run;
         }
         run.said = build.errors.replace(folder + "/", "");

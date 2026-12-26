@@ -108,6 +108,56 @@ for root, row, error in zip(paths, rows, expected):
         assert not row["result"]["stdout"], row
     assert not (root / ".frog").exists()
 assert not (work / "unlocked/frog.lock").exists()
+
+# Check errors in literal settings without activating a project, opening
+# bindings, following a startup path or granting a capability.
+negative = []
+def rejection(name, settings, code, transcript=None):
+    root = work / name
+    root.mkdir()
+    (root / "main.flet").write_text('print("must not run");\n')
+    (root / "project.pad").write_text("project pond {\n    " + settings + "\n}\n")
+    (root / "example.json").write_text(json.dumps({"expectExit": 1, "expectCodes": [code]}))
+    if transcript is not None:
+        (root / "expected.txt").write_text(transcript)
+    negative.append(root)
+    return root
+
+
+report = """error FLET1501: Unknown setting 'shade' in the project block (Docs/MANIFEST.md lists every setting).
+  --> project.pad:2:5
+  |
+2 |     shade = green
+  |     ^^^^^
+
+error: Compilation failed: 1 error(s)
+"""
+rejection("unregistered", "include std, absent", "FLET1504")
+rejection("bad-start", 'startup { file = "../other/main.flet", function = main }', "FLET1505")
+rejection("contradiction", 'capability fs "notes"; forbid fs', "FLET1526")
+rejection("unknown", "shade = green", "FLET1501", report)
+rejection("wrong-column", "shade = green", "FLET1501", report.replace(":2:5", ":2:6"))
+rejection("wrong-code", "shade = green", "FLET1505", report)
+rejection("wrong-text", "shade = green", "FLET1501", report.replace("green", "blue"))
+rejection("wrong-mark", "shade = green", "FLET1501", report.replace("^^^^^", "^^^^"))
+rejection("valid-metadata", 'capability fs "notes"', "FLET1501")
+bound = rejection("no-evaluation", 'import ".env" using interop.env as env; shade = green', "FLET1501")
+if os.name == "posix":
+    os.mkfifo(bound / ".env")
+p = subprocess.run([frog, "examples", "check", *negative, "--json"], capture_output=True,
+                   text=True, timeout=30, env=dict(os.environ, NO_COLOR="1"))
+rows = json.loads(p.stdout)["examples"]
+assert p.returncode == 1 and len(rows) == len(negative), p
+for i, row in enumerate(rows):
+    assert row["status"] == ("passed" if i < 4 else "failed"), row
+    if i < 8:
+        assert row["result"]["exitCode"] == 1 and not row["result"]["stdout"], row
+        assert "project.pad" in row["result"]["stderr"], row
+    else:
+        assert row["result"]["exitCode"] == 0, row
+    assert not (negative[i] / ".frog").exists()
+print("ok   in-memory project diagnostics, exact excerpts, no binding reads or grants")
+
 if os.name == "posix":
     # A failure to write a source file must not satisfy an expected compiler
     # rejection. The size limit applies only to the child; its output is piped.
