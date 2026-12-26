@@ -74,7 +74,7 @@ lower { File = ''' + json.dumps(program) + ' }\n'
 for code, expected in [('throw "compile only";', None), ("var x = 1;", ""),
                        ("fun answer(): Int { return 42; }\nprint(answer());", "42"),
                        ("fun twice(x: Int): Int { return x + x; }\n"
-                        "fun answer(n: Int): Int { var v = twice(n); if (v > 0) { return v; } return 0; }\n"
+                        "fun answer(n: Int): Int { var v = twice(n); if (v > 0) { return v; }\nreturn 0; }\n"
                         "print(answer(21)); print(answer(-1));", "42\n0"),
                        ('fun echo(x: String) { print(x); }\necho("hello");', "hello"),
                        ("fun first(n: Int): Bool { return second(n); }\n"
