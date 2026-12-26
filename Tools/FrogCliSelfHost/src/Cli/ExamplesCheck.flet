@@ -18,7 +18,7 @@ import Cli.LspAnalysis.{millisSince};
 import Cli.Said.{elapsedText, sayFailure, sayUsage, sayDone, sayWarning, counted, displayPath, variableOrNull};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Host.Files.{readTextAlone, writeAllText, createFolder, listDir, checkedChild};
-import Host.FileSystem.{combine, combineAll, currentDirectory, fileExists, getDirectoryName, getFileName, getFullPath, isDirectory};
+import Host.FileSystem.{combine, combineAll, currentDirectory, fileExists, getDirectoryName, getExtension, getFileName, getFullPath, isDirectory};
 import Host.Numbers.{tryParseInt};
 import Hosting.FletPlatforms.{platformNames};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
@@ -151,16 +151,23 @@ fun moduleFolder(name: String): Bool {
     return matchesPattern("[a-z_][a-z0-9_]{0,63}", name) && !isDevice(name) && !isSkippedFolder(name);
 }
 
-// A disk example can import a screen or include a style sheet or page.
-// The compiler sees only these text files. Nothing is opened in a browser.
+// The compiler lowers DEW and explicitly selected CSV and TOML readers
+// itself. Do not copy foreign project manifests as data files.
+fun diskSourceSuffix(name: String): Bool {
+    String suffix = getExtension(name);
+    if (suffix == ".toml") { return !["cargo.toml", "pyproject.toml"].contains(name.toLower()); }
+    return [".flet", ".fletx", ".moss", ".html", ".css", ".dew", ".csv"].contains(suffix);
+}
+
 fun diskSourceName(name: String): Bool {
     if (name.endsWith(".flet")) { return isExampleFileName(name); }
+    if (!diskSourceSuffix(name)) { return false; }
     Int dot = name.indexOf(".");
     if (dot <= 0) { return false; }
     String stem = name.substring(0, dot);
     if (isDevice(stem.toLower()) || !matchesPattern("[A-Za-z_][A-Za-z0-9_]{0,63}", stem)) { return false; }
     String suffix = name.substring(dot + 1);
-    if (["fletx", "moss", "html", "css"].contains(suffix)) { return true; }
+    if (!suffix.contains(".")) { return true; }
     if (!suffix.endsWith(".fletx")) { return false; }
     return platformNames().contains(suffix.substring(0, suffix.length - 6));
 }
@@ -351,8 +358,7 @@ fun addFiles(example: RunExample, folder: String, relative: String, onlyFroglet:
                 addFiles(example, folder, path, true, sortedNames(full), false, depth + 1);
                 continue;
             }
-            if (!name.endsWith(".flet") && !name.endsWith(".fletx") && !name.endsWith(".moss") &&
-                    !name.endsWith(".html") && !name.endsWith(".css")) { continue; }
+            if (!diskSourceSuffix(name)) { continue; }
             if (!diskSourceName(name)) { example.problem = "'${shownWord(path)}' is not a file name an example may have."; return; }
             if (example.names.length >= 16) { example.problem = "The example has more than 16 files; at most 16 are run."; return; }
             if (!checked && checkedChild(folder, full) != 1) {
