@@ -558,6 +558,17 @@ fun checkDirect(root: String, cases: String, report: Report) {
     checkCall(cases, "core.module(core.print(core.matchValue(\"x\", core.armValue(core.variantPattern(\"E\", \"Box\", " +
         "core.variantPattern(\"E\", \"None\"), core.valuePattern(\"false\"), core.anyPattern, core.textPattern(\"🐸\")), 1), " +
         "core.armValue(core.valuePattern(\"null\"), 2), core.armValue(core.anyPattern, 3))))", "nested variant and literal patterns", true, report);
+    checkCall(cases, "core.module(core.match(\"x\", core.arm(core.typePattern(core.Int, \"n\"), core.print(\"n\")), " +
+        "core.arm(core.typePattern(core.typeNamed(\"Point\"), \"_\"), core.print(1)), core.arm(core.anyPattern, core.print(0))))",
+        "type binding, discard and wildcard in a match statement", true, report);
+    checkCall(cases, "core.module(core.print(core.matchValue(\"x\", core.armValue(core.typePattern(core.List(core.nullable(core.String)), \"items\"), 1), " +
+        "core.armValue(core.variantPattern(\"E\", \"Box\", core.typePattern(core.Int, \"n\")), \"n\"), core.armValue(core.anyPattern, 0))))",
+        "generic and nested type patterns in a match expression", true, report);
+    for (pattern in ["core.typePattern(\"Int\", \"n\")", "core.typePattern(core.typeNamed(\"_\"), \"n\")",
+                     "core.typePattern(core.nullable(core.Int), \"n\")", "core.typePattern(core.Int, \"if\")",
+                     "core.typePattern(core.Int, \"x.y\")", "core.variantPattern(\"E\", \"Box\", core.typePattern(core.nullable(core.String), \"s\"))"]) {
+        checkCall(cases, "core.module(core.match(\"x\", core.arm(" + pattern + ", core.print(1))))", pattern, false, report);
+    }
     for (call in ["core.print(core.index(\"await\", 0))", "core.print(core.index(core.propagate(\"r\"), 0))",
                   "core.print(core.slice(\"a\", core.propagate(\"r\")))", "core.print(core.propagate(core.propagate(\"r\")))",
                   "core.print(core.callMethod(core.propagate(\"r\"), \"read\"))", "core.print(core.memberOrNull(core.propagate(\"r\"), \"x\"))",
