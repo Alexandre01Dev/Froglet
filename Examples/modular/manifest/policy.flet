@@ -1,0 +1,3 @@
+export fun entry(mode: String, dev: String, release: String): String {
+    return if (mode == "prod") release else dev;
+}

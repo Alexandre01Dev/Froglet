@@ -1,0 +1,353 @@
+// A manifest may choose a startup file using data and pure expressions. No generated source,
+// general function dispatch, process access or evaluation of arbitrary Froglet modules.
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Host.Chars.{codeUnitsOf};
+import Host.FileSystem.{combine, getDirectoryName, getFullPath};
+import Host.Files.{environmentVariable, readManifestInput};
+import Lexing.Lexer.{Lexer};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Text.SourceText.{SourceText};
+import Workbench.DataFormats.{DataReader};
+import Workbench.JsonText.{JsonItem, JsonKind};
+import Workbench.TextTools.{splitAt};
+
+class PadScalar {
+    var item: JsonItem;
+    var privateData: Bool;
+
+    init(item: JsonItem, privateData: Bool = false) {
+        this.item = item;
+        this.privateData = privateData;
+    }
+
+    fun truth(): Bool {
+        if (this.item.kind != JsonKind.True && this.item.kind != JsonKind.False) {
+            throw Error("Manifest", "A condition needs a Boolean.");
+        }
+        return this.item.kind == JsonKind.True;
+    }
+}
+
+fun missingValue(): PadScalar { return PadScalar(JsonItem(JsonKind.Null)); }
+fun textValue(text: String): PadScalar { return PadScalar(JsonItem.ofText(JsonKind.String, text)); }
+fun truthValue(value: Bool): PadScalar { return PadScalar(JsonItem(if (value) JsonKind.True else JsonKind.False)); }
+
+// Paths are unquoted data throughout. Never splice them into a command or a source file.
+fun localPath(path: String): Bool {
+    if (path.length == 0 || path.length > 512) { return false; }
+    for (segment in splitAt(path, 47)) {
+        if (segment == "" || segment == "." || segment == ".." || segment.endsWith(".") || segment.endsWith(" ")) {
+            return false;
+        }
+        for (c in codeUnitsOf(segment)) {
+            if (c < 32 || c == 127 || c == 58 || c == 92 || c == 34 || c == 42 || c == 63 || c == 60 || c == 62 || c == 124) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+class PadPolicy {
+    var parameters: List<String> = [];
+    var tokens: List<SyntaxToken>;
+    var start: Int;
+    init(tokens: List<SyntaxToken>, start: Int) {
+        this.tokens = tokens;
+        this.start = start;
+    }
+}
+
+export class ManifestExpressions {
+    var tokens: List<SyntaxToken>;
+    var at: Int = 0;
+    var root: String;
+    var values: Map<String, PadScalar> = {};
+    var policies: Map<String, PadPolicy> = {};
+    var reason: String = "";
+    var steps: Int = 0;
+    var inputs: Int = 0;
+    var inPolicy: Bool = false;
+
+    init(tokens: List<SyntaxToken>, path: String) {
+        this.tokens = tokens;
+        this.root = getDirectoryName(getFullPath(path)) ?? "";
+    }
+
+    fun token(): SyntaxToken { return this.tokens[min(this.at, this.tokens.length - 1)]; }
+
+    fun fail(message: String): Error {
+        this.reason = message;
+        return Error("Manifest", message);
+    }
+
+    fun advance(): SyntaxToken {
+        this.steps += 1;
+        if (this.steps > 8192) { throw this.fail("The manifest expression budget is 8192 tokens."); }
+        SyntaxToken next = this.token();
+        if (next.kind == SyntaxKind.EndOfFileToken) { throw this.fail("Incomplete manifest expression."); }
+        this.at += 1;
+        return next;
+    }
+
+    fun take(text: String): Bool {
+        if (this.token().text != text) { return false; }
+        this.advance();
+        return true;
+    }
+
+    fun expect(text: String) {
+        if (!this.take(text)) { throw this.fail("Expected '${text}' in the manifest expression."); }
+    }
+
+    fun name(): String {
+        if (this.token().kind != SyntaxKind.IdentifierToken) {
+            throw this.fail("Expected a name in the manifest expression.");
+        }
+        return this.advance().text;
+    }
+
+    fun lines() {
+        while (this.token().kind == SyntaxKind.NewLineToken) { this.advance(); }
+    }
+
+    fun checkName(name: String) {
+        if (this.values.containsKey(name)) { throw this.fail("A manifest name may be declared only once."); }
+        if (this.values.length >= 128) { throw this.fail("A manifest may declare at most 128 names."); }
+    }
+
+    fun bindInput(evaluate: Bool) {
+        this.expect("include");
+        SyntaxToken pathToken = this.advance();
+        if (pathToken.kind != SyntaxKind.StringToken) { throw this.fail("Expected a quoted input path."); }
+        String path = pathToken.value as String;
+        String format = "policy";
+        if (this.take("using")) {
+            this.expect("interop");
+            this.expect(".");
+            format = this.name();
+            if (format != "env" && format != "json") { throw this.fail("Use interop.env or interop.json for manifest data."); }
+        }
+        this.expect("as");
+        String alias = this.name();
+        this.checkName(alias);
+        if (!localPath(path) || (format == "policy" && !path.endsWith(".flet"))) {
+            throw this.fail("Use a relative input path inside the project and a .flet file for a policy.");
+        }
+        this.inputs += 1;
+        if (this.inputs > 16) { throw this.fail("A manifest may read at most 16 inputs."); }
+        if (!evaluate) {
+            this.values[alias] = missingValue();
+            return;
+        }
+        // A project cannot opt itself in. The host grants one specific trusted project directory.
+        String? trusted = environmentVariable("FROG_PAD_ROOT");
+        if (trusted == null || trusted == "" || getFullPath(trusted) != this.root) {
+            throw this.fail("Manifest inputs require FROG_PAD_ROOT set to the trusted project directory.");
+        }
+        String? text = readManifestInput(combine(this.root, path));
+        if (text == null || text.length > 65536) {
+            throw this.fail("Cannot read the manifest input as text within 65536 characters.");
+        }
+        if (format == "policy") {
+            this.values[alias] = missingValue();
+            this.policy(alias, text);
+        } else {
+            JsonItem item = DataReader(text).readData(format);
+            if (item.kind != JsonKind.Object) { throw this.fail("A manifest data input must be an object."); }
+            this.values[alias] = PadScalar(item, format == "env");
+        }
+    }
+
+    // Restrict imported Froglet functions to named String parameters and a single return expression.
+    // Validate the entire library, including unused functions, before allowing a call.
+    fun policy(alias: String, text: String) {
+        Lexer lexer = Lexer(SourceText.from(text, "policy.flet"));
+        List<SyntaxToken> tokens = lexer.lexAll();
+        if (lexer.diagnostics.count() > 0 || tokens.length == 0 || tokens[tokens.length - 1].kind != SyntaxKind.EndOfFileToken) {
+            throw this.fail("Invalid manifest policy source.");
+        }
+        List<SyntaxToken> outer = this.tokens;
+        Int resume = this.at;
+        this.tokens = tokens;
+        this.at = 0;
+        this.inPolicy = true;
+        try {
+            this.lines();
+            if (this.token().kind == SyntaxKind.EndOfFileToken) { throw this.fail("A policy must export a function."); }
+            while (this.token().kind != SyntaxKind.EndOfFileToken) {
+                this.expect("export");
+                this.expect("fun");
+                String key = alias + "." + this.name();
+                if (this.policies.containsKey(key)) { throw this.fail("Duplicate policy function."); }
+                PadPolicy policy = PadPolicy(tokens, 0);
+                this.expect("(");
+                if (!this.take(")")) {
+                    while (true) {
+                        String parameter = this.name();
+                        if (policy.parameters.contains(parameter) || policy.parameters.length >= 16) {
+                            throw this.fail("Use at most 16 distinct policy parameters.");
+                        }
+                        policy.parameters.add(parameter);
+                        this.expect(":");
+                        this.expect("String");
+                        if (this.take(")")) { break; }
+                        this.expect(",");
+                    }
+                }
+                this.expect(":");
+                this.expect("String");
+                this.lines();
+                this.expect("{");
+                this.lines();
+                this.expect("return");
+                policy.start = this.at;
+                this.expression(0, false);
+                this.take(";");
+                this.lines();
+                this.expect("}");
+                this.policies[key] = policy;
+                this.lines();
+            }
+        } finally {
+            this.inPolicy = false;
+            this.tokens = outer;
+            this.at = resume;
+        }
+    }
+
+    fun callPolicy(key: String, depth: Int, active: Bool): PadScalar {
+        if (this.inPolicy) { throw this.fail("A policy cannot call another function."); }
+        if (!active && !this.evaluating) {
+            if (!this.take(")")) {
+                while (true) {
+                    this.expression(depth + 1, false);
+                    if (this.take(")")) { break; }
+                    this.expect(",");
+                }
+            }
+            return missingValue();
+        }
+        PadPolicy? policy = this.policies.get(key);
+        if (policy == null) { throw this.fail("Call only an imported manifest policy function."); }
+        Map<String, PadScalar> arguments = {};
+        for (i in 0..policy.parameters.length) {
+            if (i > 0) { this.expect(","); }
+            PadScalar argument = this.expression(depth + 1, active);
+            if (active && argument.item.kind != JsonKind.String) { throw this.fail("A policy argument must be a string."); }
+            arguments[policy.parameters[i]] = argument;
+        }
+        this.expect(")");
+        if (!active) { return missingValue(); }
+        Map<String, PadScalar> saved = this.values;
+        List<SyntaxToken> outer = this.tokens;
+        Int resume = this.at;
+        this.tokens = policy.tokens;
+        this.at = policy.start;
+        this.values = arguments;
+        this.inPolicy = true;
+        try {
+            PadScalar result = this.expression(depth + 1, true);
+            if (result.item.kind != JsonKind.String) { throw this.fail("A policy must return a string."); }
+            return result;
+        } finally {
+            this.inPolicy = false;
+            this.values = saved;
+            this.tokens = outer;
+            this.at = resume;
+        }
+    }
+
+    fun primary(depth: Int, active: Bool): PadScalar {
+        if (depth > 32) { throw this.fail("Manifest expressions nest at most 32 levels deep."); }
+        if (this.take("(")) {
+            PadScalar result = this.expression(depth + 1, active);
+            this.expect(")");
+            return result;
+        }
+        if (this.take("if")) {
+            this.expect("(");
+            PadScalar test = this.expression(depth + 1, active);
+            this.expect(")");
+            Bool chosen = active && test.truth();
+            PadScalar yes = this.expression(depth + 1, chosen);
+            this.expect("else");
+            PadScalar no = this.expression(depth + 1, active && !chosen);
+            return if (chosen) yes else no;
+        }
+        if (this.token().kind == SyntaxKind.StringToken) { return textValue(this.advance().value as String); }
+        if (this.take("true")) { return truthValue(true); }
+        if (this.take("false")) { return truthValue(false); }
+        if (this.take("null")) { return missingValue(); }
+        String key = this.name();
+        PadScalar? value = this.values.get(key);
+        if (active && value == null) { throw this.fail("Unknown manifest binding."); }
+        PadScalar result = value ?? missingValue();
+        var nested = false;
+        while (this.take(".")) {
+            String field = this.name();
+            if (!nested && this.take("(")) { return this.callPolicy(key + "." + field, depth, active); }
+            nested = true;
+            if (active) {
+                if (result.item.kind != JsonKind.Object) { throw this.fail("A property lookup needs a data object."); }
+                result = PadScalar(result.item.propertyOf(field) ?? JsonItem(JsonKind.Null), result.privateData);
+            }
+        }
+        return result;
+    }
+
+    fun expression(depth: Int, active: Bool): PadScalar {
+        PadScalar left = this.primary(depth, active);
+        if (this.token().text == "==" || this.token().text == "!=") {
+            Bool positive = this.advance().text == "==";
+            PadScalar right = this.primary(depth, active);
+            if (active) {
+                if (left.item.kind == JsonKind.Object || right.item.kind == JsonKind.Object ||
+                    left.item.kind == JsonKind.Array || right.item.kind == JsonKind.Array) {
+                    throw this.fail("Compare scalar manifest values only.");
+                }
+                Bool same = left.item.kind == right.item.kind && left.item.text == right.item.text;
+                left = truthValue(positive == same);
+            }
+        }
+        if (this.take("??")) {
+            Bool needed = active && left.item.kind == JsonKind.Null;
+            PadScalar fallback = this.expression(depth + 1, needed);
+            if (needed) { return fallback; }
+        }
+        return left;
+    }
+
+    var evaluating: Bool = false;
+
+    /// Editors can validate the grammar without loading inputs or exposing their values.
+    fun readEntry(start: Int, evaluate: Bool): String? {
+        this.evaluating = evaluate;
+        this.at = start;
+        this.reason = "";
+        try {
+            if (this.token().text == "include") {
+                this.bindInput(evaluate);
+            } else if (this.take("const")) {
+                String name = this.name();
+                this.checkName(name);
+                this.expect("=");
+                this.values[name] = this.expression(0, evaluate);
+            } else {
+                this.expect("startup");
+                this.expect("=");
+                PadScalar path = this.expression(0, evaluate);
+                if (!evaluate) { return ""; }
+                if (path.privateData || path.item.kind != JsonKind.String || !localPath(path.item.text) ||
+                    !path.item.text.toLower().endsWith(".flet")) {
+                    throw this.fail("Select a project-relative startup path from a string or JSON, never directly from env.");
+                }
+                return path.item.text;
+            }
+        } catch (problem: Error) {
+            if (this.reason == "") { this.reason = "Invalid manifest input or expression."; }
+        }
+        return null;
+    }
+}

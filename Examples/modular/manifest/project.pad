@@ -1,0 +1,8 @@
+project choices {
+    include std
+    include "settings.env" using interop.env as env
+    include "build.json" using interop.json as build
+    include "policy.flet" as policy
+    const mode = env.MODE ?? "dev"
+    startup = policy.entry(mode, build.dev, build.release)
+}

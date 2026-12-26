@@ -5,6 +5,8 @@
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Lexing.Lexer.{Lexer};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Text.TextPosition.{TextPosition};
 import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax, ExpressionSyntax, StatementSyntax, CallExpressionSyntax, MemberAccessExpressionSyntax, NameExpressionSyntax, NamedArgumentSyntax, ImportDeclarationSyntax, IncludeDeclarationSyntax, InteropDirectiveSyntax, TypeReferenceSyntax};
@@ -188,6 +190,65 @@ fun previousCharacter(text: String, offset: Int): String {
     return "";
 }
 
+/// Offer only names declared by this project, without opening any input or exposing its fields.
+fun padBindings(source: SourceText, offset: Int, completion: Bool, start: Int): String? {
+    String text = source.toString();
+    String before = lineBefore(text, start).trim();
+    if (source.length() > 1048576 || codeContext(text, start) != 0 ||
+        (!before.startsWith("startup") && !before.startsWith("const ") && !before.startsWith("include "))) {
+        return null;
+    }
+    List<SyntaxToken> tokens = Lexer(source).lexAll();
+    Map<String, String> bindings = {};
+    var depth = 0;
+    var entry = 0;
+    var project = false;
+    for (i in 0..tokens.length) {
+        SyntaxToken token = tokens[i];
+        if (token.position >= start) { break; }
+        if (depth == 0 && token.text == "project") { project = true; }
+        if (token.kind == SyntaxKind.OpenBraceToken) { depth += 1; entry = i + 1; }
+        if (token.kind == SyntaxKind.CloseBraceToken) { depth -= 1; entry = i + 1; }
+        if (token.kind == SyntaxKind.NewLineToken || token.kind == SyntaxKind.SemicolonToken) {
+            if (depth == 1 && i > entry + 1) {
+                if (tokens[entry].kind == SyntaxKind.ConstKeyword && tokens[entry + 1].kind == SyntaxKind.IdentifierToken) {
+                    bindings[tokens[entry + 1].text] = "Manifest constant";
+                }
+                if (tokens[entry].kind == SyntaxKind.IncludeKeyword && tokens[entry + 1].kind == SyntaxKind.StringToken &&
+                    tokens[i - 2].kind == SyntaxKind.AsKeyword && tokens[i - 1].kind == SyntaxKind.IdentifierToken) {
+                    bindings[tokens[i - 1].text] = if (i - entry == 4) "Manifest policy" else "Manifest data";
+                }
+            }
+            entry = i + 1;
+        }
+    }
+    if (!project || depth != 1 || entry >= tokens.length) { return null; }
+    String key = tokens[entry].text;
+    Completions found = Completions();
+    if (key == "include" && before.endsWith("using interop.")) {
+        for (reader in ["env", "json"]) {
+            String help = "Reads a project data file with `interop.${reader}`. Requires `FROG_PAD_ROOT` for the trusted project.";
+            if (completion) {
+                found.add(reader, 9, "Manifest data reader", help, reader);
+            } else if (text.substring(start).startsWith(reader) && offset <= start + reader.length) {
+                return hoverJson("interop." + reader, help, source, TextSpan(start, reader.length));
+            }
+        }
+    } else if ((key == "startup" || key == "const") && before.contains("=") && !before.endsWith(".")) {
+        var end = offset;
+        while (end < text.length && isWordChar(text.substring(end, 1))) { end += 1; }
+        String prefix = text.substring(start, offset - start);
+        for (name in bindings) {
+            if (completion && name.startsWith(prefix)) {
+                found.add(name, 6, bindings[name], null, name);
+            } else if (!completion && name == text.substring(start, end - start)) {
+                return hoverJson(name, bindings[name] + " declared in `project.pad`.", source, TextSpan(start, end - start));
+            }
+        }
+    }
+    return if (found.items.length == 0) null else found.json();
+}
+
 /// Only feature names in `features { … }` have this meaning. Ask the settings reader also when the line is unfinished.
 export fun resultProfile(source: SourceText, offset: Int, completion: Bool): String {
     String name = "flint.results";
@@ -195,6 +256,8 @@ export fun resultProfile(source: SourceText, offset: Int, completion: Bool): Str
     String help = "Checks that a `Result` is used (FLINT1006). Handle it, return it or propagate the error with `?` when the return type allows it.";
     String text = source.toString();
     Int word = wordStart(text, offset);
+    String? binding = padBindings(source, offset, completion, word);
+    if (binding != null) { return binding; }
     Bool dotted = word >= 6 && text.substring(word - 6, 6) == "flint.";
     Int start = if (dotted) word - 6 else word;
     SourceText read = if (completion) SourceText.from(text.substring(0, start) + setting + "\n}\n}", source.filePath) else source;

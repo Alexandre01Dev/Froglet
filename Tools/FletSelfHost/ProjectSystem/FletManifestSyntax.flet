@@ -1,7 +1,8 @@
 // Port of Froglet/ProjectSystem/Manifest/FletManifestSyntax.cs and FletManifestLowering.cs: the `project name { … }`
 // block of a project.pad, read with the Froglet lexer, and what it lowers to, the entries of the line format, which
-// ProjectSystem/FletProjectManifestLoader.flet checks (Docs/MANIFEST.md §2 and §3). The block is data only: literals,
-// lists and nested blocks; anything else is FLET1522, a setting of the wrong shape FLET1524, a manifest past the bounds
+// ProjectSystem/FletProjectManifestLoader.flet checks (Docs/MANIFEST.md §2 and §3). Alongside literal settings,
+// ManifestExpressions handles explicit bindings and computed startup paths. Syntax errors are FLET1522,
+// a setting of the wrong shape FLET1524, a manifest past the bounds
 // FLET1525.
 //
 // - An entry's Key is a FletManifestValue, as in C#; its shape is a String ("property", "block", "statement").
@@ -18,6 +19,7 @@ import Syntax.SyntaxKind.{SyntaxKind};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Host.Chars.{codeUnitsOf, isLetter, isLetterOrDigit};
+import ProjectSystem.ManifestExpressions.{ManifestExpressions};
 
 /// One word of a manifest entry: its text (a string's value when quoted) and its span.
 export class FletManifestWord {
@@ -184,7 +186,8 @@ export class FletManifestSyntax {
     }
 
     /// The entries of the project block `source`, in order; its errors go to `diagnostics`.
-    static fun lower(source: SourceText, diagnostics: DiagnosticBag): List<FletManifestEntry> {
+    static fun lower(source: SourceText, diagnostics: DiagnosticBag, evaluate: Bool = false,
+                     expressionEnds: Map<Int, Int>? = null): List<FletManifestEntry> {
         List<FletManifestEntry> none = [];
         if (source.length() > FletManifestSyntax.maxTextLength) {
             diagnostics.report(FletManifestSyntax.limitCode,
@@ -192,7 +195,10 @@ export class FletManifestSyntax {
                 source, TextSpan(0, 0));
             return none;
         }
-        FletManifestDocument? document = FletManifestParser(source, diagnostics).parseDocument();
+        FletManifestParser parser = FletManifestParser(source, diagnostics);
+        parser.evaluate = evaluate;
+        parser.expressionEnds = expressionEnds;
+        FletManifestDocument? document = parser.parseDocument();
         return if (document == null) none else FletManifestLowering(source, diagnostics, document as FletManifestDocument).lowerAll();
     }
 }
@@ -205,6 +211,10 @@ class FletManifestParser {
     var entryCount: Int = 0;
     var limitReported: Bool = false;
     var unclosedReported: Bool = false;
+    var expressions: ManifestExpressions? = null;
+    var evaluate: Bool = false;
+    var expressionEnds: Map<Int, Int>? = null;
+    var isProject: Bool = false;
 
     init(source: SourceText, diagnostics: DiagnosticBag) {
         this.source = source;
@@ -299,6 +309,7 @@ class FletManifestParser {
             return null;
         }
         FletManifestDocument document = FletManifestDocument(keyword.span(), keyword.text == "pack");
+        this.isProject = !document.isPack;
         this.next();
         if (this.isWord(this.current())) {
             document.name = this.parseName();
@@ -394,6 +405,36 @@ class FletManifestParser {
     }
 
     fun parseEntry(depth: Int): FletManifestEntrySyntax? {
+        if (this.isProject && depth == 1) {
+            SyntaxToken first = this.current();
+            Bool binding = first.kind == SyntaxKind.ConstKeyword ||
+                (first.kind == SyntaxKind.IncludeKeyword && this.peek(1).kind == SyntaxKind.StringToken &&
+                 (this.peek(2).kind == SyntaxKind.UsingKeyword || this.peek(2).kind == SyntaxKind.AsKeyword));
+            Bool computed = first.text == "startup" && this.peek(1).kind == SyntaxKind.EqualsToken &&
+                (this.peek(2).kind == SyntaxKind.IfKeyword || this.peek(2).kind == SyntaxKind.OpenParenthesisToken ||
+                 (this.expressions != null && this.peek(2).kind == SyntaxKind.IdentifierToken));
+            if (binding || computed) {
+                ManifestExpressions expressions = this.expressions ?? ManifestExpressions(this.tokens, this.source.filePath);
+                this.expressions = expressions;
+                Int start = this.position;
+                String? path = expressions.readEntry(start, this.evaluate);
+                this.position = min(expressions.at, this.tokens.length - 1);
+                if (expressions.reason != "") {
+                    this.report(first.span(), "Manifest expression: " + expressions.reason);
+                    return null;
+                }
+                TextSpan span = TextSpan.fromBounds(first.position, this.tokens[this.position - 1].span().end());
+                Map<Int, Int>? ends = this.expressionEnds;
+                if (ends != null) { ends[first.position] = span.end(); }
+                FletManifestValue word = FletManifestValue(FletManifestValueKind.Name, first.text, first.span());
+                String shape = if (binding) "binding" else if (this.evaluate) "property" else "computed";
+                FletManifestEntrySyntax entry = FletManifestEntrySyntax(word, shape, span);
+                if (path != null) {
+                    entry.value = FletManifestValue(FletManifestValueKind.String, path, TextSpan.fromBounds(this.tokens[start + 2].position, span.end()));
+                }
+                return entry;
+            }
+        }
         FletManifestValue? found = null;
         if (this.at(SyntaxKind.StringToken)) {
             found = this.parseString();
@@ -680,6 +721,7 @@ class FletManifestLowering {
     }
 
     fun lowerTop(entry: FletManifestEntrySyntax) {
+        if (entry.shape == "binding" || entry.shape == "computed") { return; }
         String key = entry.key.text;
         if (entry.key.kind == FletManifestValueKind.String) {
             this.report(entry.key.span, "A top-level key is a name, not a string: ${key}.");

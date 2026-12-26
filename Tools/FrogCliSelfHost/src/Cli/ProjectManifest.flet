@@ -1,6 +1,8 @@
 // project.pad as the pure Froglet CLI's commands read it: the lines they show or start from, never what the compiler or
 // the installer trusts (ProjectSystem/FletProjectManifestLoader.flet, Cli/Install.flet).
 import Cli.AnalysisSession.{defaultHost};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Text.TextPosition.{TextPosition};
 import Hosting.FletHost.{FletHost};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectStartup};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
@@ -28,6 +30,7 @@ export class ProjectManifest {
     var description: String = "";
     var license: String = "";
     var startupFile: String? = null;
+    var expressionProblem: String? = null;
     var startupFunction: String? = null;
     var startupEvent: String? = null;
     var includes: List<String> = [];
@@ -208,6 +211,7 @@ export fun parseProjectManifest(text: String, filePath: String, rootDir: String)
         }
         String head = parts[0];
         if (head == "include" && parts.length >= 2) {
+            if (parts.length >= 3 && parts[1].startsWith("\"") && (parts[2] == "using" || parts[2] == "as")) { continue; }
             m.includes.add(stripQuotes(parts[1]));
         } else if (head == "capability" && parts.length >= 2) {
             m.capabilities.add(stripQuotes(parts[1]));
@@ -262,7 +266,16 @@ export fun loadProjectManifest(rootDir: String): ProjectManifest? {
     }
     ProjectManifest shown = parseProjectManifest(ft.text, path, rootDir);
     // The startup in each of its forms (`startup { file = "main.flet", function = main }`).
-    FletProjectManifest? manifest = FletProjectManifestLoader.read(path, true).manifest;
+    FletProjectManifestResult read = FletProjectManifestLoader.read(path, true);
+    FletProjectManifest? manifest = read.manifest;
+    for (problem in read.diagnostics) {
+        if (problem.code == FletManifestSyntax.syntaxCode && problem.message.startsWith("Manifest expression: ")) {
+            shown.expressionProblem = "project.pad:${problem.position.line}: ${problem.code}: ${problem.message}";
+            shown.startupFunction = null;
+            shown.startupFile = null;
+            break;
+        }
+    }
     FletProjectStartup? startup = if (manifest == null) null else manifest.startup;
     if (startup != null) {
         shown.startupFile = startup.filePath;

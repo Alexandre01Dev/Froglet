@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Tools/FrogCliSelfHost/tests/ManifestExpressions.sh <native frog> <work folder>
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../../.." && pwd)
+mkdir -p "$2"
+python3 -I - "$1" "$2" "$root" <<'PY'
+import os, pathlib, shutil, subprocess, sys, tempfile
+
+frog, work, root = (pathlib.Path(arg).resolve() for arg in sys.argv[1:])
+base = pathlib.Path(tempfile.mkdtemp(dir=work))
+folder = base / "demo"
+shutil.copytree(root / "Examples/modular/manifest", folder)
+home = base / "home"
+home.mkdir()
+env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), FROG_CWD=str(folder), PWD=str(folder), MODE="prod")
+env.pop("FROG_PAD_ROOT", None)
+manifest = folder / "project.pad"
+original = manifest.read_text()
+policy = folder / "policy.flet"
+function = policy.read_text()
+secret = "NEVER_PRINT_123456"
+checks = 0
+
+def run(*args, expected=None, refusal=None):
+    global checks
+    p = subprocess.run([frog, *args], cwd=folder, env=env, text=True, capture_output=True, timeout=45)
+    assert secret not in p.stdout + p.stderr, args
+    if refusal is None:
+        assert p.returncode == 0, (args, p)
+        if expected is not None:
+            assert p.stdout.strip() == expected, (args, p)
+    else:
+        assert p.returncode != 0 and refusal in p.stderr and not p.stdout.strip(), (args, p)
+    checks += 1
+
+def change(body):
+    manifest.write_text("project choices {\n    include std\n" + body + "\n}\n")
+
+def refused(body):
+    change(body)
+    run("run", refusal="FLET1522")
+
+run("run", refusal="FROG_PAD_ROOT")
+env["FROG_PAD_ROOT"] = str(base)
+run("run", ".", refusal="FROG_PAD_ROOT")
+env.pop("FROG_PAD_ROOT")
+run("config", "set", "version", "0.3.0")
+assert all(line in manifest.read_text() for line in original.splitlines()) and "0.3.0" in manifest.read_text()
+manifest.write_text(original)
+env["FROG_PAD_ROOT"] = str(folder)
+run("run", expected="development")
+run("check", "--no-fix", "policy.flet")
+data = folder / "settings.env"
+data.rename(folder / ".env")
+manifest.write_text(original.replace("settings.env", ".env"))
+data = folder / ".env"
+data.write_text("MODE=prod\nTOKEN=" + secret + "\n")
+run("run", ".", expected="production")
+data.write_text("TOKEN=" + secret + "\n")
+run("run", expected="development")
+data.write_text("MODE=prod\nTOKEN=" + secret + "\n")
+policy.write_text(function.replace('"prod"', '"release"'))
+run("run", expected="development")
+policy.write_text(function)
+build = folder / "build.json"
+build.write_text('{"dev":"release.flet","release":"dev.flet"}')
+run("run", expected="development")
+build.write_text('{"paths":{"release":"release.flet"},"enabled":true}')
+inputs = 'include ".env" using interop.env as env\ninclude "build.json" using interop.json as build\n'
+change(inputs + 'const mode = env.MODE ?? "dev"\nstartup = if (mode == "prod") build.paths.release else "dev.flet"')
+run("run", expected="production")
+change(inputs + 'startup = if (build.enabled) "dev.flet" else build.missing.value')
+run("run", expected="development")
+change('const name = null ?? "release.flet"\nstartup = name')
+env.pop("FROG_PAD_ROOT")
+run("run", expected="production")
+env["FROG_PAD_ROOT"] = str(folder)
+print("ok   trust, config edits, input changes, defaults, nested data, lazy choice and policy")
+
+for text in ['const x = "dev.flet"\nconst x = "release.flet"', 'const x = y', 'const x = x',
+             'startup = if ("false") "dev.flet" else "release.flet"',
+             'startup = ' + '(' * 36 + '"dev.flet"' + ')' * 36,
+             'startup = ("../escape.flet")', 'startup = ("/outside.flet")', 'startup = ("C:/outside.flet")',
+             'include "../outside" using interop.env as env', 'include ".env" using interop.exe as env',
+             'include "missing" using interop.env as env', 'include "policy.flet" as p\nstartup = p.entry("one")',
+             'include "policy.flet" as p\nstartup = p.other()', 'include ".env" using interop.env as env\nstartup = env.TOKEN',
+             'include ".env" using interop.env as env\nconst token = env.TOKEN\nstartup = token',
+             'include "policy.flet" as p\ninclude ".env" using interop.env as env\nstartup = p.entry("prod", "dev.flet", env.TOKEN)',
+             'include "build.json" using interop.json as build\nstartup = build.enabled',
+             'include "build.json" using interop.json as build\nstartup = build.noSuchPath']:
+    refused(text)
+for bad in ['print("unexpected");', function + '\nprint("unexpected");', function + function,
+            function.replace('release else dev', 'entry(mode, dev, release) else dev'),
+            function.replace('return if', 'while (true) {} return if')]:
+    policy.write_text(bad)
+    refused('include "policy.flet" as p\nstartup = p.entry("dev", "dev.flet", "release.flet")')
+policy.write_text(function)
+for text in ['{"x":1,"x":2}', '[]', '{"x":', '{"path":"../escape.flet"}', '{"path":"dev.flet\\ninclude std"}']:
+    build.write_text(text)
+    refused('include "build.json" using interop.json as build\nstartup = build.path')
+for text in ["MODE=prod\nMODE=" + secret, "MODE=" + "a" * 65536]:
+    data.write_text(text)
+    refused('include ".env" using interop.env as env\nstartup = if (env.MODE == "prod") "release.flet" else "dev.flet"')
+for cache in [home / ".frog", folder / ".frog"]:
+    assert not any(secret.encode() in p.read_bytes() for p in cache.rglob("*") if p.is_file()), cache
+print("ok   malformed data, paths, policy restrictions, bounds and secret handling")
+print(checks, "invocations passed")
+PY

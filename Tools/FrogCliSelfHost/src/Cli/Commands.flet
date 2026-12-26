@@ -181,6 +181,10 @@ fun resolveEntryTarget(args: CliArguments): ResolvedTarget {
         String full = getFullPath(pos);
         if (isDirectory(full)) {
             ProjectManifest? proj = loadProjectManifest(full);
+            if (proj != null && proj.expressionProblem != null) {
+                res.error = proj.expressionProblem;
+                return res;
+            }
             res.project = proj;
             String file = if (proj != null && proj.startupFile != null) proj.startupFile as String else "main.flet";
             res.entryPath = combine(full, file);
@@ -205,6 +209,10 @@ fun resolveEntryTarget(args: CliArguments): ResolvedTarget {
         return res;
     }
     ProjectManifest? proj = loadProjectManifest(root);
+    if (proj != null && proj.expressionProblem != null) {
+        res.error = proj.expressionProblem;
+        return res;
+    }
     res.project = proj;
     String entryFile = if (proj != null && proj.startupFile != null) proj.startupFile as String else "main.flet";
     res.entryPath = combine(root, entryFile);

@@ -84,6 +84,21 @@ export fun openTextOf(path: String): FileText? {
     return openTexts.get(openTextKey(path));
 }
 
+/// The build cache must never persist the contents of a manifest data file.
+export fun readManifestInput(path: String): String? {
+    noteUnsafeInput();
+    noteInput("manifestInput", path, "");
+    FileText? open = openTextOf(path);
+    if (open != null) { return open.text; }
+    String? instead = readInstead.get(path);
+    if (instead != null) { return instead; }
+    try {
+        return fs.readText(path);
+    } catch (error: Error) {
+        return null;
+    }
+}
+
 export fun readAllText(path: String): FileText? {
     FileText? open = openTextOf(path);
     String? text = readTextAlone(path);
@@ -193,6 +208,8 @@ export fun environmentVariable(name: String): String? {
 /// Whether observing the same thing again gives what `before` holds.
 export fun observesTheSame(before: Observation): Bool {
     String kind = before.kind;
+    // Keep only the path and re-evaluate after a change, even if the data file was missing.
+    if (kind == "manifestInput") { return false; }
     if (kind == "read") {
         String? text = readTextAlone(before.path);
         if (text == null) {

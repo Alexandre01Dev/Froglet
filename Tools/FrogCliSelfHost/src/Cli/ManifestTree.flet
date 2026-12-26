@@ -72,7 +72,10 @@ class PadReader {
     var tokens: List<SyntaxToken> = [];
     var position: Int = 0;
 
-    init(source: SourceText) {
+    var expressionEnds: Map<Int, Int>;
+
+    init(source: SourceText, expressionEnds: Map<Int, Int>) {
+        this.expressionEnds = expressionEnds;
         this.source = source;
         for (token in Lexer(source).lexAll()) {
             if (token.kind != SyntaxKind.BadToken) { this.tokens.add(token); }
@@ -127,6 +130,19 @@ class PadReader {
     fun entryHere(): PadEntry {
         PadEntry entry = PadEntry(this.literalHere());
         entry.end = entry.key.end;
+        Int? expressionEnd = this.expressionEnds.get(entry.key.start);
+        if (expressionEnd != null) {
+            entry.end = expressionEnd;
+            entry.shape = "binding";
+            if (entry.key.text == "startup") {
+                this.takeToken();
+                Int start = this.tokenHere().position;
+                entry.shape = "property";
+                entry.value = PadValue("expression", this.source.getText(TextSpan.fromBounds(start, entry.end)), start, entry.end);
+            }
+            while (!this.atLastToken() && this.tokenHere().position < entry.end) { this.position += 1; }
+            return entry;
+        }
         if (this.kindHere() == SyntaxKind.EqualsToken) {
             this.position += 1;
             PadValue value = this.literalHere();
@@ -199,7 +215,8 @@ export fun parsePad(text: String, fileName: String = "project.pad"): PadDocument
         return null;
     }
     DiagnosticBag found = DiagnosticBag();
-    FletManifestSyntax.lower(source, found);
+    Map<Int, Int> expressionEnds = {};
+    FletManifestSyntax.lower(source, found, false, expressionEnds);
     for (each in found.items) {
         Diagnostic problem = each;
         // What the shape of an entry should be is the reader's to say, when the manifest is written.
@@ -208,7 +225,7 @@ export fun parsePad(text: String, fileName: String = "project.pad"): PadDocument
         refused("${fileName} cannot be read (line ${place.line}, ${problem.code}: ${problem.message}).", "Fix the manifest by hand first: settings are only changed in a file that reads.");
         return null;
     }
-    return PadReader(source).documentHere();
+    return PadReader(source, expressionEnds).documentHere();
 }
 
 export fun padProperty(entries: List<PadEntry>, key: String): PadEntry? {

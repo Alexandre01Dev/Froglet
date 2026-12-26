@@ -446,7 +446,7 @@ export fun changedManifest(original: String, changes: List<SettingChange>, folde
         text = written as String;
     }
     if (parsePad(text) == null) { return null; }
-    FletProjectManifestResult read = FletProjectManifestLoader.parse(SourceText.from(text, "project.pad"), false);
+    FletProjectManifestResult read = FletProjectManifestLoader.parse(SourceText.from(text, "project.pad"), false, false);
     for (each in read.diagnostics) {
         Diagnostic problem = each;
         if (str(problem.severity).endsWith("Error")) {
