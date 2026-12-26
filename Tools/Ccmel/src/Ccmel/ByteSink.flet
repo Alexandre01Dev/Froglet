@@ -6,7 +6,11 @@
 export class ByteSink {
     var bytes: List<UInt8> = [];
 
-    init() {}
+    /// An empty slice preserves the storage layout of the host's byte buffer.
+    /// Each section gets its own list, even when the prototype is nonempty.
+    init(prototype: List<UInt8>? = null) {
+        if (prototype != null) { this.bytes = prototype[0:0]; }
+    }
 
     fun byte(value: Int) {
         if (value < 0 || value > 255) {

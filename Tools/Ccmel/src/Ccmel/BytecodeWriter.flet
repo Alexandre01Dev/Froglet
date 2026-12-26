@@ -107,9 +107,9 @@ export fun memberName(text: String): String {
 
 /// Writes `module`, compiled against `host`, as the bytes of a .fletbc file. Fails with CCMEL04 (FLET6004 in C#) when
 /// the module holds what a file cannot carry: an extern function, or a constant the compiler never emits.
-export fun writeBytecode(module: BytecodeModule, host: FletHost): List<UInt8> {
+export fun writeBytecode(module: BytecodeModule, host: FletHost, prototype: List<UInt8>? = null): List<UInt8> {
     BytecodeWriter writer = BytecodeWriter(module, host);
-    return writer.write();
+    return writer.write(prototype);
 }
 
 /// Length of the unsigned LEB128 representation, including zero.
@@ -142,7 +142,7 @@ export class BytecodeWriter {
         }
     }
 
-    fun write(): List<UInt8> {
+    fun write(prototype: List<UInt8>? = null): List<UInt8> {
         if (this.module.externs.length > 0) {
             throw Error("CCMEL04", "the module declares ${this.module.externs.length} extern function(s) ('${this.module.externs[0].name}'): an extern binds a native library of the machine it was compiled on, so it cannot travel in a bytecode file.");
         }
@@ -154,9 +154,9 @@ export class BytecodeWriter {
             Int length = source.toString().utf8Length;
             sourceSize += uintSize(this.stringId(source.filePath)) + uintSize(length) + length;
         }
-        ByteSink constants = ByteSink();
+        ByteSink constants = ByteSink(prototype);
         this.writeConstants(constants);
-        ByteSink code = ByteSink();
+        ByteSink code = ByteSink(prototype);
         // Each instruction has a one-byte opcode and five LEB128 fields of
         // one to ten bytes. When both bounds use the same length prefix,
         // reserve that prefix and write directly, without a second code buffer.
@@ -170,21 +170,21 @@ export class BytecodeWriter {
         } else {
             this.writeCode(code);
         }
-        ByteSink nativeSection = ByteSink();
+        ByteSink nativeSection = ByteSink(prototype);
         this.writeNatives(nativeSection);
-        ByteSink globals = ByteSink();
+        ByteSink globals = ByteSink(prototype);
         this.writeGlobals(globals);
-        ByteSink functions = ByteSink();
+        ByteSink functions = ByteSink(prototype);
         this.writeFunctions(functions);
-        ByteSink classes = ByteSink();
+        ByteSink classes = ByteSink(prototype);
         this.writeClasses(classes);
-        ByteSink enums = ByteSink();
+        ByteSink enums = ByteSink(prototype);
         this.writeEnums(enums);
-        ByteSink records = ByteSink();
+        ByteSink records = ByteSink(prototype);
         this.writeRecords(records);
-        ByteSink events = ByteSink();
+        ByteSink events = ByteSink(prototype);
         this.writeEvents(events);
-        ByteSink debug = ByteSink();
+        ByteSink debug = ByteSink(prototype);
         this.writeDebug(debug);
         var hasLocalTypes = false;
         for (function in this.module.functions) {
@@ -193,7 +193,7 @@ export class BytecodeWriter {
                 hasLocalTypes = true;
             }
         }
-        ByteSink localTypes = ByteSink();
+        ByteSink localTypes = ByteSink(prototype);
         if (hasLocalTypes) {
             this.writeLocalTypes(localTypes);
         }
@@ -203,7 +203,7 @@ export class BytecodeWriter {
             stringSize += uintSize(length) + length;
         }
 
-        ByteSink file = ByteSink();
+        ByteSink file = ByteSink(prototype);
         // "FLBC"
         file.byte(70);
         file.byte(76);
