@@ -13,13 +13,20 @@ line breaks, is unchanged from `f96af5b52`.
 ## Standalone reader
 
 `reader.flet` implements `parse`, `tryParse`, `quote` and tree access without importing `std.json`.
-It indexes one UTF-8 byte list with one `Int` per value or property name. The packed offsets and
-counts rely on the 32 MiB and one million value limits. It keeps numbers as written and decodes
-escaped strings and property names on access. In an ASCII document the byte range gives the
-UTF-16 length of an unescaped string. Other strings are counted with the same surrogate checks
-as decoding. The document remembers the last successful count so repeated length queries can
-skip that scan. The reader preserves the first position and last value
-of a repeated name. `has` stops on the first match; `get` must search to the end. This matters
+It indexes UTF-8 byte ranges with one `Int` per value or property name. The packed offsets and
+counts rely on the 32 MiB and one million value limits. ASCII documents of at least 256 KiB can
+use the original `String` and a 16 KiB byte window because byte offsets are also string offsets.
+The reader skips whole blocks inside strings after checking for quotes, backslashes and all 32
+control characters. On access only backslashes matter. After eight nonsequential window requests
+the reader switches to one byte list. Smaller documents, non-ASCII text and documents containing
+a backslash in the first block use that list from the start. For non-ASCII text the reader checks
+for possible replacement characters before decoding the bytes to verify the original UTF-16.
+
+The reader keeps numbers as written and decodes escaped strings and property names on access.
+In an ASCII document the byte range gives the UTF-16 length of an unescaped string. Other strings
+are counted with the same surrogate checks as decoding. The document remembers the last successful
+count so repeated length queries can skip that scan. The reader preserves the first position and
+last value of a repeated name. `has` stops on the first match; `get` must search to the end. This matters
 when a later name contains an invalid surrogate escape.
 
 The comparison uses `Value` with methods such as `text()` in place of host properties such as
@@ -44,11 +51,12 @@ runs the reader against the 194 texts and static member cases from `Json.sh`, an
 typed test with the supplied compiler.
 Use a rebuilt compiler for the last test to exercise the new embedding through normal compilation.
 `--limits` includes the 32 MiB, one million value and 256 level boundaries. `--corpus` compares
-both readers on 4,509 inputs including mutations and truncations, plus 21 cases covering the
-index, integer conversion and UTF-8 buffer boundaries. It also checks repeated string lengths
-before and after errors on an unpaired surrogate. `--measure` alternates the
-two compiled programs for five timed runs after warmup. Each process parses 30,000 documents,
-looks up duplicate keys, indexes an array, converts numbers and quotes an escaped Unicode string.
+both readers on 4,509 inputs including mutations and truncations, plus 58 cases covering the
+index, integer conversion, window boundaries and UTF-8 diagnostics. It also checks repeated
+string lengths, lookups of escaped names, scattered reads and invalid UTF-16 passed to `tryParse`.
+`--measure` alternates the two compiled programs for five timed runs after warmup. Each process
+parses 30,000 documents, looks up duplicate keys, indexes an array, converts numbers and quotes
+an escaped Unicode string.
 The times include process startup and exclude compilation.
 
 On macOS with the self-hosted lean frog and the runtime at `cc0a36b03`, `--measure` gave:
@@ -72,5 +80,12 @@ containing a string of 300,000 repetitions of `\u0041\n`, parsing and querying t
 fell from 34.42 to 25.73 ms. Reading the text once instead fell from 33.16 to 27.27 ms. Peak
 RSS was essentially unchanged. The integer array took 54.42 and 54.75 ms CPU respectively.
 
-The native reader used 16.06 ms CPU on the mixed case. Keep it enabled until both the
-performance gap and the host object requirements are addressed.
+Eleven alternating runs on macOS compared the reader at `af9653492` with the windowed reader
+using the same self-hosted compiler. Reading a file containing a quoted string of eight
+million `x` characters, parsing it and taking the length of its text went from 87.37 to 30.48 ms
+CPU and from 209.84 to 19.19 MiB peak RSS. The integer array went from 54.45 to 52.93 ms CPU
+and from 135.64 to 22.33 MiB. The mixed case rose from 56.42 to 58.82 ms CPU. Scattered reads
+can also cost more when they trigger conversion of the whole document after parsing.
+
+The native reader used 15.77 ms CPU on the mixed case in the last comparison. Keep it enabled
+until both the performance gap and the host object requirements are addressed.
