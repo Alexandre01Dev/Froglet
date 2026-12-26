@@ -1,0 +1,33 @@
+/// A receipt imports a price library, calls it and shows the subtotal.
+language receipt { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "use" "as" "show" "of" "with" "and"
+    token PATH = /[a-zA-Z_][a-zA-Z_0-9]*(\.[a-zA-Z_][a-zA-Z_0-9]*)+/
+    token ID = /[a-zA-Z_][a-zA-Z_0-9]*/
+    token NUMBER = /[0-9]+/
+}
+rules {
+    /// Read each instruction in order.
+    File = lines:Step+ EOF
+    /// Import a module or print a value.
+    Step = Use / Show
+    /// Give a short name to a library.
+    Use = "use" path:PATH "as" name:ID
+    /// Print the result of a calculation.
+    Show = "show" value:Call
+    /// Pass the price and quantity in this order.
+    Call = function:Member "with" arguments:Number % "and"
+    /// Select a public function.
+    Member = name:ID "of" object:ID
+    /// Enter a whole number.
+    Number = value:NUMBER
+}
+lower {
+    File = core.module(lines)
+    Use = core.library(path, name)
+    Show = core.print(value)
+    Call = core.call(function, arguments)
+    Member = core.member(object, name)
+    Number = core.number(value)
+}

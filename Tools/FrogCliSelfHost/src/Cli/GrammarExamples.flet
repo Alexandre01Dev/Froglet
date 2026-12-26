@@ -107,7 +107,13 @@ export class GrammarExamples {
             return "${file}:${at}: example: ${problem.code}: ${problem.message}";
         }
         if (root == null) { return "${file}:${line}: example: expected a complete file"; }
-        if (this.language.id == "moss") {
+        String error = this.checkReader(source, file, line, this.language.id == "moss");
+        if (error == "") { this.remember(source, root); }
+        return error;
+    }
+
+    fun checkReader(source: SourceText, file: String, line: Int, sheet: Bool): String {
+        if (sheet) {
             MossDiagnosticBag diagnostics = MossDiagnosticBag();
             mossParse(source, diagnostics);
             for (error in diagnostics.items) {
@@ -126,13 +132,16 @@ export class GrammarExamples {
             String? dependency = dependencyError(tree, true);
             if (dependency != null) { return "${file}:${line}: example: " + dependency; }
         }
-        this.remember(source, root);
         return "";
     }
 
     fun compileExample(text: String, expected: String?, file: String, line: Int): String {
-        String place = "${file}:${line}: example: ";
         LoweredDocument doc = lowerDocument(this.language, SourceText.from(text, "<example>"));
+        return this.checkLowered(doc, expected, file, line);
+    }
+
+    fun checkLowered(doc: LoweredDocument, expected: String?, file: String, line: Int): String {
+        String place = "${file}:${line}: example: ";
         for (problem in doc.diagnostics) {
             Int at = line + doc.source.getPosition(problem.span.start).line - 1;
             return "${file}:${at}: example: ${problem.code}: ${problem.message}";

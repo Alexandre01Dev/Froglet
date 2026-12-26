@@ -26,9 +26,34 @@ fun Navigation(nav: m.DocNav): Node {
     var out: List<Node> = [
         <form action={nav.search} method="get" role="search"><label class={s.srOnly} for="doc-search">Search the docs</label><input id="doc-search" class={s.input(site: true)} type="search" name="q" placeholder="Search the docs" maxlength="100"/></form>
     ];
-    if (nav.guide.length > 0) {
+    // The registry supplies page URLs relative to the version's search URL.
+    // Keep an author's ordering within each section, including custom titles.
+    const root = if (nav.search.endsWith("/search")) nav.search.substring(0, nav.search.length - 6) else "";
+    var guide: List<m.NavItem> = [];
+    var languages: List<m.NavItem> = [];
+    var components: List<m.NavItem> = [];
+    var library: List<m.NavItem> = [];
+    for (item in nav.guide) {
+        if (root != "" && item.href.startsWith(root + "languages/")) { languages.add(item); }
+        else if (root != "" && item.href.startsWith(root + "components/")) { components.add(item); }
+        else if (root != "" && item.href.startsWith(root + "library/")) { library.add(item); }
+        else { guide.add(item); }
+    }
+    if (guide.length > 0) {
         out.add(<h2 class={s.navTitle}>Guide</h2>);
-        out.add(NavList(nav.guide));
+        out.add(NavList(guide));
+    }
+    if (library.length > 0) {
+        out.add(<h2 class={s.navTitle}>Library</h2>);
+        out.add(NavList(library));
+    }
+    if (components.length > 0) {
+        out.add(<h2 class={s.navTitle}>Components</h2>);
+        out.add(NavList(components));
+    }
+    if (languages.length > 0) {
+        out.add(<h2 class={s.navTitle}>Languages</h2>);
+        out.add(NavList(languages));
     }
     out.add(<h2 class={s.navTitle}>API</h2>);
     out.add(NavList(nav.api));

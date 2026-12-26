@@ -3,6 +3,7 @@
 // the behaviour of the C# server's DeclarationIndex, SyntaxNavigator, ReferenceFinder and SemanticTokenBuilder, on
 // the syntax tree of the compiler written in Froglet: these answer while the code does not compile.
 import Text.TextSpan.{TextSpan};
+import Cli.DocTags.{DocTags};
 import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Syntax.SyntaxTree.{SyntaxTree};
@@ -271,7 +272,8 @@ export fun documentationAt(source: SourceText, start: Int): String {
         lines.add(text);
         k -= 1;
     }
-    return lines.join("\n");
+    String comment = lines.join("\n");
+    return if (comment.contains("@")) DocTags(comment).text else comment;
 }
 
 // ---- the modules a file names ----

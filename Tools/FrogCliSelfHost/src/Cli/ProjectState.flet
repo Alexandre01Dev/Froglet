@@ -14,11 +14,13 @@ import Text.TextPosition.{TextPosition};
 include std.process as process;
 
 /// The links under a folder: a link may lead out of the project, so nothing behind one is read. Null when they are not known.
-export fun linksUnder(folder: String): Set<String>? {
+export fun linksUnder(folder: String, complete: Bool = false): Set<String>? {
     Set<String> links = Set<String>();
     if (isWindowsHost()) { return links; }
     try {
-        for (path in splitText(process.output("find", [folder, "-mindepth", "1", "-type", "l", "-print", "-o", "(", "-name", ".?*", "-o", "-name", "node_modules", "-o", "-name", "build", "-o", "-name", "target", ")", "-prune"]), "\n")) {
+        List<String> args = [folder, "-mindepth", "1", "-type", "l", "-print", "-o", "(", "-name", ".?*", "-o", "-name", "node_modules", "-o", "-name", "build", "-o", "-name", "target", ")", "-prune"];
+        if (complete) { args = [folder, "-type", "l", "-print"]; }
+        for (path in splitText(process.output("find", args), "\n")) {
             if (path != "") { links.add(path); }
         }
     } catch (error: Error) {

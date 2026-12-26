@@ -1,4 +1,5 @@
 import Cli.CliArgs.{CliArguments};
+import Cli.DocDemos.{translateDemos};
 import Cli.Diagnostics.{printDiagnostics};
 import Cli.Languages.{readLanguageDocument, printGrammarProblems, mapJson};
 import Diagnostics.Diagnostic.{Diagnostic};
@@ -15,6 +16,7 @@ include std.cli as cli;
 
 /// `frog translate example.sums --to words.fgram [--map]`.
 export fun runTranslate(args: CliArguments): Int {
+    if ((args.firstPositional() ?? "").toLower().endsWith(".md")) { return translateDemos(args); }
     String target = args.getValue("to") ?? "";
     if (args.positionals.length != 1 || args.getValues("to").length != 1 || !target.toLower().endsWith(".fgram") || args.passthrough.length > 0) {
         cli.eprint("usage: frog translate <file> --to <target.fgram> [--map]");

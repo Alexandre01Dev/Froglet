@@ -1,0 +1,167 @@
+// Build frogdoc pages from the same assembled rules that frog doc describes.
+// Only project registrations, language manifests and bundled declarations
+// select public languages. A .fgram file can also be a private include.
+import Cli.DocDemos.{DocDemos, frogletDemos};
+import Cli.GrammarDoc.{markdown};
+import Cli.GrammarCatalogue.{GrammarCatalogue};
+import Cli.GrammarExamples.{GrammarExamples};
+import Cli.GrammarLibraries.{libraryDocs};
+import Cli.PatternMatch.{matchesPattern};
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Host.FileSystem.{combine, getDirectoryName, getFileName, getFullPath};
+import Host.Files.{readTextAlone};
+import ProjectSystem.FletModularity.{FletModularity, extensionOf};
+import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings, FletSyntaxSetting};
+import Workbench.Catalog.{WorkbenchLanguageEntry, readLanguageEntry, dataLanguages};
+import Workbench.Declaration.{LanguageDeclaration, OperationDeclaration};
+import Workbench.FgramAssembler.{FgramDetails, readFgram, shippedGrammar};
+import Workbench.FgramDocs.{GrammarPage};
+import Workbench.FgramReader.{FgramReading, FgramFile, FgramOperations, readFgramFile};
+import Workbench.FgramSource.{FgramSource};
+import Workbench.ShippedPieces.{shippedPiece, shippedPieceNames, shippedPiecePath};
+
+fun guide(): String {
+    List<String> lines = ["# Writing a .fgram language\n",
+        "A language starts at its start rule. Tokens recognize the input. Rules give the tokens names, and lowerings turn those names into operations.\n",
+        "## Read the input and print a value\n",
+        "Save this as `show.fgram`. The `value` label passes the digits to `core.number`. The program `show 42` prints `42`.\n",
+        "```fgram",
+        "language show { start = File }",
+        "tokens {",
+        "    skip SPACE = /[ \\t\\r\\n]+/",
+        "    keywords \"show\"",
+        "    token NUMBER = /[0-9]+/",
+        "}",
+        "rules { File = \"show\" value:NUMBER EOF }",
+        "lower { File = core.print(core.number(value)) }",
+        "```\n",
+        "Use `frog doc show.fgram` to inspect the assembled language. Put `///` immediately above a declaration to document it. Add a fenced example tagged with the language name to check it without running it.\n",
+        "## Reuse a form\n",
+        "Use `include \"flet-name.fgram\"` to add Froglet names to a grammar. Short names below resolve to pieces embedded in this compiler. A piece can require other rules.\n"];
+    for (name in shippedPieceNames()) {
+        String path = shippedPiecePath(name) ?? name;
+        if (path.contains("/") && name != "flet-demo.fgram") { lines.add("- `" + name + "` · `" + path + "`"); }
+    }
+    lines.add("\n## Core operations\n");
+    FgramFile core = readFgramFile(shippedPiece("core.fgram") ?? "", "core.fgram", true);
+    for (block in core.blocks) {
+        if (block is FgramOperations operations) {
+            for (operation in operations.operations) {
+                lines.add("### `" + operation.fullSignature() + "`\n");
+                lines.add(core.source.docAbove(operation.at) + "\n");
+            }
+        }
+    }
+    return lines.join("\n");
+}
+
+export class LanguagePages {
+    var pages: Map<String, String> = {};
+    var demos: DocDemos;
+    var problem: String = "";
+    var selectors: Map<String, List<String>> = {};
+    var extensions: Map<String, List<String>> = {};
+    var ids: Map<String, String> = {};
+
+    init() { this.demos = DocDemos(); }
+
+    fun register(path: String, patterns: List<String>, suffixes: List<String>) {
+        if (!this.selectors.containsKey(path)) {
+            this.selectors[path] = List<String>();
+            this.extensions[path] = List<String>();
+        }
+        for (item in patterns) { if (!this.selectors[path].contains(item)) { this.selectors[path].add(item); } }
+        for (item in suffixes) { if (!this.extensions[path].contains(item)) { this.extensions[path].add(item); } }
+    }
+
+    fun add(reading: FgramReading, details: FgramDetails, patterns: List<String>, embedded: Bool) {
+        LanguageDeclaration? language = reading.declaration;
+        if (language == null) { this.problem = reading.message(); return; }
+        String id = language.id;
+        String path = "languages/" + id + ".md";
+        if (!matchesPattern("^[a-zA-Z][a-zA-Z0-9._-]{0,63}\$", id) || this.pages.containsKey(path) ||
+            (!embedded && (id == "flet" || id == "fgram"))) {
+            this.problem = "Reserved, repeated or invalid documentation language '${id}'.";
+            return;
+        }
+        GrammarPage page = GrammarPage(reading, details);
+        GrammarExamples examples = GrammarExamples(language);
+        this.pages[path] = markdown(page, examples, patterns, libraryDocs(page));
+        if (details.kernelFile == "" && language.runtimePath == null) {
+            GrammarCatalogue book = GrammarCatalogue(page, "");
+            book.generate();
+            if (book.count > 0) {
+                String catalogue = "languages/" + id + "-examples.md";
+                if (this.pages.containsKey(catalogue)) {
+                    this.problem = "Repeated documentation page '${catalogue}'.";
+                    return;
+                }
+                this.pages[catalogue] = book.markdown();
+            }
+        }
+        if (!embedded && details.kernelFile == "" && page.libraries.length == 0 && language.runtimePath == null) {
+            this.demos.add(language);
+        }
+    }
+
+    fun build(root: String, paths: List<String>, requested: Bool) {
+        FletSyntaxSettings settings = FletSyntaxSettings.discover(combine(root, "project.pad"), DiagnosticBag());
+        for (pattern in settings.modularity.languages) {
+            if (dataLanguages().contains(settings.modularity.languages[pattern])) { continue; }
+            String full = getFullPath(combine(root, settings.modularity.languages[pattern]));
+            this.register(full, [pattern], [extensionOf(pattern)]);
+        }
+        Set<String> allowed = Set<String>();
+        Set<String> inventory = Set<String>();
+        var components = false;
+        for (path in paths) {
+            if (path.endsWith(".fletx")) { components = true; }
+            String full = combine(root, path);
+            inventory.add(full);
+            if (path.endsWith(".fgram")) { allowed.add(full); }
+            if (getFileName(path) != "language.json") { continue; }
+            WorkbenchLanguageEntry? entry = readLanguageEntry(full);
+            if (entry == null) { continue; }
+            List<String> patterns = entry.patterns[:];
+            for (suffix in entry.extensions) { patterns.add("*" + suffix); }
+            this.register(entry.grammarPath, patterns, entry.suffixes());
+            this.ids[entry.grammarPath] = entry.id;
+        }
+        if (!requested && !components && this.selectors.length == 0) { return; }
+        if (this.selectors.length > 32) { this.problem = "At most 32 languages per documentation package."; return; }
+        this.pages["languages/fgram.md"] = guide();
+        LanguageDeclaration? bridge = frogletDemos();
+        if (bridge == null) { this.problem = "The embedded demo grammar is unavailable."; return; }
+        this.demos.add(bridge);
+        for (id in ["froglet", "fletx", "moss"]) {
+            FgramDetails details = FgramDetails();
+            details.declarationsOnly = true;
+            FgramReading? reading = shippedGrammar(id + ".fgram", [if (id == "froglet") ".flet" else "." + id], details);
+            if (reading == null) { this.problem = "Missing embedded language '${id}'."; return; }
+            this.add(reading, details, List<String>(), true);
+            if (this.problem != "") { return; }
+        }
+        for (path in this.selectors) {
+            String? text = if (allowed.contains(path)) readTextAlone(path) else null;
+            if (text == null) { this.problem = "Cannot document a grammar outside the package: " + getFileName(path); return; }
+            FgramDetails details = FgramDetails();
+            details.declarationsOnly = true;
+            details.packagePaths = inventory;
+            FgramReading reading = readFgram(text, path, getDirectoryName(path) ?? "", this.extensions[path], root, details);
+            LanguageDeclaration? language = reading.declaration;
+            if (language == null) { this.problem = reading.message(); return; }
+            if (this.ids.containsKey(path) && this.ids[path] != language.id) {
+                this.problem = "language.json disagrees with '${language.id}'.";
+                return;
+            }
+            for (setting in settings.entries) {
+                if (setting.deny && (setting.name == language.id || this.extensions[path].contains("." + setting.name))) {
+                    this.problem = "Language '${language.id}' is disabled by this project.";
+                    return;
+                }
+            }
+            this.add(reading, details, this.selectors[path], false);
+            if (this.problem != "") { return; }
+        }
+    }
+}

@@ -622,7 +622,13 @@ fun referenceHelp(name: String): List<String>? {
     if (name == "doc") {
         return [
             "frog doc [folder] [--json] [--output path]",
+            "frog doc [folder] --frogpkg [--output folder]",
+            "  Add library, component and language pages, checked examples and translated demos.",
+            "  Use a separate staging folder. No example or kernel runs.",
             "frog doc language.fgram [--json] [--output path] [--check | --declarations]",
+            "frog doc language.fgram --examples [--filter text] [--json] [--output path]",
+            "  Generate complete examples by task. Filter by task, title, form or operation.",
+            "  Each example reports its syntax or compilation check. No example or kernel runs.",
             "",
             "  For a grammar: its language reference in Markdown or JSON. --output takes a",
             "  .md file, a folder, or with --json a file. --check reports undocumented forms.",
@@ -784,6 +790,8 @@ fun referenceHelp(name: String): List<String>? {
 fun helpBesides(name: String): List<String> {
     if (name == "translate") {
         return ["translate <file> --to <target.fgram> [--map]",
+            "translate <page.md> --from <froglet|source.fgram> --to <froglet|target.fgram>",
+            "Keep original Markdown examples and add tabs for verified translations.",
             "Resolve the source language as for frog lower. Write the target text to standard output",
             "only if it reads back as the same core operations and lowers to the same Froglet.",
             "--map   print the source map instead of the translated text"];

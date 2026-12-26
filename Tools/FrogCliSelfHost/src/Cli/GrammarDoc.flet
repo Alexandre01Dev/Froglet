@@ -1,5 +1,6 @@
 // `frog doc x.fgram`: write only after the grammar and every marked example have passed.
 import Cli.CliArgs.{CliArguments};
+import Cli.GrammarCatalogue.{GrammarCatalogue};
 import Cli.GrammarExamples.{GrammarExamples};
 import Cli.GrammarLibraries.{LibraryDoc, LibraryFunction, libraryDocs};
 import Cli.Json.{JsonValue};
@@ -23,6 +24,11 @@ include std.cli as cli;
 
 /// `frog doc tally.fgram [--json] [--output path] [--check | --declarations]`.
 export fun grammarDoc(args: CliArguments): Int {
+    if (args.hasFlag("frogpkg")) { return sayUsage("doc", "--frogpkg needs a package folder"); }
+    Bool catalogue = args.hasFlag("examples");
+    if (catalogue && (args.hasFlag("declarations") || args.hasFlag("check"))) {
+        return sayUsage("doc", "--examples cannot be combined with --check or --declarations");
+    }
     if (args.positionals.length != 1) {
         return sayUsage("doc", "frog doc language.fgram [--json] [--output path] [--check | --declarations]");
     }
@@ -60,7 +66,7 @@ export fun grammarDoc(args: CliArguments): Int {
         }
     }
     FgramDetails details = FgramDetails();
-    details.declarationsOnly = args.hasFlag("declarations");
+    details.declarationsOnly = catalogue || args.hasFlag("declarations");
     FgramReading reading = readFgram(text, path, folder, extensions, root, details);
     LanguageDeclaration? language = reading.declaration;
     if (language == null) {
@@ -77,6 +83,13 @@ export fun grammarDoc(args: CliArguments): Int {
         }
     }
     GrammarPage page = GrammarPage(reading, details);
+    String? output = args.getValue("output");
+    Bool json = args.hasFlag("json");
+    if (catalogue) {
+        GrammarCatalogue book = GrammarCatalogue(page, args.getValue("filter") ?? "");
+        book.generate();
+        return publish(output, json, if (json || folderOutput(output)) book.model() else "", if (json) "" else book.markdown());
+    }
     GrammarExamples examples = GrammarExamples(language);
     for (source in page.comments) {
         if (details.declarationsOnly) { break; }
@@ -86,8 +99,6 @@ export fun grammarDoc(args: CliArguments): Int {
             if (examples.problem != "") { return refused(examples.problem); }
         }
     }
-    String? output = args.getValue("output");
-    Bool json = args.hasFlag("json");
     if (args.hasFlag("check")) {
         if (page.missing.length > 0) {
             for (name in page.missing) { refused("missing /// for: " + name); }
@@ -100,8 +111,17 @@ export fun grammarDoc(args: CliArguments): Int {
         }
     }
     List<LibraryDoc> libraries = libraryDocs(page);
+    return publish(output, json, if (json || folderOutput(output)) model(page, examples, selectors, libraries) else "",
+        if (json) "" else markdown(page, examples, selectors, libraries));
+}
+
+fun folderOutput(output: String?): Bool {
+    return output != null && !output.toLower().endsWith(".md");
+}
+
+fun publish(output: String?, json: Bool, dataText: String, pageText: String): Int {
     if (output == null) {
-        cli.writeText(if (json) model(page, examples, selectors, libraries) else markdown(page, examples, selectors, libraries));
+        cli.writeText(if (json) dataText else pageText);
         return 0;
     }
     String target = getFullPath(output);
@@ -109,12 +129,12 @@ export fun grammarDoc(args: CliArguments): Int {
         if (target.toLower().endsWith(".fgram") || fileExists(target)) {
             return sayRefused("Choose a new documentation file as --output.");
         }
-        if (!writeAllText(target, if (json) model(page, examples, selectors, libraries) else markdown(page, examples, selectors, libraries))) { return sayRefused("Cannot write '${output}'."); }
+        if (!writeAllText(target, if (json) dataText else pageText)) { return sayRefused("Cannot write '${output}'."); }
     } else {
         String index = combine(target, "index.md");
         String data = combine(target, "grammar.json");
         if (fileExists(index) || fileExists(data)) { return sayRefused("Choose a folder without index.md or grammar.json."); }
-        if ((!fileExists(target) && !createFolder(target)) || !writeAllText(data, model(page, examples, selectors, libraries)) || !writeAllText(index, markdown(page, examples, selectors, libraries))) {
+        if ((!fileExists(target) && !createFolder(target)) || !writeAllText(data, dataText) || !writeAllText(index, pageText)) {
             return sayRefused("Cannot write documentation in '${output}'.");
         }
     }
@@ -340,7 +360,7 @@ fun describeLibraries(lines: List<String>, libraries: List<LibraryDoc>) {
     }
 }
 
-fun markdown(page: GrammarPage, examples: GrammarExamples, selectors: List<String>, libraries: List<LibraryDoc>): String {
+export fun markdown(page: GrammarPage, examples: GrammarExamples, selectors: List<String>, libraries: List<LibraryDoc>): String {
     LanguageDeclaration language = page.language;
     List<String> lines = ["# " + language.id + "\n"];
     if (page.details.declarationsOnly) {
