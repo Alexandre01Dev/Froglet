@@ -35,6 +35,7 @@ class RunExample {
     var problem: String = "";
     var names: List<String> = [];
     var moduleFolders: Int = 0;
+    var onDisk: Bool = false;
     var texts: List<String> = [];
     var stdin: String? = null;
     var capabilities: List<String> = [];
@@ -149,15 +150,30 @@ fun moduleFolder(name: String): Bool {
     return matchesPattern("[a-z_][a-z0-9_]{0,63}", name) && !isDevice(name) && !isSkippedFolder(name);
 }
 
-// Only physical examples collect nested modules. Inline file maps keep their flat namespace.
-fun sourceName(path: String, folders: Bool): Bool {
-    if (!folders || !path.contains("/")) { return isExampleFileName(path); }
+// A disk example can import a screen or include a style sheet or page.
+// The compiler sees only these text files. Nothing is opened in a browser.
+fun diskSourceName(name: String): Bool {
+    if (name.endsWith(".flet")) { return isExampleFileName(name); }
+    Int dot = name.indexOf(".");
+    if (dot <= 0) { return false; }
+    String stem = name.substring(0, dot);
+    if (isDevice(stem.toLower()) || !matchesPattern("[A-Za-z_][A-Za-z0-9_]{0,63}", stem)) { return false; }
+    String suffix = name.substring(dot + 1);
+    if (["fletx", "moss", "html", "css"].contains(suffix)) { return true; }
+    if (!suffix.endsWith(".fletx")) { return false; }
+    return platformNames().contains(suffix.substring(0, suffix.length - 6));
+}
+
+// Inline file maps keep their flat Froglet namespace.
+fun sourceName(path: String, onDisk: Bool): Bool {
+    if (!onDisk) { return isExampleFileName(path); }
+    if (!path.contains("/")) { return diskSourceName(path); }
     List<String> parts = splitText(path, "/");
     if (parts.length > 9) { return false; }
     for (i in 0..parts.length - 1) {
         if (!moduleFolder(parts[i])) { return false; }
     }
-    return isExampleFileName(parts[parts.length - 1]);
+    return diskSourceName(parts[parts.length - 1]);
 }
 
 fun isExampleFileName(name: String): Bool {
@@ -179,7 +195,7 @@ fun exampleProblem(example: RunExample): String {
     for (i in 0..example.names.length) {
         String name = example.names[i];
         if (example.command.length == 0) {
-            if (!sourceName(name, example.moduleFolders > 0)) { return "'${shownWord(name)}' is not a file name an example may have: lower-case letters, digits and '_', an optional platform suffix, then '.flet'."; }
+            if (!sourceName(name, example.onDisk)) { return "'${shownWord(name)}' is not a file name an example may have: lower-case letters, digits and '_', an optional platform suffix, then '.flet'."; }
             if (example.names.indexOf(name) != i) { return "The example has two files named '${name}'."; }
             if (example.texts[i].length > 65536) { return "'${name}' is longer than 65536 characters."; }
         } else if (!matchesPattern("[A-Za-z0-9._/-]{1,200}", name) || name.contains("..") || name.startsWith("/")) {
@@ -315,8 +331,9 @@ fun addFiles(example: RunExample, folder: String, relative: String, onlyFroglet:
                 addFiles(example, folder, path, true, depth + 1);
                 continue;
             }
-            if (!name.endsWith(".flet")) { continue; }
-            if (!isExampleFileName(name)) { example.problem = "'${shownWord(path)}' is not a file name an example may have."; return; }
+            if (!name.endsWith(".flet") && !name.endsWith(".fletx") && !name.endsWith(".moss") &&
+                    !name.endsWith(".html") && !name.endsWith(".css")) { continue; }
+            if (!diskSourceName(name)) { example.problem = "'${shownWord(path)}' is not a file name an example may have."; return; }
             if (example.names.length >= 16) { example.problem = "The example has more than 16 files; at most 16 are run."; return; }
             if (checkedChild(folder, full) != 1) {
                 example.problem = "Cannot check module file '${shownWord(path)}'.";
@@ -341,6 +358,7 @@ fun addFiles(example: RunExample, folder: String, relative: String, onlyFroglet:
 
 fun exampleInFolder(folder: String, id: String): RunExample {
     RunExample example = RunExample();
+    example.onDisk = true;
     example.id = id;
     example.origin = folder;
     String? description = unixText(combine(folder, "example.json"));
@@ -599,6 +617,12 @@ fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool): Exampl
     ExampleRun run = ExampleRun();
     writtenExample(example, folder);
     DebugBuild build = buildForDebugging(combine(folder, "main.flet"), onlyCompile);
+    // A documented rejection can be in the companion page, which is not an
+    // import of the console program. Never run the page or suppress an earlier error.
+    if (onlyCompile && build.errorCount == 0 && example.onDisk && example.exitCode == 1 &&
+            example.names.contains("main.fletx")) {
+        build = buildForDebugging(combine(folder, "main.fletx"), true, true);
+    }
     if (onlyCompile && build.errorCount == 0) { return run; }
     List<UInt8>? bytes = build.bytes;
     if (bytes == null) {

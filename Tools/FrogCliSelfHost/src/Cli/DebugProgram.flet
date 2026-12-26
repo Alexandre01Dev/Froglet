@@ -10,7 +10,8 @@ import Diagnostics.Diagnostic.{Diagnostic};
 import Ccmel.BytecodeWriter.{writeBytecode};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletExternFunction.{FletExternFunction};
-import Cli.AnalysisSession.{defaultHost};
+import Cli.AnalysisSession.{defaultHost, targetWeb};
+import Cli.DefaultHostSurface.{defaultHostSurfaceText};
 import Cli.SlangTools.{SlangTools};
 import Cli.Diagnostics.{hintedDiagnostics};
 import Cli.ProjectManifest.{ProjectManifest, loadProjectManifest};
@@ -74,7 +75,7 @@ export class DebugBuild {
     var diagnostics: List<Diagnostic> = [];
 }
 
-export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false): DebugBuild {
+export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false, checkPage: Bool = false): DebugBuild {
     DebugBuild build = DebugBuild();
     FileText? read = readAllText(entryPath);
     if (read == null) {
@@ -85,9 +86,20 @@ export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false): Debu
     // The program is compiled as `frog run` compiles it: the debugged machine runs what the bytecode backend refuses
     // (FletVirtualMachine.asNative).
     setBytecodeBackend(false);
-    FletHost host = defaultHost();
-    host.isForPage = false;
-    host.slang = SlangTools();
+    // Never change the shared console host's platform or expose project
+    // language extensions and external tools to a page checked in isolation.
+    FletHost host = if (checkPage) FletHost.parse(defaultHostSurfaceText()) else defaultHost();
+    if (checkPage) {
+        targetWeb(host, false);
+        host.isForPage = true;
+        host.takesExtern = false;
+        host.mossProvider = true;
+        host.cssProvider = true;
+        host.htmlProvider = true;
+    } else {
+        host.isForPage = false;
+        host.slang = SlangTools();
+    }
     CompiledSource compiled = compileSource(SourceText.fromCodes(read.text, read.codes, entryPath), host);
     List<String> lines = [];
     for (diagnostic in hintedDiagnostics(compiled.diagnostics)) {
@@ -109,7 +121,7 @@ export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false): Debu
     if (module == null) {
         build.errorCount = 1;
         build.errors = entryPath + ": error: compilation produced no module.\n";
-    } else if (onlyCompile) {
+    } else if (onlyCompile || checkPage) {
         // A compile-only example can use externs without serializing or loading them.
         return build;
     } else if (module.externs.length > 0) {
