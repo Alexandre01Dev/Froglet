@@ -273,6 +273,192 @@ fun callLimits() {
     refused("BuilderLimit", "1024 instructions", fun(entry: kernel.Builder) { fullUnit(entry); entry.input(); });
 }
 
+// Two calls unwind. The inner catch gets only the payload, the outer catch
+// sees the new payload and the local written before the first call.
+fun recovery(): String {
+    var b = kernel.Builder(1, "Int");
+    var relay = b.helper(["Int"], "Int");
+    var checked = b.helper(["Int"], "Int");
+    var ok = checked.label();
+    checked.input(); checked.integer(0); checked.less(); checked.jumpIfFalse(ok);
+    checked.input(); checked.throwError();
+    checked.mark(ok); checked.input(); checked.ret();
+    relay.input(); relay.call(checked); relay.ret();
+
+    var saved = b.local("Int");
+    b.beginTry();
+    b.beginTry();
+    b.integer(5); b.store(saved);
+    b.integer(100); b.input(); b.call(relay); b.add();
+    b.beginCatch();
+    b.integer(10); b.add(); b.throwError();
+    b.endTry();
+    b.beginCatch();
+    b.load(saved); b.add();
+    b.endTry();
+    b.ret();
+    b.verify();
+    return b.source();
+}
+
+// A jump out of a try cannot leave a handler installed for the later throw.
+fun escaping(): String {
+    var b = kernel.Builder(1, "Int");
+    var outside = b.label();
+    b.beginTry();
+    b.input(); b.integer(0); b.less(); b.jumpIfFalse(outside);
+    b.input(); b.throwError();
+    b.beginCatch();
+    b.integer(1); b.add(); b.ret();
+    b.endTry();
+    b.mark(outside); b.input(); b.throwError();
+    return b.source();
+}
+
+fun thrownAgain(): String {
+    var b = kernel.Builder(1, "Bool");
+    b.beginTry(); b.input(); b.throwError();
+    b.beginCatch(); b.throwError(); b.endTry();
+    return b.source();
+}
+
+// Exercise the shared region limit and an exception-only helper. Each inner
+// handler escapes into its parent; the last handler returns the original Int.
+fun deepest(): String {
+    var b = kernel.Builder(1, "Int");
+    var fail = b.helper(["Int"], "Int");
+    fail.input(); fail.throwError();
+    for (i in 0..32) { b.beginTry(); }
+    b.input(); b.call(fail); b.ret();
+    for (i in 0..31) { b.beginCatch(); b.throwError(); b.endTry(); }
+    b.beginCatch(); b.ret(); b.endTry();
+    return b.source();
+}
+
+fun badHandlers() {
+    refused("BuilderHandler", "No open try", fun(b: kernel.Builder) { b.beginCatch(); });
+    refused("BuilderHandler", "No open try", fun(b: kernel.Builder) { b.endTry(); });
+    refused("BuilderHandler", "Unclosed", fun(b: kernel.Builder) { b.beginTry(); b.input(); b.ret(); });
+    refused("BuilderHandler", "Unclosed", fun(b: kernel.Builder) {
+        b.beginTry(); b.input(); b.beginCatch(); b.ret();
+    });
+    refused("BuilderHandler", "Missing catch", fun(b: kernel.Builder) { b.beginTry(); b.input(); b.endTry(); });
+    refused("BuilderHandler", "Only one catch", fun(b: kernel.Builder) {
+        b.beginTry(); b.input(); b.beginCatch(); b.ret(); b.beginCatch();
+    });
+    refused("BuilderHandler", "Empty try", fun(b: kernel.Builder) { b.beginTry(); b.beginCatch(); });
+    refused("BuilderHandler", "Empty catch", fun(b: kernel.Builder) {
+        b.beginTry(); b.input(); b.beginCatch(); b.endTry();
+    });
+    refused("BuilderHandler", "endTry", fun(b: kernel.Builder) { b.beginTry(); b.endProtected(); });
+    refused("BuilderHandler", "inner protected", fun(b: kernel.Builder) {
+        b.beginTry(); b.beginProtected(); b.input(); b.beginCatch();
+    });
+    refused("BuilderLimit", "regions", fun(b: kernel.Builder) {
+        for (i in 0..33) { b.beginTry(); }
+    });
+    refused("BuilderStack", "empty stack", fun(b: kernel.Builder) {
+        b.input(); b.beginTry(); b.ret(); b.beginCatch(); b.ret(); b.endTry();
+    });
+    refused("BuilderStack", "underflow", fun(b: kernel.Builder) { b.throwError(); });
+    refused("BuilderStack", "Extra throw", fun(b: kernel.Builder) { b.input(); b.input(); b.throwError(); });
+    refused("BuilderType", "suffix I", fun(b: kernel.Builder) { b.boolean(true); b.throwError(); });
+    refused("BuilderType", "suffix B", fun(b: kernel.Builder) {
+        b.beginTry(); b.input(); b.ret();
+        b.beginCatch(); b.store(b.local("Bool")); b.input(); b.ret(); b.endTry();
+    });
+    refused("BuilderJoin", "Incompatible", fun(b: kernel.Builder) {
+        b.beginTry(); b.boolean(true);
+        b.beginCatch(); b.integer(1); b.add(); b.endTry(); b.ret();
+    });
+    refused("BuilderJoin", "Incompatible", fun(b: kernel.Builder) {
+        b.beginTry(); b.input(); b.input();
+        b.beginCatch(); b.integer(1); b.add(); b.endTry(); b.ret();
+    });
+    refused("BuilderFlow", "Unreachable", fun(b: kernel.Builder) {
+        b.beginTry(); b.input(); b.throwError(); b.input(); b.ret();
+        b.beginCatch(); b.ret(); b.endTry();
+    });
+    refused("BuilderRegion", "Jump into", fun(b: kernel.Builder) {
+        var l = b.label(); b.jump(l);
+        b.beginTry(); b.mark(l); b.input(); b.ret(); b.beginCatch(); b.ret(); b.endTry();
+    });
+    refused("BuilderRegion", "Jump into", fun(b: kernel.Builder) {
+        var l = b.label(); b.input(); b.jump(l);
+        b.beginTry(); b.input(); b.ret(); b.beginCatch(); b.mark(l); b.ret(); b.endTry();
+    });
+    refused("BuilderRegion", "Jump into", fun(b: kernel.Builder) {
+        var l = b.label();
+        b.beginTry(); b.input(); b.boolean(false); b.jumpIfFalse(l); b.ret();
+        b.beginCatch(); b.mark(l); b.ret(); b.endTry();
+    });
+    refused("BuilderRegion", "Jump into", fun(b: kernel.Builder) {
+        var l = b.label();
+        b.beginTry(); b.input(); b.mark(l); b.throwError();
+        b.beginCatch(); b.jump(l); b.endTry();
+    });
+}
+
+fun snapshots() {
+    var b = kernel.Builder(1, "Bool");
+    var f = b.helper(["Bool", "Int"], "Bool");
+    var done = b.label();
+    var other = b.label();
+    var slot = b.local("Int");
+    b.input(); b.store(slot); b.load(slot); b.integer(-2); b.less(); b.jumpIfFalse(other);
+    b.boolean(true); b.load(slot); b.call(f); b.jump(done);
+    b.mark(other); b.boolean(false); b.mark(done); b.ret();
+    f.argument(0); f.ret();
+
+    String source = b.source();
+    List<kernel.Graph> first = f.graphs();
+    var second = b.graphs();
+    assert(first.length == 2 && first[0].parameters == "I" && first[0].result == "B", "entry signature");
+    assert(first[1].parameters == "BI" && first[1].result == "B", "helper signature");
+    assert(first[0].locals.join("") == "I" && first[1].locals.length == 0, "local kinds");
+    assert(first[0].targets[0] == 12 && first[0].targets[1] == 10, "target order follows reservation");
+    List<String> instructions = [];
+    for (step in first[0].steps) { instructions.add(step.op + ":" + str(step.arg)); }
+    assert(instructions.join(" ") == "input:0 store:0 load:0 integer:-2 less:0 branch:1 boolean:1 load:0 call:1 jump:0 mark:1 boolean:0 mark:0 return:0", "op and arg unchanged");
+
+    first[0].locals[0] = "B";
+    first[0].targets[0] = -1;
+    first[0].steps[0] = kernel.Step(op: "invalid", arg: -1);
+    first[1].steps.pop();
+    first.pop();
+    assert(b.source() == source, "snapshot cannot change emitted source");
+    for (copy in [second, b.graphs()]) {
+        assert(copy.length == 2 && copy[1].steps.length == 2, "independent functions and steps");
+        assert(copy[0].locals[0] == "I" && copy[0].targets[0] == 12 && copy[0].steps[0].op == "input", "detached lists");
+    }
+    b.local("Bool");
+    assert(second[0].locals.length == 1 && b.graphs()[0].locals.join("") == "IB", "snapshot survives later edits");
+    f.ret();
+    String failure = "";
+    try { b.graphs(); }
+    catch (e: Error) { failure = e.code; }
+    assert(failure == "BuilderFlow", "graphs rechecks helpers before returning");
+
+    var guarded = kernel.Builder(1, "Int");
+    guarded.beginTry(); guarded.input(); guarded.throwError();
+    guarded.beginCatch(); guarded.ret(); guarded.endTry();
+    var steps = guarded.graphs()[0].steps;
+    assert(steps.length == 4 && steps[0].op == "try" && steps[0].arg == 0 && steps[2].op == "throw", "exception opcodes preserved");
+}
+
+// A single Web print truncates long strings. Split large modules at newlines.
+fun printModule(large: String) {
+    Int start = 0;
+    while (large.length - start > 12000) {
+        Int end = start + 12000;
+        while (large.substring(end, 1) != "\n") { end += 1; }
+        print(large.substring(start, end - start));
+        start = end + 1;
+    }
+    print(large.substring(start));
+    print("---");
+}
+
 assert(kernel.API_VERSION == 1, "builder API");
 badHandles();
 badFlow();
@@ -280,25 +466,17 @@ badStacks();
 limits();
 badCalls();
 callLimits();
+badHandlers();
+snapshots();
 var maximum = kernel.Builder(1, "Int");
 fullUnit(maximum);
-print(triangular());
-print("---");
-print(predicate());
-print("---");
-print(atCapacity());
-print("---");
-print(nested());
-print("---");
-// A single Web print truncates long strings. Split the large module at newlines.
-String large = maximum.source();
-Int start = 0;
-while (large.length - start > 12000) {
-    Int end = start + 12000;
-    while (large.substring(end, 1) != "\n") { end += 1; }
-    print(large.substring(start, end - start));
-    start = end + 1;
-}
-print(large.substring(start));
-print("---");
+printModule(triangular());
+printModule(predicate());
+printModule(atCapacity());
+printModule(nested());
+printModule(maximum.source());
+printModule(recovery());
+printModule(escaping());
+printModule(thrownAgain());
+printModule(deepest());
 print("builder checks passed");

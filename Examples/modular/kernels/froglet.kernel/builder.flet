@@ -7,7 +7,31 @@ export class Label {}
 /// A typed slot owned by one function. Example: `var flag = b.local("Bool"); b.load(flag);`.
 export class Local {}
 
+/// One verified instruction. Example: `var op = b.graphs()[0].steps[0].op;`.
+export record Step { op: String, arg: Int }
+
+/// A detached function snapshot. Example: `var entry = b.graphs()[0]; print(entry.parameters, entry.result);`.
+export record Graph {
+    parameters: String, result: String, locals: List<String>, targets: List<Int>, steps: List<Step>
+}
+
 record Instruction { op: String, arg: Int, region: String }
+
+// Half-open intervals: [start, catchAt) and [catchAt, after). Only the first
+// interval routes errors to this handler. Blocks are stored in opening order.
+class Handler {
+    var start: Int;
+    var depth: Int;
+    var catchAt: Int;
+    var after: Int;
+
+    init(start: Int, depth: Int) {
+        this.start = start;
+        this.depth = depth;
+        this.catchAt = -1;
+        this.after = -1;
+    }
+}
 
 fun kindOf(name: String): String {
     if (name == "Int") { return "I"; }
@@ -22,6 +46,7 @@ class FunctionBody {
     var targets: List<Int> = [];
     var kinds: List<String> = [];
     var regions: List<String>;
+    var handlers: List<Handler> = [];
 
     init(resultType: String) {
         this.resultKind = kindOf(resultType);
@@ -55,6 +80,7 @@ export class Builder {
     private var functions: List<FunctionBody>;
     private var labels: List<Label> = [];
     private var locals: List<Local> = [];
+    private var openHandlers: List<Handler> = [];
     private var serial: Int = 0;
 
     init(version: Int, resultType: String) {
@@ -164,8 +190,45 @@ export class Builder {
     /// Close the innermost region: `b.endProtected();`.
     fun endProtected() {
         if (this.body.regions.length == 1) { throw Error("BuilderRegion", "No protected region to close."); }
+        if (this.openHandlers.length > 0 && this.openHandlers[this.openHandlers.length - 1].depth == this.body.regions.length) {
+            throw Error("BuilderHandler", "Close a try/catch with endTry.");
+        }
         this.body.regions.pop();
     }
+
+    /// Begin a try with an empty operand stack: `b.beginTry();`.
+    fun beginTry() {
+        if (this.body.code.length >= 256) { throw Error("BuilderLimit", "At most 256 instructions."); }
+        this.beginProtected();
+        Handler block = Handler(this.body.code.length, this.body.regions.length);
+        this.body.append("try", this.body.handlers.length);
+        this.body.handlers.add(block);
+        this.openHandlers.add(block);
+    }
+
+    /// Start the handler with one Int payload on the stack: `b.beginCatch(); b.store(reason);`.
+    fun beginCatch() {
+        Handler block = currentHandler(this.openHandlers, this.body.regions.length);
+        if (block.catchAt >= 0) { throw Error("BuilderHandler", "Only one catch per try."); }
+        if (this.body.code.length == block.start + 1) { throw Error("BuilderHandler", "Empty try body."); }
+        block.catchAt = this.body.code.length;
+        // The catch is a sibling, so a jump from either arm cannot enter the other.
+        List<String> regions = this.body.regions;
+        regions[block.depth - 1] = regions[block.depth - 2] + "catch${block.start}/";
+    }
+
+    /// Join normal and handled paths: `b.endTry();`.
+    fun endTry() {
+        Handler block = currentHandler(this.openHandlers, this.body.regions.length);
+        if (block.catchAt < 0) { throw Error("BuilderHandler", "Missing catch."); }
+        if (this.body.code.length == block.catchAt) { throw Error("BuilderHandler", "Empty catch body."); }
+        block.after = this.body.code.length;
+        this.openHandlers.pop();
+        this.body.regions.pop();
+    }
+
+    /// Throw the sole Int operand: `b.integer(7); b.throwError();`.
+    fun throwError() { this.body.append("throw", 0); }
 
     /// Return the only value on the stack: `b.integer(42); b.ret();`.
     fun ret() { this.body.append("return", 0); }
@@ -175,15 +238,70 @@ export class Builder {
         verifyUnit(this.functions);
     }
 
+    /// Verify and copy the whole unit in declaration order: `var functions = b.graphs();`.
+    fun graphs(): List<Graph> {
+        verifyUnit(this.functions);
+        List<Graph> snapshots = [];
+        for (fn in this.functions) {
+            List<String> kinds = [];
+            List<Int> targets = [];
+            List<Step> steps = [];
+            for (kind in fn.kinds) { kinds.add(kind); }
+            for (target in fn.targets) { targets.add(target); }
+            for (ins in fn.code) { steps.add(Step(op: ins.op, arg: ins.arg)); }
+            snapshots.add(Graph(parameters: fn.parameters, result: fn.resultKind, locals: kinds, targets: targets, steps: steps));
+        }
+        return snapshots;
+    }
+
     /// Verify again and produce a complete Froglet module: `print(b.source());`.
     fun source(): String {
         List<List<String>> states = verifyUnit(this.functions);
+        Bool errors = usesErrors(this.functions);
         List<String> definitions = [];
         for (i in 0..this.functions.length) {
-            definitions.add(writeFunction(this.functions, i, states[i]));
+            definitions.add(writeFunction(this.functions, i, states[i], errors));
         }
         return definitions.join("\n");
     }
+}
+
+fun usesErrors(functions: List<FunctionBody>): Bool {
+    for (fn in functions) {
+        for (ins in fn.code) {
+            if (ins.op == "throw" || ins.op == "try") { return true; }
+        }
+    }
+    return false;
+}
+
+fun currentHandler(openHandlers: List<Handler>, depth: Int): Handler {
+    if (openHandlers.length == 0) { throw Error("BuilderHandler", "No open try."); }
+    Handler block = openHandlers[openHandlers.length - 1];
+    if (block.depth != depth) { throw Error("BuilderHandler", "Close the inner protected region first."); }
+    return block;
+}
+
+fun handlerAt(fn: FunctionBody, pc: Int): Int {
+    Int i = fn.handlers.length;
+    while (i > 0) {
+        i -= 1;
+        Handler block = fn.handlers[i];
+        if (pc >= block.start && pc < block.catchAt) { return block.catchAt; }
+    }
+    return -1;
+}
+
+// An inner try can end immediately before an outer catch. Skip both on success.
+fun fallThrough(fn: FunctionBody, pc: Int): Int {
+    Int next = pc + 1;
+    Int i = fn.handlers.length;
+    while (i > 0) {
+        i -= 1;
+        Handler block = fn.handlers[i];
+        if (next == block.catchAt) { next = block.after; }
+    }
+    return next;
 }
 
 fun problem(code: String, pc: Int, detail: String): Error {
@@ -262,6 +380,9 @@ fun verifyUnit(functions: List<FunctionBody>): List<List<String>> {
 fun verifyGraph(functions: List<FunctionBody>, fn: FunctionBody): List<String> {
     List<Instruction> code = fn.code;
     List<Int> targets = fn.targets;
+    for (block in fn.handlers) {
+        if (block.after < 0) { throw Error("BuilderHandler", "Unclosed try/catch."); }
+    }
     if (fn.regions.length != 1) { throw Error("BuilderRegion", "Unclosed protected region."); }
     for (target in targets) {
         if (target < 0 || target >= code.length) { throw Error("BuilderLabel", "Undefined label."); }
@@ -270,7 +391,7 @@ fun verifyGraph(functions: List<FunctionBody>, fn: FunctionBody): List<String> {
     for (ins in code) { states.add("?"); }
     List<Int> pending = [];
     joinState(states, pending, 0, "");
-    Bool returned = false;
+    Bool exits = false;
     Int cursor = 0;
     while (cursor < pending.length) {
         Int pc = pending[cursor];
@@ -280,10 +401,20 @@ fun verifyGraph(functions: List<FunctionBody>, fn: FunctionBody): List<String> {
         String stack = states[pc];
         if (op == "return") {
             if (consume(stack, fn.resultKind, pc) != "") { throw problem("BuilderStack", pc, "Extra return operands."); }
-            returned = true;
+            exits = true;
             continue;
         }
-        if (op == "jump" || op == "branch") {
+        if (op == "throw") {
+            if (consume(stack, "I", pc) != "") { throw problem("BuilderStack", pc, "Extra throw operands."); }
+            if (handlerAt(fn, pc) < 0) { exits = true; }
+            continue;
+        }
+        if (op == "try") {
+            if (stack != "") { throw problem("BuilderStack", pc, "Try requires an empty stack."); }
+            // Verify every catch, even when the body cannot fail. An exceptional
+            // transfer discards the entire evaluation stack and supplies one Int.
+            joinState(states, pending, fn.handlers[ins.arg].catchAt, "I");
+        } else if (op == "jump" || op == "branch") {
             if (op == "branch") { stack = consume(stack, "B", pc); }
             Int dest = targets[ins.arg];
             // Delimit each unique region id so /1/ and /10/ cannot share a boundary.
@@ -303,12 +434,12 @@ fun verifyGraph(functions: List<FunctionBody>, fn: FunctionBody): List<String> {
         else if (op == "add") { stack = consume(stack, "II", pc) + "I"; }
         else if (op == "less") { stack = consume(stack, "II", pc) + "B"; }
         else if (op != "mark") { throw problem("BuilderFlow", pc, "Unknown instruction."); }
-        joinState(states, pending, pc + 1, stack);
+        joinState(states, pending, fallThrough(fn, pc), stack);
     }
     for (i in 0..states.length) {
         if (states[i] == "?") { throw problem("BuilderFlow", i, "Unreachable instruction."); }
     }
-    if (!returned) { throw Error("BuilderFlow", "No reachable return."); }
+    if (!exits) { throw Error("BuilderFlow", "No reachable return."); }
     return states;
 }
 
@@ -325,31 +456,36 @@ fun argumentName(index: Int): String {
     return if (index == 0) "arg" else "arg${index}";
 }
 
-fun header(fn: FunctionBody, index: Int): String {
+fun header(fn: FunctionBody, index: Int, errors: Bool): String {
     String prefix = if (index == 0) "export fun built" else "fun helper${index}";
     List<String> parameters = [];
     for (i in 0..fn.parameters.length) {
         parameters.add(argumentName(i) + ": " + typeName(fn.parameters.substring(i, 1)));
     }
+    if (errors && index != 0) { parameters.add("payload: List<Int>"); }
     return prefix + "(" + parameters.join(", ") + "): " + typeName(fn.resultKind) + " {";
 }
 
-fun writeCall(callee: FunctionBody, index: Int, height: Int): String {
+fun writeCall(callee: FunctionBody, index: Int, height: Int, errors: Bool): String {
     Int base = height - callee.parameters.length;
     List<String> args = [];
     for (i in 0..callee.parameters.length) {
         args.add(callee.parameters.substring(i, 1) + "${base + i}");
     }
+    if (errors) { args.add("payload"); }
     return callee.resultKind + "${base} = helper${index}(" + args.join(", ") + "); ";
 }
 
 // Each verified stack position has a statically typed variable for each kind used there.
-fun writeFunction(functions: List<FunctionBody>, index: Int, states: List<String>): String {
+fun writeFunction(functions: List<FunctionBody>, index: Int, states: List<String>, errors: Bool): String {
     FunctionBody fn = functions[index];
     List<Instruction> code = fn.code;
     List<String> kinds = fn.kinds;
     List<Int> targets = fn.targets;
-    List<String> lines = [header(fn, index), "    Int pc = 0;"];
+    List<String> lines = [header(fn, index, errors), "    Int pc = 0;"];
+    // One slot per invocation, shared only with its private callees. The catch
+    // reads it immediately, so no Int ever has to be parsed from an Error message.
+    if (errors && index == 0) { lines.add("    List<Int> payload = [0];"); }
     for (i in 0..kinds.length) { lines.add(declaration(kinds[i], "v${i}")); }
     Map<String, Bool> declared = {};
     for (stack in states) {
@@ -369,11 +505,12 @@ fun writeFunction(functions: List<FunctionBody>, index: Int, states: List<String
         String op = ins.op;
         Int a = ins.arg;
         Int n = states[i].length;
-        Int next = i + 1;
+        Int next = fallThrough(fn, i);
         String step = "pc = ${next};";
         String body = "";
         if (op == "input") { body = fn.parameters.substring(a, 1) + "${n} = " + argumentName(a) + "; "; }
-        else if (op == "call") { body = writeCall(functions[a], a, n); }
+        else if (op == "call") { body = writeCall(functions[a], a, n, errors); }
+        else if (op == "throw") { step = "payload[0] = I0; throw Error(\"BuilderThrown\", str(I0));"; }
         else if (op == "integer") { body = "I${n} = ${a}; "; }
         else if (op == "boolean") { body = "B${n} = " + (if (a == 1) "true" else "false") + "; "; }
         else if (op == "load") { body = kinds[a] + "${n} = v${a}; "; }
@@ -386,7 +523,25 @@ fun writeFunction(functions: List<FunctionBody>, index: Int, states: List<String
             lines.add("        if (pc == ${i}) { return " + fn.resultKind + "0; }");
             continue;
         }
-        else if (op != "mark") { throw problem("BuilderFlow", i, "Missing instruction translation."); }
+        else if (op != "mark" && op != "try") { throw problem("BuilderFlow", i, "Missing instruction translation."); }
+        if (op == "call" || op == "throw") {
+            Int handler = handlerAt(fn, i);
+            if (handler >= 0) {
+                lines.add("        if (pc == ${i}) {");
+                lines.add("            try { " + body + step + " } catch (fault: Error) {");
+                lines.add("                if (fault.code != \"BuilderThrown\") { throw fault; }");
+                lines.add("                I0 = payload[0];");
+                lines.add("                pc = ${handler};");
+                lines.add("            }");
+                lines.add("            continue;");
+                lines.add("        }");
+                continue;
+            }
+            if (op == "throw") {
+                lines.add("        if (pc == ${i}) { " + step + " }");
+                continue;
+            }
+        }
         lines.add("        if (pc == ${i}) { " + body + step + " continue; }");
     }
     lines.add("    }");
