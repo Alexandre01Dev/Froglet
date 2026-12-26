@@ -362,7 +362,26 @@ refuse 'different lengths (1 and 2)' 'long.count:6:5' long.count --to pairs.fgra
 printf 'if 2 > 1 { show 1; }\n' > single.count
 refuse 'different lengths (1 and 0)' 'single.count:1:12' single.count --to pairs.fgram
 sed 's/no:Command/no:Command+/' pairs.fgram > split.fgram
-refuse "cannot split 'no'" 'choices.count:1:1' choices.count --to split.fgram
+"$frog" translate choices.count --to split.fgram > split.pairs
+cmp result.pairs split.pairs
+"$frog" translate long.count --to split.fgram > split.txt
+[[ $(cat split.txt) == $'when 2 above 1\n    // First choice\n    pair say 11 or\n        say 21\n        say 22\nend' ]]
+sed '/show 22;/a\
+    show 23;
+' choices.count > many.count
+refuse "cannot split 'no'" 'many.count:1:1' many.count --to split.fgram
+refuse "cannot split 'no'" 'short.count:1:1' short.count --to split.fgram --map
+sed 's/no:Command/no:Command?/' pairs.fgram > maybe.fgram
+"$frog" translate choices.count --to maybe.fgram > maybe.pairs
+cmp result.pairs maybe.pairs
+"$frog" translate single.count --to maybe.fgram > maybe.txt
+grep -q 'pair say 1 or' maybe.txt
+refuse "cannot split 'no'" 'short.count:1:1' short.count --to maybe.fgram
+sed 's/no:Command/no:Command*/' pairs.fgram > any.fgram
+refuse "cannot split 'no'" 'choices.count:1:1' choices.count --to any.fgram
+printf 'if 2 > 1 { show 11; show 12; }\n' > none.count
+"$frog" translate none.count --to any.fgram > none.txt
+[[ $(grep -c 'pair say .* or' none.txt) == 2 ]]
 sed 's/no:Command/no:Command no:Command/' pairs.fgram > duplicate.fgram
 refuse "duplicate group label 'no'" 'choices.count:1:1' choices.count --to duplicate.fgram
 

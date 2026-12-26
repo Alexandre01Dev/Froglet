@@ -102,10 +102,17 @@ when 2 above 1
 end
 ```
 
-For `+` and `*`, each label must supply exactly one value per iteration. Removing
+For this rule, each label must supply exactly one value per iteration. Removing
 `show 22;` leaves `show 12;` without a partner. Frog reports `FLW1202` there and
-prints nothing. A position such as `no:Command+` inside the repetition also fails:
-the argument no longer records where one iteration ended and the next began.
+prints nothing.
+
+The first labelled position of a repeated group fixes the number of iterations.
+Later positions can take a variable number of values if there is only one possible
+split. For example, with `("pair" yes:Command "or" no:Command+)+`, one `yes`
+takes the whole `no` list. Two `yes` and two `no` give one of each per pair.
+Two `yes` and three `no` are ambiguous: either pair could take the extra statement.
+With multiple pairs, `no:Command?` must be present in every pair or none, and
+`no:Command*` must be empty. Frog checks the resulting text with the target grammar.
 
 An optional group `("pair" yes:Command+ "or" no:Command+)?` works differently.
 Frog omits it when both arguments are empty. Otherwise it writes the group once,
