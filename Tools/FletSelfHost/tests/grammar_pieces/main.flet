@@ -841,6 +841,9 @@ fun checkDirect(root: String, cases: String, report: Report) {
         "core.Function(parameters: core.Int, result: core.Function(result: core.Bool))), " +
         "result: core.List(core.Function(result: core.typeNamed(\"api.Item\"))), body: core.return()))",
         "higher-order signature", true, report);
+    checkCall(cases, "core.module(core.print(core.new(core.Map(core.typeNamed(\"api.Key\"), " +
+        "core.Function(core.Int, result: core.nullable(core.typeNamed(\"api.Value\")))))))",
+        "generic constructor with a function argument type", true, report);
     // Both render as `x: Int`. A field value cannot stand in for a field declaration.
     checkCall(cases, "core.module(core.record(\"R\", core.fieldValue(\"x\", \"Int\")))",
         "record update in a declaration", false, report);
@@ -852,6 +855,8 @@ fun checkDirect(root: String, cases: String, report: Report) {
                   "core.enum(\"E\", core.field(\"x\", core.Int))", "core.variable(\"x\", core.typeNamed(\"A..B\"))",
                   "core.variable(\"x\", core.typeNamed(\".B\"))", "core.variable(\"x\", core.typeNamed(\"A.\"))",
                   "core.variable(\"x\", core.typeNamed(\"A.if\"))", "core.variable(\"x\", core.typeNamed(\"A.B()\"))",
+                  "core.variable(\"x\", core.Function(\"Int\", result: core.Bool))",
+                  "core.variable(\"x\", core.Function(result: \"api.Item\"))",
                   "core.print(core.new(core.Function(result: core.Int)))",
                   "core.variable(\"x\", core.nullable(core.nullable(core.Int)))", "core.print(core.new(core.nullable(core.Int)))",
                   "core.print(core.new(core.typeNamed(\"await\"), 1))", "core.print(core.makeVariant(\"E\", \"if\"))",
