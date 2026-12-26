@@ -544,6 +544,11 @@ fun checkDirect(root: String, cases: String, report: Report) {
         if (one.sections.containsKey("tree")) { checkCall(cases, one.sections["call"], one.name, true, report); }
     }
     checkCall(cases, "\"var x = 1;\"", "literal declaration template", false, report);
+    checkCall(cases, "core.module(core.print(core.new(core.typeNamed(\"A.B\"))), " +
+        "core.print(core.new(core.typeNamed(\"api.data.Item\"), core.named(\"n\", 1))))", "qualified construction targets", true, report);
+    checkCall(cases, "core.module(core.print(core.isType(core.asTypeOrNull(\"v\", core.List(core.typeNamed(\"api.Item\"))), core.nullable(core.Any))), " +
+        "core.print(core.asType(core.member(\"x\", \"f\"), core.Function(result: core.nullable(core.String)))))", "nested casts and type tests", true, report);
+    checkCall(cases, "core.print(core.asTypeOrNull(\"v\", core.typeNamed(\"a..B\")))", "malformed cast target", false, report);
     checkCall(cases, "core.module(core.forEach(\"v\", \"values\", core.print(\"v\")), core.forEntry(\"k\", \"v\", \"items\", core.print(\"k\"), core.print(\"v\")))", "iteration names and separators", true, report);
     checkCall(cases, "core.module(core.tryFinally(core.tryCatch(core.throw(\"e\"), \"caught\", core.throw(\"caught\")), core.print(1)))", "nested handlers", true, report);
     checkCall(cases, "core.module(core.print(core.succeed(1)), core.print(core.fail(core.text(\"bad\\n🐸\\\"\"))))", "result values and escaped text", true, report);
@@ -616,7 +621,7 @@ fun checkDirect(root: String, cases: String, report: Report) {
                   "core.enum(\"E\", core.field(\"x\", core.Int))", "core.variable(\"x\", core.typeNamed(\"A..B\"))",
                   "core.variable(\"x\", core.typeNamed(\".B\"))", "core.variable(\"x\", core.typeNamed(\"A.\"))",
                   "core.variable(\"x\", core.typeNamed(\"A.if\"))", "core.variable(\"x\", core.typeNamed(\"A.B()\"))",
-                  "core.print(core.new(core.typeNamed(\"A.B\")))", "core.print(core.new(core.Function(result: core.Int)))",
+                  "core.print(core.new(core.typeNamed(\"await.B\")))", "core.print(core.new(core.Function(result: core.Int)))",
                   "core.variable(\"x\", core.nullable(core.nullable(core.Int)))", "core.print(core.new(core.nullable(core.Int)))",
                   "core.print(core.new(core.typeNamed(\"await\"), 1))", "core.print(core.makeVariant(\"E\", \"if\"))",
                   "core.print(core.copyWith(\"move\", core.fieldValue(\"x\", 1)))", "core.print(core.member(\"p\", \"x.y\"))",

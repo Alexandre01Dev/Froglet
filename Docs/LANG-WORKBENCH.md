@@ -617,7 +617,7 @@ and operations defined in terms of it:
   name such as `api.Item`. `List`, `Set`, `Map`, `Future`, `Result` and `Function` take
   supported types as arguments. In `fun(): Int?` the suffix belongs to the result:
   use `core.Function(result: core.nullable(core.Int))`. Support for a type does not imply
-  support for its literals.
+  support for its literals. `isType`, `asType` and `asTypeOrNull` accept the same target types.
 - `record` with `field`, `enum` with `variant`, `new` and `makeVariant`. Read a field with
   `member` or `memberOrNull`, use `orElse` for a fallback, and copy a record with `copyWith`
   and `fieldValue`. `null` is a supported literal.
@@ -645,12 +645,13 @@ The [shapes test grammar](../Tools/FletSelfHost/tests/grammar_pieces/types/shape
 `Point` with named fields, wraps it in `Shape.At(p)` and prints its coordinates. As in the parser,
 `core.makeVariant("Shape", "Empty")` produces a member access (`Shape.Empty`), while a variant
 with values produces a call. `core.new(core.typeNamed("Point"), ...)` also produces a call;
+`core.new(core.typeNamed("api.Point"), ...)` calls a member of `api`, and
 `core.new(core.List(core.Int))` produces a generic construction.
 
 Lowering still supplies the generated source, diagnostics and source map. The entire tree must match
 the generated spelling, including separators. An empty `match` and ambiguous uses of `propagate`
 fall back to the parser: for example, `core.index(core.propagate("r"), 0)` spells `r?[0]`,
-which the lexer reads as optional indexing. Unsupported operations, qualified, function or
+which the lexer reads as optional indexing. Unsupported operations, function or
 nullable constructor targets, a nullable suffix on a whole function type, long integers,
 preserved layout and installed syntax extensions leave the whole entry to the parser.
 The compiler still checks field names, constructor arguments and payload types.
