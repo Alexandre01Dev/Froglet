@@ -1,4 +1,4 @@
-// Standalone reader for comparison with the native Json. Offsets are UTF-8 bytes throughout.
+// The reader used by the examples VM and for comparison with the native Json. Offsets are UTF-8 bytes throughout.
 // ASCII offsets are also String offsets. Keep a window for large documents,
 // unless the first block suggests that escapes will need a second scan.
 const WINDOW = 16384;
@@ -896,13 +896,15 @@ export class Value {
 
     fun length(): Int {
         if (this.isString()) { return this.doc.stringLength(this.node); }
-        if (this.isObject()) { return this.names("length").length; }
+        if (this.isObject()) { return this.objectKeys("length").length; }
         return if (this.isArray()) -this.doc.nodes[this.node] % CONTAINER_STRIDE / 2 else 0;
     }
 
-    fun keys(): List<String> { return this.names("keys"); }
+    fun keys(): List<String> { return this.objectKeys("keys"); }
 
-    fun names(member: String): List<String> {
+    // The compiler's worker analysis follows methods by name and arity (FLET1983).
+    // A worker's length() or get(key) must not lead to unrelated names(...) or find(...) methods.
+    fun objectKeys(member: String): List<String> {
         List<String> keys = [];
         if (!this.isObject()) { return keys; }
         Set<String> seen = Set<String>();
@@ -916,7 +918,7 @@ export class Value {
         return keys;
     }
 
-    fun find(key: String, member: String): Int {
+    fun findMemberNode(key: String, member: String): Int {
         if (!this.isObject()) { return -1; }
         List<UInt8> bytes = toUtf8(key);
         if (bytes.length != key.length && fromUtf8(bytes) != key) { return -1; }
@@ -933,10 +935,10 @@ export class Value {
         return found;
     }
 
-    fun has(key: String): Bool { return this.find(key, "has") >= 0; }
+    fun has(key: String): Bool { return this.findMemberNode(key, "has") >= 0; }
 
     fun get(key: String): Value? {
-        Int found = this.find(key, "get");
+        Int found = this.findMemberNode(key, "get");
         return if (found < 0) null else Value(this.doc, found);
     }
 

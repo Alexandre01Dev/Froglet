@@ -7,6 +7,7 @@ import Cli.AgentFiles.{briefHint};
 import Cli.CompileFailure.{compilationFailureLines};
 import Cli.DebugProgram.{DebugBuild, buildForDebugging};
 import Cli.Diagnostics.{humanDiagnostics};
+import Cli.ExampleJson.{ExampleJson};
 import Cli.Json.{JsonValue, parseJson};
 import Cli.JsonTree.{jsonText, jsonNumber, jsonBool, jsonList, jsonObject, putJson, jsonIndented};
 import Cli.NativeToolchain.{frogFolder, isWindowsHost};
@@ -87,19 +88,39 @@ class ExampleOutput : FletTextOutput {
 /// The standard library alone: a function of the system is unknown to an example, which declares none.
 class ExampleHost : IFletHostModule {
     var standard: StandardFletModule;
+    var json: ExampleJson;
 
     init(output: ExampleOutput) {
         this.standard = StandardFletModule();
         this.standard.output = output;
+        this.json = ExampleJson();
     }
 
-    fun resolveFunction(qualifiedName: String): Int { return this.standard.resolveFunction(qualifiedName); }
-    fun callFunction(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? { return this.standard.callFunction(vm, id, arguments); }
-    fun resolveMember(typeName: String, name: String, isProperty: Bool): Int { return this.standard.resolveMember(typeName, name, isProperty); }
-    fun memberMinimumArguments(id: Int): Int { return this.standard.memberMinimumArguments(id); }
-    fun memberMaximumArguments(id: Int): Int { return this.standard.memberMaximumArguments(id); }
-    fun memberQualifiedName(id: Int): String { return this.standard.memberQualifiedName(id); }
-    fun callMember(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? { return this.standard.callMember(vm, id, arguments); }
+    fun resolveFunction(qualifiedName: String): Int {
+        Int id = this.json.resolveFunction(qualifiedName);
+        return if (id >= 0) id else this.standard.resolveFunction(qualifiedName);
+    }
+    fun callFunction(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        if (this.json.owns(id)) { return this.json.call(vm, id, arguments, false); }
+        return this.standard.callFunction(vm, id, arguments);
+    }
+    fun resolveMember(typeName: String, name: String, isProperty: Bool): Int {
+        if (typeName == "Json") { return this.json.resolveMember(name, isProperty); }
+        return this.standard.resolveMember(typeName, name, isProperty);
+    }
+    fun memberMinimumArguments(id: Int): Int {
+        return if (this.json.owns(id)) this.json.arity(id) else this.standard.memberMinimumArguments(id);
+    }
+    fun memberMaximumArguments(id: Int): Int {
+        return if (this.json.owns(id)) this.json.arity(id) else this.standard.memberMaximumArguments(id);
+    }
+    fun memberQualifiedName(id: Int): String {
+        return if (this.json.owns(id)) this.json.memberQualifiedName(id) else this.standard.memberQualifiedName(id);
+    }
+    fun callMember(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        if (this.json.owns(id)) { return this.json.call(vm, id, arguments, true); }
+        return this.standard.callMember(vm, id, arguments);
+    }
 }
 
 fun unixText(path: String): String? {
