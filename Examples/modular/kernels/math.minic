@@ -1,0 +1,12 @@
+int increment(int x) { return x + 1; }
+
+int count(int x) {
+    int *p = &x;
+    goto step;
+done:
+    return x;
+step:
+    *p = *p + 1;
+    if (*p < 42) goto step;
+    goto done;
+}

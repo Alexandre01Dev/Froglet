@@ -1,0 +1,11 @@
+int source(int x) {
+    goto done;
+done:
+    return x;
+}
+
+int other(int x) {
+    goto done;
+here:
+    return x;
+}

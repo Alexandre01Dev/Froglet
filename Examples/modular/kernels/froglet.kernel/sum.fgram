@@ -1,0 +1,6 @@
+// The including language supplies Atom and chooses one implementation of kernel.add.
+needs Atom
+tokens { keywords "+" }
+operators Sum over Atom {
+    left "+" = kernel.add(left, right)
+}

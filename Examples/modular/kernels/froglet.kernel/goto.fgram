@@ -1,0 +1,17 @@
+// Each block ends in a jump or return. Only the dispatcher owns __pc.
+operations kernel {
+    dispatch(first: Text, blocks: Element*): Statements = """
+        var __pc = "{escape(first)}";
+        while (true) {
+            match (__pc) {
+                {each blocks sep ",\n"},
+                _ => { throw "Unknown label: " + __pc; }
+            }
+        }
+    """
+    label(name: Text, body: Statements): Element = core.arm(core.textPattern(name), body)
+    jump(target: Text): Statements = """
+        __pc = "{escape(target)}";
+        continue;
+    """
+}

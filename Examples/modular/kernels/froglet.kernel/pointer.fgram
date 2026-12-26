@@ -1,0 +1,8 @@
+operations kernel {
+    /// Keep a scalar's storage distinct from pointer variables. Source names start with a letter.
+    address(name: Name): Name = "__cell_{name}"
+    /// Give an integer a stable address in this invocation.
+    cell(value: Expression): Expression = from "pointer.flet"
+    load(pointer: Expression): Expression = from "pointer.flet"
+    store(pointer: Expression, value: Expression): Statements = from "pointer.flet"
+}

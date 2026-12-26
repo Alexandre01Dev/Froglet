@@ -1,0 +1,29 @@
+/// A view over shared storage: `var tail = window(slice([1, 2]), 1, 2);`.
+export record Slice<T> { storage: List<T>, offset: Int, length: Int, capacity: Int }
+
+/// The full view: `var a = slice([10, 20, 30]);`.
+export fun slice<T>(items: List<T>): Slice<T> {
+    return Slice(storage: items, offset: 0, length: items.length, capacity: items.length);
+}
+
+/// Two-index slicing may extend to capacity: `window(window(a, 1, 1), 0, 2)`.
+export fun window<T>(view: Slice<T>, low: Int, high: Int): Slice<T> {
+    if (low < 0 || high < low || high > view.capacity) { throw Error("SliceBounds", "Slice bounds out of range"); }
+    return Slice(storage: view.storage, offset: view.offset + low,
+                 length: high - low, capacity: view.capacity - low);
+}
+
+fun position<T>(view: Slice<T>, index: Int): Int {
+    if (index < 0 || index >= view.length) { throw Error("SliceIndex", "Slice index out of range"); }
+    return view.offset + index;
+}
+
+/// Read relative to the view: `load(a, 0)`.
+export fun load<T>(view: Slice<T>, index: Int): T {
+    return view.storage[position(view, index)];
+}
+
+/// Write through the view: `store(a, 0, 42);`.
+export fun store<T>(view: Slice<T>, index: Int, value: T) {
+    view.storage[position(view, index)] = value;
+}

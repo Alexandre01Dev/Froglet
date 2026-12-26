@@ -1,0 +1,5 @@
+operations kernel {
+    int32(value: Expression): Expression = from "int32.flet"
+    /// Add modulo 2^32 and interpret the result as signed.
+    add(left: Expression, right: Expression): Expression = from "int32.flet"
+}

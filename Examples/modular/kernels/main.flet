@@ -1,0 +1,16 @@
+include "math.minic" as c;
+include "math.minigo" as go;
+include std.json as json;
+
+Int maximum = 2147483647;
+print(c.increment(maximum));
+print(go.increment(maximum));
+print(json.parse("2147483648").int);
+print(c.count(40));
+print(go.shared(41));
+print(go.extend(40));
+
+List<Int> original = [10, 41, 30];
+var copy = original[1:2];
+copy[0] = 42;
+print(original[1]);

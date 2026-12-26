@@ -1,0 +1,4 @@
+operations kernel {
+    /// Keep Froglet's integer addition.
+    add(left: Expression, right: Expression): Expression = core.add(left, right)
+}

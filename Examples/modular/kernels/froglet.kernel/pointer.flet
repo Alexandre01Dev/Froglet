@@ -1,0 +1,19 @@
+include "int32.flet" as word;
+
+/// A pointer to a managed cell. `var alias = cell(7);` copies its address on assignment.
+export record Pointer<T> { storage: List<T> }
+
+/// Allocate one integer: `var p = cell(40);`.
+export fun cell(value: Int): Pointer<Int> {
+    return Pointer(storage: [word.int32(value)]);
+}
+
+/// Read the current value: `load(p)`.
+export fun load(pointer: Pointer<Int>): Int {
+    return pointer.storage[0];
+}
+
+/// Write through all aliases: `store(p, 42);`.
+export fun store(pointer: Pointer<Int>, value: Int) {
+    pointer.storage[0] = word.int32(value);
+}

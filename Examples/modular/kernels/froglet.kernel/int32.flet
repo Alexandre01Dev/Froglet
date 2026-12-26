@@ -1,0 +1,12 @@
+/// Signed low word: `int32(4294967295)` is -1.
+export fun int32(value: Int): Int {
+    Int word = value % 4294967296;
+    if (word > 2147483647) { return word - 4294967296; }
+    if (word < -2147483648) { return word + 4294967296; }
+    return word;
+}
+
+/// Reduce both inputs before adding, even for wide Froglet callers: `add(2147483647, 1)`.
+export fun add(left: Int, right: Int): Int {
+    return int32(int32(left) + int32(right));
+}

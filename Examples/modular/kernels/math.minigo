@@ -1,0 +1,15 @@
+func increment(x int) int { return x + 1; }
+
+func shared(x int) int {
+    a := []int{10, x, 30};
+    s := a[1:2];
+    s[0] = s[0] + 1;
+    return a[1];
+}
+
+func extend(x int) int {
+    a := []int{10, 20, x};
+    s := a[1:1];
+    t := s[0:2];
+    return t[1] + len(s) + cap(s);
+}

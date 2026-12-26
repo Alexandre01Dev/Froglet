@@ -1,0 +1,34 @@
+language minigo { start = File }
+include "froglet.kernel/sum.fgram"
+include "froglet.kernel/native-int.fgram"
+include "froglet.kernel/slice.fgram"
+
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "func" "int" "return" "len" "cap" "(" ")" "{" "}" "[" "]" ":=" "=" "," ":" ";"
+    token ID = /[a-zA-Z][a-zA-Z0-9_]*/ as variable
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = functions:Function+ EOF
+    Function = "func" name:ID "(" arg:ID "int" ")" "int" "{" steps:(Let / Store)* "return" value:Sum ";" "}"
+    Let = name:ID ":=" value:(Literal / Window) ";"
+    Literal = "[" "]" "int" "{" items:Sum % "," "}"
+    Window = name:ID "[" low:Sum ":" high:Sum "]"
+    Store = name:ID "[" index:Sum "]" "=" value:Sum ";"
+    Atom = Load / Length / Capacity / NUMBER / ID
+    Load = name:ID "[" index:Sum "]"
+    Length = "len" "(" name:ID ")"
+    Capacity = "cap" "(" name:ID ")"
+}
+lower {
+    File = core.module(functions)
+    Function = core.export(core.function(name, core.parameter(arg, core.Int), core.Int, steps, core.return(value)))
+    Let = core.variable(name, value: value)
+    Literal = kernel.slice(items)
+    Window = kernel.window(name, low, high)
+    Store = kernel.store(name, index, value)
+    Load = kernel.load(name, index)
+    Length = kernel.length(name)
+    Capacity = kernel.capacity(name)
+}

@@ -1,0 +1,44 @@
+language minic { start = File }
+include "froglet.kernel/sum.fgram"
+include "froglet.kernel/int32.fgram"
+include "froglet.kernel/pointer.fgram"
+include "froglet.kernel/goto.fgram"
+
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "int" "return" "goto" "if" "(" ")" "{" "}" ";" ":" "*" "&" "=" "<"
+    token ID = /[a-zA-Z][a-zA-Z0-9_]*/ as variable
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = functions:Function+ EOF
+    Function = "int" name:ID "(" "int" arg:ID ")" "{" aliases:Alias* stores:Store* end:(Dispatch / Return) "}"
+               @scope(function)
+    Alias = "int" "*" name:ID "=" "&" source:ID ";"
+            @define(pointer, name, unique)
+    Store = "*" name:ID "=" value:Sum ";" @ref(pointer, name)
+    Dispatch = "goto" first:ID ";" blocks:Block+ @ref(label, first)
+    Block = name:ID ":" steps:(Store / Branch)* end:(Jump / Return) @define(label, name, unique)
+    Branch = "if" "(" left:Sum "<" right:Sum ")" jump:Jump
+    Jump = "goto" target:ID ";" @ref(label, target)
+    Return = "return" value:Sum ";"
+    Atom = Literal / Dereference / Read
+    Literal = value:NUMBER
+    Dereference = "*" name:ID @ref(pointer, name)
+    Read = name:ID
+}
+lower {
+    File = core.module(functions)
+    Function = core.export(core.function(name, core.parameter("__input", core.Int), core.Int,
+        core.variable(kernel.address(arg), value: kernel.cell("__input")), aliases, stores, end))
+    Alias = core.variable(name, value: kernel.address(source))
+    Store = kernel.store(name, value)
+    Dispatch = kernel.dispatch(first, blocks)
+    Block = kernel.label(name, core.statements(steps, end))
+    Branch = core.branch(core.less(left, right), jump)
+    Jump = kernel.jump(target)
+    Return = core.return(value)
+    Literal = kernel.int32(value)
+    Dereference = kernel.load(name)
+    Read = kernel.load(kernel.address(name))
+}

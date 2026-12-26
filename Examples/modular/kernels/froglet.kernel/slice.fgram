@@ -1,0 +1,8 @@
+operations kernel {
+    slice(items: Expression*): Expression = from "slice.flet"
+    window(view: Expression, low: Expression, high: Expression): Expression = from "slice.flet"
+    load(view: Expression, index: Expression): Expression = from "slice.flet"
+    store(view: Expression, index: Expression, value: Expression): Statements = from "slice.flet"
+    length(view: Expression): Expression = core.member(view, "length")
+    capacity(view: Expression): Expression = core.member(view, "capacity")
+}

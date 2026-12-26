@@ -1,0 +1,47 @@
+include "math.minigo" as go;
+include "math.minic" as c;
+include "froglet.kernel/slice.flet" as views;
+include "froglet.kernel/int32.flet" as words;
+include std.json as json;
+
+fun testLocalAddition() {
+    Int maximum = 2147483647;
+    assert(go.increment(maximum) == 2147483648, "wide addition");
+    assert(c.increment(maximum) == -2147483648, "signed wrap");
+    assert(c.increment(4294967295) == 0, "wide argument");
+    assert(words.add(-2147483648, -1) == maximum, "negative wrap");
+    assert(words.add(9223372036854775807, 1) == 0, "reduce before host addition");
+    assert(maximum + 1 == 2147483648, "Froglet addition after mini-C");
+    assert(json.parse("2147483648").int == maximum + 1, "std.json keeps wide integers");
+}
+
+fun testPointerAndJump() {
+    assert(c.count(40) == 42, "back edge and a write through an alias");
+    assert(c.count(45) == 46, "a fresh cell and program counter per call");
+}
+
+fun testSharedStorage() {
+    assert(go.shared(41) == 42, "the base sees a write through a slice");
+    assert(go.extend(40) == 42, "reslice past length up to capacity");
+    List<Int> base = [10, 41, 30];
+    var copy = base[1:2];
+    copy[0] = 42;
+    assert(base[1] == 41, "Froglet slicing still copies");
+    var labels = views.slice(["open", "closed"]);
+    views.store(views.window(labels, 1, 2), 0, "done");
+    assert(views.load(labels, 1) == "done", "other grammars can use the same operations on strings");
+}
+
+fun testBounds() {
+    var base = views.slice([10, 20, 30]);
+    var view = views.window(base, 1, 2);
+    List<String> errors = [];
+    try { views.store(view, 1, 0); } catch (e: Error) { errors.add(e.code); }
+    try { var n = views.load(view, -1); } catch (e: Error) { errors.add(e.code); }
+    try { var s = views.window(view, 0, 3); } catch (e: Error) { errors.add(e.code); }
+    try { var s = views.window(view, 1, 0); } catch (e: Error) { errors.add(e.code); }
+    try { var s = views.window(view, -1, 0); } catch (e: Error) { errors.add(e.code); }
+    assert(errors.join(",") == "SliceIndex,SliceIndex,SliceBounds,SliceBounds,SliceBounds",
+           "check indices against length and ranges against capacity");
+    assert(views.load(base, 2) == 30, "a refused write leaves storage alone");
+}

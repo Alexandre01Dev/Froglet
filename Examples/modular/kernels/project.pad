@@ -1,0 +1,7 @@
+project kernels {
+    include std
+    languages {
+        minic = "minic.fgram"
+        minigo = "minigo.fgram"
+    }
+}
