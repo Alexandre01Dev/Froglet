@@ -48,43 +48,53 @@ fun badUnit(token: WorkbenchToken, problems: MossDiagnosticBag) {
     problems.report("LF1005", token.span, "unknown unit `${token.text}`", help);
 }
 
-// The lexer omits unrecognised runs, but keeps rejected numbers. An overflow and
-// a bad suffix on the same literal are reported in suffix-first order.
+// The workbench omits unrecognised runs but keeps rejected numbers. Merge
+// both kinds of error with the tokens in source order before reporting syntax.
 fun recoverTokens(source: SourceText, raw: List<WorkbenchToken>, errors: List<WorkbenchDiagnostic>, tokens: List<WorkbenchToken>, problems: MossDiagnosticBag): Bool {
-    var handled = false;
-    for (i in 0..raw.length) {
+    var error = 0;
+    var i = 0;
+    while (i < raw.length) {
         WorkbenchToken token = raw[i];
-        if (!handled && errors.length > 0 && errors[0].span.start <= token.span.start) {
-            TextSpan span = errors[0].span;
-            if (span.start < token.span.start) {
-                var at = span.start;
-                while (at < span.end()) {
-                    Int c = source.charAt(at);
-                    Int size = if (at + 1 < span.end() && c >= 55296 && c <= 56319 &&
-                        source.charAt(at + 1) >= 56320 && source.charAt(at + 1) <= 57343) 2 else 1;
-                    TextSpan character = TextSpan(at, size);
-                    problems.report("LF1001", character, "unexpected character `${source.getText(character)}`", "remove it; .moss values contain no logic or selectors");
-                    at += size;
-                }
-                // A bad character is a significant token. Only a value failure
-                // can consume it without an additional parser diagnostic.
-                if (errors.length != 1 || span.end() != token.span.start || span.length != 1) { return false; }
-                var previous = tokens.length - 1;
-                while (previous >= 0 && (tokens[previous].name == "MOSS_SPACE" || tokens[previous].name == "MOSS_COMMENT")) { previous -= 1; }
-                if (previous < 0 || tokens[previous].text != ":") { return false; }
-                tokens.add(WorkbenchToken("MOSS_BAD_CHAR", WorkbenchTokenKind.Declared, span, source.getText(span), null));
-                handled = true;
-            } else {
-                Int number = if (token.name == "MOSS_SIGN") i + 1 else i;
-                if (number >= raw.length - 1 || (raw[number].name != "MOSS_NUMBER" && raw[number].name != "MOSS_DIMENSION")) { return false; }
-                WorkbenchToken next = raw[number + 1];
-                if (next.name == "MOSS_BAD_UNIT") {
-                    badUnit(next, problems);
-                    span = TextSpan.fromBounds(span.start, next.span.end());
-                }
-                problems.report("LF1006", span, "numeric literal is outside the finite number range", "use a finite number with fewer digits");
-                return false;
+        i += 1;
+        if (error < errors.length && errors[error].span.start < token.span.start) {
+            TextSpan span = errors[error].span;
+            if (span.end() != token.span.start) { return false; }
+            var at = span.start;
+            while (at < span.end()) {
+                Int c = source.charAt(at);
+                Int size = if (at + 1 < span.end() && c >= 55296 && c <= 56319 &&
+                    source.charAt(at + 1) >= 56320 && source.charAt(at + 1) <= 57343) 2 else 1;
+                TextSpan character = TextSpan(at, size);
+                problems.report("LF1001", character, "unexpected character `${source.getText(character)}`", "remove it; .moss values contain no logic or selectors");
+                at += size;
             }
+            tokens.add(WorkbenchToken("MOSS_BAD_VALUE", WorkbenchTokenKind.Declared, span, source.getText(span), null));
+            error += 1;
+        }
+        // The sign guard did not see the repaired token. An adjacent minus
+        // after a colour, dimension or bad token is a separate operator.
+        if (token.name == "MOSS_SIGN" && tokens.length > 0 &&
+            ["MOSS_COLOR", "MOSS_DIMENSION", "MOSS_BAD_VALUE"].contains(tokens[tokens.length - 1].name)) { token.name = "MOSS_MINUS"; }
+        if (error < errors.length && errors[error].span.start == token.span.start) {
+            var start = token.span.start;
+            if (token.name == "MOSS_SIGN" || token.name == "MOSS_MINUS") {
+                if (i >= raw.length) { return false; }
+                if (token.name == "MOSS_MINUS") { tokens.add(token); start = token.span.end(); }
+                token = raw[i];
+                i += 1;
+            }
+            if ((token.name != "MOSS_NUMBER" && token.name != "MOSS_DIMENSION") || errors[error].span.end() != token.span.end()) { return false; }
+            var end = token.span.end();
+            if (i < raw.length && raw[i].name == "MOSS_BAD_UNIT") {
+                badUnit(raw[i], problems);
+                end = raw[i].span.end();
+                i += 1;
+            }
+            TextSpan span = TextSpan.fromBounds(start, end);
+            problems.report("LF1006", span, "numeric literal is outside the finite number range", "use a finite number with fewer digits");
+            tokens.add(WorkbenchToken("MOSS_BAD_VALUE", WorkbenchTokenKind.Declared, span, source.getText(span), null));
+            error += 1;
+            continue;
         }
         if (token.name == "MOSS_UNCLOSED_COMMENT") {
             problems.report("LF1003", token.span, "unterminated block comment", "close the comment with `*/`");
@@ -95,10 +105,6 @@ fun recoverTokens(source: SourceText, raw: List<WorkbenchToken>, errors: List<Wo
             tokens.add(raw[raw.length - 1]);
             return true;
         }
-        // The sign guard saw the rejected token. After a colour or dimension
-        // an adjacent minus is subtraction, even when followed by digits.
-        if ((token.name == "MOSS_BAD_COLOR" || token.name == "MOSS_BAD_UNIT") &&
-            i + 1 < raw.length && raw[i + 1].name == "MOSS_SIGN") { raw[i + 1].name = "MOSS_MINUS"; }
         if (token.name == "MOSS_UNCLOSED_STRING") {
             problems.report("LF1002", token.span, "unterminated string", "close the string with `\"` before the end of the line");
             token.name = "MOSS_STRING";
@@ -116,7 +122,7 @@ fun recoverTokens(source: SourceText, raw: List<WorkbenchToken>, errors: List<Wo
         }
         tokens.add(token);
     }
-    return true;
+    return error == errors.length;
 }
 
 class MossFailure {
@@ -235,6 +241,12 @@ class MossFailure {
 
     // Keep recovery-specific method names out of unrelated dynamic dispatch sets.
     fun reportMossFailure(): Bool {
+        // Only a failed primary consumes a bad token without a syntax error.
+        // A whole run can share one token: the rest is discarded with the value.
+        if (this.tokens[this.at].name == "MOSS_BAD_VALUE") {
+            this.start = this.lastFailure("MossDeclaration");
+            return this.start >= 0 && this.lastFailure("MossPrimary") == this.at && this.skipLine(this.at + 1);
+        }
         var open = -1;
         var block = "";
         for (name in ["MossStyleBlock", "MossStateBlock", "MossElementBlock", "MossQualifierBlock", "MossPageRuleBlock",
@@ -398,7 +410,6 @@ class MossFailure {
         }
         Int index = this.next(second);
         WorkbenchToken value = this.tokens[index];
-        if (value.name == "MOSS_BAD_CHAR" && this.at == index) { return this.skipLine(index + 1); }
         if (value.name == "EOF" || value.name == "MOSS_NL" || value.text == ";" || value.text == "}") {
             this.problems.report("LF1012", this.span, "`${first.text}` has no value", "write `${first.text}: value` or remove the line");
             if (this.at != index || this.span.start != first.span.start || this.span.end() != value.span.end()) { return false; }
