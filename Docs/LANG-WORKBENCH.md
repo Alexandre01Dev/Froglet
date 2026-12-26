@@ -544,6 +544,13 @@ operations robot {
 
 `Examples/modular/language-logic/` is a language whose operations are written in Froglet, in C and in another language.
 
+In a lowering, type `robot.` to complete operation names. Hover shows the grammar
+signature and its `///` comment. For a `from` binding to a `.flet` module it also
+shows the matching exported signatures and comments. Go to Definition on the call
+opens the grammar declaration; on the quoted path it selects the exported function
+or opens the file at the top if no declaration can be read. The server uses unsaved
+editor text, inspects up to 524,288 UTF-16 units per library and follows no imports.
+
 In [the division example](../Examples/modular/division/), three grammars share the same rule for `5 / 2`.
 Each defines `math.divide` independently. The result is `2`, `2.5` or a `Fraction(5, 2)` record.
 

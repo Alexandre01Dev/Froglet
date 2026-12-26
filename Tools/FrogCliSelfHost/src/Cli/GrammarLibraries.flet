@@ -4,6 +4,7 @@ import Hosting.FletPlatforms.{allSlots, commonSlots, joinedSlots, slotsOf, slots
 import Syntax.SyntaxNodes.{AnnotationArgumentSyntax, AnnotationStatementSyntax, ClassDeclarationSyntax, CompilationUnitSyntax, EnumDeclarationSyntax, ExportDeclarationSyntax, FileSelectionHeader, FunctionDeclarationSyntax, InterfaceDeclarationSyntax, NewtypeDeclarationSyntax, ParameterSyntax, RecordDeclarationSyntax, StatementSyntax, TypeParameterListSyntax, TypeReferenceSyntax};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
+import Text.TextSpan.{TextSpan};
 import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.FgramAssembler.{FgramDetails};
 import Workbench.FgramDocs.{GrammarPage};
@@ -55,6 +56,7 @@ fun exportedType(node: StatementSyntax): String? {
 /// Build the signature from syntax nodes so bodies, comments and default expressions stay private.
 export class LibraryFunction {
     var name: String;
+    var nameSpan: TextSpan;
     var signature: String;
     var parameters: Map<String, String?> = {};
     var result: String?;
@@ -62,6 +64,7 @@ export class LibraryFunction {
 
     init(node: FunctionDeclarationSyntax, availability: List<String>?) {
         this.name = node.identifier.text;
+        this.nameSpan = node.identifier.span();
         this.availability = availability;
         List<String> parameters = [];
         for (parameter in node.parameters) {

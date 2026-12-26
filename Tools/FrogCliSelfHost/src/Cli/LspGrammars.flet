@@ -1,6 +1,8 @@
 // `frog lsp` in a .fgram file: what Workbench/FgramEditor.flet says of a grammar, as the protocol wants it. The templates are
 // Froglet, shown by Froglet's own code: each is read alone, its splices as names.
 import Cli.LspAnalysis.{diagnosticJson};
+import Cli.GrammarLibraries.{LibraryDoc, LibraryFunction};
+import Cli.LspSymbols.{documentationAt};
 import Cli.LspDocuments.{LspDocument, rangeJson};
 import Cli.LspEditing.{CompletionAsked, Completions, completionJson};
 import Cli.LspJson.{jsonArray, jsonField, jsonObject, intField, stringField};
@@ -23,7 +25,7 @@ import Text.TextSpan.{TextSpan};
 import Workbench.Catalog.{WorkbenchLanguageEntry, readLanguageEntry};
 import Workbench.ShippedPieces.{shippedPiecePath};
 import Workbench.FgramEditor.{FgramBlock, FgramColour, FgramFault, FgramFroglet, FgramSplice, FgramHover, FgramIndex, FgramItem, FgramKind, FgramMark, FgramName, FgramOffer, FgramOffers, FgramToken, faultsOf, fgramColours, fgramCompletion, fgramDefinitions, fgramFolds, fgramHover, fgramNameProblem, fgramReferences, fgramRenamed, fgramRenames, readIndex, templatesOf};
-import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.Declaration.{LanguageDeclaration, ModulePart, OperationDeclaration, Template};
 import Workbench.FgramAssembler.{readFgram};
 import Workbench.FgramNames.{FgramNameKind, FgramNameRole, LanguageNames, WrittenName, languageNames};
 import Workbench.FgramReader.{FgramReading, FgramFile, FgramProblem, readFgramFile};
@@ -88,6 +90,87 @@ fun problemAt(index: FgramIndex, path: String, span: TextSpan, message: String):
     return Diagnostic(WorkbenchCodes.declaration, message, path, span, index.source.getPosition(span.start));
 }
 
+/// Inspect only the selected exported name. No imports are followed and no body is evaluated.
+class OperationLink {
+    var hits: List<ProjectHit> = [];
+    var description: String;
+
+    init(operation: OperationDeclaration, root: String, documents: Map<String, LspDocument>) {
+        this.description = "`" + operation.fullSignature() + "`";
+        String doc = operation.source.docAbove(operation.at);
+        if (doc != "") { this.description += "\n\n" + doc; }
+        for (part in operation.body.parts) {
+            if (part is ModulePart module) {
+                String path = module.written;
+                if (!path.endsWith(".flet") || path.startsWith("/") || path.contains("\\") || path.contains(":")) { return; }
+                String file = getFullPath(combine(getDirectoryName(operation.source.path) ?? "", path));
+                String relative = relativeInclude(root, file);
+                if (relative == ".." || relative.startsWith("../")) { return; }
+                String? text = null;
+                for (uri in documents) {
+                    if (documents[uri].path == file) { text = documents[uri].text; break; }
+                }
+                text = text ?? readTextAlone(file);
+                if (text == null || text.length > 524288) { return; }
+                LibraryDoc library = LibraryDoc(path, [operation.name], text);
+                SourceText source = SourceText.from(text, file);
+                for (entry in library.functions) {
+                    this.hits.add(ProjectHit(file, source, entry.nameSpan));
+                    this.description += "\n\n`" + entry.signature + "`";
+                    String comment = documentationAt(source, entry.nameSpan.start);
+                    if (comment != "") { this.description += "\n\n" + comment; }
+                }
+                return;
+            }
+        }
+    }
+}
+
+fun operationAtModule(names: LanguageNames, path: String, at: Int): OperationDeclaration? {
+    for (key in names.operations) {
+        OperationDeclaration op = names.operations[key];
+        if (op.source.path != path) { continue; }
+        for (part in op.body.parts) {
+            if (part is ModulePart module) {
+                if (module.at == at) { return op; }
+            }
+        }
+    }
+    return null;
+}
+
+fun openGrammars(documents: Map<String, LspDocument>): Map<String, String> {
+    Map<String, String> open = {};
+    for (uri in documents) {
+        LspDocument doc = documents[uri];
+        if (isGrammar(doc.path)) { open[doc.path] = doc.text; }
+    }
+    return open;
+}
+
+fun operationHover(index: FgramIndex, offset: Int, documents: Map<String, LspDocument>): FgramHover? {
+    String path = index.source.filePath;
+    Map<String, String> open = openGrammars(documents);
+    Map<String, String> roots = grammarsFor(path, open);
+    if (!roots.containsKey(path)) { roots[path] = getDirectoryName(path) ?? "."; }
+    FgramHover? found = null;
+    for (grammar in roots) {
+        if (grammar == path && found != null && !index.blocks.any(block -> block.kind == "language")) { continue; }
+        String? text = open.get(grammar) ?? readTextAlone(grammar);
+        if (text == null || (grammar != path && !text.contains("include") && !text.contains("extends"))) { continue; }
+        LanguageNames names = languageNames(text, grammar, roots[grammar], open);
+        for (name in names.namesAt(path, offset)) {
+            OperationDeclaration? op = name.operation;
+            if (name.kind == FgramNameKind.Module) { op = operationAtModule(names, path, name.start); }
+            if (op == null) { continue; }
+            OperationLink link = OperationLink(op, roots[grammar], documents);
+            if (found != null && found.text != link.description) { return null; }
+            found = FgramHover(TextSpan(name.start, name.length), link.description);
+        }
+    }
+    return found;
+}
+
 export fun grammarHover(index: FgramIndex, offset: Int, documents: Map<String, LspDocument>, standalone: Map<String, Bool>): String {
     FgramHover? hover = fgramHover(index, offset);
     // Resolve a reference into a different piece just as Go to Definition does.
@@ -103,9 +186,10 @@ export fun grammarHover(index: FgramIndex, offset: Int, documents: Map<String, L
             }
         }
     }
-    if (hover == null) {
-        return "null";
+    if (hover == null && (index.source.toString().contains("operations") || index.source.toString().contains("."))) {
+        hover = operationHover(index, offset, documents);
     }
+    if (hover == null) { return "null"; }
     return jsonObject([jsonField("contents", jsonObject([stringField("kind", "markdown"), stringField("value", hover.text)])), jsonField("range", rangeJson(index.source, hover.span))]);
 }
 
@@ -206,13 +290,7 @@ fun localDefinition(index: FgramIndex, path: String, offset: Int): ProjectHit? {
 
 /// Navigation in the grammars reads open pieces as typed. A file of the language still uses the saved grammar.
 export fun grammarPlaces(index: FgramIndex, path: String, offset: Int, documents: Map<String, LspDocument>, definitions: Bool, withDeclaration: Bool, standaloneGrammars: Map<String, Bool>): List<ProjectHit> {
-    Map<String, String> open = {};
-    for (uri in documents) {
-        LspDocument doc = documents[uri];
-        if (isGrammar(doc.path)) {
-            open[doc.path] = doc.text;
-        }
-    }
+    Map<String, String> open = openGrammars(documents);
     // Only the absence of other manifest roots survives an edit. Never keep bindings, locations or a closed buffer.
     ProjectHit? local = if (definitions && open.length == 1) localDefinition(index, path, offset) else null;
     if (local != null && standaloneGrammars.containsKey(path)) {
@@ -248,6 +326,18 @@ export fun grammarPlaces(index: FgramIndex, path: String, offset: Int, documents
         known = true;
         if (definitions && asked[0].kind == FgramNameKind.Module) {
             String module = asked[0].name;
+            OperationDeclaration? op = operationAtModule(names, path, asked[0].start);
+            if (op != null) {
+                String relative = relativeInclude(roots[grammar], module);
+                if (relative == ".." || relative.startsWith("../")) { continue; }
+                OperationLink link = OperationLink(op, roots[grammar], documents);
+                if (link.hits.length > 0) {
+                    for (hit in link.hits) {
+                        if (seen.add("${module}\n${hit.span.start}")) { hits.add(hit); }
+                    }
+                    continue;
+                }
+            }
             if (fileExists(module) && seen.add(module)) {
                 hits.add(ProjectHit(module, SourceText.from("", module), TextSpan(0, 0)));
             }
@@ -399,7 +489,39 @@ fun offerKind(kind: String): Int {
     };
 }
 
-export fun grammarCompletion(index: FgramIndex, path: String, offset: Int, workspace: LspWorkspace, asked: CompletionAsked): String {
+/// Complete a qualified call after `= library.` or inside another operation's arguments.
+fun operationCompletion(index: FgramIndex, path: String, offset: Int, documents: Map<String, LspDocument>): String? {
+    List<FgramToken> words = index.written;
+    var i = words.length - 1;
+    while (i >= 0 && words[i].span.start >= offset) { i -= 1; }
+    if (i >= 0 && words[i].mark == FgramMark.Word && words[i].span.end() >= offset) { i -= 1; }
+    if (i < 2 || words[i].text != "." || words[i - 1].mark != FgramMark.Word ||
+        !["=", "(", ","].contains(words[i - 2].text)) { return null; }
+    String library = words[i - 1].text;
+    Map<String, String> open = openGrammars(documents);
+    Map<String, String> roots = grammarsFor(path, open);
+    if (!roots.containsKey(path)) { roots[path] = getDirectoryName(path) ?? "."; }
+    Completions found = Completions();
+    var any = false;
+    for (grammar in roots) {
+        String? text = open.get(grammar) ?? readTextAlone(grammar);
+        if (text == null) { continue; }
+        LanguageNames names = languageNames(text, grammar, roots[grammar], open);
+        if (grammar != path && !names.names.any(name -> name.source.path == path)) { continue; }
+        for (key in names.operations) {
+            OperationDeclaration op = names.operations[key];
+            if (op.library == library) {
+                found.add(op.name, 3, op.fullSignature(), op.source.docAbove(op.at), null);
+                any = true;
+            }
+        }
+    }
+    return if (any) found.json() else null;
+}
+
+export fun grammarCompletion(index: FgramIndex, path: String, offset: Int, workspace: LspWorkspace, asked: CompletionAsked, documents: Map<String, LspDocument>): String {
+    String? operations = operationCompletion(index, path, offset, documents);
+    if (operations != null) { return operations; }
     FgramOffers offers = fgramCompletion(index, offset);
     // A space asks only what a word that ends there takes: `as `, `push `, `start = `.
     if (asked.trigger == " " && offers.froglet != null) {
