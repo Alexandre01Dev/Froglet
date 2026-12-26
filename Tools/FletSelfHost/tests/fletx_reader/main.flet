@@ -1,0 +1,82 @@
+import CompilerNodes.{sameFlags};
+import CompilerTokens.{sameToken};
+import Dump.TreeDump.{dumpTree};
+import Host.Files.{readAllText};
+import Lexing.Lexer.{Lexer};
+import Parsing.FletxSyntax.{FletxSyntax};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax};
+import Text.SourceText.{SourceText};
+import Workbench.TextTools.{splitAt};
+include std.env as env;
+
+fun load(path: String): String {
+    var file = readAllText(path);
+    if (file == null) { throw Error("Input", path); }
+    return file.text;
+}
+
+class Proof {
+    var reader: FletxSyntax;
+    var accepted: Int = 0;
+    var refused: Int = 0;
+    var count: Int = 0;
+
+    init(reader: FletxSyntax) { this.reader = reader; }
+
+    fun compare(path: String, text: String, valid: Bool) {
+        SourceText source = SourceText.from(text, path);
+        SyntaxTree before = SyntaxTree.parse(source);
+        if ((before.diagnostics.length == 0) != valid) { throw Error("Fixture", path); }
+        CompilationUnitSyntax? root = this.reader.read(source);
+        if (!valid) {
+            if (root != null) { throw Error("Accepted", path); }
+            this.refused += 1;
+            return;
+        }
+        List<SyntaxToken>? tokens = this.reader.tokens(source);
+        if (tokens == null) { throw Error("Tokens", "deferred " + path); }
+        List<SyntaxToken> expected = Lexer(source).lexAll();
+        if (tokens.length != expected.length) { throw Error("Tokens", path + ": token count"); }
+        for (i in 0..tokens.length) {
+            if (!sameToken(expected[i], tokens[i])) { throw Error("Tokens", path + ": token ${i} at ${expected[i].position}"); }
+        }
+        this.count += tokens.length;
+        if (root == null) { throw Error("Tree", "deferred " + path); }
+        if (dumpTree(before.root, []) != dumpTree(root, []) || !sameFlags(before.root, root)) {
+            throw Error("Tree", path);
+        }
+        this.accepted += 1;
+    }
+
+    fun files(list: String?, valid: Bool) {
+        if (list == null || list == "") { return; }
+        String base = env.get("PROOF_INPUT") ?? ".";
+        for (name in splitAt(load(list), 10)) {
+            if (name == "") { continue; }
+            String path = base + "/" + name;
+            this.compare(path, load(path), valid);
+        }
+    }
+}
+
+export fun main(): Int {
+    FletxSyntax? reader = FletxSyntax.shipped();
+    if (reader == null) { throw Error("Grammar", "missing fletx.fgram"); }
+    Proof proof = Proof(reader);
+    for (text in ["", "var title = <h1>Hi &amp; welcome</h1>;", "var icon = <svg><path d=\"M0 0\"/></svg>;",
+                  "state n = 1;\r\nderived twice = n * 2;\r\neffect { print(twice); }",
+                  "export fun App(): Node { return <article><Badge n={n}/></article>; }",
+                  "store { score: Int = 0 }", "var smaller = f(x)<limit + 1;"]) {
+        proof.compare("screen.FLETX", text, true);
+    }
+    for (text in ["var bad = <script/>;", "var x = <p></i>;", "derived x = 1; x = 2;",
+                  "state n = 1; var other = (n = 2);", "var number = 999999999999999999999999;"]) {
+        proof.compare("bad.fletx", text, false);
+    }
+    proof.files(env.get("PROOF_LIST"), true);
+    proof.files(env.get("PROOF_INVALID"), false);
+    print("fletx_reader: ok (${proof.accepted} trees, ${proof.count} tokens, ${proof.refused} refusals)");
+    return 0;
+}
