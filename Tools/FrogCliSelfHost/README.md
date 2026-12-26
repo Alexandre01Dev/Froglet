@@ -221,6 +221,10 @@ The console VM uses the desktop form factor and has no trace recorder.
 Trace annotations still evaluate their arguments, `trace.report` returns
 `false`, and compiler-lowered `trace.measure` bodies execute with the same
 instruction limit and error handling as the surrounding program.
+There is no attached page host: `std.system`, `std.project` and `std.unbound`
+report `available() == false` and their requests raise `FLET3006`.
+An actual DOM operation raises `FLET3301`. Importing a library with unused
+page functions is safe. No request reaches the compiler's host.
 
 An expected compiler report includes the diagnostics in order, source
 locations, underlines, hints and summary. `result.stderr` always shows

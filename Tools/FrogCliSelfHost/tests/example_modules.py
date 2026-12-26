@@ -313,6 +313,30 @@ trace.measure("loop", fun() { while (true) { trace.mark("again"); } });
 check(trace_loop, "failed", "FLET5001")
 print("ok   unrecorded trace calls, nested bodies, failures and instruction limits")
 
+dom = create("no-page", """include std.dom;
+fun lookup() { print(document.getElementById("missing") == null); }
+print("before");
+try { lookup(); } catch (e: Error) { print(e.code); }
+print("after");
+""", "before\nFLET3301\nafter\n")
+check(dom, "passed")
+dom = create("page-error", """include std.dom;
+print("start");
+print(document.getElementById("header") == null);
+""", "start\nFLET3301: std.dom needs a page: build the logic with frog build --lib (a page host) or frog build --target web.\n")
+(dom / "example.json").write_text('{"expectExit":2,"expectCodes":["FLET3301"]}')
+assert check(dom, "passed")["stdout"] == "start\n"
+(dom / "expected.txt").write_text("start\nFLET3301: bad message\n")
+check(dom, "failed")
+for name, call in [("system", "pid()"), ("project", "context()"), ("unbound", "poll()")]:
+    attached = create("no-" + name, f"""include std.{name} as api;
+print(api.available());
+try {{ api.{call}; }} catch (e: Error) {{ print(e.code, e.message); }}
+""", f"false\nFLET3006 std.{name}: this library is attached to no page host.\n")
+    check(attached, "passed")
+check(blocked, "failed", "FLETVM02")
+print("ok   absent page hosts fail at the call site and do not provide system access")
+
 # Discovery must not read the unrelated examples, documents or command inputs.
 group = work / "all-pages"
 group.mkdir()

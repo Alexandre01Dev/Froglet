@@ -122,6 +122,14 @@ class ExampleHost : IFletHostModule {
         if (qualifiedName == "std.trace.mark" || qualifiedName == "std.trace.frame" ||
                 qualifiedName == "std.trace.plot" || qualifiedName == "std.trace.__measureBegin" ||
                 qualifiedName == "std.trace.__measureEnd") { return 10006; }
+        // A console can load a module with page-only branches. Fail at the
+        // actual operation, as the standalone runtime does without a host.
+        if (qualifiedName.startsWith("std.dom.")) { return 10007; }
+        if (qualifiedName == "nativesystem.available" || qualifiedName == "nativeproject.available" ||
+                qualifiedName == "nativeunbound.available") { return 10008; }
+        if (qualifiedName == "nativesystem.ask") { return 10009; }
+        if (qualifiedName == "nativeproject.ask") { return 10010; }
+        if (qualifiedName == "nativeunbound.ask") { return 10011; }
         Int id = this.json.resolveFunction(qualifiedName);
         return if (id >= 0) id else this.standard.resolveFunction(qualifiedName);
     }
@@ -135,6 +143,14 @@ class ExampleHost : IFletHostModule {
         if (id == 10004) { return "desktop"; }
         if (id == 10005) { return false; }
         if (id == 10006) { return null; }
+        if (id == 10007) {
+            return vm.fail("FLET3301", "std.dom needs a page: build the logic with frog build --lib (a page host) or frog build --target web.");
+        }
+        if (id == 10008) { return false; }
+        if (id >= 10009 && id <= 10011) {
+            String name = if (id == 10009) "system" else if (id == 10010) "project" else "unbound";
+            return vm.fail("FLET3006", "std.${name}: this library is attached to no page host.");
+        }
         if (id == 10002) {
             String text = vm.toDisplayString(arguments[0]);
             if (vm.abortError == null) { this.errors.write(text + "\n"); }
