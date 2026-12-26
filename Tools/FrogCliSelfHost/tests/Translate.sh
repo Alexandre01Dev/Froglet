@@ -223,8 +223,9 @@ for file in annotated.march annotated.count; do
     cmp notes.txt translated.txt
 done
 
-# Empty comments, an embedded delimiter, trailing spaces, non-BMP text and CRLF.
-printf 'show 1;\r\n  #\r\n  #  frog 🐸 // #  \r\nshow 2;\r\n' > unicode.count
+# Leading and final comments share the same marker and UTF-16 mapping rules.
+# Include empty bodies, CRLF, trailing spaces and a last line without a newline.
+printf 'show 1;\r\n  #\r\n  #  frog 🐸 // #  \r\nshow 2;\r\n  # end 🐸  \r\n\r\n#' > unicode.count
 "$frog" translate unicode.count --to march.fgram > unicode.march
 "$frog" translate unicode.count --to march.fgram --map > changed.json
 "$frog" translate unicode.count --to count.fgram > same.count
@@ -238,26 +239,51 @@ def part(text, start, length):
     return text[2*start:2*(start+length)].decode('utf-16-le')
 source = units("unicode.count")
 body = "  frog 🐸 // #  "
+tail = " end 🐸  "
 for file, name, marker in [("unicode.march", "changed", "//"), ("same.count", "same", "#")]:
     text = units(file)
     lines = text.decode("utf-16-le").split("\n")
     assert lines[1:3] == [marker, marker + body]
-    at, notes = 0, []
+    assert lines[4:] == [marker + tail, marker]
+    at, notes, gaps = 0, [], []
     for s in json.loads(pathlib.Path(name + ".json").read_text())["segments"]:
         assert s["generatedStart"] == at
         before = part(source, s["sourceStart"], s["sourceLength"])
         after = part(text, at, s["generatedLength"])
         if s["verbatim"]:
             assert before == after
-        if after in (marker, marker + body, body):
+        if after in (marker, marker + body, body, marker + tail, tail):
             notes.append((before, after, s["verbatim"]))
+        if after == "\n":
+            assert not s["verbatim"]
+            gaps.append(before)
+        if at + s["generatedLength"] == len(text) // 2:
+            assert s["sourceStart"] == len(source) // 2 - 1
         at += s["generatedLength"]
     assert 2 * at == len(text)
+    assert gaps[-2:] == ["#" + tail, "#"]
     if marker == "//":
-        assert notes == [("#", "//", False)] * 2 + [(body, body, True)]
+        changed = ("#", "//", False)
+        assert notes == [changed, changed, (body, body, True), changed, (tail, tail, True), changed]
     else:
-        assert notes == [("#", "#", True), ("#" + body, "#" + body, True)]
+        assert notes == [("#", "#", True), ("#" + body, "#" + body, True),
+                         ("#" + tail, "#" + tail, True), ("#", "#", True)]
 PY
+
+# The file ends with two implicit dedents. Write the footer outside both
+# blocks and keep the leading comment on the nested statement.
+sed '/^# Outside/,$d' deep.count > footer.count
+printf '# first\n# last\n' >> footer.count
+"$frog" translate footer.count --to steps.fgram > footer.steps
+"$frog" translate footer.steps --to march.fgram > footer.march
+[[ $(tail -n 4 footer.march) == $'    end\nend\n// first\n// last' ]]
+"$frog" translate footer.march --to steps.fgram > back.steps
+cmp footer.steps back.steps
+"$frog" lower footer.count > original.txt
+for file in footer.steps footer.march; do
+    "$frog" lower "$file" > translated.txt
+    cmp original.txt translated.txt
+done
 
 # Do not silently drop unsupported trivia. An earlier untyped skip can win
 # even though the target declares a matching comment and still lowers identically.
@@ -272,14 +298,44 @@ sed '/skip SPACE/s/\\r\\n//' march.fgram > single-line.fgram
 refuse 'cannot represent this comment' 'unicode.count:2:3' unicode.count --to single-line.fgram
 printf 'show 1; # trailing\nshow 2;\n' > stray.count
 refuse FLW1202 'stray.count:1:9' stray.count --to march.fgram
-printf 'show 1;\n# orphan\n' > stray.count
-refuse FLW1202 'stray.count:2:1' stray.count --to march.fgram --map
+printf 'show 1; # inline at EOF' > stray.count
+refuse FLW1202 'stray.count:1:9' stray.count --to march.fgram --map
+printf 'if 1 > 0 {\n    show 1;\n    # before the closing brace\n}\n' > stray.count
+refuse FLW1202 'stray.count:3:5' stray.count --to march.fgram
+printf 'if 1 > 0\n    show 1\n    # inside or outside?' > stray.steps
+refuse FLW1202 'stray.steps:3:5' stray.steps --to count.fgram --map
+printf 'show 1;\n# first\n# last\n' > tail.count
+for target in plain single-line hidden; do
+    refuse FLW1202 'tail.count:2:1' tail.count --to "$target.fgram"
+    refuse FLW1202 'tail.count:2:1' tail.count --to "$target.fgram" --map
+done
+refuse 'changes a trailing comment' 'tail.count:2:1' tail.count --to longer.fgram
+refuse FLW1202 'tail.count:2:1' tail.count --to longer.fgram --map
 printf 'show 1 +\n  # inside an expression\n  2;\n' > stray.count
 refuse FLW1202 'stray.count:2:3' stray.count --to march.fgram
 sed '/skip NOTE/s/ as comment//' count.fgram > untyped.fgram
 sed 's/"count.fgram"/"untyped.fgram"/' project.pad > changed.pad
 cp changed.pad project.pad
 refuse 'cannot discard skipped text' 'unicode.count:2:3' unicode.count --to march.fgram
+refuse 'cannot discard skipped text' 'tail.count:2:1' tail.count --to march.fgram --map
+cp "$root/Examples/modular/countdown/project.pad" project.pad
+
+# Copy a literal comment unchanged. If only the last comment has no spelling,
+# neither the translated program nor the preceding comment may leak out.
+sed -e 's/steps:Step+/steps:Step*/' -e '/^tokens {/a\
+    skip EXTRA = "(*done*)" as comment
+' count.fgram > flexible.fgram
+sed '/languages {/a\
+        flexible = "flexible.fgram"
+' project.pad > changed.pad
+cp changed.pad project.pad
+printf 'show 42;\n# first\n(*done*)' > last.flexible
+"$frog" translate last.flexible --to flexible.fgram > copied.flexible
+[[ $(cat copied.flexible) == $'show 42 ;\n# first\n(*done*)' ]]
+refuse 'cannot represent this comment' 'last.flexible:3:1' last.flexible --to march.fgram
+refuse FLW1202 'last.flexible:3:1' last.flexible --to march.fgram --map
+printf '# no program\n' > alone.flexible
+refuse FLW1202 'alone.flexible:1:1' alone.flexible --to flexible.fgram
 cp "$root/Examples/modular/countdown/project.pad" project.pad
 
 # An optional group wraps the entire argument, once. A repeated group wraps

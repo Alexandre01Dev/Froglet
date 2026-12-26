@@ -10,6 +10,7 @@ import Workbench.Engine.{lowerDocument};
 import Workbench.DataLowering.{outputCapFor};
 import Text.FletSourceMap.{FletSourceMap, FletSourceMapSegment};
 import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
 import Host.StringBuilder.{StringBuilder};
 import Host.FileSystem.{getDirectoryName};
@@ -438,19 +439,34 @@ fun skips(target: LanguageDeclaration, text: String, code: Int): Bool {
 
 // Walk the two lexer streams together. Untyped skips are absent from trivia:
 // only whitespace may disappear from the gaps between tokens.
-fun attachComments(document: LoweredDocument, forms: CoreForms): WorkbenchDiagnostic? {
+fun attachComments(document: LoweredDocument, forms: CoreForms, trailing: List<WorkbenchToken>): WorkbenchDiagnostic? {
     SourceText source = document.source;
     var at = 0;
     var next = 0;
     var beforeCode = true;
+    var closesBlock = false;
     for (token in document.tokens) {
         // The next real token owns comments before one or more level changes.
-        if (token.kind == WorkbenchTokenKind.Indentation) { continue; }
+        if (token.kind == WorkbenchTokenKind.Indentation) {
+            if (token.span.start == source.length()) { closesBlock = true; }
+            continue;
+        }
+        Bool followsCode = at > 0;
         while (at < token.span.start) {
             if (next < document.trivia.length && document.trivia[next].span.start == at) {
                 WorkbenchToken note = document.trivia[next];
                 next += 1;
                 if (note.semanticType == "comment") {
+                    if (token.kind == WorkbenchTokenKind.EndOfFile) {
+                        // A comment-only line does not trigger a dedent. An indented
+                        // note could still belong inside the last open block.
+                        if (!followsCode || !beforeCode || (closesBlock && source.getPosition(at).column != 1)) {
+                            return WorkbenchDiagnostic(WorkbenchCodes.translation, "expected a separate comment after the program", note.span);
+                        }
+                        trailing.add(note);
+                        at = note.span.end();
+                        continue;
+                    }
                     CoreTerm? statement = forms.statements.get(token.span.start);
                     if (statement == null || token.span.length == 0 || !beforeCode) {
                         return WorkbenchDiagnostic(WorkbenchCodes.translation, "expected a leading comment before a statement", note.span);
@@ -523,19 +539,22 @@ fun writeComment(note: WorkbenchToken, source: LanguageDeclaration, target: Lang
 }
 
 // A successful lowering cannot prove that a skip was a comment, that it ended
-// at the right character, or that it still belongs to the same statement.
-fun differentComment(before: CoreTerm, after: CoreTerm, written: Map<Int, TextSpan>): TextSpan? {
-    List<WorkbenchToken>? left = before.leading;
-    List<WorkbenchToken>? right = after.leading;
-    if (left != null) {
-        if (right == null || left.length != right.length) { return left[0].span; }
-        for (i in 0..left.length) {
-            TextSpan? expected = written.get(left[i].span.start);
-            if (expected == null || expected.start != right[i].span.start || expected.length != right[i].span.length) {
-                return left[i].span;
-            }
+// at the right character, or that it still belongs to the same statement or EOF.
+fun differentNotes(left: List<WorkbenchToken>?, right: List<WorkbenchToken>?, written: Map<Int, TextSpan>, owner: TextSpan): TextSpan? {
+    if (left == null || left.length == 0) { return if (right == null || right.length == 0) null else owner; }
+    for (i in 0..left.length) {
+        TextSpan? expected = written.get(left[i].span.start);
+        if (right == null || i >= right.length || expected == null ||
+            expected.start != right[i].span.start || expected.length != right[i].span.length) {
+            return left[i].span;
         }
-    } else if (right != null) { return before.span; }
+    }
+    return if (right != null && right.length > left.length) owner else null;
+}
+
+fun differentComment(before: CoreTerm, after: CoreTerm, written: Map<Int, TextSpan>): TextSpan? {
+    TextSpan? changed = differentNotes(before.leading, after.leading, written, before.span);
+    if (changed != null) { return changed; }
     for (i in 0..before.slots.length) {
         for (j in 0..before.slots[i].length) {
             TextSpan? problem = differentComment(before.slots[i][j], after.slots[i][j], written);
@@ -559,7 +578,8 @@ export fun translateDocument(document: LoweredDocument, target: LanguageDeclarat
         result.diagnostics = forms.problems;
         return result;
     }
-    WorkbenchDiagnostic? unsupported = attachComments(document, forms);
+    List<WorkbenchToken> trailing = [];
+    WorkbenchDiagnostic? unsupported = attachComments(document, forms, trailing);
     if (unsupported != null) {
         result.diagnostics.add(unsupported);
         return result;
@@ -580,6 +600,12 @@ export fun translateDocument(document: LoweredDocument, target: LanguageDeclarat
     String space = if (skips(target, " ", 32)) " " else if (newline) "\n" else "";
     String sourceText = document.source.toString();
     Int previousIndent = 0;
+    // EOF has file-level indentation and no spelling or map segment of its own.
+    Piece eof = Piece("", TextSpan(document.source.length(), 0), false);
+    if (trailing.length > 0) {
+        eof.leading = trailing;
+        writer.pieces.add(eof);
+    }
     for (piece in writer.pieces) {
         List<WorkbenchToken>? leading = piece.leading;
         // A repeated group and its child may both mark a start. The prefix wins.
@@ -603,6 +629,7 @@ export fun translateDocument(document: LoweredDocument, target: LanguageDeclarat
             }
             piece.line = true;
         }
+        if (piece == eof) { break; }
         if (output.length > 0 && space != "") {
             Int start = output.length;
             if (newline && (piece.line || piece.indent != previousIndent)) {
@@ -644,7 +671,8 @@ export fun translateDocument(document: LoweredDocument, target: LanguageDeclarat
         return result;
     }
     if (document.trivia.length > 0 || check.trivia.length > 0) {
-        WorkbenchDiagnostic? unreadable = attachComments(check, back);
+        List<WorkbenchToken> recovered = [];
+        WorkbenchDiagnostic? unreadable = attachComments(check, back, recovered);
         if (unreadable != null) {
             result.problem(map.tryMapToSource(unreadable.span) ?? tree.span, "target '${target.id}': " + unreadable.message);
             return result;
@@ -652,6 +680,11 @@ export fun translateDocument(document: LoweredDocument, target: LanguageDeclarat
         TextSpan? changed = differentComment(tree, actual as CoreTerm, written);
         if (changed != null) {
             result.problem(changed, "target '${target.id}' changes a leading comment");
+            return result;
+        }
+        TextSpan? tail = differentNotes(trailing, recovered, written, eof.span);
+        if (tail != null) {
+            result.problem(tail, "target '${target.id}' changes a trailing comment");
             return result;
         }
     }
