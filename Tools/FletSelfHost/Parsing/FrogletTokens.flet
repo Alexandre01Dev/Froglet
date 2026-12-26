@@ -18,7 +18,7 @@ export class FrogletVocabulary {
 
     init(grammar: CompiledGrammar) {
         this.grammar = grammar;
-        if (!grammar.isUsable || grammar.language.id != "froglet") {
+        if (!grammar.isUsable || (grammar.language.id != "froglet" && grammar.language.id != "fletx")) {
             throw Error("Grammar", "Expected the compiled Froglet grammar.");
         }
         this.fixed.add(SyntaxToken(SyntaxKind.EndOfFileToken, 0, ""));
@@ -103,10 +103,35 @@ export class FrogletTokens {
     /// One NEWLINE in the grammar can cover several blank lines, including indentation.
     fun all(): List<SyntaxToken>? {
         if (this.source.filePath.toLower().endsWith(".fletx")) { return null; }
+        return this.collect(null);
+    }
+
+    /// Screen forms expand to standard tokens, including the final synthetic UI import.
+    fun collect(screen: Lexer?): List<SyntaxToken>? {
         List<SyntaxToken> made = [];
         var codes = this.source.codeUnits();
         var index = 0;
         while (index < this.tokens.count()) {
+            if (screen != null) {
+                Int start = this.tokens.starts[index];
+                if (start == this.source.length()) {
+                    screen.expandScreenAt(start, made);
+                    return if (screen.diagnostics.items.length == 0) made else null;
+                }
+                // A tag, fun, state, store, derived or effect can start an expansion.
+                Int code = codes[start];
+                if (code == 60 || code == 102 || code == 115 || code == 100 || code == 101) {
+                    Int until = screen.expandScreenAt(start, made);
+                    if (screen.diagnostics.items.length > 0) { return null; }
+                    if (until > start) {
+                        while (index < this.tokens.count() && this.tokens.starts[index] < until) {
+                            if (this.tokens.ends[index] > until) { return null; }
+                            index += 1;
+                        }
+                        continue;
+                    }
+                }
+            }
             if (this.vocabulary.grammar.kindNames[this.tokens.kinds[index]] == "NEWLINE") {
                 var pos = this.tokens.starts[index];
                 var end = this.tokens.ends[index];

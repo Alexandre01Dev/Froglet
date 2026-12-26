@@ -1,6 +1,7 @@
 import Workbench.Catalog.{GrammarFile, localGrammar};
 import Workbench.Declaration.{ModeGroup};
 import Workbench.FletxMarkupChecks.{FletxMarkupChecks};
+import Workbench.FletxState.{checkFletxState};
 import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchToken};
 import Workbench.WorkbenchParser.{CstNode};
 
@@ -16,4 +17,11 @@ export fun checkFletxMarkup(root: CstNode, tokens: List<WorkbenchToken>): List<W
     FletxMarkupChecks checks = FletxMarkupChecks(tokens);
     checks.walk(root);
     return checks.diagnostics;
+}
+
+/// Only the screen host opts into these checks on a complete Fletx tree.
+export fun checkFletx(root: CstNode, tokens: List<WorkbenchToken>): List<WorkbenchDiagnostic> {
+    List<WorkbenchDiagnostic> problems = checkFletxMarkup(root, tokens);
+    for (problem in checkFletxState(root, tokens)) { problems.add(problem); }
+    return problems;
 }

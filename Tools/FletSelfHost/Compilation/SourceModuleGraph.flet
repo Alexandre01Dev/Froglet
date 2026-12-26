@@ -84,6 +84,7 @@ import Text.FletSourceMap.{FletSourceMap};
 import ProjectSystem.FletEdition.{FletEdition};
 import Host.Files.{readAllText, FileText, listDir, fileSpelling, environmentVariable};
 import Parsing.FrogletSyntax.{FrogletSyntax};
+import Parsing.FletxSyntax.{FletxSyntax};
 import Foreign.PythonPackages.{projectEnvironment};
 import Syntax.CcmelLanguage.{withCcmelHelpers};
 import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, combine, combineAll, getExtension, getFileNameWithoutExtension, getFileName, isPathRooted, endsWithIgnoreCase, lastIndexOf};
@@ -288,8 +289,24 @@ export class EmptyExtensionPipeline {
     // One set of tables per compilation. Projects with active syntax providers keep their reader.
     private var triedGrammar: Bool = false;
     private var frogletGrammar: FrogletSyntax? = null;
+    private var triedScreen: Bool = false;
+    private var screenGrammar: FletxSyntax? = null;
 
     fun parseOrdinary(source: SourceText): SyntaxTree {
+        if (source.filePath.toLower().endsWith(".fletx")) {
+            if (!this.triedScreen) {
+                this.triedScreen = true;
+                if (environmentVariable("FROG_FGRAM_FLETX") == "1") {
+                    this.screenGrammar = FletxSyntax.shipped();
+                }
+            }
+            FletxSyntax? screen = this.screenGrammar;
+            if (screen != null) {
+                CompilationUnitSyntax? unit = screen.read(source);
+                if (unit != null) { return SyntaxTree.fromLoweredRoot(source, unit, []); }
+            }
+            return SyntaxTree.parse(source);
+        }
         if (!this.triedGrammar) {
             this.triedGrammar = true;
             if (environmentVariable("FROG_FGRAM_PARSER") == "1") {

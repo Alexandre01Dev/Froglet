@@ -1,0 +1,143 @@
+import Diagnostics.Diagnostic.{Diagnostic};
+import Host.Files.{readAllText, FileText};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Text.SourceText.{SourceText};
+import Text.TextPosition.{TextPosition};
+import Text.TextSpan.{TextSpan};
+import Workbench.Catalog.{GrammarFile};
+import Workbench.CompiledGrammar.{CompiledGrammar};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.FlatDocument.{expandTree};
+import Workbench.FlatTree.{FlatTree, parseFast};
+import Workbench.FletxGrammar.{fletxGrammar};
+import Workbench.FletxState.{checkFletxState};
+import Workbench.TextTools.{splitAt};
+import Workbench.WorkbenchLexer.{WorkbenchLexer, LexedDocument, WorkbenchDiagnostic};
+import Workbench.WorkbenchParser.{WorkbenchParser, CstNode};
+include std.env as env;
+
+class Cases {
+    var language: LanguageDeclaration;
+    var root: String;
+    var failed: Int = 0;
+    var checked: Int = 0;
+
+    init(language: LanguageDeclaration, root: String) {
+        this.language = language;
+        this.root = root;
+    }
+
+    fun fail(name: String, reason: String) {
+        print("FAIL " + name + ": " + reason);
+        this.failed += 1;
+    }
+
+    fun check(source: SourceText, expected: String, fast: CompiledGrammar? = null) {
+        this.checked += 1;
+        String path = source.filePath;
+        List<WorkbenchDiagnostic> diagnostics = [];
+        LexedDocument lexed = LexedDocument();
+        CstNode? tree = null;
+        if (fast != null) {
+            FlatTree? flat = parseFast(fast, source);
+            if (flat != null) { tree = expandTree(flat, lexed); }
+        } else {
+            lexed = WorkbenchLexer.lexDocument(this.language, source, diagnostics);
+            tree = WorkbenchParser.parseDocument(this.language, lexed.tokens, diagnostics);
+        }
+        if (tree == null || diagnostics.length != 0) {
+            this.fail(path, if (diagnostics.length == 0) "no CST" else diagnostics[0].message);
+            return;
+        }
+        diagnostics = checkFletxState(tree, lexed.tokens);
+        List<String> found = [];
+        for (item in diagnostics) {
+            var place = source.getPosition(item.span.start);
+            found.add(item.code + " ${place.line}:${place.column}");
+        }
+        if (found.join(", ") != expected) {
+            this.fail(path, "expected [${expected}], got [" + found.join(", ") + "]");
+            return;
+        }
+        // The optional list already has the reference parser's verdict.
+        if (fast != null && expected == "") { return; }
+        SyntaxTree parsed = SyntaxTree.parse(source);
+        if (parsed.diagnostics.length != diagnostics.length) {
+            this.fail(path, "Parser reported ${parsed.diagnostics.length} diagnostics");
+            return;
+        }
+        for (i in 0..diagnostics.length) {
+            var want = parsed.diagnostics[i];
+            var got = diagnostics[i];
+            if (got.code != want.code || got.message != want.message ||
+                got.span.start != want.span.start || got.span.length != want.span.length) {
+                this.fail(path, "expected " + want.code + " " + want.message + " at ${want.span.start}+${want.span.length}, got " +
+                    got.code + " " + got.message + " at ${got.span.start}+${got.span.length}");
+            }
+        }
+    }
+
+    fun file(path: String, expected: String, fast: CompiledGrammar? = null) {
+        FileText? file = readAllText(if (path.startsWith("/")) path else this.root + "/" + path);
+        if (file == null) { this.fail(path, "cannot read file"); return; }
+        this.check(SourceText.fromCodes(file.text, file.codes, path), expected, fast);
+    }
+
+    fun example(name: String, text: String, expected: String = "") {
+        this.check(SourceText.from(text, name + ".fletx"), expected);
+    }
+}
+
+fun refusals(cases: Cases, fast: CompiledGrammar? = null) {
+    String folder = "Site/examples/reference/diagnostics/";
+    cases.file(folder + "flet1931/wrong/view.fletx", "FLET1931 3:11", fast);
+    cases.file(folder + "flet1932/wrong/view.fletx", "FLET1932 5:45", fast);
+    cases.file(folder + "flet1933/wrong/view.fletx", "FLET1933 4:43", fast);
+    cases.file("Site/examples/web/state/arrow/main.fletx", "FLET1933 6:35", fast);
+}
+
+fun main(): Int {
+    GrammarFile grammar = fletxGrammar(env.get("GRAMMAR_FOLDER") ?? "");
+    LanguageDeclaration? language = grammar.language;
+    if (language == null) { print(grammar.problem); return 2; }
+    Cases cases = Cases(language, env.get("PROOF_ROOT") ?? ".");
+    refusals(cases);
+    cases.example("order", "var n = 1; state n = n; n += 1; derived twice = n * 2; effect { n = twice; }");
+    cases.example("scope", "fun f() { state n = 0; if (ok) { derived n = 1; }; n = 1; }; fun g(n: Int) { var n = 0; }");
+    cases.example("initializer", "state n = n = 1; n %= 2;");
+    cases.example("target", "derived d = obj; d.x = 1; d[0] += 1; obj.d = 2; var x = d.x = 3;");
+    cases.example("listener", "state n = 0; const b = <button onClick={e -> { n += 1; }}>{n}</button>;");
+    cases.example("ordinary", "var state = 0; var derived = 1; const f = () -> state = derived;");
+    cases.example("exported type", "export derived n = 0; n = 1;");
+    cases.example("shadow state", "derived n = 1; if (ok) { state n = 0; n = 1; }");
+    cases.example("block ends", "derived n = 1;\nif (ok) { state n = 0; n = 1; };\nn = 2;", "FLET1932 3:1");
+    cases.example("derived expression", "derived n = 1;\nconst f = () -> n -= 2;", "FLET1932 2:17");
+    cases.example("bare lambda and loop", "state n = 0; const f = n -> n; for (n in items) { print(n); }");
+    cases.example("interpolation", "state n = 0; const s = \"\${n = 1}\";");
+    cases.example("local", "state n = 0;\nif (ok) { const n = 1; }", "FLET1931 2:17");
+    cases.example("typed", "derived n = 0;\nInt n = 1;", "FLET1931 2:5");
+    cases.example("parameter", "state n = 0;\nconst f = (n: Int) -> n;", "FLET1931 2:12");
+    cases.example("class field", "state n = 0;\nclass C { var n = 1; }", "FLET1931 2:15");
+    cases.example("resource", "state n = 0;\nusing (var n = open()) {}", "FLET1931 2:12");
+    cases.example("catch", "state n = 0;\ntry {} catch (n: Error) {}", "FLET1931 2:15");
+    cases.example("store variable", "state n = 0;\nstore var n: Int = 0;", "FLET1931 2:11");
+    cases.example("derived in interpolation", "derived n = 0;\nconst s = \"\${n = 1}\";", "FLET1932 2:14");
+    cases.example("nested", "state n = 0;\nn = n += 1;", "FLET1933 2:5");
+    cases.example("inner first", "state n = 0;\nstate m = 1;\nreturn n = m ??= 2;", "FLET1933 3:12, FLET1933 3:8");
+    cases.example("parentheses", "state n = 0;\n(n = 1);", "FLET1933 2:2");
+    cases.example("diagnostic order", "state n = 0;\nderived d = n;\nprint(n = 1);\nd *= 2;\nvar n = 0;",
+        "FLET1932 4:1, FLET1931 5:5, FLET1933 3:7");
+
+    CompiledGrammar fast = CompiledGrammar(language, WorkbenchParser.maximumDepth, WorkbenchParser.maximumFrames);
+    refusals(cases, fast);
+    String? list = env.get("PROOF_LIST");
+    if (list != null) {
+        FileText? paths = readAllText(list);
+        if (paths == null) { print("cannot read " + list); return 2; }
+        for (path in splitAt(paths.text, 10)) {
+            if (path.trim() != "") { cases.file(path.trim(), "", fast); }
+        }
+    }
+    print("fletx_state: ${cases.checked} checked, ${cases.failed} failed");
+    return if (cases.failed == 0) 0 else 1;
+}

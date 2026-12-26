@@ -230,6 +230,29 @@ export class Lexer {
             k == SyntaxKind.SuperKeyword || k == SyntaxKind.GreaterToken || k == SyntaxKind.QuestionToken;
     }
 
+    /// Expand one UI form at a grammar token boundary. The caller supplies the
+    /// preceding compiler tokens and resumes at the returned source offset.
+    fun expandScreenAt(start: Int, out: List<SyntaxToken>): Int {
+        this.position = start;
+        if (start == this.limit) {
+            out.add(this.lex());
+        } else {
+            this.previousRaw = if (out.length == 0) SyntaxKind.BadToken else out[out.length - 1].kind;
+            this.previous = this.previousRaw;
+            var i = out.length - 1;
+            while (this.previous == SyntaxKind.NewLineToken) {
+                i -= 1;
+                this.previous = if (i < 0) SyntaxKind.BadToken else out[i].kind;
+            }
+            if (!this.tryMarkup()) { return start; }
+        }
+        while (this.taken < this.pending.length) { out.add(this.dequeue()); }
+        if (start == this.limit && out[out.length - 1].kind != SyntaxKind.EndOfFileToken) {
+            out.add(this.lex());
+        }
+        return this.position;
+    }
+
     fun tryMarkup(): Bool {
         Int start = this.position;
         if (this.current() != 60 || !(Lexer.asciiLetter(this.peek(1)) || this.peek(1) == 62) || this.afterValue()) {
