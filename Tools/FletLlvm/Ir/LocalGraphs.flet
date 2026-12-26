@@ -1,0 +1,153 @@
+// Scalar replacement for a closed graph. The compiler models the fields by
+// allocation identity, so following a link observes the most recent write
+// through any alias. No edge needs to be weak, even inside a cycle.
+import Bytecode.Module.{Module, ClassDef, ClassField, Constant, Function, Parameter};
+import Ir.Kinds.{Facts};
+
+/// One integer in evaluation order. A checked operation must still run at
+/// its own instruction even when a later field write hides its result.
+export class GraphWord {
+    var bits: String;
+    var ip: Int;
+    var left: Int;
+    var right: Int;
+
+    init(bits: String, ip: Int, left: Int, right: Int) {
+        this.bits = bits;
+        this.ip = ip;
+        this.left = left;
+        this.right = right;
+    }
+}
+
+export class LocalGraph {
+    var words: List<GraphWord> = [];
+    var result: Int = 0;
+    // Positive values are one-based object identities, zero is null and
+    // negative values are -(word index + 1). The fields hold no host pointers.
+    var nodes: List<List<Int>> = [];
+    var links: List<Bool> = [];
+    var defaults: List<Int> = [];
+
+    fun literal(bits: String): Int {
+        this.words.add(GraphWord(bits, -1, 0, 0));
+        return -this.words.length;
+    }
+
+    fun layout(c: ClassDef): Bool {
+        if (c.isAbstract || c.isInterface || c.isStruct || c.isError || c.baseClassId >= 0 ||
+                c.constructors.length != 0 || c.unnamedConstructor != null || c.methods.length != 0 ||
+                c.fields.length == 0 || c.fields.length > 16 || c.name.utf8Length >= 255) { return false; }
+        String link = c.name + "?";
+        for (f in c.fields) {
+            if (f.defaultKind != 0 || f.runtimeTypeName != null || f.isReadOnly) { return false; }
+            if (f.typeName == "Int" && f.defaultConstant.kind == 3) {
+                this.defaults.add(this.literal("${f.defaultConstant.intValue}"));
+                this.links.add(false);
+            } else if (f.typeName == link && f.defaultConstant.kind == 0) {
+                this.defaults.add(0);
+                this.links.add(true);
+            } else { return false; }
+        }
+        return this.links.contains(true);
+    }
+}
+
+/// Prove a whole straight-line function. Every object must originate here;
+/// the only output is an Int. No calls, joins, references to locals, user
+/// constructors, captures or stores into external objects are admitted.
+export fun localGraph(m: Module, facts: Facts, id: Int, start: Int, end: Int, sites: Map<Int, Int>): LocalGraph? {
+    var f = m.functions[id];
+    if (end - start > 256 || f.localCount > 32 || f.localCount < f.parameters.length ||
+            f.captureCount != 0 || f.capturedLocalCount != 0 || f.captures.length != 0 ||
+            f.capturedLocals.length != 0 || f.cellTypeSlots.length != 0 || facts.valued[id] ||
+            f.returnTypeName != "Int" || f.runtimeReturnTypeName != null ||
+            facts.shapes[id].length != f.parameters.length + 1) { return null; }
+    Int owner = m.operands[start];
+    if (owner < 0 || owner >= m.classes.length || m.classes[owner].id != owner) { return null; }
+    var c = m.classes[owner];
+    var graph = LocalGraph();
+    if (!graph.layout(c)) { return null; }
+    List<Int> locals = [];
+    for (p in 0..f.parameters.length) {
+        if (f.parameters[p].isReference || f.llvmParameterType(p) != "Int" || facts.shapes[id][p] != 2) { return null; }
+        locals.add(graph.literal("%p${p}.0"));
+    }
+    // The local slots can be assigned more than once. Values already stored
+    // in the graph keep their original identities when a slot is reused.
+    locals.resize(f.localCount, 33);
+    List<Int> stack = [];
+    Int pending = -1;
+    Int store = -1;
+    Bool linked = false;
+    for (ip in start..end) {
+        if (facts.kinds[ip] == 0 || m.given.containsKey(ip) || stack.length > 32) { return null; }
+        Int op = m.ops[ip];
+        Int a = m.operands[ip];
+        Int b = m.operands2[ip];
+        Int size = stack.length;
+        // A field reference may only be used as the destination of its
+        // matching discard store. Keep the receiver underneath the RHS.
+        Int depth = size - (if (pending >= 0) 1 else 0);
+        if (op == 36) {
+            if (a != owner || b != 0 || graph.nodes.length >= 32) { return null; }
+            List<Int> fields = [];
+            for (value in graph.defaults) { fields.add(value); }
+            graph.nodes.add(fields);
+            stack.add(graph.nodes.length);
+        } else if (op == 0) {
+            var constant = m.constants[a];
+            if (constant.kind == 3) { stack.add(graph.literal("${constant.intValue}")); }
+            else if (constant.kind == 0) { stack.add(0); }
+            else { return null; }
+        } else if (op == 3 || op == 4) {
+            if (a < 0 || a >= locals.length) { return null; }
+            if (op == 3) {
+                if (locals[a] == 33) { return null; }
+                stack.add(locals[a]);
+            } else {
+                if (depth != 1 || pending >= 0 || a < f.parameters.length) { return null; }
+                Int value = stack.pop();
+                String? type = f.declaredLocalType(a);
+                if (type != null && !(if (value < 0) type == "Int"
+                    else type == c.name + "?" || (value > 0 && type == c.name))) { return null; }
+                locals[a] = value;
+            }
+        } else if (op == 7 || op == 38) {
+            if (depth < 1 || stack[size - 1] <= 0 || b != owner || a < 0 || a >= c.fields.length) { return null; }
+            if (op == 7) {
+                if (pending >= 0 || size != 1) { return null; }
+                pending = a;
+                store = sites.get(ip - start) ?? -1;
+            } else {
+                stack[size - 1] = graph.nodes[stack[size - 1] - 1][a];
+            }
+        } else if (op == 12) {
+            if (pending < 0 || size != 2 || store != ip - start) { return null; }
+            Int value = stack.pop();
+            Int target = stack.pop();
+            if (graph.links[pending] != (value >= 0)) { return null; }
+            graph.nodes[target - 1][pending] = value;
+            linked = linked || value > 0;
+            pending = -1;
+        } else if (op == 13 || op == 80) {
+            if (depth < 1 || m.constants[a].kind != 5) { return null; }
+            Int value = stack[size - 1];
+            if (value == 0 || m.constants[a].text != (if (value < 0) "Int" else c.name)) { return null; }
+        } else if (op >= 17 && op <= 19) {
+            if (depth < 2) { return null; }
+            Int right = stack.pop();
+            Int left = stack.pop();
+            if (left >= 0 || right >= 0) { return null; }
+            graph.words.add(GraphWord("", ip, -left - 1, -right - 1));
+            stack.add(-graph.words.length);
+        } else if (op == 56 && a < 0 && pending < 0 && size == 1 && stack[0] < 0 && linked) {
+            for (tail in ip + 1..end) {
+                if (facts.kinds[tail] != 0) { return null; }
+            }
+            graph.result = -stack[0] - 1;
+            return graph;
+        } else { return null; }
+    }
+    return null;
+}

@@ -1,0 +1,7 @@
+rules {
+    /// Follow the current edge, checking that it leads to a vertex.
+    Read = "read" source:NAME
+}
+lower {
+    Read = core.return(core.member(core.asType(core.member(source, "next"), core.typeNamed("Vertex")), "weight"))
+}

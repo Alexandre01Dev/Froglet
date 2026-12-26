@@ -26,6 +26,7 @@ import Ir.Handlers.{keepCaught};
 import Ir.PairedProducts.{pairedCoefficient, productAxes, emitProducts};
 import Ir.IntegerExtrema.{emitIntegerExtreme};
 import Ir.Utf8Bytes.{emitUtf8Bytes};
+import Ir.LocalGraphs.{LocalGraph, GraphWord, localGraph};
 
 class StringPool {
     var literals: List<String> = [];
@@ -826,6 +827,7 @@ class FullWriter {
     var hasCheckedPrefix: Bool = false;
     var limitedBody: Bool = false;
     var projected: Bool = false;
+    var graphPolicy: Int = 0;
     var temp: Int = 0;
     var labelCounter: Int = 0;
     // The first instruction of the body being written: labels and private globals are named from it, so that the IR of
@@ -3291,8 +3293,41 @@ class FullWriter {
         }
     }
 
+    // This requires a whole program. Check allocation observers once per
+    // writer, including handlers outside the function under consideration.
+    fun emitLocalGraph(start: Int, end: Int): Bool {
+        Module m = this.module;
+        if (this.graphPolicy < 0 || this.refs != null || !m.directMemoryState || this.limitedBody ||
+                this.function < 0 || this.facts == null || this.resultFact != 2 || this.resultFloat ||
+                this.checks() || start >= end || m.ops[start] != 36 || this.refSites.length == 0) { return false; }
+        if (this.graphPolicy == 0) {
+            this.graphPolicy = -1;
+            if (meetsOthers(m) || m.externs.length != 0 || m.ops.contains(50)) { return false; }
+            for (name in m.nativeNames) {
+                if (name.startsWith("nativememory.")) { return false; }
+            }
+            this.graphPolicy = 1;
+        }
+        for (home in this.homes) { if (home != 0) { return false; } }
+        LocalGraph? graph = localGraph(m, this.facts as Facts, this.function, start, end, this.refSites);
+        if (graph == null) { return false; }
+        // The ordinary body still runs under a quota or failure injection.
+        this.projected = true;
+        this.filledNow = 0;
+        var words = graph.words;
+        for (word in words) {
+            if (word.ip >= 0) {
+                this.current = word.ip;
+                word.bits = this.integers(m.ops[word.ip], words[word.left].bits, words[word.right].bits);
+            }
+        }
+        this.line("ret i64 ${words[graph.result].bits}");
+        return true;
+    }
+
     /// The code in [start, end): each block the program reaches, its operand stack in registers.
     fun emitCode(flow: RegionFlow, start: Int, end: Int) {
+        if (this.emitLocalGraph(start, end)) { return; }
         if (this.compactExtrema) { this.findExtrema(flow, start, end); }
         if (end == start + 12 && this.function >= 0 && this.facts != null && this.module.ops[start + 3] == 33) {
             this.pairedProducts(start);
@@ -12588,7 +12623,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 40 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 41 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");
