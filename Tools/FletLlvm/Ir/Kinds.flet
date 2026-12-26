@@ -407,7 +407,7 @@ export class Kinds {
     var conditionAt: Int;
     // The last proven product in this straight-line evaluation. Keep its
     // upper bound out of the lattice: loops must not grow a chain of bounds.
-    var productAt: Int = -1;
+    var productAt: Int;
     var productHigh: Int = 0;
     var conditionLocal: Int;
     /// Where on the operand stack the value that was duplicated for that test is, or -1.
@@ -423,6 +423,7 @@ export class Kinds {
         this.current = -1;
         this.tries = -1;
         this.conditionAt = -1;
+        this.productAt = -1;
         this.conditionLocal = -1;
         this.natural = 2 + 64 * (module.constants.length + 1);
         this.powerOfTwo = this.natural + 64;
