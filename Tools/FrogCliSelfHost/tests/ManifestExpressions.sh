@@ -41,6 +41,13 @@ def refused(body):
     run("run", refusal="FLET1522")
 
 run("run", refusal="FROG_PAD_ROOT")
+imported = original.replace('include "', 'import "')
+assert imported.count('import "') == 3 and "include std" in imported
+manifest.write_text(imported)
+run("run", refusal="FROG_PAD_ROOT")
+run("config", "set", "version", "0.2.0")
+assert all(line in manifest.read_text() for line in imported.splitlines())
+manifest.write_text(original)
 env["FROG_PAD_ROOT"] = str(base)
 run("run", ".", refusal="FROG_PAD_ROOT")
 env.pop("FROG_PAD_ROOT")
@@ -49,6 +56,9 @@ assert all(line in manifest.read_text() for line in original.splitlines()) and "
 manifest.write_text(original)
 env["FROG_PAD_ROOT"] = str(folder)
 run("run", expected="development")
+manifest.write_text(imported)
+run("run", expected="development")
+manifest.write_text(original)
 run("check", "--no-fix", "policy.flet")
 data = folder / "settings.env"
 data.rename(folder / ".env")
@@ -56,6 +66,9 @@ manifest.write_text(original.replace("settings.env", ".env"))
 data = folder / ".env"
 data.write_text("MODE=prod\nTOKEN=" + secret + "\n")
 run("run", ".", expected="production")
+manifest.write_text(imported.replace("settings.env", ".env"))
+run("run", expected="production")
+manifest.write_text(original.replace("settings.env", ".env"))
 data.write_text("TOKEN=" + secret + "\n")
 run("run", expected="development")
 data.write_text("MODE=prod\nTOKEN=" + secret + "\n")
@@ -78,6 +91,10 @@ env["FROG_PAD_ROOT"] = str(folder)
 print("ok   trust, config edits, input changes, defaults, nested data, lazy choice and policy")
 
 for text in ['const x = "dev.flet"\nconst x = "release.flet"', 'const x = y', 'const x = x',
+             'import "../outside" using interop.env as env', 'import ".env" using interop.exe as env',
+             'import ".env" using interop.env as env\ninclude "policy.flet" as env',
+             'import ".env" using interop.env as env\nstartup = env.TOKEN',
+             'import "policy.flet" as p\nstartup = p.other()',
              'startup = if ("false") "dev.flet" else "release.flet"',
              'startup = ' + '(' * 36 + '"dev.flet"' + ')' * 36,
              'startup = ("../escape.flet")', 'startup = ("/outside.flet")', 'startup = ("C:/outside.flet")',

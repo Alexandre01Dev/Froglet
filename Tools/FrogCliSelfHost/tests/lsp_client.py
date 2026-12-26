@@ -1213,6 +1213,16 @@ def check_result_profile(c, frog, work):
     c.check("project.pad: offer preceding names without reading files", labels == {"settings", "mode"}, labels)
     labels = {i["label"] for i in program.offered(pad, "using interop.", "|")}
     c.check("project.pad: offer bounded readers", labels == {"env", "json"}, labels)
+    program.edit(pad, 'project choices {\n    import "policy.flet" as policy\n'
+                 '    import "build.json" using interop.json as paths\n    startup = policy.entry(paths.dev)\n}\n')
+    h = program.hover(pad, "interop.json", delta=9)
+    c.check("project.pad: import reader hover explains the grant", "FROG_PAD_ROOT" in h, h)
+    h = program.hover(pad, "policy.entry", delta=2)
+    c.check("project.pad: import policy hover", "Manifest policy" in h, h)
+    labels = {i["label"] for i in program.offered(pad, "startup = ", "|")}
+    c.check("project.pad: import names without input access", labels == {"policy", "paths"}, labels)
+    labels = {i["label"] for i in program.offered(pad, "using interop.", "|")}
+    c.check("project.pad: import readers", labels == {"env", "json"}, labels)
     program.edit(pad, manifest)
     for text, code, edit, preferred in [(None, "FLINT1006", "save()?;", False),
                                         (save + "var _ = save();\nvar _ = save();\n", "FLET1201", "_ = save();", True),

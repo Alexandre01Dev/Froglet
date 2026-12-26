@@ -118,7 +118,7 @@ export class ManifestExpressions {
     }
 
     fun bindInput(evaluate: Bool) {
-        this.expect("include");
+        if (!this.take("import")) { this.expect("include"); }
         SyntaxToken pathToken = this.advance();
         if (pathToken.kind != SyntaxKind.StringToken) { throw this.fail("Expected a quoted input path."); }
         String path = pathToken.value as String;
@@ -327,7 +327,7 @@ export class ManifestExpressions {
         this.at = start;
         this.reason = "";
         try {
-            if (this.token().text == "include") {
+            if (this.token().text == "include" || this.token().text == "import") {
                 this.bindInput(evaluate);
             } else if (this.take("const")) {
                 String name = this.name();

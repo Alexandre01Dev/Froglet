@@ -407,7 +407,8 @@ class FletManifestParser {
         if (this.isProject && depth == 1) {
             SyntaxToken first = this.current();
             Bool binding = first.kind == SyntaxKind.ConstKeyword ||
-                (first.kind == SyntaxKind.IncludeKeyword && this.peek(1).kind == SyntaxKind.StringToken &&
+                ((first.kind == SyntaxKind.IncludeKeyword || first.kind == SyntaxKind.ImportKeyword) &&
+                 this.peek(1).kind == SyntaxKind.StringToken &&
                  (this.peek(2).kind == SyntaxKind.UsingKeyword || this.peek(2).kind == SyntaxKind.AsKeyword));
             Bool computed = first.text == "startup" && this.peek(1).kind == SyntaxKind.EqualsToken &&
                 (this.peek(2).kind == SyntaxKind.IfKeyword || this.peek(2).kind == SyntaxKind.OpenParenthesisToken ||
