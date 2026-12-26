@@ -1,0 +1,4 @@
+project shapes {
+    include std
+    languages { shapes = "shapes.fgram" }
+}

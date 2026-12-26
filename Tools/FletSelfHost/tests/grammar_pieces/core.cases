@@ -149,11 +149,26 @@ var _ready2 = false || true; if (_ready2) { print(_ready2); }
 record Point { x: Float }
 var p: Point? = null; print(p?.x ?? 1.5);
 %%% case record, field, new, copyWith, fieldValue
+%%% tree
 %%% call core.module(core.record("Point", core.field("x", core.Int), core.field("y", core.Int)), core.variable("p", value: core.new(core.typeNamed("Point"), core.named("x", 1), core.named("y", 2))), core.print(core.copyWith("p", core.fieldValue("x", 3))))
 %%% same
 record Point { x: Int
 y: Int }
 var p = Point(x: 1, y: 2); print(p with { x: 3 });
+%%% case enum constructors with and without a payload
+%%% tree
+%%% call core.module(core.enum("Shape", core.variant("Point"), core.variant("Box", core.Int, core.Int), core.variant("Circle", core.Int)), core.variable("a", core.typeNamed("Shape"), core.makeVariant("Shape", "Point")), core.print(core.makeVariant("Shape", "Box", 2, 3)), core.print(core.makeVariant("Shape", "Circle", 4)))
+%%% same
+enum Shape { Point, Box(Int, Int), Circle(Int) }
+var a: Shape = Shape.Point;
+print(Shape.Box(2, 3)); print(Shape.Circle(4));
+%%% case read a nullable record and update two fields
+%%% tree
+%%% call core.module(core.record("Pair", core.field("left", core.Int), core.field("right", core.Int)), core.variable("p", core.nullable(core.typeNamed("Pair")), core.null), core.print(core.orElse(core.memberOrNull("p", "left"), 0)), core.variable("q", value: core.new(core.typeNamed("Pair"), core.named("left", 1), core.named("right", 2))), core.print(core.member(core.copyWith("q", core.fieldValue("left", 3), core.fieldValue("right", 4)), "right")))
+%%% same
+record Pair { left: Int, right: Int }
+var p: Pair? = null; print(p?.left ?? 0);
+var q = Pair(left: 1, right: 2); print((q with { left: 3, right: 4 }).right);
 %%% case class, property, constructor, method, self, callMethod, Void
 %%% call core.module(core.class("Counter", members: core.property("n", core.Int, 0), members: core.property("name", core.String), members: core.constructor(core.parameter("name", core.String), core.assign(core.member(core.self, "name"), "name")), members: core.method("next", result: core.Void, body: core.addTo(core.member(core.self, "n"), 1)), members: core.staticMethod("make", result: core.typeNamed("Counter"), body: core.return(core.new(core.typeNamed("Counter"), core.text("c"))))), core.variable("c", value: core.callMethod("Counter", "make")), core.evaluate(core.callMethod("c", "next")), core.print(core.member("c", "n")))
 %%% same

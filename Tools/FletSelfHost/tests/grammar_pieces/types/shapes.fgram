@@ -1,0 +1,24 @@
+language shapes { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "point" "shape" "make" "wrap" "show"
+    token NAME = /[a-zA-Z_][a-zA-Z_0-9]*/
+    token NUMBER = /[0-9]+/
+}
+rules {
+    File = steps:Step+ EOF
+    Step = Point / Shape / Make / Wrap / Show
+    Point = "point" name:NAME first:NAME second:NAME
+    Shape = "shape" name:NAME empty:NAME full:NAME payload:NAME
+    Make = "make" target:NAME type:NAME first:NAME x:NUMBER second:NAME y:NUMBER
+    Wrap = "wrap" target:NAME type:NAME variant:NAME value:NAME
+    Show = "show" target:NAME field:NAME
+}
+lower {
+    File = core.module(steps)
+    Point = core.record(name, core.field(first, core.Int), core.field(second, core.Int))
+    Shape = core.enum(name, core.variant(empty), core.variant(full, core.typeNamed(payload)))
+    Make = core.variable(target, value: core.new(core.typeNamed(type), core.named(first, x), core.named(second, y)))
+    Wrap = core.variable(target, value: core.makeVariant(type, variant, value))
+    Show = core.print(core.member(target, field))
+}
