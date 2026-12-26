@@ -3201,8 +3201,9 @@ class FullWriter {
     /// power p is zero or in [2^-p, 2^p]; positive rules out zero. All endpoints are
     /// representable, so rounding cannot enlarge these closed bounds. Reject any operation
     /// that could fail, observe the lists, or produce a non-finite value.
-    fun totalCoefficient(id: Int): Bool {
-        if (!this.productShape(id, [2, 2, 3])) { return false; }
+    /// Zero rejects the transformation; otherwise return an estimated size threshold.
+    fun productThreshold(id: Int): Int {
+        if (!this.productShape(id, [2, 2, 3])) { return 0; }
         Module m = this.module;
         Function f = m.functions[id];
         Int first = f.entryPoint;
@@ -3210,25 +3211,33 @@ class FullWriter {
         Int base = f.localCount;
         if (base < 2 || base > 16 || end - first < 4 || end - first > 64 ||
                 m.ops[end - 2] != 0 || m.constants[m.operands[end - 2]].kind != 0 ||
-                m.ops[end - 1] != 56) { return false; }
+                m.ops[end - 1] != 56) { return 0; }
         List<Int> kind = [];
         List<Int> power = [];
         List<Bool> positive = [];
+        // Cost estimate only: -1 is known zero, 0 constant, 1 row, 2 column, 3 both.
+        // A constant or single-index coefficient often folds or moves out of a loop.
+        List<Int> axes = [];
         for (k in 0..(base + end - first)) {
             kind.add(if (k < 2) 2 else 0);
             power.add(20);
+            axes.add(if (k < 2) k + 1 else 0);
             positive.add(false);
         }
         var top = base - 1;
-        var divides = false;
+        // Cheap coefficients need larger matrices to offset the extra stores.
+        // Even when the result is constant, a varying divisor needs a check
+        // that may remain in one or both of the original inner loops.
+        Int minimum = 0;
         for (ip in first..end - 2) {
             Int op = m.ops[ip];
             Int a = m.operands[ip];
             if (!this.runs(ip) || m.given.containsKey(ip) ||
-                    m.operands2[ip] != (if (op == 35) 1 else 0)) { return false; }
+                    m.operands2[ip] != (if (op == 35) 1 else 0)) { return 0; }
             if (op == 0) {
                 Constant c = m.constants[a];
                 top += 1;
+                axes[top] = if (c.kind == 3 && c.intValue == 0) -1 else 0;
                 if (c.kind == 3 && c.intValue >= 0 && c.intValue <= 65535) {
                     kind[top] = 2;
                     power[top] = 16;
@@ -3238,30 +3247,41 @@ class FullWriter {
                     kind[top] = 3;
                     power[top] = 1;
                     positive[top] = true;
-                } else { return false; }
+                } else { return 0; }
             } else if (op == 3 || op == 4) {
                 if (a < 0 || a >= base || (op == 3 && kind[a] == 0) ||
-                        (op == 4 && (a < 2 || top < base))) { return false; }
+                        (op == 4 && (a < 2 || top < base))) { return 0; }
                 Int from = if (op == 3) a else top;
                 Int to = if (op == 3) top + 1 else a;
-                if (this.kindAt(ip) != kind[from]) { return false; }
+                if (this.kindAt(ip) != kind[from]) { return 0; }
                 kind[to] = kind[from];
                 power[to] = power[from];
                 positive[to] = positive[from];
+                axes[to] = axes[from];
                 top += if (op == 3) 1 else -1;
                 continue;
             } else if (op == 13 && top >= base && this.flagAt(ip) == 1) {
-                if (m.constants[a].text != (if (kind[top] == 2) "Int" else "Float")) { return false; }
+                if (m.constants[a].text != (if (kind[top] == 2) "Int" else "Float")) { return 0; }
             } else if (op == 35 && top >= base && kind[top] == 2 && a >= 0 &&
                     a < m.nativeNames.length && m.nativeNames[a] == "std.Float") {
                 kind[top] = 3;
             } else if ((op == 17 || op == 19 || op == 20) && top > base) {
                 Int rhs = top;
                 top -= 1;
-                if (kind[top] != kind[rhs]) { return false; }
+                if (kind[top] != kind[rhs]) { return 0; }
                 if (op == 20) {
-                    if (kind[top] != 3 || !positive[rhs]) { return false; }
-                    divides = true;
+                    if (kind[top] != 3 || !positive[rhs]) { return 0; }
+                    Int cutoff = if (axes[rhs] == 3) 64 else (if (axes[rhs] > 0) 256 else 384);
+                    if (minimum == 0 || cutoff < minimum) { minimum = cutoff; }
+                }
+                Int left = axes[top];
+                Int right = axes[rhs];
+                if (op != 17 && (left < 0 || right < 0)) {
+                    axes[top] = -1;
+                } else if (left <= 0 || right <= 0) {
+                    axes[top] = if (left > right) left else right;
+                } else if (left != right) {
+                    axes[top] = 3;
                 }
                 if (op == 17) {
                     power[top] = 1 + (if (power[top] > power[rhs]) power[top] else power[rhs]);
@@ -3270,13 +3290,15 @@ class FullWriter {
                     power[top] += power[rhs];
                     positive[top] = positive[top] && positive[rhs];
                 }
-                if (power[top] > (if (kind[top] == 2) 62 else 128)) { return false; }
+                if (power[top] > (if (kind[top] == 2) 62 else 128)) { return 0; }
             } else {
-                return op == 56 && ip == end - 3 && a == -1 && top == base && kind[top] == 3 && divides;
+                if (op != 56 || ip != end - 3 || a != -1 || top != base ||
+                        kind[top] != 3 || minimum == 0) { return 0; }
+                return if (axes[top] == 3) 64 else minimum;
             }
-            if (this.kindAt(ip) != kind[top]) { return false; }
+            if (this.kindAt(ip) != kind[top]) { return 0; }
         }
-        return false;
+        return 0;
     }
 
     /// dst[i] = sum_j coeff(i, j) * src[j], or coeff(j, i) for the transpose.
@@ -3332,18 +3354,20 @@ class FullWriter {
             if (native.startsWith("nativememory.")) { return; }
         }
         Int id = this.productCoefficient(a[h + 3], false);
-        if (id < 0 || this.productCoefficient(a[h + 8], true) != id || !this.totalCoefficient(id)) { return; }
+        if (id < 0 || this.productCoefficient(a[h + 8], true) != id) { return; }
+        Int minimum = this.productThreshold(id);
+        if (minimum == 0) { return; }
         this.calledDirect[id] = true;
         String coefficient = this.directSymbol(id);
 
         // Check counts, disjoint element ranges and |x| < 2^512 by bits before any store.
-        // Unsigned n - 64 <= 2^20 - 64 also excludes negative n.
+        // Unsigned n - minimum <= 2^20 - minimum also excludes negative n.
         // With coefficients <= 2^128 and n <= 2^20 neither sum can overflow. NaNs,
         // infinities, extreme values and all possibly failing cases use the original body.
         // Each row consumes x in order. Only the unfinished suffix of the intermediate
         // list holds coefficients; every output accumulates rows in the original order.
-        this.line("%span = sub i64 %p0.0, 64");
-        this.line("%range = icmp ule i64 %span, 1048512");
+        this.line("%span = sub i64 %p0.0, ${minimum}");
+        this.line("%range = icmp ule i64 %span, ${1048576 - minimum}");
         this.line("br i1 %range, label %pair.check, label %pair.original");
         this.label("pair.check");
         this.line("%bytes = shl i64 %p0.0, 3");
