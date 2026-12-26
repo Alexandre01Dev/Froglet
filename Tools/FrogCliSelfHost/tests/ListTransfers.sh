@@ -53,6 +53,16 @@ fun watched() {
         for (i in 0..4) { alias[i] = ys[i]; }
     }
 }
+fun selfTransfer(dst: List<Int>, src: List<Int>, stop: Int) {
+    for (i in 0..stop) { dst[i] = src[i]; }
+}
+fun watchedSelf() {
+    List<Int> values = [5, 4, 3, 2, 1];
+    List<Int> alias = values;
+    for (x in values) {
+        selfTransfer(alias, values, 5);
+    }
+}
 fun watchedReverse() {
     List<Int> values = [1, 2, 3, 4];
     List<Int> alias = values;
@@ -101,10 +111,17 @@ for (size in [0, 3, 9, 10]) {
     }
 }
 copies(9, 0, 9, true);
+copies(3, 0, 4, true);
+copies(3, -4, -1, true);
+copies(0, 0, 1, true);
+copies(0, 0, 0, true);
+copies(4, 1, 3, true);
+for (stop in 1..10) { copies(9, 1, stop, false); }
 for (a in -10..11) {
     for (b in -10..11) { reversals(a, b); }
 }
 try { watched(); } catch (e: Error) { print(e.code); }
+try { watchedSelf(); } catch (e: Error) { print(e.code); }
 try { watchedReverse(); } catch (e: Error) { print(e.code); }
 otherLoops();
 FLET
@@ -143,6 +160,12 @@ for size in [0, 3, 9, 10]:
             digits(dst)
             digits(src)
 print("ok", 123456789, 123456789, sep="\n")
+for status, dst in [("FLET2501", 123), ("FLET2501", 123), ("FLET2501", 0), ("ok", 0), ("ok", 1234)]:
+    print(status, dst, 123456789, sep="\n")
+for stop in range(1, 10):
+    print("ok")
+    digits([0] + list(range(2, stop + 1)) + [0] * (9 - stop))
+    print(123456789)
 for a in range(-10, 11):
     for b in range(-10, 11):
         xs, lo, hi = list(range(1, 10)), a, b
@@ -157,7 +180,7 @@ for a in range(-10, 11):
         except IndexError:
             print("FLET2501")
         digits(xs)
-print("FLET2504", "FLET2504", 5274, "FLET2003", 5674, 5555, 5565, 8778, "FLET2501", 8778, sep="\n")
+print("FLET2504", "FLET2504", "FLET2504", 5274, "FLET2003", 5674, 5555, 5565, 8778, "FLET2501", 8778, sep="\n")
 PY
 "$exe" > "$work/result"
 diff -u "$work/expected" "$work/result"
@@ -166,6 +189,8 @@ cmp "$work/result" "$work/quota"
 case "$(uname -s)" in
     Darwin|Linux)
         test "$(grep -c '^copy_ints_' "$ir")" = 1
+        test "$(grep -c '^copy_one_' "$ir")" = 1
+        test "$(grep -c '^copy_distinct_' "$ir")" = 1
         test "$(grep -c '^reverse_ints_' "$ir")" = 1
         ;;
 esac

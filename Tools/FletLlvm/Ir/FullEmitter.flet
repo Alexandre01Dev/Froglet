@@ -3695,6 +3695,12 @@ class FullWriter {
         this.arrive(-1, false);
     }
 
+    /// Keep a read and its matching write together even if storage overlaps.
+    fun copyIntWord(to: String, from: String, index: String) {
+        String word = this.op("load i64, ptr ${this.elementAt(from, index, 1)}${memoryNote(7)}");
+        this.line("store i64 ${word}, ptr ${this.elementAt(to, index, 1)}${memoryNote(7)}");
+    }
+
     /// for (i in start..end) { dst[i] = src[i]; }
     /// Preserve forward order even for overlapping storage. No access until
     /// both complete spans fit; otherwise run the original body from here.
@@ -3734,22 +3740,48 @@ class FullWriter {
         String ok = this.both(this.op("icmp sge i64 ${x}, 0"), fits);
         String retry = this.freshLabel("copy_scalar");
         String start = this.freshLabel("copy_ints");
+        String single = this.freshLabel("copy_one");
+        String many = this.freshLabel("copy_many");
+        String distinct = this.freshLabel("copy_distinct");
         String loop = this.freshLabel("copy_word");
         String done = this.freshLabel("copy_done");
         this.likely(ok, start, retry);
         this.label(start);
         String to = this.op("load ptr, ptr ${this.at(d, 24)}${memoryNote(6)}");
         String from = this.op("load ptr, ptr ${this.at(s, 24)}${memoryNote(6)}");
-        this.line("br label %${loop}");
+        String span = this.op("sub nuw nsw i64 ${n}, ${x}");
+        // A single word needs neither an identity test nor a loop.
+        this.line("br i1 ${this.op("icmp eq i64 ${span}, 1")}, label %${single}, label %${many}");
+        this.label(single);
+        this.copyIntWord(to, from, x);
+        this.line("br label %${done}");
+        this.label(many);
+        // Bounds have already been checked. An unwatched self-copy at the
+        // same offsets can only change the range locals.
+        this.line("br i1 ${this.op("icmp eq ptr ${d}, ${s}")}, label %${done}, label %${distinct}");
+        this.label(distinct);
+        // Below eight words avoid setting up a vector loop and its remainder.
+        Int cutoff = 7;
+        var short = this.freshLabel("copy_few");
+        this.line("br i1 ${this.op("icmp ugt i64 ${span}, ${cutoff}")}, label %${loop}, label %${short}");
+        this.label(short);
+        this.copyIntWord(to, from, x);
+        for (k in 1..cutoff) {
+            this.copyIntWord(to, from, this.op("add nuw nsw i64 ${x}, ${k}"));
+            if (k + 1 == cutoff) { break; }
+            short = this.freshLabel("copy_few");
+            this.line("br i1 ${this.op("icmp eq i64 ${span}, ${k + 1}")}, label %${done}, label %${short}");
+            this.label(short);
+        }
+        this.line("br label %${done}");
         this.label(loop);
         String next = this.fresh();
-        String i = this.op("phi i64 [ ${x}, %${start} ], [ ${next}, %${loop} ]");
+        String i = this.op("phi i64 [ ${x}, %${distinct} ], [ ${next}, %${loop} ]");
         this.line("${next} = add nuw nsw i64 ${i}, 1");
-        String word = this.op("load i64, ptr ${this.elementAt(from, i, 1)}${memoryNote(7)}");
-        this.line("store i64 ${word}, ptr ${this.elementAt(to, i, 1)}${memoryNote(7)}");
+        this.copyIntWord(to, from, i);
         this.line("br i1 ${this.op("icmp eq i64 ${next}, ${n}")}, label %${done}, label %${loop}");
         this.label(done);
-        this.setLocal(item, this.intEntry(i));
+        this.setLocal(item, this.intEntry(this.op("sub nuw nsw i64 ${n}, 1")));
         this.setLocal(idx, this.intEntry(n));
         this.finishIntLoop(after, retry);
     }
