@@ -21,15 +21,15 @@ fun read(text: String, call: String): Value {
     if (text.utf8Length > BYTE_LIMIT) {
         throw Error("FLET3303", "The JSON text is longer than 33554432 bytes.");
     }
-    List<UInt8> bytes = toUtf8(text);
-    if (bytes.length != text.length && fromUtf8(bytes) != text) {
+    Document doc = Document(text);
+    if (!doc.ascii && fromUtf8(doc.bytes) != text) {
         throw Error("FLET3001", "Native function 'std.json.${call}' failed: Cannot transcode invalid UTF-16 string to UTF-8 JSON text.");
     }
-    Document doc = Document(bytes);
-    if (doc.skip() == -1) {
+    Int first = doc.skip();
+    if (first == -1) {
         throw doc.wrong("The input does not contain any JSON tokens. Expected the input to start with a valid JSON token, when isFinalBlock is true.");
     }
-    doc.value(0);
+    doc.value(0, first);
     if (doc.skip() != -1) {
         throw doc.wrong("'${doc.shown()}' is invalid after a single JSON value. Expected end of data.");
     }
@@ -67,13 +67,20 @@ fun scalarFlag(entry: Int): Bool { return entry / BYTE_LIMIT % 2 == 1; }
 
 class Document {
     var bytes: List<UInt8>;
+    var ascii: Bool;
     var at: Int = 0;
     var values: Int = 0;
     // One Int per value or name. Positive entries give scalar byte ranges.
     // Negative entries hold the next slot, a 20-bit child count and the object bit.
     var nodes: List<Int> = [];
+    var measuredNode: Int;
+    var measuredUnits: Int = 0;
 
-    init(bytes: List<UInt8>) { this.bytes = bytes; }
+    init(text: String) {
+        this.bytes = toUtf8(text);
+        this.ascii = this.bytes.length == text.length;
+        this.measuredNode = -1;
+    }
 
     fun code(): Int { return if (this.at < this.bytes.length) this.bytes[this.at] else -1; }
 
@@ -114,10 +121,10 @@ class Document {
         return c;
     }
 
-    fun value(depth: Int) {
+    // The whitespace scan already found the first byte of this token.
+    fun value(depth: Int, c: Int) {
         this.values += 1;
         Int start = this.at;
-        Int c = this.bytes[start];
         if (c == 91 || c == 123) {
             this.container(depth, c == 123);
             return;
@@ -146,11 +153,11 @@ class Document {
         Int node = this.nodes.length;
         if (this.values <= 1000000) { this.nodes.add(0); }
         this.at += 1;
-        var c = this.inside();
-        var count = 0;
+        Int c = this.inside();
+        Int count = 0;
         while (c != close) {
-            if (object) { this.name(); }
-            this.value(depth + 1);
+            if (object) { c = this.name(c); }
+            this.value(depth + 1, c);
             count += 1;
             c = this.inside();
             if (c == close) { break; }
@@ -173,8 +180,8 @@ class Document {
         this.at += 1;
     }
 
-    fun name() {
-        if (this.bytes[this.at] != 34) {
+    fun name(first: Int): Int {
+        if (first != 34) {
             throw this.wrong("'${this.shown()}' is an invalid start of a property name. Expected a '\"'.");
         }
         Int start = this.at;
@@ -184,7 +191,7 @@ class Document {
         if (c == -1) { throw this.wrong("Expected a value, but instead reached end of data."); }
         if (c != 58) { throw this.wrong("'${this.shown()}' is invalid after a property name. Expected a ':'."); }
         this.at += 1;
-        this.inside();
+        return this.inside();
     }
 
     fun literal(word: List<UInt8>) {
@@ -221,7 +228,7 @@ class Document {
     }
 
     fun number(depth: Int, first: Int): Bool {
-        var c = first;
+        Int c = first;
         if (c == 45) { this.at += 1; c = this.code(); }
         if (c == 48) {
             this.at += 1;
@@ -244,7 +251,7 @@ class Document {
 
     fun string(): Bool {
         var escaped = false;
-        var pos = this.at + 1;
+        Int pos = this.at + 1;
         while (pos < this.bytes.length) {
             Int c = this.bytes[pos];
             if (c < 32) {
@@ -294,6 +301,17 @@ class Document {
 
     fun stringLength(node: Int): Int {
         Int entry = this.nodes[node];
+        if (this.ascii && !scalarFlag(entry)) { return scalarEnd(entry) - scalarStart(entry) - 2; }
+        // Remember only the last successful scan. A failed surrogate check
+        // must leave the previous node and its length together.
+        if (node != this.measuredNode) {
+            this.measuredUnits = this.countUnits(entry);
+            this.measuredNode = node;
+        }
+        return this.measuredUnits;
+    }
+
+    fun countUnits(entry: Int): Int {
         Int i = scalarStart(entry) + 1;
         Int end = scalarEnd(entry) - 1;
         var units = 0;

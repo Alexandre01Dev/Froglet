@@ -15,8 +15,10 @@ line breaks, is unchanged from `f96af5b52`.
 `reader.flet` implements `parse`, `tryParse`, `quote` and tree access without importing `std.json`.
 It indexes one UTF-8 byte list with one `Int` per value or property name. The packed offsets and
 counts rely on the 32 MiB and one million value limits. It keeps numbers as written and decodes
-escaped strings and property names on access. String length counts UTF-16 units directly, with
-the same surrogate checks as decoding. The reader preserves the first position and last value
+escaped strings and property names on access. In an ASCII document the byte range gives the
+UTF-16 length of an unescaped string. Other strings are counted with the same surrogate checks
+as decoding. The document remembers the last successful count so repeated length queries can
+skip that scan. The reader preserves the first position and last value
 of a repeated name. `has` stops on the first match; `get` must search to the end. This matters
 when a later name contains an invalid surrogate escape.
 
@@ -43,7 +45,8 @@ typed test with the supplied compiler.
 Use a rebuilt compiler for the last test to exercise the new embedding through normal compilation.
 `--limits` includes the 32 MiB, one million value and 256 level boundaries. `--corpus` compares
 both readers on 4,509 inputs including mutations and truncations, plus 21 cases covering the
-index, integer conversion and UTF-8 buffer boundaries. `--measure` alternates the
+index, integer conversion and UTF-8 buffer boundaries. It also checks repeated string lengths
+before and after errors on an unpaired surrogate. `--measure` alternates the
 two compiled programs for five timed runs after warmup. Each process parses 30,000 documents,
 looks up duplicate keys, indexes an array, converts numbers and quotes an escaped Unicode string.
 The times include process startup and exclude compilation.
@@ -61,5 +64,13 @@ Median peak RSS for this small document went from 1.83 to 1.86 MiB. For an array
 integers (999,998 copies of `1234` followed by `-11`, no spaces), reading the file, parsing it
 and accessing the length and first and last integers took 143.25 and 135.67 MiB respectively.
 
-This workload still took 3.6 times as long in Froglet as in native code. Keep the native reader
-enabled until both the performance gap and the host object requirements are addressed.
+On macOS, a second comparison used the self-hosted compiler and the runtime from `731842d27`.
+It alternated the packed reader from that commit, the updated reader and the native reader
+for eleven timed runs per program, reversing the order each round. The
+median CPU time (user plus system) for the mixed case fell from 60.28 to 57.91 ms. For a file
+containing a string of 300,000 repetitions of `\u0041\n`, parsing and querying the length twice
+fell from 34.42 to 25.73 ms. Reading the text once instead fell from 33.16 to 27.27 ms. Peak
+RSS was essentially unchanged. The integer array took 54.42 and 54.75 ms CPU respectively.
+
+The native reader used 16.06 ms CPU on the mixed case. Keep it enabled until both the
+performance gap and the host object requirements are addressed.

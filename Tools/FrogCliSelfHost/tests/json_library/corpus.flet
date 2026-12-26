@@ -1,5 +1,24 @@
 // JsonLibrary.py prepends the same read() from Json.sh to both programs.
+fun measured(j: Json): String {
+    try { return str(j.length); }
+    catch (e) { return e.code; }
+}
+
+// Revisit a string after a failed length check, then switch to another
+// escaped string in the same document. Both failures must stay observable.
+fun repeatedLengths() {
+    Json j = json.parse("[\"a\\n\",\"\\ud800\",\"\\ud83d\\ude00\\t\",\"abc\",\"\"]");
+    List<String> lengths = [];
+    for (index in [0, 0, 1, 0, 2, 1, 1, 2, 3, 4]) {
+        lengths.add(measured(j.at(index) as Json));
+    }
+    if (lengths.join(",") != "2,2,FLET3001,2,3,FLET3001,FLET3001,3,3,0") {
+        throw Error("FLET3001", "Unexpected string lengths: ${lengths}");
+    }
+}
+
 fun main() {
+    repeatedLengths();
     List<UInt8> bytes = fs.readBytes("inputs");
     var start = 0;
     for (i in 0..bytes.length) {
