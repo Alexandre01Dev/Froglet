@@ -420,7 +420,8 @@ fun writtenExample(example: RunExample, folder: String) {
 fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool): ExampleRun {
     ExampleRun run = ExampleRun();
     writtenExample(example, folder);
-    DebugBuild build = buildForDebugging(combine(folder, "main.flet"));
+    DebugBuild build = buildForDebugging(combine(folder, "main.flet"), onlyCompile);
+    if (onlyCompile && build.errorCount == 0) { return run; }
     List<UInt8>? bytes = build.bytes;
     if (bytes == null) {
         run.exitCode = 1;
@@ -436,7 +437,6 @@ fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool): Exampl
         }
         return run;
     }
-    if (onlyCompile) { return run; }
     ExampleOutput output = ExampleOutput();
     FletVirtualMachine vm = FletVirtualMachine(readBytecode(bytes as List<UInt8>), ExampleHost(output));
     vm.asNative = true;

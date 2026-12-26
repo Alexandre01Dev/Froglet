@@ -95,5 +95,28 @@ if [ "$mode" != "--write" ]; then
     grep -qF 'one il skipped: this frog has no IL tier' "$work/il.out" && echo "ok   the tier il is skipped, and said" || { echo "FAIL the tier il is skipped, and said"; cat "$work/il.out"; }
     "$frog" examples check good/hello --json > "$work/json.out" 2>&1
     grep -qF '"status": "passed"' "$work/json.out" && grep -qF '"format": "coderun-check/1"' "$work/json.out" && echo "ok   --json" || { echo "FAIL --json"; cat "$work/json.out"; }
+    for kind in compile run; do
+        meta='{}'
+        if [ "$kind" = compile ]; then meta='{"run":false,"reason":"Needs a native library."}'; fi
+        example "foreign/$kind" 'extern "m" fun cos(x: Float): Float
+print(cos(0.0));
+' "$meta" -
+        printf 'project example {\n    include std\n    native m\n}\n' > "foreign/$kind/project.pad"
+    done
+    "$frog" examples check foreign/compile foreign/run good/hello --json > "$work/foreign.json" 2> "$work/foreign.err"
+    if [ "$?" != 1 ] || ! python3 -I - "$work/foreign.json" <<'PY'
+import json, sys
+with open(sys.argv[1]) as stream:
+    report = json.load(stream)
+assert report["format"] == "coderun-check/1"
+rows = report["examples"]
+assert [item["status"] for item in rows] == ["compiled", "failed", "passed"]
+assert "CCMEL04" in rows[1]["detail"]
+PY
+    then
+        cat "$work/foreign.json"
+        exit 1
+    fi
+    echo "ok   compile-only extern, VM refusal and subsequent run in one JSON report"
 fi
 finish

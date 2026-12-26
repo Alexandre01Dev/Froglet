@@ -8,6 +8,8 @@ import CompileDriver.{compileSource, CompiledSource, setBytecodeBackend};
 import Hosting.FletHost.{FletHost};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Ccmel.BytecodeWriter.{writeBytecode};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletExternFunction.{FletExternFunction};
 import Cli.AnalysisSession.{defaultHost};
 import Cli.SlangTools.{SlangTools};
 import Cli.Diagnostics.{hintedDiagnostics};
@@ -70,7 +72,7 @@ export class DebugBuild {
     var errors: String = "";
 }
 
-export fun buildForDebugging(entryPath: String): DebugBuild {
+export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false): DebugBuild {
     DebugBuild build = DebugBuild();
     FileText? read = readAllText(entryPath);
     if (read == null) {
@@ -99,8 +101,19 @@ export fun buildForDebugging(entryPath: String): DebugBuild {
         }
     }
     build.errors = lines.join("");
-    var module = compiled.module;
-    if (module != null && build.errorCount == 0) {
+    BytecodeModule? module = compiled.module;
+    if (build.errorCount != 0) { return build; }
+    if (module == null) {
+        build.errorCount = 1;
+        build.errors = entryPath + ": error: compilation produced no module.\n";
+    } else if (onlyCompile) {
+        // A compile-only example can use externs without serializing or loading them.
+        return build;
+    } else if (module.externs.length > 0) {
+        build.errorCount = 1;
+        build.errors = entryPath + ": error CCMEL04: the virtual machine cannot run the native function '" +
+            module.externs[0].name + "' (extern). Use frog run for native execution.\n";
+    } else {
         build.bytes = writeBytecode(module, host);
     }
     return build;
