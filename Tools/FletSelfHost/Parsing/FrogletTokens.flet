@@ -45,6 +45,8 @@ export class FrogletTokens {
     var diagnostics: DiagnosticBag;
     var next: Int = 0;
     private var text: String;
+    // Share immutable spellings within one compilation unit. Each occurrence still owns its token.
+    private var identifierSpellings: Map<String, String>? = null;
 
     init(vocabulary: FrogletVocabulary, source: SourceText, tokens: FastTokens) {
         this.vocabulary = vocabulary;
@@ -52,6 +54,7 @@ export class FrogletTokens {
         this.diagnostics = DiagnosticBag();
         this.text = source.toString();
         this.tokens = tokens;
+        if (vocabulary.grammar.nodesOnly) { this.identifierSpellings = Map<String, String>(); }
     }
 
     fun at(index: Int): SyntaxToken? {
@@ -65,6 +68,15 @@ export class FrogletTokens {
         var name = this.vocabulary.grammar.kindNames[kind];
         if (name == "IDENT" || name == "GENERATED_NAME") {
             var word = this.text.substring(start, end - start);
+            Map<String, String>? spellings = this.identifierSpellings;
+            if (spellings != null && word.length > 1) {
+                String? known = spellings.get(word);
+                if (known != null) {
+                    word = known;
+                } else if (spellings.length < 256) {
+                    spellings[word] = word;
+                }
+            }
             return SyntaxToken(SyntaxFacts.getKeywordKind(word), start, word);
         }
         if (name == "NUMBER") {

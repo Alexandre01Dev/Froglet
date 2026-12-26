@@ -175,6 +175,13 @@ export fun checkCompilerNodes(grammar: CompiledGrammar, folder: String) {
         }
         if (!compare(shipped, sample.filePath, sample.toString())) { throw Error("Parity", "compact tree"); }
     }
+    // Both early and late identifiers recur after the spelling cache fills.
+    List<String> declarations = [];
+    for (i in 0..300) { declarations.add("var name${i} = ${i}"); }
+    declarations.add("print(name0, name299, name0, name299)");
+    if (!compare(shipped, "names.flet", declarations.join("\n"))) {
+        throw Error("Parity", "repeated identifiers");
+    }
     controls(syntax);
     List<String> cases = [
         "", "strict;\n\n", "print(1 + 2 * 3 - 4)", "x = y = (a - b) / -c",
