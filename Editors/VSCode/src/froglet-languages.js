@@ -71,7 +71,7 @@ function extraLanguages(result, registry = generated) {
       // Older registries also have single-star basename patterns such as "*.toy.txt".
       if (!project && !pattern.includes("/") && pattern.split("*").length === 2 && isLiteral(pattern.replace("*", ""))) {
         record.patterns.push(`**/${pattern}`);
-      } else {
+      } else if (project && pattern.length <= 512) {
         addProject(pattern.replace(/^\*\*\/(?=\*\.)/u, ""));
       }
     }
@@ -93,8 +93,9 @@ function isLiteral(part) {
   return part !== "" && part !== "." && part !== ".." && !/[/\\:*?[\]{}\x00-\x1f]/u.test(part);
 }
 
-// FletModularity.languagePattern: only the last segment and its optional ** parent may be wildcards.
+// Host.LanguagePatterns.languageSelector: only the last segment and its optional ** parent may be wildcards.
 function isProjectPattern(pattern) {
+  if (typeof pattern !== "string" || pattern.length > 512) return false;
   const parts = pattern.split("/");
   const leaf = parts.pop();
   if (!/\.[A-Za-z_]\w{0,63}$/u.test(leaf) || /\.(flet|fletx|fleti|fletproj|pad)$/iu.test(leaf)) return false;
@@ -118,16 +119,16 @@ function projectGlob(pattern) {
   return (pattern.startsWith("*.") ? "**/" : "") + pattern.slice(0, dot) + extension;
 }
 
-/** Project rules stay relative to a local workspace folder, including exact names at its root.
- * The filters all route to one provider; the server resolves overlaps for each document. */
+/** Fallback for servers without documentLanguage. The language list merges roots without
+ * identifying the owner of each pattern, so it cannot supply filters in a multi-root window. */
 function selectorFor(extras, vscode) {
   const scoped = [...new Set(extras.flatMap(extra => extra.projectPatterns ?? []))].filter(isProjectPattern);
   scoped.sort((a, b) => priority(a) - priority(b) || b.split("/").length - a.split("/").length || byCodeUnit(a, b));
   const filters = [];
-  for (const folder of vscode?.workspace.workspaceFolders ?? []) {
-    if (folder.uri.scheme !== "file") continue;
+  const folders = vscode?.workspace.workspaceFolders ?? [];
+  if (folders.length === 1 && folders[0].uri.scheme === "file") {
     for (const pattern of scoped) {
-      filters.push({ scheme: "file", pattern: new vscode.RelativePattern(folder, projectGlob(pattern)) });
+      filters.push({ scheme: "file", pattern: new vscode.RelativePattern(folders[0], projectGlob(pattern)) });
     }
   }
   return filters.concat(extras.flatMap(extra => extra.patterns.map(pattern => ({ scheme: "file", pattern }))));

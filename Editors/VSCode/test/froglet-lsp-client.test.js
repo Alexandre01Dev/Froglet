@@ -10,6 +10,8 @@ function fixture(version, discover = false, documents = null, stopFails = false,
   const file = require.resolve("../src/froglet-lsp-client");
   const local = createRequire(file);
   const state = { active: 0, peak: 0, warnings: [], logs: [], starts: 0, modes: [], watched: [], listeners: new Set() };
+  state.claims = uri => uri.endsWith(".loot");
+  const roots = Array.isArray(root) ? root : root ? [root] : [];
   class Client {
     constructor(_id, _name, _server, options) { state.selector = options.documentSelector; }
     async start() {
@@ -23,7 +25,7 @@ function fixture(version, discover = false, documents = null, stopFails = false,
       if (stopFails) throw new Error("Stopping the server timed out");
     }
     async sendRequest(method, request) {
-      if (method === "froglet/documentLanguage") return { workbench: request.uri.endsWith(".loot") };
+      if (method === "froglet/documentLanguage") return { workbench: state.claims(request.uri) };
       return { languages: [{ editorLanguage: "project-loot", analyzer: "workbench", match: { patterns: ["items/*.loot"] } }] };
     }
   }
@@ -36,10 +38,15 @@ function fixture(version, discover = false, documents = null, stopFails = false,
       RelativePattern: class {
         constructor(folder, pattern) { this.base = folder.uri.fsPath; this.pattern = pattern; }
       },
-      languages: { setTextDocumentLanguage: (document, id) => state.modes.push([document.uri.fsPath, id]) },
-      workspace: { textDocuments: documents, onDidOpenTextDocument: listen, onDidSaveTextDocument: listen,
-        workspaceFolders: root ? [{ uri: { scheme: "file", fsPath: root } }] : undefined,
-        getWorkspaceFolder: uri => uri.fsPath.startsWith(root + "/") ? { uri: { fsPath: root } } : undefined,
+      languages: { setTextDocumentLanguage: (document, id) => {
+        state.modes.push([document.uri.fsPath, id]);
+        document.languageId = id;
+        return document;
+      } },
+      workspace: { textDocuments: documents, onDidOpenTextDocument: listen,
+        onDidSaveTextDocument: callback => { state.save = callback; return listen(callback); },
+        workspaceFolders: roots.map(fsPath => ({ uri: { scheme: "file", fsPath } })),
+        getWorkspaceFolder: uri => roots.find(folder => uri.fsPath.startsWith(folder + "/")),
         isTrusted: true, getConfiguration: () => ({ get: (_, value) => value }),
         createFileSystemWatcher: (glob) => { state.watched.push(glob); return { dispose() {} }; } },
       window: { showWarningMessage: message => state.warnings.push(message) },
@@ -71,11 +78,13 @@ test("restart during activation leaves one provider and reads its own handshake"
   assert.equal(state.active, 0);
 });
 
-test("discovery can replace the selector inside a start", async () => {
-  const { api, args, state } = fixture("0.2.0", true);
+test("discovery can replace the selector for servers without documentLanguage", async () => {
+  const { api, args, state } = fixture("0.2.0", true, null, false, "/game");
   await api.start(...args);
   assert.equal(state.starts, 2);
   assert.equal(state.peak, 1);
+  const scoped = state.selector.find(filter => filter.pattern?.base === "/game");
+  assert.equal(scoped.pattern.pattern, "items/*.[lL][oO][oO][tT]");
   await api.stop();
   assert.equal(state.active, 0);
 });
@@ -92,16 +101,24 @@ test("project discovery changes only mapped plain text and disposes listeners", 
   assert.equal(state.listeners.size, 0);
 });
 
-test("the restarted client scopes paths and does not change the mode outside its workspace", async () => {
+test("documentLanguage isolates nested and sibling projects and rechecks saved manifests", async () => {
   const doc = file => ({ languageId: "plaintext", uri: { scheme: "file", fsPath: file, toString: () => `file://${file}` } });
   const { api, args, state } = fixture("0.2.0", true, [
-    doc("/game/items/rewards.loot"), doc("/game-copy/items/rewards.loot"),
-  ], false, "/game");
+    doc("/game/items/rewards.loot"), doc("/game-copy/items/rewards.loot"), doc("/game/else.loot"),
+    doc("/other/items/rewards.loot"), doc("/game/items/nested/rewards.loot"),
+    { ...doc("/game/manual.loot"), languageId: "froglet-workbench" },
+  ], false, ["/game", "/other"]);
+  state.claims = uri => uri === "file:///game/items/rewards.loot" || uri.startsWith("file:///game-copy/");
   await api.start(...args);
-  assert.equal(state.starts, 2);
-  const scoped = state.selector.find(filter => filter.pattern?.base === "/game");
-  assert.equal(scoped.pattern.pattern, "items/*.[lL][oO][oO][tT]");
+  assert.equal(state.starts, 1);
+  assert.ok(state.selector.every(filter => !filter.pattern));
   assert.deepEqual(state.modes, [["/game/items/rewards.loot", "froglet-workbench"]]);
+  state.claims = uri => uri === "file:///game/else.loot";
+  state.save(doc("/game/.froglet/languages/loot/language.json"));
+  await new Promise(setImmediate);
+  assert.deepEqual(state.modes.slice(1), [
+    ["/game/items/rewards.loot", "plaintext"], ["/game/else.loot", "froglet-workbench"],
+  ]);
   await api.stop();
 });
 

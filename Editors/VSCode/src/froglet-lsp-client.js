@@ -16,12 +16,13 @@ const contracts = require("./froglet-contracts");
 const languages = require("./froglet-languages");
 const trust = require("./froglet-trust");
 
-/** workspaceState key: the languages the server reported beyond this extension's, for the next start's selector. */
-const EXTRA_LANGUAGES_KEY = "froglet.lsp.extraLanguages";
+/** Only basename rules survive a restart. Older caches included selectors with no project identity. */
+const EXTRA_LANGUAGES_KEY = "froglet.lsp.basenameLanguages";
 
 let client = null;
 let guardActiveContract;
 let workbenchListeners = [];
+const assignedWorkbench = new WeakSet();
 let lifecycle = Promise.resolve();
 
 // Activation, explicit restarts and shutdown can overlap while we are still locating dotnet.
@@ -40,7 +41,6 @@ function stop() {
   return transition(() => stopClient());
 }
 let loginShellPath = null;
-let restartedForLanguages = false;
 
 /**
  * The user's login shell PATH. On macOS above all, an application started from the Dock gets a minimal PATH: a
@@ -84,7 +84,7 @@ function readLoginShellPath() {
  * @param {vscode.ExtensionContext} context
  * @param {vscode.OutputChannel} output
  */
-async function startClient(context, output) {
+async function startClient(context, output, discovered) {
   const settings = vscode.workspace.getConfiguration("froglet");
   if (!settings.get("lsp.enabled", true)) {
     output.appendLine("froglet-lsp: turned off by the setting froglet.lsp.enabled.");
@@ -152,7 +152,7 @@ async function startClient(context, output) {
   // The languages the server serves: those this extension contributes (generated from Editors/Languages), and those
   // the server reported last time for this workspace (its language packages), claimed by pattern. See
   // src/froglet-languages.js.
-  const extras = context.workspaceState.get(EXTRA_LANGUAGES_KEY, []);
+  const extras = discovered ?? context.workspaceState.get(EXTRA_LANGUAGES_KEY, []);
   let tokenMap = null;
 
   const clientOptions = {
@@ -217,15 +217,21 @@ async function startClient(context, output) {
     try {
       const result = await client.sendRequest("froglet/languages", {});
       tokenMap = languages.tokenTypeMap(result.tokenTypes, result);
-      const reported = languages.extraLanguages(result);
+      // The list merges open projects. Only documentLanguage can resolve a nested project,
+      // or distinguish two folders with the same relative file name.
+      const byDocument = client.initializeResult.capabilities.experimental.frogletDocumentLanguage;
+      const reported = languages.extraLanguages(byDocument
+        ? { languages: result.languages?.filter(entry => entry?.analyzer !== "workbench") }
+        : result);
       if (!languages.sameExtras(reported, extras)) {
-        await context.workspaceState.update(EXTRA_LANGUAGES_KEY, reported);
+        const basenames = reported.filter(extra => extra.patterns.length)
+          .map(({ id, displayName, patterns }) => ({ id, displayName, patterns }));
+        await context.workspaceState.update(EXTRA_LANGUAGES_KEY, basenames);
         output.appendLine(`froglet-lsp: languages from the workspace: ${
           reported.map(extra => `${extra.id} (${extra.patterns.concat(extra.projectPatterns ?? []).join(", ")})`).join("; ") || "none"}.`);
-        if (!restartedForLanguages) {
-          restartedForLanguages = true;
+        if (!discovered) {
           await stopClient(output);
-          return startClient(context, output);
+          return startClient(context, output, reported);
         }
       }
     } catch (error) {
@@ -241,14 +247,25 @@ async function startClient(context, output) {
 // A nested project may define suffixes that were unknown when VS Code registered the client.
 // Ask only about local plain text. Keep existing modes (JSON, YAML, etc.) and unsaved buffers.
 function bindWorkbench(running, output) {
+  const pending = new WeakMap();
   async function identify(document) {
-    if (document.uri.scheme !== "file" || document.isClosed || document.languageId !== "plaintext"
-        || !path.extname(document.uri.fsPath)) return;
+    const previous = document.languageId;
+    if (document.uri.scheme !== "file" || document.isClosed || !path.basename(document.uri.fsPath).includes(".")) return;
+    if (previous !== "plaintext" && !(previous === "froglet-workbench" && assignedWorkbench.has(document))) return;
     if (vscode.workspace.workspaceFolders?.length && !vscode.workspace.getWorkspaceFolder(document.uri)) return;
     try {
-      const match = await running.sendRequest("froglet/documentLanguage", { uri: document.uri.toString() });
-      if (match?.workbench && running === client && !document.isClosed && document.languageId === "plaintext") {
-        await vscode.languages.setTextDocumentLanguage(document, "froglet-workbench");
+      const request = running.sendRequest("froglet/documentLanguage", { uri: document.uri.toString() });
+      pending.set(document, request);
+      const match = await request;
+      if (pending.get(document) !== request || running !== client || document.isClosed || document.languageId !== previous) return;
+      if (match?.workbench === true && previous === "plaintext") {
+        // VS Code can fire document events before the mode change promise resolves.
+        assignedWorkbench.add(document);
+        const changed = await vscode.languages.setTextDocumentLanguage(document, "froglet-workbench");
+        if (changed !== document) assignedWorkbench.add(changed);
+      } else if (match?.workbench === false && previous === "froglet-workbench") {
+        assignedWorkbench.delete(document);
+        await vscode.languages.setTextDocumentLanguage(document, "plaintext");
       }
     } catch (error) {
       if (running === client) output.appendLine(`froglet-lsp: language detection failed: ${error.message}`);
@@ -256,7 +273,9 @@ function bindWorkbench(running, output) {
   }
   workbenchListeners.push(vscode.workspace.onDidOpenTextDocument(identify));
   workbenchListeners.push(vscode.workspace.onDidSaveTextDocument(document => {
-    if (path.basename(document.uri.fsPath) === "project.pad") vscode.workspace.textDocuments.forEach(identify);
+    if (["project.pad", "language.json"].includes(path.basename(document.uri.fsPath))) {
+      vscode.workspace.textDocuments.forEach(identify);
+    }
   }));
   vscode.workspace.textDocuments.forEach(identify);
 }

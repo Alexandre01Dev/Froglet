@@ -50,12 +50,15 @@ The filetypes served (`froglet`, `fletx`, `moss`) come from the `Editors/Languag
 adds its file names to `vim.filetype`, attaches the client to them and links their token types (`@lsp.type.<id>`) to
 their `superType`. `.fletx` is highlighted as Froglet (`syntax/fletx.vim`) pending its markup.
 
-For a project's `languages` settings, `match.patterns` paths start at the running client's
-root. An exact path such as `old/report.temp` wins over `old/*.temp` (direct children),
+For a project's `languages` settings and installed workbench grammars, `match.patterns`
+paths start at the consuming project's root. Use one client per project, rooted beside
+`project.pad`. The plugin skips project selectors if one client reports multiple workspace
+folders, since the server combines their rules. An exact path such as `old/report.temp` wins over `old/*.temp` (direct children),
 then the closest `old/**/*.temp` (including direct children), then the `.temp` extension.
 Only the extension ignores case. Each client has its own rules. A nested project's client
-takes precedence over its parent, and files outside the root never use those project rules.
-Open a Froglet file to start the client before opening a file of a project language.
+takes precedence over its parent. A nested `project.pad` or `froglet.fletproj` also stops
+the parent's rules before the nested client starts. Open a Froglet file to start the
+client before opening a file of a project language. Restart it after editing selectors.
 
 Tests without any external plugin, from the repository root:
 

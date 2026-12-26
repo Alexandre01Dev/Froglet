@@ -245,17 +245,21 @@ extension supports VS Code's Restricted Mode in a limited way:
 
 ## The language server
 
-Open the folder containing `project.pad` to use project language patterns. The client
-anchors `match.patterns` from `froglet/languages` to each local workspace folder.
+Open the folder containing `project.pad` to use project language patterns. Both
+`languages` in the project and `match.patterns` in an installed workbench grammar
+use paths relative to the consuming project.
 For example, `old/report.temp` names one file, `old/*.temp` names files directly
 inside `old`, and `old/**/*.temp` includes its subfolders too. A bare `report.temp`
 names the file at the root. Paths cannot contain parent segments or absolute prefixes.
 
-These selectors share one provider. The server chooses the grammar for each file:
-exact path, direct folder, closest recursive folder, then extension. The language
-list combines workspace roots, so in a multi-root window the client registers the
-same relative selectors under each root. The server resolves the file's own project.
-The client leaves plain text outside the open folders in its existing mode.
+The client asks `froglet/documentLanguage` about each local plain text document.
+The server resolves the file's own project, including nested projects and multi-root
+windows. Saving `project.pad` or `language.json` rechecks open files. The client
+only restores plain text for documents it switched to `froglet-workbench` itself.
+Existing language modes and documents outside the open folders keep their mode.
+For older servers without this request, the client can use relative patterns in a
+single local folder. It skips these patterns in multi-root windows because the
+language list does not identify their project.
 
 A packaged extension carries the server (`server/FrogletLanguageServer.dll`, a portable build that `dotnet` runs on
 every OS): installed from a `.vsix`, it works in any folder as soon as the **.NET 10 runtime** is installed. It is

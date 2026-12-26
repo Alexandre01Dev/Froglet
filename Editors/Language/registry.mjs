@@ -27,6 +27,16 @@ const FILENAME = /^(?!.*\.\.)(?!\.$)[A-Za-z0-9._+-]{1,128}$/u;
 const PATTERN = /^(?!.*\.\.)(?=.{2,128}$)[A-Za-z0-9._+-]*\*[A-Za-z0-9._+-]*$/u;
 const TOKEN_TYPE = /^[a-z][A-Za-z0-9]*$/u;
 const WORKBENCH_GRAMMAR = /^[A-Za-z0-9._-]+\.fgram$/u;
+const schema = JSON.parse(await readFile(new URL("../Languages/registry.schema.json", import.meta.url), "utf8"));
+const workbenchPatterns = schema.$defs.workbenchPatterns;
+const WORKBENCH_PATTERN = new RegExp(workbenchPatterns.items.pattern, "u");
+
+// Host.LanguagePatterns.languageSelector folds only the extension and treats **/*.ext as *.ext.
+function canonicalPattern(pattern) {
+  const dot = pattern.lastIndexOf(".");
+  const stem = pattern.slice(0, dot);
+  return (stem === "**/*" ? "*" : stem) + pattern.slice(dot).toLowerCase();
+}
 
 /**
  * Loads every <folder>/<id>/language.json. Throws on the first problem: the shipped registry must be clean (froglet-lsp
@@ -55,7 +65,7 @@ export async function loadRegistry(languagesDirectory) {
   return createRegistry(entries);
 }
 
-/** Checks one parsed manifest as LanguageManifest.Parse does and returns it with its defaults filled in. */
+/** Check shipped entries strictly, including selectors the compiler would skip in an installed manifest. */
 export function validateManifest(value, where = "manifest") {
   const fail = (message) => {
     throw new Error(`${where}: ${message}`);
@@ -71,10 +81,25 @@ export function validateManifest(value, where = "manifest") {
   const match = value.match ?? {};
   const extensions = match.extensions ?? [];
   const filenames = match.filenames ?? [];
-  const patterns = match.patterns ?? [];
+  let patterns = match.patterns === undefined ? [] : match.patterns;
+  if (!Array.isArray(patterns)) fail("match.patterns must be an array");
   for (const extension of extensions) if (!EXTENSION.test(extension)) fail(`extension '${extension}' is not .name`);
   for (const filename of filenames) if (!FILENAME.test(filename)) fail(`filename '${filename}' is not a plain name (letters, digits, . _ + -)`);
-  for (const pattern of patterns) if (!PATTERN.test(pattern)) fail(`pattern '${pattern}' needs exactly one * and no folder`);
+  if (value.analyzer === "workbench") {
+    if (patterns.length > workbenchPatterns.maxItems || extensions.length > 64) {
+      fail("workbench accepts at most 64 patterns and 64 extensions");
+    }
+    for (const pattern of patterns) {
+      if (typeof pattern !== "string" || pattern.length > workbenchPatterns.items.maxLength || !WORKBENCH_PATTERN.test(pattern)) {
+        fail(`invalid workbench pattern '${pattern}': expected a project path, dir/*.ext, dir/**/*.ext or *.ext`);
+      }
+    }
+    patterns = [...new Set(patterns.map(canonicalPattern))];
+  } else {
+    for (const pattern of patterns) {
+      if (typeof pattern !== "string" || !PATTERN.test(pattern)) fail(`pattern '${pattern}' needs exactly one * and no folder`);
+    }
+  }
   if (extensions.length + filenames.length + patterns.length === 0) fail("match recognises no file");
   const namedFiles = value.namedFiles ?? [];
   for (const extension of namedFiles) if (!EXTENSION.test(extension)) fail(`named file '${extension}' is not .name`);
@@ -153,7 +178,9 @@ export function createRegistry(entries) {
     rootOf,
     analyzerOf,
     editorLanguageOf,
-    resolve: (fileName, clientLanguageId) => resolve(sorted, byId, chain, rootOf, analyzerOf, fileName, clientLanguageId),
+    // Pass the consuming project's absolute root for scoped rules: resolve("/game/data/a.t", null, "/game").
+    resolve: (fileName, clientLanguageId, projectRoot) =>
+      resolve(sorted, byId, chain, rootOf, analyzerOf, fileName, clientLanguageId, projectRoot),
     /** Entries an editor gives a language id of their own. */
     editorLanguages: () => sorted.filter((entry) => entry.editorIdentity === "own"),
     /** Whether froglet-lsp serves the entry's files (an analyzer other than none). */
@@ -165,7 +192,7 @@ export function createRegistry(entries) {
 }
 
 /** How specifically an entry names a file name (LanguageRegistry.Specificity), or -1. */
-export function specificity(entry, fileName) {
+export function specificity(entry, fileName, relative) {
   const lower = fileName.toLowerCase();
   let best = -1;
   for (const filename of entry.match.filenames) {
@@ -175,9 +202,31 @@ export function specificity(entry, fileName) {
     if (lower.length > extension.length && lower.endsWith(extension.toLowerCase())) best = Math.max(best, extension.length);
   }
   for (const pattern of entry.match.patterns) {
-    if (patternMatches(pattern, fileName)) best = Math.max(best, pattern.length - 1);
+    if (entry.analyzer === "workbench") {
+      best = Math.max(best, workbenchSpecificity(pattern, lower, relative));
+    } else if (patternMatches(pattern, fileName)) best = Math.max(best, pattern.length - 1);
   }
   return best;
+}
+
+function workbenchSpecificity(pattern, lower, relative) {
+  const extension = pattern.slice(pattern.lastIndexOf("."));
+  if (!lower.endsWith(extension)) return -1;
+  if (pattern.startsWith("*.")) return extension.length;
+  if (!relative) return -1;
+  const star = pattern.indexOf("*");
+  if (star === -1) return relative === pattern ? 1000 + pattern.length : -1;
+  if (!relative.startsWith(pattern.slice(0, star))) return -1;
+  // A recursive prefix is at most 512 characters; longer prefixes win within that tier.
+  if (pattern.startsWith("**/", star)) return 128 + star;
+  return relative.lastIndexOf("/") === star - 1 ? 1000 : -1;
+}
+
+// Static editor registrations have no project context. Never turn a scoped path into a basename rule.
+function globalPatterns(entry) {
+  return entry.analyzer === "workbench"
+    ? entry.match.patterns.filter((pattern) => pattern.startsWith("*."))
+    : entry.match.patterns;
 }
 
 export function patternMatches(pattern, fileName) {
@@ -188,15 +237,25 @@ export function patternMatches(pattern, fileName) {
   return lower.length >= prefix.length + suffix.length && lower.startsWith(prefix) && lower.endsWith(suffix);
 }
 
-function resolve(entries, byId, chain, rootOf, analyzerOf, fileName, clientLanguageId) {
+function resolve(entries, byId, chain, rootOf, analyzerOf, fileName, clientLanguageId, projectRoot) {
   const name = fileName.split(/[\\/]/u).at(-1);
+  let relative;
+  if (projectRoot && path.isAbsolute(projectRoot) && path.isAbsolute(fileName)) {
+    const normalize = (value) => path.posix.normalize(value.replaceAll("\\", "/"));
+    const root = normalize(projectRoot).replace(/\/?$/u, "/");
+    const file = normalize(fileName);
+    if (file.startsWith(root) && name.includes(".")) relative = canonicalPattern(file.slice(root.length));
+  }
   const matches = entries
-    .map((entry) => ({ entry, specificity: specificity(entry, name) }))
+    .map((entry) => ({ entry, specificity: specificity(entry, name, relative) }))
     .filter((match) => match.specificity >= 0);
   const bySpecificity = (left, right) => right.specificity - left.specificity;
 
   let primary = matches.filter((match) => match.entry.editorIdentity === "own").sort(bySpecificity)[0]?.entry;
-  if (!primary && clientLanguageId && byId.has(clientLanguageId)) primary = byId.get(clientLanguageId);
+  if (!primary && clientLanguageId && byId.has(clientLanguageId)) {
+    const hint = byId.get(clientLanguageId);
+    if (hint.analyzer !== "workbench" || !hint.match.patterns.length) primary = hint;
+  }
   if (!primary && matches.length > 0) {
     const first = [...matches].sort(bySpecificity)[0].entry;
     primary = chain(first).find((link) => link.editorIdentity === "own") ?? rootOf(first);
@@ -235,7 +294,8 @@ export function vscodeLanguages(registry) {
     const language = { id: entry.id, aliases: entry.aliases ?? [entry.displayName, entry.id] };
     if (entry.match.extensions.length > 0) language.extensions = entry.match.extensions;
     if (entry.match.filenames.length > 0) language.filenames = entry.match.filenames;
-    if (entry.match.patterns.length > 0) language.filenamePatterns = entry.match.patterns;
+    const patterns = globalPatterns(entry);
+    if (patterns.length > 0) language.filenamePatterns = patterns;
     if (entry.icon === "frog") language.icon = ICON;
     const configuration = entry.editors.vscode?.configuration;
     if (configuration) language.configuration = `./${configuration}`;
@@ -367,7 +427,7 @@ export function jetbrainsGeneratedLanguages(registry) {
     const own = entry.editorIdentity === "own";
     for (const extension of entry.match.extensions) rules.push(["SUFFIX", extension, languageId, own]);
     for (const filename of entry.match.filenames) rules.push(["NAME", filename, languageId, own]);
-    for (const pattern of entry.match.patterns) rules.push(["PATTERN", pattern, languageId, own]);
+    for (const pattern of globalPatterns(entry)) rules.push(["PATTERN", pattern, languageId, own]);
   }
   const ruleLines = rules.map(([kind, text, id, own]) =>
     `        new Rule(Kind.${kind}, ${javaString(text)}, ${javaString(id)}, ${own})`);
