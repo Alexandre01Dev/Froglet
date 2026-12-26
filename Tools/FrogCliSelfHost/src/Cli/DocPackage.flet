@@ -11,14 +11,14 @@ import Cli.LanguagePages.{LanguagePages};
 import Cli.DocDemos.{DocDemos};
 import Cli.Json.{JsonValue, parseJson};
 import Cli.JsonTree.{jsonText, jsonList, jsonObject, putJson, jsonIndented};
-import Cli.NativeToolchain.{isWindowsHost};
+import Cli.NativeToolchain.{isWindowsHost, powershellPath};
 import Cli.PatternMatch.{matchesPattern};
 import Cli.ProjectManifest.{findProjectRoot};
 import Cli.ProjectState.{linksUnder};
 import Cli.Said.{sayRefused, sayKept, sayDone, sayWarning, refused, displayPath, counted};
 import Host.Chars.{codeUnitsOf, utf8Bytes};
 import Host.Files.{readAllBytes, writeAllBytes, writeAllText, createFolder, listDir};
-import Host.FileSystem.{combine, combineAll, currentDirectory, fileExists, getDirectoryName, getFileNameWithoutExtension, getFullPath, isDirectory};
+import Host.FileSystem.{combine, combineAll, currentDirectory, fileExists, getDirectoryName, getFileNameWithoutExtension, getFullPath, isDirectory, separator};
 import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import ProjectSystem.FletVersions.{FletSemanticVersion, splitText};
 include std.cli as cli;
@@ -331,22 +331,30 @@ class DocPackage {
 
     /// Writes the files in `target`, and deletes those of an earlier package that are not of this one; false with the refusal kept.
     fun write(target: String): Bool {
-        if (isDirectory(target)) {
-            Set<String>? links = linksUnder(target, true);
-            if (links == null || links.length > 0) { return refused("Cannot safely replace a documentation folder with symbolic links."); }
-        }
+        if (!safeDocOutput(target)) { return refused("Cannot check the documentation output or it contains a symbolic link or a shared file."); }
         List<String> before = [];
-        filesUnder(target, "", before);
-        if (before.length > 0 && !fileExists(combine(target, "frogdoc.json"))) {
+        if (isDirectory(target) && !filesUnder(target, "", before)) { return refused("Cannot read the previous documentation folder."); }
+        if (before.length > 0 && !previousPackage(target)) {
             return refused("${displayPath(target)} holds files that are not a documentation package: frog doc replaces the whole folder.", "Name a new folder, or an earlier package's.");
         }
-        for (path in before) {
-            if (!this.files.containsKey(path)) { deleteFile(combine(target, path)); }
+        for (path in this.paths) {
+            if (isDirectory(combine(target, path))) { return refused("A folder occupies the documentation file '${path}'."); }
+            String parent = getDirectoryName(path) ?? "";
+            while (parent != "") {
+                String folder = combine(target, parent);
+                if (fileExists(folder) && !isDirectory(folder)) { return refused("A file occupies the documentation folder '${parent}'."); }
+                parent = getDirectoryName(parent) ?? "";
+            }
         }
         for (path in this.paths) {
             String file = combine(target, path);
             createFolder(getDirectoryName(file) ?? target);
             if (!writeAllBytes(file, this.files[path])) { return refused("could not write ${displayPath(file)}."); }
+        }
+        for (path in before) {
+            if (!this.files.containsKey(path) && !deleteFile(combine(target, path))) {
+                return refused("Could not remove the previous documentation file '${path}'.");
+            }
         }
         return true;
     }
@@ -378,19 +386,78 @@ fun textsIn(object: JsonValue, key: String): List<String>? {
     return texts;
 }
 
-fun filesUnder(folder: String, relative: String, found: List<String>) {
-    List<String> none = [];
-    for (name in listDir(if (relative == "") folder else combine(folder, relative)) ?? none) {
-        String path = if (relative == "") name else "${relative}/${name}";
-        if (isDirectory(combine(folder, path))) { filesUnder(folder, path, found); } else { found.add(path); }
-    }
+/// A file named frogdoc.json alone is not evidence that the directory was generated.
+fun previousPackage(folder: String): Bool {
+    List<UInt8>? bytes = readAllBytes(combine(folder, "frogdoc.json"));
+    if (bytes == null || bytes.length > 262144 || !fileExists(combine(folder, "api.json"))) { return false; }
+    JsonValue? manifest = parseJson(readTextOf(bytes as List<UInt8>).trim());
+    if (manifest == null || manifest.kind != 5 || textIn(manifest, "format") != "frogdoc/0") { return false; }
+    JsonValue? package = manifest.get("package");
+    JsonValue? pages = manifest.get("pages");
+    return package != null && package.kind == 5 && pages != null && pages.kind == 4 &&
+        FletPackageNaming.isValid(textIn(package, "name") ?? "") && FletSemanticVersion.full(textIn(package, "version") ?? "") != null;
 }
 
-fun deleteFile(path: String) {
+/// A directory walk starting at the output cannot see links above it. Inspect
+/// the parents even when the last components have not been created yet.
+/// The caller still needs exclusive use of the output during generation.
+fun safeDocOutput(target: String): Bool {
+    if (hasControl(target) || target.startsWith(separator() + separator())) { return false; }
     try {
-        if (isWindowsHost()) { process.run("cmd", ["/c", "del", "/q", path.replace("/", "\\")]); } else { process.run("rm", ["-f", path]); }
+        if (isWindowsHost()) {
+            String script = "\$ErrorActionPreference='Stop'; \$root=" + docWindowsPath(target) + ";" +
+                "function inspect(\$p, \$tree) { try { \$a=[IO.File]::GetAttributes(\$p) }" +
+                " catch [IO.FileNotFoundException] { return } catch [IO.DirectoryNotFoundException] { return };" +
+                " if (\$a -band [IO.FileAttributes]::ReparsePoint) { throw 'linked output' };" +
+                " if (\$tree -and (\$a -band [IO.FileAttributes]::Directory)) {" +
+                " foreach (\$entry in [IO.Directory]::EnumerateFileSystemEntries(\$p)) { inspect \$entry \$true } } };" +
+                "\$p=[IO.Path]::GetDirectoryName(\$root); while (\$p) { inspect \$p \$false; \$p=[IO.Path]::GetDirectoryName(\$p) };" +
+                "inspect \$root \$true; 'ok'";
+            return process.output(powershellPath(), ["-NoProfile", "-NonInteractive", "-Command", script]).trim() == "ok";
+        }
+        // Absolute paths are positional arguments, never shell source. macOS
+        // supplies /tmp and /var as system aliases into /private.
+        String check = "for p do if [ -L \"\$p\" ]; then case \"\$p\" in " +
+            "/tmp|/var) [ \"\$p\" -ef \"/private\$p\" ] || exit 1;; *) exit 1;; esac; fi; done; " +
+            "if [ -e \"\$1\" ]; then /usr/bin/find \"\$1\" ! -type d \\( ! -type f -o -links +1 \\) -print || exit 1; fi; echo ok";
+        List<String> args = ["-i", "/bin/sh", "-c", check, "sh", target];
+        String parent = getDirectoryName(target) ?? "";
+        while (parent != "") {
+            args.add(parent);
+            parent = getDirectoryName(parent) ?? "";
+        }
+        return process.output("/usr/bin/env", args).trim() == "ok";
+    } catch (error: Error) { return false; }
+}
+
+/// Use only decimal UTF-16 code units in a PowerShell command.
+fun docWindowsPath(path: String): String {
+    List<String> units = [];
+    for (unit in codeUnitsOf(path)) { units.add("${unit}"); }
+    return "(-join [char[]]@(" + units.join(",") + "))";
+}
+
+fun filesUnder(folder: String, relative: String, found: List<String>): Bool {
+    List<String>? names = listDir(if (relative == "") folder else combine(folder, relative));
+    if (names == null) { return false; }
+    for (name in names as List<String>) {
+        String path = if (relative == "") name else "${relative}/${name}";
+        if (isDirectory(combine(folder, path))) {
+            if (!filesUnder(folder, path, found)) { return false; }
+        } else { found.add(path); }
+    }
+    return true;
+}
+
+fun deleteFile(path: String): Bool {
+    try {
+        if (isWindowsHost()) {
+            return process.run(powershellPath(), ["-NoProfile", "-NonInteractive", "-Command",
+                "\$ErrorActionPreference='Stop'; [IO.File]::Delete(" + docWindowsPath(path) + ")"]) == 0;
+        }
+        return process.run("/bin/rm", ["-f", path]) == 0;
     } catch (error: Error) {
-        return;
+        return false;
     }
 }
 
@@ -429,13 +496,18 @@ export fun projectDoc(args: CliArguments): Int? {
             cli.writeText(text);
             return 0;
         }
-        if (!writeAllText(getFullPath(output as String), text)) { return sayRefused("could not write ${output as String}."); }
+        String path = getFullPath(output as String);
+        if (isDirectory(path) || !safeDocOutput(path)) { return sayRefused("Cannot check the API output or it contains a symbolic link or a shared file."); }
+        if (!writeAllText(path, text)) { return sayRefused("could not write ${output as String}."); }
         print("Wrote ${displayPath(output as String)} (${sizeText(utf8Bytes(text).length)}).");
         return 0;
     }
     DocPackage package = DocPackage();
     String target = getFullPath(output ?? combineAll([root, ".frog", "doc"]));
-    if (target == root || target == combine(root, "docs") || target.startsWith(combine(root, "docs") + "/")) {
+    String rootPath = combine(root, "docs");
+    if (target.endsWith(separator())) { target = getDirectoryName(target) ?? target; }
+    if (getDirectoryName(target) == null || target.toLower() == root.toLower() || target.toLower() == rootPath.toLower() ||
+            target.toLower().startsWith(rootPath.toLower() + separator())) {
         return sayRefused("Choose a staging folder outside the original docs/.");
     }
     for (link in links) {
