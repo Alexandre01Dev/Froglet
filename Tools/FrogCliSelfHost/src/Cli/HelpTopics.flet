@@ -622,8 +622,9 @@ fun referenceHelp(name: String): List<String>? {
     if (name == "doc") {
         return [
             "frog doc [folder] [--json] [--output path]",
-            "frog doc [folder] --frogpkg [--output folder]",
+            "frog doc [folder] --frogpkg [--language-bundle folder]... [--output folder]",
             "  Add library, component and language pages, checked examples and translated demos.",
+            "  Include a public language from a separate local folder with language.json.",
             "  Use a separate staging folder. No example or kernel runs.",
             "frog doc language.fgram [--json] [--output path] [--check | --declarations]",
             "frog doc language.fgram --examples [--filter text] [--json] [--output path]",

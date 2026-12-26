@@ -50,6 +50,36 @@ assert snapshot() == first
 run("doc", ".", "-o", work / "automatic")
 assert (work / "automatic/index.md").read_text() == page
 assert json.loads(run("doc", ".", "--json")) == json.loads(first["api.json"])
+library = first["library/demo.prices.md"]
+assert b"**Example**" in library and b"**Returns**" in library
+
+# Public bundles need not be installed or copied into the library.
+bundle = work / "separate language"
+bundle.mkdir()
+declaration = {"id":"display", "analyzer":"workbench", "match":{"extensions":[".display"]},
+               "workbench":{"grammar":"display.fgram"}}
+(bundle/"language.json").write_text(json.dumps(declaration))
+other = (project/"receipt.fgram").read_text().replace("receipt","display").replace('"show"', '"display"')
+(bundle/"display.fgram").write_text(other)
+(bundle/"private.fgram").write_text("PRIVATE_MARKER")
+extra = (*doc, "--language-bundle", bundle)
+run(*extra)
+extended = snapshot()
+assert "languages/display.md" in extended and "languages/display-examples.md" in extended
+for p in ("library/demo.prices.md", "index.md"):
+    assert b"::: tab display" in extended[p] and b"display subtotal" in extended[p]
+assert b"PRIVATE_MARKER" not in b"".join(extended.values())
+run(*extra, "--language-bundle", bundle, fail="repeated")
+run("doc", ".", "--language-bundle", bundle, fail="--frogpkg")
+(bundle/"display.fgram").write_text(other.replace("language display", "language different"))
+run(*extra, fail="matching language bundle")
+if sys.platform != "win32":
+    (bundle/"display.fgram").unlink()
+    (bundle/"display.fgram").symlink_to(project/"receipt.fgram")
+    run(*extra, fail="linked grammar")
+assert snapshot() == extended
+run(*doc)
+assert snapshot() == first
 
 # Both the reader and the writer must follow a grammar edit.
 grammar = project / "receipt.fgram"

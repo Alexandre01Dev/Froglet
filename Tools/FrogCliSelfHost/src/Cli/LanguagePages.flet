@@ -104,6 +104,37 @@ export class LanguagePages {
         }
     }
 
+    // A public language supplied separately from the library. Only the
+    // specified manifest and its grammar pieces participate. Do not load
+    // project settings, extension code or other languages from this folder.
+    fun addBundle(root: String, paths: List<String>) {
+        WorkbenchLanguageEntry? entry = readLanguageEntry(combine(root, "language.json"));
+        if (entry == null || !matchesPattern("^[a-zA-Z][a-zA-Z0-9._-]{0,39}\$", entry.id)) {
+            this.problem = "Invalid language bundle manifest.";
+            return;
+        }
+        if (this.demos.targets.length >= 8) { this.problem = "At most eight example languages, including Froglet."; return; }
+        Set<String> inventory = Set<String>();
+        for (path in paths) {
+            if (path.endsWith(".fgram")) { inventory.add(combine(root, path)); }
+        }
+        String path = entry.grammarPath;
+        String? text = if (inventory.contains(path)) readTextAlone(path) else null;
+        if (text == null) { this.problem = "Missing or linked grammar in language bundle."; return; }
+        FgramDetails details = FgramDetails();
+        details.declarationsOnly = true;
+        details.packagePaths = inventory;
+        FgramReading reading = readFgram(text, path, root, entry.suffixes(), root, details);
+        LanguageDeclaration? language = reading.declaration;
+        if (language == null) { this.problem = reading.message(); return; }
+        if (language.id != entry.id || details.kernelFile != "" || language.runtimePath != null ||
+            GrammarPage(reading, details).libraries.length != 0) {
+            this.problem = "Expected a matching language bundle without kernels or external libraries.";
+            return;
+        }
+        this.add(reading, details, List<String>(), false);
+    }
+
     fun build(root: String, paths: List<String>, requested: Bool) {
         FletSyntaxSettings settings = FletSyntaxSettings.discover(combine(root, "project.pad"), DiagnosticBag());
         for (pattern in settings.modularity.languages) {

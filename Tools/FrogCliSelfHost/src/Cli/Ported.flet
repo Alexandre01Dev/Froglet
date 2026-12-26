@@ -31,6 +31,10 @@ export fun runPorted(args: CliArguments, runHere: fun(List<String>): Int): Int? 
     if (command == "trace") { return runTrace(args); }
     if (command == "info") { return infoOfBundled(args); }
     if (command == "doc") {
+        if (args.getValue("language-bundle") != null && (!args.hasFlag("frogpkg") ||
+            args.positionals.length > 1 || (args.positionals.length == 1 && !isDirectory(getFullPath(args.positionals[0]))))) {
+            return sayUsage("doc", "--language-bundle needs a library folder and --frogpkg");
+        }
         if (args.positionals.length > 0 && args.positionals[0].endsWith(".fgram") && !isDirectory(getFullPath(args.positionals[0]))) {
             return grammarDoc(args);
         }

@@ -287,6 +287,28 @@ Froglet, Fletx and Moss references and registered project languages.
 generation. The page states which checks ran. A syntax check does not verify
 types. Generating the package runs neither examples nor kernels.
 
+The **Code language** search starts with Froglet. Pick a language to switch
+compatible examples together. The choice is kept for that package version
+in the current tab. **Reference** and **Examples** open the corresponding
+guide pages. The original code stays available in each example's tabs.
+Without JavaScript the page shows every variant under its label.
+
+To prepare translations using another publisher's language, unpack a trusted
+public bundle in a separate folder and run:
+
+```sh
+frog doc my-library --frogpkg --language-bundle path/to/bundle -o staging/docs
+```
+
+The folder must have `language.json` with `analyzer: "workbench"`, a matching
+language id and a `workbench.grammar` file. Only declarative grammars without
+kernels, runtimes or library calls qualify. Repeat `--language-bundle` for
+more translations (eight example tabs total). Put the language id in the
+package name, keywords or description so registry search can find it. The
+site displays at most eight results at a time. References from another
+package are for reading; only translations verified and shipped with the
+current guide can replace its examples.
+
 For projects with screens or registered languages, `frog doc` adds these
 pages automatically unless `docs/frogdoc.json` supplies custom navigation.
 `--frogpkg` also works for other libraries and appends generated pages to a

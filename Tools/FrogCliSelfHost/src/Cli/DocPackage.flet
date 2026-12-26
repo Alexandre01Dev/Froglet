@@ -104,7 +104,7 @@ class DocPackage {
 
     /// The project's files under docs/ and what frog adds: api.json, always; index.md from the README, when there is none;
     /// frogdoc.json, unless the project writes its own. False with the refusal kept.
-    fun build(root: String, api: JsonValue, forRegistry: Bool, all: List<String>): Bool {
+    fun build(root: String, api: JsonValue, forRegistry: Bool, all: List<String>, bundles: List<String>): Bool {
         String? readme = null;
         var total = 0;
         for (path in all) {
@@ -135,6 +135,18 @@ class DocPackage {
         }
         reference.build(root, paths, forRegistry);
         if (reference.problem != "") { return refused(reference.problem); }
+        for (bundle in bundles) {
+            String folder = getFullPath(bundle);
+            if (!fileExists(combine(folder, "language.json"))) { return refused("Expected language.json in a language bundle."); }
+            Set<String>? links = linksUnder(folder, true);
+            if (links == null || links.contains(folder) || links.contains(combine(folder, "language.json"))) {
+                return refused("Cannot check language bundle links or the manifest is a symbolic link.");
+            }
+            List<String> files = [];
+            packageFiles(folder, "", files, links);
+            reference.addBundle(folder, files);
+            if (reference.problem != "") { return refused(reference.problem); }
+        }
         if (reference.pages.length > 0) {
             Map<String, String> modules = componentPages(root, all, api);
             for (name in modules) { reference.pages[name] = modules[name]; }
@@ -392,6 +404,8 @@ export fun projectDoc(args: CliArguments): Int? {
     String? given = args.firstPositional();
     Bool json = args.hasFlag("json");
     Bool forRegistry = args.hasFlag("frogpkg");
+    List<String> bundles = args.getValues("language-bundle");
+    if (bundles.length > 7) { return sayRefused("At most seven additional language bundles."); }
     if (json && forRegistry) { return sayRefused("--frogpkg writes a documentation package. Omit --json."); }
     String? output = args.getValue("output");
     if (!json && output == null && given != null && !isDirectory(getFullPath(given as String))) { return null; }
@@ -427,7 +441,7 @@ export fun projectDoc(args: CliArguments): Int? {
     for (link in links) {
         if (target == link || target.startsWith(link + "/")) { return sayRefused("Cannot write documentation through a symbolic link."); }
     }
-    if (!package.build(root, api as JsonValue, forRegistry, all) || !package.check() || !package.write(target)) { return sayKept(); }
+    if (!package.build(root, api as JsonValue, forRegistry, all, bundles) || !package.check() || !package.write(target)) { return sayKept(); }
     List<String> lines = ["in ${displayPath(target)}",
         "${counted(package.pages.length, "page", "pages")} · ${counted(package.modules, "module", "modules")} · ${counted(package.symbols.length, "symbol", "symbols")} · ${counted(package.examples, "example", "examples")}"];
     for (i in 0..package.pages.length) { lines.add("  ${package.pages[i]}  ${package.titles[i]}"); }
