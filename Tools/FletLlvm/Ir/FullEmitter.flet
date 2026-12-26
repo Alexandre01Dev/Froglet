@@ -7819,6 +7819,62 @@ class FullWriter {
         return this.elementFrom(place, form, kind, stays);
     }
 
+    /// A dense SlotMap of Ints or Floats has no child to release. Use the
+    /// runtime's full handle check before touching either index. As in
+    /// froglet_slots_remove, a moved value keeps its slot and generation.
+    fun removeSlotWord(c: VEntry, handle: String): String {
+        String place = this.op("call ptr @fletllvm_slots_find(i64 ${c.bits}, i32 ${c.type}, i64 ${handle})");
+        String live = this.op("icmp ne ptr ${place}, null");
+        String take = this.freshLabel("slot_take");
+        String move = this.freshLabel("slot_move");
+        String release = this.freshLabel("slot_release");
+        String retire = this.freshLabel("slot_retire");
+        String recycle = this.freshLabel("slot_recycle");
+        String done = this.freshLabel("slot_done");
+        this.line("br i1 ${live}, label %${take}, label %${done}");
+        this.label(take);
+        // FrogletSlotMap: count, values, slot_of_value, slots, free_head.
+        // Each FrogletSlot is a pair of 32-bit words (generation, position).
+        String cell = this.cell(c);
+        String count = this.at(cell, 16);
+        String last = this.op("sub i64 ${this.op("load i64, ptr ${count}${memoryNote(5)}")}, 1");
+        String slots = this.op("load ptr, ptr ${this.at(cell, 48)}");
+        String index = this.op("and i64 ${handle}, 4294967295");
+        String slot = this.op("getelementptr inbounds i64, ptr ${slots}, i64 ${index}");
+        String position = this.at(slot, 4);
+        String old = this.op("load i32, ptr ${position}");
+        String hole = this.op("zext i32 ${old} to i64");
+        this.line("br i1 ${this.op("icmp eq i64 ${hole}, ${last}")}, label %${release}, label %${move}");
+        this.label(move);
+        String values = this.op("load ptr, ptr ${this.at(cell, 32)}");
+        String owners = this.op("load ptr, ptr ${this.at(cell, 40)}");
+        String tail = this.op("getelementptr inbounds i32, ptr ${owners}, i64 ${last}");
+        String moved = this.op("load i32, ptr ${tail}");
+        String owner = this.op("getelementptr inbounds i64, ptr ${slots}, i32 ${moved}");
+        String word = this.op("load i64, ptr ${this.elementAt(values, last, 1)}${memoryNote(7)}");
+        this.line("store i64 ${word}, ptr ${place}${memoryNote(7)}");
+        this.line("store i32 ${moved}, ptr ${this.op("getelementptr inbounds i32, ptr ${owners}, i64 ${hole}")}");
+        this.line("store i32 ${old}, ptr ${this.at(owner, 4)}");
+        this.line("br label %${release}");
+        this.label(release);
+        this.line("store i64 ${last}, ptr ${count}${memoryNote(5)}");
+        this.moveVersion(cell);
+        String generation = this.op("trunc i64 ${this.op("lshr i64 ${handle}, 32")} to i32");
+        this.unlikely(this.op("icmp eq i32 ${generation}, 2147483647"), retire, recycle);
+        this.label(retire);
+        this.line("store i32 -2147483648, ptr ${position}");
+        this.line("br label %${done}");
+        this.label(recycle);
+        String head = this.at(cell, 56);
+        String next = this.op("or i32 ${this.op("load i32, ptr ${head}")}, -2147483648");
+        this.line("store i32 ${this.op("add i32 ${generation}, 1")}, ptr ${slot}");
+        this.line("store i32 ${next}, ptr ${position}");
+        this.line("store i32 ${this.op("trunc i64 ${index} to i32")}, ptr ${head}");
+        this.line("br label %${done}");
+        this.label(done);
+        return live;
+    }
+
     /// Whether the value of `receiver` is given back right after the method called at `ip`, whose result takes its place in
     /// the local it comes from: what the receiver alone holds can then be written in place (fletllvm_vector_add).
     fun givenBack(ip: Int, receiver: VEntry): Bool {
@@ -7921,7 +7977,11 @@ class FullWriter {
             }
             if (name == "remove") {
                 this.pin();
-                this.finish(2, this.boolEntry(this.op("call i1 @fletllvm_slots_remove(${cell}, i64 ${last.bits})")));
+                Bool words = (form == 1 || form == 2) && this.module.directMemoryState &&
+                    this.refs == null && !this.checks() && !meetsOthers(this.module);
+                String removed = if (words) this.removeSlotWord(c, last.bits)
+                    else this.op("call i1 @fletllvm_slots_remove(${cell}, i64 ${last.bits})");
+                this.finish(2, this.boolEntry(removed));
                 return true;
             }
             if (name != "contains" && name != "get") {
