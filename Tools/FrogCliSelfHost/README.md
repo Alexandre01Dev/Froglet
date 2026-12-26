@@ -153,6 +153,15 @@ does not grant permissions. Up to 32 module directories and eight directory
 levels are allowed. The usual 16-file and text limits apply to the entire
 example. Inline `coderun-examples/1` file maps still use simple filenames.
 
+Choose a trusted starting directory. Discovery skips linked subdirectories.
+The runner checks `example.json`, `expected.txt` and `stdin.txt` before
+reading them, including their physical size. Each must be a regular file
+of at most 65,536 UTF-16 code units. An unreadable expectation fails the
+check. Markdown and `coderun-examples.json` documents have a separate
+limit of 4,194,304 units. The path checks and the reads are separate
+operations; do not modify the tree concurrently. Command examples start
+another compiler process and should only be used with trusted projects.
+
 The virtual example gets a fresh empty list from each `std.cli.args()` call.
 `std.cli.eprint` goes to the report's `stderr`, separately from the program
 output matched against `expected.txt`. Neither operation accesses the
