@@ -147,7 +147,6 @@ export class CoreForms {
 
     fun element(document: LoweredDocument, element: CstElement, depth: Int): CoreTerm? {
         CstNode? node = element.node;
-        Map<String, List<CoreTerm>> labels = {};
         if (node == null) {
             WorkbenchToken token = document.tokens[element.tokenIndex];
             if (token.kind != WorkbenchTokenKind.Declared || element.word > 0) {
@@ -155,8 +154,9 @@ export class CoreForms {
             }
             CoreTerm leaf = CoreTerm("token", token.text, token.span);
             if (!this.language.lowerings.containsKey(token.name)) { return leaf; }
-            labels["text"] = [leaf];
-            return this.apply(token.name, labels, token.span);
+            Map<String, List<CoreTerm>> value = {};
+            value["text"] = [leaf];
+            return this.apply(token.name, value, token.span);
         }
         if (depth > 128) { return this.refuse(node.span, "translation exceeds 128 nested nodes"); }
         TextSpan anchor = node.span;
@@ -175,6 +175,7 @@ export class CoreForms {
             }
             return this.refuse(anchor, "no identifiable core operation for '${node.rule}'");
         }
+        Map<String, List<CoreTerm>> labels = {};
         for (child in node.children) {
             String? label = child.label;
             if (label == null) {
@@ -215,6 +216,15 @@ export class CoreForms {
         }
         CoreTerm term = CoreTerm(pattern.name, pattern.text, span);
         for (slot in pattern.slots) {
+            // A capture occupying an entire slot already has its final list. Each label is
+            // consumed once; these values belong to the current node, never to the pattern.
+            if (slot.length == 1 && slot[0].name == "label") {
+                String key = slot[0].text;
+                if (used.contains(key)) { return null; }
+                used.add(key);
+                term.slots.add(labels.get(key) ?? List<CoreTerm>());
+                continue;
+            }
             List<CoreTerm> values = [];
             for (item in slot) {
                 if (item.name == "label") {

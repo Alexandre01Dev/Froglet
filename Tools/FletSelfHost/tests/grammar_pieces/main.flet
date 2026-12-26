@@ -528,6 +528,14 @@ fun checkDirect(root: String, cases: String, report: Report) {
             report.check("deep initializer defers", "true", str(deep.isClean() && coreSyntax(deep, SourceText.from(deep.froglet ?? "", path)) == null));
         }
         if (fields[1] == "sums") {
+            List<String> rows = [];
+            for (i in 0..256) { rows.add("show ${i} + 1"); }
+            LoweredDocument many = lowerDocument(file.language as LanguageDeclaration, SourceText.from(rows.join("\n"), path));
+            compareTree("repeated module capture", many, report);
+            rows.add("show 9223372036854775808");
+            LoweredDocument late = lowerDocument(file.language as LanguageDeclaration, SourceText.from(rows.join("\n"), path));
+            report.check("discard a partial module on late overflow", "true",
+                str(late.isClean() && coreSyntax(late, SourceText.from(late.froglet ?? "", path)) == null));
             LoweredDocument large = lowerDocument(file.language as LanguageDeclaration, SourceText.from("show 9223372036854775808", path));
             SourceText text = SourceText.from(large.froglet ?? "", path);
             report.check("direct overflow defers to the lexer", "true", str(large.isClean() && coreSyntax(large, text) == null && SyntaxTree.parse(text).diagnostics[0].code == "FLET1002"));

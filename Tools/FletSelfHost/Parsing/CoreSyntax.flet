@@ -5,6 +5,7 @@ import Workbench.CoreForms.{CoreForms, CoreTerm};
 import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.TextTools.{isPlainName};
 import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.WorkbenchParser.{CstNode, CstElement};
 import Syntax.SyntaxFacts.{SyntaxFacts};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
@@ -21,11 +22,29 @@ import Host.Chars.{codeUnitsOf};
 /// A grammar's own code can never be treated as an operation merely because its text looks similar.
 export fun coreSyntax(document: LoweredDocument, source: SourceText): SyntaxTree? {
     if (!document.isClean() || document.root == null || document.language.keepsLayout) { return null; }
-    CoreTerm? term = CoreForms(document.language).read(document);
-    if (term == null || term.name != "core.module" || term.slots.length != 1) { return null; }
+    CoreForms forms = CoreForms(document.language);
+    CstNode root = document.root as CstNode;
+    CoreTerm? pattern = forms.pattern(root.rule);
     CoreBuilder builder = CoreBuilder();
     List<StatementSyntax> statements = [];
-    if (!builder.statements(term.slots[0], statements, 0)) { return null; }
+    // A module consisting entirely of one repeated capture can be built one item at a
+    // time. Keep the general expansion for modules with punctuation or composed arguments.
+    var stream = false;
+    if (pattern != null && pattern.name == "core.module" && pattern.slots.length == 1 &&
+        pattern.slots[0].length == 1 && pattern.slots[0][0].name == "label") {
+        String argument = pattern.slots[0][0].text;
+        stream = root.children.all(fun(child: CstElement): Bool => child.label == argument);
+    }
+    if (stream) {
+        for (child in root.children) {
+            CoreTerm? item = forms.element(document, child, 1);
+            if (item == null || !builder.appendStatement(item, statements, 0)) { return null; }
+        }
+    } else {
+        CoreTerm? term = forms.read(document);
+        if (term == null || term.name != "core.module" || term.slots.length != 1) { return null; }
+        if (!builder.statements(term.slots[0], statements, 0)) { return null; }
+    }
     if (builder.at != source.length() || builder.parts.join("") != source.toString()) { return null; }
     SyntaxToken end = SyntaxToken(SyntaxKind.EndOfFileToken, builder.at, "");
     return SyntaxTree.fromLoweredRoot(source, CompilationUnitSyntax(statements, end), []);
@@ -56,15 +75,19 @@ class CoreBuilder {
     fun statements(items: List<CoreTerm>, into: List<StatementSyntax>, depth: Int): Bool {
         if (depth > 64) { return false; }
         for (item in items) {
-            if (item.name == "core.statements") {
-                if (item.slots.length != 1 || !this.statements(item.slots[0], into, depth + 1)) { return false; }
-                continue;
-            }
-            if (into.length > 0) { this.write("\n"); }
-            StatementSyntax? node = this.statement(item, depth);
-            if (node == null) { return false; }
-            into.add(node);
+            if (!this.appendStatement(item, into, depth)) { return false; }
         }
+        return true;
+    }
+
+    fun appendStatement(item: CoreTerm, into: List<StatementSyntax>, depth: Int): Bool {
+        if (item.name == "core.statements") {
+            return item.slots.length == 1 && this.statements(item.slots[0], into, depth + 1);
+        }
+        if (into.length > 0) { this.write("\n"); }
+        StatementSyntax? node = this.statement(item, depth);
+        if (node == null) { return false; }
+        into.add(node);
         return true;
     }
 
