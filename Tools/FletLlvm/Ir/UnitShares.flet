@@ -130,6 +130,7 @@ export fun shareOf(units: FullUnits, which: List<Int>): UnitShare {
                 out.add(facts.cells.get(cell) ?? -1);
                 out.add(if (facts.frameCells.containsKey(cell)) 1 else 0);
             }
+            if (facts.check) { out.add(start - at); }
             out.add(end - start);
             for (ip in start..end) {
                 Int op = ops[ip];
@@ -468,6 +469,7 @@ export class ShareReader {
                 }
             }
             f.entryPoint = module.ops.length;
+            if (facts.check) { facts.checkOffsets[fi] = this.nextShared(); }
             for (ip in 0..this.nextShared()) {
                 module.ops.add(this.nextShared());
                 module.operands.add(this.nextShared());

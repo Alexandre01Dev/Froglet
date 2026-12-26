@@ -1439,7 +1439,7 @@ fun devOptLevel(): String {
 
 /// FROG_CHECK_KINDS=1: the program checks, each time it loads a value whose kind the emitter takes for granted
 /// (Tools/FletLlvm/Ir/Kinds.flet), that it is of that kind, and stops at the first that is not. A test of the emitter.
-fun factsChecked(): Bool {
+export fun factsChecked(): Bool {
     String asked = textVariable("FROG_CHECK_KINDS");
     return asked != "" && asked != "0";
 }

@@ -1204,7 +1204,7 @@ class FullWriter {
         String now = this.op("load i32, ptr ${this.at(cell, 4)}${memoryNote(4)}");
         String wide = this.op("sext i32 ${now} to i64");
         if (still) {
-            this.line("call void @fletllvm_check_still(i64 ${wide}, i64 ${version}, i32 ${this.current})");
+            this.line("call void @fletllvm_check_still(i64 ${wide}, i64 ${version}, i32 ${this.checkIp()})");
             return;
         }
         String same = this.freshLabel("same");
@@ -1221,8 +1221,13 @@ class FullWriter {
     /// With Facts.check, the Int `number`, which the code takes for one never below 0, is looked at.
     fun checkNatural(number: String) {
         if (this.checks()) {
-            this.line("call void @fletllvm_check_natural(i64 ${number}, i32 ${this.current})");
+            this.line("call void @fletllvm_check_natural(i64 ${number}, i32 ${this.checkIp()})");
         }
+    }
+
+    /// Only for Facts.check: the instruction number before a worker share moved this function.
+    fun checkIp(): Int {
+        return this.current + ((this.facts as Facts).checkOffsets.get(this.function) ?? 0);
     }
 
     /// Facts.check.
@@ -1703,7 +1708,7 @@ class FullWriter {
     /// With FL_CHECK, the program tests that a value of tag `tag` is of fact `kind`.
     fun checkFact(tag: String, kind: Int) {
         if (this.checks() && kind != 47) {
-            this.line("call void @fletllvm_check_fact(i64 ${tag}, i32 ${kind % 64 + (if (this.lacking && kind % 64 < 32) 32 else 0)}, i32 ${this.current})");
+            this.line("call void @fletllvm_check_fact(i64 ${tag}, i32 ${kind % 64 + (if (this.lacking && kind % 64 < 32) 32 else 0)}, i32 ${this.checkIp()})");
         }
     }
 
@@ -4029,7 +4034,11 @@ class FullWriter {
             this.checkNatural(y);
             return this.op("${if (op == 20) "udiv" else "urem"} i64 ${x}, ${y}");
         }
-        if (!literal || y == "-1") {
+        // MIN and -1 are both negative. One nonnegative operand rules out overflow, but we still need signed arithmetic.
+        Int side = this.flagAt(this.current);
+        if (side == 1 || side == 2) {
+            this.checkNatural(if (side == 1) x else y);
+        } else if (!literal || y == "-1") {
             String minusOne = this.op("icmp eq i64 ${y}, -1");
             String least = this.op("icmp eq i64 ${x}, -9223372036854775808");
             String wraps = this.op("and i1 ${minusOne}, ${least}");
@@ -9671,7 +9680,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 20 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 21 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");
@@ -9685,6 +9694,7 @@ export class FullUnits {
             Function f = this.module.functions[fi];
             Int start = f.entryPoint;
             Int end = this.ends[fi];
+            if (this.facts.check) { parts.add("check start ${start}"); }
             List<String> locals = [];
             for (slot in f.capturedLocals) {
                 locals.add("${slot}");

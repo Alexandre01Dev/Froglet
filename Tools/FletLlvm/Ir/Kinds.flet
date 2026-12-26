@@ -193,6 +193,7 @@ export class Kinds {
     /// a field set in a constructor, 4 more when it may still have the null it started with, 8 when it does (Constructors);
     /// GetIndex, SetIndex, CreateIndexReference, the iterations, a List's property or method: 1 the list holds whole
     /// values (not bytes); CreateList: 1 it is never part of a cycle; CreateMap: 1 it is never part of a cycle; IsEnumVariant: 1 a value of that enum, whose tag tells its variant; JumpIfFalse: 1 always jumps, 2 never does; CopyValue, CheckType: 1 the value stays as it is.
+    /// Divide, Remainder: 1 only the dividend is known nonnegative, 2 only the divisor (both: naturals).
     var flags: List<Int> = [];
     /// What the operand stack holds at the start of each block that finds something on it, by its first instruction.
     var stacks: Map<Int, List<Int>> = {};
@@ -2623,7 +2624,12 @@ export class Kinds {
             Int x = this.popFact();
             this.escape(x);
             this.escape(y);
-            this.naturals[ip] = op >= 20 && this.isNatural(x) && this.isNatural(y);
+            if (op >= 20) {
+                Bool left = this.isNatural(x);
+                Bool right = this.isNatural(y);
+                this.naturals[ip] = left && right;
+                this.flags[ip] = if (left == right) 0 else if (left) 1 else 2;
+            }
             Int fact = this.factOfArithmetic(op, x, y);
             this.set(ip, fact);
             this.pushFact(fact);
@@ -4301,6 +4307,8 @@ export class Facts {
     var types: List<Int> = [];
     /// Kinds.flags.
     var flags: List<Int> = [];
+    /// Original minus local instruction offset, only for functions moved into a checked worker share.
+    var checkOffsets: Map<Int, Int> = {};
     /// Result of a pure read of a temporary graph, at the literal argument.
     var reductions: Map<Int, Int> = {};
     /// For an instruction that stores into a field, a global, an element, a cell or through an address: the fact

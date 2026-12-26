@@ -32,7 +32,7 @@ import Cli.TestRunner.{runTests, testFilesUnder};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, noteUndone, agentDiagnostics, printAgentReport, withoutRepeats};
 import Cli.NativeNames.{missingFromRuntime};
 import Cli.Places.{placesOf};
-import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey, usesWorkers};
+import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey, usesWorkers, factsChecked};
 import Cli.NativeModule.{nativeModuleOf, entryRefusal};
 import Llvm.Bytecode.Module.{Module, readModule};
 import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
@@ -1395,14 +1395,19 @@ fun nativeModuleChecked(native: Module, mod: BytecodeModule, host: FletHost, chu
     read.grants = native.grants;
     read.places = native.places;
     read.given = native.given;
-    native.directMemoryState = !usesWorkers(native);
+    Bool check = factsChecked();
+    native.directMemoryState = !usesWorkers(native) && !check;
     read.directMemoryState = native.directMemoryState;
-    if (emitFullModule(native, entryFn) != emitFullModule(read, entryFn)) {
+    if (emitFullModule(native, entryFn, false, check) != emitFullModule(read, entryFn, false, check)) {
         cli.eprint("native module check: the whole module's IR differs from the bytecode's");
         return false;
     }
     FullUnits made = FullUnits(native, chunks, entryFn);
     FullUnits written = FullUnits(read, chunks, entryFn);
+    if (check) {
+        made.checkFacts();
+        written.checkFacts();
+    }
     if (made.count() != written.count()) {
         cli.eprint("native module check: ${made.count()} units against ${written.count()} from the bytecode");
         return false;
