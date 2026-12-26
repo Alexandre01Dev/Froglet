@@ -79,9 +79,11 @@ class CoreBuilder {
     }
 
     // A token leaf can also be quoted text from a template. Never splice it as code.
-    fun identifier(leaf: CoreTerm): SyntaxToken? {
-        if (leaf.name != "token" || !isPlainName(leaf.text) ||
-            SyntaxFacts.getKeywordKind(leaf.text) != SyntaxKind.IdentifierToken) { return null; }
+    fun identifier(leaf: CoreTerm, allowOn: Bool = false): SyntaxToken? {
+        if (leaf.name != "token" || !isPlainName(leaf.text)) { return null; }
+        // Only positions read by Parser.matchNameToken reclassify `on` as a name.
+        SyntaxKind kind = SyntaxFacts.getKeywordKind(leaf.text);
+        if (kind != SyntaxKind.IdentifierToken && !(allowOn && kind == SyntaxKind.OnKeyword)) { return null; }
         return this.token(SyntaxKind.IdentifierToken, leaf.text);
     }
 
@@ -176,7 +178,8 @@ class CoreBuilder {
         }
         if (item.name == "core.function" || item.name == "core.asyncFunction") { return this.functionNode(item, depth); }
         if (item.name == "core.evaluate" && item.slots.length == 1 &&
-            (item.slots[0][0].name == "core.call" || item.slots[0][0].name == "core.callMethod" || item.slots[0][0].name == "core.callBase")) {
+            (item.slots[0][0].name == "core.call" || item.slots[0][0].name == "core.new" ||
+             item.slots[0][0].name == "core.callMethod" || item.slots[0][0].name == "core.callBase")) {
             ExpressionSyntax? call = this.expression(item.slots[0][0], depth);
             if (call == null) { return null; }
             this.write(";");
@@ -327,7 +330,7 @@ class CoreBuilder {
             } else {
                 if (part.name != "core.variant") { return null; }
                 if (variants.length > 0) { this.write(",\n"); }
-                SyntaxToken? variant = this.identifier(part.slots[0][0]);
+                SyntaxToken? variant = this.identifier(part.slots[0][0], true);
                 if (variant == null) { return null; }
                 List<TypeReferenceSyntax> payload = [];
                 for (value in part.slots[1]) {
@@ -430,7 +433,7 @@ class CoreBuilder {
             if (part.name != "core.parameter" || part.slots.length != 3 || part.slots[0].length != 1 ||
                 part.slots[1].length > 1 || part.slots[2].length > 1) { return null; }
             if (parameters.length > 0) { this.write(", "); }
-            SyntaxToken? parameter = this.identifier(part.slots[0][0]);
+            SyntaxToken? parameter = this.identifier(part.slots[0][0], true);
             if (parameter == null) { return null; }
             SyntaxToken? colon = null;
             TypeReferenceSyntax? type = null;
@@ -712,7 +715,8 @@ class CoreBuilder {
                 // A bare name in a payload is a binding, even when it names a variant.
                 return null;
             }
-            SyntaxToken? name = this.identifier(term.slots[1][0]);
+            // A nested variant must start with an identifier, but `E.on` still works.
+            SyntaxToken? name = this.identifier(term.slots[1][0], !nested || owner != null);
             if (name == null || name.text == "_") { return null; }
             List<MatchPatternSyntax> payload = [];
             for (part in term.slots[2]) {
@@ -737,7 +741,13 @@ class CoreBuilder {
         if (leaf.text == "true") { value = LiteralExpressionSyntax(this.token(SyntaxKind.TrueKeyword, "true", true)); }
         else if (leaf.text == "false") { value = LiteralExpressionSyntax(this.token(SyntaxKind.FalseKeyword, "false", false)); }
         else if (leaf.text == "null") { value = LiteralExpressionSyntax(this.token(SyntaxKind.NullKeyword, "null")); }
-        else { value = this.integer(leaf); }
+        else if (leaf.text.startsWith("-") || leaf.text.startsWith("+")) {
+            // Both arm and payload patterns keep the sign as a separate unary operator.
+            SyntaxToken sign = if (leaf.text.startsWith("-")) this.token(SyntaxKind.MinusToken, "-") else this.token(SyntaxKind.PlusToken, "+");
+            ExpressionSyntax? number = this.integer(CoreTerm("token", leaf.text.substring(1), leaf.span));
+            if (number == null) { return null; }
+            value = UnaryExpressionSyntax(sign, number);
+        } else { value = this.integer(leaf); }
         return if (value == null) null else MatchLiteralPatternSyntax(value);
     }
 
@@ -814,7 +824,7 @@ class CoreBuilder {
 
     fun namedValue(part: CoreTerm, depth: Int): NamedArgumentSyntax? {
         if (part.slots.length != 2 || part.slots[0].length != 1 || part.slots[1].length != 1) { return null; }
-        SyntaxToken? label = this.identifier(part.slots[0][0]);
+        SyntaxToken? label = this.identifier(part.slots[0][0], part.name == "core.named");
         if (label == null) { return null; }
         SyntaxToken colon = this.token(SyntaxKind.ColonToken, ":");
         this.write(" ");
@@ -922,7 +932,7 @@ class CoreBuilder {
     fun member(receiver: ExpressionSyntax, field: CoreTerm, optional: Bool): MemberAccessExpressionSyntax? {
         if (receiver is ResultPropagationExpressionSyntax) { return null; } // `?.` or `??`
         SyntaxToken dot = if (optional) this.token(SyntaxKind.QuestionDotToken, "?.") else this.token(SyntaxKind.DotToken, ".");
-        SyntaxToken? name = this.identifier(field);
+        SyntaxToken? name = this.identifier(field, true);
         if (name == null) { return null; }
         return MemberAccessExpressionSyntax(receiver, dot, name);
     }
@@ -940,41 +950,42 @@ class CoreBuilder {
             if (method == null) { return null; }
             return this.invocation(method, term.slots[field + 1], depth, null);
         }
-        Bool variant = term.name == "core.makeVariant";
-        if (term.slots.length != (if (variant) 3 else 2)) { return null; }
-        if (term.name == "core.call" && (term.slots[0][0].name == "core.lambda" || term.slots[0][0].name == "core.closure")) {
-            ExpressionSyntax? function = this.expression(term.slots[0][0], depth + 1);
+        CoreTerm callee = term.slots[0][0];
+        if (term.name == "core.makeVariant") {
+            if (term.slots.length != 3 || term.slots[1].length != 1) { return null; }
+            SyntaxToken? owner = this.identifier(callee);
+            if (owner == null) { return null; }
+            MemberAccessExpressionSyntax? access = this.member(NameExpressionSyntax(owner), term.slots[1][0], false);
+            if (access == null) { return null; }
+            if (term.slots[2].length == 0) { return access; }
+            return this.invocation(access, term.slots[2], depth, null);
+        }
+        if (term.slots.length != 2) { return null; }
+        if (term.name == "core.call") {
+            if (callee.name == "token") {
+                SyntaxToken? name = this.identifier(callee);
+                if (name == null || name.text == "await") { return null; }
+                return this.invocation(NameExpressionSyntax(name), term.slots[1], depth, null);
+            }
+            // A postfix target or a parenthesized function value keeps its whole tree before `(`.
+            if (callee.name != "core.lambda" && callee.name != "core.closure" && callee.name != "core.choose" &&
+                callee.name != "core.matchValue" && callee.name != "core.member" && callee.name != "core.memberOrNull" &&
+                callee.name != "core.index" && callee.name != "core.call" && callee.name != "core.callMethod" &&
+                callee.name != "core.callBase") { return null; }
+            ExpressionSyntax? function = this.expression(callee, depth + 1);
             if (function == null) { return null; }
             return this.invocation(function, term.slots[1], depth, null);
         }
-        TypeReferenceSyntax? type = null;
-        SyntaxToken? name = null;
-        if (term.name == "core.new") {
-            type = this.typeNode(term.slots[0][0], depth + 1);
-            if (type == null || type.isNullable() || type.isFunction() || depth + type.pathSegments.length > 64) { return null; }
-            name = type.nameToken;
-        } else {
-            name = this.identifier(term.slots[0][0]);
-        }
-        // `await(x)` parses as a contextual operator, including for a type named await.
-        if (name == null || name.text == "await") { return null; }
-        ExpressionSyntax target = NameExpressionSyntax(name);
+        TypeReferenceSyntax? type = this.typeNode(callee, depth + 1);
+        if (type == null || type.isNullable() || type.isFunction() || depth + type.pathSegments.length > 64) { return null; }
+        // `await(x)` starts an await expression. A dot after `await` keeps it a name.
+        if (type.nameToken.text == "await" && type.pathSegments.length <= 1) { return null; }
+        ExpressionSyntax target = NameExpressionSyntax(type.nameToken);
         // typeNode already emitted these tokens. A qualified call uses a chain of member accesses.
-        if (type != null && type.pathSegments.length > 1) {
-            for (i in 1..type.pathSegments.length) {
-                target = MemberAccessExpressionSyntax(target, type.dotTokens[i - 1], type.pathSegments[i]);
-            }
+        for (i in 1..type.pathSegments.length) {
+            target = MemberAccessExpressionSyntax(target, type.dotTokens[i - 1], type.pathSegments[i]);
         }
-        List<CoreTerm> values = term.slots[1];
-        if (variant) {
-            if (values.length != 1) { return null; }
-            MemberAccessExpressionSyntax? access = this.member(target, values[0], false);
-            if (access == null) { return null; }
-            values = term.slots[2];
-            if (values.length == 0) { return access; }
-            target = access;
-        }
-        return this.invocation(target, values, depth, type);
+        return this.invocation(target, term.slots[1], depth, type);
     }
 
     fun invocation(target: ExpressionSyntax, values: List<CoreTerm>, depth: Int, type: TypeReferenceSyntax?): ExpressionSyntax? {

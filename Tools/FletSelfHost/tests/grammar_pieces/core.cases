@@ -49,6 +49,18 @@ async fun main() { var f: Future<Int> = later(); print(await f); }
 var f: fun(Int): Int = fun(n: Int): Int => n + 1;
 f = fun(n: Int): Int { return -n; };
 print(f(1));
+%%% case calling a returned function and an indexed function
+%%% tree
+%%% call core.module(core.function("factory", result: core.Function(core.Int, result: core.Int), body: core.return(core.lambda(core.parameter("x", core.Int), core.Int, "x"))), core.variable("fs", value: core.list(core.call("factory"))), core.print(core.call(core.call("factory"), 1)), core.print(core.call(core.index("fs", 0), 2)))
+%%% same
+fun factory(): fun(Int): Int { return fun(x: Int): Int => x; }
+var fs = [factory()];
+print(factory()(1)); print(fs[0](2));
+%%% case member as a call target
+%%% tree
+%%% call core.module(core.variable("items", value: core.list(1)), core.evaluate(core.call(core.member("items", "add"), 2)), core.print("items"))
+%%% same
+var items = [1]; items.add(2); print(items);
 %%% case constant, addTo, subtractFrom, multiplyBy, divideBy
 %%% tree
 %%% call core.module(core.constant("a", core.Int, 3), core.constant("c", value: 4), core.variable("b", value: "a"), core.addTo("b", 1), core.subtractFrom("b", 2), core.multiplyBy("b", "c"), core.divideBy("b", 4), core.print("b"))
@@ -107,6 +119,19 @@ for (i in 0..9 step 3) { print(i); }
 %%% same
 match (3) { 1 => { print(1); print(1); }, true => { print(0); }, _ => { print(2); } }
 match ("a\"b") { "a\"b" => { print(1); }, _ => { print(2); } }
+%%% case signed integer patterns in arms and variant payloads
+%%% tree
+%%% call core.module(core.enum("Change", core.variant("Delta", core.Int)), core.match(1, core.arm(core.valuePattern("-1"), core.print(1)), core.arm(core.valuePattern("+1"), core.print(2)), core.arm(core.anyPattern, core.print(3))), core.print(core.matchValue(core.makeVariant("Change", "Delta", 1), core.armValue(core.variantPattern("Change", "Delta", core.valuePattern("-2")), 4), core.armValue(core.anyPattern, 5))))
+%%% same
+enum Change { Delta(Int) }
+match (1) { -1 => { print(1); }, +1 => { print(2); }, _ => { print(3); } }
+print(match (Change.Delta(1)) { Change.Delta(-2) => 4, _ => 5 });
+%%% case contextual variant names in declarations, construction and patterns
+%%% tree
+%%% call core.module(core.enum("Switch", core.variant("on"), core.variant("off")), core.print(core.matchValue(core.makeVariant("Switch", "on"), core.armValue(core.variantPattern("Switch", "on"), 1), core.armValue(core.anyPattern, 0))))
+%%% same
+enum Switch { on, off }
+print(match (Switch.on) { Switch.on => 1, _ => 0 });
 %%% case matchValue, armValue, enum, variant, makeVariant, variantPattern, namePattern
 %%% tree
 %%% call core.module(core.enum("Shape", core.variant("Point"), core.variant("Box", core.Int, core.Int)), core.function("area", core.parameter("s", core.typeNamed("Shape")), core.Int, core.return(core.matchValue("s", core.armValue(core.variantPattern("Shape", "Point"), 0), core.armValue(core.variantPattern("Shape", "Box", core.namePattern("w"), core.namePattern("h")), core.multiply("w", "h"))))), core.print(core.call("area", core.makeVariant("Shape", "Box", 2, 3))), core.print(core.call("area", core.makeVariant("Shape", "Point"))))
