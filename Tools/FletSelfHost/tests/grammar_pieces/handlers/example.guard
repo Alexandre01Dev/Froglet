@@ -1,0 +1,4 @@
+attempt i until 6 by 2
+fail incomplete
+catch problem
+finally done

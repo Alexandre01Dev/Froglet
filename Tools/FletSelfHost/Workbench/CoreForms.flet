@@ -59,6 +59,9 @@ export class CoreForms {
     // (e.g. the implicit return in a definition) has no separate source position.
     var statements: Map<Int, CoreTerm> = {};
     var trackComments: Bool = false;
+    // A direct tree may reuse a captured name. Translation still requires
+    // one occurrence per label so that the inverse is unambiguous.
+    var reuseToken: Bool = false;
     var steps: Int = 0;
 
     init(language: LanguageDeclaration) {
@@ -253,29 +256,35 @@ export class CoreForms {
         return made;
     }
 
+    fun claim(label: String, labels: Map<String, List<CoreTerm>>, used: Set<String>): Bool {
+        if (!used.contains(label)) {
+            used.add(label);
+            return true;
+        }
+        if (!this.reuseToken) { return false; }
+        List<CoreTerm>? items = labels.get(label);
+        return items != null && items.length == 1 && items[0].name == "token";
+    }
+
     fun fill(pattern: CoreTerm, labels: Map<String, List<CoreTerm>>, used: Set<String>, span: TextSpan): CoreTerm? {
         if (pattern.name == "label") {
             List<CoreTerm>? items = labels.get(pattern.text);
-            if (items == null || items.length != 1 || used.contains(pattern.text)) { return null; }
-            used.add(pattern.text);
+            if (items == null || items.length != 1 || !this.claim(pattern.text, labels, used)) { return null; }
             return items[0];
         }
         CoreTerm term = CoreTerm(pattern.name, pattern.text, span);
         for (slot in pattern.slots) {
-            // A capture occupying an entire slot already has its final list. Each label is
-            // consumed once; these values belong to the current node, never to the pattern.
+            // A capture occupying an entire slot already has its final list.
             if (slot.length == 1 && slot[0].name == "label") {
                 String key = slot[0].text;
-                if (used.contains(key)) { return null; }
-                used.add(key);
+                if (!this.claim(key, labels, used)) { return null; }
                 term.slots.add(labels.get(key) ?? List<CoreTerm>());
                 continue;
             }
             List<CoreTerm> values = [];
             for (item in slot) {
                 if (item.name == "label") {
-                    if (used.contains(item.text)) { return null; }
-                    used.add(item.text);
+                    if (!this.claim(item.text, labels, used)) { return null; }
                     for (value in labels.get(item.text) ?? List<CoreTerm>()) { values.add(value); }
                 } else {
                     CoreTerm? inner = this.fill(item, labels, used, span);

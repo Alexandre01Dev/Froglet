@@ -5,6 +5,9 @@ import Workbench.CoreForms.{CoreForms, CoreTerm};
 import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.TextTools.{isPlainName};
 import Workbench.LoweredDocument.{LoweredDocument};
+import Workbench.WorkbenchLowerer.{WorkbenchLowerer};
+import Syntax.SyntaxNodes.{ForStatementSyntax, RangeExpressionSyntax, TryStatementSyntax, CatchClauseSyntax,
+    FinallyClauseSyntax, ThrowStatementSyntax, DeferStatementSyntax};
 import Workbench.WorkbenchParser.{CstNode, CstElement};
 import Syntax.SyntaxFacts.{SyntaxFacts};
 import Syntax.SyntaxKind.{SyntaxKind};
@@ -27,6 +30,7 @@ import Host.Chars.{codeUnitsOf};
 export fun coreSyntax(document: LoweredDocument, source: SourceText): SyntaxTree? {
     if (!document.isClean() || document.root == null || document.language.keepsLayout) { return null; }
     CoreForms forms = CoreForms(document.language);
+    forms.reuseToken = true;
     CstNode root = document.root as CstNode;
     CoreTerm? pattern = forms.pattern(root.rule);
     CoreBuilder builder = CoreBuilder();
@@ -127,7 +131,21 @@ class CoreBuilder {
             this.write(";");
             return ContinueStatementSyntax(keyword);
         }
+        if (item.name == "core.tryCatch" || item.name == "core.tryFinally") { return this.protectedBlock(item, depth); }
         if (item.slots.length == 0 || item.slots[0].length != 1) { return null; }
+        if (item.name == "core.forEach" || item.name == "core.forEntry" || item.name == "core.forRange") {
+            return this.iteration(item, depth);
+        }
+        if ((item.name == "core.throw" || item.name == "core.defer") && item.slots.length == 1) {
+            Bool raising = item.name == "core.throw";
+            SyntaxToken key = if (raising) this.token(SyntaxKind.ThrowKeyword, "throw") else this.token(SyntaxKind.DeferKeyword, "defer");
+            this.write(" ");
+            ExpressionSyntax? value = this.expression(item.slots[0][0], depth);
+            if (value == null) { return null; }
+            this.write(";");
+            if (raising) { return ThrowStatementSyntax(key, value); }
+            return DeferStatementSyntax(key, value);
+        }
         if (item.name == "core.record" || item.name == "core.enum") { return this.typeDeclaration(item, depth); }
         if (item.name == "core.function" || item.name == "core.asyncFunction") { return this.functionNode(item, depth); }
         if (item.name == "core.evaluate" && item.slots.length == 1 && item.slots[0][0].name == "core.call") {
@@ -366,6 +384,93 @@ class CoreBuilder {
         return IfStatementSyntax(keyword, test, body, otherwise, other);
     }
 
+    fun protectedBlock(item: CoreTerm, depth: Int): TryStatementSyntax? {
+        Bool catches = item.name == "core.tryCatch";
+        if (item.slots.length != (if (catches) 4 else 2)) { return null; }
+        SyntaxToken keyword = this.token(SyntaxKind.TryKeyword, "try");
+        this.write(" ");
+        BlockStatementSyntax? body = this.block(item.slots[0], depth);
+        if (body == null) { return null; }
+        List<CatchClauseSyntax> clauses = [];
+        if (catches) {
+            if (item.slots[1].length != 1) { return null; }
+            this.write(" ");
+            SyntaxToken handler = this.token(SyntaxKind.CatchKeyword, "catch");
+            this.write(" ");
+            SyntaxToken open = this.token(SyntaxKind.OpenParenthesisToken, "(");
+            SyntaxToken? name = this.identifier(item.slots[1][0]);
+            if (name == null) { return null; }
+            SyntaxToken close = this.token(SyntaxKind.CloseParenthesisToken, ")");
+            this.write(" ");
+            BlockStatementSyntax? recovery = this.block(item.slots[2], depth);
+            if (recovery == null) { return null; }
+            clauses.add(CatchClauseSyntax(handler, open, ParameterSyntax(name), close, recovery));
+        }
+        FinallyClauseSyntax? cleanup = null;
+        List<CoreTerm> last = item.slots[item.slots.length - 1];
+        if (!catches || last.length > 0) {
+            this.write(" ");
+            SyntaxToken end = this.token(SyntaxKind.FinallyKeyword, "finally");
+            this.write(" ");
+            BlockStatementSyntax? finalBody = this.block(last, depth);
+            if (finalBody == null) { return null; }
+            cleanup = FinallyClauseSyntax(end, finalBody);
+        }
+        return TryStatementSyntax(keyword, body, clauses, cleanup);
+    }
+
+    fun iteration(item: CoreTerm, depth: Int): ForStatementSyntax? {
+        Bool pair = item.name == "core.forEntry";
+        Bool range = item.name == "core.forRange";
+        Int index = if (pair) 2 else 1;
+        if (item.slots.length != (if (range) 5 else index + 2) || item.slots[index].length != 1) { return null; }
+        SyntaxToken keyword = this.token(SyntaxKind.ForKeyword, "for");
+        this.write(" ");
+        SyntaxToken open = this.token(SyntaxKind.OpenParenthesisToken, "(");
+        SyntaxToken? name = this.identifier(item.slots[0][0]);
+        if (name == null) { return null; }
+        List<SyntaxToken> commas = [];
+        List<SyntaxToken> names = [];
+        if (pair) {
+            if (item.slots[1].length != 1) { return null; }
+            commas.add(this.token(SyntaxKind.CommaToken, ","));
+            this.write(" ");
+            SyntaxToken? second = this.identifier(item.slots[1][0]);
+            if (second == null) { return null; }
+            names.add(second);
+        }
+        this.write(" ");
+        SyntaxToken inside = this.token(SyntaxKind.InKeyword, "in");
+        this.write(" ");
+        ExpressionSyntax? first = this.expression(item.slots[index][0], depth);
+        if (first == null) { return null; }
+        ExpressionSyntax collection = first;
+        if (range) {
+            if (item.slots[2].length != 1 || item.slots[3].length > 1) { return null; }
+            SyntaxToken dots = this.token(SyntaxKind.DotDotToken, "..");
+            CoreTerm limit = item.slots[2][0];
+            // Before the word `step`, contextual prefix operators may consume it.
+            if (item.slots[3].length > 0 && limit.name == "token" && (limit.text == "move" || limit.text == "await")) { return null; }
+            ExpressionSyntax? end = this.expression(limit, depth);
+            if (end == null) { return null; }
+            SyntaxToken? stepWord = null;
+            ExpressionSyntax? increment = null;
+            if (item.slots[3].length == 1) {
+                this.write(" ");
+                stepWord = this.token(SyntaxKind.IdentifierToken, "step");
+                this.write(" ");
+                increment = this.expression(item.slots[3][0], depth);
+                if (increment == null) { return null; }
+            }
+            collection = RangeExpressionSyntax(first, dots, end, stepWord, increment);
+        }
+        SyntaxToken close = this.token(SyntaxKind.CloseParenthesisToken, ")");
+        this.write(" ");
+        BlockStatementSyntax? body = this.block(item.slots[item.slots.length - 1], depth);
+        if (body == null) { return null; }
+        return ForStatementSyntax(keyword, open, name, inside, collection, close, body, null, commas, names);
+    }
+
     fun integer(leaf: CoreTerm): ExpressionSyntax? {
         // Longer literals can overflow. Leave those, signs, units, bases and separators to Lexer.
         if (leaf.name != "token" || leaf.text.length == 0 || leaf.text.length > 18) { return null; }
@@ -498,6 +603,28 @@ class CoreBuilder {
             return null;
         }
         if (term.slots[0].length != 1) { return null; }
+        if (term.name == "core.text" && term.slots.length == 1 && term.slots[0][0].name == "token") {
+            String value = term.slots[0][0].text;
+            String quoted = "\"" + WorkbenchLowerer.escaped(value) + "\"";
+            return LiteralExpressionSyntax(this.token(SyntaxKind.StringToken, quoted, value));
+        }
+        if (term.name == "core.error" || term.name == "core.succeed" || term.name == "core.fail" || term.name == "core.textOf") {
+            if (term.slots.length != (if (term.name == "core.error") 2 else 1)) { return null; }
+            String name = match (term.name) {
+                "core.error" => "Error", "core.succeed" => "Ok", "core.fail" => "Err", _ => "str"
+            };
+            NameExpressionSyntax target = NameExpressionSyntax(this.token(SyntaxKind.IdentifierToken, name));
+            SyntaxToken open = this.token(SyntaxKind.OpenParenthesisToken, "(");
+            List<ExpressionSyntax> args = [];
+            for (slot in term.slots) {
+                if (slot.length != 1) { return null; }
+                if (args.length > 0) { this.write(", "); }
+                ExpressionSyntax? value = this.expression(slot[0], depth + 1);
+                if (value == null) { return null; }
+                args.add(value);
+            }
+            return CallExpressionSyntax(target, open, args, this.token(SyntaxKind.CloseParenthesisToken, ")"));
+        }
         if (term.name == "core.call" || term.name == "core.new" || term.name == "core.makeVariant") {
             return this.callNode(term, depth);
         }
