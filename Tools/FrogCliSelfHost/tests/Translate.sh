@@ -178,6 +178,46 @@ for source in example notes; do
 done
 sed 's/body:Step+ DEDENT/body:Step+/' steps.fgram > open.fgram
 refuse FLW1202 'example.count:4:1' example.count --to open.fgram
+# Two consecutive dedents, a non-BMP character and a comment after both blocks.
+cat > deep.count <<'COUNT'
+let n = 1;
+if n > 0 {
+    if n > 0 {
+        # Inside 🐸
+        show n;
+    }
+}
+# Outside
+show 42;
+COUNT
+"$frog" translate deep.count --to steps.fgram > deep.steps
+"$frog" translate deep.count --to steps.fgram --map > deep.json
+"$frog" translate deep.steps --to count.fgram > deep-back.count
+"$frog" translate deep-back.count --to steps.fgram > deep-back.steps
+cmp deep.steps deep-back.steps
+python3 - <<'PY'
+import json, pathlib
+text = pathlib.Path("deep.steps").read_text()
+assert "        # Inside 🐸\n        show n\n# Outside\nshow 42" in text, text
+src = pathlib.Path("deep.count").read_text().encode("utf-16-le")
+dst = text.encode("utf-16-le")
+at = 0
+seen = []
+for seg in json.loads(pathlib.Path("deep.json").read_text())["segments"]:
+    assert 2 * seg["generatedStart"] == at
+    start = 2 * seg["sourceStart"]
+    end = start + 2 * seg["sourceLength"]
+    assert 0 <= start <= end <= len(src)
+    stop = at + 2 * seg["generatedLength"]
+    if seg["verbatim"]:
+        assert src[start:end] == dst[at:stop]
+        seen.append(dst[at:stop].decode("utf-16-le"))
+    at = stop
+assert at == len(dst) and "42" in seen, seen
+PY
+cp steps.fgram explicit.fgram
+echo 'lower { INDENT = "{" }' >> explicit.fgram
+refuse FLW1202 'example.count:4:1' example.count --to explicit.fgram
 for file in annotated.march annotated.count; do
     "$frog" lower "$file" > translated.txt
     cmp notes.txt translated.txt
