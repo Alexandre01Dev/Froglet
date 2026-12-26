@@ -3,6 +3,7 @@
 // as atoms. The C# atom records (NumberAtom, ColorAtom, StringAtom, KeywordAtom, FunctionAtom, RawAtom) are one
 // class with a `kind`. Same diagnostics (LF1102, LF1103, LF1104, LF1110, LF1111, LF1117) and messages as the C#.
 import Text.TextSpan.{TextSpan};
+import Host.Numbers.{isFinite};
 import Moss.MossText.{MossDiagnosticBag, MossColor, suggestBest, cssNumber, cssStringSerialize, parseHexColor, colorFromHsl, roundAway, isWhole};
 import Moss.MossSyntax.{MossValueNode, NumberNode, HexColorNode, StringNode, IdentifierNode, FunctionNode, ParenthesizedNode, NegateNode, BinaryNode, ValueSequenceNode, ValueListNode, DeclarationNode};
 
@@ -406,6 +407,19 @@ export class MossValueExpander {
         return null;
     }
 
+    fun computed(value: Float, unit: String, span: TextSpan): MossAtom? {
+        if (!isFinite(value)) {
+            this.diagnostics.report("LF1117", span, "calculation is outside the finite number range", "use smaller operands");
+            return null;
+        }
+        return numberAtom(value, unit, span);
+    }
+
+    fun computedTerm(value: Float, unit: String, span: TextSpan): MathTerm? {
+        MossAtom? number = this.computed(value, unit, span);
+        return if (number == null) null else mathOf(number);
+    }
+
     fun evaluateBinary(binary: BinaryNode): MossAtom? {
         MossAtom? leftAtom = this.expandSingle(binary.left);
         MossAtom? rightAtom = this.expandSingle(binary.right);
@@ -427,7 +441,7 @@ export class MossValueExpander {
                 return null;
             }
             Float sum = if (symbol == "+") left.number + right.number else left.number - right.number;
-            return numberAtom(sum, left.unit, binary.span);
+            return this.computed(sum, left.unit, binary.span);
         }
         if (symbol == "*") {
             if (!left.isUnitless() && !right.isUnitless()) {
@@ -435,17 +449,17 @@ export class MossValueExpander {
                 return null;
             }
             String unit = if (left.isUnitless()) right.unit else left.unit;
-            return numberAtom(left.number * right.number, unit, binary.span);
+            return this.computed(left.number * right.number, unit, binary.span);
         }
         if (right.number == 0.0) {
             this.diagnostics.report("LF1117", binary.right.span, "division by zero", "divide by a non-zero number");
             return null;
         }
         if (right.isUnitless()) {
-            return numberAtom(left.number / right.number, left.unit, binary.span);
+            return this.computed(left.number / right.number, left.unit, binary.span);
         }
         if (left.unit == right.unit) {
-            return numberAtom(left.number / right.number, "", binary.span);
+            return this.computed(left.number / right.number, "", binary.span);
         }
         this.reportUnitMismatch(binary, left, right, symbol, "divide by a plain number, for example `${left.text()} / 2`");
         return null;
@@ -687,7 +701,7 @@ export class MossValueExpander {
             MossAtom b = rightNumber as MossAtom;
             if ((symbol == "+" || symbol == "-") && a.unit == b.unit) {
                 Float sum = if (symbol == "+") a.number + b.number else a.number - b.number;
-                return mathOf(numberAtom(sum, a.unit, binary.span));
+                return this.computedTerm(sum, a.unit, binary.span);
             }
             if ((symbol == "+" || symbol == "-") && (a.isUnitless() || b.isUnitless())) {
                 this.reportUnitMismatch(binary, a, b, symbol, "a plain number cannot be added to a length; give " + "both sides a unit (units may differ inside calc())");
@@ -695,17 +709,17 @@ export class MossValueExpander {
             }
             if (symbol == "*" && (a.isUnitless() || b.isUnitless())) {
                 String unit = if (a.isUnitless()) b.unit else a.unit;
-                return mathOf(numberAtom(a.number * b.number, unit, binary.span));
+                return this.computedTerm(a.number * b.number, unit, binary.span);
             }
             if (symbol == "*") {
                 this.reportUnitMismatch(binary, a, b, symbol, "multiply by a plain number, for example `${a.text()} * 2`");
                 return null;
             }
             if (symbol == "/" && b.isUnitless()) {
-                return mathOf(numberAtom(a.number / b.number, a.unit, binary.span));
+                return this.computedTerm(a.number / b.number, a.unit, binary.span);
             }
             if (symbol == "/" && a.unit == b.unit) {
-                return mathOf(numberAtom(a.number / b.number, "", binary.span));
+                return this.computedTerm(a.number / b.number, "", binary.span);
             }
             if (symbol == "/") {
                 this.reportUnitMismatch(binary, a, b, symbol, "divide by a plain number, for example `${a.text()} / 2`");
@@ -757,6 +771,10 @@ export class MossValueExpander {
             }
             if (!known || n[1].unit != "%" || n[2].unit != "%") {
                 this.diagnostics.report("LF1102", function.span, "`hsl()` takes a hue in degrees and a saturation and lightness in percent", "write ${usage}");
+                return null;
+            }
+            if (!isFinite(hue)) {
+                this.diagnostics.report("LF1117", h.span, "angle is outside the finite number range", "use a smaller angle");
                 return null;
             }
             return colorAtom(colorFromHsl(hue, n[1].number / 100.0, n[2].number / 100.0, alpha), function.span);

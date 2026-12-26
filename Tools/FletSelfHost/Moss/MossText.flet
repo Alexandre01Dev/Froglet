@@ -5,6 +5,7 @@
 // the C# frog's.
 import Text.TextSpan.{TextSpan};
 import Host.Ordinal.{compareOrdinal};
+import Host.Numbers.{isFinite};
 import Host.Chars.{codeUnitsOf};
 
 /// One diagnostic of a .moss file (LfDiagnostic): code, message, the help the C# keeps apart, and where it is.
@@ -165,8 +166,47 @@ fun scaledTenThousandths(value: Float): Int {
     return 0 - Int(0.0 - scaled + 0.5);
 }
 
+// Scaling a large finite Float by 10000 can overflow Int or even Float.
+// Above 2^53 every binary64 value is an integer. Divide by two exactly until
+// the significand fits, then restore the powers of two in base 10^9.
+fun largeCssNumber(value: Float): String {
+    if (!isFinite(value)) { throw Error("MossNumber", "Expected a finite CSS number."); }
+    Float magnitude = if (value < 0.0) 0.0 - value else value;
+    String sign = if (value < 0.0) "-" else "";
+    var shifts = 0;
+    while (magnitude >= 9007199254740992.0) {
+        magnitude = magnitude * 0.5;
+        shifts += 1;
+    }
+    Int whole = Int(magnitude);
+    if (shifts == 0) {
+        Float fraction = magnitude - Float(whole);
+        return sign + str(whole) + (if (fraction == 0.0) "" else cssNumber(fraction).substring(1));
+    }
+    List<Int> parts = [whole % 1000000000, whole / 1000000000];
+    while (shifts > 0) {
+        var factor = 1;
+        for (i in 0..min(shifts, 29)) { factor *= 2; }
+        shifts -= 29;
+        var carry = 0;
+        for (i in 0..parts.length) {
+            Int product = parts[i] * factor + carry;
+            parts[i] = product % 1000000000;
+            carry = product / 1000000000;
+        }
+        if (carry != 0) { parts.add(carry); }
+    }
+    String text = sign + str(parts.pop());
+    while (parts.length > 0) {
+        String digits = str(parts.pop());
+        text += "0".repeat(9 - digits.length) + digits;
+    }
+    return text;
+}
+
 /// CssNumber.Format: rounded to four decimals, written "0.####" (no exponent, no trailing zero), zero as "0".
 export fun cssNumber(value: Float): String {
+    if (value >= 922337203685477.5 || value <= -922337203685477.5) { return largeCssNumber(value); }
     Int scaled = scaledTenThousandths(value);
     if (scaled == 0) {
         return "0";

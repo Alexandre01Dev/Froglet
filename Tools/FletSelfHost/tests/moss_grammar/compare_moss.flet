@@ -11,7 +11,8 @@ import Moss.MossReader.{readMossGrammar};
 import Moss.MossResolver.{mossResolve};
 import Moss.MossCss.{mossCss};
 import Moss.MossSyntax.{MossFile};
-import Moss.MossText.{MossDiagnosticBag, MossDiagnostic};
+import Moss.MossText.{MossDiagnosticBag, MossDiagnostic, cssNumber};
+import Host.Numbers.{tryParseFloat};
 import Workbench.Catalog.{localGrammar, GrammarFile};
 import Workbench.CompiledGrammar.{CompiledGrammar};
 import Workbench.Declaration.{LanguageDeclaration};
@@ -210,6 +211,16 @@ fun editor(language: LanguageDeclaration) {
 
 fun numericRange(proof: Proof) {
     String edge = "1797693134862315";
+    for (digits in ["922337203685477.5", "-1000000000000000.125", "9007199254740992",
+                    "-18446744073709551616", "1267650600228229401496703205376"]) {
+        String css = cssNumber(tryParseFloat(digits) as Float);
+        if (css != digits) { throw Error("CSS", "expected " + digits + ", got " + css); }
+    }
+    Float largest = tryParseFloat(edge + "7" + "0".repeat(292)) as Float;
+    String decimal = cssNumber(largest);
+    if (decimal.length != 309 || !decimal.startsWith(edge) || tryParseFloat(decimal) != largest) {
+        throw Error("CSS", "largest finite number did not round trip");
+    }
     for (number in ["9".repeat(310) + "px", "-" + "9".repeat(310) + "%", "9".repeat(309),
                     edge + "9" + "0".repeat(292) + "em", "0".repeat(400) + "2" + "0".repeat(308) + ".0s"]) {
         proof.compare(SourceText.from("style x { width: " + number + " }", "overflow.moss"), "LF1006", false);

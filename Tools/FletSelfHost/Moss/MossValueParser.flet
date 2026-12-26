@@ -8,6 +8,7 @@ import Moss.MossText.{MossDiagnosticBag, cssNumber, lengthCss, isLengthUnit, isW
 import Moss.MossValues.{MossAtom, MossAtomList, atomsText, wordAtom};
 import Moss.MossRegistry.{MossProperty, MossRegistry};
 import Host.Chars.{codeUnitsOf, isLetter, isLetterOrDigit};
+import Host.Numbers.{isFinite};
 
 /// A length (Length): a number and its unit ("px", "%", "em", "rem", "vw", "vh", "ch", "fr"), or "auto".
 export class MossLength {
@@ -500,7 +501,7 @@ fun parseGradient(function: MossAtom, diagnostics: MossDiagnosticBag): MossValue
     }
     MossAtom angleAtom = function.arguments[0][0];
     Float? degrees = angleDegrees(angleAtom);
-    if (degrees == null) {
+    if (degrees == null || !isFinite(degrees)) {
         return wrongType(diagnostics, angleAtom.span, "gradient angle", angleAtom.text(), "use deg, rad or turn");
     }
     List<String> parts = [cssNumber(degrees as Float) + "deg"];
@@ -653,7 +654,8 @@ fun durationMs(atom: MossAtom): Float? {
         return atom.number;
     }
     if (atom.unit == "s") {
-        return atom.number * 1000.0;
+        Float milliseconds = atom.number * 1000.0;
+        return if (isFinite(milliseconds)) milliseconds else null;
     }
     return null;
 }
