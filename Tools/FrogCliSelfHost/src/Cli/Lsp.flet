@@ -12,7 +12,7 @@ import Host.InputLog.{Observation, observeInto};
 import Foreign.ForeignModel.{announcedLanguages, ForeignLanguage, ForeignModule};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignUnitSource};
 import Cli.LspForeign.{KeptForeignUnits, stillObserved};
-import Host.FileSystem.{currentDirectory, combine, endsWithIgnoreCase, getDirectoryName, getFileName, getFullPath};
+import Host.FileSystem.{currentDirectory, combine, endsWithIgnoreCase, getDirectoryName, getFileName, getFullPath, getRootLength, isDirectorySeparator};
 import Hosting.FletHost.{FletHost, LanguageFinder};
 import ProjectSystem.FletModularity.{extensionOf};
 import Diagnostics.Diagnostic.{Diagnostic};
@@ -869,6 +869,8 @@ export class LspServer {
                 }
                 this.requestConfiguration();
                 this.markAllDirty();
+            } else if (method == "workspace/didChangeWorkspaceFolders") {
+                this.changeFolders(member(params, "event"));
             } else if (method == "workspace/didChangeWatchedFiles") {
                 this.workspace.forgetProjectFiles();
                 var isColoured = false;
@@ -897,6 +899,44 @@ export class LspServer {
 
     // ---- lifecycle and settings ----
 
+    // Virtual documents have a synthetic path for diagnostics. Never use that
+    // path as a workspace root for kernel authorization.
+    fun folderPath(uri: String): String {
+        if (!uri.toLower().startsWith("file://") || uri.length <= 7) { return ""; }
+        String path = getFullPath(uriToPath(uri));
+        Int end = path.length;
+        Int root = getRootLength(path);
+        while (end > root && isDirectorySeparator(path.substring(end - 1, 1))) { end -= 1; }
+        return path.substring(0, end);
+    }
+
+    fun changeFolders(change: JsonValue?) {
+        // EditorMachine shares this list. Apply the whole change before any
+        // analysis or language discovery can inspect the new permissions.
+        var changed = false;
+        for (folder in arrayMember(change, "removed")) {
+            String path = this.folderPath(stringMember(folder, "uri") ?? "");
+            Int index = this.roots.indexOf(path);
+            if (index >= 0) {
+                this.roots.removeAt(index);
+                changed = true;
+            }
+        }
+        for (folder in arrayMember(change, "added")) {
+            String path = this.folderPath(stringMember(folder, "uri") ?? "");
+            if (path != "" && !this.roots.contains(path)) {
+                this.roots.add(path);
+                changed = true;
+            }
+        }
+        if (!changed) { return; }
+        this.toFollow = this.roots[:];
+        this.workspace.startTurn();
+        this.languagesChanged();
+        for (uri in this.documents) { this.markStale(this.documents[uri]); }
+        this.refreshColours();
+    }
+
     fun initialize(params: JsonValue?): String {
         this.initialized = true;
         this.supportsConfiguration = boolMember(memberAt(params, ["capabilities", "workspace"]), "configuration") ?? false;
@@ -906,11 +946,13 @@ export class LspServer {
         this.showsRelated = boolMember(memberAt(params, ["capabilities", "textDocument", "publishDiagnostics"]), "relatedInformation") ?? false;
         JsonValue? completionItem = memberAt(params, ["capabilities", "textDocument", "completion", "completionItem"]);
         for (folder in arrayMember(params, "workspaceFolders")) {
-            this.roots.add(this.pathOf(stringMember(folder, "uri") ?? ""));
+            String path = this.folderPath(stringMember(folder, "uri") ?? "");
+            if (path != "" && !this.roots.contains(path)) { this.roots.add(path); }
         }
         String? root = stringMember(params, "rootUri");
-        if (this.roots.length == 0 && root != null) {
-            this.roots.add(this.pathOf(root));
+        if (arrayMember(params, "workspaceFolders").length == 0 && root != null) {
+            String path = this.folderPath(root);
+            if (path != "") { this.roots.add(path); }
         }
         EditorMachine machine = EditorMachine();
         machine.roots = this.roots;
@@ -939,7 +981,7 @@ export class LspServer {
             jsonField("renameProvider", jsonObject([boolField("prepareProvider", true)])),
             jsonField("codeActionProvider", jsonObject([jsonField("codeActionKinds", "[\"quickfix\"]"), boolField("resolveProvider", false)])),
             jsonField("experimental", jsonObject([boolField("frogletContractAccess", true), boolField("frogletLanguages", true), boolField("frogletDocumentLanguage", true)])),
-            jsonField("workspace", jsonObject([jsonField("workspaceFolders", jsonObject([boolField("supported", true)]))]))
+            jsonField("workspace", jsonObject([jsonField("workspaceFolders", jsonObject([boolField("supported", true), boolField("changeNotifications", true)]))]))
         ];
         String info = jsonObject([stringField("name", "frog"), stringField("version", lspServerVersion())]);
         return jsonObject([jsonField("capabilities", jsonObject(capabilities)), jsonField("serverInfo", info)]);
