@@ -1,8 +1,9 @@
 // In code, `<` may compare two values (`n <limit`) or open a type argument (`List<Node>`).
-// Leave `)` out: a tag may follow the condition in `{if (ready) <b/>}`.
+// A tag may follow `)` in `{if (ready) <b/>}`. Its name must lead into tag syntax:
+// `f(x)<limit;` and `f(x)<ui.limit}` instead continue the expression.
 needs IDENT, GENERATED_NAME, NUMBER, UNIT_NUMBER, PERCENTAGE, STRING, STRING_END
 
 tokens {
-    token ELEMENT_OPEN = /<[a-z][A-Za-z0-9_:-]*/ not after IDENT, GENERATED_NAME, NUMBER, UNIT_NUMBER, PERCENTAGE, STRING, STRING_END, "]", "}", "true", "false", "null", "this", "super", ">", "?" as type push element
-    token COMPONENT_OPEN = /<([A-Z][A-Za-z0-9_]*|[a-z][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*)(\.[A-Za-z_][A-Za-z0-9_]*)*/ not after IDENT, GENERATED_NAME, NUMBER, UNIT_NUMBER, PERCENTAGE, STRING, STRING_END, "]", "}", "true", "false", "null", "this", "super", ">", "?" as class push component
+    token ELEMENT_OPEN = /<[a-z][A-Za-z0-9_:-]*/ not before /[^\s\/>]/ not after IDENT, GENERATED_NAME, NUMBER, UNIT_NUMBER, PERCENTAGE, STRING, STRING_END, "]", "}", "true", "false", "null", "this", "super", ">", "?" as type push element
+    token COMPONENT_OPEN = /<([A-Z][A-Za-z0-9_]*|[a-z][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*)(\.[A-Za-z_][A-Za-z0-9_]*)*/ not before /[^\s\/>]/ not after IDENT, GENERATED_NAME, NUMBER, UNIT_NUMBER, PERCENTAGE, STRING, STRING_END, "]", "}", "true", "false", "null", "this", "super", ">", "?" as class push component
 }

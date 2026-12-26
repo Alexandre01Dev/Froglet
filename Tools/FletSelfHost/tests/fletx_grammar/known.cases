@@ -1,7 +1,7 @@
 Texts that they do not read alike, and why. `R` the grammar refuses what the parser accepts, `A` the grammar accepts what the parser
 refuses, `T` two trees. "Compiles": the program works today, so the grammar has to follow before it replaces the lexer.
-==== R compiles: after `)` a tag may also start the body of a markup `if` or `for`
-const a = f(x)<limit;
+==== R compiles: whitespace after a name can still introduce attributes in a markup body
+const a = f(x)<limit + 1;
 ==== R compiles: a line break before an operator, in what an if shows (the lexer drops the line breaks there)
 const a = <p>{if (ready) first
     + second}</p>
