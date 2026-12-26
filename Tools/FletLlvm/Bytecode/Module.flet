@@ -440,6 +440,8 @@ export class Module {
     var checkedVectorAdds: Bool = false;
     /// The standalone target passes and returns FrogletValue as two 64-bit words.
     var directByteReads: Bool = false;
+    /// Short text with inline Latin-1 or UTF-16 units and byte-sized list slots.
+    var directUtf8: Bool = false;
     /// By instruction, what the compiler says of a value it could not type (Bytecode.Instruction.given); empty for a module
     /// read from a file.
     var given: Map<Int, Int> = {};

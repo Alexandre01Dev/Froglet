@@ -25,6 +25,7 @@ import Ir.Frames.{factsOf};
 import Ir.Handlers.{keepCaught};
 import Ir.PairedProducts.{pairedCoefficient, productAxes, emitProducts};
 import Ir.IntegerExtrema.{emitIntegerExtreme};
+import Ir.Utf8Bytes.{emitUtf8Bytes};
 
 class StringPool {
     var literals: List<String> = [];
@@ -827,6 +828,7 @@ class FullWriter {
     var calledDirect: Map<Int, Bool> = {};
     var readsMemoryState: Bool = false;
     var hasByteList: Bool = false;
+    var hasUtf8Encoder: Bool = false;
     // Only the whole module can rule out a memory observer in another function.
     var compactExtrema: Bool = false;
     var emittedIntMin: Bool = false;
@@ -10250,6 +10252,10 @@ class FullWriter {
         String number = this.tableRef("n", native);
         String symbol = if (name == "std.print") this.printSymbol(argc) else this.nativeSymbol(name);
         String call = "call void @${symbol}(ptr %mod, i32 ${number}, ptr ${this.slotOr(argc)}, i32 ${argc}, ptr %tmp, ptr %status)";
+        if (name == "std.toUtf8" && argc == 1 && kind == 5 && this.module.directUtf8 && this.flagAt(this.current) == 2) {
+            this.finish(1, this.encodedList(call));
+            return;
+        }
         if (name == "std.fs.readBytes" && argc == 1 && kind == 5 && this.flagAt(this.current) == 2 &&
                 this.module.directByteReads && this.module.grants == null && this.module.directMemoryState &&
                 this.refs == null && !this.checks() && !this.unchecked && !this.limitedBody && this.entryAt(0).kind == 6) {
@@ -10297,6 +10303,48 @@ class FullWriter {
         this.line("br label %${join}");
         this.label(join);
         return this.merge(kind, 5, [picked, other], [fast, slowEnd]);
+    }
+
+    /// An isolated encoding site would ordinarily pack the native result
+    /// into List<Int>. Retain both allocations on all constrained runs.
+    fun encodedList(call: String): VEntry {
+        VEntry text = this.entryAt(0);
+        if (text.kind != 6 || !this.module.directMemoryState || this.refs != null || this.checks() ||
+                this.limitedBody || this.unchecked || this.module.externs.length != 0 || meetsOthers(this.module)) {
+            VEntry plain = this.asHeld(call, 69);
+            return this.entry(5, 5, plain.bits, "5");
+        }
+        this.byteDefinition();
+        if (!this.hasUtf8Encoder) {
+            emitUtf8Bytes(this.extraGlobals);
+            this.hasUtf8Encoder = true;
+        }
+        String old = this.freshLabel("encode_ints");
+        String measure = this.freshLabel("encode_size");
+        String fill = this.freshLabel("encode_bytes");
+        String done = this.freshLabel("encode_done");
+        this.unlikely(this.needsAllocations(), old, measure);
+        this.label(measure);
+        VEntry length = this.result("call void @fletllvm_property_utf8Length(ptr %mod, ptr %s0, i32 0, ptr %tmp, ptr %status)", 2);
+        this.likely(this.op("icmp ule i64 ${length.bits}, 2147483599"), fill, old);
+        this.label(fill);
+        // Form 3 reserves one byte per slot, with no references. Install
+        // the UInt8 descriptor before writing or publishing any element.
+        String bits = this.op("call i64 @fletllvm_new_list(ptr %mod, i32 3, i64 ${length.bits}, ptr %status)");
+        this.checkStatus(false);
+        String cell = this.op("inttoptr i64 ${bits} to ptr");
+        this.line("store ptr @fl.bytes.def, ptr ${this.at(cell, 32)}");
+        String data = this.op("load ptr, ptr ${this.at(cell, 24)}${memoryNote(6)}");
+        this.line("call void @fl.encode.utf8(ptr ${data}, ptr ${this.cell(text)}, i64 ${length.bits})");
+        String fast = this.block;
+        this.line("br label %${done}");
+        this.label(old);
+        VEntry normal = this.asHeld(call, 69);
+        String slow = this.block;
+        this.line("br label %${done}");
+        this.label(done);
+        String joined = this.op("phi i64 [ ${bits}, %${fast} ], [ ${normal.bits}, %${slow} ]");
+        return this.entry(5, 5, joined, "5");
     }
 
     /// Preserve the native file reader's compact result when every write through
@@ -12350,7 +12398,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 33 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 35 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");
