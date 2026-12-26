@@ -184,7 +184,10 @@ A standalone project may select an edition, platforms, `include std`, restrictio
 a literal `blackbox` block or `startup = "main.flet"`. A successful VM run with
 `expectCodes` can document compiler warnings. Its `result.warningCodes` lists
 those codes separately from stdout and stderr. Warnings cannot satisfy an
-expected failure. Unsupported project metadata stays outside
+expected failure. A literal `replace { source = local }` can redirect an
+import when both names refer to top-level `.flet` files already in the
+example. Qualified names, `std`, `main` and missing files are excluded.
+Unsupported project metadata stays outside
 the temporary folder. For `expectExit: 1`, the runner can still diagnose invalid
 literal settings and unregistered auto-includes in memory, using the checked
 text for the source excerpt. This does not activate the rejected manifest.

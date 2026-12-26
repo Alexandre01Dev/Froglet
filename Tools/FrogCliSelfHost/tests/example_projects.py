@@ -30,6 +30,19 @@ case("no-grant", {"main.flet": 'include std.fs as fs;\nprint(fs.exists("missing"
                   "project.pad": "project pond { include std }"}, "FLET4202")
 case("unknown-edition", {**simple, "project.pad": 'project pond { include std; edition = 2030 }'}, "FLET1509")
 case("script-after-project", simple)
+providers = {"main.flet": "import source.{label};\nprint(label());\n",
+             "source.flet": 'export fun label(): String { return "original"; }\n',
+             "local.flet": 'export fun label(): String { return "answer"; }\n'}
+case("replacement", {**providers, "project.pad": "project app { include std; replace { source = local } }"})
+for title, setting in [("absent", "source = unknown"), ("string", 'source = "local"'),
+                       ("qualified", "source = std.math"), ("entry", "source = main"),
+                       ("stdlib", "std = local"), ("partial", "source = local; other = missing")]:
+    # Unsafe or incomplete settings are ignored together. With no include
+    # the manifest would also remove the implicit std of this script.
+    case("replacement-" + title, {**providers, "main.flet": simple["main.flet"],
+                                  "project.pad": "project app { replace { " + setting + " } }"})
+case("replacement-isolated", {**providers, "source.flet": providers["local.flet"],
+                              "local.flet": providers["source.flet"]})
 for label, setting in (
     ("binding", 'import ".env" using interop.env as env'),
     ("computed", 'startup = if (true) "main.flet" else "other.flet"'),

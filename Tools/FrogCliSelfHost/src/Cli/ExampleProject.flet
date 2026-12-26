@@ -5,6 +5,7 @@ import Diagnostics.Diagnostic.{Diagnostic};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletDependencyLockResult, FletLockedLibrary, LockJson};
 import ProjectSystem.FletManifestSyntax.{FletManifestSyntax, FletManifestDocument, FletManifestEntrySyntax, FletManifestValue, FletManifestValueKind};
+import ProjectSystem.FletModularity.{isModulePath};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectDependency};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
 import Text.SourceText.{SourceText};
@@ -12,15 +13,26 @@ import Text.SourceText.{SourceText};
 // A flat project can constrain its own compilation even without any imports.
 // Check the syntax independently of semantic validity so a bad edition or an
 // unsupported platform still gets the compiler's ordinary diagnostic.
-fun localSettings(entries: List<FletManifestEntrySyntax>): Bool {
+fun localSettings(entries: List<FletManifestEntrySyntax>, names: List<String>): Bool {
     for (entry in entries) {
         if (entry.expressionStart != null) { return false; }
         String key = entry.key.text;
         if (entry.isBlock()) {
-            if (key != "blackbox" || entry.arguments.length != 0) { return false; }
+            if ((key != "blackbox" && key != "replace") || entry.arguments.length != 0) { return false; }
             for (child in entry.entries) {
-                if (!child.isProperty() || child.expressionStart != null || child.value == null ||
-                        !["enabled", "hitch"].contains(child.key.text)) { return false; }
+                if (!child.isProperty() || child.expressionStart != null || child.value == null) { return false; }
+                if (key == "blackbox") {
+                    if (!["enabled", "hitch"].contains(child.key.text)) { return false; }
+                } else {
+                    // Both ends must already exist in this example. Never use
+                    // a replacement to discover a file or a library module.
+                    for (word in [child.key, child.value as FletManifestValue]) {
+                        String name = word.text;
+                        if (word.kind != FletManifestValueKind.Name || !isModulePath(name) ||
+                                name.contains(".") || name == "std" || name == "main" ||
+                                !names.contains(name + ".flet")) { return false; }
+                    }
+                }
             }
         } else if (key == "include") {
             if (!entry.isStatement() || entry.arguments.length != 1 || entry.arguments[0].kind != FletManifestValueKind.Name ||
@@ -114,7 +126,7 @@ export fun exampleProject(names: List<String>, texts: List<String>, read: fun(St
     if (pad == null) { return null; }
     FletManifestDocument? block = projectSyntax(pad, "project.pad");
     if (block == null) { return null; }
-    if (localSettings(block.entries)) { return files; }
+    if (localSettings(block.entries, names)) { return files; }
     if (check != null && check.rejected(pad, block)) { return null; }
     FletProjectManifest? project = plainProject(pad, "project.pad", block);
     if (project == null) { return null; }
