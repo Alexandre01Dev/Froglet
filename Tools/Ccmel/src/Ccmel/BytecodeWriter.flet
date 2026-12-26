@@ -112,6 +112,17 @@ export fun writeBytecode(module: BytecodeModule, host: FletHost): List<UInt8> {
     return writer.write();
 }
 
+/// Length of the unsigned LEB128 representation, including zero.
+fun uintSize(value: Int): Int {
+    var size = 1;
+    var rest = value;
+    while (rest >= 128) {
+        size += 1;
+        rest = rest / 128;
+    }
+    return size;
+}
+
 export class BytecodeWriter {
     var module: BytecodeModule;
     var host: FletHost;
@@ -136,12 +147,29 @@ export class BytecodeWriter {
             throw Error("CCMEL04", "the module declares ${this.module.externs.length} extern function(s) ('${this.module.externs[0].name}'): an extern binds a native library of the machine it was compiled on, so it cannot travel in a bytecode file.");
         }
         // The sections that name strings are built first, so that the string table, written first, is complete.
-        ByteSink sources = ByteSink();
-        this.writeSources(sources);
+        // Intern the paths in the same order as writeSources. Knowing the UTF-8
+        // lengths lets us stream all source texts directly to the final buffer.
+        Int sourceSize = uintSize(this.module.sources.length);
+        for (source in this.module.sources) {
+            Int length = source.toString().utf8Length;
+            sourceSize += uintSize(this.stringId(source.filePath)) + uintSize(length) + length;
+        }
         ByteSink constants = ByteSink();
         this.writeConstants(constants);
         ByteSink code = ByteSink();
-        this.writeCode(code);
+        // Each instruction has a one-byte opcode and five LEB128 fields of
+        // one to ten bytes. When both bounds use the same length prefix,
+        // reserve that prefix and write directly, without a second code buffer.
+        Int count = this.module.instructions.length;
+        Int minimum = uintSize(count) + count * 6;
+        Bool direct = uintSize(minimum) == uintSize(uintSize(count) + count * 51);
+        if (direct) {
+            for (instruction in this.module.instructions) {
+                if (instruction.opCode == OpCode.CallNative) { this.nativeIndex(instruction.operand); }
+            }
+        } else {
+            this.writeCode(code);
+        }
         ByteSink nativeSection = ByteSink();
         this.writeNatives(nativeSection);
         ByteSink globals = ByteSink();
@@ -169,8 +197,11 @@ export class BytecodeWriter {
         if (hasLocalTypes) {
             this.writeLocalTypes(localTypes);
         }
-        ByteSink stringSection = ByteSink();
-        this.writeStrings(stringSection);
+        Int stringSize = uintSize(this.strings.length);
+        for (text in this.strings) {
+            Int length = text.utf8Length;
+            stringSize += uintSize(length) + length;
+        }
 
         ByteSink file = ByteSink();
         // "FLBC"
@@ -182,20 +213,39 @@ export class BytecodeWriter {
         file.uint16(formatMinor());
         // FlagHasDebugInfo | FlagHasSourceText.
         file.uint32(3);
-        file.section(sectionStrings(), stringSection);
-        file.section(sectionSources(), sources);
-        file.section(sectionNatives(), nativeSection);
-        file.section(sectionConstants(), constants);
-        file.section(sectionCode(), code);
-        file.section(sectionGlobals(), globals);
-        file.section(sectionFunctions(), functions);
-        file.section(sectionClasses(), classes);
-        file.section(sectionEnums(), enums);
-        file.section(sectionRecords(), records);
-        file.section(sectionEvents(), events);
-        file.section(sectionDebug(), debug);
+        file.byte(sectionStrings());
+        file.uint(stringSize);
+        Int start = file.bytes.length;
+        this.writeStrings(file);
+        if (file.bytes.length - start != stringSize) { throw Error("CCMEL03", "Unexpected UTF-8 string table length."); }
+        file.byte(sectionSources());
+        file.uint(sourceSize);
+        start = file.bytes.length;
+        this.writeSources(file);
+        if (file.bytes.length - start != sourceSize) { throw Error("CCMEL03", "Unexpected UTF-8 source length."); }
+        file.takeSection(sectionNatives(), nativeSection);
+        file.takeSection(sectionConstants(), constants);
+        if (direct) {
+            file.byte(sectionCode());
+            Int prefix = file.bytes.length;
+            file.uint(minimum);
+            start = file.bytes.length;
+            this.writeCode(file);
+            code.uint(file.bytes.length - start);
+            if (code.bytes.length != start - prefix) { throw Error("CCMEL03", "Unexpected code section length."); }
+            for (i in 0..code.bytes.length) { file.bytes[prefix + i] = code.bytes[i]; }
+        } else {
+            file.takeSection(sectionCode(), code);
+        }
+        file.takeSection(sectionGlobals(), globals);
+        file.takeSection(sectionFunctions(), functions);
+        file.takeSection(sectionClasses(), classes);
+        file.takeSection(sectionEnums(), enums);
+        file.takeSection(sectionRecords(), records);
+        file.takeSection(sectionEvents(), events);
+        file.takeSection(sectionDebug(), debug);
         if (hasLocalTypes) {
-            file.section(sectionLocalTypes(), localTypes);
+            file.takeSection(sectionLocalTypes(), localTypes);
         }
         return file.bytes;
     }
@@ -354,6 +404,7 @@ export class BytecodeWriter {
         sink.uint(this.module.instructions.length);
         Int callNative = this.opCodeTag(OpCode.CallNative);
         Int createCollection = this.opCodeTag(OpCode.CreateCollection);
+        Int kindCount = valueKindNames().length;
         for (instruction in this.module.instructions) {
             Int tag = this.opCodeTag(instruction.opCode);
             sink.uint(tag);
@@ -361,12 +412,10 @@ export class BytecodeWriter {
             if (tag == callNative) {
                 operand = this.nativeIndex(instruction.operand);
             } else if (tag == createCollection) {
-                List<String> kinds = valueKindNames();
-                if (operand < 0 || operand >= kinds.length) {
+                if (operand < 0 || operand >= kindCount) {
                     throw Error("CCMEL03", "FletValueKind ${operand} has no tag in the bytecode file format.");
                 }
                 // The tag table lists the kinds in the enum's order: the tag is the number.
-                operand = tagOf(kinds, kinds[operand], "FletValueKind");
             }
             sink.int(operand);
             sink.int(instruction.operand2);
@@ -376,11 +425,16 @@ export class BytecodeWriter {
     }
 
     fun opCodeTag(opCode: OpCode): Int {
-        String name = memberName(str(opCode));
+        // Some hosts qualify every enum member. Resolve each spelling once.
+        String text = str(opCode);
+        Int? cached = this.opCodeTags.get(text);
+        if (cached != null) { return cached; }
+        String name = memberName(text);
         Int? tag = this.opCodeTags.get(name);
         if (tag == null) {
             throw Error("CCMEL03", "OpCode.${name} has no tag in the bytecode file format.");
         }
+        this.opCodeTags[text] = tag as Int;
         return tag as Int;
     }
 

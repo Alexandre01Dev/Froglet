@@ -87,6 +87,14 @@ export class ByteSink {
         this.uint(payload.bytes.length);
         this.append(payload.bytes);
     }
+
+    /// The writer owns these temporary buffers. Release each one before
+    /// growing the destination for the next section.
+    fun takeSection(tag: Int, payload: ByteSink) {
+        this.section(tag, payload);
+        List<UInt8> empty = [];
+        payload.bytes = empty;
+    }
 }
 
 fun pushByte(bytes: List<UInt8>, value: UInt8) {
