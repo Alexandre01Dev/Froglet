@@ -393,6 +393,13 @@ passes. On deferral or failure the ordinary reader handles recovery and errors. 
 does not apply to data formats. `Tools/FrogCliSelfHost/tests/GrammarTables.sh` compares the
 generated text, source maps, bytecode and diagnostics with the default reader.
 
+`FROG_FGRAM_MOSS=1` tries the embedded `moss.fgram` for style modules and web pages,
+including style modules inspected by the language server. It builds the same `MossFile`
+objects that the resolver uses for checking properties and generating CSS. A syntax error
+or an unsupported tree goes through the default Moss parser for diagnostics and recovery.
+The option is independent of the two readers above. `Tools/FrogCliSelfHost/tests/MossReader.sh`
+compares module bytecode, page assets and diagnostics with and without it.
+
 ### 3.8 `extends`
 
 ```text

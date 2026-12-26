@@ -8,7 +8,7 @@ import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Moss.MossText.{MossDiagnosticBag, MossDiagnostic};
 import Moss.MossSyntax.{MossFile, StyleNode};
-import Moss.MossParser.{mossParse};
+import Moss.MossReader.{readMoss};
 import Moss.MossCss.{MossEmission, MossStyleClasses, mossEmit};
 import Moss.MossResolver.{mossResolve, MossResolvedSheet, MossResolvedStyle, MossResolvedVariant, MossResolvedCombination, MossResolvedTerm, MossResolvedToken};
 import Syntax.SyntaxFacts.{SyntaxFacts};
@@ -44,7 +44,7 @@ export class MossModuleResult {
 export fun mossLoadModule(source: SourceText): MossModuleResult {
     MossModuleResult result = MossModuleResult();
     MossDiagnosticBag diagnostics = MossDiagnosticBag();
-    MossFile file = mossParse(source, diagnostics);
+    MossFile file = readMoss(source, diagnostics);
     MossResolvedSheet sheet = mossResolve(file, diagnostics);
     result.sheet = sheet;
     if (diagnostics.hasErrors()) {

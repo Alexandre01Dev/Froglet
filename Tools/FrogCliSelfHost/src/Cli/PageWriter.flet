@@ -10,7 +10,7 @@ import Host.Files.{writeAllText, createFolder, readAllText, FileText};
 import Host.FileSystem.{combine, getDirectoryName, getFileName, getFullPath};
 import Host.Chars.{utf8Bytes, stringFromUtf8};
 import Moss.MossText.{MossDiagnosticBag};
-import Moss.MossParser.{mossParse};
+import Moss.MossReader.{readMoss};
 import Moss.MossResolver.{mossResolve};
 import Moss.MossCss.{mossCss};
 import Text.SourceText.{SourceText};
@@ -647,7 +647,7 @@ export fun mossSheetsOf(mod: BytecodeModule): Map<String, String> {
                 sheet = name + "-" + str(next) + ".css";
                 next += 1;
             }
-            sheets[sheet] = mossCss(mossResolve(mossParse(SourceText.fromCodes(text.text, text.codes, file), diagnostics), diagnostics));
+            sheets[sheet] = mossCss(mossResolve(readMoss(SourceText.fromCodes(text.text, text.codes, file), diagnostics), diagnostics));
         }
     }
     return sheets;

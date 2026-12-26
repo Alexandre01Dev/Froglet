@@ -7,6 +7,7 @@ import Text.TextSpan.{TextSpan};
 import Text.FletSourceMap.{FletSourceMap, FletSourceMapSegment};
 import Moss.MossParser.{mossParse};
 import Moss.MossTree.{mossFileFromCst};
+import Moss.MossReader.{readMossGrammar};
 import Moss.MossResolver.{mossResolve};
 import Moss.MossCss.{mossCss};
 import Moss.MossSyntax.{MossFile};
@@ -88,7 +89,9 @@ class Proof {
         MossFile file = mossParse(source, problems);
         LoweredDocument document = lowerDocument(this.language, source);
         FlatTree? fast = parseFast(this.fast, source);
+        MossFile? shipped = readMossGrammar(source);
         if (problems.hasErrors()) {
+            if (shipped != null) { throw Error("Refusal", "embedded reader lost a diagnostic"); }
             MossDiagnostic first = problems.items[0];
             String diagnostic = first.code + " at " + place(first.span) + ": " + first.message;
             if (expected == "=" || document.diagnostics.length == 0 || fast != null) {
@@ -121,6 +124,11 @@ class Proof {
         direct.file(root, built);
         if (direct.nodes != compare.nodes) { throw Error("Tree", "Moss node counts differ"); }
         compareCss(file, built);
+        if (shipped == null) { throw Error("Tree", "embedded reader deferred a clean sheet"); }
+        Compare embedded = Compare(source, document.tokens);
+        embedded.file(root, shipped);
+        if (embedded.nodes != direct.nodes) { throw Error("Tree", "embedded node count differs"); }
+        compareCss(file, shipped);
         if (fast == null) { throw Error("Fast", "compiled grammar deferred"); }
         // Contextual words are coloured during parsing. Compare token types before that step.
         List<WorkbenchDiagnostic> errors = [];
