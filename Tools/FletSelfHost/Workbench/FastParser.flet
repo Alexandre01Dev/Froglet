@@ -73,8 +73,9 @@ export class FastParser {
     /// Of `work`, what was read in vain.
     var wasted: Int = 0;
 
-    // What is remembered: for each token the last entry about it, and entries of four numbers: the rule, where it ends (-1 or
-    // -2 when it failed), the place of its node in `cells`, the entry before.
+    // One head per eight tokens until a second position in the group needs a chain.
+    // A negative head points to eight individual heads appended to the same list.
+    // Each entry: rule, end (or failure), node (or encoded start on failure), previous entry.
     var remembered: List<Int> = [];
     var memory: List<Int> = [];
     /// Past the last token that something is remembered about.
@@ -779,7 +780,12 @@ export class FastParser {
     /// at `top`.
     fun recall(rule: Int, at: Int, top: Int, label: Int): Int {
         List<Int> memory = this.memory;
-        var entry: Int = this.remembered[at];
+        var entry: Int = this.remembered[at / 8];
+        if (entry < 0) {
+            entry = this.remembered[at % 8 - entry];
+        } else if (entry > 0 && this.startOfEntry(entry) != at) {
+            return -3;
+        }
         while (entry > 0 && memory[entry] != rule) {
             entry = memory[entry + 3];
         }
@@ -797,16 +803,36 @@ export class FastParser {
         return end;
     }
 
-    /// Remembers what a rule gave at a token: where it ends, and where its node does in the cells.
+    // A successful rule or prefix already keeps its start in its root's mark.
+    fun startOfEntry(entry: Int): Int {
+        Int node = this.memory[entry + 2];
+        return if (node < 0) -1 - node else this.cells[node - 2] / markToken;
+    }
+
     fun remember(rule: Int, at: Int, end: Int, top: Int) {
-        if (this.remembered.length == 0) {
-            this.remembered.resize(this.count + 1, 0);
+        List<Int> heads = this.remembered;
+        if (heads.length == 0) {
+            heads.resize(this.count / 8 + 1, 0);
+        }
+        var index: Int = at / 8;
+        Int head = heads[index];
+        if (head < 0) {
+            index = at % 8 - head;
+        } else if (head > 0) {
+            Int first = this.startOfEntry(head);
+            if (first != at) {
+                Int offset = heads.length;
+                heads.resize(offset + 8, 0);
+                heads[index] = -offset;
+                heads[offset + first % 8] = head;
+                index = offset + at % 8;
+            }
         }
         this.memory.add(rule);
         this.memory.add(end);
-        this.memory.add(top);
-        this.memory.add(this.remembered[at]);
-        this.remembered[at] = this.memory.length - 4;
+        this.memory.add(if (end < 0) -1 - at else top);
+        this.memory.add(heads[index]);
+        heads[index] = this.memory.length - 4;
         this.horizon = max(this.horizon, at + 1);
         this.kept = max(this.kept, top);
     }
