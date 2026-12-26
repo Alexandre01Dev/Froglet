@@ -43,7 +43,22 @@ export class FletxMarkupChecks {
     }
 
     fun tag(node: CstNode, parentSvg: Bool?) {
-        WorkbenchToken open = this.tokens[node.children[0].tokenIndex];
+        Int index = node.children[0].tokenIndex;
+        WorkbenchToken open = this.tokens[index];
+        // The markup lexer keeps the previous value across line breaks. The
+        // ordinary grammar's `not after` sees the NEWLINE token itself.
+        // Content has BLANK instead; a tag after a hole there is still a child.
+        if (index > 0 && this.tokens[index - 1].name == "NEWLINE") {
+            var before = index - 1;
+            while (before >= 0 && this.tokens[before].name == "NEWLINE") { before -= 1; }
+            if (before >= 0) {
+                WorkbenchToken prior = this.tokens[before];
+                if (["NUMBER", "UNIT_NUMBER", "PERCENTAGE", "STRING", "STRING_END"].contains(prior.name) ||
+                    ["]", "}", "true", "false", "null", "this", "super", ">", "?"].contains(prior.text)) {
+                    this.report("FLET1102", "Expected an expression, found '<'.", TextSpan(open.span.start, 1));
+                }
+            }
+        }
         String name = open.text.substring(1);
         TextSpan span = TextSpan(open.span.start + 1, name.length);
         Bool component = node.rule == "Component";
