@@ -7,10 +7,10 @@ import Text.TextSpan.{TextSpan};
 import Text.FletSourceMap.{FletSourceMap, FletSourceMapSegment};
 import Moss.MossParser.{mossParse};
 import Moss.MossTree.{mossFileFromCst};
-import Moss.MossReader.{readMossGrammar};
+import Moss.MossReader.{readMossGrammar, readMoss};
 import Moss.MossResolver.{mossResolve};
 import Moss.MossCss.{mossCss};
-import Moss.MossSyntax.{MossFile};
+import Moss.MossSyntax.{MossFile, StyleNode, BlockNode, DeclarationNode};
 import Moss.MossText.{MossDiagnosticBag, MossDiagnostic, cssNumber};
 import Host.Numbers.{tryParseFloat};
 import Workbench.Catalog.{localGrammar, GrammarFile};
@@ -58,20 +58,28 @@ fun checkLexing(grammar: CompiledGrammar, source: SourceText, fast: FastTokens?,
     }
 }
 
+fun sameDiagnostic(a: MossDiagnostic, b: MossDiagnostic): Bool {
+    return a.code == b.code && a.message == b.message && a.help == b.help && a.isError == b.isError && place(a.span) == place(b.span);
+}
+
+fun compareDiagnostics(before: MossDiagnosticBag, after: MossDiagnosticBag) {
+    if (before.count() != after.count()) { throw Error("Diagnostic", "expected ${before.count()}, got ${after.count()}"); }
+    for (i in 0..before.count()) {
+        MossDiagnostic a = before.items[i];
+        MossDiagnostic b = after.items[i];
+        if (!sameDiagnostic(a, b)) {
+            throw Error("Diagnostic", "${i}: expected ${a.code} at ${place(a.span)}: ${a.message} (${a.help}), got ${b.code} at ${place(b.span)}: ${b.message} (${b.help})");
+        }
+    }
+}
+
 fun compareCss(file: MossFile, built: MossFile) {
     MossDiagnosticBag before = MossDiagnosticBag();
     MossDiagnosticBag after = MossDiagnosticBag();
     String expected = mossCss(mossResolve(file, before));
     String actual = mossCss(mossResolve(built, after));
     if (expected != actual) { throw Error("CSS", "emitted style sheets differ"); }
-    if (before.count() != after.count()) { throw Error("Resolver", "diagnostic counts differ"); }
-    for (i in 0..before.count()) {
-        MossDiagnostic a = before.items[i];
-        MossDiagnostic b = after.items[i];
-        if (a.code != b.code || a.message != b.message || a.help != b.help || a.isError != b.isError || place(a.span) != place(b.span)) {
-            throw Error("Resolver", "diagnostic ${i}: expected ${a.code} at ${place(a.span)}, got ${b.code} at ${place(b.span)}");
-        }
-    }
+    compareDiagnostics(before, after);
 }
 
 fun checkText(document: LoweredDocument) {
@@ -93,6 +101,10 @@ class Proof {
     var accepted: Int = 0;
     var refused: Int = 0;
     var samePlace: Int = 0;
+    var sameFirst: Int = 0;
+    var sameAll: Int = 0;
+    var diagnostics: Int = 0;
+    var recovered: Int = 0;
     var tokens: Int = 0;
     var nodes: Int = 0;
     var failures: Int = 0;
@@ -127,6 +139,21 @@ class Proof {
                 throw Error("Diagnostic", diagnostic + "; grammar at " + place(other.span) + ": " + other.message);
             }
             this.samePlace += 1;
+            MossDiagnosticBag directErrors = MossDiagnosticBag();
+            MossFile? recovered = readMossGrammar(source, directErrors);
+            if (directErrors.count() == 0) { throw Error("Diagnostic", "missing " + diagnostic); }
+            if (sameDiagnostic(first, directErrors.items[0])) { this.sameFirst += 1; }
+            compareDiagnostics(problems, directErrors);
+            this.sameAll += 1;
+            this.diagnostics += directErrors.count();
+            if (recovered != null) {
+                compareCss(file, recovered);
+                this.recovered += 1;
+            }
+            MossDiagnosticBag routedErrors = MossDiagnosticBag();
+            MossFile routed = readMoss(source, routedErrors);
+            compareDiagnostics(problems, routedErrors);
+            compareCss(file, routed);
             this.refused += 1;
             return;
         }
@@ -183,6 +210,48 @@ class Proof {
             lines = List<String>();
         }
     }
+}
+
+fun recovery(text: String, count: Int, keep: Bool) {
+    SourceText source = SourceText.from(text, "recovery.moss");
+    MossDiagnosticBag expected = MossDiagnosticBag();
+    MossFile before = mossParse(source, expected);
+    MossDiagnosticBag direct = MossDiagnosticBag();
+    MossFile? after = readMossGrammar(source, direct);
+    if (expected.count() != count || (after != null) != keep) { throw Error("Recovery", text + ": ${expected.count()} errors, recovered ${after != null}"); }
+    if (count > 0 && (direct.count() == 0 || !sameDiagnostic(expected.items[0], direct.items[0]))) { throw Error("Recovery", "missing or wrong first error: " + text); }
+    if (after != null) {
+        compareDiagnostics(expected, direct);
+        compareCss(before, after);
+        if (after.source != source || after.items.length != before.items.length) { throw Error("Recovery", "lost source or items"); }
+        StyleNode a = before.items[0] as StyleNode;
+        StyleNode b = after.items[0] as StyleNode;
+        if (a.body.members.length != b.body.members.length || place(a.body.span) != place(b.body.span)) { throw Error("Recovery", "different body"); }
+        List<DeclarationNode> left = a.body.declarations();
+        List<DeclarationNode> right = b.body.declarations();
+        if (left.length != right.length) { throw Error("Recovery", "lost a declaration"); }
+        for (i in 0..left.length) {
+            if (left[i].name != right[i].name || place(left[i].span) != place(right[i].span)) { throw Error("Recovery", "different declaration"); }
+        }
+    }
+    MossDiagnosticBag routed = MossDiagnosticBag();
+    MossFile file = readMoss(source, routed);
+    compareDiagnostics(expected, routed);
+    compareCss(before, file);
+}
+
+fun recoveryCases() {
+    recovery("style x { color: #abc; opacity: .8 }", 0, true);
+    recovery("style x { color: #az; width: -.5pt; opacity: .8 }", 2, true);
+    recovery("style x { width 4px; :hovr { color: #abc } height: 2px }", 2, true);
+    recovery("style x { :hover { :focus {} } width 1px\n color: #az } style y {}", 3, true);
+    // Keep diagnostics tentative until the entire tree is usable.
+    recovery("style x { width 1px; color: ; opacity: .5 }", 2, false);
+    recovery("style x { width 1px; color: #zzz", 3, false);
+    recovery("style x { " + "width 1px; ".repeat(6) + "opacity: .5 }", 6, false);
+    recovery("style x { width: -" + "9".repeat(310) + "pt }", 2, false);
+    recovery("style x { width: 🌱? }", 2, false);
+    recovery("style x { width: 1) }", 1, false);
 }
 
 fun treeRefusals(language: LanguageDeclaration) {
@@ -287,6 +356,7 @@ fun main(): Int {
     }
     proof.cases(cases, "refused.cases");
     print("cases: ${proof.accepted} accepted, ${proof.refused} refused (${proof.samePlace} same first diagnostic spans), ${proof.seen.length}/${language.rules.length - language.highlights.length} rules in accepted sheets");
+    print("direct Moss grammar: ${proof.sameFirst} identical first diagnostics, ${proof.sameAll} identical lists (${proof.diagnostics} diagnostics), ${proof.recovered} recovered trees");
     var files = 0;
     Int accepted = proof.accepted;
     Int refused = proof.refused;
@@ -299,6 +369,7 @@ fun main(): Int {
     print("Moss and both grammar engines: ${proof.tokens} tokens, ${proof.nodes} nodes, ${proof.failures} failures");
     if (proof.failures != 0 || files == 0 || accepted == 0 || refused == 0) { return 1; }
     numericRange(proof);
+    recoveryCases();
     treeRefusals(language);
     editor(language);
     palette();
