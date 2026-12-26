@@ -1,0 +1,21 @@
+language bill {
+    forms = module
+    version = "1.0.0"
+    start = File
+    kernel = "extend.flet"
+}
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    token NUMBER = /[0-9]+/
+    keywords "buy" "at" "plus"
+}
+rules {
+    File = "buy" count:NUMBER "at" price:NUMBER "plus" fee:NUMBER EOF
+}
+operations bill {
+    product(count: Expression, price: Expression): Expression = core.multiply(count, price)
+    sum(amount: Expression, fee: Expression): Expression = core.add(amount, fee)
+}
+lower {
+    File = core.module(core.print(bill.plus(bill.at(core.number(count), core.number(price)), core.number(fee))))
+}

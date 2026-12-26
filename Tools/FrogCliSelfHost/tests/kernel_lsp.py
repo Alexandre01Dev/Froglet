@@ -17,8 +17,8 @@ clock = files[kernel].replace('return "combine=product";', 'now();')
 project = Program(frog, work, "authorized", files)
 
 
-def diagnostics(mark, reason="", names=(grammar, source)):
-    for name in names:
+def diagnostics(mark, reason="", names=None):
+    for name in names or (grammar, source):
         notes = project.client.diagnostics(project.uri(name), mark, 10)
         if reason:
             assert notes and len(notes) == 1 and reason in notes[0]["message"], (name, reason, notes)
@@ -151,5 +151,43 @@ try:
     project.write(pad, disabled)
     binding()
     print("ok   a kernel in another language: edits, instruction checks and revocation")
+finally:
+    project.client.stop()
+
+
+def bill_bindings(active):
+    offered = project.ask("completion", grammar, "bill.plus", delta=5, context={"triggerKind": 1})
+    labels = [item["label"] for item in offered["items"]]
+    for alias in ("at", "times", "plus"):
+        assert labels.count(alias) == int(active), (active, labels)
+    for alias, target, line in (("at", "product", 16), ("plus", "sum", 17)):
+        for name, needle in ((grammar, "bill." + alias), (source, alias)):
+            hover = project.hover(name, needle, delta=len(needle) - 1)
+            hits = project.places("definition", name, needle, delta=len(needle) - 1)
+            if active:
+                assert f"bill.{alias}(" in hover and f"bill.{target}(" in hover, (name, hover)
+                assert hits == [(grammar, line, target)], (name, hits)
+            else:
+                assert not hover and not hits, (name, hover, hits)
+
+
+grammar, source = "bill.fgram", "totals.bill"
+files = {name: (example.parent / "kernel-many" / name).read_text() for name in
+         (grammar, source, kernel, pad, "froglet-package.json")}
+project = Program(frog, work, "many", files)
+try:
+    for name in (grammar, source):
+        diagnostics(project.open(name), names=(name,))
+    bill_bindings(True)
+    project.open(kernel)
+    for last, reason in (("times=at", "alias cycle"), ("plus=product", "duplicate alias"),
+                         ("times=other.product", "two unqualified names")):
+        diagnostics(project.edit(kernel, files[kernel].replace("times=product", last)), reason)
+        bill_bindings(False)
+    diagnostics(project.close(kernel))
+    bill_bindings(True)
+    diagnostics(disk(pad, files[pad].replace("lowering-code", "declarative")), "FLET1750")
+    bill_bindings(False)
+    print("ok   all kernel aliases appear and disappear together in grammar and source")
 finally:
     project.client.stop()

@@ -91,7 +91,10 @@ extends "<file>" …       optional, once, right after language: the grammar thi
 `layout { … }` is reserved. The self-hosted compiler accepts `kernel = "extend.flet"` in the
 `language` block with an explicit project grant for restricted bytecode. A module such as
 `extend.policy` uses the project's `languages` selector and a self-contained `.fgram`.
-See [choosing a local operation](../Examples/modular/kernel-extension/README.md) for the limits.
+`extend(language: String, version: String): String` returns one `alias=operation`
+or [up to 16 pairs separated by LF](../Examples/modular/kernel-many/README.md).
+The whole answer must resolve to existing operations in the language's own library.
+See [the kernel contract](../Examples/modular/kernel-extension/README.md) for the limits.
 Any other block or key is refused. Every problem is reported with its line and column, all at once (code
 `FLW1000` in a source file that uses the language).
 

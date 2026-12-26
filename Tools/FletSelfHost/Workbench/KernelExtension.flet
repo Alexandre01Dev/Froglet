@@ -22,7 +22,9 @@ export fun kernelManifest(id: String, grants: List<FletProjectFeatureAuthorizati
     return manifest;
 }
 
-/// Adds one local alias before the usual operation, cycle and argument checks.
+const maximumAliases: Int = 16;
+
+/// Adds local aliases before the usual operation, cycle and argument checks.
 /// The answer never becomes source text.
 export fun extendOperations(language: FgramLanguage, module: String, folder: String, grammar: String, grants: List<FletProjectFeatureAuthorization>?, operations: Map<String, OperationDeclaration>): String {
     String id = language.id;
@@ -48,19 +50,52 @@ export fun extendOperations(language: FgramLanguage, module: String, folder: Str
     if (answer == null) { return "FLET1750: this host does not allow kernel '${module}' for this grammar; check the workspace and saved lowering-code grant"; }
     String refused = "FLET1751: kernel '${module}': ";
     if (answer.problem != "") { return refused + answer.problem; }
-    List<String> names = splitAt(answer.output, 61);
-    if (names.length != 2 || !isPlainName(names[0]) || !isPlainName(names[1])) {
-        return refused + "extend must return 'alias=operation' with two unqualified names";
+    return addAliases(id, answer.output, refused, operations);
+}
+
+fun addAliases(id: String, output: String, refused: String, operations: Map<String, OperationDeclaration>): String {
+    // The VM already bounds all strings together. Keep the answer bounded before splitting it too.
+    if (output.length > 1024) { return refused + "extend result exceeds 1024 characters"; }
+    List<String> lines = splitAt(output, 10);
+    if (lines.length > maximumAliases) { return refused + "extend permits at most ${maximumAliases} aliases"; }
+    Map<String, String> targets = {};
+    for (line in lines) {
+        List<String> names = splitAt(line, 61);
+        if (names.length != 2 || !isPlainName(names[0]) || !isPlainName(names[1])) {
+            return refused + "extend must return 'alias=operation' with two unqualified names per line";
+        }
+        String alias = names[0];
+        if (operations.containsKey(id + "." + alias)) { return refused + "cannot replace '${id}.${alias}'"; }
+        if (targets.containsKey(alias)) { return refused + "duplicate alias '${id}.${alias}'"; }
+        targets[alias] = names[1];
     }
-    String alias = id + "." + names[0];
-    String target = id + "." + names[1];
-    if (operations.containsKey(alias)) { return refused + "cannot replace '${alias}'"; }
-    OperationDeclaration? original = operations.get(target);
-    if (original == null) { return refused + "unknown local operation '${target}'"; }
-    OperationDeclaration added = OperationDeclaration(id, names[0], original.body, original.source, original.at);
-    added.parameters = original.parameters;
-    added.result = original.result;
-    added.aliasOf = original;
-    operations[alias] = added;
+
+    // Resolve forward references without recursion. Keep the final declaration for navigation.
+    Map<String, OperationDeclaration> resolved = {};
+    for (alias in targets) {
+        if (resolved.containsKey(alias)) { continue; }
+        List<String> path = [];
+        String target = alias;
+        while (targets.containsKey(target) && !resolved.containsKey(target)) {
+            if (path.contains(target)) {
+                path.add(target);
+                return refused + "alias cycle: " + path.join(" -> ");
+            }
+            path.add(target);
+            target = targets[target];
+        }
+        OperationDeclaration? original = resolved.get(target) ?? operations.get(id + "." + target);
+        if (original == null) { return refused + "unknown local operation '${id}.${target}'"; }
+        for (name in path) { resolved[name] = original; }
+    }
+
+    for (alias in targets) {
+        OperationDeclaration original = resolved[alias];
+        OperationDeclaration added = OperationDeclaration(id, alias, original.body, original.source, original.at);
+        added.parameters = original.parameters;
+        added.result = original.result;
+        added.aliasOf = original;
+        operations[added.fullName()] = added;
+    }
     return "";
 }

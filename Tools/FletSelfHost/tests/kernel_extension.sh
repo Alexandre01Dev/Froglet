@@ -36,11 +36,11 @@ body() {
 }
 
 run() {
-    local expected=$1 actual
+    local expected=$1 project=${2:-totals} actual
     "$frog" build --target web "$source_file" -o "$work/web"
-    actual=$(node "$here/shortcuts_web.mjs" "$work/web/totals.js")
+    actual=$(node "$here/shortcuts_web.mjs" "$work/web/$project.js")
     [[ $actual == "$expected" ]] || { echo "Expected $expected, got $actual" >&2; exit 1; }
-    echo "ok   combine 6 7 -> $actual"
+    echo "ok   $(cat "$source_file") -> $actual"
 }
 
 # Changing the version, then just the extension, must change what runs.
@@ -51,6 +51,41 @@ run 13
 body 'return "combine=product";'
 run 42
 cp "$example/calc.fgram" "$grammar"
+
+# Check even unused aliases and reject a bad suffix after a valid first pair.
+for text in 'core.add=sum' 'other.add=sum' 'extra=other.sum' 'extra=core.add' \
+            'extra=sum=product' 'extra= sum' 'extra=sum;' '=sum' 'extra=' '' '\nextra=sum'; do
+    body "return \"combine=sum\\n$text\";"
+    refuse "two unqualified names" lower
+done
+body 'return "combine=sum\nsum=product";'
+refuse "cannot replace 'calc.sum'" lower
+for target in sum product; do
+    body "return \"combine=sum\\ncombine=$target\";"
+    refuse "duplicate alias 'calc.combine'" lower
+done
+body 'return "combine=sum\nextra=missing";'
+refuse "unknown local operation 'calc.missing'" check --no-fix
+for cycle in 'extra=extra' 'a=b\nb=c\nc=a'; do
+    body "return \"combine=sum\\n$cycle\";"
+    refuse 'alias cycle:' lower
+done
+body 'return "combine=another\nanother=sum";'
+sed 's/core.add(left, right)/calc.combine(left, right)/' "$example/calc.fgram" > "$grammar"
+refuse "made of each other" lower
+sed 's/language calc/language core/' "$example/calc.fgram" > "$grammar"
+refuse "a kernel cannot change core" lower
+cp "$example/calc.fgram" "$grammar"
+
+# A full chain, a seventeenth pair, then a backward reference.
+chain='combine=a1'
+for i in {1..14}; do chain="$chain\\na$i=a$((i + 1))"; done
+body "return \"$chain\\na15=product\";"
+run 42
+body "return \"$chain\\na15=product\\nextra=sum\";"
+refuse "at most 16 aliases" lower
+body 'return "first=sum\ncombine=first";'
+run 13
 
 python3 -B "$here/../../FrogCliSelfHost/tests/kernel_lsp.py" "$frog" "$work"
 
@@ -172,4 +207,19 @@ echo 'include "missing.fgram"' >> "$work/policy.fgram"
 refuse 'cannot include files' lower
 sed 's/extend.flet/secrets.env/' "$example/calc.fgram" > "$grammar"
 refuse 'beside the grammar' lower
+
+work="$work/many"
+mkdir "$work"
+cp "$example/../kernel-many"/*.{fgram,flet,pad,json,bill} "$work/"
+source_file="$work/totals.bill"
+kernel="$work/extend.flet"
+"$frog" check --no-fix "$source_file"
+"$frog" lower "$source_file" | grep -F '(6 * 7) + 3'
+run 45 invoice
+body 'return "at=sum\nplus=product";'
+run 39 invoice
 echo "ok   $count refusals"
+
+bash "$here/../../FrogCliSelfHost/assemble.sh" "$work/src" > /dev/null
+cp "$here/kernel_aliases.flet" "$work/src/aliases.flet"
+"$frog" run --dev --entry main "$work/src/aliases.flet"

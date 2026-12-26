@@ -156,18 +156,13 @@ fun openGrammars(documents: Map<String, LspDocument>): Map<String, String> {
     return open;
 }
 
-/// Use only the alias of a successful assembly of this exact grammar and its open pieces.
+/// Use only the aliases of a successful assembly of this exact grammar and its open pieces.
 fun editorNames(text: String, path: String, root: String, open: Map<String, String>): LanguageNames {
     if (text.contains("kernel")) {
         List<FletProjectFeatureAuthorization>? grants = grammarGrants(path, root);
         if (grants != null) {
             LanguageDeclaration? language = readFgram(text, path, getDirectoryName(path) ?? ".", [], root, null, open, grants).declaration;
-            if (language != null) {
-                for (key in language.operations) {
-                    OperationDeclaration op = language.operations[key];
-                    if (op.aliasOf != null) { return languageNames(text, path, root, open, op); }
-                }
-            }
+            if (language != null) { return languageNames(text, path, root, open, language.operations); }
         }
     }
     return languageNames(text, path, root, open);
