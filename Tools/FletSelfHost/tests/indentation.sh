@@ -10,7 +10,7 @@ for dir in Diagnostics Extensions Host Hosting Lexing Runtime Syntax Text Workbe
     cp -R "$tools/FletSelfHost/$dir" "$work/"
 done
 cp "$tools/Ccmel/src/Host/Numbers.flet" "$tools"/FrogCliSelfHost/src/Host/*.flet "$work/Host/"
-cp "$here/indentation/main.flet" "$tools"/../Examples/modular/indentation/{steps.fgram,main.steps} "$work/"
+cp "$here/indentation/main.flet" "$here/fast_parser/Same.flet" "$tools"/../Examples/modular/indentation/{steps.fgram,main.steps} "$work/"
 cat > "$work/project.pad" <<'PAD'
 project indentation {
     include std
