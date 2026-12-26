@@ -11,14 +11,15 @@ import Foreign.ForeignModel.{announcedLanguages, ForeignLanguage, ForeignModule}
 import Foreign.ForeignUnit.{ForeignUnit, ForeignUnitSource};
 import Cli.LspForeign.{KeptForeignUnits, stillObserved};
 import Host.FileSystem.{currentDirectory, combine, endsWithIgnoreCase, getDirectoryName, getFileName, getFullPath};
-import Hosting.FletHost.{FletHost};
+import Hosting.FletHost.{FletHost, LanguageFinder};
+import ProjectSystem.FletModularity.{extensionOf};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Text.SourceText.{SourceText};
 import Cli.Json.{JsonValue, parseJson};
 import Cli.Framing.{writeMessage};
 import Cli.LspJson.{member, memberAt, stringMember, intMember, boolMember, arrayMember, jsonObject, jsonArray, jsonField, stringField, intField, boolField, lspQuote};
 import Cli.LspDocuments.{LspDocument, uriToPath, pathToUri, offsetIn, rangeJson};
-import Cli.LspNavigation.{LanguageFile, NamedModule, LspWorkspace, ParsedFile, ProjectHit, documentSymbolsJson, foldingRangesJson, semanticTokensJson, semanticTokensLegendJson, locationJson};
+import Cli.LspNavigation.{LanguageFile, NamedModule, LspWorkspace, ParsedFile, ProjectHit, documentSymbolsJson, foldingRangesJson, semanticTokensJson, semanticTokensLegendJson, locationJson, projectRootOf};
 import Cli.LspNames.{NameTarget, targetAt, hoverAnswer, definitionsAt, typeDefinitionsAt, usesOf, placesOfItem};
 import Cli.LspModules.{importRootOf, modulesNamedBy, modulesSeenBy, namesBrought, pathFile};
 import Cli.LspReplacements.{testModulesOf};
@@ -944,23 +945,34 @@ export class LspServer {
     /// editor needs no update for a new language. The editor's other servers go on serving those files.
     fun registerFiles() {
         List<String> others = ["html", "htm", "css", "dew", "fgram"];
+        List<String> paths = [];
         for (language in announcedLanguages()) {
             for (extension in language.extensions) {
                 others.add(extension.substring(1));
             }
         }
         for (root in this.roots) {
-            this.endingsOf(root, others, false);
+            this.endingsOf(root, others, paths, false);
             this.toFollow.add(root);
         }
-        this.follow(["flet", "fletx", "fleti", "pad", "lock", "moss"], others);
+        this.follow(["flet", "fletx", "fleti", "pad", "lock", "moss"], others, paths);
     }
 
-    /// Adds the extensions, without their dot, of the languages with a grammar that a file of `folder` can name.
-    fun endingsOf(folder: String, endings: List<String>, withInstalled: Bool = true) {
-        for (ending in this.workspace.endingsFrom(folder, withInstalled)) {
-            if (!endings.contains(ending.substring(1))) {
-                endings.add(ending.substring(1));
+    /// Keep a path selector under the project that declared it, even when discovered through a subfolder.
+    fun endingsOf(folder: String, endings: List<String>, paths: List<String>, withInstalled: Bool = true) {
+        String path = combine(folder, "project.pad");
+        Map<String, List<String>> languages = languagesFor(path, if (withInstalled) this.workspace.finder else LanguageFinder());
+        var root = "";
+        for (id in languages) {
+            for (pattern in languages[id]) {
+                if (pattern.startsWith("*.")) {
+                    String ending = pattern.substring(2);
+                    if (!endings.contains(ending)) { endings.add(ending); }
+                } else {
+                    if (root == "") { root = projectRootOf(path); }
+                    String glob = projectGlob(root, pattern);
+                    if (!paths.contains(glob) && !this.followed.contains(glob)) { paths.add(glob); }
+                }
             }
         }
     }
@@ -983,8 +995,9 @@ export class LspServer {
     /// The projects of these folders may have languages that the editor was not asked the files of.
     fun followLanguages(folders: List<String>) {
         List<String> endings = [];
+        List<String> paths = [];
         for (folder in folders) {
-            this.endingsOf(folder, endings);
+            this.endingsOf(folder, endings, paths);
         }
         List<String> more = [];
         for (ending in endings) {
@@ -992,30 +1005,36 @@ export class LspServer {
                 more.add(ending);
             }
         }
-        if (more.length > 0 && (this.canWatch || this.canFollow)) {
-            this.follow([], more);
+        if ((more.length > 0 || paths.length > 0) && (this.canWatch || this.canFollow)) {
+            this.follow([], more, paths);
         }
     }
 
     /// `own`: the extensions of the files the editor sends the text of by itself.
-    fun follow(own: List<String>, others: List<String>) {
+    fun follow(own: List<String>, others: List<String>, paths: List<String>) {
         for (ending in others) {
             this.followed.add(ending);
         }
+        for (path in paths) { this.followed.add(path); }
         List<String> watched = own[:];
         for (ending in others) {
             watched.add(ending);
         }
         List<String> registrations = [];
         if (this.canWatch) {
-            List<String> watchers = [jsonObject([stringField("globPattern", patternOf(watched))])];
+            List<String> watchers = [];
+            if (watched.length > 0) { watchers.add(jsonObject([stringField("globPattern", patternOf(watched))])); }
+            for (path in paths) { watchers.add(jsonObject([stringField("globPattern", path)])); }
             if (own.length > 0) {
                 watchers.add(jsonObject([stringField("globPattern", "**/language.json")]));
             }
             registrations.add(registration("workspace/didChangeWatchedFiles", jsonField("watchers", jsonArray(watchers)), this.nextRequestId));
         }
         if (this.canFollow) {
-            String selector = jsonField("documentSelector", jsonArray([jsonObject([stringField("scheme", "file"), stringField("pattern", patternOf(others))])]));
+            List<String> filters = [];
+            if (others.length > 0) { filters.add(jsonObject([stringField("scheme", "file"), stringField("pattern", patternOf(others))])); }
+            for (path in paths) { filters.add(jsonObject([stringField("scheme", "file"), stringField("pattern", path)])); }
+            String selector = jsonField("documentSelector", jsonArray(filters));
             registrations.add(registration("textDocument/didOpen", selector, this.nextRequestId));
             registrations.add(registration("textDocument/didChange", selector + "," + intField("syncKind", 2), this.nextRequestId));
             registrations.add(registration("textDocument/didSave", selector, this.nextRequestId));
@@ -1577,6 +1596,22 @@ export class LspServer {
 /// `number`: that of the request, for an id that no other registration has.
 fun registration(method: String, options: String, number: Int): String {
     return jsonObject([stringField("id", "frog-${number}-" + method), stringField("method", method), jsonField("registerOptions", "{" + options + "}")]);
+}
+
+/// Only the extension ignores case. Escape glob punctuation in the literal directory.
+fun projectGlob(root: String, pattern: String): String {
+    String extension = extensionOf(pattern);
+    String plain = combine(root, pattern.substring(0, pattern.length - extension.length)).replace("\\", "/");
+    List<String> parts = [];
+    for (i in 0..plain.length) {
+        String c = plain.substring(i, 1);
+        parts.add(if (i < root.length && "*?[]{}".contains(c)) "[" + c + "]" else c);
+    }
+    for (i in 0..extension.length) {
+        String c = extension.substring(i, 1);
+        parts.add(if (c.toUpper() == c.toLower()) c else "[" + c.toLower() + c.toUpper() + "]");
+    }
+    return parts.join("");
 }
 
 /// The files with one of these extensions, wherever they are.

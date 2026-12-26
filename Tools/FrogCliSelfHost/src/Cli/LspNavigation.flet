@@ -667,7 +667,7 @@ export class LspWorkspace {
             return known;
         }
         List<String> found = [];
-        collectSources(root, found, 3000, this.endingsFrom(root));
+        collectSources(root, found, 3000, this.endingsFrom(root), this, root);
         this.sourcesByRoot[root] = found;
         return found;
     }
@@ -789,7 +789,7 @@ export fun projectRootOf(path: String): String {
 }
 
 /// `endings`: those of the files of the languages with a grammar.
-fun collectSources(folder: String, found: List<String>, limit: Int, endings: List<String>) {
+fun collectSources(folder: String, found: List<String>, limit: Int, endings: List<String>, workspace: LspWorkspace, root: String) {
     List<String>? names = listDir(folder);
     if (names == null) {
         return;
@@ -803,10 +803,15 @@ fun collectSources(folder: String, found: List<String>, limit: Int, endings: Lis
         }
         String full = combine(folder, name);
         // A .d.ts says types, and has no code to import.
-        if (isSourceName(name) || endsWithIgnoreCase(name, dewExtension) || (name.contains(".") && endings.contains(getExtension(name).toLower())) || (announcedLanguageOf(name) != null && !name.contains(".d."))) {
+        if (isSourceName(name) || endsWithIgnoreCase(name, dewExtension) || (announcedLanguageOf(name) != null && !name.contains(".d."))) {
             found.add(full);
+        } else if (name.contains(".")) {
+            String extension = getExtension(name).toLower();
+            if (endings.contains(extension) && (!workspace.scopedEndings.contains("${root}\n${extension}") || workspace.languageOf(full) != null)) {
+                found.add(full);
+            }
         } else if (!name.contains(".") && isDirectory(full)) {
-            collectSources(full, found, limit, endings);
+            collectSources(full, found, limit, endings, workspace, root);
         }
     }
 }

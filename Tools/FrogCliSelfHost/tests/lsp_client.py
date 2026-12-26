@@ -1650,12 +1650,21 @@ def check_language_selectors(c, frog, work):
     program = Program(frog, work, "selectors", {
         "project.pad": manifest, "till.fgram": TILL_FGRAM, "tale.fgram": TALE_FGRAM,
         "stories/prices.txt": PRICES, "stories/inn.txt": INN, "stories/sub/inn.txt": INN,
-        "outside.txt": PRICES, "outside.bill": "unrelated", "stories/one.bill": PRICES,
+        "outside.txt": PRICES, "outside.bill": "unrelated", "unmapped.bill": "unrelated", "stories/one.bill": PRICES,
         "consumer.flet": "import outside.{twice}\nprint(twice(21));\n",
         "main.flet": SHOP.replace("prices.till", "stories/prices.txt").replace("inn.tale", "stories/inn.txt")})
     try:
         known = program.client.request("froglet/languages", {}).get("result") or {}
         matches = {row["id"]: row["match"] for row in known.get("languages", [])}
+        registrations = [r for msg in program.client.server_requests if msg["method"] == "client/registerCapability"
+                         for r in msg["params"]["registrations"]]
+        watches = [w["globPattern"] for r in registrations for w in r["registerOptions"].get("watchers", [])]
+        sync = [s["pattern"] for r in registrations if r["method"] == "textDocument/didOpen"
+                for s in r["registerOptions"]["documentSelector"]]
+        for kind, globs in [("watch", watches), ("open", sync)]:
+            c.check("path mapping: " + kind + " only the selected directory",
+                    any(g.endswith("/stories/*.[bB][iI][lL][lL]") for g in globs)
+                    and not any("bill" in g for g in globs), globs)
         c.check("workspace languages: extension defaults and path selectors stay separate",
                 set(matches.get("till", {}).get("extensions", [])) == {".till", ".txt"}
                 and set(matches["till"]["patterns"]) == {"stories/prices.txt", "stories/*.bill"}
@@ -1677,6 +1686,8 @@ def check_language_selectors(c, frog, work):
         c.check("file mapping offers the steps", {"let", "give"} <= set(offered), offered)
         offered = labels(program.complete("main.flet", 'include "|stories/prices.txt'))
         c.check("include completion omits files outside the mapped folder", "outside.txt" in offered and "outside.bill" not in offered, offered)
+        offered = labels(program.complete("main.flet", 'include |'))
+        c.check("module names omit files outside the mapped folder", "outside" in offered and "unmapped" not in offered, offered)
         errors = program.errors("consumer.flet", program.open("consumer.flet"))
         c.check("named import only counts files in scope", errors == [], errors)
         definition = program.ask("definition", "consumer.flet", "twice(21)", 0, 1) or []
