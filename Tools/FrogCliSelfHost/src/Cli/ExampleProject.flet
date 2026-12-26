@@ -4,6 +4,7 @@ import Cli.ExampleLanguages.{collectLanguages};
 import Compilation.SourceModuleGraph.{SourceModuleGraphBuilder};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
+import Host.FileSystem.{lastIndexOf};
 import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletDependencyLockResult, FletLockedLibrary, LockJson};
 import ProjectSystem.FletManifestSyntax.{FletManifestSyntax, FletManifestDocument, FletManifestEntrySyntax, FletManifestValue, FletManifestValueKind};
 import ProjectSystem.FletModularity.{isModulePath};
@@ -66,6 +67,17 @@ fun plainProject(text: String, path: String, block: FletManifestDocument): FletP
     for (entry in block.entries) {
         if (entry.expressionStart != null ||
                 !["version", "froglet", "include", "sources", "dependencies", "api"].contains(entry.key.text)) { return null; }
+        if (entry.key.text == "dependencies") {
+            // Check the literal before the loader normalizes separators or
+            // discards other options on a path dependency.
+            for (dependency in entry.entries) {
+                if (!dependency.isBlock() || dependency.entries.length != 1) { return null; }
+                FletManifestEntrySyntax option = dependency.entries[0];
+                FletManifestValue? value = option.value;
+                if (option.key.text != "path" || value == null || value.kind != FletManifestValueKind.String ||
+                        value.text.contains("\\")) { return null; }
+            }
+        }
     }
     FletProjectManifest? project = FletProjectManifestLoader.parse(SourceText.from(text, path), false, false).manifest;
     if (project == null || project.package.foreign.length != 0) { return null; }
@@ -73,6 +85,45 @@ fun plainProject(text: String, path: String, block: FletManifestDocument): FletP
         if (name != "std") { return null; }
     }
     return project;
+}
+
+// Compare a package's literal "../words" with a known sibling. The spelling
+// containing ".." is never passed to the reader, even for an in-tree path.
+fun matchesFolder(parent: String, written: String?, folder: String): Bool {
+    if (parent == "") { return written == folder; }
+    Int start = lastIndexOf(parent, "/") + 1;
+    return start == lastIndexOf(folder, "/") + 1 && parent.substring(0, start) == folder.substring(0, start) &&
+        written == "../" + folder.substring(start);
+}
+
+fun collectPackages(owner: FletPackageMetadata, parent: String, lock: FletDependencyLock, hasFolder: fun(String): Bool, take: fun(String): String?, complete: List<String>): Bool {
+    for (dependency in owner.dependencies) {
+        FletLockedLibrary? package = lock.find(dependency.name);
+        if (package == null) { return false; }
+        String? folder = package.path;
+        if (folder == null || !matchesFolder(parent, dependency.path, folder)) { return false; }
+        // Check every incoming edge, even for a shared dependency. A cycle
+        // reaches an unfinished manifest and take refuses a second read.
+        if (complete.contains(package.name)) { continue; }
+        String path = folder + "/project.pad";
+        String? text = take(path);
+        if (text == null) { return false; }
+        FletManifestDocument? block = projectSyntax(text, path);
+        if (block == null) { return false; }
+        FletProjectManifest? child = plainProject(text, path, block);
+        if (child == null || child.package.name != package.name || child.package.version != package.version ||
+                child.package.frogletVersion != package.froglet ||
+                child.package.dependencies.length != package.dependencies.length) { return false; }
+        String? inner = child.sourcesFolder;
+        if (inner != null && !hasFolder(folder + "/" + inner)) { return false; }
+        // The lock reader already checked each edge's version against its pin.
+        for (edge in child.package.dependencies) {
+            if (!package.dependencies.containsKey(edge.name)) { return false; }
+        }
+        if (!collectPackages(child.package, folder, lock, hasFolder, take, complete)) { return false; }
+        complete.add(package.name);
+    }
+    return true;
 }
 
 // A documented compile-time rejection can be in a manifest that must never
@@ -146,27 +197,28 @@ export fun exampleProject(names: List<String>, texts: List<String>, inventory: L
     String? pinned = take("frog.lock");
     if (pinned == null) { return null; }
     FletDependencyLock? lock = FletDependencyLock.read(pinned).lock;
-    if (lock == null || lock.packages.length != count || lock.aliases.length != 0 || lock.registries.length != 0 ||
+    if (lock == null || names.length + lock.packages.length + 2 > 16 || lock.aliases.length != 0 || lock.registries.length != 0 ||
             lock.tools != null || lock.foreign.length != 0 || lock.foreignRequires.length != 0 ||
             !lock.matchesManifest(project.package)) { return null; }
-    for (dependency in project.package.dependencies) {
-        String? folder = dependency.path;
-        if (folder == null || !hasFolder(folder)) { return null; }
-        FletLockedLibrary? package = lock.find(dependency.name);
-        if (package == null || package.path != folder || package.dependencies.length != 0 || package.written == null) { return null; }
+    // An explicit source root must not turn a package's files into local
+    // modules of the importer, which are resolved before package visibility.
+    List<String> roots = [];
+    if (sources != null) { roots.add(sources); }
+    for (package in lock.packages) {
+        String? folder = package.path;
+        if (folder == null || !hasFolder(folder) || package.name == project.package.name || package.written == null) { return null; }
+        for (root in roots) {
+            if (folder == root || folder.startsWith(root + "/") || root.startsWith(folder + "/")) { return null; }
+        }
+        roots.add(folder);
         for (field in (package.written as LockJson).keys) {
             if (!["version", "path", "dependencies", "froglet"].contains(field)) { return null; }
         }
-        String path = folder + "/project.pad";
-        String? text = take(path);
-        if (text == null) { return null; }
-        FletManifestDocument? innerBlock = projectSyntax(text, path);
-        if (innerBlock == null) { return null; }
-        FletProjectManifest? child = plainProject(text, path, innerBlock);
-        if (child == null || child.package.dependencies.length != 0 || child.package.name != package.name ||
-                child.package.version != package.version) { return null; }
-        String? inner = child.sourcesFolder;
-        if (inner != null && !hasFolder(folder + "/" + inner)) { return null; }
     }
+    // Keep the original root requirements: only the declaring package may
+    // import a transitive dependency. An unreachable pin invalidates the lot.
+    List<String> complete = [];
+    if (!collectPackages(project.package, "", lock, hasFolder, take, complete) ||
+            complete.length != lock.packages.length) { return null; }
     return files;
 }
