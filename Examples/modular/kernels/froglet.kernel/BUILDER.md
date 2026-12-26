@@ -1,7 +1,8 @@
-# Build a function with labels
+# Build Froglet functions with labels and typed calls
 
-[builder.flet](builder.flet) is a standalone Froglet library. Each `Builder`
-constructs one function with one `Int` argument and an `Int` or `Bool` result.
+[builder.flet](builder.flet) is a standalone Froglet library. `Builder(1, resultType)`
+starts a unit with one exported function, `built`, taking one `Int` argument
+and returning an `Int` or `Bool`. You can add private helpers to that unit.
 Pin version `1` at the call site. `kernel.API_VERSION` reports the version
 installed; the constructor rejects other versions with `BuilderVersion`.
 
@@ -44,11 +45,60 @@ include "sum.flet" as sum;
 print(sum.built(10)); // 55
 ```
 
+## Nested calls
+
+This unit computes `100 + adjust(n, negative(n))`. For negative inputs,
+`adjust` calls `bonus()` and adds 10 to `n`. The entry returns 108 for
+`-2` and 105 for `5`.
+
+```flet
+include "froglet.kernel/builder.flet" as kernel;
+
+var b = kernel.Builder(1, "Int");
+var adjust = b.helper(["Int", "Bool"], "Int");
+var negative = b.helper(["Int"], "Bool");
+var bonus = adjust.helper([], "Int");
+
+b.integer(100); b.input(); b.input();
+b.call(negative); b.call(adjust); b.add(); b.ret();
+
+negative.input(); negative.integer(0); negative.less(); negative.ret();
+var done = adjust.label();
+adjust.argument(0); adjust.argument(1); adjust.jumpIfFalse(done);
+adjust.call(bonus); adjust.add();
+adjust.mark(done); adjust.ret();
+bonus.integer(10); bonus.ret();
+print(b.source());
+```
+
+`helper(parameterTypes, resultType)` returns another `Builder` in the same
+unit. It copies the signature at declaration time, so you can fill in the
+bodies in any order. Each function has its own labels, locals, regions and
+operand stack. `argument(i)` pushes parameter `i`, starting at zero. `input()`
+is shorthand for `argument(0)`. An invalid index raises `BuilderArgument`.
+
+`call(callee)` takes a builder handle. Push arguments in declaration order.
+The verifier matches the top of the stack against the callee's parameter
+types, consumes those slots and pushes the declared result. In the example,
+the stack changes from `[I I I]` to `[I I B]` to `[I I]` across the two
+calls. The first `I` holds 100 throughout. Missing arguments raise
+`BuilderStack`; wrong argument types, wrong order or an invalid return type
+raise `BuilderType`.
+
+`verify()` and `source()` on any member check the entire unit. Every helper
+must be reachable from the entry. A foreign callee or an unused helper
+raises `BuilderCall`. A topological check rejects direct and indirect recursion
+with `BuilderRecursion`, including cycles on conditional paths. Body errors
+in a multi-function unit identify the function by declaration order: 0 is
+`built`, 1 is `helper1`, and so on. Only `built` is exported.
+
 ## Instruction and verification rules
 
 | Method | Effect |
 | --- | --- |
-| `input()`, `integer(n)`, `boolean(value)` | Push the argument, a signed 32-bit integer literal, or a Boolean literal. Arithmetic and the argument use Froglet `Int`. |
+| `input()`, `argument(i)` | Push the first argument or the argument at position `i`. |
+| `integer(n)`, `boolean(value)` | Push a signed 32-bit integer literal or a Boolean literal. Arithmetic uses Froglet `Int`. |
+| `call(callee)` | Replace the argument slots with the callee's single result. |
 | `local(typeName)` | Allocate a function-local slot. `"Int"` starts at 0 and `"Bool"` at false. |
 | `load(slot)`, `store(slot)` | Push the slot's value or pop one value of its declared type into it. |
 | `add()`, `less()` | Pop two integers. Push their sum or the result of `first < second` in push order. |
@@ -73,19 +123,24 @@ Underflow and extra return values raise `BuilderStack`; wrong types raise
 instructions and graphs without a reachable return.
 
 `BuilderLimit` caps each function at 256 instructions, 64 labels, 32 locals,
-32 stack slots and 32 protected regions in total. It also checks the literal
-range. These bounds cover construction and verification. A valid function
-can still loop forever for some inputs.
+32 stack slots, 32 protected regions and 8 parameters. It also checks the
+literal range. A unit can contain 16 functions including the entry. Verification
+allows at most 1024 instructions and 64 call sites across the unit. Repeated
+calls to the same helper count separately. With recursion excluded, at most
+16 functions in the unit can be active at once. Loops can still run forever
+or execute a call site many times.
 
 `source()` always verifies the current graph before returning a module.
-The generated `built` function uses a program counter and typed variables for
+Each generated function uses a program counter and typed variables for
 stack slots. Identifiers come from fixed templates and internal indices.
 Type names select between two fixed spellings. The API accepts no source
-fragments, caller-supplied identifiers or textual literals. Keep each
-`built` in its own module and use include aliases for multiple functions.
+fragments, caller-supplied identifiers or textual literals. Keep each unit
+in its own module and use include aliases for multiple units. On Web, print
+large modules in chunks to avoid truncating a single `print` call; see
+the end of [verify_builder.flet](tests/verify_builder.flet).
 
 This version emits Froglet source only. The caller handles compilation and
-execution. Regions enforce branch boundaries only; exception handling, calls,
+execution. Regions enforce branch boundaries only; exception handling, external calls,
 direct bytecode emission, compiler hooks and execution budgets are outside
 this example.
 
@@ -101,17 +156,18 @@ FROG=/path/to/frog RUNTIME=/path/to/full/checkout node froglet.kernel/tests/buil
 The [driver](tests/builder_web.mjs) creates a temporary project and uses it
 as `HOME`. It checks and builds [the generator](tests/verify_builder.flet)
 for Web, then runs it with the repository's Node.js page runner. The generator
-checks invalid graphs and produces three modules. The driver checks, builds
+checks invalid graphs and produces five modules. The driver checks, builds
 and runs a second Web program importing those modules unchanged. It asserts
-`32 * n - 1` for the graph at all five size limits and checks the printed
-columns `n`, sum and `n >= -1`:
+`32 * n - 1` for the single-function boundary case and `n` for a unit with
+16 functions, 8 parameters on one helper, 64 call sites and 1024 instructions.
+The printed columns are `n`, sum, `n >= -1` and the nested call result:
 
 ```text
 builder checks passed
--2 0 false
--1 0 true
-0 0 true
-1 1 true
-5 15 true
-10 55 true
+-2 0 false 108
+-1 0 true 109
+0 0 true 100
+1 1 true 101
+5 15 true 105
+10 55 true 110
 ```

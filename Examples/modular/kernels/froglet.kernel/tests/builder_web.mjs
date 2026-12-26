@@ -24,25 +24,30 @@ for (const name of ["builder.flet", "tests/verify_builder.flet"]) {
 }
 writeFileSync(join(work, "project.pad"), "project builder {\n    include std\n}\n");
 const parts = run("tests/verify_builder.flet", "generator").split("\n---\n");
-assert.equal(parts.length, 4);
-assert.equal(parts[3], "builder checks passed");
-console.log(parts[3]);
-writeFileSync(join(work, "sum.flet"), parts[0]);
-writeFileSync(join(work, "predicate.flet"), parts[1]);
-writeFileSync(join(work, "capacity.flet"), parts[2]);
+const modules = ["sum", "predicate", "capacity", "nested", "maximum"];
+assert.equal(parts.length, modules.length + 1);
+const status = parts.pop();
+assert.equal(status, "builder checks passed");
+console.log(status);
+for (const [index, name] of modules.entries()) {
+    writeFileSync(join(work, `${name}.flet`), parts[index]);
+}
 writeFileSync(join(work, "use.flet"), `include "sum.flet" as sum;
 include "predicate.flet" as predicate;
 include "capacity.flet" as capacity;
+include "nested.flet" as nested;
+include "maximum.flet" as maximum;
 for (n in [-2, -1, 0, 1, 5, 10]) {
     assert(capacity.built(n) == 32 * n - 1, "boundary graph");
-    print(n, sum.built(n), predicate.built(n));
+    assert(maximum.built(n) == n, "boundary unit");
+    print(n, sum.built(n), predicate.built(n), nested.built(n));
 }
 `);
 const output = run("use.flet", "consumer");
-assert.equal(output, `-2 0 false
--1 0 true
-0 0 true
-1 1 true
-5 15 true
-10 55 true`);
+assert.equal(output, `-2 0 false 108
+-1 0 true 109
+0 0 true 100
+1 1 true 101
+5 15 true 105
+10 55 true 110`);
 console.log(output);
