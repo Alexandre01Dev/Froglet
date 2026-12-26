@@ -37,6 +37,11 @@ At this development snapshot, the inventory reports 693 passing Froglet tests at
 
 The guide links to the [generated reference](index.html), the [delivered inventory](../FROGLET_DELIVERED_FEATURES.md), the [specification](../FROGLET_SPEC.md) and the [roadmap](../FROGLET_IMPLEMENTATION_ROADMAP.md). The repository links work from the local tree and the repository views; a publication that contains only `Docs/` cannot provide the Markdown files at the root.
 
+## Local benchmarks
+
+[`frog bench`](froglet/bench.md) compares trusted local programs, checks
+their outputs and reports build time, execution time and optional peak RSS.
+
 ## Language workbench
 
 [`LANG-WORKBENCH.md`](LANG-WORKBENCH.md) is the reference of the language workbench: the `language.json` manifest,

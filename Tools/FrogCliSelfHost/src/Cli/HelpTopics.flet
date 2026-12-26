@@ -788,6 +788,14 @@ fun referenceHelp(name: String): List<String>? {
 }
 /// What this frog does besides the C# one, or in its place, for a command both have; the whole help of one it alone has.
 fun helpBesides(name: String): List<String> {
+    if (name == "bench") {
+        return ["bench <file> [--vs file]... [--exe path]... [--entry fn] [--runs N] [--warmup N] [--memory] [--json] [-- args...]",
+            "Build once, warm up, then time fresh processes in rotating order. All stdout must agree.",
+            "Use trusted programs only. Sources: .flet, .c, .cpp, .rs and .go. --exe runs a local executable.",
+            "--entry selects the entry function for all Froglet sources. On Windows use --exe only.",
+            "Default: 7 samples after 1 warm-up. The first file is the reference. Build times are separate.",
+            "--memory adds a separate /usr/bin/time run per program on macOS or GNU/Linux."];
+    }
     if (name == "translate") {
         return ["translate <file> --to <target.fgram> [--map]",
             "translate <page.md> --from <froglet|source.fgram> --to <froglet|target.fgram>",

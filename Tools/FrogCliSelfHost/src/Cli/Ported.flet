@@ -1,6 +1,7 @@
 // The commands taken over from the C# frog, by name: what Cli/Commands.flet asks before its own.
 import Cli.AiCommand.{runAi};
 import Cli.ApiModel.{runApi};
+import Cli.Bench.{runBench};
 import Cli.BundledPackages.{runBundled, isBundledName, docOfBundled, infoOfBundled};
 import Cli.CliArgs.{CliArguments};
 import Cli.ConfigCommand.{runConfig};
@@ -18,6 +19,7 @@ import Host.FileSystem.{getFullPath, isDirectory};
 /// The exit code of a command this file runs; null for one it leaves to Commands.flet. `runHere` runs a command line.
 export fun runPorted(args: CliArguments, runHere: fun(List<String>): Int): Int? {
     String command = args.command;
+    if (command == "bench") { return runBench(args, runHere); }
     if (command == "config") { return runConfig(args, runHere); }
     if (command == "ai") { return runAi(args); }
     if (command == "bundled") { return runBundled(args); }

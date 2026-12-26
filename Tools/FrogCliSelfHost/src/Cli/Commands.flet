@@ -107,6 +107,7 @@ fun printHelp() {
     print("  audit [folder] [--strict]    What the project trusts without checking (extern, capabilities, @allow, dependencies);");
     print("                               --update writes audit.lock, --strict fails on an item it does not list");
     print("  build --native [file]        Compile to a standalone native executable");
+    print("  bench <file> [--vs file]     Compare native programs on this machine; see frog help bench");
     print("  build --llvm [file]          Compile to a standalone native executable via FletLlvm");
     print("  build --bytecode [file]      Compile to a .fletbc bytecode file");
     print("  build --target web [file]    Build ES module (.mjs) and index.html for web (--keep-all: no cut)");

@@ -1,0 +1,233 @@
+// Compare trusted programs on this host. Build once, then start a new process for each sample.
+import Cli.CliArgs.{CliArguments};
+import Cli.Json.{JsonValue};
+import Cli.JsonTree.{jsonIndented, jsonList, jsonNumber, jsonObject, jsonText, putJson};
+import Cli.Tools.{toolOutput};
+import Diagnostics.FixTable.{splitOn};
+import Host.Files.{FileText, readAllText};
+import Host.FileSystem.{combine, fileExists, getExtension, getFullPath, isDirectory, isPathRooted};
+import Host.Numbers.{tryParseInt};
+include std.cli as cli;
+include std.platform as platform;
+include std.process as process;
+
+fun micros(start: Duration): Int {
+    Any elapsed = now() - start;
+    return Int((elapsed as Float) * 1000000.0);
+}
+
+fun median(times: List<Int>): Int {
+    List<Int> ordered = times[:];
+    ordered.sort();
+    return (ordered[(ordered.length - 1) / 2] + ordered[ordered.length / 2]) / 2;
+}
+
+fun ratio(time: Int, reference: Int): String {
+    Int scaled = (time * 1000 + reference / 2) / reference;
+    return "${scaled / 1000}.${str(1000 + scaled % 1000).substring(1)}";
+}
+
+fun peakRss(path: String, mac: Bool): Int {
+    FileText? file = readAllText(path);
+    if (file != null) {
+        for (line in splitOn((file as FileText).text, "\n")) {
+            String text = line.trim();
+            if (mac && !text.endsWith("maximum resident set size")) { continue; }
+            Int count = tryParseInt(splitOn(text, " ")[0]) ?? 0;
+            if (count > 0) { return if (mac) count else count * 1024; }
+        }
+    }
+    throw Error("Bench", "could not read peak RSS from /usr/bin/time");
+}
+
+class Candidate {
+    var path: String;
+    var language: String;
+    var binary: String;
+    var buildUs: Int = 0;
+    var times: List<Int> = [];
+    var peak: Int = 0;
+
+    init(path: String, language: String) {
+        this.path = path;
+        this.language = language;
+        this.binary = getFullPath(path);
+    }
+
+    fun build(out: String, entry: String?, runHere: fun(List<String>): Int) {
+        if (this.language == "executable") { return; }
+        String source = this.binary;
+        this.binary = out;
+        var start = now();
+        if (this.language == "Froglet") {
+            List<String> words = ["build", "--native", "--quiet", source, "-o", out];
+            if (entry != null) { words.add("--entry"); words.add(entry); }
+            if (runHere(words) != 0) {
+                throw Error("Bench", "build failed");
+            }
+        } else if (this.language == "Go") {
+            toolOutput("go", ["build", "-o", out, source]);
+        } else if (this.language == "Rust") {
+            toolOutput("rustc", ["-O", "--crate-name", "bench", source, "-o", out]);
+        } else {
+            toolOutput(if (this.language == "C") "cc" else "c++", ["-O3", source, "-o", out]);
+        }
+        this.buildUs = micros(start);
+        if (!fileExists(out)) { throw Error("Bench", "no executable produced"); }
+    }
+
+    fun measure(args: List<String>, timed: Bool): String {
+        var start = now();
+        String text = process.output(this.binary, args);
+        Int spent = micros(start);
+        if (timed) {
+            if (spent <= 0) { throw Error("Bench", "timer did not advance"); }
+            this.times.add(spent);
+        }
+        return text;
+    }
+
+    fun memory(args: List<String>, report: String): String {
+        Bool mac = platform.name() == "macos";
+        List<String> words = if (mac) ["-l", "-o", report] else ["-f", "%M", "-o", report];
+        words.add(this.binary);
+        for (word in args) { words.add(word); }
+        String text = process.output("/usr/bin/time", words);
+        this.peak = peakRss(report, mac);
+        return text;
+    }
+
+    fun row(reference: Int): JsonValue {
+        JsonValue value = jsonObject();
+        putJson(value, "path", jsonText(this.path));
+        putJson(value, "language", jsonText(this.language));
+        putJson(value, "buildUs", jsonNumber(this.buildUs));
+        putJson(value, "medianUs", jsonNumber(median(this.times)));
+        JsonValue relative = jsonNumber(0);
+        relative.text = ratio(median(this.times), reference);
+        putJson(value, "relativeTime", relative);
+        JsonValue samples = jsonList();
+        for (time in this.times) { samples.items.add(jsonNumber(time)); }
+        putJson(value, "samplesUs", samples);
+        if (this.peak > 0) { putJson(value, "peakRssBytes", jsonNumber(this.peak)); }
+        return value;
+    }
+}
+
+fun reportBench(programs: List<Candidate>, runs: Int, warmup: Int, json: Bool, memory: Bool) {
+    Int base = median(programs[0].times);
+    if (json) {
+        JsonValue report = jsonObject();
+        putJson(report, "format", jsonText("frog-bench/1"));
+        putJson(report, "platform", jsonText(platform.name()));
+        putJson(report, "runs", jsonNumber(runs));
+        putJson(report, "warmup", jsonNumber(warmup));
+        JsonValue rows = jsonList();
+        for (p in programs) { rows.items.add(p.row(base)); }
+        putJson(report, "programs", rows);
+        print(jsonIndented(report));
+    } else {
+        print("Language\tBuild (us)\tMedian (us)\tTime / first\t${if (memory) "Peak RSS (bytes)\t" else ""}Program");
+        for (p in programs) {
+            Int time = median(p.times);
+            print("${p.language}\t${p.buildUs}\t${time}\t${ratio(time, base)}\t${if (memory) "${p.peak}\t" else ""}${p.path}");
+        }
+        print("${runs} runs after ${warmup} warm-ups per program. Lower is faster. All outputs matched.");
+    }
+}
+
+fun badBench(message: String): Int {
+    cli.eprint("frog bench: ${message}. See frog help bench.");
+    return 64;
+}
+
+export fun runBench(args: CliArguments, runHere: fun(List<String>): Int): Int {
+    for (name in args.flags) {
+        if (!["json", "memory", "no-color", "plain"].contains(name)) { return badBench("unsupported flag --${name}"); }
+    }
+    for (name in args.values) {
+        if (!["vs", "exe", "entry", "runs", "warmup"].contains(name)) { return badBench("unsupported option --${name}"); }
+        if (name != "vs" && name != "exe" && args.getValues(name).length > 1) { return badBench("duplicate option --${name}"); }
+    }
+    Int runs = tryParseInt(args.getValue("runs") ?? "7") ?? -1;
+    Int warmup = tryParseInt(args.getValue("warmup") ?? "1") ?? -1;
+    if (runs < 1 || runs > 1000 || warmup < 0 || warmup > 100) {
+        return badBench("expected --runs 1..1000 and --warmup 0..100");
+    }
+    List<Candidate> programs = [];
+    List<String> paths = args.positionals[:];
+    for (other in args.getValues("vs")) { paths.add(other); }
+    Map<String, String> languages = {".flet": "Froglet", ".c": "C", ".cc": "C++", ".cpp": "C++", ".rs": "Rust", ".go": "Go"};
+    for (path in paths) {
+        String? language = languages.get(getExtension(path));
+        if (language == null) { return badBench("unsupported source '${path}' (use --exe for a local executable)"); }
+        programs.add(Candidate(path, language as String));
+    }
+    for (path in args.getValues("exe")) { programs.add(Candidate(path, "executable")); }
+    if (programs.length < 1 || programs.length > 32) { return badBench("expected 1..32 programs"); }
+    for (p in programs) {
+        if (!fileExists(p.binary) || isDirectory(p.binary)) { return badBench("file not found: ${p.path}"); }
+    }
+    Bool memory = args.hasFlag("memory");
+    if (memory && (!["macos", "linux"].contains(platform.name()) || !fileExists("/usr/bin/time"))) {
+        return badBench("--memory requires /usr/bin/time on macOS or GNU/Linux");
+    }
+    Bool scratch = paths.length > 0 || memory;
+    if (scratch && platform.name() == "windows") { return badBench("use --exe on Windows"); }
+    String folder = "";
+    List<String> files = [];
+    String action = "creating the temporary folder";
+    try {
+        if (scratch) {
+            String made = toolOutput("mktemp", ["-d"]).trim();
+            if (!isPathRooted(made) || !isDirectory(made)) { throw Error("Bench", "invalid temporary folder"); }
+            folder = made;
+        }
+        for (i in 0..programs.length) {
+            Candidate p = programs[i];
+            if (p.language == "executable") { continue; }
+            action = "building ${p.path}";
+            String out = combine(folder, "program-${i}");
+            files.add(out);
+            p.build(out, args.getValue("entry"), runHere);
+        }
+        String? expected = null;
+        Int total = runs + warmup;
+        for (i in 0..total + (if (memory) 1 else 0)) {
+            Bool profiling = i == total;
+            String phase = if (profiling) "memory" else if (i < warmup) "warm-up ${i + 1}" else "run ${i - warmup + 1}";
+            for (j in 0..programs.length) {
+                Candidate p = programs[(i + j) % programs.length];
+                action = "${p.path} (${phase})";
+                String text = "";
+                if (profiling) {
+                    String log = combine(folder, "time-${j}");
+                    files.add(log);
+                    text = p.memory(args.passthrough, log);
+                } else {
+                    text = p.measure(args.passthrough, i >= warmup);
+                }
+                if (expected == null) { expected = text; }
+                else if (text != expected) { throw Error("Bench", "stdout differs from the first run of ${programs[0].path}"); }
+            }
+        }
+        reportBench(programs, runs, warmup, args.hasFlag("json"), memory);
+        return 0;
+    } catch (error: Error) {
+        cli.eprint("frog bench: ${action}: ${error.message}");
+        return 1;
+    } finally {
+        if (folder != "") {
+            try {
+                if (files.length > 0) {
+                    List<String> remove = ["-f"];
+                    for (file in files) { remove.add(file); }
+                    toolOutput("rm", remove);
+                }
+                toolOutput("rmdir", [folder]);
+            } catch (cleanup: Error) {
+                cli.eprint("frog bench: could not clean ${folder}: ${cleanup.message}");
+            }
+        }
+    }
+}
