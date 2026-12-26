@@ -186,8 +186,9 @@ fun largeCssNumber(value: Float): String {
     List<Int> parts = [whole % 1000000000, whole / 1000000000];
     while (shifts > 0) {
         var factor = 1;
-        for (i in 0..min(shifts, 29)) { factor *= 2; }
-        shifts -= 29;
+        Int batch = if (shifts < 29) shifts else 29;
+        for (i in 0..batch) { factor *= 2; }
+        shifts -= batch;
         var carry = 0;
         for (i in 0..parts.length) {
             Int product = parts[i] * factor + carry;
