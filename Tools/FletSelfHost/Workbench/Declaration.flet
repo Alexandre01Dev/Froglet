@@ -146,9 +146,10 @@ export class TokenDeclaration {
     var opening: String? = null;
     /// The /pattern/ as written.
     var patternText: String = "";
-    /// `not before /[…]/`: the character that may not follow it.
-    var notBefore: Pattern? = null;
-    var notBeforeText: String = "";
+    /// Unconsumed context: require a prefix with `before` or exclude one character with `not before`.
+    var following: Pattern? = null;
+    var followingText: String = "";
+    var requireFollowing: Bool = false;
     /// `not after IDENT, "]"`: token names and quoted texts, tested against the last token kept.
     var notAfter: List<GrammarExpression>? = null;
     /// The piece's own word when an include reads another one: `if` for a token read as `when`.

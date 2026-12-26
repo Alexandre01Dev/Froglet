@@ -18,7 +18,7 @@ import Text.TextSpan.{TextSpan};
 
 // ---- words ----
 
-/// `Annotation` is `@name`, `Pattern` is `/…/` after `token X =` or `not before`.
+/// `Annotation` is `@name`, `Pattern` is `/…/` after `token X =`, `before` or `not before`.
 export enum FgramMark { Word, Annotation, Text, Pattern, Comment, Sign }
 
 export class FgramToken {
@@ -67,7 +67,7 @@ fun wordsOf(source: SourceText): List<FgramToken> {
         var mark = FgramMark.Sign;
         at += 1;
         if (code == 47 && ((recent[2] == "=" && (["token", "skip"].contains(recent[0]) || ["token", "skip"].contains(recent[1]))) ||
-                (line == tokenLine && recent[1] == "not" && recent[2] == "before"))) {
+                (line == tokenLine && recent[2] == "before" && next != 47))) {
             mark = FgramMark.Pattern;
             while (at < codes.length && codes[at] != 47 && codes[at] != 10) {
                 at += if (codes[at] == 92 && at + 1 < codes.length && codes[at + 1] != 10) 2 else 1;
@@ -1152,7 +1152,7 @@ export fun fgramMeaning(word: String, block: String): String? {
             "keywords" => "`keywords \"if\" \"else\"`: words that no other token may read.",
             "words" => "`words \"match\"`: read this as a word where a rule asks for it, as a name elsewhere.",
             "not" => "`not before /…/` and `not after IDENT, \"]\"` restrict a match. Each may occur once, in either order, before the token options.",
-            "before" => "`not before /…/`: refuse the match if the next character matches the pattern. That character is left unread.",
+            "before" => "`before /…/` requires a nonempty prefix of the following text within 4096 UTF-16 units. `not before /…/` excludes a match of the next character. Neither consumes any following text.",
             "after" => "`not after IDENT, \"]\"`: refuse the match if the last kept token has a listed name or matches a quoted text exactly. Skipped spaces, comments and mode changes do not reset it.",
             "as" => "`as type`: how an editor colours it.",
             "complete" => "`complete css`: the vocabulary an editor offers in it.",
@@ -1611,8 +1611,8 @@ fun conditionOffers(index: FgramIndex, item: FgramItem, end: Int, found: FgramOf
     }
     var before = false;
     var after = false;
-    while (at < end && tokens[at].text == "not") {
-        at += 1;
+    while (at < end && (tokens[at].text == "not" || tokens[at].text == "before")) {
+        if (tokens[at].text == "not") { at += 1; }
         if (at == end) {
             if (!before) {
                 found.words(["before"], "tokens", "1");
@@ -1657,6 +1657,7 @@ fun conditionOffers(index: FgramIndex, item: FgramItem, end: Int, found: FgramOf
     if (!before || !after) {
         found.words(["not"], "tokens", "1");
     }
+    if (!before) { found.words(["before"], "tokens", "1"); }
     found.words(if (head == "skip") ["as"] else ["as", "push", "pop", "complete"], "tokens", "1");
     if (head == "token" && tokens[item.first + 3].mark == FgramMark.Pattern) {
         found.words(["finite"], "tokens", "1");

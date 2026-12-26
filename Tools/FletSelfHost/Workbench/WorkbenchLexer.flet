@@ -361,12 +361,15 @@ export class WorkbenchLexer {
             }
             Bool isLiteral = pattern == null;
             if (length > bestLength || (length == bestLength && isLiteral && !bestIsLiteral)) {
-                Pattern? notBefore = token.notBefore;
-                if (notBefore != null && notBefore.matchLength(codes, position + length) > 0) {
-                    continue;
-                }
                 if (token.notAfter != null && token.excludesPrevious(priorName, priorText)) {
                     continue;
+                }
+                Pattern? following = token.following;
+                if (following != null) {
+                    Int next = position + length;
+                    Bool matches = if (token.requireFollowing) following.matchEnd(codes, next, next, true) > next
+                        else following.matchLength(codes, next) > 0;
+                    if (matches != token.requireFollowing) { continue; }
                 }
                 best = token;
                 bestLength = length;

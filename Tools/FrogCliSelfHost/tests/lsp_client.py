@@ -2163,7 +2163,10 @@ rules {
     program.open(name)
     pattern = "token TOKEN = /[0-9]+/"
     for needle, typed, wanted, unwanted in [
-            (pattern, " |", {"not", "as", "finite"}, {"before", "after"}),
+            (pattern, " |", {"not", "as", "finite", "before"}, {"after"}),
+            (pattern, " before /ab/ |", {"not", "as", "finite"}, {"before", "after"}),
+            (pattern, " before /ab/ not |", {"after"}, {"before"}),
+            (pattern, " not after IDENT before /ab/ |", {"as", "push"}, {"before", "not"}),
             (pattern, " finite |", {"as", "push"}, {"finite", "not"}),
             ("skip spaces = / +/", " |", {"as"}, {"finite"}),
             ('token CLOSE = "]"', " |", {"as"}, {"finite"}),

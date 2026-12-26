@@ -199,6 +199,15 @@ fun main(): Int {
     proof.run(previous, "the same token with and without a guard", "<b a<b []<b", true);
     proof.run(previous, "an incomplete comparison", "a <", false);
     proof.run(previous, "a tag cannot precede a digit", "<b2", false);
+    CompiledGrammar following = compiled(folder, "following.fgram", ".x");
+    proof.run(following, "require an unread closing token", "<p/>", true);
+    proof.run(following, "whitespace before a tag attribute", "<p\n active />", true);
+    proof.run(following, "the previous token still excludes a tag", "x<p/>", false);
+    proof.run(following, "division after a comparison", "<p / n", true);
+    proof.run(following, "addition after a comparison", "<p + n", true);
+    proof.run(following, "fall back at EOF", "<p", true);
+    proof.run(following, "lookahead just fits", "<p" + " ".repeat(4094) + "/>", true);
+    proof.run(following, "lookahead limit", "<p" + " ".repeat(4095) + "/>", false);
 
     String cases = tests + "/froglet_grammar";
     for (name in ["pond", "still", "brook"]) {

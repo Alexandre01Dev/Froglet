@@ -65,7 +65,7 @@ export fun tokenShape(token: TokenDeclaration): String {
     String? literal = token.literal;
     var text = if (literal == null) token.patternText else quoted(literal);
     if (!token.isKeyword) { text = (if (token.skip) "skip " else "") + token.name + " = " + text; }
-    if (token.notBeforeText != "") { text += " not before " + token.notBeforeText; }
+    if (token.followingText != "") { text += (if (token.requireFollowing) " before " else " not before ") + token.followingText; }
     List<String> previous = [];
     for (item in token.notAfter ?? List<GrammarExpression>()) { previous.add(grammarShape(item)); }
     if (previous.length > 0) { text += " not after " + previous.join(", "); }
