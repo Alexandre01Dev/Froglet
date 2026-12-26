@@ -1,9 +1,10 @@
-// Pure Froglet filesystem & environment helpers (zero extern "c", uses std.fs / std.env).
+// Pure Froglet filesystem & environment helpers (zero extern "c").
 import Host.Chars.{codeUnitsOf};
 import Host.InputLog.{noteInput, noteUnsafeInput, inputTextWanted, observedNames, observedSpelling, observedText, Observation};
-import Host.FileSystem.{getFullPath, separator, fileExists, isDirectory};
+import Host.FileSystem.{getFullPath, getRootLength, separator, fileExists, isDirectory};
 include std.fs as fs;
 include std.env as env;
+include std.process as process;
 
 export class FileText {
     var text: String;
@@ -107,7 +108,7 @@ export fun readManifestInput(path: String): String? {
     String key = if (inputs == null) path else getFullPath(path);
     if (inputs != null && inputs.containsKey(key)) { return inputs[key]; }
     String? text = manifestText(path);
-    // std.fs returns the whole text. Apply the same limit even outside a command snapshot.
+    // The byte check cannot replace the character limit, including for in-memory texts.
     if (text != null && text.length > 65536) { text = null; }
     if (inputs != null) { inputs[key] = text; }
     return text;
@@ -119,10 +120,52 @@ fun manifestText(path: String): String? {
     String? instead = readInstead.get(path);
     if (instead != null) { return instead; }
     try {
-        return fs.readText(path);
+        String full = getFullPath(path);
+        if (!checkManifestFile(full)) { return null; }
+        return fs.readText(full);
     } catch (error: Error) {
         return null;
     }
+}
+
+// std.fs has no link or size query. Inspect only the next file actually needed,
+// after the grant and snapshot lookup. Never carry an approval across reads.
+// The trusted root itself can be an alias. Below it, stop at the first link.
+fun checkManifestFile(full: String): Bool {
+    String? grant = env.get("FROG_PAD_ROOT");
+    if (grant == null || grant == "") { return false; }
+    String root = getFullPath(grant);
+    String sep = separator();
+    String prefix = if (root.endsWith(sep)) root else root + sep;
+    if (!full.startsWith(prefix) || full.length == prefix.length) { return false; }
+    String relative = full.substring(prefix.length);
+    // At most three UTF-8 bytes per UTF-16 code unit, plus an optional BOM.
+    Int bytes = 3 * 65536 + 3;
+    if (sep == "\\") {
+        String windows = env.get("WINDIR") ?? "";
+        if (getRootLength(root) != 3 || getRootLength(windows) != 3) { return false; }
+        String shell = windows + "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+        String check = "\$ErrorActionPreference='Stop'; \$p=" + manifestWindowsText(root) + ";" +
+            "foreach (\$part in " + manifestWindowsText(relative) + ".Split('\\')) {" +
+            " \$p=[IO.Path]::Combine(\$p,\$part);" +
+            " if ([IO.File]::GetAttributes(\$p) -band [IO.FileAttributes]::ReparsePoint) { exit 1 } };" +
+            "if (([IO.FileInfo]\$p).Length -le ${bytes}) { 'ok' }";
+        return process.output(shell, ["-NoProfile", "-NonInteractive", "-Command", check]).trim() == "ok";
+    }
+    if (!root.startsWith("/") || root.startsWith("//")) { return false; }
+    // No PATH lookup, startup files, globbing or paths in shell source. A FIFO
+    // under the root still supports a single producer and the command snapshot.
+    String check = "set -f; IFS=/; p=\${1%/}; for part in \$2; do p=\"\$p/\$part\"; " +
+        "[ ! -L \"\$p\" ] || exit 1; done; " +
+        "exec /usr/bin/find \"\$p\" -prune \\( -type p -o \\( -type f ! -size +${bytes}c \\) \\) -print";
+    return process.output("/usr/bin/env", ["-i", "/bin/sh", "-c", check, "sh", root, relative]) == full + "\n";
+}
+
+// Only decimal code units enter the PowerShell expression, including for the root.
+fun manifestWindowsText(value: String): String {
+    List<String> units = [];
+    for (unit in codeUnitsOf(value)) { units.add("${unit}"); }
+    return "(-join [char[]]@(" + units.join(",") + "))";
 }
 
 export fun readAllText(path: String): FileText? {

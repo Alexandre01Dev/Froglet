@@ -129,10 +129,30 @@ global variables, filesystem or process access. Limits per manifest: 16 input bi
 Data readers reject duplicate keys. Input errors use `FLET1522` without quoting data.
 
 File inputs require the host to set `FROG_PAD_ROOT` to the particular trusted project
-directory. Review files and links first: the path check rejects absolute paths and
-parent segments, and the filesystem follows links. The 65,536-character limit is
-checked after reading each file. The CLI disables build-record reuse for these reads
-to avoid storing raw inputs. Syntax-only edits in `frog config` need no file grant.
+directory. Input paths and computed startup paths reject absolute paths, parent
+segments and Windows device names such as `NUL.json` and `COM1.flet` on every host.
+The CLI disables build-record reuse for input reads to avoid storing raw inputs.
+Syntax-only edits in `frog config` need no file grant.
+
+Before opening a data or policy file on disk, the CLI checks each component below
+the granted directory. It refuses symbolic links and Windows reparse points, even
+when the target is inside the project. The grant trusts the root itself and its
+parents. For a regular file, the CLI checks for at most 196,611 bytes before loading
+it: 65,536 UTF-16 code units at up to three UTF-8 bytes each, plus a possible
+three-byte byte order mark. The 65,536-unit limit still applies after decoding.
+
+`std.fs` exposes neither link attributes nor file size. The CLI starts a system
+helper only on a disk read that misses the snapshot, so an earlier failure leaves
+later inputs untouched. On Unix it uses `/usr/bin/env -i`, `/bin/sh` and
+`/usr/bin/find`; on Windows it uses Windows PowerShell under `%WINDIR%\System32`
+and requires a drive path. If the check cannot run, the CLI refuses the input
+with `FLET1522`. These checks apply to the CLI host. A standalone compiler host
+must enforce its own filesystem boundary.
+
+Review the project and keep it stable during the command. The check and the open
+are separate: a concurrent replacement or growth can defeat the check. It does
+not detect hard links or mount boundaries. A local Unix named pipe can still
+block and has no advance size bound.
 
 During `frog check`, `build`, `run` and `lower`, the first authorized read of each
 data or policy path supplies the text for the rest of that command. A missing or
@@ -140,9 +160,10 @@ unreadable file stays unavailable for that command. Each binding still counts to
 the limits and checks the grant, even when two aliases name the same file. The next
 command reads the files again. The snapshot lives only in memory. It covers inputs
 as they are first read, so edits to different files are not an atomic update.
-Paths are normalized without resolving links. The manifest itself and ordinary
-source imports are read separately. `check --watch` releases the initial snapshot
-before later checks. The debugger does not use a command's snapshot.
+Snapshot keys use normalized paths. The manifest itself, the selected startup file
+and ordinary source imports are outside this input check. `check --watch` releases
+the initial snapshot before later checks. The debugger does not use a command's
+snapshot.
 
 `frog lsp` always checks manifest expressions for syntax only. It ignores `FROG_PAD_ROOT` for
 these expressions and leaves computed startup selection to the CLI.

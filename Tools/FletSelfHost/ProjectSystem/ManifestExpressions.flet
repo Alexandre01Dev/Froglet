@@ -37,11 +37,21 @@ fun missingValue(): PadScalar { return PadScalar(JsonItem(JsonKind.Null)); }
 fun textValue(text: String): PadScalar { return PadScalar(JsonItem.ofText(JsonKind.String, text)); }
 fun truthValue(value: Bool): PadScalar { return PadScalar(JsonItem(if (value) JsonKind.True else JsonKind.False)); }
 
+// Windows recognizes device names even with an extension or a space before
+// the dot. COM and LPT also recognize the three superscript digits.
+fun deviceName(segment: String): Bool {
+    Int dot = segment.indexOf(".");
+    String name = (if (dot < 0) segment else segment.substring(0, dot)).trim().toUpper();
+    return ["CON", "PRN", "AUX", "NUL", "CONIN\$", "CONOUT\$"].contains(name) ||
+        (name.length == 4 && (name.startsWith("COM") || name.startsWith("LPT")) &&
+         "123456789¹²³".contains(name.substring(3)));
+}
+
 // Paths are unquoted data throughout. Never splice them into a command or a source file.
 fun localPath(path: String): Bool {
     if (path.length == 0 || path.length > 512) { return false; }
     for (segment in splitAt(path, 47)) {
-        if (segment == "" || segment == "." || segment == ".." || segment.endsWith(".") || segment.endsWith(" ")) {
+        if (segment == "" || segment == "." || segment == ".." || segment.endsWith(".") || segment.endsWith(" ") || deviceName(segment)) {
             return false;
         }
         for (c in codeUnitsOf(segment)) {
@@ -158,7 +168,7 @@ export class ManifestExpressions {
         }
         String? text = readManifestInput(combine(this.root, path));
         if (text == null || text.length > 65536) {
-            throw this.fail("Cannot read the manifest input as text within 65536 characters.");
+            throw this.fail("Cannot verify or read the manifest input as text within 65536 characters.");
         }
         if (format == "policy") {
             this.values[alias] = missingValue();
