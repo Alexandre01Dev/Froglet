@@ -1,0 +1,50 @@
+include std.json as __jdom;
+
+// json.decode's decoders, written by the compiler (FletJsonDecodeSynthesis).
+fun __jd_kind(j: Json): String {
+    if (j.isNull) { return "null"; }
+    if (j.isString) { return "a String"; }
+    if (j.isNumber) { return "the number " + j.text; }
+    if (j.isArray) { return "an array"; }
+    if (j.isObject) { return "an object"; }
+    return j.text;
+}
+fun __jd_fail(at: String, expected: String, j: Json?) {
+    if (j == null) { panic("json.decode: " + at + " is missing (expected " + expected + ")."); }
+    else { panic("json.decode: at " + at + ": expected " + expected + ", found " + __jd_kind(j) + "."); }
+}
+fun __jd_object(j: Json?, at: String, expected: String): Json {
+    if (j != null) { if (j.isObject) { return j; } }
+    __jd_fail(at, expected, j);
+    return __jdom.parse("{}");
+}
+fun __jd_array(j: Json?, at: String): Json {
+    if (j != null) { if (j.isArray) { return j; } }
+    __jd_fail(at, "an array", j);
+    return __jdom.parse("[]");
+}
+fun __jd_Int(j: Json?, at: String): Int {
+    if (j != null) { if (j.isNumber && str(j.int) == j.text) { return j.int; } }
+    __jd_fail(at, "an Int", j);
+    return 0;
+}
+fun __jd_Float(j: Json?, at: String): Float {
+    if (j != null) { if (j.isNumber) { return j.float; } }
+    __jd_fail(at, "a Float", j);
+    return 0.0;
+}
+fun __jd_Bool(j: Json?, at: String): Bool {
+    if (j != null) { if (!j.isString && (j.text == "true" || j.text == "false")) { return j.bool; } }
+    __jd_fail(at, "a Bool", j);
+    return false;
+}
+fun __jd_String(j: Json?, at: String): String {
+    if (j != null) { if (j.isString) { return j.text; } }
+    __jd_fail(at, "a String", j);
+    return "";
+}
+fun __jd_Json(j: Json?, at: String): Json {
+    if (j != null) { return j; }
+    __jd_fail(at, "a value", j);
+    return __jdom.parse("null");
+}
