@@ -88,8 +88,21 @@ fun problemAt(index: FgramIndex, path: String, span: TextSpan, message: String):
     return Diagnostic(WorkbenchCodes.declaration, message, path, span, index.source.getPosition(span.start));
 }
 
-export fun grammarHover(index: FgramIndex, offset: Int): String {
+export fun grammarHover(index: FgramIndex, offset: Int, documents: Map<String, LspDocument>, standalone: Map<String, Bool>): String {
     FgramHover? hover = fgramHover(index, offset);
+    // Resolve a reference into a different piece just as Go to Definition does.
+    // A piece used by several languages can have several incompatible bindings.
+    if (hover == null) {
+        List<FgramName> names = index.namesAt(offset);
+        if (names.length == 1 && (names[0].kind == FgramKind.Rule || names[0].kind == FgramKind.Token)) {
+            String path = index.source.filePath;
+            List<ProjectHit> targets = grammarPlaces(index, path, offset, documents, true, true, standalone);
+            if (targets.length == 1 && targets[0].path != path && targets[0].span.length > 0) {
+                FgramHover? there = fgramHover(readIndex(targets[0].source), targets[0].span.start);
+                if (there != null) { hover = FgramHover(names[0].span, there.text); }
+            }
+        }
+    }
     if (hover == null) {
         return "null";
     }

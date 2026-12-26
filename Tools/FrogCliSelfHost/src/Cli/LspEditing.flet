@@ -32,6 +32,7 @@ import Cli.LspDocuments.{rangeJson, offsetIn};
 import Cli.LspSymbols.{Declaration, DeclarationKind, ModuleUse, isFunctionKind, overloadsOf, flatten, inScopeAt, pathTo, identifierAt, containsOffset};
 import Cli.LspNavigation.{NamedModule, ParsedFile, ProjectHit, LspWorkspace, LibraryEntry, isTypeKind, builtInTypes, hoverJson};
 import Cli.LspModules.{importFoldersOf, moduleNamed, modulesNamedBy, modulesSeenBy};
+import Cli.LspLanguageFiles.{LanguageSeen};
 import Cli.LspOverloads.{overloadFor, parameterName};
 import Cli.LspTypes.{Receiver, MemberItem, classBehind, receiverBeforeDot, membersOfReceiver, membersOfModule, membersOfType, typeOfExpression, detailOf, documentationOf, completionKindOf, declarationItem};
 import Cli.LspNames.{NameTarget, calleeOf};
@@ -1002,7 +1003,7 @@ fun moduleNames(file: ParsedFile, workspace: LspWorkspace, found: Completions, t
         if (path == file.path || (language != null && isSecond(path, language, files))) {
             continue;
         }
-        String? name = moduleNameFor(file, path);
+        String? name = moduleNameFor(file, path, workspace);
         if (name != null) {
             found.moduleName(name, typed, if (language == null) (if (path.endsWith(".flet")) null else getFileName(path)) else "${getFileName(path)}, ${language.shown}", null, "1");
         }
@@ -1291,9 +1292,10 @@ fun repairAction(file: ParsedFile, uri: String, diagnostic: JsonValue): String? 
 /// (AutoImportHelper.ComputeModuleName). A file of another language has one too, `physics.h` is `physics`, and a folder that is a
 /// package has its own: `app/__init__.py` is `app`, `shapes/src/lib.rs` is `shapes` when that folder holds the Cargo.toml. Null for
 /// what no import can name, as the other files of such a package.
-fun moduleNameFor(file: ParsedFile, target: String): String? {
+fun moduleNameFor(file: ParsedFile, target: String, workspace: LspWorkspace? = null): String? {
     ForeignLanguage? language = announcedLanguageOf(target);
-    if (language == null && !(endsWithIgnoreCase(target, ".flet") || endsWithIgnoreCase(target, ".fletx") || endsWithIgnoreCase(target, dewExtension))) {
+    Bool mapped = language == null && !(endsWithIgnoreCase(target, ".flet") || endsWithIgnoreCase(target, ".fletx") || endsWithIgnoreCase(target, dewExtension));
+    if (mapped && (workspace == null || workspace.languageOf(target)?.isInstalled != false)) {
         return null;
     }
     String full = getFullPath(target);
@@ -1312,7 +1314,10 @@ fun moduleNameFor(file: ParsedFile, target: String): String? {
             if (lastIndexOf(last, ".") != last.indexOf(".")) { return null; }
             rest = rest.substring(0, rest.length - last.length) + last.replace("-", "_");
         }
-        String name = (if (named == full) rest.substring(0, lastIndexOf(rest, ".")) else rest).replace("\\", ".").replace("/", ".");
+        String stem = if (named == full) rest.substring(0, lastIndexOf(rest, ".")) else rest;
+        if (mapped && stem.contains(".")) { return null; }
+        String name = stem.replace("\\", ".").replace("/", ".");
+        if (mapped && !isModulePath(name)) { return null; }
         return if (name.length == 0 || name.startsWith(".") || name.contains("..") || name.contains("-") || name.contains(" ")) null else name;
     }
     return null;
@@ -1436,7 +1441,7 @@ fun importActions(file: ParsedFile, uri: String, diagnostic: JsonValue, code: St
         if (path == file.path) {
             continue;
         }
-        String? moduleName = moduleNameFor(file, path);
+        String? moduleName = moduleNameFor(file, path, workspace);
         if (moduleName == null || offered.containsKey((moduleName as String) + "." + name)) {
             continue;
         }

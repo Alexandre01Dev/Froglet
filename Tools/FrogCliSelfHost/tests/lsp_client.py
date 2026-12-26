@@ -2046,6 +2046,8 @@ operations own { negate(n: Expression): Expression = "(-{n})" }
         hits = program.ask("definition", branch, "test:Condition", delta=6) or []
         c.check("a bundled rule finds its sibling without opening the entry point",
                 len(hits) == 1 and hits[0]["uri"] == program.uri("froglet/statements/flet-condition.fgram"), hits)
+        h = program.hover(branch, "test:Condition", delta=6)
+        c.check("hover shows the documentation of the sibling piece", "\n\nA test before a block." in h, h)
         errors = program.errors("core.fgram", program.edit("core.fgram", 'operations core { broken( }'))
         c.check("syntax errors in bundled core remain visible", errors and "FLW1000" in errors, errors)
     finally:
@@ -2141,6 +2143,11 @@ def check_grammar_files(c, program):
     """The .fgram files themselves, and what a saved one does to the files of its language."""
     h = program.hover("till.fgram", "/ Function)", 0, 3)
     c.check("hover on a rule: its text, its comment, what it is lowered to", 'Function = "define" name:NAME' in h and "What a program calls." in h and "export fun {name}" in h, h)
+    original = program.texts["till.fgram"]
+    program.edit("till.fgram", original.replace("// What a program calls.", "// Internal note.\n    /// A named function.\n    ///\n    ///     define step"))
+    h = program.hover("till.fgram", "/ Function)", 0, 3)
+    c.check("hover keeps triple-slash examples and omits preceding notes", "\n\nA named function.\n\n    define step" in h and "Internal note." not in h, h)
+    program.edit("till.fgram", original)
     h = program.hover("till.fgram", "name:NAME \":\"", 0, 6)
     c.check("hover on a token: its line", "token NAME   = /[a-z][A-Za-z0-9]*/   as variable" in h, h)
     for needle, delta, shown in [("{each parts", 2, "every element"), ("skip  ws", 1, "left out"), ("as variable", 1, "colours")]:

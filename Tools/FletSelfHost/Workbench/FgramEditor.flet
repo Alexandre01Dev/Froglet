@@ -924,14 +924,23 @@ export fun fgramRenames(index: FgramIndex, name: FgramName): List<TextSpan> {
 /// The comment above what starts at `start`, a line of a block or a block, without its slashes.
 export fun fgramComment(index: FgramIndex, start: Int): String {
     List<String> lines = [];
-    Int line = index.source.getPosition(start).line;
-    for (token in index.tokens[::-1]) {
-        if (token.span.start < start && token.line < line) {
-            if (token.mark != FgramMark.Comment || token.line != line - 1 - lines.length) {
-                break;
-            }
-            lines.add(trimmed(trimmed(token.text).substring(2)));
+    SourceText source = index.source;
+    var line = source.getPosition(start).line - 2;
+    var documented = false;
+    while (line >= 0) {
+        Int begin = source.getLineStart(line);
+        Int end = source.getLineEnd(line);
+        while (begin < end && (source.charAt(begin) == 32 || source.charAt(begin) == 9)) { begin += 1; }
+        String text = source.getText(TextSpan.fromBounds(begin, end));
+        if (!text.startsWith("//")) { break; }
+        if (lines.length == 0) { documented = text.startsWith("///"); }
+        if (documented) {
+            if (!text.startsWith("///")) { break; }
+            lines.add(text.substring(if (text.startsWith("/// ")) 4 else 3));
+        } else {
+            lines.add(trimmed(text.substring(if (text.startsWith("///")) 3 else 2)));
         }
+        line -= 1;
     }
     return lines[::-1].join("\n");
 }

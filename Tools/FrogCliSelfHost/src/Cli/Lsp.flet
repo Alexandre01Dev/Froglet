@@ -429,7 +429,7 @@ export class LspServer {
         JsonValue? position = member(params, "position");
         Int offset = offsetIn(doc.source, intMember(position, "line") ?? 0, intMember(position, "character") ?? 0);
         if (method == "textDocument/hover") {
-            return grammarHover(index, offset);
+            return grammarHover(index, offset, this.documents, this.standaloneGrammars);
         }
         if (method == "textDocument/definition" || method == "textDocument/references" || method == "textDocument/documentHighlight") {
             Bool withDeclaration = method != "textDocument/references" || (boolMember(member(params, "context"), "includeDeclaration") ?? true);
