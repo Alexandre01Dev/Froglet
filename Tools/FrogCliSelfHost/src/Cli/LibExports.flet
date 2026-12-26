@@ -3,6 +3,7 @@
 // Froglet port of the C# frog's FletCLibraryExports.FromSyntax: every `export fun`, then one glue function per member
 // of an exported class (`fun __flet_c_7(x: Float, y: Float): Point { return Point(x, y); }`), compiled with the
 // module so that a member is an ordinary function to the mapping (Cli/LibEmitter.flet).
+import Cli.ApiModel.{withoutSlashes};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Syntax.SyntaxTree.{SyntaxTree};
@@ -170,7 +171,7 @@ class ExportsReader {
             if (!content.startsWith("///")) {
                 break;
             }
-            lines.add(content.substring(3).trim());
+            lines.add(withoutSlashes(content));
             index -= 1;
         }
         if (lines.length == 0) {
@@ -193,7 +194,7 @@ class ExportsReader {
             if (!content.startsWith("///")) {
                 break;
             }
-            lines.add(content.substring(3).trim());
+            lines.add(withoutSlashes(content));
             index += 1;
         }
         if (lines.length == 0 || index >= this.text.lineCount() || this.lineText(index).trim().length != 0) {

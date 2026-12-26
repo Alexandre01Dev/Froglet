@@ -279,7 +279,6 @@ $ frog doc one --json
       "language": "froglet",
       "parent": "froglet:ada.knots.Color",
       "signature": "Red",
-      "summary": "Colors.",
       "source": {
         "path": "knots.flet",
         "line": 31
@@ -293,7 +292,6 @@ $ frog doc one --json
       "language": "froglet",
       "parent": "froglet:ada.knots.Color",
       "signature": "Mix(Int, Int)",
-      "summary": "Colors.",
       "source": {
         "path": "knots.flet",
         "line": 31
@@ -644,7 +642,6 @@ $ frog doc one/knots --json
       "language": "froglet",
       "parent": "froglet:ada.knots.Color",
       "signature": "Red",
-      "summary": "Colors.",
       "source": {
         "path": "knots.flet",
         "line": 31
@@ -658,7 +655,6 @@ $ frog doc one/knots --json
       "language": "froglet",
       "parent": "froglet:ada.knots.Color",
       "signature": "Mix(Int, Int)",
-      "summary": "Colors.",
       "source": {
         "path": "knots.flet",
         "line": 31
