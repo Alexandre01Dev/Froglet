@@ -3316,11 +3316,51 @@ class FullWriter {
         return true;
     }
 
+    // A factory may feed several aliases and field writes before its
+    // last use. Verify all such uses before committing any projection.
+    fun composedGraph(start: Int, end: Int, facts: Facts): LocalGraph? {
+        Module m = this.module;
+        Map<Int, LocalGraph> calls = {};
+        Int owner = -1;
+        for (ip in start..end) {
+            if (m.ops[ip] != 33) { continue; }
+            Int id = m.operands[ip];
+            if (id < 0 || id >= m.functions.length || id == this.function || calls.length >= 16) { return null; }
+            var f = m.functions[id];
+            Int first = f.entryPoint;
+            if (first < 0 || first >= m.ops.length || m.ops[first] != 36 ||
+                    f.parameters.length != m.operands2[ip] || m.given.containsKey(ip)) { return null; }
+            if (owner < 0) { owner = m.operands[first]; }
+            if (owner < 0 || m.operands[first] != owner) { return null; }
+            Int last = regionEnd(m, first);
+            if (last - first > 256) { return null; }
+            var sites = virtualReferences(m, first, last, analyseFlow(m, first, last), blockLeaders(m, first, last));
+            List<String> inputs = [];
+            inputs.resize(f.parameters.length, "");
+            LocalGraph? factory = localGraph(m, facts, id, first, last, sites, inputs);
+            if (factory == null) { return null; }
+            calls[ip] = factory;
+        }
+        if (owner < 0) { return null; }
+        LocalGraph? graph = localGraph(m, facts, this.function, start, end, this.refSites, null, calls, owner);
+        if (graph != null && m.graphMode == "static") {
+            for (ip in calls) {
+                this.graphFactories.add(m.operands[ip]);
+                this.graphReads.add(ip);
+            }
+        }
+        return graph;
+    }
+
     fun emitLocalGraph(start: Int, end: Int): Bool {
         Module m = this.module;
-        if (start >= end || m.ops[start] != 36 || this.refSites.length == 0 || this.resultFact != 2 ||
+        if (start >= end || end - start > 256 || m.classes.length == 0 || this.resultFact != 2 ||
                 this.resultFloat || !this.allowsGraphs()) { return false; }
-        LocalGraph? graph = localGraph(m, this.facts as Facts, this.function, start, end, this.refSites);
+        LocalGraph? graph = null;
+        if (m.ops[start] == 36 && this.refSites.length > 0) {
+            graph = localGraph(m, this.facts as Facts, this.function, start, end, this.refSites);
+        }
+        if (graph == null) { graph = this.composedGraph(start, end, this.facts as Facts); }
         if (graph == null) { return false; }
         if (m.graphMode == "static") { this.closedGraphs.add(this.function); }
         // The ordinary body still runs under a quota or failure injection.
@@ -12692,7 +12732,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 42 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 43 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");

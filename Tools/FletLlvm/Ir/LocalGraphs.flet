@@ -25,6 +25,7 @@ export class LocalGraph {
     var result: Int = 0;
     var returned: Int = 0;
     var afterRead: Int = 0;
+    var inputBase: Int = 0;
     // Positive values are one-based object identities, zero is null and
     // negative values are -(word index + 1). The fields hold no host pointers.
     var nodes: List<List<Int>> = [];
@@ -34,6 +35,38 @@ export class LocalGraph {
     fun literal(bits: String): Int {
         this.words.add(GraphWord(bits, -1, 0, 0));
         return -this.words.length;
+    }
+
+    // Instantiate the result of a proven, non-throwing factory. Two calls
+    // to the same factory must never share allocation identities. The only
+    // values imported from the caller are already evaluated integer words.
+    fun instantiate(factory: LocalGraph, stack: List<Int>, argc: Int): Bool {
+        Int base = this.nodes.length;
+        if (factory.returned <= 0 || base + factory.nodes.length > 32 ||
+                argc > stack.length || this.words.length + factory.words.length > 512) { return false; }
+        Int first = stack.length - argc;
+        List<Int> values = [];
+        for (i in 0..factory.words.length) {
+            if (i >= factory.inputBase && i < factory.inputBase + argc) {
+                Int value = stack[first + i - factory.inputBase];
+                if (value >= 0) { return false; }
+                values.add(value);
+            } else {
+                var word = factory.words[i];
+                if (word.ip >= 0 || word.bits == "") { return false; }
+                values.add(this.literal(word.bits));
+            }
+        }
+        for (node in factory.nodes) {
+            List<Int> fields = [];
+            for (entry in node) {
+                fields.add(if (entry == 0) 0 else if (entry > 0) base + entry else values[-entry - 1]);
+            }
+            this.nodes.add(fields);
+        }
+        for (i in 0..argc) { stack.pop(); }
+        stack.add(base + factory.returned);
+        return true;
     }
 
     fun layout(c: ClassDef): Bool {
@@ -85,22 +118,23 @@ export class LocalGraph {
     }
 }
 
-/// Prove a whole straight-line function. Every object must originate here;
-/// the only output is an Int. No calls, joins, references to locals, user
-/// constructors, captures or stores into external objects are admitted.
-export fun localGraph(m: Module, facts: Facts, id: Int, start: Int, end: Int, sites: Map<Int, Int>, args: List<String>? = null): LocalGraph? {
+/// Prove a straight-line function. Each object originates here or in a
+/// verified leaf factory. No opaque calls, joins, references to locals,
+/// user constructors, captures or stores into external objects are admitted.
+export fun localGraph(m: Module, facts: Facts, id: Int, start: Int, end: Int, sites: Map<Int, Int>, args: List<String>? = null, calls: Map<Int, LocalGraph>? = null, layoutId: Int = -1): LocalGraph? {
     var f = m.functions[id];
     if (end - start > 256 || f.localCount > 32 || f.localCount < f.parameters.length ||
             f.captureCount != 0 || f.capturedLocalCount != 0 || f.captures.length != 0 ||
             f.capturedLocals.length != 0 || f.cellTypeSlots.length != 0 || facts.valued[id] ||
             f.runtimeReturnTypeName != null ||
             facts.shapes[id].length != f.parameters.length + 1) { return null; }
-    Int owner = m.operands[start];
+    Int owner = if (layoutId < 0) m.operands[start] else layoutId;
     if (owner < 0 || owner >= m.classes.length || m.classes[owner].id != owner) { return null; }
     var c = m.classes[owner];
     if (f.returnTypeName != (if (args == null) "Int" else c.name)) { return null; }
     var graph = LocalGraph();
     if (!graph.layout(c)) { return null; }
+    graph.inputBase = graph.words.length;
     List<Int> locals = [];
     for (p in 0..f.parameters.length) {
         if (f.parameters[p].isReference || f.llvmParameterType(p) != "Int" || facts.shapes[id][p] != 2) { return null; }
@@ -122,7 +156,10 @@ export fun localGraph(m: Module, facts: Facts, id: Int, start: Int, end: Int, si
         // A field reference may only be used as the destination of its
         // matching discard store. Keep the receiver underneath the RHS.
         Int depth = size - (if (pending >= 0) 1 else 0);
-        if (op == 36) {
+        if (op == 33 && calls != null && args == null) {
+            if (pending >= 0 || !calls.containsKey(ip) || !graph.instantiate(calls[ip], stack, b)) { return null; }
+            linked = true;
+        } else if (op == 36) {
             if (a != owner || b != 0 || graph.nodes.length >= 32) { return null; }
             List<Int> fields = [];
             for (value in graph.defaults) { fields.add(value); }

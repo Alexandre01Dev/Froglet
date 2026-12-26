@@ -212,8 +212,7 @@ assert ('@flcall_flet_fn_0(' in fast)==(sys.argv[2]=='reference')
 assert ('label %unlimited' in fast)==(sys.argv[2]=='static')
 PY
 done
-# Two separate reads in one expression share the quota guard. A caller
-# that stores even one of the returned objects must keep that call.
+# Two separate reads in one expression share the quota guard.
 sed '/^fun run(/,$d' "$d/pair.flet" > "$d/twice.flet"
 cat >> "$d/twice.flet" <<'FLET'
 fun twice(n: Int): Int {
@@ -239,6 +238,66 @@ for i in range(1,33):
     failures+=b'FLET9030' in ref[2]
 assert failures>0
 PY
+# Two instances of one factory must get disjoint identities. Rewriting
+# through a saved alias must affect all subsequent reads of that object.
+sed '/^fun run(/,$d' "$d/pair.flet" > "$d/composed.flet"
+cat >> "$d/composed.flet" <<'FLET'
+fun combine(n: Int): Int {
+    var r = pair(n, 6);
+    var saved = r;
+    var s = pair(n + 1, 7);
+    saved.next = s;
+    return ((r.next as Vertex).next as Vertex).value + s.value + saved.value;
+}
+fun swap(n: Int): Int {
+    var a = pair(3, n);
+    var old = a;
+    a = pair(4, (a.next as Vertex).value);
+    old.value = 11;
+    return (old.next as Vertex).value + a.value + old.value;
+}
+for (i in 0..257) { print(combine(i), swap(i)); }
+FLET
+for mode in reference auto static; do
+    "$frog" build --native --gc "$mode" --release --keep-ir "$d/composed.flet" -o "$d/compose-$mode"
+    "$d/compose-$mode" > "$d/out-$mode"
+done
+python3 - "$d" <<'PY'
+import os,re,subprocess,sys
+from pathlib import Path
+d=Path(sys.argv[1])
+want=''.join(f'{i+14} 17\n' for i in range(257))
+for mode in ('reference','auto','static'):
+    assert (d/('out-'+mode)).read_text()==want,mode
+ir,=d.glob('.frog/cache/selfhost-rt/work_composed-*/module.ll')
+t=ir.read_text()
+for i in [1,2]:
+    for prefix,count in [('',0),('.limited.',2)]:
+        body=re.search(r'^define [^\n]*i64 @flcall_'+re.escape(prefix)+rf'flet_fn_{i}\([^\n]*\n(.*?)^}}',t,re.M|re.S)[1]
+        assert body.count('@flcall_flet_fn_0(')==count,(i,prefix,body)
+def answer(mode):
+    p=subprocess.run([d/('compose-'+mode)],env=env,capture_output=True)
+    assert p.returncode>=0
+    return p.returncode,p.stdout,p.stderr
+for key,values in [('FROGLET_MEMORY_QUOTA',[32,64,96,128,256,512,1024,4096]),
+                   ('FROGLET_FAIL_ALLOC_AT',range(1,33))]:
+    failed=0
+    for value in values:
+        env=dict(os.environ,**{key:str(value)})
+        expected=answer('reference')
+        assert answer('static')==expected,(key,value)
+        failed+=b'FLET9030' in expected[2]
+    assert failed>0
+PY
+sed '/^fun swap(/,$d' "$d/composed.flet" > "$d/composed-error.flet"
+echo 'print(combine(9223372036854775807));' >> "$d/composed-error.flet"
+for mode in reference static; do
+    "$frog" build --native --gc "$mode" --release "$d/composed-error.flet" -o "$d/overflow-$mode"
+    if "$d/overflow-$mode" > "$d/out-$mode" 2> "$d/err-$mode"; then exit 1; fi
+    test ! -s "$d/out-$mode"
+    grep -q FLET2003 "$d/err-$mode"
+done
+cmp "$d/err-reference" "$d/err-static"
 "$frog" build --native --gc static "$source" -o "$d/proved"
 test "$("$d/proved")" = $'42\n31'
 cp "$d/pair.flet" "$d/kept.flet"

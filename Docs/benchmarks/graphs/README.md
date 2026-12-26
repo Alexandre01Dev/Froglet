@@ -38,6 +38,10 @@ allows the emitter to substitute the values stored in a closed graph. A
 field write updates the allocation identity, even through an alias. When
 a function returns a vertex, the emitter may also prove that a particular
 caller consumes it immediately through a chain of field reads and casts.
+In a straight-line function returning an integer, the caller may also
+save the result in local variables, read it multiple times and link it to
+other local graphs. Each call to a proven factory creates a fresh set of
+identities. The proof covers all uses before removing any of those calls.
 Other callers may still retain the graph. The original factory stays
 available to them. No strong link becomes weak.
 
