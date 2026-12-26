@@ -68,8 +68,7 @@
             "type": "string",
             "pattern": "^\\.[A-Za-z0-9][A-Za-z0-9_-]*$",
             "maxLength": 32
-          },
-          "maxItems": 16
+          }
         },
         "filenames": {
           "type": "array",

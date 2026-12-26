@@ -19,6 +19,10 @@ const language = (id, patterns, extensions = []) =>
 test("the schema selects workbench rules only with an explicit analyzer", () => {
   assert.deepEqual(schema.if.required, ["analyzer"]);
   assert.equal(schema.if.properties.analyzer.const, "workbench");
+  // The unconditional schema applies as well as the chosen branch.
+  assert.equal(schema.properties.match.properties.extensions.maxItems, undefined);
+  assert.equal(schema.then.properties.match.properties.extensions.maxItems, 64);
+  assert.equal(schema.else.properties.match.properties.extensions.maxItems, 16);
   assert.equal(schema.then.properties.match.properties.patterns.$ref, "#/$defs/workbenchPatterns");
   const legacy = new RegExp(schema.else.properties.match.properties.patterns.items.pattern, "u");
   for (const pattern of ["*.web.flet", "prefix*suffix", "file.*"]) assert.match(pattern, legacy);
@@ -31,6 +35,7 @@ test("workbench selectors keep literal case, normalize suffixes and deduplicate 
   assert.deepEqual(match.patterns, ["Data/Été (1)..v2.calc", "Now.calc", "Old/*.calc", "Old/**/*.calc", "*.x"]);
   assert.deepEqual(match.extensions, []);
   language("calc", Array.from({ length: 64 }, (_, i) => `${i}.calc`));
+  language("calc", [], Array.from({ length: 64 }, (_, i) => `.x${i}`));
   language("calc", ["a".repeat(510) + ".x", "*._" + "x".repeat(63)]);
   assert.throws(() => language("calc", Array(65).fill("a.calc")), /64/);
   assert.throws(() => language("calc", [], Array(65).fill(".x")), /64/);
