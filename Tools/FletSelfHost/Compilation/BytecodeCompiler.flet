@@ -64,6 +64,43 @@ import Text.TextSpan.{TextSpan};
 /// arguments (FLETLLVM_BY_NAME, Tools/FletLlvm/runtime/fletllvm-full-rt.c).
 const foreignMark = "\t";
 
+// Candidates for a debugger assignment to one slot, in decreasing order
+// of the enclosing function's entry point. Global slots use negative keys.
+class SlotHistory {
+    var entries: List<Int> = [];
+    var locals: List<FletLocalVariableInfo> = [];
+    var ends: List<Int> = [];
+
+    fun finish() {
+        var i = this.locals.length;
+        this.ends.resize(i, 0);
+        var greatest = 0;
+        while (i > 0) {
+            i -= 1;
+            greatest = max(greatest, this.locals[i].endInstruction);
+            this.ends[i] = greatest;
+        }
+    }
+
+    fun nameAt(instruction: Int): String? {
+        var low = 0;
+        var high = this.entries.length;
+        while (low < high) {
+            Int middle = low + (high - low) / 2;
+            if (this.entries[middle] <= instruction) { high = middle; }
+            else { low = middle + 1; }
+        }
+        for (i in low..this.entries.length) {
+            if (this.ends[i] <= instruction) { break; }
+            FletLocalVariableInfo local = this.locals[i];
+            if (instruction + 1 >= local.startInstruction && instruction < local.endInstruction) {
+                return local.name;
+            }
+        }
+        return null;
+    }
+}
+
 export class BytecodeCompiler {
     // Deep read views exist only during checking. The VM receives the original representation.
     var usesReadViews: Bool = false;
@@ -15491,32 +15528,44 @@ export class BytecodeCompiler {
         // A refined binding ("if (x != null)") re-declares the same slot in a narrower scope: one variable, so the
         // entries merge, keeping the widest scope and the type that scope declared.
         // GroupBy((FunctionId, Slot, IsGlobalSlot)): groups in the order their key first appears.
-        Map<String, List<PendingDebugLocal>> groups = {};
+        Map<String, PendingDebugLocal> groups = {};
         for (local in this.debugLocals) {
             String key = "${local.functionId}\n${local.slot}\n${local.isGlobalSlot}";
-            List<PendingDebugLocal>? group = groups.get(key);
-            if (group == null) {
-                List<PendingDebugLocal> created = [];
-                groups[key] = created;
-                created.add(local);
-            } else {
-                group.add(local);
+            PendingDebugLocal? prior = groups.get(key);
+            if (prior == null || local.endInstruction > prior.endInstruction) {
+                groups[key] = local;
             }
         }
+        // A scope can close before or after a sibling scope. Scan each
+        // function forward, keeping the first store of every slot visited.
+        Map<Int, Int> stores = {};
+        var lastStart = -1;
+        var cursor = 0;
         for (key in groups) {
-            List<PendingDebugLocal> group = groups[key];
-            // MaxBy keeps the first of the largest.
-            PendingDebugLocal widest = group[0];
-            for (candidate in group) {
-                if (candidate.endInstruction > widest.endInstruction) {
-                    widest = candidate;
-                }
-            }
-            Int groupFunctionId = group[0].functionId;
-            Int groupSlot = group[0].slot;
-            Bool groupIsGlobalSlot = group[0].isGlobalSlot;
+            PendingDebugLocal widest = groups[key];
+            Int groupFunctionId = widest.functionId;
             Int functionStart = if (groupFunctionId == FletDebugInfo.moduleInitializer()) 0 else functions[groupFunctionId].entryPoint;
-            Int start = if (widest.isParameter) functionStart else this.findFirstStore(groupSlot, groupIsGlobalSlot, functionStart, widest.endInstruction);
+            var start = functionStart;
+            if (!widest.isParameter) {
+                if (lastStart != functionStart) {
+                    stores.clear();
+                    lastStart = functionStart;
+                    cursor = functionStart;
+                }
+                Int wanted = if (widest.isGlobalSlot) -1 - widest.slot else widest.slot;
+                if (!stores.containsKey(wanted)) {
+                    while (cursor < widest.endInstruction && cursor < this.instructions.length) {
+                        Instruction ins = this.instructions[cursor];
+                        cursor += 1;
+                        if (ins.opCode != OpCode.StoreGlobal && ins.opCode != OpCode.StoreLocal) { continue; }
+                        Int slot = if (ins.opCode == OpCode.StoreGlobal) -1 - ins.operand else ins.operand;
+                        if (!stores.containsKey(slot)) { stores[slot] = cursor; }
+                        if (slot == wanted) { break; }
+                    }
+                }
+                Int first = stores.get(wanted) ?? functionStart;
+                if (first <= widest.endInstruction) { start = first; }
+            }
             FletLocalVariableInfo info = FletLocalVariableInfo(
                 widest.name,
                 widest.slot,
@@ -15620,62 +15669,35 @@ export class BytecodeCompiler {
         }
         // LocalName's candidates (the module's locals as -1, then each function's) in the order its answer prefers
         // them: the greatest entry first, and of equal entries the last considered. The first candidate holding a
-        // matching local is LocalName's answer; slotPositions lists, for each slot, the candidates that have one.
+        // matching local is LocalName's answer. Store the local itself to
+        // avoid rescanning the enclosing function once for each slot.
         List<Int> order = [];
         for (function in -1..functionLocals.length) {
             order.add(function);
         }
         introSort(order, fun(left: Int, right: Int): Int => BytecodeCompiler.compareValuePointCandidates(left, right, entries));
-        List<Int> orderEntries = [];
-        Map<String, List<Int>> slotPositions = {};
-        for (position in 0..order.length) {
-            Int function = order[position];
-            orderEntries.add(if (function < 0) 0 else entries[function]);
+        Map<Int, SlotHistory> histories = {};
+        for (function in order) {
+            Int entry = if (function < 0) 0 else entries[function];
             List<FletLocalVariableInfo> locals = if (function < 0) moduleLocals else functionLocals[function];
             for (local in locals) {
-                String key = "${local.slot} ${local.isGlobalSlot}";
-                List<Int>? positions = slotPositions.get(key);
-                if (positions == null) {
-                    List<Int> created = [position];
-                    slotPositions[key] = created;
-                } else if (positions[positions.length - 1] != position) {
-                    positions.add(position);
-                }
+                Int key = if (local.isGlobalSlot) -1 - local.slot else local.slot;
+                SlotHistory? existing = histories.get(key);
+                SlotHistory history = existing ?? SlotHistory();
+                if (existing == null) { histories[key] = history; }
+                history.entries.add(entry);
+                history.locals.add(local);
             }
         }
-        // For each slot's candidate list, the greatest end of a matching local from that candidate on: the scan
-        // stops as soon as no later candidate can hold the instruction (a store into a temporary the debug locals do
-        // not name used to walk every function after its own).
-        Map<String, List<Int>> slotSuffixEnds = {};
-        for (key in slotPositions) {
-            List<Int> positions = slotPositions[key];
-            List<Int> ends = [];
-            for (unused in positions) {
-                ends.add(0);
-            }
-            var greatest = 0;
-            var at = positions.length - 1;
-            while (at >= 0) {
-                Int function = order[positions[at]];
-                List<FletLocalVariableInfo> locals = if (function < 0) moduleLocals else functionLocals[function];
-                for (local in locals) {
-                    if ("${local.slot} ${local.isGlobalSlot}" == key && local.endInstruction > greatest) {
-                        greatest = local.endInstruction;
-                    }
-                }
-                ends[at] = greatest;
-                at -= 1;
-            }
-            slotSuffixEnds[key] = ends;
-        }
+        for (key in histories) { histories[key].finish(); }
         List<FletValuePoint> points = [];
         for (index in 0..this.instructions.length) {
             Instruction instruction = this.instructions[index];
             String? name = null;
             if (instruction.opCode == OpCode.StoreLocal) {
-                name = BytecodeCompiler.indexedValuePointsLocalName(index, instruction.operand, false, moduleLocals, functionLocals, order, orderEntries, slotPositions, slotSuffixEnds);
+                name = histories.get(instruction.operand)?.nameAt(index);
             } else if (instruction.opCode == OpCode.StoreGlobal) {
-                name = BytecodeCompiler.indexedValuePointsLocalName(index, instruction.operand, true, moduleLocals, functionLocals, order, orderEntries, slotPositions, slotSuffixEnds);
+                name = histories.get(-1 - instruction.operand)?.nameAt(index);
                 if (name == null) {
                     if (instruction.operand >= 0 && instruction.operand < this.globalNames.length) {
                         name = this.globalNames[instruction.operand];
@@ -15742,52 +15764,6 @@ export class BytecodeCompiler {
         return if (left > right) -1 else 1;
     }
 
-    /// buildValuePointsLocalName's answer, read from buildValuePoints' candidate order and slot lists.
-    static fun indexedValuePointsLocalName(instruction: Int, slot: Int, isGlobalSlot: Bool, moduleLocals: List<FletLocalVariableInfo>, functionLocals: List<List<FletLocalVariableInfo>>, order: List<Int>, orderEntries: List<Int>, slotPositions: Map<String, List<Int>>, slotSuffixEnds: Map<String, List<Int>>): String? {
-        String slotKey = "${slot} ${isGlobalSlot}";
-        List<Int>? positions = slotPositions.get(slotKey);
-        if (positions == null) {
-            return null;
-        }
-        List<Int> suffixEnds = slotSuffixEnds[slotKey];
-        // The first candidate whose entry is at most the instruction (orderEntries is decreasing).
-        var low = 0;
-        var high = orderEntries.length;
-        while (low < high) {
-            Int middle = low + (high - low) / 2;
-            if (orderEntries[middle] <= instruction) {
-                high = middle;
-            } else {
-                low = middle + 1;
-            }
-        }
-        Int firstValid = low;
-        var from = 0;
-        var to = positions.length;
-        while (from < to) {
-            Int middle = from + (to - from) / 2;
-            if (positions[middle] >= firstValid) {
-                to = middle;
-            } else {
-                from = middle + 1;
-            }
-        }
-        for (at in from..positions.length) {
-            if (suffixEnds[at] <= instruction) {
-                return null;
-            }
-            Int function = order[positions[at]];
-            List<FletLocalVariableInfo> locals = if (function < 0) moduleLocals else functionLocals[function];
-            for (local in locals) {
-                if (local.slot == slot && local.isGlobalSlot == isGlobalSlot &&
-                    instruction + 1 >= local.startInstruction && instruction < local.endInstruction) {
-                    return local.name;
-                }
-            }
-        }
-        return null;
-    }
-
     /// BuildValuePoints' local function UpvalueName.
     static fun buildValuePointsUpvalueName(instruction: Int, index: Int, entries: List<Int>, upvalueNames: List<List<String?>>): String? {
         var function = -1;
@@ -15819,22 +15795,6 @@ export class BytecodeCompiler {
             return statements[found];
         }
         return null;
-    }
-
-    // Slots are never reused within a function, so the first store to a slot is its declaration (or, for a loop
-    // variable, its first iteration): the variable holds a value from the instruction after it.
-    fun findFirstStore(slot: Int, isGlobalSlot: Bool, start: Int, end: Int): Int {
-        OpCode store = if (isGlobalSlot) OpCode.StoreGlobal else OpCode.StoreLocal;
-        var index = start;
-        while (index < end && index < this.instructions.length) {
-            Instruction instruction = this.instructions[index];
-            if (instruction.opCode == store && instruction.operand == slot) {
-                return index + 1;
-            }
-            index += 1;
-        }
-
-        return start;
     }
 
     static fun compareLocals(left: FletLocalVariableInfo, right: FletLocalVariableInfo): Int {
