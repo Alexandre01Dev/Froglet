@@ -1,0 +1,16 @@
+target native, web, jvm
+
+import rustService.{rustLabel}
+import javaService.{javaLabel}
+import webService.{browserLabel}
+
+export fun format(id: Int): String { return "portable: ${id}"; }
+
+@target(native)
+export fun format(id: Int): String { return rustLabel(id); }
+
+@target(jvm)
+export fun format(id: Int): String { return javaLabel(id); }
+
+@target(web)
+export fun format(id: Int): String { return browserLabel(id); }

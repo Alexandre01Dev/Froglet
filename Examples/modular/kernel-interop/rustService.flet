@@ -1,0 +1,6 @@
+target native
+using interop.rust;
+
+import labels.{format_id}
+
+export fun rustLabel(id: Int): String { return format_id(id); }
