@@ -72,6 +72,8 @@ check "Cli/PageRuntime.flet is what web/generate.sh writes" 0 $?
 printf 'print(1 + 1);\n' > "$work/small.flet"
 "$frog" build --target web "$work/small.flet" -o "$work/small" > "$work/small.log" 2>&1
 check "a page is not given what it does not call" 0 "$(grep -c 'nativemath\|std\.trace\|utf8Length' "$work/small/froglet-vm.js")"
+check "a synchronous page omits Future callbacks and cancellation" 0 "$(grep -Ec 'case"then":|case"cancel":|const \$(wa|wt|wy)=|let (\$wz|SLEEPS)=' "$work/small/froglet-vm.js")"
+check "the synchronous page runs after trimming" $'2\n[exit 0]' "$(cd "$work/small" && node "$here/page_values.mjs" small.js 2>&1; echo "[exit $?]")"
 
 echo "$passed of $total checks pass"
 [ "$passed" = "$total" ]

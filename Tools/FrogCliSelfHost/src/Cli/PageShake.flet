@@ -8,12 +8,12 @@
 // steps, each one keeping a part when it cannot tell:
 //   1. the entries of the NATIVE table the modules call (the addEventListener loop when one of them is called);
 //   2. the cases of $mem (a run of `case"name":` labels and their body) whose names no module uses; the last case of
-//      each switch stays;
+//      each switch stays unless followed by a separate default returning null;
 //   3. the lines `case N:` of the interpreter's switch whose operations no module holds;
 //   4. a top-level `const X=` or `class X` statement that no kept statement names, until none goes. A name counts
 //      wherever it appears in a kept statement, in a string too, unless it follows a dot (a property): so a statement
-//      kept by mistake is possible, one dropped by mistake is not. `let`, `for`, functions and a `const` that declares
-//      several names always stay.
+//      kept by mistake is possible, one dropped by mistake is not. `let` with a literal null or zero initializer can
+//      go by the same rule. Other `let`, `for`, functions and a `const` that declares several names always stay.
 // The runtime file starts with a comment that says what it was cut for (`/*fvm <check> n=… m=… o=…*/`). A later build
 // into the same folder reads it and keeps the union of both, so a page of an earlier build still finds what it calls.
 // A froglet-vm.js without that line, or from another runtime, makes the next build write the whole runtime.
@@ -221,7 +221,7 @@ fun cutNatives(text: String, usage: PageUsage): String {
 }
 
 /// $mem's cases kept: a run of labels goes with its body when none of its names is used, unless it is the last case
-/// of its switch (its body then holds the switch's end) or names no member (`case"":`, a Map asked by an object's key).
+/// of its switch without a separate default, or names no member (`case"":`, a Map asked by an object's key).
 fun cutMembers(text: String, usage: PageUsage): String {
     List<Int> starts = [];
     List<Int> ends = [];
@@ -248,6 +248,13 @@ fun cutMembers(text: String, usage: PageUsage): String {
         if (!used && j + 1 < starts.length) {
             Int segmentEnd = starts[j + 1];
             String segment = text.substring(starts[k], segmentEnd - starts[k]);
+            // Future.then ends with a return before the switch's default. Keep the default and
+            // the rest of the dispatch chain, without rooting all the await helpers via then.
+            Int boundary = segment.indexOf(";default:return null}");
+            if (boundary >= 0 && names[j] == "then" && segment.startsWith("case\"then\":return ")) {
+                segment = segment.substring(0, boundary + 1);
+                segmentEnd = starts[k] + segment.length;
+            }
             if (!segment.contains("switch(") && !segment.contains("else")) {
                 out.add(text.substring(copied, starts[k] - copied));
                 copied = segmentEnd;
@@ -426,7 +433,8 @@ export fun cutRuntime(script: String, usage: PageUsage): String {
     Map<String, Int> declared = {};
     for (i in 0..statements.length) {
         Statement s = statements[i];
-        if ((s.kind == "const" || s.kind == "class") && s.single && s.name != "" && s.name != "OPS" && !dropped[i]) {
+        Bool literal = s.kind == "let" && (s.text.trim() == "let ${s.name}=null;" || s.text.trim() == "let ${s.name}=0;");
+        if ((s.kind == "const" || s.kind == "class" || literal) && s.single && s.name != "" && s.name != "OPS" && !dropped[i]) {
             declared[s.name] = i;
         }
     }
