@@ -16,6 +16,45 @@ fun refused(expected: String, action: fun(): Void) {
     throw Error("Test", "Expected " + expected);
 }
 
+fun comparisons() {
+    for (op in ["less", "lessOrEqual", "greater", "greaterOrEqual", "equal"]) {
+        Builder b = Builder(1, "Bool", ["Int", "Int"]);
+        b.input(); b.argument(1);
+        if (op == "less") { b.less(); }
+        else if (op == "lessOrEqual") { b.lessOrEqual(); }
+        else if (op == "greater") { b.greater(); }
+        else if (op == "greaterOrEqual") { b.greaterOrEqual(); }
+        else { b.equal(); }
+        b.logicalNot(); b.ret();
+        for (x in [-9223372036854775807 - 1, -3, 0, 9223372036854775807]) {
+            for (y in [-9223372036854775807 - 1, -3, 0, 9223372036854775807]) {
+                Bool expected = match (op) {
+                    "less" => x < y, "lessOrEqual" => x <= y, "greater" => x > y,
+                    "greaterOrEqual" => x >= y, _ => x == y
+                };
+                assert((runGraphInputs(b, [x, y]) as Bool) == !expected, op);
+            }
+        }
+    }
+    Builder flags = Builder(1, "Bool", ["Bool", "Bool"]);
+    flags.input(); flags.argument(1); flags.equal(); flags.logicalNot(); flags.ret();
+    for (x in [true, false]) {
+        for (y in [true, false]) {
+            assert((runGraphInputs(flags, [x, y]) as Bool) == (x != y), "Bool equality");
+        }
+    }
+    Builder mixed = Builder(1, "Bool");
+    mixed.boolean(false); mixed.input(); mixed.equal(); mixed.ret();
+    refused("BuilderType", fun() { graphBytes(mixed); });
+    Builder wrong = Builder(1, "Bool");
+    wrong.input(); wrong.logicalNot(); wrong.ret();
+    refused("BuilderType", fun() { graphBytes(wrong); });
+    Builder shortStack = Builder(1, "Bool");
+    shortStack.boolean(true); shortStack.equal(); shortStack.ret();
+    refused("BuilderStack", fun() { graphBytes(shortStack); });
+    print("ok   signed comparisons, typed equality and negation");
+}
+
 fun errors() {
     Builder score = Builder(1, "Int", ["Int", "Int"]);
     score.input(); score.argument(1); score.subtract(); score.integer(-3); score.multiply(); score.ret();
@@ -153,5 +192,6 @@ fun main() {
     throwing.input(); throwing.throwError();
     refused("BuilderThrown", fun() { runGraph(throwing, 42); });
     print("ok   budgets, invalid locations, invalid graphs and uncaught errors");
+    comparisons();
     errors();
 }

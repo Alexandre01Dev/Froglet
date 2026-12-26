@@ -25,13 +25,16 @@ fun operation(id: String, name: String, spec: String, source: FgramSource, at: I
     var first = 2;
     List<String> inputs = ["Int"];
     if (words.length > 2 && words[2].startsWith("args:")) {
-        inputs = splitAt(words[2].substring(5), 44);
+        if (words[2] == "args:()") { inputs = List<String>(); }
+        else {
+            inputs = splitAt(words[2].substring(5), 44);
+            if (inputs.length == 0 || inputs.contains("")) { throw Error("BuilderArgument", "Expected an argument type or args:()."); }
+        }
         first += 1;
     }
     if (words.length <= first || words.length > first + 64 || (words[1] != "Int" && words[1] != "Bool")) {
         throw Error("BuilderLimit", "Expected builder1 Int or Bool and 1 to 64 steps.");
     }
-    if (inputs.length == 0 || inputs.contains("")) { throw Error("BuilderArgument", "Expected at least one argument type."); }
     Builder b = Builder(1, words[1], inputs);
     Map<String, Label> labels = {};
     Map<String, Local> slots = {};
@@ -41,6 +44,11 @@ fun operation(id: String, name: String, spec: String, source: FgramSource, at: I
         else if (word == "subtract") { b.subtract(); }
         else if (word == "multiply") { b.multiply(); }
         else if (word == "less") { b.less(); }
+        else if (word == "lessOrEqual") { b.lessOrEqual(); }
+        else if (word == "greater") { b.greater(); }
+        else if (word == "greaterOrEqual") { b.greaterOrEqual(); }
+        else if (word == "equal") { b.equal(); }
+        else if (word == "not") { b.logicalNot(); }
         else if (word == "true" || word == "false") { b.boolean(word == "true"); }
         else if (word == "return") { b.ret(); }
         else if (word == "try") { b.beginTry(); }
@@ -76,7 +84,7 @@ fun operation(id: String, name: String, spec: String, source: FgramSource, at: I
     body.at = at;
     OperationDeclaration made = OperationDeclaration(id, name, body, source, at);
     made.builderResult = words[1];
-    made.builderInputs = inputs.join(", ");
+    made.builderInputs = if (inputs.length == 0) "()" else inputs.join(", ");
     for (i in 0..inputs.length) {
         String parameter = if (i == 0) "value" else "value${i}";
         made.parameters.add(OperationParameter(parameter, "Expression", at));

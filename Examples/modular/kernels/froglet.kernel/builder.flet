@@ -185,6 +185,21 @@ export class Builder {
     /// Compare two Int values in push order: `b.input(); b.integer(0); b.less();`.
     fun less() { this.body.append("less", 0); }
 
+    /// Compare two Int values in push order, accepting equality.
+    fun lessOrEqual() { this.body.append("lessOrEqual", 0); }
+
+    /// Test whether the first Int exceeds the second.
+    fun greater() { this.body.append("greater", 0); }
+
+    /// Test whether the first Int is at least the second.
+    fun greaterOrEqual() { this.body.append("greaterOrEqual", 0); }
+
+    /// Compare two Int values or two Bool values. Mixed operands are rejected.
+    fun equal() { this.body.append("equal", 0); }
+
+    /// Invert the Boolean on top of the stack.
+    fun logicalNot() { this.body.append("not", 0); }
+
     /// Branch unconditionally: `b.jump(again);`.
     fun jump(target: Label) { this.body.append("jump", labelIndex(this.labels, target)); }
 
@@ -467,7 +482,9 @@ fun verifyGraph(functions: List<FunctionBody>, fn: FunctionBody): List<String> {
         else if (op == "load") { stack += fn.kinds[ins.arg]; }
         else if (op == "store") { stack = consume(stack, fn.kinds[ins.arg], pc); }
         else if (op == "add" || op == "subtract" || op == "multiply") { stack = consume(stack, "II", pc) + "I"; }
-        else if (op == "less") { stack = consume(stack, "II", pc) + "B"; }
+        else if (op == "not") { stack = consume(stack, "B", pc) + "B"; }
+        else if (op == "equal" && stack.endsWith("B")) { stack = consume(stack, "BB", pc) + "B"; }
+        else if (comparison(op)) { stack = consume(stack, "II", pc) + "B"; }
         else if (op != "mark") { throw problem("BuilderFlow", pc, "Unknown instruction."); }
         joinState(states, pending, fallThrough(fn, pc), stack);
     }
@@ -489,6 +506,21 @@ fun typeName(kind: String): String {
 
 fun argumentName(index: Int): String {
     return if (index == 0) "arg" else "arg${index}";
+}
+
+fun comparison(op: String): Bool {
+    return comparisonSymbol(op) != "";
+}
+
+fun comparisonSymbol(op: String): String {
+    return match (op) {
+        "less" => " < ",
+        "lessOrEqual" => " <= ",
+        "greater" => " > ",
+        "greaterOrEqual" => " >= ",
+        "equal" => " == ",
+        _ => ""
+    };
 }
 
 fun header(fn: FunctionBody, index: Int, errors: Bool, anonymous: Bool): String {
@@ -523,12 +555,13 @@ fun linearExpression(fn: FunctionBody, states: List<String>): String? {
         else if (op == "integer") { stack.add(str(a)); }
         else if (op == "boolean") { stack.add(if (a == 1) "true" else "false"); }
         else if (op == "store") { lines.add("    v${a} = " + stack.pop() + ";"); }
-        else if (op == "load" || op == "add" || op == "subtract" || op == "multiply" || op == "less") {
+        else if (op == "load" || op == "add" || op == "subtract" || op == "multiply" || op == "not" || comparison(op)) {
             String value = "";
             if (op == "load") { value = "v${a}"; }
+            else if (op == "not") { value = "!" + stack.pop(); }
             else {
                 String right = stack.pop();
-                String symbol = match (op) { "add" => " + ", "subtract" => " - ", "multiply" => " * ", _ => " < " };
+                String symbol = match (op) { "add" => " + ", "subtract" => " - ", "multiply" => " * ", _ => comparisonSymbol(op) };
                 value = stack.pop() + symbol + right;
             }
             if (i + 1 == last) { stack.add(value); }
@@ -596,7 +629,11 @@ fun writeFunction(functions: List<FunctionBody>, index: Int, states: List<String
         else if (op == "add") { body = "I${n - 2} = I${n - 2} + I${n - 1}; "; }
         else if (op == "subtract") { body = "I${n - 2} = I${n - 2} - I${n - 1}; "; }
         else if (op == "multiply") { body = "I${n - 2} = I${n - 2} * I${n - 1}; "; }
-        else if (op == "less") { body = "B${n - 2} = I${n - 2} < I${n - 1}; "; }
+        else if (op == "not") { body = "B${n - 1} = !B${n - 1}; "; }
+        else if (comparison(op)) {
+            String kind = states[i].substring(n - 2, 1);
+            body = "B${n - 2} = ${kind}${n - 2}" + comparisonSymbol(op) + "${kind}${n - 1}; ";
+        }
         else if (op == "jump") { step = "pc = ${targets[a]};"; }
         else if (op == "branch") { step = "pc = if (B${n - 1}) ${next} else ${targets[a]};"; }
         else if (op == "return") {
