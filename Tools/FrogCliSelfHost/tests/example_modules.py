@@ -336,13 +336,18 @@ for root, row in zip(inputs, rows):
     if root in refused:
         assert row["status"] == "failed" and "FLET1872" in answer["stderr"], row
     elif root in absent:
-        assert row["status"] == "failed" and any(code in answer["stderr"] for code in ("FLET1392", "FLET1302")), row
+        assert row["status"] == "failed" and any(code in answer["stderr"] for code in ("FLET1392", "FLET1302", "FLET1395")), row
         assert "not-an-installation" not in answer["stderr"], row
+        assert "froglet/python.flet" not in answer["stderr"], row
     elif row["status"] != "compiled":
         # A machine without the appropriate SDK still reports a real error.
-        assert row["status"] == "failed" and "FLET1392" in answer["stderr"], row
+        missing = "FLET1395" if sys.platform == "win32" and root == positive[0] else "FLET1392"
+        assert row["status"] == "failed" and missing in answer["stderr"], row
     else:
         assert answer["ok"] and not answer["stderr"], row
+for index, statement in enumerate(["include froglet.python;", "import froglet.python.{PyObject};"]):
+    direct = signatures("direct-" + str(index), 'import python "math";\n' + statement)
+    assert "froglet/python.flet" in check(direct, "failed")["stderr"]
 print("ok   named standard signatures only in single-file compile-only examples")
 
 trace = create("trace", """include std.trace as trace;

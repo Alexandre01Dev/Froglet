@@ -2094,7 +2094,7 @@ export fun loadPythonModule(name: String, folder: String, standardOnly: Bool = f
 }
 
 /// `froglet.python`.
-export fun loadPythonBridge(): ForeignUnit? {
+export fun loadPythonBridge(signaturesOnly: Bool = false): ForeignUnit? {
     PythonSources sources = sourcesOfText(pythonBridgeName, pythonBridgeText(), pythonSystem());
-    return unitOf(PythonPlanner(sources, prefixOf("froglet.python"), null), findPython(""));
+    return unitOf(PythonPlanner(sources, prefixOf("froglet.python"), null), if (signaturesOnly) null else findPython(""));
 }

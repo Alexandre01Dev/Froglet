@@ -42,7 +42,7 @@ import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary, ForeignUnitSource};
 import Foreign.ForeignNames.{leftOutReason, foreignNameHint, offeredNames};
 import Diagnostics.FixTable.{Tok, tokenize, solid, splitOn};
-import Foreign.PythonPlan.{loadPythonModule};
+import Foreign.PythonPlan.{loadPythonModule, loadPythonBridge};
 import Foreign.ForeignFiles.{ownRustFile, foreignFilesFor, loadForeignUnit, loadForeignNamed, isForeignBridge, loadForeignBridge, foreignHeader, foreignLibraryOf, missingHeader};
 import Foreign.CPreprocessor.{CPlatform};
 import Foreign.JavaPath.{JavaPath, JavaArchives, missingJavaClass};
@@ -2015,11 +2015,19 @@ export class SourceModuleGraphBuilder {
         return units;
     }
 
+    // The generated declarations of a Python module refer to PyObject. Only
+    // those declarations can request the embedded bridge in signature mode.
+    fun providesBridge(module: SourceModule, name: String): Bool {
+        if (this.host.foreignProvider) { return isForeignBridge(name); }
+        ForeignUnit? unit = module.foreign;
+        return this.host.standardSignatures && unit != null && unit.language() == foreignPython && name == "froglet.python";
+    }
+
     /// `include froglet.python;`: what a language offers to every program, beside its files.
     fun loadBridge(module: SourceModule, name: String, span: TextSpan): SourceModule? {
         String key = "<${name}>";
         SourceModule? existing = this.modulesByPath.get(key);
-        ForeignUnit? unit = if (existing == null) loadForeignBridge(name) else null;
+        ForeignUnit? unit = if (existing != null) null else if (this.host.foreignProvider) loadForeignBridge(name) else loadPythonBridge(true);
         return if (unit == null) existing else this.bindForeignUnit(unit, key, key, module, span, name, null);
     }
 
@@ -2051,7 +2059,7 @@ export class SourceModuleGraphBuilder {
         }
         String moduleName = SourceModuleGraphBuilder.join(".", moduleSegments);
         SourceModule? target = null;
-        if (this.host.foreignProvider && isForeignBridge(moduleName)) {
+        if (this.providesBridge(module, moduleName)) {
             target = this.loadBridge(module, moduleName, importValue.span());
         } else if (this.mayBeGeneratedModule(moduleName)) {
             target = this.loadGeneratedModule(module, moduleName, importValue.span());
@@ -2325,7 +2333,7 @@ export class SourceModuleGraphBuilder {
         }
 
         SourceModule? target = null;
-        if (this.host.foreignProvider && isForeignBridge(moduleName)) {
+        if (this.providesBridge(module, moduleName)) {
             target = this.loadBridge(module, moduleName, includeValue.span());
         } else if (this.mayBeGeneratedModule(moduleName)) {
             target = this.loadGeneratedModule(module, moduleName, includeValue.span());
@@ -4567,7 +4575,7 @@ export class SourceModuleGraphBuilder {
 
     /// A problem of a foreign file, at its place there, or at the import when it has none.
     fun reportForeign(problem: ForeignProblem, importer: SourceModule, place: TextSpan) {
-        ForeignPlace? at = problem.place;
+        ForeignPlace? at = if (this.host.foreignProvider) problem.place else null;
         FileText? text = if (at == null) null else readAllText(at.file);
         if (at == null || text == null) {
             this.report(problem.code, problem.message, importer, place);
