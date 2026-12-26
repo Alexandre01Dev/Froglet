@@ -64,6 +64,15 @@ fun collision(name: String): Error {
 
 /// Read `frog doc --json` as data. Example: `var add = kernel.read(text, 1).operations["kernel.add"];`.
 export fun read(text: String, apiVersion: Int): Language {
+    return snapshot(text, apiVersion, false);
+}
+
+/// Keep same-name target variants for `targets.select`. No export wins by order.
+export fun readVariants(text: String, apiVersion: Int): Language {
+    return snapshot(text, apiVersion, true);
+}
+
+fun snapshot(text: String, apiVersion: Int, variants: Bool): Language {
     if (apiVersion != API_VERSION) {
         throw Error("KernelVersion", "Requested froglet.kernel/${apiVersion}; expected froglet.kernel/${API_VERSION}.");
     }
@@ -76,8 +85,15 @@ export fun read(text: String, apiVersion: Int): Language {
         if (libraries.containsKey(library.file)) { throw collision(library.file); }
         libraries[library.file] = library;
         Map<String, Implementation> functions = {};
+        Set<String> multiple = Set<String>();
         for (fn in library.functions) {
-            if (functions.containsKey(fn.name)) { throw collision(library.file + ":" + fn.name); }
+            if (multiple.contains(fn.name)) { continue; }
+            if (functions.containsKey(fn.name)) {
+                if (!variants) { throw collision(library.file + ":" + fn.name); }
+                multiple.add(fn.name);
+                functions.remove(fn.name);
+                continue;
+            }
             functions[fn.name] = fn;
         }
         exports[library.file] = functions;

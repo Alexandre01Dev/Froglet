@@ -8,6 +8,16 @@ compiles or runs correctly.
 
 ## Example
 
+For [one file with several implementations](../../kernel-targets/README.md),
+use `var page = kernel.readVariants(text, 1);` then
+`targets.select(1, page, "notice.message", [], "web", "web")`.
+The snapshot retains all three functions. Its operation has a null
+`implementation` until selection, and the returned choice carries the selected
+export. `kernel.read` keeps its original rule that duplicate names are errors.
+`readVariants` preserves duplicates for inspection; `select` checks the
+signatures and availability of every alternative, even a nonmatching one.
+Two equally specific matches for the same name are ambiguous.
+
 `frog-grammar-doc/1` gives each operation one `from` reference. To compare
 several files, declare an operation in each namespace and tell the query
 which names belong together. For example, a grammar can include:

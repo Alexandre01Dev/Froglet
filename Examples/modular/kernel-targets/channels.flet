@@ -1,0 +1,9 @@
+target native, web, jvm
+
+export fun message(id: Int): String { return "console: ${id}"; }
+
+@target(web)
+export fun message(id: Int): String { return "browser: ${id}"; }
+
+@target(jvm)
+export fun message(id: Int): String { return "JVM: ${id}"; }

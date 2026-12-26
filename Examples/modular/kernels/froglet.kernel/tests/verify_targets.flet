@@ -18,6 +18,29 @@ fun refused(page: kernel.Language, name: String, others: List<String>, target: S
     throw "Expected " + code + " for " + name;
 }
 
+export fun messages(documents: List<String>) {
+    Bool strict = false;
+    try { var rejected = kernel.read(documents[0], 1); }
+    catch (e: Error) { strict = e.code == "KernelCollision"; }
+    assert(strict, "The original reader remains strict.");
+    for (text in documents[0:2]) {
+        var page = kernel.readVariants(text, 1);
+        String name = "notice.message";
+        assert(page.operations[name].implementation == null, "No arbitrary default for a group.");
+        var desktop = targets.select(1, page, name, [], "native", "linux");
+        var browser = targets.select(1, page, name, [], "web", "web");
+        var vm = targets.select(1, page, name, [], "jvm", "macos");
+        assert(desktop.portable && !browser.portable && !vm.portable, "One fallback and two target variants.");
+        assert((browser.operation.implementation?.declaredAvailability ?? List<String>()).length == 1, "Web export.");
+        assert((vm.operation.implementation?.declaredAvailability ?? List<String>()).length == 3, "JVM export.");
+        assert(page.operations[name].implementation == null, "Selections do not mutate a snapshot.");
+    }
+    refused(kernel.readVariants(documents[2], 1), "notice.message", [], "web", "web", "TargetAmbiguous");
+    refused(kernel.readVariants(documents[3], 1), "notice.message", [], "web", "web", "TargetSignature");
+    refused(kernel.readVariants(documents[4], 1), "notice.message", [], "web", "web", "TargetEvidence");
+    refused(kernel.readVariants(documents[5], 1), "notice.message", [], "native", "linux", "TargetUnavailable");
+}
+
 /// Check the generated grammar and two unmodified examples: `verify.run(documents);`.
 export fun run(documents: List<String>) {
     var page = kernel.read(documents[0], 1);

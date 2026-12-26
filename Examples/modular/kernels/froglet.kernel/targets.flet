@@ -40,21 +40,32 @@ fun validate(values: List<String>, label: String) {
 
 record Candidate { choice: Choice, shape: String, availability: List<String> }
 
-fun candidate(page: kernel.Language, name: String, slot: String, operation: String): Candidate {
+fun candidates(page: kernel.Language, name: String, slot: String, operation: String): List<Candidate> {
     var op = page.operations.get(name);
     String label = "${operation} (${name})";
     if (op == null) { throw Error("TargetUnavailable", "${label}: operation not documented."); }
     var source = op.declaration.from;
-    var body = op.implementation;
-    if (source == null || body == null || !page.libraries[source.file].inspected) {
+    if (source == null || !page.libraries[source.file].inspected) {
         throw Error("TargetEvidence", "${label}: no inspected export.");
     }
+    var file = page.libraries[source.file];
+    List<Candidate> found = [];
+    for (fn in file.functions) {
+        if (fn.name != source.name) { continue; }
+        var bound = kernel.Operation(qualifiedName: op.qualifiedName, declaration: op.declaration, implementation: fn);
+        found.add(candidate(bound, file, fn, name, slot, label));
+    }
+    if (found.length == 0) { throw Error("TargetEvidence", "${label}: no inspected export."); }
+    return found;
+}
+
+fun candidate(op: kernel.Operation, file: kernel.Library, body: kernel.Implementation, name: String, slot: String, label: String): Candidate {
     // The function's slots already include the file restrictions. A null function
     // list can also mean conflicting selectors, even under a known file header.
     var available = body.declaredAvailability;
     if (available == null) { throw Error("TargetEvidence", "${label}: unknown function availability."); }
     validate(available, label);
-    var header = page.libraries[source.file].declaredAvailability;
+    var header = file.declaredAvailability;
     if (header != null) {
         validate(header, label);
         if (!subset(available, header)) { throw Error("TargetEvidence", "${label}: function exceeds file availability."); }
@@ -69,7 +80,7 @@ fun candidate(page: kernel.Language, name: String, slot: String, operation: Stri
     if (op.declaration.result == "Expression" && body.result == null) {
         throw Error("TargetSignature", "${label}: no declared expression result type.");
     }
-    var choice = Choice(operation: op, file: source.file, signature: body.signature, slot: slot,
+    var choice = Choice(operation: op, file: file.file, signature: body.signature, slot: slot,
                         portable: available.length == slots().length);
     return Candidate(choice: choice, shape: op.declaration.shape.substring(prefix.length), availability: available);
 }
@@ -85,17 +96,19 @@ export fun select(apiVersion: Int, page: kernel.Language, name: String, alternat
     if (!page.compilerTargets.contains(target)) {
         throw Error("TargetUnavailable", "${operation}: compiler target '${target}' is absent.");
     }
-    var base = candidate(page, name, slot, operation);
+    var options = candidates(page, name, slot, operation);
+    var base = options[0];
     List<Candidate> matches = [];
-    if (base.availability.contains(slot)) { matches.add(base); }
     var seen = Set<String>();
     seen.add(name);
     for (other in alternatives) {
         if (seen.contains(other)) { throw Error("TargetAmbiguous", "${operation}: repeated candidate '${other}'."); }
         seen.add(other);
-        var option = candidate(page, other, slot, operation);
+        for (entry in candidates(page, other, slot, operation)) { options.add(entry); }
+    }
+    for (option in options) {
         if (option.shape != base.shape || option.choice.signature != base.choice.signature) {
-            throw Error("TargetSignature", "${operation}: '${other}' has a different signature.");
+            throw Error("TargetSignature", "${operation}: '${option.choice.operation.qualifiedName}' has a different signature.");
         }
         if (option.availability.contains(slot)) { matches.add(option); }
     }
@@ -103,14 +116,16 @@ export fun select(apiVersion: Int, page: kernel.Language, name: String, alternat
         throw Error("TargetUnavailable", "${operation}: no declared implementation for ${target}/${platform}.");
     }
     // A smaller count alone cannot resolve overlapping platform and target selectors.
-    var best = matches[0];
-    for (option in matches) {
-        if (option.availability.length < best.availability.length) { best = option; }
+    Int bestIndex = 0;
+    for (i in 1..matches.length) {
+        if (matches[i].availability.length < matches[bestIndex].availability.length) { bestIndex = i; }
     }
+    var best = matches[bestIndex];
     String winner = best.choice.operation.qualifiedName;
-    for (other in matches) {
+    for (i in 0..matches.length) {
+        if (i == bestIndex) { continue; }
+        var other = matches[i];
         String rival = other.choice.operation.qualifiedName;
-        if (winner == rival) { continue; }
         if (best.availability.length == other.availability.length || !subset(best.availability, other.availability)) {
             throw Error("TargetAmbiguous", "${operation}: ambiguous for ${target}/${platform}: ${winner}, ${rival}.");
         }
