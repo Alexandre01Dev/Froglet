@@ -41,7 +41,7 @@ function staticSelector(registry = generated) {
 /**
  * The languages of a `froglet/languages` answer that this extension does not contribute and the server analyses:
  * one record per editor language, with the glob patterns of its files.
- * @returns {{ id: string, displayName: string, patterns: string[] }[]}
+ * @returns {{ id: string, displayName: string, patterns: string[], projectPatterns?: string[] }[]}
  */
 function extraLanguages(result, registry = generated) {
   if (!result || !Array.isArray(result.languages)) return [];
@@ -55,24 +55,82 @@ function extraLanguages(result, registry = generated) {
     }
     const record = byId.get(entry.editorLanguage);
     const match = entry.match ?? {};
-    for (const extension of match.extensions ?? []) record.patterns.push(`**/*${extension}`);
-    for (const filename of match.filenames ?? []) record.patterns.push(`**/${filename}`);
-    for (const pattern of match.patterns ?? []) record.patterns.push(`**/${pattern}`);
+    const project = entry.analyzer === "workbench";
+    function addProject(pattern) {
+      if (isProjectPattern(pattern)) (record.projectPatterns ??= []).push(pattern);
+    }
+    for (const extension of strings(match.extensions)) {
+      if (!extension.startsWith(".")) continue;
+      if (project) addProject(`*${extension}`);
+      else if (isLiteral(extension)) record.patterns.push(`**/*${extension}`);
+    }
+    for (const filename of strings(match.filenames)) {
+      if (isLiteral(filename)) record.patterns.push(`**/${filename}`);
+    }
+    for (const pattern of strings(match.patterns)) {
+      // Older registries also have single-star basename patterns such as "*.toy.txt".
+      if (!project && !pattern.includes("/") && pattern.split("*").length === 2 && isLiteral(pattern.replace("*", ""))) {
+        record.patterns.push(`**/${pattern}`);
+      } else {
+        addProject(pattern.replace(/^\*\*\/(?=\*\.)/u, ""));
+      }
+    }
+  }
+  for (const record of byId.values()) {
+    record.patterns = [...new Set(record.patterns)].sort(byCodeUnit);
+    if (record.projectPatterns) record.projectPatterns = [...new Set(record.projectPatterns)].sort(byCodeUnit);
   }
   return [...byId.values()]
-    .map((record) => ({ ...record, patterns: [...new Set(record.patterns)].filter(isSafeGlob).sort(byCodeUnit) }))
-    .filter((record) => record.patterns.length > 0)
+    .filter((record) => record.patterns.length > 0 || record.projectPatterns)
     .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
 }
 
-/** A pattern the server accepted names a file, never a folder: refuse anything else that might reach the selector. */
-function isSafeGlob(pattern) {
-  return /^\*\*\/[^/\\]+$/u.test(pattern) && !pattern.includes("..");
+function strings(values) {
+  return Array.isArray(values) ? values.filter(value => typeof value === "string") : [];
 }
 
-/** The selector entries for languages the server brought. */
-function selectorFor(extras) {
-  return extras.flatMap((extra) => extra.patterns.map((pattern) => ({ scheme: "file", pattern })));
+function isLiteral(part) {
+  return part !== "" && part !== "." && part !== ".." && !/[/\\:*?[\]{}\x00-\x1f]/u.test(part);
+}
+
+// FletModularity.languagePattern: only the last segment and its optional ** parent may be wildcards.
+function isProjectPattern(pattern) {
+  const parts = pattern.split("/");
+  const leaf = parts.pop();
+  if (!/\.[A-Za-z_]\w{0,63}$/u.test(leaf) || /\.(flet|fletx|fleti|fletproj|pad)$/iu.test(leaf)) return false;
+  if (leaf.startsWith("*.")) {
+    if (leaf.indexOf(".") !== leaf.lastIndexOf(".") || pattern.startsWith("**/")) return false;
+    if (parts.at(-1) === "**") parts.pop();
+  } else if (!isLiteral(leaf)) return false;
+  return parts.every(isLiteral);
+}
+
+function priority(pattern) {
+  if (!pattern.includes("*")) return 0;
+  if (pattern.startsWith("*.")) return 3;
+  return pattern.includes("/**/") ? 2 : 1;
+}
+
+// Only extensions ignore case. VS Code's glob matcher is case-sensitive on Linux.
+function projectGlob(pattern) {
+  const dot = pattern.lastIndexOf(".");
+  const extension = pattern.slice(dot).replace(/[a-z]/giu, c => `[${c.toLowerCase()}${c.toUpperCase()}]`);
+  return (pattern.startsWith("*.") ? "**/" : "") + pattern.slice(0, dot) + extension;
+}
+
+/** Project rules stay relative to a local workspace folder, including exact names at its root.
+ * The filters all route to one provider; the server resolves overlaps for each document. */
+function selectorFor(extras, vscode) {
+  const scoped = [...new Set(extras.flatMap(extra => extra.projectPatterns ?? []))].filter(isProjectPattern);
+  scoped.sort((a, b) => priority(a) - priority(b) || b.split("/").length - a.split("/").length || byCodeUnit(a, b));
+  const filters = [];
+  for (const folder of vscode?.workspace.workspaceFolders ?? []) {
+    if (folder.uri.scheme !== "file") continue;
+    for (const pattern of scoped) {
+      filters.push({ scheme: "file", pattern: new vscode.RelativePattern(folder, projectGlob(pattern)) });
+    }
+  }
+  return filters.concat(extras.flatMap(extra => extra.patterns.map(pattern => ({ scheme: "file", pattern }))));
 }
 
 function sameExtras(left, right) {

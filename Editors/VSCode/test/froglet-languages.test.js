@@ -51,10 +51,69 @@ test("a language the server brought is claimed by its file patterns; known and u
   ]);
 });
 
-test("a pattern that would reach into folders never reaches the selector", () => {
+test("a traversal or a filename with a separator never reaches the selector", () => {
   const hostile = answer();
   hostile.languages.push({ id: "evil", editorLanguage: "evil", analyzer: "declarative", match: { patterns: ["../../*"], filenames: ["a/b"] } });
   assert.equal(languages.extraLanguages(hostile).some((extra) => extra.id === "evil"), false);
+});
+
+const workspace = {
+  workspace: { workspaceFolders: [
+    { uri: { scheme: "file", fsPath: "/work/[demo]" } },
+    { uri: { scheme: "file", fsPath: "/second" } },
+    { uri: { scheme: "untitled", fsPath: "/other" } },
+  ] },
+  RelativePattern: class {
+    constructor(folder, pattern) { this.base = folder.uri.fsPath; this.pattern = pattern; }
+  },
+};
+
+function projectAnswer() {
+  return { languages: [
+    { editorLanguage: "base", analyzer: "workbench", match: { extensions: [".t"] } },
+    { editorLanguage: "archive", analyzer: "workbench", match: { patterns: ["Old/**/*.t", "Old/**/*.t"] } },
+    { editorLanguage: "deeper", analyzer: "workbench", match: { patterns: ["Old/log/**/*.t"] } },
+    { editorLanguage: "direct", analyzer: "workbench", match: { patterns: ["Old/log/*.t"] } },
+    { editorLanguage: "special", analyzer: "workbench", match: { patterns: ["Old/log/top.t", "root.t"] } },
+  ] };
+}
+
+test("project selectors are relative to local folders, ordered by specificity and stable across restarts", () => {
+  const response = projectAnswer();
+  const extras = languages.extraLanguages(response);
+  response.languages.reverse();
+  assert.ok(languages.sameExtras(extras, languages.extraLanguages(response)));
+  assert.deepEqual(languages.selectorFor(extras), [], "no project without a root");
+  const filters = languages.selectorFor(extras, workspace);
+  const expected = ["Old/log/top.[tT]", "root.[tT]", "Old/log/*.[tT]", "Old/log/**/*.[tT]", "Old/**/*.[tT]", "**/*.[tT]"];
+  assert.deepEqual(filters.map(filter => [filter.scheme, filter.pattern.base, filter.pattern.pattern]),
+    ["/work/[demo]", "/second"].flatMap(root => expected.map(pattern => ["file", root, pattern])));
+});
+
+test("exact, direct, nearest recursive, then extension under the root", { skip: !path.posix.matchesGlob }, () => {
+  const filters = languages.selectorFor(languages.extraLanguages(projectAnswer()), workspace);
+  const first = file => filters.find(({ pattern: { base, pattern } }) => {
+    const relative = path.posix.relative(base, file);
+    return !relative.startsWith("../") && path.posix.matchesGlob(relative, pattern);
+  })?.pattern.pattern;
+  assert.equal(first("/second/Old/log/top.T"), "Old/log/top.[tT]");
+  assert.equal(first("/second/Old/log/other.t"), "Old/log/*.[tT]");
+  assert.equal(first("/second/Old/log/deep/more/a.T"), "Old/log/**/*.[tT]");
+  assert.equal(first("/second/Old/a.t"), "Old/**/*.[tT]");
+  assert.equal(first("/second/root.t"), "root.[tT]");
+  assert.equal(first("/second/sub/root.t"), "**/*.[tT]");
+  assert.equal(first("/second/sub/Old/a.t"), "**/*.[tT]");
+  assert.equal(first("/second-old/Old/log/top.t"), undefined);
+  assert.equal(first("/second/../outside/root.t"), undefined);
+});
+
+test("only project file selectors enter the workspace cache", () => {
+  const patterns = ["../a.t", "x/../a.t", "x/./a.t", "/abs.t", "C:/bad.t", "x\\y.t", "x//*.t",
+    "x/*/a.t", "x/**/a.t", "**/a.t", "x/a*.t", "x/*", "x/[ab].t", "x/{a,b}.t", "x/?.t",
+    "x/\na.t", "x/*.flet", "x/abc.pad", "x/*.*", "x/", 42, null, "Old (2)/ok.t"];
+  const extras = languages.extraLanguages({ languages: [{ editorLanguage: "safe", analyzer: "workbench", match: { patterns } }] });
+  assert.deepEqual(extras[0].patterns, []);
+  assert.deepEqual(extras[0].projectPatterns, ["Old (2)/ok.t"]);
 });
 
 test("the client restarts only when the reported languages changed", () => {

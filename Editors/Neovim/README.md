@@ -50,9 +50,17 @@ The filetypes served (`froglet`, `fletx`, `moss`) come from the `Editors/Languag
 adds its file names to `vim.filetype`, attaches the client to them and links their token types (`@lsp.type.<id>`) to
 their `superType`. `.fletx` is highlighted as Froglet (`syntax/fletx.vim`) pending its markup.
 
+For a project's `languages` settings, `match.patterns` paths start at the running client's
+root. An exact path such as `old/report.temp` wins over `old/*.temp` (direct children),
+then the closest `old/**/*.temp` (including direct children), then the `.temp` extension.
+Only the extension ignores case. Each client has its own rules. A nested project's client
+takes precedence over its parent, and files outside the root never use those project rules.
+Open a Froglet file to start the client before opening a file of a project language.
+
 Tests without any external plugin, from the repository root:
 
 ```bash
+lua Editors/Neovim/test/language_patterns.lua  # standalone; also runs with LuaJIT
 nvim --headless --clean -l Editors/Neovim/test/moss.lua
 nvim --headless --clean -l Editors/Neovim/test/languages.lua
 ```

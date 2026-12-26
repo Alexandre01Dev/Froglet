@@ -7,6 +7,7 @@
 -- semantic token types (@lsp.type.<id>) to the standard type they declare as superType. No plugin update needed.
 
 local registry = require("froglet.registry")
+local patterns = require("froglet.language_patterns")
 
 local M = {}
 
@@ -14,6 +15,8 @@ local M = {}
 M.filetypes = vim.deepcopy(registry.lsp_filetypes)
 
 local adopted = {}
+local projects = {}
+local detecting = false
 
 -- Neovim 0.11 calls client methods with ":"; 0.10 with ".".
 local function call(client, method, ...)
@@ -23,8 +26,31 @@ local function call(client, method, ...)
   return client[method](...)
 end
 
-local function is_known(filetype)
-  return vim.tbl_contains(registry.known_filetypes, filetype) or adopted[filetype] ~= nil
+-- The nearest live client owns a path, even if it has no rule for that particular file.
+local function project_language(path)
+  local owner, relative, depth = nil, nil, -1
+  for root, project in pairs(projects) do
+    local name = patterns.relative(root, path)
+    if name and #root > depth and not call(project.client, "is_stopped") then
+      owner, relative, depth = project, name, #root
+    end
+  end
+  if owner then return patterns.lookup(owner.selectors, relative), owner.client end
+end
+
+local function register_project(root, client, selectors)
+  for folder, project in pairs(projects) do
+    if call(project.client, "is_stopped") then projects[folder] = nil end
+  end
+  projects[vim.fs.normalize(root)] = { client = client, selectors = selectors }
+  if detecting or not next(selectors) then return end
+  -- Neovim passes the full path to patterns containing a slash. Match before extension defaults.
+  local function detect(path)
+    local filetype = project_language(path)
+    return filetype
+  end
+  vim.filetype.add({ pattern = { [".*/.*"] = { detect, { priority = 100 } } } })
+  detecting = true
 end
 
 --- Links a token type to its superType's highlight, unless the user's colours already define it.
@@ -54,31 +80,45 @@ end
 
 --- What a `froglet/languages` answer adds: the analysed languages the plugin does not know.
 --- @param result table
---- @return table[] languages { filetype, extensions, filenames, patterns, token_types }
+--- @return table[] languages { filetype, extensions, filenames, patterns, project_patterns, token_types }
 function M.extra_languages(result)
   local extras = {}
   local by_filetype = {}
   for _, entry in ipairs((result or {}).languages or {}) do
     local filetype = entry.editorLanguage
-    if type(filetype) == "string" and entry.analyzer ~= "none" and filetype:match("^[%w_-]+$") and not is_known(filetype) then
+    if type(filetype) == "string" and entry.analyzer ~= "none" and filetype:match("^[%w_-]+$")
+        and not vim.tbl_contains(registry.known_filetypes, filetype) then
       local extra = by_filetype[filetype]
       if not extra then
-        extra = { filetype = filetype, extensions = {}, filenames = {}, patterns = {}, token_types = {} }
+        extra = { filetype = filetype, extensions = {}, filenames = {}, patterns = {}, project_patterns = {}, token_types = {} }
         by_filetype[filetype] = extra
         table.insert(extras, extra)
       end
       local match = entry.match or {}
+      local function project_pattern(pattern)
+        local selector = patterns.selector(pattern)
+        if selector then table.insert(extra.project_patterns, selector) end
+      end
       for _, extension in ipairs(match.extensions or {}) do
-        table.insert(extra.extensions, (extension:gsub("^%.", "")))
+        if patterns.literal(extension) and extension:sub(1, 1) == "." then
+          if entry.analyzer == "workbench" then
+            project_pattern("*" .. extension)
+          else
+            table.insert(extra.extensions, extension:sub(2))
+          end
+        end
       end
       for _, filename in ipairs(match.filenames or {}) do
-        if not filename:find("[/\\]") then
+        if patterns.literal(filename) then
           table.insert(extra.filenames, filename)
         end
       end
       for _, pattern in ipairs(match.patterns or {}) do
-        if not pattern:find("[/\\]") and select(2, pattern:gsub("%*", "")) == 1 then
+        if entry.analyzer ~= "workbench" and type(pattern) == "string" and select(2, pattern:gsub("%*", "")) == 1
+            and patterns.literal((pattern:gsub("%*", ""))) then
           table.insert(extra.patterns, pattern)
+        else
+          project_pattern(pattern)
         end
       end
       for _, token_type in ipairs(entry.semanticTokenTypes or {}) do
@@ -88,7 +128,7 @@ function M.extra_languages(result)
   end
   -- A language left with no file name it may claim is not adopted.
   extras = vim.tbl_filter(function(extra)
-    return #extra.extensions + #extra.filenames + #extra.patterns > 0
+    return #extra.extensions + #extra.filenames + #extra.patterns + #extra.project_patterns > 0
   end, extras)
   table.sort(extras, function(left, right)
     return left.filetype < right.filetype
@@ -101,10 +141,24 @@ end
 --- @param client vim.lsp.Client|nil the running client, attached to the new filetypes' buffers
 --- @return table[] the languages added
 function M.apply(result, client)
-  local extras = M.extra_languages(result)
+  local root = client and (client.root_dir or (client.config or {}).root_dir)
+  if type(root) ~= "string" or root == "" then root = nil end
+  local extras = vim.tbl_filter(function(extra)
+    return (root and #extra.project_patterns > 0)
+      or ((root or not adopted[extra.filetype]) and #extra.extensions + #extra.filenames + #extra.patterns > 0)
+  end, M.extra_languages(result))
+  if root then
+    local selectors = {}
+    for _, extra in ipairs(extras) do
+      for _, selector in ipairs(extra.project_patterns) do
+        selectors[selector] = extra.filetype
+      end
+    end
+    register_project(root, client, selectors)
+  end
   for _, extra in ipairs(extras) do
+    if not adopted[extra.filetype] then table.insert(M.filetypes, extra.filetype) end
     adopted[extra.filetype] = extra
-    table.insert(M.filetypes, extra.filetype)
     local spec = { extension = {}, filename = {}, pattern = {} }
     for _, extension in ipairs(extra.extensions) do
       spec.extension[extension] = extra.filetype
@@ -115,18 +169,22 @@ function M.apply(result, client)
     for _, pattern in ipairs(extra.patterns) do
       spec.pattern[lua_pattern(pattern)] = extra.filetype
     end
-    vim.filetype.add(spec)
+    if next(spec.extension) or next(spec.filename) or next(spec.pattern) then vim.filetype.add(spec) end
     for _, token_type in ipairs(extra.token_types) do
       M.link_token_type(token_type.id, token_type.superType)
     end
     if client then
       vim.api.nvim_create_autocmd("FileType", {
-        group = vim.api.nvim_create_augroup("FrogletLanguage_" .. extra.filetype, { clear = true }),
+        group = vim.api.nvim_create_augroup("FrogletLanguage_" .. client.id .. "_" .. extra.filetype, { clear = true }),
         pattern = extra.filetype,
         callback = function(event)
-          if not call(client, "is_stopped") then
-            vim.lsp.buf_attach_client(event.buf, client.id)
+          if call(client, "is_stopped") then return true end
+          if root then
+            local filetype, owner = project_language(vim.api.nvim_buf_get_name(event.buf))
+            if owner ~= client or (filetype and filetype ~= extra.filetype) then return end
+            if #extra.project_patterns > 0 and not filetype then return end
           end
+          vim.lsp.buf_attach_client(event.buf, client.id)
         end,
       })
     end

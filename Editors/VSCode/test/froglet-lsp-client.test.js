@@ -6,11 +6,12 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const { createRequire } = require("node:module");
 
-function fixture(version, discover = false, documents = null, stopFails = false) {
+function fixture(version, discover = false, documents = null, stopFails = false, root = null) {
   const file = require.resolve("../src/froglet-lsp-client");
   const local = createRequire(file);
   const state = { active: 0, peak: 0, warnings: [], logs: [], starts: 0, modes: [], watched: [], listeners: new Set() };
   class Client {
+    constructor(_id, _name, _server, options) { state.selector = options.documentSelector; }
     async start() {
       state.starts++;
       state.peak = Math.max(state.peak, ++state.active);
@@ -23,7 +24,7 @@ function fixture(version, discover = false, documents = null, stopFails = false)
     }
     async sendRequest(method, request) {
       if (method === "froglet/documentLanguage") return { workbench: request.uri.endsWith(".loot") };
-      return { languages: [{ editorLanguage: "project-loot", analyzer: "workbench", match: { extensions: [".loot"] } }] };
+      return { languages: [{ editorLanguage: "project-loot", analyzer: "workbench", match: { patterns: ["items/*.loot"] } }] };
     }
   }
   function listen(callback) {
@@ -32,8 +33,13 @@ function fixture(version, discover = false, documents = null, stopFails = false)
   }
   const mocks = {
     vscode: {
+      RelativePattern: class {
+        constructor(folder, pattern) { this.base = folder.uri.fsPath; this.pattern = pattern; }
+      },
       languages: { setTextDocumentLanguage: (document, id) => state.modes.push([document.uri.fsPath, id]) },
       workspace: { textDocuments: documents, onDidOpenTextDocument: listen, onDidSaveTextDocument: listen,
+        workspaceFolders: root ? [{ uri: { scheme: "file", fsPath: root } }] : undefined,
+        getWorkspaceFolder: uri => uri.fsPath.startsWith(root + "/") ? { uri: { fsPath: root } } : undefined,
         isTrusted: true, getConfiguration: () => ({ get: (_, value) => value }),
         createFileSystemWatcher: (glob) => { state.watched.push(glob); return { dispose() {} }; } },
       window: { showWarningMessage: message => state.warnings.push(message) },
@@ -84,6 +90,19 @@ test("project discovery changes only mapped plain text and disposes listeners", 
   assert.equal(state.listeners.size, 2);
   await api.stop();
   assert.equal(state.listeners.size, 0);
+});
+
+test("the restarted client scopes paths and does not change the mode outside its workspace", async () => {
+  const doc = file => ({ languageId: "plaintext", uri: { scheme: "file", fsPath: file, toString: () => `file://${file}` } });
+  const { api, args, state } = fixture("0.2.0", true, [
+    doc("/game/items/rewards.loot"), doc("/game-copy/items/rewards.loot"),
+  ], false, "/game");
+  await api.start(...args);
+  assert.equal(state.starts, 2);
+  const scoped = state.selector.find(filter => filter.pattern?.base === "/game");
+  assert.equal(scoped.pattern.pattern, "items/*.[lL][oO][oO][tT]");
+  assert.deepEqual(state.modes, [["/game/items/rewards.loot", "froglet-workbench"]]);
+  await api.stop();
 });
 
 test("the client watches the headers, pages and shaders a program names", async () => {
