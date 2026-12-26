@@ -3,19 +3,24 @@ import ProjectSystem.FletProjectManifest.{FletProjectFeatureAuthorization};
 import Text.SourceText.{SourceText};
 import Workbench.Declaration.{OperationDeclaration};
 import Workbench.FgramReader.{FgramLanguage};
+import Workbench.FgramSource.{FgramSource};
 import Workbench.TextTools.{isPlainName, splitAt};
 
 /// The unique explicit grant, if any. The editor checks the saved permission as well.
 export fun kernelManifest(id: String, grants: List<FletProjectFeatureAuthorization>?): String? {
+    return grantSource(id, grants)?.filePath;
+}
+
+fun grantSource(id: String, grants: List<FletProjectFeatureAuthorization>?): SourceText? {
     String feature = id + ".kernel";
-    String? manifest = null;
+    SourceText? manifest = null;
     if (grants != null) {
         for (grant in grants) {
             if (grant.name == feature) {
                 if (manifest != null || !allowsLoweringCode(grant.permissions)) {
                     return null;
                 }
-                manifest = grant.source.filePath;
+                manifest = grant.source;
             }
         }
     }
@@ -26,10 +31,10 @@ const maximumAliases: Int = 16;
 
 /// Adds local aliases before the usual operation, cycle and argument checks.
 /// The answer never becomes source text.
-export fun extendOperations(language: FgramLanguage, module: String, folder: String, grammar: String, grants: List<FletProjectFeatureAuthorization>?, operations: Map<String, OperationDeclaration>): String {
+export fun extendOperations(language: FgramLanguage, module: String, folder: String, grammar: FgramSource, grants: List<FletProjectFeatureAuthorization>?, operations: Map<String, OperationDeclaration>): String {
     String id = language.id;
     if (id == "core") { return "a kernel cannot change core"; }
-    String? manifest = kernelManifest(id, grants);
+    SourceText? manifest = grantSource(id, grants);
     if (manifest == null) {
         if (grants != null && grants.any(grant -> grant.name == id + ".kernel")) {
             return "FLET1750: '${id}.kernel' needs a single lowering-code grant";
@@ -39,8 +44,10 @@ export fun extendOperations(language: FgramLanguage, module: String, folder: Str
 
     PackageCodeCall call = PackageCodeCall();
     call.isKernel = true;
-    call.grammarPath = grammar;
-    call.manifestPath = manifest;
+    call.grammarPath = grammar.path;
+    call.ownerGrammarText = grammar.text;
+    call.manifestPath = manifest.filePath;
+    call.grantManifestText = manifest.toString();
     call.folder = folder;
     call.module = module;
     call.function = "extend";

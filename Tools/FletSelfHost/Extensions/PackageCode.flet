@@ -18,6 +18,10 @@ export class PackageCodeCall {
     var isKernel: Bool = false;
     var grammarPath: String = "";
     var manifestPath: String = "";
+    /// Use the same texts that requested and authorized this kernel. In the
+    /// editor they can be different from the contents of the files on disk.
+    var ownerGrammarText: String = "";
+    var grantManifestText: String = "";
 }
 
 /// `allowsLoweringCode(permissions)` tests the project's explicit lowering-code grant.

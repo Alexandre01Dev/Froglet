@@ -86,7 +86,7 @@ fun assembleGrammar(reading: FgramReading, grammar: FgramFile, folder: String, e
             details.kernelFile = kernel.text;
             details.kernelLibrary = language.id;
         } else {
-            String problem = extendOperations(language, kernel.text, folder, grammar.source.path, grants, parts.operations);
+            String problem = extendOperations(language, kernel.text, folder, grammar.source, grants, parts.operations);
             if (problem != "") { assembler.problemAt(grammar.source, kernel.at, problem); }
         }
     }
