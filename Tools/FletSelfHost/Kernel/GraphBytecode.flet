@@ -118,6 +118,8 @@ class Writer {
             else if (op == "load") { this.emitOp(OpCode.LoadLocal, count + arg); }
             else if (op == "store") { this.emitOp(OpCode.StoreLocal, count + arg); }
             else if (op == "add") { this.emitOp(OpCode.Add); }
+            else if (op == "subtract") { this.emitOp(OpCode.Subtract); }
+            else if (op == "multiply") { this.emitOp(OpCode.Multiply); }
             else if (op == "less") { this.emitOp(OpCode.Less); }
             else if (op == "call") { this.emitOp(OpCode.CallFlet, arg, graphs[arg].graph.parameters.length); }
             else if (op == "return") {
@@ -165,7 +167,7 @@ class Writer {
     }
 }
 
-/// Create a closed bytecode module from a freshly verified unit. Entry function 0 takes one Int.
+/// Create a closed bytecode module from a freshly verified unit. Function 0 is the entry.
 export fun graphModule(builder: Builder, source: SourceText, span: TextSpan): BytecodeModule {
     if (span.start < 0 || span.length < 0 || span.start > source.length() || span.length > source.length() - span.start) {
         throw Error("BuilderSpan", "Expected a span inside the source.");

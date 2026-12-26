@@ -45,6 +45,8 @@ for answer, expected in [
     ("bonus=builder1 Int int:-2147483648 return", "-2147483648"),
     ("bonus=builder1 Bool input int:51 less return", "true"),
     ("bonus=builder1 Int Int:x input store:x load:x load:x add return", "100"),
+    ("bonus=builder1 Int int:8 input subtract int:-2 multiply return", "84"),
+    ("bonus=builder1 Int try input int:8 subtract int:2 multiply return catch return end", "84"),
     ("bonus=builder1 Int try input throw catch int:2 add return end", "52"),
     ("bonus=builder1 Int Int:x input store:x mark:L load:x int:52 less branch:done load:x int:1 add store:x jump:L mark:done load:x return", "52"),
 ]:
@@ -63,6 +65,9 @@ web("50")
 print("ok   mixed argument types and branches")
 
 bad = [
+    ("Int input true multiply return", "BuilderType"),
+    ("Int false input subtract return", "BuilderType"),
+    ("Int input subtract return", "BuilderStack"),
     ("Int args:Int,Bool arg:1 return", "BuilderType"),
     ("Int args:Int,String input return", "BuilderType"),
     ("Int args: input return", "BuilderArgument"),

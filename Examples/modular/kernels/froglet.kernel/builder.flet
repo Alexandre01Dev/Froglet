@@ -176,6 +176,12 @@ export class Builder {
     /// Add two Int values: `b.input(); b.integer(1); b.add();`.
     fun add() { this.body.append("add", 0); }
 
+    /// Subtract the second Int from the first: `b.input(); b.integer(1); b.subtract();`.
+    fun subtract() { this.body.append("subtract", 0); }
+
+    /// Multiply two Int values: `b.input(); b.integer(2); b.multiply();`.
+    fun multiply() { this.body.append("multiply", 0); }
+
     /// Compare two Int values in push order: `b.input(); b.integer(0); b.less();`.
     fun less() { this.body.append("less", 0); }
 
@@ -460,7 +466,7 @@ fun verifyGraph(functions: List<FunctionBody>, fn: FunctionBody): List<String> {
         else if (op == "boolean") { stack += "B"; }
         else if (op == "load") { stack += fn.kinds[ins.arg]; }
         else if (op == "store") { stack = consume(stack, fn.kinds[ins.arg], pc); }
-        else if (op == "add") { stack = consume(stack, "II", pc) + "I"; }
+        else if (op == "add" || op == "subtract" || op == "multiply") { stack = consume(stack, "II", pc) + "I"; }
         else if (op == "less") { stack = consume(stack, "II", pc) + "B"; }
         else if (op != "mark") { throw problem("BuilderFlow", pc, "Unknown instruction."); }
         joinState(states, pending, fallThrough(fn, pc), stack);
@@ -517,12 +523,13 @@ fun linearExpression(fn: FunctionBody, states: List<String>): String? {
         else if (op == "integer") { stack.add(str(a)); }
         else if (op == "boolean") { stack.add(if (a == 1) "true" else "false"); }
         else if (op == "store") { lines.add("    v${a} = " + stack.pop() + ";"); }
-        else if (op == "load" || op == "add" || op == "less") {
+        else if (op == "load" || op == "add" || op == "subtract" || op == "multiply" || op == "less") {
             String value = "";
             if (op == "load") { value = "v${a}"; }
             else {
                 String right = stack.pop();
-                value = stack.pop() + (if (op == "add") " + " else " < ") + right;
+                String symbol = match (op) { "add" => " + ", "subtract" => " - ", "multiply" => " * ", _ => " < " };
+                value = stack.pop() + symbol + right;
             }
             if (i + 1 == last) { stack.add(value); }
             else {
@@ -587,6 +594,8 @@ fun writeFunction(functions: List<FunctionBody>, index: Int, states: List<String
         else if (op == "load") { body = kinds[a] + "${n} = v${a}; "; }
         else if (op == "store") { body = "v${a} = " + kinds[a] + "${n - 1}; "; }
         else if (op == "add") { body = "I${n - 2} = I${n - 2} + I${n - 1}; "; }
+        else if (op == "subtract") { body = "I${n - 2} = I${n - 2} - I${n - 1}; "; }
+        else if (op == "multiply") { body = "I${n - 2} = I${n - 2} * I${n - 1}; "; }
         else if (op == "less") { body = "B${n - 2} = I${n - 2} < I${n - 1}; "; }
         else if (op == "jump") { step = "pc = ${targets[a]};"; }
         else if (op == "branch") { step = "pc = if (B${n - 1}) ${next} else ${targets[a]};"; }
