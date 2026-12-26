@@ -971,6 +971,8 @@ class FullWriter {
     var resultFact: Int = 47;
     // The integer returned for null by a recursive reader, or "" without a proof.
     var nullBase: String = "";
+    // Every normal return constructs a fresh, unmarked record.
+    var plainResult: Bool = false;
     // The references of the body being written that are never values (virtualReferences): CreateReference's offset
     // to its store's.
     var refSites: Map<Int, Int> = {};
@@ -2679,6 +2681,8 @@ class FullWriter {
         Bool runsFor = !typed || (facts as Facts).valued[funcId];
         this.env = if (runsFor) "%env" else "null";
         this.resultFact = if (!direct) -1 else if (typed && shape[paramCount] != 0) shape[paramCount] else 47;
+        this.plainResult = this.resultFact >= 64 && this.resultFact % 64 == 4 &&
+            !this.heldByParts(this.resultFact) && this.returnsPlainRecord(start, end);
         this.nullBase = if (!runsFor && paramCount == 1 && cells.length == 1 &&
             this.borrowedParam[0] && this.resultFact == 2 && !this.resultFloat) this.readerBase(start, end) else "";
 
@@ -5965,7 +5969,9 @@ class FullWriter {
             this.boundBy(same, meet(same.fact(), kind));
             return;
         }
-        this.finish(count, this.given(r, fact, kind));
+        VEntry result = this.given(r, fact, kind);
+        if (id == this.function && this.plainResult) { result.tag = "4"; }
+        this.finish(count, result);
     }
 
     /// The words of the `count` entries at the top, each held as `shape` has it (any value without one), for a call.
@@ -7830,8 +7836,9 @@ class FullWriter {
         // 2: all it can be passes, but null (Kinds.checkType).
         Int test = if (this.flagAt(ip) == 2) 0 else typeTestKind(c);
         Bool nullable = c.text.endsWith("?");
-        // A known null passes a nullable nominal type without inspecting a cell.
-        if (e.kind == 32 && nullable && this.typeTest(typeConst) > 0 && !this.checks()) { return; }
+        // Only a known null checked against a nullable record.
+        if (e.kind == 32 && nullable && this.typeTest(typeConst) % 16 == 4 &&
+            !this.checks() && !meetsOthers(this.module)) { return; }
         Int base = e.kind % 32;
         Bool passes = (test == 0 && e.kind < 32) || (test > 0 && test < 100 && base == test) ||
             (test == 100 && base == 3) || (test == 101 && (base == 2 || base == 3 || base == 10));
@@ -8929,6 +8936,24 @@ class FullWriter {
         this.finish(4, this.entry(3, kind, this.op("ptrtoint ptr ${cell} to i64"), "5"));
     }
 
+    /// A successful self call has a known tag only when every return makes
+    /// its own cell. A value passed through another layout may be marked.
+    fun returnsPlainRecord(start: Int, end: Int): Bool {
+        Module m = this.module;
+        Int record = this.resultFact / 64 - 1;
+        if (this.checks() || meetsOthers(m) || this.returns == 0) { return false; }
+        for (ip in start..end) {
+            if (!this.runs(ip)) { continue; }
+            if (m.ops[ip] == 58 || (ip + 1 == end && m.ops[ip] != 56)) { return false; }
+            if (m.ops[ip] != 56) { continue; }
+            if (ip == start || this.entries[ip - start] != 0 || m.operands[ip] >= 0 ||
+                m.ops[ip - 1] != 70 || m.operands[ip - 1] != record || !this.runs(ip - 1) ||
+                this.kindAt(ip - 1) != this.resultFact || m.operands2[ip - 1] > 32 ||
+                this.cycleBit(m.classes.length + record, m.operands2[ip - 1]) != 0) { return false; }
+        }
+        return true;
+    }
+
     /// Only a direct return after the allocation can consume local counts.
     /// Boxing any operand could still fail, leaving a handler with live locals.
     fun returningRecord(ip: Int, count: Int, kind: Int): Bool {
@@ -8943,14 +8968,22 @@ class FullWriter {
 
     /// Named fields can be staged in uncounted locals. Match both SSA words
     /// against a plain owner, then clear its tag once, even for repeated fields.
-    /// Tag 4 rules out a collector notification on the displaced drop.
     fun moveRecordPart(e: VEntry): Bool {
         if ((e.state != 2 && e.state != 6) || e.kind % 32 != 4 || !e.bits.startsWith("%")) { return false; }
         for (rank in 0..this.filledNow) {
             Int k = this.chain[rank];
             if (this.homes[k] == 0 && this.localFlat[k] == 0 && this.localCounted[k] == 36 &&
                 this.localNow.get("%l${k}") == e.bits && this.localNow.get("%m${k}") == e.tag) {
-                this.line("store i64 0, ptr %m${k}");
+                // A field holding several record types can supply a conservative
+                // cycle bit even after a cast. Preserve its keep and ordinary drop.
+                var left = "0";
+                if (e.tag != "4") {
+                    if (!e.tag.startsWith("%")) { return false; }
+                    String plain = this.op("icmp eq i64 ${e.tag}, 4");
+                    left = this.op("select i1 ${plain}, i64 0, i64 ${e.tag}");
+                    this.line("call void @fl_keep_some(i64 ${e.bits}, i64 ${left})");
+                }
+                this.line("store i64 ${left}, ptr %m${k}");
                 this.localNow.remove("%m${k}");
                 return true;
             }
