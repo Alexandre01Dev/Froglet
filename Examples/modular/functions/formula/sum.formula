@@ -1,0 +1,2 @@
+define sum ( a b c ) = a + b + c
+apply 10 12 20 to sum

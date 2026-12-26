@@ -188,15 +188,31 @@ class Writer {
         return this.forward(table.operand, value);
     }
 
-    fun groupLabels(item: GrammarExpression, found: List<LabeledExpression>): Bool {
+    // The reader marks the tail in `a:Item (sep a:Item)*` only for `%`.
+    // One slot supplies the whole list; no split between two captures is needed.
+    fun listSeparator(sequence: SequenceExpression): String? {
+        if (sequence.items.length != 2 || !(sequence.items[0] is LabeledExpression) ||
+            !(sequence.items[1] is RepeatExpression)) { return null; }
+        RepeatExpression tail = sequence.items[1] as RepeatExpression;
+        if (!tail.isList || !(tail.item is SequenceExpression) ||
+            !((sequence.items[0] as LabeledExpression).item is ReferenceExpression)) { return null; }
+        var parts = (tail.item as SequenceExpression).items;
+        return if (parts.length == 2) this.forms.fixedText(parts[0]) else null;
+    }
+
+    fun groupLabels(item: GrammarExpression, found: List<LabeledExpression>, allowLists: Bool): Bool {
         if (item is LabeledExpression labeled) {
             found.add(labeled);
             return true;
         }
-        if (item is CutExpression cut) { return this.groupLabels(cut.item, found); }
+        if (item is CutExpression cut) { return this.groupLabels(cut.item, found, allowLists); }
         if (item is SequenceExpression sequence) {
+            if (allowLists && this.listSeparator(sequence) != null) {
+                found.add(sequence.items[0] as LabeledExpression);
+                return true;
+            }
             for (part in sequence.items) {
-                if (!this.groupLabels(part, found)) { return false; }
+                if (!this.groupLabels(part, found, allowLists)) { return false; }
             }
             return true;
         }
@@ -209,7 +225,7 @@ class Writer {
 
     fun group(repeat: RepeatExpression, value: CoreTerm, labels: Map<String, List<CoreTerm>>, table: OperatorsExpression?, op: OperatorDeclaration?): Bool {
         List<LabeledExpression> found = [];
-        if (!this.groupLabels(repeat.item, found) || found.length == 0) {
+        if (!this.groupLabels(repeat.item, found, !repeat.unbounded) || found.length == 0) {
             return this.refuse(value, "a repeated or optional group needs labelled positions and fixed literals only");
         }
         Map<String, List<CoreTerm>> slots = {};
@@ -311,6 +327,10 @@ class Writer {
 
     fun body(expression: GrammarExpression, value: CoreTerm, labels: Map<String, List<CoreTerm>>, table: OperatorsExpression?, op: OperatorDeclaration?): Bool {
         if (expression is SequenceExpression sequence) {
+            String? separator = if (table == null) this.listSeparator(sequence) else null;
+            if (separator != null) {
+                return this.position(sequence.items[0] as LabeledExpression, value, labels, table, op, separator);
+            }
             // A failed alternative must leave the following one at its original level.
             Int level = this.indent;
             var start = 0;
@@ -363,13 +383,15 @@ class Writer {
         return false;
     }
 
-    fun position(labeled: LabeledExpression, value: CoreTerm, labels: Map<String, List<CoreTerm>>, table: OperatorsExpression?, op: OperatorDeclaration?): Bool {
+    fun position(labeled: LabeledExpression, value: CoreTerm, labels: Map<String, List<CoreTerm>>, table: OperatorsExpression?, op: OperatorDeclaration?, separator: String? = null): Bool {
         String label = labeled.label;
         List<CoreTerm>? values = labels.get(label);
         if (values == null) { return false; }
         labels.remove(label);
         GrammarExpression item = labeled.item;
-        if (item is RepeatExpression repeat) {
+        if (separator != null) {
+            if (values.length == 0) { return this.refuse(value, "'${label}' needs at least one value"); }
+        } else if (item is RepeatExpression repeat) {
             if (values.length < repeat.minimum) { return this.refuse(value, "'${label}' needs at least one value"); }
             if (!repeat.unbounded && values.length > 1) { return this.refuse(value, "'${label}' takes at most one value"); }
             item = repeat.item;
@@ -377,13 +399,14 @@ class Writer {
             return this.refuse(value, "'${label}' needs one value, got ${values.length}");
         }
         for (i in 0..values.length) {
+            if (i > 0 && separator != null && !this.word(separator, values[i], false)) { return false; }
             Int before = this.pieces.length;
             if (table != null && op != null && (label == "left" || label == "right" || label == "value")) {
                 Bool same = (label == "left" && op.fixity == OperatorFixity.Left) ||
                     (label == "right" && op.fixity == OperatorFixity.Right) || op.fixity == OperatorFixity.Suffix;
                 if (!this.operatorTable(table, values[i], op.level + (if (same) 0 else 1))) { return false; }
             } else if (!this.forward(item, values[i])) { return false; }
-            if (i > 0 && before < this.pieces.length) { this.pieces[before].line = true; }
+            if (i > 0 && separator == null && before < this.pieces.length) { this.pieces[before].line = true; }
         }
         return true;
     }

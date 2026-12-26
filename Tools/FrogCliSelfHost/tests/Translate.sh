@@ -416,7 +416,7 @@ mkdir -p ../functions/formula
 cd ../functions
 functions="$root/Examples/modular/functions"
 cp "$functions"/{project.pad,scale.fgram,example.scale} .
-cp "$functions"/formula/{project.pad,formula.fgram,example.formula} formula/
+cp "$functions"/formula/{project.pad,formula.fgram,commas.fgram,example.formula,sum.formula} formula/
 "$frog" translate example.scale --to formula/formula.fgram > formula/result.formula
 [[ $(cat formula/result.formula) == "$(cat formula/example.formula)" ]]
 "$frog" translate formula/result.formula --to scale.fgram > back.scale
@@ -479,6 +479,51 @@ done
 printf 'define triple ( n ) = n * 3\napply 14 2 to triple\n' > formula/extra.formula
 refuse "'input' needs one value, got 2" 'extra.formula:2:1' formula/extra.formula --to scale.fgram
 
+# Each % consumes a single slot. Test both rule and token elements, including
+# a change of argument order on the surface and an optional list inside a call.
+"$frog" translate formula/sum.formula --to formula/commas.fgram > formula/sum.commas
+[[ $(cat formula/sum.commas) == $'define sum ( a , b , c ) = a + b + c\nsum ( 10 , 12 , 20 )' ]]
+"$frog" translate formula/sum.commas --to formula/formula.fgram > formula/back.formula
+"$frog" translate formula/back.formula --to formula/commas.fgram > formula/back.commas
+cmp formula/sum.commas formula/back.commas
+"$frog" lower formula/sum.formula > sum.txt
+for file in formula/sum.commas formula/back.formula; do
+    "$frog" lower "$file" > translated.txt
+    cmp sum.txt translated.txt
+done
+"$frog" translate formula/sum.formula --to formula/commas.fgram --map > map.json
+python3 - <<'PY'
+import json, pathlib
+source = pathlib.Path("formula/sum.formula").read_text()
+text = pathlib.Path("formula/sum.commas").read_text()
+at, separators, copied = 0, [], []
+for s in json.loads(pathlib.Path("map.json").read_text())["segments"]:
+    assert s["generatedStart"] == at
+    before = source[s["sourceStart"]:][:s["sourceLength"]]
+    after = text[at:at+s["generatedLength"]]
+    if after == ",":
+        assert not s["verbatim"]
+        separators.append(before)
+    if s["verbatim"]:
+        assert before == after
+        copied.append(after)
+    at += s["generatedLength"]
+assert at == len(text) and separators == ["b", "c", "12", "20"]
+assert copied == ["sum", "a", "b", "c", "a", "b", "c", "sum", "10", "12", "20"]
+PY
+printf 'zero ( )\none ( 42 )' > formula/small.commas
+"$frog" translate formula/small.commas --to formula/commas.fgram > small.txt
+cmp formula/small.commas small.txt
+sed 's/(arguments:NUMBER % ",")?/arguments:NUMBER % ","/' formula/commas.fgram > formula/required.fgram
+refuse "'arguments' needs at least one value" 'small.commas:1:1' formula/small.commas --to formula/required.fgram
+sed 's/keywords ","/token COMMA = ","/;s/% ","/% COMMA/g' formula/commas.fgram > formula/named.fgram
+"$frog" translate formula/sum.formula --to formula/named.fgram > named.txt
+cmp formula/sum.commas named.txt
+sed 's/COMMA = ","/COMMA = \/[,:]\//' formula/named.fgram > formula/variable.fgram
+refuse FLW1202 'sum.formula:1:1' formula/sum.formula --to formula/variable.fgram --map
+sed 's/(arguments:NUMBER % ",")?/(arguments:NUMBER % ",")+/' formula/commas.fgram > formula/nested.fgram
+refuse FLW1202 'sum.formula:2:1' formula/sum.formula --to formula/nested.fgram
+
 # The two operation declarations resolve fraction.flet from different folders.
 # The input and result also live in different folders, so even the generated aliases differ.
 mkdir -p ../division
@@ -539,4 +584,17 @@ sed '/parts = /a\
 cp new.pad project.pad
 printf '  out of 2 take 5\n' > leading.padded
 refuse 'changes the Froglet lowering' 'leading.padded:1:3' leading.padded --to symbolic.fgram
-echo 'translate: round trips, comments, functions, blocks, grouped labels, core calls, local modules, operators, maps and refusals passed'
+
+# The grant in this project is for lowering. Neither side of translate gets it.
+mkdir -p ../kernel
+cp "$root"/Examples/modular/kernel-extension/* ../kernel/
+cd ../kernel
+sed '/kernel = /d;s/language calc/language plain/;s/calc.combine/core.multiply/' calc.fgram > plain.fgram
+sed 's/languages { calc/languages {\
+        plain = "plain.fgram"\
+        calc/' project.pad > new.pad
+cp new.pad project.pad
+cp totals.calc totals.plain
+refuse FLET1750 'calc.kernel' totals.calc --to plain.fgram
+refuse FLET1750 'calc.kernel' totals.plain --to calc.fgram --map
+echo 'translate: round trips, comments, functions, lists, blocks, grouped labels, core calls, local modules, operators, maps and refusals passed'
