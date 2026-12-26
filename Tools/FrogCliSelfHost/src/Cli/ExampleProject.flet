@@ -1,5 +1,6 @@
 // Only literal project metadata for modules already in a disk example.
 import Cli.AnalysisSession.{defaultHost};
+import Cli.ExampleLanguages.{collectLanguages};
 import Compilation.SourceModuleGraph.{SourceModuleGraphBuilder};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
@@ -13,15 +14,18 @@ import Text.SourceText.{SourceText};
 // A flat project can constrain its own compilation even without any imports.
 // Check the syntax independently of semantic validity so a bad edition or an
 // unsupported platform still gets the compiler's ordinary diagnostic.
-fun localSettings(entries: List<FletManifestEntrySyntax>, names: List<String>): Bool {
+fun localSettings(entries: List<FletManifestEntrySyntax>, names: List<String>, languages: List<FletManifestEntrySyntax>): Bool {
     for (entry in entries) {
         if (entry.expressionStart != null) { return false; }
         String key = entry.key.text;
         if (entry.isBlock()) {
-            if ((key != "blackbox" && key != "replace") || entry.arguments.length != 0) { return false; }
+            if (!["blackbox", "replace", "languages"].contains(key) || entry.arguments.length != 0) { return false; }
             for (child in entry.entries) {
                 if (!child.isProperty() || child.expressionStart != null || child.value == null) { return false; }
-                if (key == "blackbox") {
+                if (key == "languages") {
+                    if (languages.length >= 16) { return false; }
+                    languages.add(child);
+                } else if (key == "blackbox") {
                     if (!["enabled", "hitch"].contains(child.key.text)) { return false; }
                 } else {
                     // Both ends must already exist in this example. Never use
@@ -101,9 +105,9 @@ export class ExampleProjectCheck {
     }
 }
 
-/// `exampleProject(names, texts, read, check)` returns the original metadata together
+/// `exampleProject(names, texts, inventory, read, check)` returns the original metadata together
 /// or none. The caller has already checked every source path and checks each read.
-export fun exampleProject(names: List<String>, texts: List<String>, read: fun(String): String?, check: ExampleProjectCheck?): Map<String, String>? {
+export fun exampleProject(names: List<String>, texts: List<String>, inventory: List<String>, read: fun(String): String?, check: ExampleProjectCheck?): Map<String, String>? {
     Map<String, String> files = {};
     List<UInt8> zero = [0];
     String nul = fromUtf8(zero);
@@ -126,7 +130,11 @@ export fun exampleProject(names: List<String>, texts: List<String>, read: fun(St
     if (pad == null) { return null; }
     FletManifestDocument? block = projectSyntax(pad, "project.pad");
     if (block == null) { return null; }
-    if (localSettings(block.entries, names)) { return files; }
+    List<FletManifestEntrySyntax> languages = [];
+    if (localSettings(block.entries, names, languages)) {
+        if (!collectLanguages(languages, texts[names.indexOf("main.flet")], inventory, take)) { return null; }
+        return files;
+    }
     if (check != null && check.rejected(pad, block)) { return null; }
     FletProjectManifest? project = plainProject(pad, "project.pad", block);
     if (project == null) { return null; }

@@ -187,6 +187,17 @@ those codes separately from stdout and stderr. Warnings cannot satisfy an
 expected failure. A literal `replace { source = local }` can redirect an
 import when both names refer to top-level `.flet` files already in the
 example. Qualified names, `std`, `main` and missing files are excluded.
+
+An example can also teach a module language. For `languages { say = "word.fgram" }`
+and `include "text.say" as words;` in `main.flet`, put both files next to
+`project.pad`. Use lowercase identifiers for the stem and the extension.
+Only direct path imports in `main.flet` select extra sources. The grammar
+must stand alone: no `extends`, `include`, `runtime`, kernel or operation
+loaded with `from`. The existing CSV and TOML inputs can use
+`languages { csv = "interop.csv"; toml = "interop.toml" }`. The console VM
+uses the compiler's built-in surface without installed language bundles or
+external compiler tools. The debugger retains its own host.
+
 Unsupported project metadata stays outside
 the temporary folder. For `expectExit: 1`, the runner can still diagnose invalid
 literal settings and unregistered auto-includes in memory, using the checked

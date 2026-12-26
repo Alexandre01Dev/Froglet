@@ -34,6 +34,13 @@ providers = {"main.flet": "import source.{label};\nprint(label());\n",
              "source.flet": 'export fun label(): String { return "original"; }\n',
              "local.flet": 'export fun label(): String { return "answer"; }\n'}
 case("replacement", {**providers, "project.pad": "project app { include std; replace { source = local } }"})
+for title, setting in [("same", "source = source"), ("duplicate", "source = local; source = source")]:
+    case("replacement-" + title, {**providers, "project.pad": "project app { include std; replace { " + setting + " } }"}, "FLET1763")
+for title, setting in [("cycle", "source = local; local = source"), ("chain", "source = local; local = other"),
+                       ("shared", "source = local; other = local")]:
+    # A provider is selected once, even if it is itself a role.
+    case("replacement-" + title, {**providers, "other.flet": providers["source.flet"],
+                                   "project.pad": "project app { include std; replace { " + setting + " } }"})
 for title, setting in [("absent", "source = unknown"), ("string", 'source = "local"'),
                        ("qualified", "source = std.math"), ("entry", "source = main"),
                        ("stdlib", "std = local"), ("partial", "source = local; other = missing")]:
@@ -43,6 +50,64 @@ for title, setting in [("absent", "source = unknown"), ("string", 'source = "loc
                                   "project.pad": "project app { replace { " + setting + " } }"})
 case("replacement-isolated", {**providers, "source.flet": providers["local.flet"],
                               "local.flet": providers["source.flet"]})
+grammar = r'''language sayings {
+    forms = module
+    start = Line
+}
+tokens {
+    skip space = /[ \t\r\n]+/
+    token WORD = /[a-z]+/
+}
+rules { Line = word:WORD EOF }
+lower { Line = "export fun message(): String { return \"{word}\"; }" }
+'''
+sample = {"project.pad": 'project pond { include std; languages { say = "word.fgram" } }',
+          "main.flet": 'include "text.say" as sample;\nprint(sample.message());\n',
+          "text.say": "answer", "word.fgram": grammar}
+case("module-language", sample)
+case("module-invalid", {**sample, "text.say": "42"}, "FLW1002")
+case("module-alias", {**sample, "project.pad": sample["project.pad"].replace('say =', 'also = "word.fgram"; say ='),
+                      "main.flet": 'include "text.say" as a;\ninclude "more.also" as b;\nprint(a.message() + b.message());\n',
+                      "text.say": "ans", "more.also": "wer"})
+case("module-toml", {"project.pad": 'project demo { include std; languages { toml = "interop.toml" } }',
+                     "main.flet": 'include "data.toml" as data;\nprint(data.label);\n', "data.toml": 'label = "answer"\n'})
+case("module-restricted", {**sample, "main.flet": sample["main.flet"].replace('print(sample.message());',
+      'include std.fs as fs;\nprint(fs.exists(sample.message()));')}, "FLET4202")
+for name, bad in [
+    ("include", grammar + 'include "other.fgram"\n'),
+    ("extends", grammar.replace("tokens {", 'extends "other.fgram"\ntokens {')),
+    ("kernel", grammar.replace("start = Line", 'start = Line\n    kernel = "extend.flet"')),
+    ("runtime", grammar.replace("start = Line", 'start = Line\n    runtime = "other.flet"')),
+    ("external", grammar + 'operations math { get(value: Expression): Expression = from "other.flet" }\n'),
+    ("missing", "no grammar"),
+    ("large", grammar.ljust(65537)), ("nul", grammar + "\0"),
+]:
+    case("grammar-" + name, {**sample, "word.fgram": bad}, "FLET1280")
+for name, setting in [("outside", 'say = "../word.fgram"'), ("device", 'say = "con.fgram"'),
+                      ("pattern", '"*.say" = "word.fgram"'), ("reserved", 'say = "word.fgram"; json = "word.fgram"'),
+                      ("conflict", 'say = "word.fgram"; say = "word.fgram"')]:
+    case("grammar-" + name, {**sample, "project.pad": 'project demo { include std; languages { ' + setting + ' } }'}, "FLET1280")
+case("grammar-atomic", {**sample, "project.pad": sample["project.pad"].replace("include std", "include std; capabilities fs")}, "FLET1280")
+case("grammar-size", {**sample, "text.say": "x"*65537}, "FLET1280")
+case("grammar-maximum", {**sample, **{f"part{i}.flet": "" for i in range(12)}})
+case("grammar-excess", {**sample, **{f"part{i}.flet": "" for i in range(13)}}, "FLET1280")
+case("grammar-isolated", {**sample, "project.pad": "project pond { include std }"}, "FLET1280")
+if os.name == "posix":
+    for path in ["text.say", "word.fgram"]:
+        for kind in ["link", "pipe"]:
+            root = case("grammar-" + kind + "-" + path, {k: v for k, v in sample.items() if k != path}, "FLET1280")
+            if kind == "link":
+                (root / path).symlink_to(work / "module-language" / path)
+            else:
+                os.mkfifo(root / path)
+    root = case("grammar-unused", {**sample, "main.flet": '// include "ignored.say" as x;\n' + sample["main.flet"]})
+    os.mkfifo(root / "ignored.say")
+registry = work / "languages" / "installed"
+registry.mkdir(parents=True)
+(registry / "language.json").write_text(json.dumps({
+    "schemaVersion": 1, "id": "installed", "kind": "language", "analyzer": "workbench",
+    "match": {"extensions": [".say"]}, "workbench": {"grammar": "word.fgram"}}))
+(registry / "word.fgram").write_text(grammar)
 for label, setting in (
     ("binding", 'import ".env" using interop.env as env'),
     ("computed", 'startup = if (true) "main.flet" else "other.flet"'),
@@ -110,7 +175,7 @@ case("seventeen", {**limit, "item11.flet": ""}, "FLET1302")
 case("total", {**package, **{f"part{i}.flet": " " * 65500 for i in range(4)}}, "FLET1302")
 
 result = subprocess.run([frog, "examples", "check", *paths, "--json"], capture_output=True,
-                        text=True, timeout=60, env=dict(os.environ, NO_COLOR="1"))
+                        text=True, timeout=60, env=dict(os.environ, NO_COLOR="1", FROGLET_LANGUAGES=str(registry.parent)))
 assert result.returncode == 1, result
 rows = json.loads(result.stdout)["examples"]
 assert len(rows) == len(paths), rows

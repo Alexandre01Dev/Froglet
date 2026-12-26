@@ -8,6 +8,7 @@ import Cli.CompileFailure.{compilationFailureLines};
 import Cli.DebugProgram.{DebugBuild, buildForDebugging, debugDiagnostics};
 import Cli.Diagnostics.{humanDiagnostics, pathFromHere};
 import Cli.ExampleJson.{ExampleJson};
+import Cli.ExampleLanguages.{isDevice};
 import Cli.ExampleProject.{exampleProject, ExampleProjectCheck};
 import Cli.ExplainCatalog.{CodeExplanation, codeExplanations};
 import Text.SourceText.{SourceText};
@@ -42,6 +43,7 @@ class RunExample {
     var moduleFolders: Int = 0;
     var onDisk: Bool = false;
     var hasProject: Bool = false;
+    var inventory: List<String> = [];
     var texts: List<String> = [];
     var stdin: String? = null;
     var capabilities: List<String> = [];
@@ -199,8 +201,6 @@ fun shownWord(text: String): String {
     }
     return clean;
 }
-
-fun isDevice(stem: String): Bool { return matchesPattern("con|prn|aux|nul|(com|lpt)[0-9]", stem); }
 
 fun moduleFolder(name: String): Bool {
     return matchesPattern("[a-z_][a-z0-9_]{0,63}", name) && !isDevice(name) && !isSkippedFolder(name);
@@ -466,6 +466,7 @@ fun exampleInFolder(folder: String, id: String, names: List<String>, pages: Bool
     example.id = id;
     example.origin = folder;
     example.hasProject = names.contains("project.pad");
+    if (example.hasProject) { example.inventory = names; }
     Bool checked = checkedLeaves(folder, names);
     String? description = exampleMetadata(example, names, "example.json", checked);
     if (example.problem != "") { return example; }
@@ -804,7 +805,7 @@ fun recordRuntimeFailure(example: RunExample, folder: String, run: ExampleRun, e
 
 fun writeExampleProject(example: RunExample, folder: String, check: ExampleProjectCheck?): Bool {
     if (!example.onDisk || !example.hasProject) { return true; }
-    Map<String, String>? files = exampleProject(example.names, example.texts, fun(name: String): String? {
+    Map<String, String>? files = exampleProject(example.names, example.texts, example.inventory, fun(name: String): String? {
         String full = combine(example.origin, name);
         if (checkedChild(example.origin, full) != 1) { return null; }
         return unixText(full);
@@ -829,7 +830,7 @@ fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool, page: B
         return run;
     }
     DebugBuild build = if (check != null && check.errors.length > 0) debugDiagnostics(check.errors)
-        else buildForDebugging(combine(folder, "main.flet"), onlyCompile, false, example.webTarget);
+        else buildForDebugging(combine(folder, "main.flet"), onlyCompile, false, example.webTarget, true);
     // A documented rejection can be in the companion page, which is not an
     // import of the console program. Never run the page or suppress an earlier error.
     if (onlyCompile && build.errorCount == 0 && example.onDisk && (page || example.exitCode == 1) &&

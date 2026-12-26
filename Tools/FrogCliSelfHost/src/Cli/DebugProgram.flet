@@ -10,7 +10,8 @@ import Diagnostics.Diagnostic.{Diagnostic};
 import Ccmel.BytecodeWriter.{writeBytecode};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletExternFunction.{FletExternFunction};
-import Cli.AnalysisSession.{defaultHost, targetWeb};
+import Cli.AnalysisSession.{defaultHost, machinePlatform, targetWeb};
+import Dew.DewSlangFile.{DewSlangTools};
 import Cli.DefaultHostSurface.{defaultHostSurfaceText};
 import Cli.SlangTools.{SlangTools};
 import Cli.Diagnostics.{hintedDiagnostics};
@@ -98,7 +99,24 @@ export fun debugDiagnostics(diagnostics: List<Diagnostic>): DebugBuild {
     return build;
 }
 
-export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false, checkPage: Bool = false, webBuild: Bool = false): DebugBuild {
+// A separate console host for examples: no registry, foreign tools or
+// compiler callbacks from the user's session. Parse the large surface once.
+FletHost? consoleExamples = null;
+
+fun exampleConsole(): FletHost {
+    FletHost? known = consoleExamples;
+    if (known != null) { return known; }
+    FletHost host = FletHost.parse(defaultHostSurfaceText());
+    host.platform = machinePlatform();
+    host.mossProvider = true;
+    host.cssProvider = true;
+    host.htmlProvider = true;
+    host.slang = DewSlangTools();
+    consoleExamples = host;
+    return host;
+}
+
+export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false, checkPage: Bool = false, webBuild: Bool = false, example: Bool = false): DebugBuild {
     FileText? read = readAllText(entryPath);
     if (read == null) {
         DebugBuild missing = DebugBuild();
@@ -111,7 +129,7 @@ export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false, check
     setBytecodeBackend(false);
     // Never change the shared console host's platform or expose project
     // language extensions and external tools to a page checked in isolation.
-    FletHost host = if (checkPage || webBuild) FletHost.parse(defaultHostSurfaceText()) else defaultHost();
+    FletHost host = if (checkPage || webBuild) FletHost.parse(defaultHostSurfaceText()) else if (example) exampleConsole() else defaultHost();
     if (checkPage || webBuild) {
         targetWeb(host, webBuild);
         host.isForPage = true;
@@ -119,7 +137,7 @@ export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false, check
         host.mossProvider = true;
         host.cssProvider = true;
         host.htmlProvider = true;
-    } else {
+    } else if (!example) {
         host.isForPage = false;
         host.slang = SlangTools();
     }
