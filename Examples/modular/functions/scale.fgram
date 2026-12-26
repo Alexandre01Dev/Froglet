@@ -1,0 +1,21 @@
+/// Define integer scaling functions and display their results.
+language scale { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "scale" "by" "show" "of"
+    token NAME = /[a-zA-Z_][a-zA-Z_0-9]*/ as variable
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    /// Definitions precede uses.
+    File = steps:Define+ steps:Show+ EOF
+    /// Multiply an input by a constant.
+    Define = "scale" name:NAME "by" factor:NUMBER
+    /// Apply a function to an integer.
+    Show = "show" name:NAME "of" input:NUMBER
+}
+lower {
+    File = core.module(steps)
+    Define = core.function(name, core.parameter("n", core.Int), core.Int, core.return(core.multiply("n", factor)))
+    Show = core.print(core.call(name, input))
+}

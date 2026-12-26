@@ -1,0 +1,4 @@
+project formula {
+    include std
+    languages { formula = "formula.fgram" }
+}

@@ -212,4 +212,73 @@ lower { Program = core.module(core.print(1)) }
 GRAM
 printf '  fixed\n' > spaces.kept
 refuse 'changes the Froglet lowering' 'spaces.kept:1:3' spaces.kept --to march.fgram
-echo 'translate: round trips, blocks, core calls, operators, maps and refusals passed'
+
+# Scale keeps definitions and calls in the same slot, in two ordered sections.
+# Formula exposes the parameter and body, and puts the arguments before the callee.
+mkdir -p ../functions/formula
+cd ../functions
+functions="$root/Examples/modular/functions"
+cp "$functions"/{project.pad,scale.fgram,example.scale} .
+cp "$functions"/formula/{project.pad,formula.fgram,example.formula} formula/
+"$frog" translate example.scale --to formula/formula.fgram > formula/result.formula
+[[ $(cat formula/result.formula) == "$(cat formula/example.formula)" ]]
+"$frog" translate formula/result.formula --to scale.fgram > back.scale
+[[ $(cat back.scale) == "$(cat example.scale)" ]]
+"$frog" translate back.scale --to formula/formula.fgram > formula/again.formula
+cmp formula/result.formula formula/again.formula
+"$frog" lower example.scale > original.txt
+for file in formula/result.formula back.scale; do
+    "$frog" lower "$file" > translated.txt
+    cmp original.txt translated.txt
+done
+
+# The implicit n belongs to the definition. Only copied names and numbers are verbatim.
+"$frog" translate example.scale --to formula/formula.fgram --map > map.json
+python3 - <<'PY'
+import json, pathlib
+source = pathlib.Path("example.scale").read_text()
+text = pathlib.Path("formula/result.formula").read_text()
+at, implicit, copied = 0, [], []
+for segment in json.loads(pathlib.Path("map.json").read_text())["segments"]:
+    assert segment["generatedStart"] == at
+    start = segment["sourceStart"]
+    before = source[start:start+segment["sourceLength"]]
+    after = text[at:at+segment["generatedLength"]]
+    if segment["verbatim"]:
+        assert before == after
+        copied.append(after)
+    if after == "n":
+        implicit.append(before)
+    at += segment["generatedLength"]
+assert at == len(text)
+assert implicit == ["scale triple by 3"] * 2 + ["scale twice by 2"] * 2
+assert copied == ["triple", "3", "twice", "2", "14", "triple", "9", "twice"]
+PY
+
+# Distinguish two core.function patterns by their return expressions. If the
+# patterns overlap, the writer must refuse even when a greedy split looks plausible.
+sed -e 's/steps:Show+/steps:Offset* steps:Show+/' \
+    -e 's/keywords "scale"/keywords "offset" "scale"/' \
+    -e '/^    Define = /{p;s/Define = /Offset = /;s/"scale"/"offset"/;s/core.multiply/core.add/;}' \
+    scale.fgram > mixed.fgram
+printf 'define triple ( n ) = n * 3\ndefine next ( n ) = n + 1\napply 2 to next\n' > formula/mixed.formula
+"$frog" translate formula/mixed.formula --to mixed.fgram > mixed.txt
+[[ $(cat mixed.txt) == $'scale triple by 3\noffset next by 1\nshow next of 2' ]]
+"$frog" translate formula/example.formula --to mixed.fgram > skipped.txt
+cmp back.scale skipped.txt
+sed 's/core.add/core.multiply/' mixed.fgram > ambiguous.fgram
+refuse "ambiguous 'steps'" 'example.formula:1:1' formula/example.formula --to ambiguous.fgram --map
+
+printf 'define triple ( n ) = n * 3\napply 1 to triple\ndefine twice ( n ) = n * 2\n' > formula/late.formula
+refuse "'Define' is out of order" 'late.formula:3:1' formula/late.formula --to scale.fgram
+printf 'define triple ( n ) = n * 3\n' > formula/only.formula
+refuse "missing required section 'Show'" 'only.formula:1:1' formula/only.formula --to scale.fgram
+printf 'apply 14 to triple\n' > formula/only.formula
+refuse "missing required section 'Define'" 'only.formula:1:1' formula/only.formula --to scale.fgram
+for definition in 'triple ( x ) = x * 3' 'triple ( n ) = n + 3' 'triple ( n k ) = n * k'; do
+    printf 'define %s\napply 14 to triple\n' "$definition" > formula/changed.formula
+    refuse 'no matching form for core.function' 'changed.formula:1:1' formula/changed.formula --to scale.fgram
+done
+printf 'define triple ( n ) = n * 3\napply 14 2 to triple\n' > formula/extra.formula
+refuse "'input' needs one value, got 2" 'extra.formula:2:1' formula/extra.formula --to scale.fgram
+echo 'translate: round trips, functions, blocks, core calls, operators, maps and refusals passed'
