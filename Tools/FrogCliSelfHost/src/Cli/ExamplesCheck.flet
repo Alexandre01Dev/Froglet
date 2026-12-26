@@ -33,6 +33,7 @@ import Cli.Tools.{runTool, toolOutput};
 include std.cli as cli;
 
 class RunExample {
+    var siteTranscripts: Bool = false;
     var id: String = "";
     var origin: String = "";
     var problem: String = "";
@@ -647,6 +648,7 @@ class ExampleRun {
     var runtimeTranscript: String? = null;
     var checkedPage: Bool = false;
     var compilerTranscript: String? = null;
+    var comparisonReport: String? = null;
     var said: String = "";
     var codes: List<String> = [];
     var firstMessage: String = "(no diagnostic)";
@@ -685,22 +687,34 @@ fun guidedAdvice(diagnostics: List<Diagnostic>): String {
     return "  → frog check lists every problem of the project without running it.";
 }
 
-fun compilerReport(diagnostics: List<Diagnostic>, folder: String, expected: String, run: ExampleRun, snapshot: SourceText?): String {
+fun compilerReport(diagnostics: List<Diagnostic>, folder: String, example: RunExample, run: ExampleRun, snapshot: SourceText?): String {
+    String expected = example.expected as String;
     List<String> lines = [];
-    Int errors = humanDiagnostics(diagnostics, false, lines, folder, snapshot);
+    List<String> site = [];
+    Int errors = humanDiagnostics(diagnostics, false, lines, folder, snapshot, if (example.siteTranscripts) site else null);
     List<String> summary = compilationFailureLines(errors, diagnostics, "run", folder);
     String body = lines.join("\n");
-    String project = body + "\n" + summary.join("\n") + "\n";
+    String reminder = briefHint() + "\n";
+    String isolated = body + "\n" + summary.join("\n") + "\n" + reminder;
+    // Select the presentation before comparing. The site's companion page
+    // is checked without a run command; console examples keep the repair line.
+    List<String> selected = if (example.siteTranscripts && run.checkedPage)
+        compilationFailureLines(errors, diagnostics, "check", folder) else summary;
+    String project = (if (example.siteTranscripts) site.join("\n") else body) + "\n" + selected.join("\n") + "\n";
+    String comparison = project + reminder;
+    if (comparison != isolated) { run.comparisonReport = comparison; }
     // Keep the isolated run's own stderr, including its environment hint.
     // Other published formats must independently reproduce every character.
-    if (expected == project) {
+    if (expected == comparison && comparison != isolated) {
+        run.compilerTranscript = "site";
+    } else if (expected == project) {
         run.compilerTranscript = "project";
     } else if (errors > 0 && summary.length == 1 && expected.contains("\n  → frog ")) {
         String guided = body + "error: Compilation failed: " + counted(errors, "error", "errors") +
             "\n" + guidedAdvice(diagnostics) + "\n";
         if (expected == guided) { run.compilerTranscript = "guided"; }
     }
-    return project + briefHint() + "\n";
+    return isolated;
 }
 
 // Some examples document the VM's final error after the program's stdout.
@@ -785,7 +799,7 @@ fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool, page: B
     // import of the console program. Never run the page or suppress an earlier error.
     if (onlyCompile && build.errorCount == 0 && example.onDisk && (page || example.exitCode == 1) &&
             example.names.contains("main.fletx")) {
-        build = buildForDebugging(combine(folder, "main.fletx"), true, true);
+        build = buildForDebugging(combine(folder, "main.fletx"), true, true, example.siteTranscripts);
         run.checkedPage = true;
     }
     if (onlyCompile && build.errorCount == 0) { return run; }
@@ -797,7 +811,7 @@ fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool, page: B
             for (d in build.diagnostics) {
                 if (!run.codes.contains(d.code)) { run.codes.add(d.code); }
             }
-            run.said = compilerReport(build.diagnostics, folder, example.expected as String, run, if (check == null) null else check.source);
+            run.said = compilerReport(build.diagnostics, folder, example, run, if (check == null) null else check.source);
             return run;
         }
         run.said = build.errors.replace(folder + "/", "");
@@ -854,10 +868,11 @@ fun mismatchOf(example: RunExample, run: ExampleRun): String? {
             if (example.codes.length != run.codes.length) { return "it should report ${example.codes.join(", ")}, and reported ${run.codes.join(", ")}"; }
         }
         if (run.printed != "") { return "it also prints to stdout: ${oneLine(run.printed)}"; }
-        if (expected != run.said && run.compilerTranscript == null) {
+        String actual = run.comparisonReport ?? run.said;
+        if (expected != actual && run.compilerTranscript == null) {
             // A long report often differs only in the final hint, beyond oneLine's limit.
             List<String> want = splitText(expected, "\n");
-            List<String> got = splitText(run.said, "\n");
+            List<String> got = splitText(actual, "\n");
             var at = 0;
             while (at < want.length && at < got.length && want[at] == got[at]) { at += 1; }
             String wantedLine = if (at < want.length) oneLine(want[at]) else "(end of output)";
@@ -1087,6 +1102,10 @@ export fun runExamples(args: CliArguments): Int {
     }
     List<String> tiers = [];
     Bool pages = args.hasFlag("pages");
+    String transcripts = args.getValue("transcripts") ?? "cli";
+    if (transcripts != "cli" && transcripts != "site") {
+        return sayUsage("examples", "--transcripts takes cli or site.");
+    }
     if (args.getValue("tiers") != null) {
         if (pages) { return sayUsage("examples", "--pages cannot be combined with --tiers"); }
         for (part in splitText(args.getValue("tiers") as String, ",")) {
@@ -1112,6 +1131,7 @@ export fun runExamples(args: CliArguments): Int {
             else if (fileExists(full)) { examplesInFile(full, getDirectoryName(full) ?? full, found, pages); }
             else { found.add(failedExample(path, "No such file or folder.")); }
             for (example in found) {
+                example.siteTranscripts = transcripts == "site";
                 if (example.problem != "") { outcomes.add(ExampleOutcome(example, if (pages) "web" else "", "invalid", example.problem)); continue; }
                 String folder = combine(scratch as String, "e${index}");
                 if (pages) { checkPageExample(example, folder, outcomes); }

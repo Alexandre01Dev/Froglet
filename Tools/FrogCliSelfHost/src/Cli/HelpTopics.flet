@@ -173,6 +173,8 @@ fun referenceHelp(name: String): List<String>? {
             "  compiled with frog's own host and not run. --tiers filters the execution tiers.",
             "  --pages checks disk examples with a companion main.fletx. It compiles main.flet",
             "  first and checks the page on a separate Web host. No examples or commands run.",
+            "  --transcripts cli|site chooses the expected compiler reports (default: cli).",
+            "  site checks companion pages with the Web build's module availability.",
             "  --json prints a coderun-check/1 report, --output writes it.",
             "  Exits with 1 when an example fails.",
             "",

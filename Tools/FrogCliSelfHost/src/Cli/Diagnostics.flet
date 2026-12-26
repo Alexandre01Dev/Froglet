@@ -84,9 +84,10 @@ export fun printDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool, f
 }
 
 /// Render already hinted diagnostics once, either to the terminal or into an example's report.
-export fun humanDiagnostics(shown: List<Diagnostic>, showWarnings: Bool, lines: List<String>? = null, folder: String? = null, snapshot: SourceText? = null): Int {
+export fun humanDiagnostics(shown: List<Diagnostic>, showWarnings: Bool, lines: List<String>? = null, folder: String? = null, snapshot: SourceText? = null, siteLines: List<String>? = null): Int {
     fun say(line: String) {
         if (lines == null) { cli.eprint(line); } else { (lines as List<String>).add(line); }
+        if (siteLines != null) { (siteLines as List<String>).add(line); }
     }
     // Messages can quote absolute paths, e.g. for missing imports. Leave source and edits verbatim.
     fun message(text: String): String {
@@ -110,7 +111,14 @@ export fun humanDiagnostics(shown: List<Diagnostic>, showWarnings: Bool, lines: 
         Int lineNo = d.position.line;
         Int colNo = d.position.column;
         String pad = repeatStr(" ", "${lineNo}".length + 1);
-        say("${pad}--> ${pathFromHere(d.filePath, folder)}:${lineNo}:${colNo}");
+        String location = "--> ${pathFromHere(d.filePath, folder)}:${lineNo}:${colNo}";
+        say(pad + location);
+        // The site fixes the location marker at column three. Keep the
+        // variable margin for excerpts, even if they contain another arrow.
+        if (siteLines != null && lineNo >= 10) {
+            List<String> site = siteLines as List<String>;
+            site[site.length - 1] = "  " + location;
+        }
         if (!fileCache.containsKey(d.filePath)) {
             FileText? ft = readAllText(d.filePath);
             if (ft != null) {

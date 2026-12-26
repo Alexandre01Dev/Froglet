@@ -248,6 +248,17 @@ bad = subprocess.run([frog, "examples", "check", web, "--tiers", "vm", "--pages"
 assert bad.returncode == 64 and "--pages cannot be combined" in bad.stderr, bad
 help_text = subprocess.check_output([frog, "help", "examples"], text=True, timeout=30, env=env)
 assert "--pages" in help_text
+assert "--transcripts" in help_text
+page_host = create("web-host", "print(42);\n", "")
+(page_host / "example.json").write_text('{"run":false,"expectExit":1,"expectCodes":["FLET1725"]}')
+(page_host / "main.fletx").write_text('include std.fs as fs;\nprint(fs.readText("no"));\n')
+for flags in [[], ["--pages"]]:
+    for profile, code in [("cli", "FLET4123"), ("site", "FLET1725")]:
+        p = subprocess.run([frog, "examples", "check", page_host, "--json", "--transcripts", profile, *flags],
+                           capture_output=True, text=True, timeout=30, env=env)
+        row, = json.loads(p.stdout)["examples"]
+        assert p.returncode == int(profile == "cli") and code in row["result"]["stderr"], row
+        assert row["result"]["exitCode"] == 1 and not row["result"]["stdout"], row
 print("ok   companion pages, no execution, console precedence, expected rejections and isolated Web imports")
 
 # Discovery must not read the unrelated examples, documents or command inputs.

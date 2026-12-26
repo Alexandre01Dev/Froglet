@@ -216,6 +216,16 @@ The checker regenerates the entire report from the diagnostics and the
 explanation catalog. A match in either format sets `result.compilerTranscript`.
 It does not change the required exit status, codes or stdout.
 
+Use `frog examples check Site/examples --transcripts site --json` for the
+site's published examples. The default is `--transcripts cli`. The site
+starts each location arrow at column three in isolated and project reports.
+Excerpts and guided reports keep their usual alignment. The checker uses
+only the selected layout and keeps the original stderr in the JSON report.
+`compilerTranscript: "site"` identifies an isolated report whose rendering
+differs. For a companion `main.fletx`, this mode checks module availability
+as in a Web build and uses the `check` summary, without a run command's
+repair footer. It also works with `--pages`. The console is checked first.
+
 An example with `expectExit: 2` can document stdout alone or follow it
 with the uncaught error. A short transcript ends with `CODE: message` and
 a newline. A full transcript includes the `error CODE: message` header,

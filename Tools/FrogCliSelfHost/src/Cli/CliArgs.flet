@@ -53,6 +53,7 @@ fun isValueOption(name: String): Bool {
 }
 
 fun takesValue(command: String, name: String): Bool {
+    if (command == "examples" && name == "transcripts") { return true; }
     if (command == "doc" && name == "language-bundle") { return true; }
     if (command == "bench" && (name == "vs" || name == "warmup" || name == "exe")) { return true; }
     return (command == "translate" && name == "from") || isValueOption(name) || referenceValueOption(command, name);

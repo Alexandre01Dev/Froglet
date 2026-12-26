@@ -97,7 +97,7 @@ export fun debugDiagnostics(diagnostics: List<Diagnostic>): DebugBuild {
     return build;
 }
 
-export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false, checkPage: Bool = false): DebugBuild {
+export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false, checkPage: Bool = false, webBuild: Bool = false): DebugBuild {
     FileText? read = readAllText(entryPath);
     if (read == null) {
         DebugBuild missing = DebugBuild();
@@ -112,7 +112,7 @@ export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false, check
     // language extensions and external tools to a page checked in isolation.
     FletHost host = if (checkPage) FletHost.parse(defaultHostSurfaceText()) else defaultHost();
     if (checkPage) {
-        targetWeb(host, false);
+        targetWeb(host, webBuild);
         host.isForPage = true;
         host.takesExtern = false;
         host.mossProvider = true;

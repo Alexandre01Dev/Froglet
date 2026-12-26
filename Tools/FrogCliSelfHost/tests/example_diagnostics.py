@@ -176,6 +176,50 @@ assert rows[0]["result"]["stderr"] == expected
 assert rows[1]["result"]["stderr"] == rows[3]["result"]["stderr"] == two
 print(f"ok   project and guided reports, unchanged stderr and {len(formats)-4} rejected mismatches")
 
+# Crossing line 10 changes the source margin but only CLI and guided
+# locations move with it. An arrow in the source line is ordinary text.
+wide_source = "\n" * 8 + "print(missing);\nprint(missing); //   --> literal\n"
+wide = first.replace(":1:7", ":9:7").replace("1 |", "9 |") + """error FLET1202: Undefined name 'missing'.
+   --> main.flet:10:7
+   |
+10 | print(missing); //   --> literal
+   |       ^^^^^^^
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief
+"""
+site = wide.replace("\n   --> main", "\n  --> main")
+site_project = site.split("help: Froglet")[0]
+wide_guided = wide.split("\n\nerror: Compilation")[0] + "\nerror: Compilation" + guided.split("\nerror: Compilation")[1]
+layouts = {
+    "aligned": wide, "fixed": site, "fixed-project": site_project, "guided": wide_guided,
+    "changed-source": site.replace("//   -->", "//  -->"),
+    "changed-margin": site.replace("\n   |", "\n  |"),
+    "changed-column": site.replace(":10:7", ":10:8"),
+    "shifted-guide": wide_guided.replace("\n   -->", "\n  -->"),
+    "changed-end": site_project.rstrip("\n"),
+    "shifted-first": site.replace("\n  --> main.flet:9", "\n   --> main.flet:9"),
+}
+records = [{**meta, "id": name, "files": {"main.flet": wide_source}, "expected": text}
+           for name, text in layouts.items()]
+records.append({**starter, "id": "missing-repair", "expected": project.split("fix: `")[0]})
+manifest.write_text(json.dumps({"format": "coderun-examples/1", "examples": records}))
+for options, accepted in [([], {"aligned", "guided"}), (["--transcripts", "cli"], {"aligned", "guided"}),
+                          (["--transcripts=site"], {"fixed", "fixed-project", "guided"})]:
+    result = subprocess.run([frog, "examples", "check", manifest, "--json", *options],
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 1, result
+    rows = json.loads(result.stdout)["examples"]
+    assert len(rows) == len(records) and {r["id"] for r in rows if r["status"] == "passed"} == accepted, rows
+    for row in rows:
+        assert row["result"]["stderr"] == (expected if row["id"] == "missing-repair" else wide), row
+        if row["id"] == "fixed" and "fixed" in accepted:
+            assert row["result"]["compilerTranscript"] == "site"
+bad = subprocess.run([frog, "examples", "check", manifest, "--transcripts", "both"],
+                     capture_output=True, text=True, timeout=30)
+assert bad.returncode == 64 and "--transcripts takes cli or site" in bad.stderr, bad
+print("ok   strict CLI and site locations, unchanged source, guided reports and console repairs")
+
 # A runtime transcript includes the program output in front of the error.
 # Keep the two streams separate in the report, including on mismatch.
 runtime = work / "runtime"
