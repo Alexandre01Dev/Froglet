@@ -36,6 +36,12 @@ This reader is outside the public host surface. The native `Json` in `Tools/Flet
 still provides object identities, dynamic member dispatch and worker restrictions. Web programs
 continue to use `Tools/FrogCliSelfHost/web/froglet-vm.js`.
 
+`frog examples check` uses this reader through `Cli/ExampleJson.flet`. Each example has its own
+`Json` handles. A child keeps its document alive, and each successful lookup returns a fresh
+handle. Calls through `Any` use the same reader and report the dynamic member name on failure.
+The compiler emits `decode<T>` and `encode<T>` as ordinary code under the example's instruction
+budget. None of these calls grants access to files, environment variables or processes.
+
 ## Reproduce
 
 From the repository root, with a dedicated work directory:

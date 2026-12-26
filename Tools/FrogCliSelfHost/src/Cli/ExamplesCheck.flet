@@ -7,6 +7,7 @@ import Cli.AgentFiles.{briefHint};
 import Cli.CompileFailure.{compilationFailureLines};
 import Cli.DebugProgram.{DebugBuild, buildForDebugging};
 import Cli.Diagnostics.{humanDiagnostics, pathFromHere};
+import Cli.ExampleJson.{ExampleJson};
 import Cli.ExampleProject.{exampleProject};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
@@ -95,17 +96,20 @@ class ExampleOutput : FletTextOutput {
 class ExampleHost : IFletHostModule {
     var standard: StandardFletModule;
     var errors: ExampleOutput;
+    var json: ExampleJson;
 
     init(output: ExampleOutput) {
         this.errors = ExampleOutput();
         this.standard = StandardFletModule();
         this.standard.output = output;
+        this.json = ExampleJson();
     }
 
     fun resolveFunction(qualifiedName: String): Int {
         if (qualifiedName == "std.cli.args") { return 10001; }
         if (qualifiedName == "std.cli.eprint") { return 10002; }
-        return this.standard.resolveFunction(qualifiedName);
+        Int id = this.json.resolveFunction(qualifiedName);
+        return if (id >= 0) id else this.standard.resolveFunction(qualifiedName);
     }
     fun callFunction(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
         // A page has no command line. Never expose the compiler's own arguments.
@@ -115,13 +119,26 @@ class ExampleHost : IFletHostModule {
             if (vm.abortError == null) { this.errors.write(text + "\n"); }
             return null;
         }
+        if (this.json.owns(id)) { return this.json.call(vm, id, arguments, false); }
         return this.standard.callFunction(vm, id, arguments);
     }
-    fun resolveMember(typeName: String, name: String, isProperty: Bool): Int { return this.standard.resolveMember(typeName, name, isProperty); }
-    fun memberMinimumArguments(id: Int): Int { return this.standard.memberMinimumArguments(id); }
-    fun memberMaximumArguments(id: Int): Int { return this.standard.memberMaximumArguments(id); }
-    fun memberQualifiedName(id: Int): String { return this.standard.memberQualifiedName(id); }
-    fun callMember(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? { return this.standard.callMember(vm, id, arguments); }
+    fun resolveMember(typeName: String, name: String, isProperty: Bool): Int {
+        if (typeName == "Json") { return this.json.resolveMember(name, isProperty); }
+        return this.standard.resolveMember(typeName, name, isProperty);
+    }
+    fun memberMinimumArguments(id: Int): Int {
+        return if (this.json.owns(id)) this.json.arity(id) else this.standard.memberMinimumArguments(id);
+    }
+    fun memberMaximumArguments(id: Int): Int {
+        return if (this.json.owns(id)) this.json.arity(id) else this.standard.memberMaximumArguments(id);
+    }
+    fun memberQualifiedName(id: Int): String {
+        return if (this.json.owns(id)) this.json.memberQualifiedName(id) else this.standard.memberQualifiedName(id);
+    }
+    fun callMember(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        if (this.json.owns(id)) { return this.json.call(vm, id, arguments, true); }
+        return this.standard.callMember(vm, id, arguments);
+    }
 }
 
 fun unixText(path: String): String? {

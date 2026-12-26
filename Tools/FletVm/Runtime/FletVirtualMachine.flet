@@ -109,6 +109,7 @@ fun kindName(value: Any?): String {
     if (value is Int) { return "Integer"; }
     if (value is Float) { return "Float"; }
     if (value is String) { return "String"; }
+    if (value is FletHostValue) { return "NativeObject"; }
     if (value is FletObject) { return "Object"; }
     if (value is FletList) { return "List"; }
     if (value is FletMap) { return "Map"; }
@@ -120,6 +121,14 @@ fun kindName(value: Any?): String {
     if (value is FletEnumValue) { return "Enum"; }
     if (value is FletRecordValue) { return "Record"; }
     return "Shared";
+}
+
+/// Native argument errors distinguish each collection kind and Future.
+export fun nativeKindName(value: Any?): String {
+    if (value is FletFuture || value is FletSet || value is FletDeque || value is FletPriorityQueue ||
+        value is FletSortedSet || value is FletSortedMap || value is FletSlotMap ||
+        value is FletPersistentList || value is FletPersistentMap) { return typeNameOf(value); }
+    return kindName(value);
 }
 
 /// Maps a simple Froglet type name to a fast-call kind tag:
@@ -7660,6 +7669,9 @@ export class FletVirtualMachine {
         if (value is FletLengthUnit unit) {
             return context.append(lengthUnitText(unit.unit));
         }
+        if (value is FletHostValue handle) {
+            if (handle.payload != null) { return context.append("<${handle.typeName} #${handle.id}>"); }
+        }
         return context.append("<value>");
     }
 
@@ -7935,6 +7947,9 @@ export class FletVirtualMachine {
         }
         if (key is FletLengthUnit unit) {
             return "U${unit.unit}";
+        }
+        if (key is FletHostValue handle) {
+            return "H${handle.typeName}#${handle.id}";
         }
         return "?";
     }
