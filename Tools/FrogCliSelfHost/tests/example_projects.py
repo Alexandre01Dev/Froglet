@@ -174,6 +174,79 @@ case("sixteen", limit)
 case("seventeen", {**limit, "item11.flet": ""}, "FLET1302")
 case("total", {**package, **{f"part{i}.flet": " " * 65500 for i in range(4)}}, "FLET1302")
 
+
+# Only pond.tools depends on the sibling, even when both ship in the example.
+def neighbors(name):
+    graph = json.loads(lock)
+    graph["packages"]["pond.tools"]["dependencies"][name] = "0.2.0"
+    graph["packages"][name] = {"path": "words", "version": "0.2.0", "dependencies": {}}
+    edge = 'dependencies { ' + name + ' { path = "../words" } }'
+    return {
+        **package, "frog.lock": json.dumps(graph),
+        "lib/project.pad": child.replace("include std", "include std; " + edge),
+        "lib/tools.flet": "import " + name + ".{label};\nexport fun answer(): String { return label(); }\n",
+        "words/project.pad": "project " + name + ' { version = "0.2.0"; include std }\n',
+        "words/words.flet": 'export fun label(): String { return "answer"; }\n',
+    }
+
+
+for name in ("words", "lily.words"):
+    graph = neighbors(name)
+    case("neighbors-" + name, graph)
+    case("not-yours-" + name, {**graph, "main.flet": "import pond.tools.answer;\nimport " + name +
+                               ".{label};\nprint(answer(), label());\n"}, "FLET1734")
+
+chain = neighbors("words")
+edge = chain["lib/project.pad"]
+leaf = chain["words/project.pad"]
+case("leaf-no-grant", {**chain, "words/words.flet": 'include std.fs as fs;\n'
+                       'export fun label(): String { return fs.readText("x"); }\n'}, "FLET1736")
+case("chain-sixteen", {**chain, **{f"extra{i}.flet": "" for i in range(9)}})
+case("chain-seventeen", {**chain, **{f"extra{i}.flet": "" for i in range(10)}}, "FLET1302")
+case("chain-unlocked", {k: v for k, v in chain.items() if k != "frog.lock"}, "FLET1302")
+case("chain-overlap", {**chain, "project.pad": pad.replace("include std", 'include std; sources = "words"'),
+                       "main.flet": "import words.{label};\nprint(label());\n"}, "FLET1302")
+unreachable = json.loads(chain["frog.lock"])
+unreachable["packages"]["pond.tools"]["dependencies"] = {}
+case("chain-orphan", {**chain, "lib/project.pad": child, "frog.lock": json.dumps(unreachable)}, "FLET1302")
+for name, path, text in (
+    ("stale", "words/project.pad", leaf.replace("0.2.0", "0.3.0")),
+    ("name", "words/project.pad", leaf.replace("words", "other")),
+    ("sources", "words/project.pad", leaf.replace("include std", 'sources = "../lib"')),
+    ("grant", "words/project.pad", leaf.replace("include std", "capabilities fs")),
+    ("binding", "words/project.pad", leaf.replace("include std", 'import ".env" using interop.env as env')),
+    ("large", "words/project.pad", leaf.ljust(65537)),
+    ("nul", "words/project.pad", leaf + "\0"),
+    ("undeclared-edge", "lib/project.pad", child),
+    ("registry", "lib/project.pad", edge.replace('{ path = "../words" }', '= "0.2.0"')),
+    ("extra-option", "lib/project.pad", edge.replace('"../words"', '"../words"; features = [derive]')),
+    ("missing-edge", "frog.lock", chain["frog.lock"].replace('{"words": "0.2.0"}', '{}')),
+    ("wrong-version", "frog.lock", chain["frog.lock"].replace('"words": "0.2.0"', '"words": "0.3.0"')),
+    ("lock-grant", "frog.lock", chain["frog.lock"].replace('"path": "words"', '"path": "words", "capabilities": ["fs"]')),
+    ("lock-path", "frog.lock", chain["frog.lock"].replace('"path": "words"', '"path": "../words"')),
+):
+    case("chain-" + name, {**chain, path: text}, "FLET1302")
+for i, bad in enumerate(["../../words", "../words/../words", "..//words", "/words", r"..\\words", "../lib"]):
+    case(f"chain-path-{i}", {**chain, "lib/project.pad": edge.replace("../words", bad)}, "FLET1302")
+cycle = json.loads(chain["frog.lock"])
+cycle["packages"]["words"]["dependencies"]["pond.tools"] = "1.0.0"
+case("chain-cycle", {**chain, "frog.lock": json.dumps(cycle),
+                     "words/project.pad": leaf.replace("include std", 'dependencies { pond.tools { path = "../lib" } }')}, "FLET1302")
+shared = json.loads(chain["frog.lock"])
+shared["requires"]["words"] = "path:words"
+both = {**chain, "frog.lock": json.dumps(shared),
+        "project.pad": pad.replace("pond.tools", 'words { path = "words" }; pond.tools'),
+        "main.flet": "import pond.tools.answer;\nimport words.{label};\nprint(label());\n"}
+case("shared", both)
+case("shared-conflict", {**both, "lib/project.pad": edge.replace("../words", "../wrong")}, "FLET1302")
+if os.name == "posix":
+    for kind in ("link", "pipe"):
+        root = case("chain-" + kind, {k: v for k, v in chain.items() if k != "words/project.pad"}, "FLET1302")
+        if kind == "link":
+            (root / "words/project.pad").symlink_to(work / "neighbors-words/words/project.pad")
+        else:
+            os.mkfifo(root / "words/project.pad")
+
 result = subprocess.run([frog, "examples", "check", *paths, "--json"], capture_output=True,
                         text=True, timeout=60, env=dict(os.environ, NO_COLOR="1", FROGLET_LANGUAGES=str(registry.parent)))
 assert result.returncode == 1, result
@@ -186,8 +259,16 @@ for root, row, error in zip(paths, rows, expected):
     else:
         assert row["status"] == "failed" and error in row["result"]["stderr"], row
         assert not row["result"]["stdout"], row
+        message = row["result"]["stderr"]
+        if error == "FLET1302" and (root.name.startswith("chain-") or root.name == "shared-conflict"):
+            # Reject the entire graph, even if the invalid entry is a leaf.
+            assert message.startswith("main.flet:1:1: error FLET1302:"), row
+        if error == "FLET1734":
+            assert row["result"]["exitCode"] == 1, row
+            assert message.startswith("main.flet:2:1: error FLET1734:") and message.count("error FLET") == 1, row
     assert not (root / ".frog").exists()
 assert not (work / "unlocked/frog.lock").exists()
+assert not (work / "chain-unlocked/frog.lock").exists()
 
 # Check errors in literal settings without activating a project, opening
 # bindings, following a startup path or granting a capability.
