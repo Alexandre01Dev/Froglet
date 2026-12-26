@@ -2,7 +2,7 @@ import Extensions.PackageCode.{PackageCodeCall, PackageCodeAnswer, allowsLowerin
 import ProjectSystem.FletProjectManifest.{FletProjectFeatureAuthorization};
 import Text.SourceText.{SourceText};
 import Workbench.Declaration.{OperationDeclaration};
-import Workbench.FgramReader.{FgramLanguage};
+import Workbench.FgramReader.{FgramLanguage, FgramFile};
 import Workbench.FgramSource.{FgramSource};
 import Workbench.TextTools.{isPlainName, splitAt};
 
@@ -31,7 +31,7 @@ const maximumAliases: Int = 16;
 
 /// Adds local aliases before the usual operation, cycle and argument checks.
 /// The answer never becomes source text.
-export fun extendOperations(language: FgramLanguage, module: String, folder: String, grammar: FgramSource, grants: List<FletProjectFeatureAuthorization>?, operations: Map<String, OperationDeclaration>): String {
+export fun extendOperations(language: FgramLanguage, module: String, folder: String, grammar: FgramSource, grants: List<FletProjectFeatureAuthorization>?, operations: Map<String, OperationDeclaration>, files: List<FgramFile>? = null): String {
     String id = language.id;
     if (id == "core") { return "a kernel cannot change core"; }
     SourceText? manifest = grantSource(id, grants);
@@ -46,6 +46,14 @@ export fun extendOperations(language: FgramLanguage, module: String, folder: Str
     call.isKernel = true;
     call.grammarPath = grammar.path;
     call.ownerGrammarText = grammar.text;
+    if (files != null) {
+        for (file in files) {
+            if (file.source == grammar) { continue; }
+            call.grammarPieces.add(if (file.source.isShipped) "bundled" else "file");
+            call.grammarPieces.add(file.source.path);
+            call.grammarPieces.add(file.source.text);
+        }
+    }
     call.manifestPath = manifest.filePath;
     call.grantManifestText = manifest.toString();
     call.folder = folder;

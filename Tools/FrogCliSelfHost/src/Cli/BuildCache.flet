@@ -21,6 +21,7 @@ import Host.FileSystem.{combine, getFileName, getDirectoryName, getFileNameWitho
 import Diagnostics.FixTable.{splitOn};
 import Foreign.ForeignFiles.{isSharedLibrary};
 import Cli.CliArgs.{CliArguments};
+import Cli.KernelPins.{kernelPins};
 import Cli.BuildStamp.{frogSourceStamp, emitterSourceStamp};
 import Cli.Tools.{runTool, toolOutput};
 include std.fs as fs;
@@ -272,7 +273,8 @@ export fun endBuildObservation(): Void {
 /// print, or when the compiler's identity is unknown.
 export fun openBuildCache(cacheDir: String, args: CliArguments, mode: String, entryPath: String, extra: String): BuildCache {
     BuildCache cache = BuildCache();
-    if (cachesDisabled() || args.hasFlag("warnings")) {
+    // A previous artifact may have been produced without the current host policy.
+    if (cachesDisabled() || args.hasFlag("warnings") || kernelPins() != null) {
         return cache;
     }
     String? id = compilerIdentity(args.hasFlag("dev"));

@@ -4,6 +4,8 @@ import Cli.PackageCodeProgram.{PackageProgram, compilePackageCode};
 import Cli.KernelCode.{kernelFuel};
 import Cli.KernelBuilder.{buildKernelOperations};
 import Cli.KernelLanguage.{KernelLanguage};
+import Cli.KernelPins.{kernelPins, kernelPinProblem};
+import Host.Files.{readTextAlone};
 import Extensions.PackageCode.{PackageCodeCall, PackageCodeAnswer, PackageCodeRunner};
 import Host.FileSystem.{combine, getFileName, getFullPath, fileExists};
 import Text.TextPosition.{TextPosition};
@@ -42,10 +44,23 @@ export class MachineOfPackageCode extends PackageCodeRunner {
         // A cached package lowering has not passed the kernel checks. Recheck the current text and arguments.
         if (!call.isKernel && !this.programs.containsKey(path)) { this.programs[path] = compilePackageCode(path); }
         String? lowered = null;
-        if (call.isKernel && !module.endsWith(".flet")) {
+        if (call.isKernel) {
             KernelLanguage syntax = KernelLanguage();
-            answer.problem = syntax.lower(path, call.manifestPath, call.grantManifestText, call.grammarPath, call.ownerGrammarText);
-            if (answer.problem != "") { return answer; }
+            if (module.endsWith(".flet")) {
+                String? raw = readTextAlone(path);
+                if (raw == null) { answer.problem = "'${module}' could not be read"; return answer; }
+                if (raw.length > 4096) { answer.problem = "FLET5002: kernel source exceeds 4096 characters"; return answer; }
+                syntax.sourceText = raw;
+                syntax.code = raw;
+            } else {
+                answer.problem = syntax.lower(path, call.manifestPath, call.grantManifestText, call.grammarPath, call.ownerGrammarText);
+                if (answer.problem != "") { return answer; }
+            }
+            String? pins = kernelPins();
+            if (pins != null) {
+                answer.problem = kernelPinProblem(pins, call, path, syntax.sourceText, syntax.code, syntax.grammarPath, syntax.grammarText);
+                if (answer.problem != "") { return answer; }
+            }
             lowered = syntax.code;
         }
         PackageProgram program = if (call.isKernel) compilePackageCode(path, call.text.length + call.fileName.length, lowered) else this.programs[path];

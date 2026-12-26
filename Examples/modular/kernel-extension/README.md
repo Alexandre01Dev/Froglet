@@ -21,6 +21,34 @@ The feature name is the language id followed by `.kernel`. A package descriptor
 alone grants nothing. Removing the grant gives FLET1750 before the host looks
 up the extension file.
 
+### Optional host review
+
+For a trusted local project, the host can also restrict the bytecode machine
+to specific kernel inputs. With the variable unset, the usual project grants
+and VM restrictions apply. To review a kernel, run:
+
+```sh
+FROG_KERNEL_PINS=review frog lower totals.calc
+```
+
+This command intentionally fails before compiling or running `extend`. Review
+the files locally, then supply the 64 lowercase hex digits after `sha256:` as
+`FROG_KERNEL_PINS` in the environment that starts `frog` or its language server.
+Keep the list outside the project. Up to 64 digests may be separated by commas.
+An empty or malformed list refuses execution. The list never grants permission
+on its own. Builds with this variable set skip artifact lookup and storage.
+
+The digest covers the VM profile, language, version, entry, granting manifest,
+owner grammar, included and extended grammar files, kernel source, any policy
+grammar and the lowered kernel. It includes paths and effective text, including
+editor changes. Moving the project or editing a comment can require review.
+The [test](../../../Tools/FrogCliSelfHost/tests/KernelPins.sh) computes a digest
+independently using length-prefixed UTF-8 fields with UTF-16 lengths.
+
+This check applies only to the API 1 kernel in the restricted VM. It does not
+authorize native extensions, approve the generated program or its dependencies,
+or restrict filesystem reads. Use trusted folders: paths can follow links.
+
 The only declaration is `export fun extend(language: String, version: String): String`.
 The arguments are the grammar's id and version. The result `combine=product`
 adds `calc.combine` with the signature and body of `calc.product`.
