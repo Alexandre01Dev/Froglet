@@ -1,0 +1,17 @@
+# Count down from two.
+let n = 2;
+while n > 0 {
+    # Show each value once.
+    # Keep zero out of the loop.
+    if n > 1 {
+        # First pass
+        show n;
+    } else {
+        # Last pass
+        show 1;
+    }
+    # Advance
+    set n = n - 1;
+}
+# Final value
+show n;

@@ -1,6 +1,6 @@
 // A lowering before its core operations become Froglet text. A pattern has label leaves;
 // a file has token leaves. Parameter boundaries matter, even for empty and repeated arguments.
-import Workbench.Declaration.{LanguageDeclaration, Template, SplicePart, TextPart, OperationCall, OperationDeclaration, OperationArgument, OperationParameter, RuleDeclaration, TokenDeclaration};
+import Workbench.Declaration.{LanguageDeclaration, Template, SplicePart, TextPart, OperationCall, OperationDeclaration, OperationArgument, OperationParameter, RuleDeclaration, TokenDeclaration, SequenceExpression, RepeatExpression, LabeledExpression, LiteralExpression, ReferenceExpression, GrammarExpression};
 import Workbench.FgramSource.{FgramSource};
 import Workbench.Operations.{Operations, CallPlace};
 import Workbench.LoweredDocument.{LoweredDocument};
@@ -13,6 +13,7 @@ export class CoreTerm {
     var text: String;
     var slots: List<List<CoreTerm>> = [];
     var span: TextSpan;
+    var leading: List<WorkbenchToken>? = null;
 
     init(name: String, text: String, span: TextSpan) {
         this.name = name;
@@ -54,6 +55,10 @@ export class CoreForms {
     var operations: Operations;
     var problems: List<WorkbenchDiagnostic> = [];
     var patterns: Map<String, CoreTerm> = {};
+    // Only concrete statement starts can own comments. A nested call in a lowering
+    // (e.g. the implicit return in a definition) has no separate source position.
+    var statements: Map<Int, CoreTerm> = {};
+    var trackComments: Bool = false;
     var steps: Int = 0;
 
     init(language: LanguageDeclaration) {
@@ -138,6 +143,8 @@ export class CoreForms {
     }
 
     fun read(document: LoweredDocument): CoreTerm? {
+        this.trackComments = document.trivia.length > 0;
+        this.statements.clear();
         CstNode? root = document.root;
         if (root == null) { return this.refuse(TextSpan(0, 0), "translation requires a grammar with a syntax tree"); }
         CoreTerm? tree = this.element(document, CstElement(null, root, -1), 0);
@@ -176,7 +183,8 @@ export class CoreForms {
             return this.refuse(anchor, "no identifiable core operation for '${node.rule}'");
         }
         Map<String, List<CoreTerm>> labels = {};
-        for (child in node.children) {
+        for (i in 0..node.children.length) {
+            CstElement child = node.children[i];
             String? label = child.label;
             if (label == null) {
                 if (child.node != null) { return this.refuse((child.node as CstNode).span, "unlabelled rule in '${node.rule}'"); }
@@ -189,10 +197,44 @@ export class CoreForms {
             }
             CoreTerm? value = this.element(document, child, depth + 1);
             if (value == null) { return null; }
+            if (this.trackComments && i > 0 && node.children[i - 1].label == null &&
+                this.statements.get(value.span.start) == value) {
+                this.groupStart(document, node, i, label, value);
+            }
             if (!labels.containsKey(label)) { labels[label] = List<CoreTerm>(); }
             labels[label].add(value);
         }
         return this.apply(node.rule, labels, anchor);
+    }
+
+    fun fixedText(part: GrammarExpression): String? {
+        if (part is LiteralExpression literal) { return literal.text; }
+        if (part is ReferenceExpression reference) { return this.language.tokensByName.get(reference.name)?.literal; }
+        return null;
+    }
+
+    // In ("do" action:Command)+ the literal starts each command. A delimiter
+    // outside the repetition, such as a brace or "otherwise", belongs to the parent.
+    fun groupStart(document: LoweredDocument, node: CstNode, index: Int, label: String, value: CoreTerm) {
+        RuleDeclaration? rule = this.language.rules.get(node.rule);
+        if (rule == null || !(rule.body is SequenceExpression)) { return; }
+        for (item in (rule.body as SequenceExpression).items) {
+            if (!(item is RepeatExpression)) { continue; }
+            RepeatExpression repeat = item as RepeatExpression;
+            if (!repeat.unbounded || !(repeat.item is SequenceExpression)) { continue; }
+            var parts = (repeat.item as SequenceExpression).items;
+            var count = 0;
+            while (count < parts.length && this.fixedText(parts[count]) != null) { count += 1; }
+            if (count == 0 || count > index || count == parts.length || !(parts[count] is LabeledExpression) ||
+                (parts[count] as LabeledExpression).label != label) { continue; }
+            for (j in 0..count) {
+                CstElement prefix = node.children[index - count + j];
+                if (!prefix.isToken() || prefix.label != null ||
+                    document.tokens[prefix.tokenIndex].text != this.fixedText(parts[j])) { return; }
+            }
+            this.statements[document.tokens[node.children[index - count].tokenIndex].span.start] = value;
+            return;
+        }
     }
 
     fun apply(owner: String, labels: Map<String, List<CoreTerm>>, span: TextSpan): CoreTerm? {
@@ -203,6 +245,10 @@ export class CoreForms {
         if (made == null) { return this.refuse(span, "cannot identify the arguments of '${owner}' uniquely"); }
         for (label in labels) {
             if (!used.contains(label)) { return this.refuse(labels[label][0].span, "'${owner}' leaves '${label}' untranslated"); }
+        }
+        // Children were read first: a module and its first statement often start together.
+        if (this.trackComments && this.language.operations.get(made.name)?.result == "Statements" && !this.statements.containsKey(span.start)) {
+            this.statements[span.start] = made;
         }
         return made;
     }
