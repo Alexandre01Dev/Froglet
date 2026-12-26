@@ -19,6 +19,9 @@ in one process. Each chooses its own `kernel.add`.
 
 ## Choose the operations
 
+To look up a language's operations, signatures and declared targets from a
+Froglet program, see [Inspect a language kernel](froglet.kernel/README.md).
+
 Copy [froglet.kernel](froglet.kernel) inside a project. It is a folder of grammar
 pieces and ordinary Froglet libraries. `kernel` is a local operation name.
 For example, a grammar with an `Atom` rule can add `Sum` with:
