@@ -491,6 +491,17 @@ operations robot {
 In [the division example](../Examples/modular/division/), three grammars share the same rule for `5 / 2`.
 Each defines `math.divide` independently. The result is `2`, `2.5` or a `Fraction(5, 2)` record.
 
+#### Experimental direct construction of compiler nodes
+
+With the self-hosted CLI, `FROG_CORE_TREE=1 frog check --no-cache Examples/modular/translate/example.sums`
+tries to build the entry's syntax tree from its core operations. The experiment covers `core.module`,
+`core.print`, short unsigned decimal integer literals, `core.number`, `core.negate`, `core.add`,
+`core.subtract`, `core.multiply` and `core.divide`. Operations defined in terms of these work too.
+It preserves the generated source and its map, and only uses the new tree if its entire spelling matches.
+Other forms, long integers, installed syntax extensions and noncanonical layouts use the ordinary parser.
+The option is off by default. `Tools/FletSelfHost/tests/grammar_pieces.sh` compares the trees, and
+`Tools/FrogCliSelfHost/tests/CoreSyntax.sh` compares bytecode and diagnostics.
+
 ### 3.11 `checks`: shape and type rules
 
 Flint checks the parsed source before lowering, so it can distinguish two forms even when both become the same

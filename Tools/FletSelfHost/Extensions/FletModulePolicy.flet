@@ -20,6 +20,8 @@ import Extensions.FletPackageLimits.{FletCoreKeywords};
 import Extensions.FletFreshNames.{FletFreshNames};
 import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
 import Lexing.Lexer.{Lexer};
+import Parsing.CoreSyntax.{coreSyntax};
+import Host.Files.{environmentVariable};
 import ProjectSystem.FletModularity.{FletModularity, isModulePath, isTestFile, extensionOf};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest};
 import Workbench.Catalog.{GrammarFile, localGrammar};
@@ -99,6 +101,8 @@ export class FletModulePolicy {
     var contracts: Map<String, String> = {};
     /// Whether the entry is a text that a language of the host wrote (Hosting/SourceLanguage.flet).
     var isEntryWritten: Bool = false;
+    /// Only for a project entry compiled with FROG_CORE_TREE=1.
+    var directEntry: SyntaxTree? = null;
     /// The modules a test file puts in place of others while its own tests run (`replace` at its head), by the name of
     /// the module they stand for; where they are written, and those that a file of the program asked for.
     var testReplacements: Map<String, String> = {};
@@ -165,10 +169,15 @@ export class FletModulePolicy {
     }
 
     /// One of the project's own files, its forms turned into plain Froglet. What is wrong goes to `errors`.
-    fun prepare(source: SourceText, errors: DiagnosticBag): SourceText {
+    fun prepare(source: SourceText, errors: DiagnosticBag, entry: Bool = false): SourceText {
         if (this.modularity.languageOf(source.filePath) != null) {
             LoweredDocument? lowered = this.lowerFile(source, null, this.policy.settings, errors);
-            return if (lowered == null) source else SourceText.from((lowered as LoweredDocument).froglet ?? "", source.filePath);
+            if (lowered == null) { return source; }
+            SourceText text = SourceText.from(lowered.froglet ?? "", source.filePath);
+            if (entry && this.policy.syntaxFeatures.length == 0 && environmentVariable("FROG_CORE_TREE") == "1") {
+                this.directEntry = coreSyntax(lowered, text);
+            }
+            return text;
         }
         if (!this.concerns(source)) { return source; }
         if (source.filePath == this.entryPath) { this.testReplacements.clear(); }
