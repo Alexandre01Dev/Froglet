@@ -1,0 +1,172 @@
+include "../builder.flet" as kernel;
+
+// Sum 1 through arg. Both the back edge and the exit carry the running sum.
+fun triangular(): String {
+    var b = kernel.Builder(1, "Int");
+    var index = b.local("Int");
+    var more = b.local("Bool");
+    var again = b.label();
+    var done = b.label();
+    b.integer(0);
+    b.beginProtected();
+    b.mark(again);
+    b.load(index);
+    b.input();
+    b.less();
+    b.store(more);
+    b.load(more);
+    b.jumpIfFalse(done);
+    b.load(index);
+    b.integer(1);
+    b.add();
+    b.store(index);
+    b.load(index);
+    b.add();
+    b.jump(again);
+    b.endProtected();
+    b.mark(done);
+    b.ret();
+    b.verify();
+    String source = b.source();
+    assert(source == b.source(), "repeatable generation");
+    return source;
+}
+
+// Return arg >= -1. Both paths supply a Bool to the same return.
+fun predicate(): String {
+    var b = kernel.Builder(1, "Bool");
+    var yes = b.label();
+    var done = b.label();
+    b.input(); b.integer(-1); b.less(); b.jumpIfFalse(yes);
+    b.beginProtected();
+    b.beginProtected();
+    b.boolean(false); b.jump(done);
+    b.endProtected();
+    b.endProtected();
+    b.mark(yes); b.boolean(true);
+    b.mark(done); b.ret();
+    return b.source();
+}
+
+fun refused(code: String, detail: String, build: fun(kernel.Builder): Void) {
+    var b = kernel.Builder(1, "Int");
+    try {
+        build(b);
+        b.source();
+    } catch (e: Error) {
+        assert(e.code == code && e.message.contains(detail), "Expected " + code + " " + detail + ", got " + e.code + ": " + e.message);
+        return;
+    }
+    throw "Accepted " + code + " " + detail;
+}
+
+fun badHandles() {
+    refused("BuilderVersion", "/1", fun(b: kernel.Builder) { var other = kernel.Builder(2, "Int"); });
+    refused("BuilderType", "Int or Bool", fun(b: kernel.Builder) { var other = kernel.Builder(1, "Int { return 7; }"); });
+    refused("BuilderType", "Int or Bool", fun(b: kernel.Builder) { b.local("Bool; print(1);"); });
+    refused("FLET2005", "expects 'Int'", fun(b: kernel.Builder) {
+        Any text = "0; print(1);"; b.integer(text); b.ret();
+    });
+    refused("FLET2005", "expects 'Bool'", fun(b: kernel.Builder) {
+        Any text = "false"; b.boolean(text); b.store(b.local("Bool")); b.input(); b.ret();
+    });
+    refused("BuilderLabel", "belong", fun(b: kernel.Builder) {
+        var other = kernel.Builder(1, "Int");
+        b.mark(b.label()); b.jump(other.label());
+    });
+    refused("BuilderLabel", "belong", fun(b: kernel.Builder) {
+        var other = kernel.Builder(1, "Int");
+        b.label(); b.boolean(true); b.jumpIfFalse(other.label());
+    });
+    refused("BuilderLabel", "belong", fun(b: kernel.Builder) { b.mark(kernel.Label()); });
+    refused("BuilderLocal", "belong", fun(b: kernel.Builder) {
+        var other = kernel.Builder(1, "Int");
+        b.local("Int"); b.load(other.local("Int"));
+    });
+    refused("BuilderLocal", "belong", fun(b: kernel.Builder) { b.store(kernel.Local()); });
+    refused("BuilderLabel", "Duplicate", fun(b: kernel.Builder) { var l = b.label(); b.mark(l); b.mark(l); });
+    refused("BuilderLabel", "Undefined", fun(b: kernel.Builder) { b.jump(b.label()); });
+}
+
+fun badFlow() {
+    refused("BuilderRegion", "close", fun(b: kernel.Builder) { b.endProtected(); });
+    refused("BuilderRegion", "Unclosed", fun(b: kernel.Builder) { b.beginProtected(); b.input(); b.ret(); });
+    refused("BuilderRegion", "Jump into", fun(b: kernel.Builder) {
+        var l = b.label(); b.jump(l); b.beginProtected(); b.mark(l); b.input(); b.ret(); b.endProtected();
+    });
+    refused("BuilderRegion", "Jump into", fun(b: kernel.Builder) {
+        var l = b.label();
+        b.beginProtected(); b.boolean(true); b.jumpIfFalse(l); b.endProtected();
+        b.beginProtected(); b.mark(l); b.input(); b.ret(); b.endProtected();
+    });
+    refused("BuilderRegion", "Jump into", fun(b: kernel.Builder) {
+        var l = b.label();
+        b.beginProtected(); b.jump(l); b.beginProtected(); b.mark(l); b.endProtected(); b.endProtected();
+        b.input(); b.ret();
+    });
+    refused("BuilderFlow", "Fall-through", fun(b: kernel.Builder) {});
+    refused("BuilderFlow", "Fall-through", fun(b: kernel.Builder) { b.input(); });
+    refused("BuilderFlow", "Unreachable", fun(b: kernel.Builder) { b.input(); b.ret(); b.verify(); b.ret(); });
+    refused("BuilderFlow", "No reachable return", fun(b: kernel.Builder) { var l = b.label(); b.mark(l); b.jump(l); });
+}
+
+fun badStacks() {
+    refused("BuilderStack", "underflow", fun(b: kernel.Builder) { b.ret(); });
+    refused("BuilderStack", "underflow", fun(b: kernel.Builder) { b.input(); b.add(); });
+    refused("BuilderStack", "Extra", fun(b: kernel.Builder) { b.input(); b.input(); b.ret(); });
+    refused("BuilderType", "suffix I", fun(b: kernel.Builder) { b.boolean(true); b.ret(); });
+    refused("BuilderType", "suffix B", fun(b: kernel.Builder) { b.input(); b.store(b.local("Bool")); });
+    refused("BuilderType", "suffix II", fun(b: kernel.Builder) { b.boolean(false); b.input(); b.less(); });
+    refused("BuilderType", "suffix B", fun(b: kernel.Builder) {
+        var l = b.label(); b.input(); b.jumpIfFalse(l); b.mark(l); b.input(); b.ret();
+    });
+    refused("BuilderJoin", "Instruction 0", fun(b: kernel.Builder) {
+        var l = b.label(); b.mark(l); b.input(); b.jump(l);
+    });
+    refused("BuilderJoin", "Incompatible", fun(b: kernel.Builder) {
+        var l = b.label(); b.boolean(true); b.jumpIfFalse(l); b.input(); b.mark(l); b.input(); b.ret();
+    });
+    refused("BuilderJoin", "Incompatible", fun(b: kernel.Builder) {
+        var l = b.label(); var done = b.label();
+        b.boolean(false); b.jumpIfFalse(l); b.boolean(true); b.jump(done);
+        b.mark(l); b.integer(2); b.mark(done); b.ret();
+    });
+}
+
+fun limits() {
+    refused("BuilderLimit", "32-bit", fun(b: kernel.Builder) { b.integer(2147483648); });
+    refused("BuilderLimit", "32-bit", fun(b: kernel.Builder) { b.integer(-2147483649); });
+    refused("BuilderLimit", "locals", fun(b: kernel.Builder) { for (i in 0..33) { b.local("Int"); } });
+    refused("BuilderLimit", "labels", fun(b: kernel.Builder) { for (i in 0..65) { b.label(); } });
+    refused("BuilderLimit", "regions", fun(b: kernel.Builder) { for (i in 0..33) { b.beginProtected(); b.endProtected(); } });
+    refused("BuilderLimit", "instructions", fun(b: kernel.Builder) { for (i in 0..257) { b.input(); } });
+    refused("BuilderLimit", "stack", fun(b: kernel.Builder) {
+        for (i in 0..33) { b.input(); }
+        b.ret();
+    });
+}
+
+// Exercise all five size limits together. The function computes 32 * arg - 1.
+fun atCapacity(): String {
+    var full = kernel.Builder(1, "Int");
+    for (i in 0..32) { full.beginProtected(); full.local("Bool"); }
+    for (i in 0..64) { full.mark(full.label()); }
+    for (i in 0..32) { full.endProtected(); full.input(); }
+    for (i in 0..31) { full.add(); }
+    for (i in 0..62) { full.integer(0); full.add(); }
+    full.integer(-2147483648); full.add(); full.integer(2147483647); full.add(); full.ret();
+    return full.source();
+}
+
+assert(kernel.API_VERSION == 1, "builder API");
+badHandles();
+badFlow();
+badStacks();
+limits();
+print(triangular());
+print("---");
+print(predicate());
+print("---");
+print(atCapacity());
+print("---");
+print("builder checks passed");
