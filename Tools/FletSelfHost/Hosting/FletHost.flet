@@ -561,12 +561,12 @@ export class FletHost {
                 host.knowsGeneratedModuleNames = true;
             } else if (kind == "generatedSource") {
                 String name = reader.text();
-                var source = "";
+                // Each field is a line. Copy the module once, including empty lines and a final newline.
+                List<String> lines = [];
                 for (i in 2..fields.length) {
-                    if (i > 2) { source = source + "\n"; }
-                    source = source + reader.text();
+                    lines.add(reader.text());
                 }
-                host.generatedSources[name] = source;
+                host.generatedSources[name] = lines.join("\n");
             } else if (kind == "bundledModule") {
                 String moduleName = reader.text();
                 String packageName = reader.text();
