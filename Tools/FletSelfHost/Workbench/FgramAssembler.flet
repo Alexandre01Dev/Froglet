@@ -30,7 +30,19 @@ export fun readFgram(text: String, path: String, folder: String, extensions: Lis
     if (open != null) {
         for (name in open) { reading.texts[name] = open[name]; }
     }
-    FgramFile grammar = readFgramFile(text, path);
+    return assembleGrammar(reading, readFgramFile(text, path), folder, extensions, root, details);
+}
+
+/// Compile only the grammar embedded in frog. No project file, even one with the same
+/// name as a bundled piece, may be consulted for the compiler's own syntax.
+export fun shippedGrammar(name: String, extensions: List<String>): FgramReading? {
+    String? text = shippedPiece(name);
+    if (text == null) { return null; }
+    FgramReading reading = FgramReading(name, null, List<FgramProblem>());
+    return assembleGrammar(reading, readFgramFile(text, name, true), "", extensions, null, null);
+}
+
+fun assembleGrammar(reading: FgramReading, grammar: FgramFile, folder: String, extensions: List<String>, root: String?, details: FgramDetails?): FgramReading {
     reading.files.add(grammar);
     FgramAssembler assembler = FgramAssembler(reading, grammar.source, root ?? folder);
     FgramParts parts = assembler.partsOf(grammar, folder, List<IncludeStep>());
@@ -424,7 +436,7 @@ class FgramAssembler {
             return null;
         }
         FgramFile? before = piecesRead.get(path);
-        FgramFile file = if (before != null && before.source.text == text) before else readFgramFile(text, path, isShipped);
+        FgramFile file = if (before != null && before.source.isShipped == isShipped && before.source.text == text) before else readFgramFile(text, path, isShipped);
         piecesRead[path] = file;
         this.reading.files.add(file);
         this.takeProblems(file);
