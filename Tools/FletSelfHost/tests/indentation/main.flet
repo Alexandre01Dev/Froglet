@@ -1,5 +1,6 @@
 import Host.Files.{readAllText, writeAllText, FileText};
 import Host.FileSystem.{getFullPath};
+import Same.{compareFast};
 import Text.FletSourceMap.{FletSourceMap};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
@@ -32,6 +33,7 @@ fun language(grammar: String): LanguageDeclaration {
 fun read(language: LanguageDeclaration, text: String): LoweredDocument {
     LoweredDocument doc = lowerDocument(language, SourceText.from(text, "main.steps"));
     if (!doc.isClean()) { throw Error("Indentation", doc.diagnostics[0].message); }
+    check("fast tokens, trivia, nodes and spans: " + text, "", compareFast(compiled(language), doc.source, doc));
     return doc;
 }
 
@@ -69,8 +71,7 @@ fun exampleAndInheritance() {
     LanguageDeclaration braces = language("language braces { indentation = off }\nextends \"steps.fgram\"\n" +
         "tokens {\n token INDENT = \"{\"\n token DEDENT = \"}\"\n}");
     check("override policy", "if (1 > 0) {print(8);}\n", read(braces, "when 1 {\n\tshow 8\n}").froglet ?? "");
-    CompiledGrammar fast = compiled(steps);
-    check("delegate", "true", str(!fast.isUsable && lexFast(fast, example.source) == null && parseFast(fast, example.source) == null));
+    check("compiled indentation", "true", str(compiled(steps).isUsable));
 }
 
 fun checkGrammar(grammar: String) {
@@ -104,6 +105,11 @@ fun checkLayout(grammar: String) {
     check("tab", "FLW1001 3+1 a tab cannot indent a line; use spaces", diagnostics(tree, "a\n \tb"));
     check("dedent", "FLW1001 8+2 inconsistent indentation: no open level at column 3; nearest outer level at column 1", diagnostics(tree, "a\n    b\n  c"));
     check("unexpected indent", "true", str(diagnostics(tree, "  a").contains("unexpected INDENT")));
+    CompiledGrammar fast = compiled(tree);
+    for (bad in ["a\n \tb", "a\n    b\n  c"]) {
+        check("defer lexical error", "true", str(lexFast(fast, SourceText.from(bad)) == null));
+    }
+    check("defer unexpected indent", "true", str(parseFast(fast, SourceText.from("  a")) == null));
 }
 
 fun checkModes() {

@@ -77,6 +77,14 @@ export class FlatTree {
         Int first = this.firstToken(element);
         Int end = this.endToken(element);
         Int start = this.tokens.starts[first];
+        // A trailing DEDENT belongs to the node, but the gap before it does not.
+        if (this.grammar.indentKind != 0) {
+            while (end > first) {
+                Int kind = this.tokens.kinds[end - 1];
+                if (kind != this.grammar.indentKind && kind != this.grammar.dedentKind) { break; }
+                end -= 1;
+            }
+        }
         return TextSpan(start, if (end > first) this.tokens.ends[end - 1] - start else 0);
     }
 

@@ -81,6 +81,9 @@ export class CompiledGrammar {
     var kindNames: List<String> = [];
     var kindTexts: List<String> = [];
     var kindTokens: List<TokenDeclaration?> = [];
+    // Virtual markers are recognized by number, never by a user token's spelling.
+    var indentKind: Int = 0;
+    var dedentKind: Int = 0;
     /// 0 a token, 1 skipped, 2 skipped and kept beside, 3 push, 4 pop, 5 Froglet.
     var actions: List<Int> = [];
     /// By kind: the mode it pushes, or the kind of the Froglet that follows it.
@@ -142,8 +145,7 @@ export class CompiledGrammar {
 
     init(language: LanguageDeclaration, engineDepth: Int, engineFrames: Int) {
         this.language = language;
-        // Only WorkbenchLexer inserts the virtual indentation tokens.
-        if (language.readsIndentation || !language.modes.containsKey(LanguageDeclaration.defaultMode)) {
+        if (!language.modes.containsKey(LanguageDeclaration.defaultMode)) {
             this.isUsable = false;
             return;
         }
@@ -251,9 +253,14 @@ export class CompiledGrammar {
                 this.targets[kind] = frogletKinds[target];
             }
         }
+        if (language.readsIndentation) {
+            this.indentKind = this.addKind(null, "INDENT", "");
+            this.dedentKind = this.addKind(null, "DEDENT", "");
+        }
         for (kind in 1..this.kindNames.length) {
+            if (this.actions[kind] != 3) { continue; }
             TokenDeclaration opener = this.kindTokens[kind] as TokenDeclaration;
-            if (this.actions[kind] == 3 && opener.until != null) {
+            if (opener.until != null) {
                 this.brackets[kind] = this.bracketRows.length;
                 for (other in 0..this.kindNames.length) {
                     this.bracketRows.add(CompiledGrammar.bracketOf(this.kindTokens[other], opener));

@@ -32,6 +32,9 @@ fun sameToken(grammar: CompiledGrammar, source: SourceText, token: WorkbenchToke
     if (kind == 0) {
         return if (token.kind == WorkbenchTokenKind.EndOfFile) "" else "unexpected EOF";
     }
+    if (kind == grammar.indentKind || kind == grammar.dedentKind) {
+        return if (token.kind == WorkbenchTokenKind.Indentation && start == end) "" else "unexpected indentation marker";
+    }
     if (!grammar.isDeclared(kind)) {
         return if (token.kind == WorkbenchTokenKind.Froglet) "" else "unexpected Froglet hole";
     }
