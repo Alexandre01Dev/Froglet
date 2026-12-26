@@ -129,3 +129,19 @@ For performance comparisons, use the same sources, inputs, compiler options and 
 Measure fresh processes after warm-up, alternate the order and compare medians for elapsed time, cycles,
 instructions and peak memory separately. Include small inputs, values on both sides of each size cutoff and
 overlapping lists. Lower instruction counts alone do not establish a time saving.
+
+### Files available to a virtual example
+
+In `frog examples check`, a folder example can import local Froglet modules
+such as `pond/weather.flet` from `main.flet`. Each directory name must be a
+lowercase module identifier. The runner checks each new directory and nested
+file before opening it, rejects links and pipes there, and copies only `.flet`
+sources. Keep the directory unchanged during the check. A nested `project.pad`
+does not grant permissions. Up to 32 module directories and eight directory
+levels are allowed. The usual 16-file and text limits apply to the entire
+example. Inline `coderun-examples/1` file maps still use simple filenames.
+
+The virtual example gets a fresh empty list from each `std.cli.args()` call.
+`std.cli.eprint` goes to the report's `stderr`, separately from the program
+output matched against `expected.txt`. Neither operation accesses the
+compiler's own command line or terminal.
