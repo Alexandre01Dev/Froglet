@@ -23,6 +23,7 @@
 #  15. A copy of the same frog at another path: reused (the identity is the content, not the path).
 #  16. The runtime (FROG_REPO_ROOT) unchanged: reused; one of its headers changed by a comment: built again.
 #  17-18. build --bytecode twice: the second reused, and equal to a cold build's bytecode.
+# Also copy the first cached program into a new nested output folder.
 # Last line: "N of N checks pass"; exit 1 when a check fails.
 set -u
 usage="usage: BuildCache.sh <native frog> <work folder>"
@@ -85,6 +86,13 @@ build b2.log
 check "a second build with nothing changed is reused" has "$work/b2.log" "(reused)"
 check "a reused build compiles nothing" lacks "$work/b2.log" "compiled in"
 check "the reused program runs" bash -c "'$work/out/prog' | grep -qx 'first: hello frog'"
+new_output() {
+    local other="$work/out/new folder/again/prog"
+    "$frog" build --native --verbose --entry main -o "$other" "$p/main.flet" > "$work/other.log" 2>&1 &&
+        has "$work/other.log" "(reused)" && lacks "$work/other.log" ".copying" &&
+        cmp -s "$work/out/prog" "$other"
+}
+check "a cache hit creates a new output folder before copying" new_output
 
 write_main "second"
 build b3.log

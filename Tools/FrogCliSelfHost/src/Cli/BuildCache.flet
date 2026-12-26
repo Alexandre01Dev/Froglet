@@ -196,8 +196,12 @@ export class BuildCache {
     /// Whether the last build of this slot can stand for this one; when it can, its artifact is copied to `outPath`.
     fun reuse(outPath: String): Bool {
         String? record = this.unchanged();
+        if (record == null) { return false; }
+        // A hit can target a different folder from the build that populated the slot.
+        String? parent = getDirectoryName(outPath);
+        if (parent != null && parent != "" && !fs.exists(parent) && !createFolder(parent)) { return false; }
         // The key is read again after the copy: another build may have taken the slot meanwhile.
-        return record != null && copyFile(this.artifactPath(), outPath, makesSmallProgram(record as String)) && this.unchanged() != null;
+        return copyFile(this.artifactPath(), outPath, makesSmallProgram(record)) && this.unchanged() != null;
     }
 
     /// What the last build of this slot read, when this one would read the same and its artifact stands; else null.
