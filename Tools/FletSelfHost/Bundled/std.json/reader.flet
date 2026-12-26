@@ -100,6 +100,32 @@ fun integerValue(entry: Int): Int {
     return if (entry % 2 == 1) -magnitude else magnitude;
 }
 
+// A fraction or exponent goes through binary64 before truncation. Below 2^53
+// only rounding up to the next integer can change the integer part. Compare
+// the decimal tail to the midpoint, 1 - half the spacing below that integer.
+fun roundedIntegerPart(whole: Int, digits: List<Int>, point: Int, significant: Int): Int {
+    if (point >= significant) { return Int(Float(whole)); }
+    if (whole >= 9007199254740992) {
+        // The spacing is even. A nonzero fraction breaks every tie upwards.
+        Int step = 2;
+        while (whole / step >= 9007199254740992) { step = step * 2; }
+        return (whole + step / 2) / step * step;
+    }
+    Int denominator = 18014398509481984; // 2^54 at the midpoint below 1
+    Int bits = whole;
+    while (bits > 0) { bits = bits / 2; denominator = denominator / 2; }
+    Int remainder = denominator - 1;
+    for (i in point..significant) {
+        remainder = remainder * 10;
+        Int next = remainder / denominator;
+        if (digits[i] != next) { return if (digits[i] > next) whole + 1 else whole; }
+        remainder = remainder % denominator;
+    }
+    // At unit spacing the even neighbor wins; at smaller spacings the
+    // integer is always the even neighbor.
+    return if (remainder == 0 && (denominator > 2 || whole % 2 == 1)) whole + 1 else whole;
+}
+
 class Document {
     var bytes: List<UInt8>;
     var at: Int = 0;
@@ -426,6 +452,46 @@ class Document {
         return if (entry < 0) -entry / CONTAINER_STRIDE else node + 1;
     }
 
+    // Web and JVM cannot convert a numeric String through Float(Any).
+    // Count places relative to the first nonzero digit, then shift by the exponent.
+    fun decimalIntegerPart(start: Int, end: Int): Int {
+        List<Int> digits = [];
+        Int significant = 0;
+        Int point = 0;
+        Bool fraction = false;
+        for (i in start..end) {
+            Int c = this.byte(i);
+            if (c == 46) { fraction = true; continue; }
+            if (c == 69 || c == 101) {
+                Int sign = this.byte(i + 1);
+                Int first = i + (if (sign == 43 || sign == 45) 2 else 1);
+                Int power = 0;
+                for (j in first..end) {
+                    power = power * 10 + (this.byte(j) - 48);
+                    if (power > BYTE_LIMIT + 19) { return 0; }
+                }
+                point += if (sign == 45) -power else power;
+                break;
+            }
+            if (!fraction) { point += 1; }
+            if (digits.length == 0 && c == 48) { point -= 1; continue; }
+            // The longest relevant midpoint is 1 - 2^-54. Beyond 54
+            // significant digits only the presence of a nonzero tail matters.
+            if (digits.length < 54) { digits.add(c - 48); }
+            else if (digits.length == 54 && c != 48) { digits.add(1); }
+            if (c != 48) { significant = digits.length; }
+        }
+        if (significant == 0 || point < 0 || point > 19) { return 0; }
+        // The reference requires a magnitude strictly below 9.2e18 after rounding.
+        Int whole = 0;
+        for (i in 0..point) {
+            if (whole >= 920000000000000000) { return 0; }
+            whole = whole * 10 + (if (i < digits.length) digits[i] else 0);
+        }
+        Int rounded = roundedIntegerPart(whole, digits, point, significant);
+        return if (rounded < 9200000000000000000) rounded else 0;
+    }
+
     fun four(at: Int): Int {
         if (at >= this.offset && at + 4 <= this.limit) {
             Int i = at - this.offset;
@@ -693,15 +759,22 @@ export class Value {
         if (!this.isNumber()) { return 0; }
         Int entry = this.doc.nodes[this.node];
         if (entry >= INLINE_INTEGER) { return integerValue(entry); }
-        String s = this.text();
-        Any number = s;
+        Bool negative = this.kind == 45;
+        Int start = scalarStart(entry) + (if (negative) 1 else 0);
+        Int end = scalarEnd(entry);
         if (scalarFlag(entry)) {
-            Float real = Float(number);
-            return if (real > -9200000000000000000.0 && real < 9200000000000000000.0) Int(real) else 0;
+            Int part = this.doc.decimalIntegerPart(start, end);
+            return if (negative) -part else part;
         }
-        Int whole = Int(number);
-        // Int(String) saturates on overflow.
-        return if (str(whole) == s) whole else 0;
+        // Up to 18 digits are inline. Check the last digit before multiplying;
+        // the magnitude of the most negative Int would overflow a positive Int.
+        if (end - start > 19) { return 0; }
+        Int prefix = 0;
+        for (i in start..(end - 1)) { prefix = prefix * 10 + (this.doc.byte(i) - 48); }
+        Int last = this.doc.byte(end - 1) - 48;
+        Int limit = if (negative) 8 else 7;
+        if (prefix > 922337203685477580 || (prefix == 922337203685477580 && last > limit)) { return 0; }
+        return if (negative) -prefix * 10 - last else prefix * 10 + last;
     }
 
     fun length(): Int {
