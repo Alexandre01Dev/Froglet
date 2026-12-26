@@ -2,6 +2,9 @@
 import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.WorkbenchLexer.{WorkbenchLexer, LexedDocument};
 import Workbench.WorkbenchParser.{WorkbenchParser, CstNode};
+import Workbench.CompiledGrammar.{CompiledGrammar};
+import Workbench.FlatTree.{FlatTree, parseFast};
+import Workbench.FlatDocument.{expandTree};
 import Workbench.WorkbenchBinder.{WorkbenchBinder, WorkbenchBinding};
 import Workbench.DomainChecks.{DomainChecks};
 import Workbench.WorkbenchLowerer.{WorkbenchLowerer, LoweredText};
@@ -11,21 +14,40 @@ import Extensions.FletFreshNames.{FletFreshNames};
 import Text.SourceText.{SourceText};
 import Text.FletSourceMap.{FletSourceMap};
 import Host.FileSystem.{combine, getDirectoryName, getFileNameWithoutExtension, getFullPath};
+import Host.Files.{environmentVariable};
+
+/// Only real source documents opt into the experiment. Template validation and translation
+/// checks retain the independent workbench reader.
+export fun lowerSourceDocument(language: LanguageDeclaration, source: SourceText, names: FletFreshNames? = null, folder: String? = null): LoweredDocument {
+    CompiledGrammar? grammar = null;
+    if (language.dataFormat == null && environmentVariable("FROG_FGRAM_TABLES") == "1") {
+        grammar = CompiledGrammar(language, WorkbenchParser.maximumDepth, WorkbenchParser.maximumFrames);
+    }
+    return lowerDocument(language, source, names, folder, grammar);
+}
 
 /// Lowers a source file of a declared language: lexing, parsing, binding, lowering. Pure: the same declaration and
 /// text give the same document. `names` is the module's allocator of fresh names, when it has one already. `folder` is the
 /// one that the lowered text is compiled in; null for the folder of `generatedPath`.
-export fun lowerDocument(language: LanguageDeclaration, source: SourceText, names: FletFreshNames? = null, folder: String? = null): LoweredDocument {
+export fun lowerDocument(language: LanguageDeclaration, source: SourceText, names: FletFreshNames? = null, folder: String? = null, grammar: CompiledGrammar? = null): LoweredDocument {
     LoweredDocument document = LoweredDocument(language, source);
     String? format = language.dataFormat;
     if (format != null) {
         lowerData(document, format);
         return document;
     }
-    LexedDocument lexed = WorkbenchLexer.lexDocument(language, source, document.diagnostics);
+    LexedDocument lexed = LexedDocument();
+    CstNode? root = null;
+    if (grammar != null && grammar.language == language) {
+        FlatTree? flat = parseFast(grammar, source);
+        if (flat != null) { root = expandTree(flat, lexed); }
+    }
+    if (root == null) {
+        lexed = WorkbenchLexer.lexDocument(language, source, document.diagnostics);
+        root = WorkbenchParser.parseDocument(language, lexed.tokens, document.diagnostics);
+    }
     document.tokens = lexed.tokens;
     document.trivia = lexed.trivia;
-    CstNode? root = WorkbenchParser.parseDocument(language, lexed.tokens, document.diagnostics);
     if (root == null) {
         return document;
     }

@@ -1,0 +1,75 @@
+// Recover the workbench's public tree for binding, checks, source maps and editing.
+// The tables contain no source strings and need no copy of the input while parsing.
+import Workbench.CompiledGrammar.{CompiledGrammar};
+import Workbench.Declaration.{LanguageDeclaration, TokenDeclaration};
+import Workbench.FlatTree.{FlatTree};
+import Workbench.FastLexer.{FastTokens};
+import Workbench.WorkbenchLexer.{LexedDocument, WorkbenchToken, WorkbenchTokenKind};
+import Workbench.WorkbenchParser.{CstNode, CstElement};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+fun token(grammar: CompiledGrammar, text: String, kind: Int, start: Int, end: Int): WorkbenchToken {
+    WorkbenchTokenKind type = WorkbenchTokenKind.Froglet;
+    String? semantic = null;
+    if (kind == 0) {
+        type = WorkbenchTokenKind.EndOfFile;
+    } else if (kind == grammar.indentKind || kind == grammar.dedentKind) {
+        type = WorkbenchTokenKind.Indentation;
+    } else if (grammar.isDeclared(kind)) {
+        type = WorkbenchTokenKind.Declared;
+        semantic = (grammar.kindTokens[kind] as TokenDeclaration).semanticType;
+    }
+    return WorkbenchToken(grammar.kindNames[kind], type, TextSpan.fromBounds(start, end), text.substring(start, end - start), semantic);
+}
+
+/// `lexed` belongs to this attempt only. On deferral, discard it and use the diagnostic reader.
+export fun expandTree(tree: FlatTree, lexed: LexedDocument): CstNode? {
+    CompiledGrammar grammar = tree.grammar;
+    FastTokens fast = tree.tokens;
+    String text = tree.source.toString();
+    for (i in 0..fast.count()) {
+        lexed.tokens.add(token(grammar, text, fast.kinds[i], fast.starts[i], fast.ends[i]));
+    }
+    var at = 0;
+    while (at < fast.trivia.length) {
+        lexed.trivia.add(token(grammar, text, fast.trivia[at], fast.trivia[at + 1], fast.trivia[at + 2]));
+        at += 3;
+    }
+    CstNode root = CstNode(1, tree.rule(tree.root), tree.span(tree.root), [], false);
+    List<CstNode> nodes = [root];
+    List<Int> places = [tree.root];
+    List<Int> children = [];
+    var number = 1;
+    // Bound the expansion of shared subtrees. Each occurrence gets its own parent.
+    var remaining = tree.cells.length * 2;
+    while (places.length > 0) {
+        CstNode owner = nodes.pop();
+        tree.pushChildren(places.pop(), children, true);
+        remaining -= children.length;
+        if (remaining < 0) { return null; }
+        while (children.length > 0) {
+            Int item = children.pop();
+            String name = tree.label(item);
+            String? label = if (name == "") null else name;
+            if (tree.isToken(item)) {
+                Int index = tree.token(item);
+                CstElement child = CstElement(label, null, index);
+                child.word = tree.word(item);
+                if (child.word > 0 && grammar.language.asked.length > 0) {
+                    WorkbenchToken word = lexed.tokens[index];
+                    word.semanticType = grammar.language.asked.get(word.text) ?? word.semanticType;
+                }
+                owner.children.add(child);
+            } else {
+                number += 1;
+                CstNode below = CstNode(number, tree.rule(item), tree.span(item), [], false);
+                below.parent = owner;
+                owner.children.add(CstElement(label, below, -1));
+                nodes.add(below);
+                places.add(item);
+            }
+        }
+    }
+    return root;
+}
