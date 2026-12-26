@@ -180,10 +180,43 @@ Each `Step` preserves the internal `op` and `arg`:
 | `add`, `less`, `return`, `throw` | 0 |
 | `try` | Handler index in opening order |
 
-Version 1 omits region paths and handler intervals. `beginCatch()` and
-`endTry()` are delimiters without their own steps. A backend using only
-these snapshots should reject units containing `try` or `throw` before
-emission. `source()` uses the builder's internal handler table.
+`beginCatch()` and `endTry()` are delimiters without their own steps.
+Use `functionsWithHandlers()` for a fresh verified snapshot with both
+`graph` and `handlers` per function. `handlers[step.arg]` for a `try`
+gives `[start, catchAt)` and `[catchAt, after)` in step indices.
+`start` is the `try` instruction. Normal completion skips the catch.
+
+## Emit bytecode directly
+
+The optional [compiler adapter](../../../../Tools/FletSelfHost/Kernel/GraphBytecode.flet)
+accepts a `Builder`, verifies the unit again and constructs a `BytecodeModule`.
+It does not compile `source()` or take edited snapshots. Use `graphModule(b,
+source, span)` to attribute the unit to one source location. The closed
+module has a `Halt` initializer. Function 0 is `built`; further functions are
+the unit's typed helpers. The adapter does not register a language extension.
+
+The [VM adapter](../../../../Tools/FletSelfHost/Kernel/GraphMachine.flet)
+provides `graphBytes(b)` and `runGraph(b, input, budget)`. The latter
+serializes the module, reads it back and invokes function 0 on a fresh VM.
+The instruction budget defaults to 100,000 and must be between 1 and
+1,000,000. `BuilderBudget` reports exhaustion. No graph operation can call
+a native function, import a module or access the VM's private payload slot.
+The builder program itself runs in its caller's environment.
+
+The VM wraps thrown integers as `FLET4000`. A private module slot preserves
+the original integer across unwinding. Handlers rethrow other VM errors.
+`runGraph` reports an escaping integer as `BuilderThrown` with its decimal
+message and other execution errors as `BuilderExecution` with the VM code.
+The raw module uses the VM's own error codes.
+
+Run this example from the repository root with a self-hosted compiler.
+It assembles the compiler and VM in a fresh directory, copies `builder.flet`
+to `Kernel/Builder.flet`, and checks the loop, nested calls, jumps out of
+`try`, exception handling, integer overflow and instruction limits:
+
+```sh
+bash Tools/FletSelfHost/tests/kernel_graph.sh /absolute/path/to/frog "$TMPDIR"
+```
 
 ## Instruction and verification rules
 

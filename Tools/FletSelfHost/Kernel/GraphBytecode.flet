@@ -1,0 +1,177 @@
+// Optional compiler adapter. Assemble Kernel/Builder.flet from the public library
+// beside this file. The only input is a builder, never a caller-supplied graph.
+import Kernel.Builder.{Builder, Graph, FunctionGraph, HandlerRange, Step};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
+import Bytecode.Instruction.{Instruction};
+import Bytecode.OpCode.{OpCode};
+import Runtime.FletValue.{FletValue};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+fun typeName(kind: String): String {
+    if (kind == "I") { return "Int"; }
+    if (kind == "B") { return "Bool"; }
+    throw Error("BuilderType", "Unsupported graph type.");
+}
+
+// A label can only target the current region or an ancestor. Count handlers
+// removed by the transfer, including a return from inside a protected body.
+fun exits(handlers: List<HandlerRange>, at: Int, dest: Int): Int {
+    var count = 0;
+    for (h in handlers) {
+        if (at > h.start && at < h.catchAt && (dest <= h.start || dest >= h.catchAt)) { count += 1; }
+    }
+    return count;
+}
+
+class Writer {
+    var code: List<Instruction> = [];
+    var constants: List<FletValue> = [];
+    var functions: List<FletFunction> = [];
+    var globals: List<String> = [];
+    var span: TextSpan;
+
+    init(span: TextSpan) {
+        this.span = span;
+        // No module initializer, builtins or external calls.
+        this.emitOp(OpCode.Halt);
+    }
+
+    fun emitOp(op: OpCode, first: Int = 0, second: Int = 0) {
+        this.code.add(Instruction(op, first, second, this.span, 0));
+    }
+
+    fun literal(value: FletValue) {
+        this.emitOp(OpCode.LoadConstant, this.constants.length);
+        this.constants.add(value);
+    }
+
+    fun leave(count: Int) {
+        for (i in 0..count) { this.emitOp(OpCode.LeaveTry); }
+    }
+
+    fun handler() {
+        // Only a graph's explicit integer Throw can produce FLET4000 here.
+        // Propagate VM errors unchanged. A graph cannot access the payload slot.
+        this.emitOp(OpCode.GetNativeProperty, this.constants.length);
+        this.constants.add(FletValue.fromString("code"));
+        this.literal(FletValue.fromString("FLET4000"));
+        this.emitOp(OpCode.NotEqual);
+        this.emitOp(OpCode.JumpIfFalse, this.code.length + 2);
+        this.emitOp(OpCode.Throw, 1);
+        this.emitOp(OpCode.LeaveCatch);
+        this.emitOp(OpCode.LoadGlobal, 0);
+    }
+
+    fun write(graphs: List<FunctionGraph>, index: Int) {
+        Graph graph = graphs[index].graph;
+        List<HandlerRange> handlers = graphs[index].handlers;
+        Int count = graph.parameters.length;
+        List<FletParameterInfo> parameters = [];
+        Map<Int, String> types = {};
+        for (i in 0..count) {
+            String kind = typeName(graph.parameters.substring(i, 1));
+            parameters.add(FletParameterInfo("arg${i}", kind, false));
+            types[i] = kind;
+        }
+        String name = if (index == 0) "built" else "helper${index}";
+        FletFunction fn = FletFunction(name, this.code.length, parameters, count + graph.locals.length, typeName(graph.result));
+        fn.localTypeNames = types;
+        this.functions.add(fn);
+        for (i in 0..graph.locals.length) {
+            types[count + i] = typeName(graph.locals[i]);
+            this.literal(if (graph.locals[i] == "I") FletValue.fromInteger(0) else FletValue.fromBoolean(false));
+            this.emitOp(OpCode.StoreLocal, count + i);
+        }
+        // Only EnterTry points at the catch prologue. A label at the first
+        // step of a catch must skip it when reached by a back edge.
+        List<Int> addresses = [];
+        List<Int> branches = [];
+        List<Int> entries = [];
+        for (pc in 0..graph.steps.length) {
+            for (h in handlers) {
+                if (pc == h.catchAt) {
+                    Int site = entries[graph.steps[h.start].arg];
+                    this.code[site].operand = this.code.length;
+                    this.handler();
+                }
+            }
+            addresses.add(this.code.length);
+            Step step = graph.steps[pc];
+            String op = step.op;
+            Int arg = step.arg;
+            if (op == "try") {
+                if (this.globals.length == 0) { this.globals.add("payload"); }
+                entries.add(this.code.length);
+                this.emitOp(OpCode.EnterTry, -1, this.constants.length);
+                this.constants.add(FletValue.fromString("Error"));
+            } else if (op == "throw") {
+                if (this.globals.length == 0) { this.globals.add("payload"); }
+                this.emitOp(OpCode.Duplicate);
+                this.emitOp(OpCode.StoreGlobal, 0);
+                this.emitOp(OpCode.Throw);
+                continue;
+            } else if (op == "integer") { this.literal(FletValue.fromInteger(arg)); }
+            else if (op == "boolean") { this.literal(FletValue.fromBoolean(arg != 0)); }
+            else if (op == "input") { this.emitOp(OpCode.LoadLocal, arg); }
+            else if (op == "load") { this.emitOp(OpCode.LoadLocal, count + arg); }
+            else if (op == "store") { this.emitOp(OpCode.StoreLocal, count + arg); }
+            else if (op == "add") { this.emitOp(OpCode.Add); }
+            else if (op == "less") { this.emitOp(OpCode.Less); }
+            else if (op == "call") { this.emitOp(OpCode.CallFlet, arg, graphs[arg].graph.parameters.length); }
+            else if (op == "return") {
+                this.leave(exits(handlers, pc, -1));
+                this.emitOp(OpCode.Return);
+                continue;
+            }
+            else if (op == "jump" || op == "branch") {
+                Int dest = graph.targets[arg];
+                Int countOut = exits(handlers, pc, dest);
+                if (op == "branch" && countOut > 0) {
+                    // True continues in the try. Only false removes handlers.
+                    this.emitOp(OpCode.Not);
+                    this.emitOp(OpCode.JumpIfFalse, this.code.length + countOut + 2);
+                }
+                this.leave(countOut);
+                branches.add(this.code.length);
+                this.emitOp(if (op == "jump" || countOut > 0) OpCode.Jump else OpCode.JumpIfFalse, dest);
+                if (op == "jump") { continue; }
+            } else if (op != "mark") {
+                throw Error("BuilderBytecode", "Unsupported instruction '${op}' in ${name}.");
+            }
+            // Normal completion can skip several nested catches at once.
+            Int next = pc + 1;
+            Int i = handlers.length;
+            while (i > 0) {
+                i -= 1;
+                if (next == handlers[i].catchAt) {
+                    this.emitOp(OpCode.LeaveTry);
+                    next = handlers[i].after;
+                }
+            }
+            if (next != pc + 1) {
+                branches.add(this.code.length);
+                this.emitOp(OpCode.Jump, next);
+            }
+        }
+        for (site in branches) {
+            Int dest = this.code[site].operand;
+            if (dest < 0 || dest >= addresses.length || addresses[dest] >= this.code.length) {
+                throw Error("BuilderLabel", "A jump must land inside its function.");
+            }
+            this.code[site].operand = addresses[dest];
+        }
+    }
+}
+
+/// Create a closed bytecode module from a freshly verified unit. Entry function 0 takes one Int.
+export fun graphModule(builder: Builder, source: SourceText, span: TextSpan): BytecodeModule {
+    if (span.start < 0 || span.length < 0 || span.start > source.length() || span.length > source.length() - span.start) {
+        throw Error("BuilderSpan", "Expected a span inside the source.");
+    }
+    List<FunctionGraph> graphs = builder.functionsWithHandlers();
+    Writer writer = Writer(span);
+    for (i in 0..graphs.length) { writer.write(graphs, i); }
+    return BytecodeModule([source], writer.constants, writer.code, writer.globals, [], writer.functions, [], [], [], [], null, null);
+}

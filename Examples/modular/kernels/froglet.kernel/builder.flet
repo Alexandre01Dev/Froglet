@@ -15,6 +15,10 @@ export record Graph {
     parameters: String, result: String, locals: List<String>, targets: List<Int>, steps: List<Step>
 }
 
+/// Half-open ranges in step indices: [start, catchAt) and [catchAt, after).
+export record HandlerRange { start: Int, catchAt: Int, after: Int }
+export record FunctionGraph { graph: Graph, handlers: List<HandlerRange> }
+
 record Instruction { op: String, arg: Int, region: String }
 
 // Half-open intervals: [start, catchAt) and [catchAt, after). Only the first
@@ -252,6 +256,20 @@ export class Builder {
             snapshots.add(Graph(parameters: fn.parameters, result: fn.resultKind, locals: kinds, targets: targets, steps: steps));
         }
         return snapshots;
+    }
+
+    /// Include handler ranges for backends that emit exceptional control flow.
+    fun functionsWithHandlers(): List<FunctionGraph> {
+        List<Graph> snapshots = this.graphs();
+        List<FunctionGraph> unit = [];
+        for (i in 0..snapshots.length) {
+            List<HandlerRange> ranges = [];
+            for (block in this.functions[i].handlers) {
+                ranges.add(HandlerRange(start: block.start, catchAt: block.catchAt, after: block.after));
+            }
+            unit.add(FunctionGraph(graph: snapshots[i], handlers: ranges));
+        }
+        return unit;
     }
 
     /// Verify again and produce a complete Froglet module: `print(b.source());`.
