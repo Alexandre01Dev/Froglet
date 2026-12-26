@@ -20,7 +20,7 @@ import Syntax.SyntaxNodes.{MatchArmSyntax, MatchExpressionSyntax, MatchStatement
 import Syntax.SyntaxNodes.{ContextualMemberAccessExpressionSyntax, RecordWithExpressionSyntax, NewtypeDeclarationSyntax, ChildBlockSyntax, UsingStatementSyntax, ForeignImportDeclarationSyntax};
 import Syntax.SyntaxNodes.{WhenPlatformArmSyntax, WhenPlatformExpressionSyntax, WhenPlatformStatementSyntax, EventContractDeclarationSyntax, EventDeclarationSyntax, EmitStatementSyntax, AnnotationStatementSyntax, AnnotationArgumentSyntax};
 import Syntax.SyntaxNodes.{ExternBlockSyntax, ExternConstantDeclarationSyntax, ExternHandleDeclarationSyntax};
-import Workbench.CompiledGrammar.{CompiledGrammar};
+import Workbench.CompiledGrammar.{CompiledGrammar, cellPlace, cellRule, markToken, linkRule, skipRule};
 import Workbench.Declaration.{LanguageDeclaration, OperatorDeclaration, OperatorFixity};
 import Workbench.FastLexer.{FastTokens};
 import Workbench.FlatTree.{FlatTree, parseFast};
@@ -127,16 +127,25 @@ class Builder {
     /// of left-associative operators consumes no recursive calls.
     fun build(): CompilationUnitSyntax? {
         List<Int> pending = [this.tree.root];
-        List<Int> bases = [];
+        List<Int> cells = this.tree.cells;
+        List<String> actions = this.syntax.actions;
         var header = false;
         List<Bool> contexts = [];
         while (pending.length > 0) {
-            var item = pending.pop();
+            Int item = pending.pop();
             if (item > 0) {
-                var action = this.syntax.actions[this.tree.ruleNumber(item)];
+                // A reference carries its own label, but the builder only needs the
+                // target's rule and token range. Resolve the reference once on entry.
+                Int number = cells[item - 1] / cellRule % cellRule;
+                if (number == linkRule) {
+                    item = cells[item - 2];
+                    number = cells[item - 1] / cellRule % cellRule;
+                }
+                String action = actions[number];
+                Int mark = cells[item - 2];
                 if (action != "") {
                     if (action == "Extern") {
-                        var start = this.tree.firstToken(item);
+                        var start = mark / markToken;
                         this.externStarts.add(start);
                         this.libraries.add(this.token(start + 1));
                     } else if (action == "Header" || action == "Resource" || action == "StringHole") {
@@ -146,15 +155,29 @@ class Builder {
                     } else if (header && action == "CallWithChildren") {
                         return null;
                     }
+                    pending.add(this.nodes.length);
                     pending.add(-item);
-                    bases.add(this.nodes.length);
                 }
-                this.tree.pushChildren(item, pending, false);
+                // Token leaves have no builder action. A wrapper with just one
+                // child needs no stack entry for the wrapper itself.
+                Int begin = mark % markToken;
+                var cursor = item - 2;
+                while (cursor > begin) {
+                    Int cell = cells[cursor - 1];
+                    if (cell < 0) {
+                        cursor -= 1;
+                    } else {
+                        Int child = cell / cellRule % cellRule;
+                        if (child != skipRule) { pending.add(cursor); }
+                        cursor = if (child == linkRule) cursor - 2 else cells[cursor - 2] % markToken;
+                    }
+                }
                 continue;
             }
             var element = -item;
-            var rule = this.syntax.actions[this.tree.ruleNumber(element)];
-            var base = bases.pop();
+            Int tail = cells[element - 1];
+            var rule = actions[tail / cellRule % cellRule];
+            var base = pending.pop();
             if (rule == "Header" || rule == "StringHole") {
                 header = contexts.pop();
                 continue;
@@ -163,8 +186,8 @@ class Builder {
                 header = contexts.pop();
                 rule = "Variable";
             }
-            var first = this.tree.firstToken(element);
-            var end = this.tree.endToken(element);
+            Int first = cells[element - 2] / markToken;
+            Int end = tail / cellPlace;
             if (rule == "ModuleItem") {
                 // Module-only markers sit outside any export around the declaration.
                 if (this.compute != null) {
