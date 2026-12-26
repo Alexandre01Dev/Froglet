@@ -69,6 +69,10 @@ export fun readAllText(path: String): FileText? {
     return FileText(text, codes);
 }
 
+export fun readManifestInput(path: String): String? {
+    return readAllText(path)?.text;
+}
+
 /// Writes `text` to `path` as UTF-8 without a byte order mark; false when the file cannot be written.
 export fun writeAllText(path: String, text: String): Bool {
     Pointer? stream = fopen(path, "wb");

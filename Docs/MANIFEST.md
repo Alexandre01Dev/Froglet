@@ -19,10 +19,9 @@ project ecs {
 
 ## 1. Principles
 
-1. **Data only.** The block holds literals (strings, numbers, booleans, names), lists of literals and nested blocks.
-   There are no expressions, operators, calls, references, string interpolation (`"${…}"`) or anything that runs:
-   reading a package's manifest — on the registry, in `frog install`, in the editor — never executes its code. A
-   construct that is not data is a syntax error (`FLET1522`), not an extension point.
+1. **Static package settings.** The block holds literals (strings, numbers, booleans, names), lists of literals and nested
+   blocks. The self-hosted CLI also supports a bounded choice of the project's startup file (§2.1). Dependencies,
+   capabilities and installation settings stay literal. Reading a manifest never runs arbitrary package code.
 2. **Froglet's tokens.** The file is read by the Froglet lexer (`Froglet.Lexing.Lexer`): the same strings and
    escapes, the same `//` and `/* */` comments, the same numbers. Every node keeps its exact span, so a diagnostic
    points at the value that is wrong, not at the whole line.
@@ -73,6 +72,45 @@ WORD       = an identifier or a keyword token of the Froglet lexer, or a NUMBER 
 **Limits** (a manifest is untrusted input on the registry; failing closed, `FLET1525`): 1 MiB of text, blocks nested
 8 deep, 10 000 entries, 4 096 elements in a list, 64 KiB in a string. The lexer's own errors (`FLET1001`–`FLET1007`)
 are reported as they are.
+
+### 2.1 Startup expressions (self-hosted CLI)
+
+```text
+project choices {
+    include std
+    include ".env" using interop.env as env
+    include "build.json" using interop.json as build
+    const mode = env.MODE ?? "dev"
+    startup = if (mode == "prod") build.release else build.dev
+}
+```
+
+With `{"dev":"dev.flet","release":"release.flet"}` in `build.json` and `MODE=prod`
+in `.env`, `FROG_PAD_ROOT="$PWD" frog run` starts `release.flet`. A missing `MODE`
+selects `dev.flet`. The input file itself must exist. No `.env` is read implicitly.
+The [working example](../Examples/modular/manifest) moves the decision into a function
+using `include "policy.flet" as policy` and `startup = policy.entry(mode, build.dev, build.release)`.
+
+Bindings are local to the top level of a `project` block, declared before use. Values
+include strings, booleans, `null` and properties of objects. `==` and `!=` compare scalar
+kinds and spellings; `??` evaluates its right side only for null or a missing key.
+`if (condition) yes else no` requires a Boolean and evaluates one arm. Parentheses
+group expressions. `startup` must select a relative `.flet` path. Environment values
+may select a branch; they cannot supply the path directly, even through a function.
+Use public configuration: decisions and the selected filename may be observable.
+
+An imported policy contains only `export fun` declarations, each taking up to 16
+distinct `String` parameters and returning a `String` with a single `return` expression.
+The expression reader handles this subset directly. Policies have no calls, loops,
+global variables, filesystem or process access. Limits per manifest: 16 input bindings,
+128 names, 32 levels of expression nesting and 8,192 expression and policy token steps.
+Data readers reject duplicate keys. Input errors use `FLET1522` without quoting data.
+
+File inputs require the host to set `FROG_PAD_ROOT` to the particular trusted project
+directory. Review files and links first: the path check rejects absolute paths and
+parent segments, and the filesystem follows links. The 65,536-character limit is
+checked after reading each file. The CLI disables build-record reuse for these reads
+to avoid storing raw inputs. Syntax-only edits in `frog config` need no file grant.
 
 ## 3. Where every setting goes
 

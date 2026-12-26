@@ -109,15 +109,15 @@ export class FletProjectManifestLoader {
         return FletProjectManifestLoader.parse(SourceText.fromCodes(file.text, file.codes, path), tolerant);
     }
 
-    static fun parse(source: SourceText, tolerant: Bool): FletProjectManifestResult {
-        return FletProjectManifestLoader(source, tolerant).load();
+    static fun parse(source: SourceText, tolerant: Bool, evaluate: Bool = true): FletProjectManifestResult {
+        return FletProjectManifestLoader(source, tolerant).load(evaluate);
     }
 
-    fun load(): FletProjectManifestResult {
+    fun load(evaluate: Bool = true): FletProjectManifestResult {
         // A manifest of blanks and comments only says nothing: an empty block, not the line format.
         if (!FletManifestSyntax.isEmpty(this.source)) {
             if (FletManifestSyntax.isBlock(this.source)) {
-                for (entry in FletManifestSyntax.lower(this.source, this.diagnostics)) {
+                for (entry in FletManifestSyntax.lower(this.source, this.diagnostics, evaluate)) {
                     this.apply(entry);
                 }
             } else {
