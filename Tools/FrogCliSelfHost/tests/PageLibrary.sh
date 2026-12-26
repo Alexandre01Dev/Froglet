@@ -80,16 +80,23 @@ rm site/public; mv elsewhere site/public
 check "App does not cross to C, start does" site/dist/.lily/froglet/app.h \
     eval 'grep -q "app_start(app_runtime" site/dist/.lily/froglet/app.h && ! grep -q "app_App" site/dist/.lily/froglet/app.h'
 cp "$page" first.html
+touch -t 202001010000 "$page" site/dist/app.css
+touch -t 202001010001 generated-stamp
 ( cd site && "$frog" build --lib ui/app.fletx --shared ) > site.txt 2>&1
 check "built again, the page is the same" "$page" cmp first.html "$page"
-cp written.html "$page"
+check "unchanged generated pages and sheets keep their timestamps" site.txt \
+    eval '[ "$page" -ot generated-stamp ] && [ site/dist/app.css -ot generated-stamp ]'
+sed 's/Written by hand/Written by hand · café 🐸/' written.html > unicode.html
+cp unicode.html "$page"
 ( cd site && "$frog" build --lib ui/app.fletx --shared ) > site.txt 2>&1
 sed '/^<!--fletx-templates-->$/,/^<!--\/fletx-templates-->$/d' "$page" > kept.html
 check "a page someone wrote gets the templates before its script, and keeps its text" "$page" \
-    eval 'cmp written.html kept.html && grep -B1 "application/froglet" $page | grep -q "/fletx-templates"'
+    eval 'cmp unicode.html kept.html && grep -B1 "application/froglet" $page | grep -q "/fletx-templates"'
 cp "$page" merged.html
+touch -t 202001010000 "$page"
 ( cd site && "$frog" build --lib ui/app.fletx --shared ) > site.txt 2>&1
 check "and once, however often it is built" "$page" cmp merged.html "$page"
+check "unchanged custom pages keep their timestamps" site.txt test "$page" -ot generated-stamp
 ( cd site && "$frog" build --lib ui/other.fletx --shared ) > other.txt 2>&1
 check "other.native.fletx is built for other.fletx, whose page it is" other.txt \
     eval 'grep -q Natively site/dist/other.html && ! grep -q Another site/dist/other.html && grep -q "src=\"other.fletx\"" site/dist/other.html'

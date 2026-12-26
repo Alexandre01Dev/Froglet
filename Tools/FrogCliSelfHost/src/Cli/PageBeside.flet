@@ -4,7 +4,7 @@
 // folder (`site = ...`), else beside the application. A page someone wrote keeps its text and gets the templates only.
 include std.fs as fs;
 include std.process as process;
-import Host.Files.{readAllText, writeAllText, createFolder, listDir, FileText};
+import Host.Files.{readAllText, readTextAlone, writeAllText, createFolder, listDir, FileText};
 import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, getFileName, getFileNameWithoutExtension, combine, lastIndexOf};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, CompilationUnitSyntax, ParameterSyntax};
@@ -233,8 +233,8 @@ fun withTemplates(html: String, templates: Map<String, String>): String {
 
 /// `text` written at `path` when it is not there already; false when it cannot be.
 fun writeChanged(path: String, text: String): Bool {
-    FileText? there = readAllText(path);
-    return (there != null && (there as FileText).text == text) || writeAllText(path, text);
+    String? there = readTextAlone(path);
+    return (there != null && there == text) || writeAllText(path, text);
 }
 
 fun sameBytes(a: List<UInt8>, b: List<UInt8>): Bool {
@@ -391,10 +391,10 @@ export fun writePageBeside(place: PagePlace, mod: BytecodeModule, quiet: Bool): 
     }
     Map<String, String> templates = templatesOfModule(mod);
     String page = place.page;
-    FileText? existing = readAllText(page);
-    String text = if (existing == null) "" else (existing as FileText).text;
+    String? existing = readTextAlone(page);
+    String text = existing ?? "";
     String html = if (existing == null || text.startsWith(generatedMark())) generatedPage(place, templates) else withTemplates(text, templates);
-    if (!writeChanged(page, html)) { return "cannot write ${page}."; }
+    if ((existing == null || text != html) && !writeAllText(page, html)) { return "cannot write ${page}."; }
     if (!quiet) { print("  ${page}, the page, with ${templates.length} ${if (templates.length == 1) "template" else "templates"}"); }
     return null;
 }

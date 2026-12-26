@@ -1,5 +1,5 @@
 // Pure Froglet `frog` CLI command implementations.
-import Host.Files.{readAllText, readAllBytes, writeAllText, writeAllBytes, createFolder, listDir, environmentVariable, FileText, withManifestInputs};
+import Host.Files.{readAllText, readTextAlone, readAllBytes, writeAllText, writeAllBytes, createFolder, listDir, environmentVariable, FileText, withManifestInputs};
 import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, getFileName, getFileNameWithoutExtension, getExtension, combine, currentDirectory};
 import Host.Numbers.{tryParseInt};
 import Text.SourceText.{SourceText};
@@ -446,8 +446,8 @@ fun isScreenFolder(dir: String): Bool {
             return true;
         }
         if (entry.toLower().endsWith(".html")) {
-            FileText? page = readAllText(combine(dir, entry));
-            if (page != null && frogletScripts((page as FileText).text).length > 0) {
+            String? page = readTextAlone(combine(dir, entry));
+            if (page != null && frogletScripts(page as String).length > 0) {
                 return true;
             }
         }
@@ -507,9 +507,9 @@ fun compileEntry(entryPath: String, args: CliArguments, reported: Map<String, Bo
         if (again != null) {
             compiled = again as CompiledSource;
             compiled.diagnostics = withoutRepeats(compiled.diagnostics);
-            FileText? repaired = readAllText(entryPath);
+            String? repaired = readTextAlone(entryPath);
             if (repaired != null) {
-                entryText = (repaired as FileText).text;
+                entryText = repaired as String;
             }
         }
         if (reported != null) {
@@ -804,8 +804,8 @@ fun applicationsUnder(folder: String, relative: String, outDir: String, found: L
             continue;
         }
         if (lower.endsWith(".html") || lower.endsWith(".htm")) {
-            FileText? html = readAllText(path);
-            if (html == null || !isGeneratedPage((html as FileText).text)) {
+            String? html = readTextAlone(path);
+            if (html == null || !isGeneratedPage(html as String)) {
                 site.pages.add(inner);
             }
             continue;
@@ -817,8 +817,8 @@ fun applicationsUnder(folder: String, relative: String, outDir: String, found: L
         if (entry.substring(0, entry.length - 6).contains(".")) {
             continue;
         }
-        FileText? page = readAllText(combine(here, entry.substring(0, entry.length - 6) + ".html"));
-        if (page != null && !isGeneratedPage((page as FileText).text)) {
+        String? page = readTextAlone(combine(here, entry.substring(0, entry.length - 6) + ".html"));
+        if (page != null && !isGeneratedPage(page as String)) {
             continue;
         }
         if (isApplicationFile(path)) {
@@ -888,8 +888,7 @@ fun buildScreens(args: CliArguments, input: String): Int {
         for (relative in site.pages) {
             String pagePath = combine(input, relative);
             String pageFolder = getDirectoryName(pagePath) ?? input;
-            FileText? read = readAllText(pagePath);
-            String text = if (read == null) "" else (read as FileText).text;
+            String text = readTextAlone(pagePath) ?? "";
             List<FrogletScript> scripts = frogletScripts(text);
             List<Int> logic = [];
             for (script in scripts) {
