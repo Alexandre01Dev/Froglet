@@ -57,6 +57,12 @@ emitter relies on are checked by `_Static_assert`s in `fletllvm-full-rt.c`.
   checks on the other branch. Captures, addressable locals, conversions and dynamic return checks prevent
   this shortcut. The analysis uses the same facts in a whole module and in each compilation worker.
 
+- A recursive function such as `return if (p == null) 0 else p.weight + sum(p.left) + sum(p.right);`
+  can use the literal result directly for a null child. The caller keeps the root alive. When the only calls
+  are to the same reader and no field can be changed during the traversal, each call borrows its child
+  without adjusting its reference count. Shared children are still visited once per edge. Integer overflow
+  and errors from non-null calls follow the ordinary error paths.
+
 - An integer function starting with `if (n < k) { return n; }` and returning
   `f(n - a) + f(n - b)` can use a loop. The comparison can also be `<=`, the
   first return can be an integer constant, and the final operator can also
