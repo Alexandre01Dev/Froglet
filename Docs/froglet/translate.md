@@ -135,19 +135,40 @@ keeps its comment above the entire command, including March's `do`:
     do put n minus 1 into n
 ```
 
-Frog attaches consecutive comments to the following statement. It copies a comment
-verbatim when the target accepts that spelling. For line comments with a literal
-`#`, `//`, `--` or `;` followed by `[^\r\n]*` or `[^\n]*`, it can also change the
-marker. The source map links the new marker to the original one and maps the copied
-body character by character. The writer uses the target indentation and LF line
-breaks. Re-reading must recover every comment at its expected span on the same
-operation, even if a competing skip rule would produce identical Froglet.
+Frog attaches consecutive comments to the following statement. Comments on separate
+lines after the last token stay at the end of the file, in order. For example, try
+this in `Examples/modular/countdown`:
+
+```sh
+printf 'show 42;\n# Answer checked\n# End' > final.count
+frog translate final.count --to march.fgram
+```
+
+```text
+say 42
+// Answer checked
+// End
+```
+
+The writer puts these comments at column one, after any closing keywords or braces.
+In an indentation-based source, use column one when the file ends inside a block.
+An indented comment there could belong to the block, since a comment alone does
+not trigger a `DEDENT`.
+
+Frog copies a comment verbatim when the target accepts that spelling. For line
+comments with a literal `#`, `//`, `--` or `;` followed by `[^\r\n]*` or `[^\n]*`,
+it can also change the marker. The source map links the new marker to the original
+one and maps the copied body character by character. A generated line break before
+a final comment maps to that comment. The writer uses the target indentation and
+LF line breaks.
+Re-reading must recover every comment at its expected span on the same operation
+or at the end of the file, even if a competing skip rule would produce identical Froglet.
 
 Use `as comment` on both skipped tokens. The target needs a comment token in its
-default mode and must skip newlines. A comment after code on the same line, inside
-an expression or at the end of the file has no supported attachment. Frog refuses
-these cases, skipped non-whitespace text without a comment declaration and comments
-it cannot represent. Both text and `--map` remain empty on failure.
+default mode and must skip newlines. Frog refuses comments after code on the same
+line, inside an expression, just before a closing brace or in a file with no code.
+It also refuses skipped non-whitespace text without a comment declaration and
+comments it cannot represent. Both text and `--map` remain empty on failure.
 
 ## Translate function definitions and calls
 
