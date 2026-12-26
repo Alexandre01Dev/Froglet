@@ -500,12 +500,37 @@ fun checkDirect(root: String, cases: String, report: Report) {
     checkCall(cases, "\"var x = 1;\"", "literal declaration template", false, report);
     checkCall(cases, "core.module(core.function(\"say\", parameters: core.parameter(\"a\", core.Int), parameters: core.parameter(\"b\", core.Int, 1), body: core.print(\"a\"), body: core.return()), core.evaluate(core.call(\"say\", core.named(\"b\", 3), core.named(\"a\", 2))))", "optional and named arguments", true, report);
     checkCall(cases, "core.module(core.print(core.call(\"await\", 1)))", "contextual await call", false, report);
+    checkCall(cases, "core.module(core.record(\"Empty\"), core.enum(\"Nothing\"), core.print(core.new(core.typeNamed(\"Empty\"))))",
+        "empty type bodies and constructor", true, report);
+    checkCall(cases, "core.module(core.record(\"Data\", core.field(\"ratio\", core.Float), " +
+        "core.field(\"items\", core.nullable(core.Map(core.String, core.List(core.nullable(core.Any)))))), " +
+        "core.enum(\"State\", core.variant(\"Done\", core.Result(core.Set(core.Int), core.String))), " +
+        "core.function(\"reset\", result: core.Void, body: core.return()))", "nested type arguments and nullable suffixes", true, report);
+    checkCall(cases, "core.module(core.variable(\"m\", value: core.new(core.Map(core.String, core.List(core.Int)))), " +
+        "core.print(core.member(\"m\", \"length\")))", "generic constructor", true, report);
+    // Both render as `x: Int`. A field value cannot stand in for a field declaration.
+    checkCall(cases, "core.module(core.record(\"R\", core.fieldValue(\"x\", \"Int\")))",
+        "record update in a declaration", false, report);
     for (call in ["core.variable(\"if\", value: 1)", "core.variable(\"x\")", "core.assign(\"a.b\", 1)",
                   "core.assign(core.index(\"a\", 0), 1)", "core.assign(\"while\", 1)", "core.print(\"9lives\")",
-                  "core.variable(\"x\", core.String, 1)", "core.print(\"true\")", "core.print(\"a + b\")",
+                  "core.variable(\"x\", core.Function(result: core.Int))", "core.print(\"true\")", "core.print(\"a + b\")",
+                  "core.record(\"if\")", "core.record(\"R\", core.field(\"on\", core.Int))", "core.record(\"R\", core.field(\"x\", \"Int\"))",
+                  "core.enum(\"E\", core.variant(\"return\"))", "core.record(\"R\", core.variant(\"X\"))",
+                  "core.enum(\"E\", core.field(\"x\", core.Int))", "core.variable(\"x\", core.typeNamed(\"A.B\"))",
+                  "core.variable(\"x\", core.nullable(core.nullable(core.Int)))", "core.print(core.new(core.nullable(core.Int)))",
+                  "core.print(core.new(core.typeNamed(\"await\"), 1))", "core.print(core.makeVariant(\"E\", \"if\"))",
+                  "core.print(core.copyWith(\"move\", core.fieldValue(\"x\", 1)))", "core.print(core.member(\"p\", \"x.y\"))",
+                  "core.print(core.copyWith(\"p\", core.field(\"x\", core.Int)))", "core.assign(core.member(\"p\", \"x\"), 1)",
                   "core.print(core.number(\"x\"))", "core.loop(core.true, core.print(core.text(\"x\")))"]) {
         checkCall(cases, "core.module(" + call + ")", call, false, report);
     }
+    String shapes = cases + "/types";
+    GrammarFile grammar = localGrammar(shapes, "shapes.fgram", [".shapes"]);
+    String filePath = shapes + "/example.shapes";
+    LoweredDocument shapesDoc = lowerDocument(grammar.language as LanguageDeclaration, SourceText.from(readFile(filePath), filePath));
+    compareTree("record and enum captures", shapesDoc, report);
+    SourceText modified = SourceText.from((shapesDoc.froglet ?? "").replace("At(Point)", "At(Other)"), filePath);
+    report.check("changed payload of equal length", "true", str(coreSyntax(shapesDoc, modified) == null));
     String examples = root + "/Examples/modular/";
     for (sample in ["translate sums example.sums", "translate words example.words", "grammar-doc tally answer.tally",
                     "division integer integer/example.calc", "division decimal decimal/example.calc",

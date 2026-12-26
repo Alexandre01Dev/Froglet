@@ -8,14 +8,24 @@ work=${2:-$(mktemp -d)}
 mkdir -p "$work"
 work=$(cd "$work" && pwd -P)
 examples="$root/Examples/modular"
-for path in translate/example.sums translate/example.words grammar-doc/answer.tally countdown/example.count \
-            functions/example.scale division/{integer,decimal,symbolic}/example.calc; do
+types="$root/Tools/FletSelfHost/tests/grammar_pieces/types"
+compare_bytecode() {
+    local path=$1
     for mode in 0 1; do
-        FROG_CORE_TREE=$mode "$frog" build --bytecode --no-cache -o "$work/$mode.fletbc" "$examples/$path" > /dev/null
+        FROG_CORE_TREE=$mode "$frog" build --bytecode --no-cache -o "$work/$mode.fletbc" "$path" > /dev/null
     done
     cmp "$work/0.fletbc" "$work/1.fletbc"
-    echo "ok   $path: identical bytecode"
+    echo "ok   ${path#"$root"/}: identical bytecode"
+}
+for path in translate/example.sums translate/example.words grammar-doc/answer.tally countdown/example.count \
+            functions/example.scale division/{integer,decimal,symbolic}/example.calc; do
+    compare_bytecode "$examples/$path"
 done
+compare_bytecode "$types/example.shapes"
+FROG_CORE_TREE=1 "$frog" build --target web --no-cache -o "$work/shapes" "$types/example.shapes" > /dev/null
+node "$root/Tools/FletSelfHost/tests/shortcuts_web.mjs" "$work/shapes/shapes.js" > "$work/shapes.txt"
+diff -u <(printf '3\n4\n') "$work/shapes.txt"
+echo "ok   shapes: record fields and enum construction"
 FROG_CORE_TREE=1 "$frog" build --target web --no-cache -o "$work/web" "$examples/countdown/example.count" > /dev/null
 node "$root/Tools/FletSelfHost/tests/shortcuts_web.mjs" "$work/web/countdown.js" > "$work/countdown.txt"
 diff -u <(printf '12\n9\n21\n') "$work/countdown.txt"
@@ -45,3 +55,8 @@ mkdir -p "$work/countdown"
 cp "$examples/countdown/"{project.pad,count.fgram} "$work/countdown/"
 check_error "$work/countdown/bad.count" 'let n = 1; while n > 0 { set n = missing; }'
 check_error "$work/countdown/bad.count" 'let return = 1;'
+mkdir -p "$work/types"
+cp "$types"/{project.pad,shapes.fgram} "$work/types/"
+check_error "$work/types/bad.shapes" 'point Point x y make p Point x 3 y 4 show p missing'
+check_error "$work/types/bad.shapes" 'point Point x y shape Shape Empty At Point make p Point x 3 y 4 wrap s Shape Missing p'
+check_error "$work/types/bad.shapes" 'point Point return y'

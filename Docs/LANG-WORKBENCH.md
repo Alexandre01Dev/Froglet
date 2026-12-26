@@ -539,8 +539,14 @@ and, because the even sum is larger, `21`. Its [grammar](../Examples/modular/cou
 uses several of the supported operations. The experiment accepts the following subset of `core`
 and operations defined in terms of it:
 
-- `module`, `statements`, `block` and `print`; `variable` and `constant` with `Int`, `Bool` or an
-  inferred type. `Future` can wrap a supported type. Only a typed variable can omit its initializer.
+- `module`, `statements`, `block` and `print`; `variable` and `constant` with a supported or
+  inferred type. Only a typed variable can omit its initializer.
+- `Int`, `Bool`, `Float`, `String`, `Any`, `Void` and `typeNamed` with a single identifier.
+  `List`, `Set`, `Map`, `Future` and `Result` take supported types as arguments. `nullable` adds
+  a single `?` to a type. Support for a type does not imply support for its literals.
+- `record` with `field`, `enum` with `variant`, `new` and `makeVariant`. Read a field with
+  `member` or `memberOrNull`, use `orElse` for a fallback, and copy a record with `copyWith`
+  and `fieldValue`. `null` is a supported literal.
 - `function`, `asyncFunction`, `parameter` (including defaults), `return`, `await`, `call` on a
   plain name, `named` arguments and `evaluate` on a call. The [scaling example](../Examples/modular/functions/example.scale)
   defines `triple` and `twice` and prints `42` and `18`.
@@ -551,9 +557,17 @@ and operations defined in terms of it:
   `breakLoop` and `continueLoop`.
   The targets of `assign`, `addTo`, `subtractFrom`, `multiplyBy` and `divideBy` must be plain names.
 
+The [shapes test grammar](../Tools/FletSelfHost/tests/grammar_pieces/types/shapes.fgram) builds a
+`Point` with named fields, wraps it in `Shape.At(p)` and prints its coordinates. As in the parser,
+`core.makeVariant("Shape", "Empty")` produces a member access (`Shape.Empty`), while a variant
+with values produces a call. `core.new(core.typeNamed("Point"), ...)` also produces a call;
+`core.new(core.List(core.Int))` produces a generic construction.
+
 Lowering still supplies the generated source, diagnostics and source map. The entire tree must match
-the generated spelling, including separators. One unsupported operation, a member or index target,
-a long integer, a preserved layout or installed syntax extensions leave the whole entry to the parser.
+the generated spelling, including separators. Unsupported operations, member or index assignment
+targets, qualified type names, function types, nullable constructor targets, long integers,
+preserved layout and installed syntax extensions leave the whole entry to the parser.
+The compiler still checks field names, constructor arguments and payload types.
 `PIECES_ONLY=direct` selects the strict tree comparisons and fallback checks in
 `Tools/FletSelfHost/tests/grammar_pieces.sh`. `Tools/FrogCliSelfHost/tests/CoreSyntax.sh` compares
 bytecode and diagnostics with the switch off and on, and checks the example's output with Node.js.

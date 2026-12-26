@@ -1,0 +1,6 @@
+point Point x y
+shape Shape Empty At Point
+make p Point x 3 y 4
+wrap origin Shape At p
+show p x
+show p y

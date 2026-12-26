@@ -15,8 +15,11 @@ import Syntax.SyntaxNodes.{CompilationUnitSyntax, StatementSyntax, ExpressionSta
     BinaryExpressionSyntax, UnaryExpressionSyntax, VariableDeclarationSyntax, TypeReferenceSyntax,
     AssignmentExpressionSyntax, BlockStatementSyntax, IfStatementSyntax, WhileStatementSyntax,
     BreakStatementSyntax, ContinueStatementSyntax, IfExpressionSyntax, FunctionDeclarationSyntax,
-    ParameterSyntax, ReturnStatementSyntax, NamedArgumentSyntax, AwaitExpressionSyntax};
+    ParameterSyntax, ReturnStatementSyntax, NamedArgumentSyntax, AwaitExpressionSyntax,
+    RecordDeclarationSyntax, RecordFieldSyntax, EnumDeclarationSyntax, EnumVariantSyntax,
+    MemberAccessExpressionSyntax, RecordWithExpressionSyntax, GenericConstructionExpressionSyntax};
 import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
 import Host.Chars.{codeUnitsOf};
 
 /// Return null for any unrecognised form, unsupported literal or noncanonical rendering.
@@ -125,6 +128,7 @@ class CoreBuilder {
             return ContinueStatementSyntax(keyword);
         }
         if (item.slots.length == 0 || item.slots[0].length != 1) { return null; }
+        if (item.name == "core.record" || item.name == "core.enum") { return this.typeDeclaration(item, depth); }
         if (item.name == "core.function" || item.name == "core.asyncFunction") { return this.functionNode(item, depth); }
         if (item.name == "core.evaluate" && item.slots.length == 1 && item.slots[0][0].name == "core.call") {
             ExpressionSyntax? call = this.expression(item.slots[0][0], depth);
@@ -165,15 +169,95 @@ class CoreBuilder {
 
     fun typeNode(term: CoreTerm, depth: Int): TypeReferenceSyntax? {
         if (depth > 64) { return null; }
-        if (term.name == "core.Future" && term.slots.length == 1 && term.slots[0].length == 1) {
-            SyntaxToken name = this.token(SyntaxKind.IdentifierToken, "Future");
-            SyntaxToken open = this.token(SyntaxKind.LessToken, "<");
-            TypeReferenceSyntax? inner = this.typeNode(term.slots[0][0], depth + 1);
-            if (inner == null) { return null; }
-            return TypeReferenceSyntax(name, open, [inner], [], this.token(SyntaxKind.GreaterToken, ">"));
+        if (term.name == "core.typeNamed" && term.slots.length == 1 && term.slots[0].length == 1) {
+            SyntaxToken? name = this.identifier(term.slots[0][0]);
+            return if (name == null) null else TypeReferenceSyntax(name);
         }
-        if (term.slots.length != 0 || (term.name != "core.Int" && term.name != "core.Bool")) { return null; }
-        return TypeReferenceSyntax(this.token(SyntaxKind.IdentifierToken, if (term.name == "core.Int") "Int" else "Bool"));
+        if (term.name == "core.nullable" && term.slots.length == 1 && term.slots[0].length == 1) {
+            TypeReferenceSyntax? inner = this.typeNode(term.slots[0][0], depth + 1);
+            if (inner == null || inner.isNullable()) { return null; }
+            inner.questionToken = this.token(SyntaxKind.QuestionToken, "?");
+            return inner;
+        }
+        Int arity = match (term.name) {
+            "core.Int" => 0,
+            "core.Bool" => 0,
+            "core.Float" => 0,
+            "core.String" => 0,
+            "core.Any" => 0,
+            "core.Void" => 0,
+            "core.Future" => 1,
+            "core.List" => 1,
+            "core.Set" => 1,
+            "core.Map" => 2,
+            "core.Result" => 2,
+            _ => -1
+        };
+        if (term.slots.length != arity) { return null; }
+        SyntaxToken name = this.token(SyntaxKind.IdentifierToken, term.name.substring(5));
+        if (arity == 0) { return TypeReferenceSyntax(name); }
+        SyntaxToken open = this.token(SyntaxKind.LessToken, "<");
+        List<TypeReferenceSyntax> arguments = [];
+        List<SyntaxToken> commas = [];
+        for (slot in term.slots) {
+            if (slot.length != 1) { return null; }
+            if (arguments.length > 0) {
+                commas.add(this.token(SyntaxKind.CommaToken, ","));
+                this.write(" ");
+            }
+            TypeReferenceSyntax? argument = this.typeNode(slot[0], depth + 1);
+            if (argument == null) { return null; }
+            arguments.add(argument);
+        }
+        return TypeReferenceSyntax(name, open, arguments, commas, this.token(SyntaxKind.GreaterToken, ">"));
+    }
+
+    fun typeDeclaration(item: CoreTerm, depth: Int): StatementSyntax? {
+        if (item.slots.length != 2) { return null; }
+        Bool isRecord = item.name == "core.record";
+        // Parser reclassifies the contextual name `record` at the declaration.
+        SyntaxToken keyword = if (isRecord) this.token(SyntaxKind.RecordKeyword, "record") else this.token(SyntaxKind.EnumKeyword, "enum");
+        this.write(" ");
+        SyntaxToken? name = this.identifier(item.slots[0][0]);
+        if (name == null) { return null; }
+        this.write(" ");
+        SyntaxToken open = this.token(SyntaxKind.OpenBraceToken, "{");
+        this.write("\n");
+        List<RecordFieldSyntax> fields = [];
+        List<EnumVariantSyntax> variants = [];
+        for (part in item.slots[1]) {
+            if (part.slots.length != 2 || part.slots[0].length != 1) { return null; }
+            if (isRecord) {
+                if (part.name != "core.field" || part.slots[1].length != 1) { return null; }
+                if (fields.length > 0) { this.write("\n"); }
+                SyntaxToken? field = this.identifier(part.slots[0][0]);
+                if (field == null) { return null; }
+                SyntaxToken colon = this.token(SyntaxKind.ColonToken, ":");
+                this.write(" ");
+                TypeReferenceSyntax? type = this.typeNode(part.slots[1][0], depth + 1);
+                if (type == null) { return null; }
+                fields.add(RecordFieldSyntax(field, colon, type));
+            } else {
+                if (part.name != "core.variant") { return null; }
+                if (variants.length > 0) { this.write(",\n"); }
+                SyntaxToken? variant = this.identifier(part.slots[0][0]);
+                if (variant == null) { return null; }
+                List<TypeReferenceSyntax> payload = [];
+                for (value in part.slots[1]) {
+                    this.write(if (payload.length == 0) "(" else ", ");
+                    TypeReferenceSyntax? type = this.typeNode(value, depth + 1);
+                    if (type == null) { return null; }
+                    payload.add(type);
+                }
+                if (payload.length > 0) { this.write(")"); }
+                // Payload delimiters contribute to the span but are not children.
+                variants.add(EnumVariantSyntax(variant, payload, TextSpan.fromBounds(variant.position, this.at)));
+            }
+        }
+        this.write("\n");
+        SyntaxToken close = this.token(SyntaxKind.CloseBraceToken, "}");
+        if (isRecord) { return RecordDeclarationSyntax(keyword, name, open, fields, close); }
+        return EnumDeclarationSyntax(keyword, name, open, variants, close);
     }
 
     fun functionNode(item: CoreTerm, depth: Int): FunctionDeclarationSyntax? {
@@ -313,31 +397,91 @@ class CoreBuilder {
         return IfExpressionSyntax(keyword, open, test, close, yes, otherwise, no);
     }
 
-    fun callNode(term: CoreTerm, depth: Int): CallExpressionSyntax? {
+    fun namedValue(part: CoreTerm, depth: Int): NamedArgumentSyntax? {
+        if (part.slots.length != 2 || part.slots[0].length != 1 || part.slots[1].length != 1) { return null; }
+        SyntaxToken? label = this.identifier(part.slots[0][0]);
+        if (label == null) { return null; }
+        SyntaxToken colon = this.token(SyntaxKind.ColonToken, ":");
+        this.write(" ");
+        ExpressionSyntax? value = this.expression(part.slots[1][0], depth + 1);
+        if (value == null) { return null; }
+        return NamedArgumentSyntax(label, colon, value);
+    }
+
+    fun copyNode(term: CoreTerm, depth: Int): RecordWithExpressionSyntax? {
         if (term.slots.length != 2) { return null; }
-        SyntaxToken? name = this.identifier(term.slots[0][0]);
-        // `await(x)` parses as a contextual operator, not a call to a function named await.
+        CoreTerm base = term.slots[0][0];
+        // Before the identifier `with`, both names start contextual prefix operators.
+        if (base.name == "token" && (base.text == "move" || base.text == "await")) { return null; }
+        ExpressionSyntax? receiver = this.expression(base, depth + 1);
+        if (receiver == null) { return null; }
+        this.write(" ");
+        SyntaxToken keyword = this.token(SyntaxKind.WithKeyword, "with");
+        this.write(" ");
+        SyntaxToken open = this.token(SyntaxKind.OpenBraceToken, "{");
+        this.write(" ");
+        List<NamedArgumentSyntax> updates = [];
+        for (part in term.slots[1]) {
+            if (part.name != "core.fieldValue") { return null; }
+            if (updates.length > 0) { this.write(", "); }
+            NamedArgumentSyntax? update = this.namedValue(part, depth);
+            if (update == null) { return null; }
+            updates.add(update);
+        }
+        this.write(" ");
+        return RecordWithExpressionSyntax(receiver, keyword, open, updates, this.token(SyntaxKind.CloseBraceToken, "}"));
+    }
+
+    fun member(receiver: ExpressionSyntax, field: CoreTerm, optional: Bool): MemberAccessExpressionSyntax? {
+        SyntaxToken dot = if (optional) this.token(SyntaxKind.QuestionDotToken, "?.") else this.token(SyntaxKind.DotToken, ".");
+        SyntaxToken? name = this.identifier(field);
+        if (name == null) { return null; }
+        return MemberAccessExpressionSyntax(receiver, dot, name);
+    }
+
+    fun callNode(term: CoreTerm, depth: Int): ExpressionSyntax? {
+        Bool variant = term.name == "core.makeVariant";
+        if (term.slots.length != (if (variant) 3 else 2)) { return null; }
+        TypeReferenceSyntax? type = null;
+        SyntaxToken? name = null;
+        if (term.name == "core.new") {
+            type = this.typeNode(term.slots[0][0], depth + 1);
+            if (type == null || type.isNullable()) { return null; }
+            name = type.nameToken;
+        } else {
+            name = this.identifier(term.slots[0][0]);
+        }
+        // `await(x)` parses as a contextual operator, including for a type named await.
         if (name == null || name.text == "await") { return null; }
+        ExpressionSyntax target = NameExpressionSyntax(name);
+        List<CoreTerm> values = term.slots[1];
+        if (variant) {
+            if (values.length != 1) { return null; }
+            MemberAccessExpressionSyntax? access = this.member(target, values[0], false);
+            if (access == null) { return null; }
+            values = term.slots[2];
+            if (values.length == 0) { return access; }
+            target = access;
+        }
         SyntaxToken open = this.token(SyntaxKind.OpenParenthesisToken, "(");
         List<ExpressionSyntax> arguments = [];
-        for (part in term.slots[1]) {
+        for (part in values) {
             if (arguments.length > 0) { this.write(", "); }
+            ExpressionSyntax? value = null;
             if (part.name == "core.named") {
-                if (part.slots.length != 2 || part.slots[0].length != 1 || part.slots[1].length != 1) { return null; }
-                SyntaxToken? label = this.identifier(part.slots[0][0]);
-                if (label == null) { return null; }
-                SyntaxToken colon = this.token(SyntaxKind.ColonToken, ":");
-                this.write(" ");
-                ExpressionSyntax? value = this.expression(part.slots[1][0], depth + 1);
-                if (value == null) { return null; }
-                arguments.add(NamedArgumentSyntax(label, colon, value));
+                value = this.namedValue(part, depth);
             } else {
-                ExpressionSyntax? value = this.expression(part, depth + 1);
-                if (value == null) { return null; }
-                arguments.add(value);
+                value = this.expression(part, depth + 1);
             }
+            if (value == null) { return null; }
+            arguments.add(value);
         }
-        return CallExpressionSyntax(NameExpressionSyntax(name), open, arguments, this.token(SyntaxKind.CloseParenthesisToken, ")"));
+        SyntaxToken close = this.token(SyntaxKind.CloseParenthesisToken, ")");
+        // Parser keeps a type reference only for a generic construction.
+        if (type != null && type.lessToken != null) {
+            return GenericConstructionExpressionSyntax(type, open, arguments, close);
+        }
+        return CallExpressionSyntax(target, open, arguments, close);
     }
 
     fun expression(term: CoreTerm, depth: Int): ExpressionSyntax? {
@@ -350,14 +494,26 @@ class CoreBuilder {
         if (term.slots.length == 0) {
             if (term.name == "core.true") { return LiteralExpressionSyntax(this.token(SyntaxKind.TrueKeyword, "true", true)); }
             if (term.name == "core.false") { return LiteralExpressionSyntax(this.token(SyntaxKind.FalseKeyword, "false", false)); }
+            if (term.name == "core.null") { return LiteralExpressionSyntax(this.token(SyntaxKind.NullKeyword, "null")); }
             return null;
         }
         if (term.slots[0].length != 1) { return null; }
-        if (term.name == "core.call") { return this.callNode(term, depth); }
+        if (term.name == "core.call" || term.name == "core.new" || term.name == "core.makeVariant") {
+            return this.callNode(term, depth);
+        }
+        if (term.name == "core.member" || term.name == "core.memberOrNull") {
+            if (term.slots.length != 2 || term.slots[1].length != 1) { return null; }
+            ExpressionSyntax? receiver = this.expression(term.slots[0][0], depth + 1);
+            if (receiver == null) { return null; }
+            return this.member(receiver, term.slots[1][0], term.name == "core.memberOrNull");
+        }
         if (term.name == "core.number" && term.slots.length == 1) { return this.integer(term.slots[0][0]); }
         SyntaxToken open = this.token(SyntaxKind.OpenParenthesisToken, "(");
         ExpressionSyntax? body = null;
-        if (term.name == "core.await" && term.slots.length == 1) {
+        if (term.name == "core.copyWith") {
+            body = this.copyNode(term, depth);
+            if (body == null) { return null; }
+        } else if (term.name == "core.await" && term.slots.length == 1) {
             SyntaxToken keyword = this.token(SyntaxKind.IdentifierToken, "await");
             this.write(" ");
             ExpressionSyntax? operand = this.expression(term.slots[0][0], depth + 1);
@@ -390,6 +546,7 @@ class CoreBuilder {
                 "core.greaterOrEqual" => this.token(SyntaxKind.GreaterOrEqualsToken, ">="),
                 "core.and" => this.token(SyntaxKind.AmpersandAmpersandToken, "&&"),
                 "core.or" => this.token(SyntaxKind.PipePipeToken, "||"),
+                "core.orElse" => this.token(SyntaxKind.QuestionQuestionToken, "??"),
                 _ => null
             };
             if (op == null) { return null; }
