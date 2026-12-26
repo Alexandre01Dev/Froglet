@@ -75,17 +75,25 @@ while (true) { a += 1; if (a == 2) { continue; }
 if (a > 4) { break; }
 print(a); }
 %%% case forEach, list, emptyList, index, slice, List
+%%% tree
 %%% call core.module(core.variable("a", core.List(core.Int), core.list(1, 2, 3)), core.variable("b", value: core.emptyList(core.String)), core.forEach("x", "a", core.print("x")), core.assign(core.index("a", 0), core.index("a", 1)), core.print(core.slice("a", 1)), core.print(core.slice("a", end: 1)), core.print("b"))
 %%% same
 var a: List<Int> = [1, 2, 3]; var b = List<String>();
 for (x in a) { print(x); }
 a[0] = a[1]; print(a[1:]); print(a[:1]); print(b);
 %%% case forEntry, map, entry, emptyMap, Map
+%%% tree
 %%% call core.module(core.variable("k", value: core.text("one")), core.variable("a", core.Map(core.String, core.Int), core.map(core.entry("k", 1), core.entry(core.text("two"), 2))), core.assign("a", core.emptyMap(core.String, core.Int)), core.forEntry("name", "n", "a", core.print("n")))
 %%% same
 var k = "one";
 var a: Map<String, Int> = {(k): 1, "two": 2}; a = Map<String, Int>();
 for (name, n in a) { print(n); }
+%%% case method calls, index updates and joined text
+%%% tree
+%%% call core.module(core.variable("a", value: core.list(1, 2)), core.evaluate(core.callMethod("a", "add", 3)), core.addTo(core.index("a", 0), core.index("a", 2)), core.print(core.join(core.text("first: "), core.textOf(core.index("a", 0)), core.join())))
+%%% same
+var a = [1, 2]; a.add(3); a[0] += a[2];
+print("" + "first: " + str(a[0]) + "");
 %%% case forRange, with and without step
 %%% tree
 %%% call core.module(core.forRange("i", 0, 3, body: core.print("i")), core.forRange("i", 0, 9, 3, core.print("i")))
@@ -93,11 +101,13 @@ for (name, n in a) { print(n); }
 for (i in 0..3) { print(i); }
 for (i in 0..9 step 3) { print(i); }
 %%% case match, arm, valuePattern, textPattern, anyPattern
+%%% tree
 %%% call core.module(core.match(3, core.arm(core.valuePattern("1"), core.print(1), core.print(1)), core.arm(core.valuePattern("true"), core.print(0)), core.arm(core.anyPattern, core.print(2))), core.match(core.text("a\"b"), core.arm(core.textPattern("a\"b"), core.print(1)), core.arm(core.anyPattern, core.print(2))))
 %%% same
 match (3) { 1 => { print(1); print(1); }, true => { print(0); }, _ => { print(2); } }
 match ("a\"b") { "a\"b" => { print(1); }, _ => { print(2); } }
 %%% case matchValue, armValue, enum, variant, makeVariant, variantPattern, namePattern
+%%% tree
 %%% call core.module(core.enum("Shape", core.variant("Point"), core.variant("Box", core.Int, core.Int)), core.function("area", core.parameter("s", core.typeNamed("Shape")), core.Int, core.return(core.matchValue("s", core.armValue(core.variantPattern("Shape", "Point"), 0), core.armValue(core.variantPattern("Shape", "Box", core.namePattern("w"), core.namePattern("h")), core.multiply("w", "h"))))), core.print(core.call("area", core.makeVariant("Shape", "Box", 2, 3))), core.print(core.call("area", core.makeVariant("Shape", "Point"))))
 %%% same
 enum Shape { Point, Box(Int, Int) }
@@ -123,6 +133,7 @@ try { print(4); } finally { print(5); }
 fun f() { defer print(1); print(2); }
 f();
 %%% case propagate, Result, succeed, fail
+%%% tree
 %%% call core.module(core.function("read", core.parameter("n", core.Int), core.Result(core.Int, core.String), core.branch(core.less("n", 0), core.return(core.fail(core.text("less")))), core.return(core.succeed(core.add(core.propagate(core.call("read", core.subtract("n", 1))), 1)))), core.match(core.call("read", 1), core.arm(core.variantPattern(variant: "Ok", values: core.namePattern("n")), core.print("n")), core.arm(core.variantPattern(variant: "Err", values: core.namePattern("e")), core.print("e"))))
 %%% same
 fun read(n: Int): Result<Int, String> { if (n < 0) { return Err("less"); }

@@ -585,9 +585,15 @@ and operations defined in terms of it:
 - `equal`, `different`, `less`, `lessOrEqual`, `greater`, `greaterOrEqual`, `and`, `or` and `not`.
 - `branch` with or without an alternative, `choose` for conditional values, `loop` (while),
   `forEach`, `forEntry`, `forRange` (with or without a step), `breakLoop` and `continueLoop`.
-  The targets of `assign`, `addTo`, `subtractFrom`, `multiplyBy` and `divideBy` must be plain names.
-- `text` for a literal or captured token, `textOf`, `error`, `throw`, `tryCatch`, `tryFinally`,
-  `defer`, `succeed` and `fail`. The [handler example](../Tools/FletSelfHost/tests/grammar_pieces/handlers/example.guard)
+- `list`, `map` with `entry`, `emptyList`, `emptyMap`, `index` and `slice` with either or both
+  bounds omitted. `assign`, `addTo`, `subtractFrom`, `multiplyBy` and `divideBy` accept a name,
+  `member` or `index` as their target. `callMethod` and `callBase` accept named arguments and
+  can stand in `evaluate`. `self` denotes `this`.
+- `match` with `arm` blocks and `matchValue` with `armValue` expressions. Patterns include
+  `anyPattern`, `textPattern`, `valuePattern` for unsigned integers, booleans and `null`, and
+  `variantPattern` with nested patterns. Use `namePattern` for a binding inside a variant.
+- `text` for a literal or captured token, `textOf`, `join`, `error`, `throw`, `tryCatch`, `tryFinally`,
+  `defer`, `succeed`, `fail` and `propagate`. The [handler example](../Tools/FletSelfHost/tests/grammar_pieces/handlers/example.guard)
   prints `0`, `2`, `4`, catches `incomplete` and prints `done` on exit.
 
 The [shapes test grammar](../Tools/FletSelfHost/tests/grammar_pieces/types/shapes.fgram) builds a
@@ -597,8 +603,10 @@ with values produces a call. `core.new(core.typeNamed("Point"), ...)` also produ
 `core.new(core.List(core.Int))` produces a generic construction.
 
 Lowering still supplies the generated source, diagnostics and source map. The entire tree must match
-the generated spelling, including separators. Unsupported operations, member or index assignment
-targets, qualified type names, function types, nullable constructor targets, long integers,
+the generated spelling, including separators. An empty `match` and ambiguous uses of `propagate`
+fall back to the parser: for example, `core.index(core.propagate("r"), 0)` spells `r?[0]`,
+which the lexer reads as optional indexing. Unsupported operations, qualified type names,
+function types, nullable constructor targets, long integers,
 preserved layout and installed syntax extensions leave the whole entry to the parser.
 The compiler still checks field names, constructor arguments and payload types.
 `PIECES_ONLY=direct` selects the strict tree comparisons and fallback checks in

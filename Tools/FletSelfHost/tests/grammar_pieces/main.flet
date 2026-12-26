@@ -501,6 +501,29 @@ fun checkDirect(root: String, cases: String, report: Report) {
     checkCall(cases, "core.module(core.forEach(\"v\", \"values\", core.print(\"v\")), core.forEntry(\"k\", \"v\", \"items\", core.print(\"k\"), core.print(\"v\")))", "iteration names and separators", true, report);
     checkCall(cases, "core.module(core.tryFinally(core.tryCatch(core.throw(\"e\"), \"caught\", core.throw(\"caught\")), core.print(1)))", "nested handlers", true, report);
     checkCall(cases, "core.module(core.print(core.succeed(1)), core.print(core.fail(core.text(\"bad\\n🐸\\\"\"))))", "result values and escaped text", true, report);
+    checkCall(cases, "core.module(core.print(core.list()), core.print(core.map()), core.print(core.emptyMap(core.String, core.List(core.Int))), " +
+        "core.print(core.index(core.map(core.entry(\"k\", core.list(2, 4))), \"k\")), core.print(core.slice(\"a\")), " +
+        "core.print(core.slice(core.index(\"a\", 1), 0, core.add(1, 2))))", "nested collections and optional slice bounds", true, report);
+    checkCall(cases, "core.module(core.assign(core.member(\"p\", \"x\"), 1), core.multiplyBy(core.member(core.self, \"x\"), 3), " +
+        "core.evaluate(core.callMethod(core.index(\"items\", 0), \"reset\")), core.print(core.callMethod(core.callBase(\"make\"), \"get\", core.named(\"n\", 3))))",
+        "member assignments and chained method calls", true, report);
+    checkCall(cases, "core.module(core.return(core.propagate(core.await(core.callMethod(\"service\", \"read\", 1)))), " +
+        "core.print(core.index(\"a\", core.propagate(\"result\"))))", "propagate after await or in an index", true, report);
+    checkCall(cases, "core.module(core.print(core.matchValue(\"x\", core.armValue(core.variantPattern(\"E\", \"Box\", " +
+        "core.variantPattern(\"E\", \"None\"), core.valuePattern(\"false\"), core.anyPattern, core.textPattern(\"🐸\")), 1), " +
+        "core.armValue(core.valuePattern(\"null\"), 2), core.armValue(core.anyPattern, 3))))", "nested variant and literal patterns", true, report);
+    for (call in ["core.print(core.index(\"await\", 0))", "core.print(core.index(core.propagate(\"r\"), 0))",
+                  "core.print(core.slice(\"a\", core.propagate(\"r\")))", "core.print(core.propagate(core.propagate(\"r\")))",
+                  "core.print(core.callMethod(core.propagate(\"r\"), \"read\"))", "core.print(core.memberOrNull(core.propagate(\"r\"), \"x\"))",
+                  "core.print(core.await(core.propagate(\"r\")))", "core.forRange(\"i\", core.propagate(\"r\"), 5, body: core.print(1))",
+                  "core.print(core.callMethod(\"a\", \"b.c\"))", "core.print(core.map(core.fieldValue(\"k\", 1)))",
+                  "core.print(core.list(1, \"x + y\"))", "core.print(core.emptyList(\"Int\"))", "core.match(1)",
+                  "core.match(1, core.armValue(core.anyPattern, 1))", "core.print(core.matchValue(1, core.arm(core.anyPattern, core.print(1))))",
+                  "core.match(1, core.arm(core.namePattern(\"x\"), core.print(1)))", "core.match(1, core.arm(core.valuePattern(\"x\"), core.print(1)))",
+                  "core.match(1, core.arm(core.variantPattern(\"E\", \"A\", core.namePattern(\"_\")), core.print(1)))",
+                  "core.match(1, core.arm(core.variantPattern(\"E\", \"A\", core.variantPattern(variant: \"B\")), core.print(1)))"]) {
+        checkCall(cases, "core.module(" + call + ")", call, false, report);
+    }
     checkCall(cases, "core.module(core.tryCatch(core.print(1), \"if\", core.print(2)))", "invalid catch name", false, report);
     checkCall(cases, "core.module(core.forRange(\"i\", 0, \"await\", 2, core.print(1)))", "ambiguous range limit", false, report);
     checkCall(cases, "core.module(core.function(\"say\", parameters: core.parameter(\"a\", core.Int), parameters: core.parameter(\"b\", core.Int, 1), body: core.print(\"a\"), body: core.return()), core.evaluate(core.call(\"say\", core.named(\"b\", 3), core.named(\"a\", 2))))", "optional and named arguments", true, report);
@@ -517,7 +540,7 @@ fun checkDirect(root: String, cases: String, report: Report) {
     checkCall(cases, "core.module(core.record(\"R\", core.fieldValue(\"x\", \"Int\")))",
         "record update in a declaration", false, report);
     for (call in ["core.variable(\"if\", value: 1)", "core.variable(\"x\")", "core.assign(\"a.b\", 1)",
-                  "core.assign(core.index(\"a\", 0), 1)", "core.assign(\"while\", 1)", "core.print(\"9lives\")",
+                  "core.assign(core.slice(\"a\", 0), 1)", "core.assign(\"while\", 1)", "core.print(\"9lives\")",
                   "core.variable(\"x\", core.Function(result: core.Int))", "core.print(\"true\")", "core.print(\"a + b\")",
                   "core.record(\"if\")", "core.record(\"R\", core.field(\"on\", core.Int))", "core.record(\"R\", core.field(\"x\", \"Int\"))",
                   "core.enum(\"E\", core.variant(\"return\"))", "core.record(\"R\", core.variant(\"X\"))",
@@ -525,7 +548,7 @@ fun checkDirect(root: String, cases: String, report: Report) {
                   "core.variable(\"x\", core.nullable(core.nullable(core.Int)))", "core.print(core.new(core.nullable(core.Int)))",
                   "core.print(core.new(core.typeNamed(\"await\"), 1))", "core.print(core.makeVariant(\"E\", \"if\"))",
                   "core.print(core.copyWith(\"move\", core.fieldValue(\"x\", 1)))", "core.print(core.member(\"p\", \"x.y\"))",
-                  "core.print(core.copyWith(\"p\", core.field(\"x\", core.Int)))", "core.assign(core.member(\"p\", \"x\"), 1)",
+                  "core.print(core.copyWith(\"p\", core.field(\"x\", core.Int)))", "core.assign(core.memberOrNull(\"p\", \"x\"), 1)",
                   "core.print(core.number(\"x\"))", "core.forEntry(\"k\", \"if\", \"m\", core.print(1))"]) {
         checkCall(cases, "core.module(" + call + ")", call, false, report);
     }
