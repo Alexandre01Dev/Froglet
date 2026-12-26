@@ -49,3 +49,16 @@ for sheet in 'style card { width: 0' 'style card { width: ; }' 'style card { wid
     cmp 0.error 1.error
 done
 echo 'ok   identical lexical, syntax and resolution diagnostics'
+large=$(printf '%0308d' 0 | tr 0 9)
+for expr in "$large% * 10" "calc($large% * 10)" "$large% + $large%"; do
+    printf 'style card { width: %s }\n' "$expr" > theme.moss
+    for mode in 0 1; do
+        if FROG_FGRAM_MOSS=$mode "$frog" check --no-cache --no-fix main.fletx > "$mode.error" 2>&1; then
+            echo 'unexpected acceptance of an overflowing calculation' >&2
+            exit 1
+        fi
+        grep -q 'LF1117' "$mode.error"
+    done
+    cmp 0.error 1.error
+done
+echo 'ok   overflowing calculations report LF1117 in both readers'
