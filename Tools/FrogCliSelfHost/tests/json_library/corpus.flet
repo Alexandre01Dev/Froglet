@@ -17,8 +17,69 @@ fun repeatedLengths() {
     }
 }
 
+// NameEquals filters escaped names by UTF-8 byte count and literal prefix.
+// Only a candidate that passes both checks may expose a malformed escape.
+fun lookup(j: Json, name: String): String {
+    try { return str(j.get(name)?.int ?? -1); }
+    catch (e) { return e.code; }
+}
+
+fun escapedNames() {
+    Json j = json.parse("{\"é\":1,\"😀\":2,\"\\ud800\":3}");
+    Json prefixed = json.parse("{\"é\\ud800\":1}");
+    Json longName = json.parse("{\"\\ud800😀😀\":1}");
+    List<String> results = [
+        lookup(j, "😀😀"), lookup(j, "é"), lookup(j, "😀".substring(0, 1)),
+        lookup(prefixed, "e"), lookup(prefixed, "é"), lookup(prefixed, "é😀é"),
+        lookup(longName, "x"), lookup(longName, "é")
+    ];
+    if (results.join(",") != "-1,FLET3001,-1,-1,FLET3001,FLET3001,-1,FLET3001") {
+        throw Error("FLET3001", "Unexpected escaped name lookup: ${results}");
+    }
+}
+
+// A raw surrogate invalidates even a syntactically broken document.
+// tryParse suppresses syntax errors only.
+fun invalidText() {
+    String pair = "😀";
+    if (json.quote("?" + pair.substring(0, 1) + "�") != "\"?\\ud83d�\"") {
+        throw Error("FLET3001", "Quoting confused a lone surrogate with a replacement character.");
+    }
+    for (half in [pair.substring(0, 1), pair.substring(1, 1)]) {
+        for (text in ["[" + half, "x" + half, "\"" + half + "\""]) {
+            try { json.tryParse(text); }
+            catch (e) {
+                if (e.code == "FLET3001" && e.message.contains("std.json.tryParse")) { continue; }
+                throw;
+            }
+            throw Error("FLET3001", "Expected an invalid UTF-16 error.");
+        }
+    }
+}
+
+// Include U+001E, which separates the records read by main.
+fun windowReads() {
+    String pad = "x" * 17000;
+    String tail = "y" * 262144;
+    for (i in 0..32) {
+        UInt8 byte = i;
+        if (json.tryParse("\"" + pad + fromUtf8([byte]) + tail + "\"") != null) {
+            throw Error("FLET3001", "Accepted control character ${i} in a string.");
+        }
+    }
+    Json j = json.parse("[123,\"" + pad + pad + "\\n" + tail + "\",456]");
+    for (i in 0..8) {
+        if (j.at(0)?.int != 123 || j.at(2)?.int != 456 || j.at(1)?.text != pad + pad + "\n" + tail) {
+            throw Error("FLET3001", "Scattered reads changed a value.");
+        }
+    }
+}
+
 fun main() {
     repeatedLengths();
+    escapedNames();
+    invalidText();
+    windowReads();
     List<UInt8> bytes = fs.readBytes("inputs");
     var start = 0;
     for (i in 0..bytes.length) {

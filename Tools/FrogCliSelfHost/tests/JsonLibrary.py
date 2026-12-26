@@ -132,6 +132,23 @@ def compare_corpus(build, work):
     for size in range(4093, 4098):
         for tail in ('😀', '\\ud83d\\ude00', 'é€\\ud800'):
             boundaries.append('"' + 'a' * size + tail + '\\n"')
+    # Count UTF-8 bytes from the last LF and show the offending scalar's first byte.
+    for scalar in ('\x7f', '\x80', '\u07ff', '\u0800', '\ufffd', '𐀀', '😀', '\U0010ffff'):
+        boundaries.extend(['["😀",\n"é€😀",' + scalar + ']', '"\\u01' + scalar + '"'])
+    boundaries.extend([
+        '"\\t' + '😀' * 2047 + '\\n😀\\u0000"',
+        '"\\n' + '😀' * 2048 + '\\t"',
+        '{"😀":0,"\\ud83d\\ude00":1,"é\\u0000😀":"\\n€😀"}',
+        '["é\\ud800",true,1234,-5.5e+02,"😀\\t"]',
+    ])
+    # Exercise the bulk string scan, then cross a window in the middle of
+    # an escape or a token. Include a short name read after the long string.
+    for offset in (-11, -7, -4, -1, 0):
+        prefix = '"' + 'x' * (17 * 16384 - 1 + offset)
+        boundaries.extend([prefix + '\\ud83d\\ude00\\t"', prefix + '\\u123X"',
+                           '[' + prefix + '",-123456789012345678,{"b":true}]'])
+    boundaries.extend(['"' + 'a' * 150000 + '\\n' + 'b' * 150000 + '"',
+                       '{"' + 'z' * 270000 + '":123,"x":false}'])
     compare("reader boundaries", boundaries)
     compare("corpus", cases)
 
