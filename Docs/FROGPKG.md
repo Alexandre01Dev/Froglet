@@ -300,6 +300,13 @@ public bundle in a separate folder and run:
 frog doc my-library --frogpkg --language-bundle path/to/bundle -o staging/docs
 ```
 
+Choose an empty staging directory or a previous documentation package. The
+command replaces the contents of a generated package, including obsolete
+pages. Keep your source files elsewhere. The writer checks for symbolic
+links in the output path and directory, including Windows reparse points.
+On Unix it also refuses files with multiple hard links. Use a directory that
+no other process can change while the command is running.
+
 The folder must have `language.json` with `analyzer: "workbench"`, a matching
 language id and a `workbench.grammar` file. Only declarative grammars without
 kernels, runtimes or library calls qualify. Repeat `--language-bundle` for

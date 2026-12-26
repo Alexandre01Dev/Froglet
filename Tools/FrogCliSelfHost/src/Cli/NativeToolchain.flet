@@ -706,7 +706,7 @@ fun runCompileGroup(lines: List<String>, jobs: Int, listPath: String, shPath: St
 }
 
 /// Windows PowerShell, which every Windows has: in System32 under WINDIR, else the one on PATH.
-fun powershellPath(): String {
+export fun powershellPath(): String {
     String? windir = environmentVariable("WINDIR");
     if (windir != null) {
         String inWindows = combine(combine(combine(combine(windir as String, "System32"), "WindowsPowerShell"), "v1.0"), "powershell.exe");
