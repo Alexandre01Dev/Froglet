@@ -45,3 +45,11 @@ effect { f()
 store { a = 1 }
 ==== a store field without its value
 store { a: Int }
+==== an unmatched bracket outside a store
+var a: List<Int> = [] ]
+==== a missing statement separator without a store expansion
+record R { i: Int }var a = 0
+==== reversed call parentheses outside a hole
+const a = f)(
+==== a named argument outside a call
+const a = Likes: n

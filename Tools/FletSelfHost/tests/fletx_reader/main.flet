@@ -50,6 +50,17 @@ class Proof {
         this.accepted += 1;
     }
 
+    // The old parser accepts these only after the lexer expands a store or a markup hole.
+    // Leave them to the compiler's fallback, but read the corrected source directly.
+    fun delegate(text: String, corrected: String) {
+        SourceText source = SourceText.from(text, "fallback.fletx");
+        if (SyntaxTree.parse(source).diagnostics.length != 0) { throw Error("Fixture", text); }
+        if (this.reader.tokens(source) != null || this.reader.read(source) != null) {
+            throw Error("Expected fallback", text);
+        }
+        this.compare("corrected.fletx", corrected, true);
+    }
+
     fun files(list: String?, valid: Bool) {
         if (list == null || list == "") { return; }
         String base = env.get("PROOF_INPUT") ?? ".";
@@ -77,6 +88,10 @@ export fun main(): Int {
                   "state n = 1\n<div/>", "fun f() {}\n<main/>"]) {
         proof.compare("bad.fletx", text, false);
     }
+    proof.delegate("store { a: List<Int> = [] ] }", "store { a: List<Int> = [] }");
+    proof.delegate("record R { i: Int }store { a: Int = 0 }", "record R { i: Int }\nstore { a: Int = 0 }");
+    proof.delegate("const a = <p>{f)(}</p>", "const a = <p>{f()}</p>");
+    proof.delegate("const a = <p>{Likes: n}</p>", "const a = <p>Likes: {n}</p>");
     proof.files(env.get("PROOF_LIST"), true);
     proof.files(env.get("PROOF_INVALID"), false);
     print("fletx_reader: ok (${proof.accepted} trees, ${proof.count} tokens, ${proof.refused} refusals)");
