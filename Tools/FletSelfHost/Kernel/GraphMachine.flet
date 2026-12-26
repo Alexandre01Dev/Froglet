@@ -1,0 +1,46 @@
+// A closed graph always passes through the writer and the VM's bytecode reader.
+// No method here accepts external bytecode, a source program or a file name.
+import Kernel.Builder.{Builder};
+import Kernel.GraphBytecode.{graphModule};
+import Ccmel.BytecodeWriter.{writeBytecode};
+import Hosting.FletHost.{FletHost};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Vm.Bytecode.BytecodeModule.{BytecodeModule};
+import Vm.Bytecode.Serialization.FletBytecodeReader.{readBytecode};
+import Vm.Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult};
+import Vm.Runtime.Values.{FletClosure, FletReferenceCell, FletRuntimeError};
+import Vm.StandardLibrary.StandardFletModule.{StandardFletModule};
+
+/// Serialize only verified graphs. The host supplies no callable functions.
+export fun graphBytes(builder: Builder): List<UInt8> {
+    return writeBytecode(graphModule(builder, SourceText.from("built", "graph.flet"), TextSpan(0, 5)), FletHost());
+}
+
+/// Execute the entry with a bounded instruction budget in a fresh VM.
+export fun runGraph(builder: Builder, input: Int, budget: Int = 100000): Any {
+    if (budget < 1 || budget > 1000000) { throw Error("BuilderBudget", "Use 1 to 1000000 instructions."); }
+    BytecodeModule? read = readBytecode(graphBytes(builder));
+    if (read == null) { throw Error("BuilderBytecode", "Could not read the generated module."); }
+    FletVirtualMachine machine = FletVirtualMachine(read, StandardFletModule());
+    FletExecutionResult start = machine.executeWithBudget(budget);
+    if (!start.isSuccess) { throw Error("BuilderBytecode", "Could not initialize the generated module."); }
+    machine.resetExecutionState(false);
+    List<Any?> arguments = [input];
+    List<FletReferenceCell> cells = [];
+    FletExecutionResult result = machine.finish(machine.invokeClosure(FletClosure(0, cells, 0), arguments));
+    if (!result.isSuccess) {
+        FletRuntimeError? failure = result.error;
+        // VM failure codes such as FLET5001 are reserved by the host runtime.
+        if (failure != null) {
+            if (failure.code == "FLET4000") { throw Error("BuilderThrown", failure.message); }
+            String code = if (failure.code == "FLET5001") "BuilderBudget" else "BuilderExecution";
+            throw Error(code, failure.code + ": " + failure.message);
+        }
+        throw Error("BuilderBytecode", "The graph did not finish.");
+    }
+    Any? value = result.value;
+    if (value is Int number) { return number; }
+    if (value is Bool truth) { return truth; }
+    throw Error("BuilderType", "Expected an Int or Bool result.");
+}

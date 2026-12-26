@@ -1,0 +1,134 @@
+import Kernel.Builder.{Builder, Local, Label};
+import Kernel.GraphMachine.{graphBytes, runGraph};
+import Kernel.GraphBytecode.{graphModule};
+import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.Instruction.{Instruction};
+import Bytecode.OpCode.{OpCode};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+
+fun refused(expected: String, action: fun(): Void) {
+    try { action(); }
+    catch (e: Error) {
+        assert(e.code == expected, "Expected ${expected}, got ${e.code}: ${e.message}");
+        return;
+    }
+    throw Error("Test", "Expected " + expected);
+}
+
+fun errors() {
+    Builder b = Builder(1, "Int");
+    Builder relay = b.helper(["Int"], "Int");
+    Builder checked = b.helper(["Int"], "Int");
+    Label ok = checked.label();
+    checked.input(); checked.integer(0); checked.less(); checked.jumpIfFalse(ok);
+    checked.input(); checked.throwError();
+    checked.mark(ok); checked.input(); checked.ret();
+    relay.input(); relay.call(checked); relay.ret();
+    Local saved = b.local("Int");
+    b.beginTry(); b.beginTry();
+    b.integer(5); b.store(saved);
+    b.integer(100); b.input(); b.call(relay); b.add();
+    b.beginCatch(); b.integer(10); b.add(); b.throwError(); b.endTry();
+    b.beginCatch(); b.load(saved); b.add(); b.endTry(); b.ret();
+    var snapshot = b.functionsWithHandlers();
+    snapshot[0].handlers.pop();
+    assert((runGraph(b, -1) as Int) == 14, "Nested recovery");
+    assert((runGraph(b, 5) as Int) == 105, "Normal path skips both catches");
+    Builder exit = Builder(1, "Int");
+    Label outside = exit.label();
+    exit.beginTry();
+    exit.input(); exit.integer(0); exit.less(); exit.jumpIfFalse(outside);
+    exit.input(); exit.throwError();
+    exit.beginCatch(); exit.integer(1); exit.add(); exit.ret();
+    exit.endTry();
+    exit.mark(outside); exit.input(); exit.throwError();
+    assert((runGraph(exit, -3) as Int) == -2, "Handler retained");
+    refused("BuilderThrown", fun() { runGraph(exit, 10); });
+    Builder deep = Builder(1, "Int");
+    Builder fail = deep.helper(["Int"], "Int");
+    fail.input(); fail.throwError();
+    for (i in 0..32) { deep.beginTry(); }
+    deep.input(); deep.call(fail); deep.ret();
+    for (i in 0..31) { deep.beginCatch(); deep.throwError(); deep.endTry(); }
+    deep.beginCatch(); deep.ret(); deep.endTry();
+    assert((runGraph(deep, 9223372036854775807) as Int) == 9223372036854775807, "Lost payload");
+    refused("BuilderBudget", fun() { runGraph(deep, 1, 23); });
+    Builder overflow = Builder(1, "Int");
+    overflow.beginTry(); overflow.input(); overflow.integer(1); overflow.add();
+    overflow.beginCatch(); overflow.integer(2); overflow.add(); overflow.endTry();
+    overflow.ret();
+    refused("BuilderExecution", fun() { runGraph(overflow, 9223372036854775807); });
+    Builder back = Builder(1, "Int");
+    Local left = back.local("Int");
+    Label repeat = back.label();
+    Label finish = back.label();
+    back.beginTry(); back.input(); back.throwError();
+    back.beginCatch();
+    back.mark(repeat); back.store(left); back.load(left); back.integer(3); back.less();
+    back.jumpIfFalse(finish); back.load(left); back.integer(1); back.add(); back.jump(repeat);
+    back.mark(finish); back.load(left); back.endTry(); back.ret();
+    assert((runGraph(back, -2) as Int) == 3, "Back edge inside catch");
+    print("ok   nested handlers, typed payload, unwinding calls and jumping out of try");
+}
+
+fun main() {
+    Builder sum = Builder(1, "Int");
+    Local index = sum.local("Int");
+    Local more = sum.local("Bool");
+    Label again = sum.label();
+    Label done = sum.label();
+    sum.integer(0);
+    sum.beginProtected();
+    sum.mark(again);
+    sum.load(index); sum.input(); sum.less();
+    sum.store(more); sum.load(more); sum.jumpIfFalse(done);
+    sum.load(index); sum.integer(1); sum.add(); sum.store(index);
+    sum.load(index); sum.add(); sum.jump(again);
+    sum.endProtected();
+    sum.mark(done); sum.ret();
+    BytecodeModule module = graphModule(sum, SourceText.from("sum(10)"), TextSpan(0, 3));
+    assert(module.instructions.length == 20 && module.instructions[0].opCode == OpCode.Halt, "Unexpected module layout");
+    assert(module.instructions[18].opCode == OpCode.Jump && module.instructions[18].operand == 6, "Back edge");
+    assert(module.instructions[11].opCode == OpCode.JumpIfFalse && module.instructions[11].operand == 19, "Exit edge");
+    for (ins in module.instructions) {
+        assert(ins.span.start == 0 && ins.span.length == 3, "Lost source span");
+    }
+    List<UInt8> bytes = graphBytes(sum);
+    List<UInt8> second = graphBytes(sum);
+    assert(bytes.length == second.length && bytes.length > 4, "Bytecode size");
+    for (i in 0..bytes.length) { assert(bytes[i] == second[i], "Unstable bytecode"); }
+    for (n in [-1, 0, 1, 2, 10, 100]) {
+        Int answer = runGraph(sum, n) as Int;
+        assert(answer == (if (n < 0) 0 else n * (n + 1) / 2), "Wrong sum");
+    }
+    print("ok   sum(10) = ${runGraph(sum, 10)}, ${bytes.length} bytes, 20 instructions");
+    Builder nested = Builder(1, "Int");
+    Builder adjust = nested.helper(["Int", "Bool"], "Int");
+    Builder negative = nested.helper(["Int"], "Bool");
+    Builder bonus = adjust.helper([], "Int");
+    nested.integer(100); nested.input(); nested.input();
+    nested.call(negative); nested.call(adjust); nested.add(); nested.ret();
+    negative.input(); negative.integer(0); negative.less(); negative.ret();
+    Label end = adjust.label();
+    adjust.argument(0); adjust.argument(1); adjust.jumpIfFalse(end);
+    adjust.call(bonus); adjust.add(); adjust.mark(end); adjust.ret();
+    bonus.integer(10); bonus.ret();
+    assert((runGraph(nested, -2) as Int) == 108 && (runGraph(nested, 5) as Int) == 105, "Nested calls");
+    Builder flag = Builder(1, "Bool");
+    flag.boolean(true); flag.ret();
+    assert(runGraph(flag, 0) as Bool, "Boolean result");
+    print("ok   typed calls, local initialization, branching and Boolean results");
+    refused("BuilderBudget", fun() { runGraph(sum, 1, -1); });
+    refused("BuilderBudget", fun() { runGraph(sum, 1, 1000001); });
+    refused("BuilderBudget", fun() { runGraph(sum, 100, 25); });
+    refused("BuilderSpan", fun() { graphModule(sum, SourceText.from("x"), TextSpan(1, 1)); });
+    Builder bad = Builder(1, "Int");
+    bad.boolean(false); bad.ret();
+    refused("BuilderType", fun() { graphBytes(bad); });
+    Builder throwing = Builder(1, "Int");
+    throwing.input(); throwing.throwError();
+    refused("BuilderThrown", fun() { runGraph(throwing, 42); });
+    print("ok   budgets, invalid locations, invalid graphs and uncaught errors");
+    errors();
+}
