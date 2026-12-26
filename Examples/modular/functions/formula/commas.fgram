@@ -1,0 +1,9 @@
+language commas {}
+extends "formula.fgram"
+tokens {
+    keywords ","
+}
+rules {
+    Definition = "define" name:ID "(" inputs:Parameter % "," ")" "=" result:Expr
+    Display = name:ID "(" (arguments:NUMBER % ",")? ")"
+}

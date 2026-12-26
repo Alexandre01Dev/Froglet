@@ -1,4 +1,7 @@
 project formula {
     include std
-    languages { formula = "formula.fgram" }
+    languages {
+        formula = "formula.fgram"
+        commas = "commas.fgram"
+    }
 }

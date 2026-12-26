@@ -4,6 +4,8 @@
 The self-hosted CLI finds the source language by extension, just as `frog lower` does:
 use the project's `languages` table in `project.pad` or install a Workbench language.
 The target is a grammar file. Its folder is the root for local includes.
+`translate` passes no `lowering-code` grants to either grammar. A `kernel = "…"`
+declaration fails with `FLET1750` even when `frog lower` has permission to use it.
 
 Try the [two calculation languages](../../Examples/modular/translate/) from the repository root:
 
@@ -183,6 +185,29 @@ Each rule must have an identifiable operation pattern, and each element must mat
 exactly one pattern. Every `+` section must receive an element. A definition after
 a call, a missing section, or overlapping matches cause `FLW1202`. Frog preserves
 the original order and never drops an extra parameter or argument to fit the target.
+
+### Separate list elements
+
+From [the Formula folder](../../Examples/modular/functions/formula/), try:
+
+```sh
+frog translate sum.formula --to commas.fgram > sum.commas
+frog translate sum.commas --to formula.fgram
+```
+
+The first command writes:
+
+```text
+define sum ( a , b , c ) = a + b + c
+sum ( 10 , 12 , 20 )
+```
+
+In [Commas](../../Examples/modular/functions/formula/commas.fgram), `inputs:Parameter % ","`
+requires at least one parameter. `(arguments:NUMBER % ",")?` also allows a call
+with no arguments. Each `%` takes one ordered argument list. Its element must be
+a labelled rule or token reference and its separator must have a fixed spelling.
+The map points each generated separator to the next element. A list inside a
+repeated group fails because the argument records no boundaries between lists.
 
 ## Call the same local Froglet function
 
