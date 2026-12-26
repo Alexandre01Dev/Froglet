@@ -4,6 +4,8 @@ import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, 
 import Workbench.FgramChecks.{FgramChecks, FgramParts};
 import Workbench.FgramReader.{FgramReading, FgramProblem, FgramLimits, FgramFile, FgramName, FgramLanguage, FgramBlock, FgramTokens, FgramRules, FgramLower, FgramInclude, FgramBinding, FgramOperators, FgramLevel, FgramOperator, RecoverLine, FgramOperations, problemIn, readFgramFile};
 import Workbench.FgramSource.{FgramSource};
+import Workbench.FgramReader.{FgramDomainChecks};
+import Workbench.DomainCheck.{DomainCheck};
 import Workbench.Operators.{OperatorTable, operatorRules, operandLabels, indexOperators};
 import Workbench.Recovery.{Following};
 import Workbench.ShippedPieces.{shippedPiece};
@@ -49,6 +51,11 @@ export fun readFgram(text: String, path: String, folder: String, extensions: Lis
         made.runtimePath = getFullPath(runtimePath);
     }
     made.rules = parts.rules;
+    for (line in parts.checks) {
+        String owner = line.owner();
+        if (!made.checks.containsKey(owner)) { made.checks[owner] = List<DomainCheck>(); }
+        made.checks[owner].add(line);
+    }
     made.words = parts.words;
     for (name in parts.tables) {
         GrammarExpression body = parts.rules[name].body;
@@ -274,6 +281,7 @@ class NeededName {
 }
 
 class FgramAssembler {
+    var checkCount: Int = 0;
     var reading: FgramReading;
     var problems: List<FgramProblem>;
     var grammar: FgramSource;
@@ -538,6 +546,15 @@ class FgramAssembler {
                 this.addTable(table, parts);
             } else if (block is FgramOperations declared) {
                 this.addOperations(declared, parts);
+            } else if (block is FgramDomainChecks checks) {
+                for (line in checks.lines) {
+                    this.checkCount += 1;
+                    if (this.checkCount > FgramLimits.maximumChecks) {
+                        this.problemAt(line.source, line.at, "more than ${FgramLimits.maximumChecks} checks in the grammar and its pieces");
+                        break;
+                    }
+                    parts.checks.add(line);
+                }
             } else if (block is FgramLower lower) {
                 for (template in lower.templates) {
                     Template? other = parts.lowerings.get(template.owner);
@@ -829,6 +846,7 @@ class FgramAssembler {
 
     /// `base`, what a grammar extends, under what it declares itself.
     fun putUnder(parts: FgramParts, base: FgramParts) {
+        for (line in base.checks) { parts.checks.add(line); }
         if (parts.start == "") {
             parts.start = base.start;
         }
@@ -947,6 +965,21 @@ class FgramAssembler {
                 blocks.add(made);
             } else if (block is FgramOperators table) {
                 blocks.add(this.replacedTable(file, table, replacements));
+            } else if (block is FgramDomainChecks checks) {
+                FgramDomainChecks made = FgramDomainChecks();
+                for (line in checks.lines) {
+                    DomainCheck copy = DomainCheck(line.kind, replacements.nameOf(line.rule), line.source, line.at);
+                    copy.operatorText = if (line.operatorText == "") "" else replacements.wordOf(line.operatorText);
+                    copy.operatorAt = line.operatorAt;
+                    copy.argument = if (line.namesChild()) replacements.nameOf(line.argument) else line.argument;
+                    copy.argumentAt = line.argumentAt;
+                    copy.labels = line.labels;
+                    copy.labelAt = line.labelAt;
+                    copy.bound = line.bound;
+                    copy.message = line.message;
+                    made.lines.add(copy);
+                }
+                blocks.add(made);
             } else {
                 blocks.add(block);
             }

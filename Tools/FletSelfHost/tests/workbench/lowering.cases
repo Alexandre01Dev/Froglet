@@ -152,23 +152,6 @@ layout { }
 a
 %%% problems
 FLW1000 11:1 - the layout block is not implemented by this version of the workbench
-%%% case checks block
-%%% grammar
-language mini {
-    start = File
-}
-tokens {
-    skip  ws   = /[ \t\n]+/
-    token WORD = /[a-z]+/
-}
-rules {
-    File = WORD* EOF
-}
-checks { }
-%%% input
-a
-%%% problems
-FLW1000 11:1 - the checks block is not implemented by this version of the workbench
 %%% case both forms
 %%% grammar
 language mini {

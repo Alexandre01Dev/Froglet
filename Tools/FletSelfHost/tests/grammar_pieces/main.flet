@@ -468,7 +468,7 @@ fun main(): Int {
     String only = env.get("PIECES_ONLY") ?? "";
     Report report = Report();
     var number = 0;
-    for (file in ["pieces", "layout", "extends", "operators", "cut", "tokens", "lists", "words", "recover", "open", "core", "operations", "named", "modules", "names", "reuse"]) {
+    for (file in ["pieces", "layout", "extends", "operators", "cut", "tokens", "lists", "words", "recover", "open", "core", "operations", "named", "modules", "names", "reuse", "checks"]) {
         for (one in readCases(readFile(folder + "/" + file + ".cases"))) {
             number += 1;
             if (one.name.startsWith(only)) {

@@ -1,0 +1,59 @@
+import Workbench.FgramSource.{FgramSource};
+
+/// The closed set of Flint checks on nodes, before their lowering erases distinctions such as units.
+export enum CheckKind { AtLeast, AtMost, Starts, Ends, Forbid, Fixed, Same, Expected }
+
+/// One line of `checks`, e.g. `type Sum = same(terms)` or `require Move.distance is Length`.
+export class DomainCheck {
+    var kind: CheckKind;
+    var rule: String;
+    var source: FgramSource;
+    var at: Int;
+    var operatorText: String = "";
+    var operatorAt: Int = 0;
+    var labels: List<String> = [];
+    var labelAt: List<Int> = [];
+    /// A rule after `with`, or a type name.
+    var argument: String = "";
+    var argumentAt: Int = 0;
+    var bound: Int = 0;
+    var message: String = "";
+
+    init(kind: CheckKind, rule: String, source: FgramSource, at: Int) {
+        this.kind = kind;
+        this.rule = rule;
+        this.source = source;
+        this.at = at;
+    }
+
+    fun owner(): String {
+        return if (this.operatorText == "") this.rule else this.rule + " \"" + this.operatorText + "\"";
+    }
+
+    fun definesType(): Bool {
+        return this.kind == CheckKind.Fixed || this.kind == CheckKind.Same;
+    }
+
+    fun namesChild(): Bool {
+        return this.kind == CheckKind.Starts || this.kind == CheckKind.Ends;
+    }
+
+    fun code(): String {
+        return if (this.definesType() || this.kind == CheckKind.Expected) "FLINT1009" else "FLINT1008";
+    }
+
+    fun shown(): String {
+        String owner = this.owner();
+        String path = owner + (if (this.labels.length == 0) "" else "." + this.labels[0]);
+        return match (this.kind) {
+            CheckKind.AtLeast => "count ${path} at least ${this.bound}",
+            CheckKind.AtMost => "count ${path} at most ${this.bound}",
+            CheckKind.Starts => "require ${owner} starts with ${this.argument}",
+            CheckKind.Ends => "require ${owner} ends with ${this.argument}",
+            CheckKind.Forbid => "forbid " + path,
+            CheckKind.Fixed => "type ${owner} = ${this.argument}",
+            CheckKind.Same => "type ${owner} = same(" + this.labels.join(", ") + ")",
+            CheckKind.Expected => "require ${path} is ${this.argument}"
+        };
+    }
+}

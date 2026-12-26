@@ -1,8 +1,9 @@
 // Runs the recorded cases of the language workbench (workbench.sh): each document is lowered by Workbench/ and
-// compared with what the C# engine made of it (record.py), its text, its source map and its diagnostics.
+// compared with what the C# engine made of it (record.py), plus the self-hosted checks in checks.cases.
 // WORKBENCH_CASES is the folder of the recorded files, WORKBENCH_ROOT the repository, WORKBENCH_ONLY the start of the
 // names of the only cases to run, when it is set.
-import Workbench.FgramAssembler.{readFgram};
+import Workbench.FgramAssembler.{readFgram, FgramDetails};
+import Workbench.FgramDocs.{GrammarPage};
 import Workbench.FgramReader.{FgramReading, FgramProblem};
 import Workbench.Catalog.{localGrammar, loadGrammar, readLanguageEntry, findLanguages, GrammarFile, WorkbenchLanguageEntry};
 import Workbench.Declaration.{LanguageDeclaration};
@@ -134,9 +135,15 @@ fun runCase(name: String, sections: Map<String, String>, root: String, report: R
         language = loaded.language;
         problems = loaded.problems;
     } else {
-        FgramReading reading = readFgram(expanded(sections["grammar"]), root + "/test.fgram", root + "/Editors", [".x"]);
+        FgramDetails? details = if (sections.containsKey("checks")) FgramDetails() else null;
+        FgramReading reading = readFgram(expanded(sections["grammar"]), root + "/test.fgram", root + "/Editors", [".x"], null, details);
         language = reading.declaration;
         problems = reading.problems;
+        if (language != null && details != null) {
+            GrammarPage page = GrammarPage(reading, details);
+            report.check(name + ", checks", sections["checks"], page.checks.join("\n"));
+            report.check(name + ", types", sections["types"], page.types.join("\n"));
+        }
     }
     String? expectedText = sections.get("lowered");
     if (language == null) {
@@ -144,6 +151,10 @@ fun runCase(name: String, sections: Map<String, String>, root: String, report: R
         return;
     }
     LoweredDocument document = lowerDocument(language, SourceText.from(text, path));
+    if (sections.containsKey("diagnostic-count")) {
+        report.check(name, sections["diagnostic-count"], str(document.diagnostics.length));
+        return;
+    }
     if (expectedText == null || !document.isClean()) {
         report.check(name, sections.get("problems") ?? "lowered", if (document.isClean()) "lowered" else shownDiagnostics(document));
         return;
@@ -278,6 +289,7 @@ fun main(): Int {
         runPatterns(readFile(folder + "/patterns.txt"), report);
     }
     runCases(readFile(folder + "/lowering.cases"), root, only, report);
+    runCases(readFile(folder + "/checks.cases"), root, only, report);
     runCases(readFile(folder + "/matches.cases"), root, only, report);
     print("${report.passed} passed, ${report.failed} failed");
     return if (report.failed == 0) 0 else 1;

@@ -7,6 +7,7 @@
 //   (`source`, `at`) and the word a piece has for a token that an include reads with another one (`written`).
 import Workbench.Pattern.{Pattern};
 import Workbench.FgramSource.{FgramSource};
+import Workbench.DomainCheck.{DomainCheck};
 import Host.Chars.{codeUnitsOf};
 
 /// A language read from its .fgram file: tokens and modes, rules with their binding and node annotations, recovery
@@ -45,6 +46,8 @@ export class LanguageDeclaration {
     var operators: Map<String, OperatorDeclaration> = {};
     /// `recover Rule until TOKEN`, by rule name.
     var recovers: Map<String, String> = {};
+    /// Flint checks by the rule of the node they apply to.
+    var checks: Map<String, List<DomainCheck>> = {};
     /// The lowering templates, by rule or token name.
     var lowerings: Map<String, Template> = {};
     /// Every token declared, in every mode, by name (the first declaration of a name wins).

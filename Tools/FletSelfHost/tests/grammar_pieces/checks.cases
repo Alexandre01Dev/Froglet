@@ -1,0 +1,124 @@
+%%% case checks in a renamed piece are applied once
+%%% file grammar.fgram
+language sums { start = File }
+include "piece.fgram" { Sum = Total "+" = "plus" }
+include "piece.fgram" { Sum = Total "+" = "plus" }
+rules { File = Total EOF }
+%%% file piece.fgram
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords "m" "s" "+"
+}
+rules {
+    Value = item:(Length / Time)
+    Length = "m"
+    Time = "s"
+}
+operators Sum over Value { left "+" }
+checks {
+    type Length = Metres
+    type Time = Seconds
+    type Value = same(item)
+    type Sum "+" = same(left, right)
+}
+%%% input m plus s
+%%% problems FLINT1009 1:8 Total "plus".right: expected Metres, found Seconds
+%%% case checks are inherited and keep their labels
+%%% file grammar.fgram
+language newlang { }
+extends "original.fgram" { End = Stop File = Program }
+checks { count Program.parts at most 2 }
+%%% file original.fgram
+language original { start = File }
+tokens { keywords "x" "!" }
+rules {
+    File = parts:(End / Line)+ EOF
+    Line = "x"
+    End = "!"
+}
+checks { require File ends with End }
+%%% input !xx
+%%% problems
+FLINT1008 1:3 Program.parts: expected at most 2
+FLINT1008 1:3 Program must end with Stop
+%%% case checks in a piece refer to the assembled labels
+%%% file grammar.fgram
+language test { start = File }
+include "piece.fgram"
+rules { File = items:Item* EOF }
+%%% file piece.fgram
+tokens { keywords "x" }
+rules { Item = "x" }
+checks { count File.items at least 1 }
+%%% input x
+%%% lowered x
+%%% case checks problems point at the names in the piece
+%%% file grammar.fgram
+language test { start = File }
+include "piece.fgram"
+tokens { token N = /[0-9]+/ }
+rules { File = item:N EOF }
+%%% file piece.fgram
+checks {
+    require Wrong.item
+    count File.typo at least 1
+    require File ends with Unknown
+    require File.item is Typo
+    type File = A
+    type File = B
+}
+%%% problems
+piece.fgram:2:13: checks: no rule is named 'Wrong'
+piece.fgram:3:16: checks: no element of 'File' is labelled 'typo'
+piece.fgram:4:28: checks: no rule is named 'Unknown'
+piece.fgram:5:26: checks: no type is named 'Typo'
+piece.fgram:7:10: checks: 'File' is given a type twice
+%%% spans
+piece.fgram: Wrong
+piece.fgram: typo
+piece.fgram: Unknown
+piece.fgram: Typo
+piece.fgram: File
+%%% case checks a program before its lowering drops units
+%%% file project.pad
+project measures {
+    include std
+    languages { measure = "grammar.fgram" }
+}
+%%% file grammar.fgram
+language measure { start = File }
+tokens {
+    skip SPACE = /[ \n]+/
+    keywords "m" "s"
+    token N = /[0-9]+/
+}
+rules {
+    File = values:(Length / Time)+ EOF
+    Length = N "m"
+    Time = N "s"
+}
+checks {
+    type Length = Distance
+    type Time = Duration
+    type File = same(values)
+    count File.values at most 2
+}
+lower { File = "print(0);" }
+%%% file main.measure
+1m
+  2s
+   3m
+%%% program main.measure
+%%% refused
+refused: FLINT1009 2:3 File.values: expected Distance, found Duration
+refused: FLINT1008 3:4 File.values: expected at most 2
+%%% case checks rule and label navigation
+%%% file grammar.fgram
+language test { start = File }
+tokens { token N = /[0-9]+/ }
+rules { File = item:N EOF }
+checks { require File.item }
+%%% names
+Token N: declared grammar.fgram:2:16, grammar.fgram:3:21
+Rule File: declared grammar.fgram:3:9, grammar.fgram:1:25, grammar.fgram:4:18
+Label File.item: declared grammar.fgram:3:16, grammar.fgram:4:23

@@ -1,0 +1,33 @@
+/// Add distances or durations. Only distances can be walked.
+language units { start = File }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "show" "walk" "+" "m" "s"
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = lines:(Show / Walk)* EOF
+    Show = "show" total:Sum
+    Walk = "walk" total:Sum
+    Quantity = value:(Metres / Seconds)
+    Metres = amount:NUMBER "m"
+    Seconds = amount:NUMBER "s"
+}
+operators Sum over Quantity {
+    left "+" = core.add(left, right)
+}
+checks {
+    require File.lines "Write at least one show or walk instruction."
+    type Metres = Length
+    type Seconds = Time
+    type Quantity = same(value)
+    type Sum "+" = same(left, right)
+    require Walk.total is Length "Walk expects a distance in metres."
+}
+lower {
+    File = core.module(lines)
+    Show = core.print(total)
+    Walk = core.print(total)
+    Metres = "{amount}"
+    Seconds = "{amount}"
+}

@@ -3,6 +3,7 @@ import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.WorkbenchLexer.{WorkbenchLexer, LexedDocument};
 import Workbench.WorkbenchParser.{WorkbenchParser, CstNode};
 import Workbench.WorkbenchBinder.{WorkbenchBinder, WorkbenchBinding};
+import Workbench.DomainChecks.{DomainChecks};
 import Workbench.WorkbenchLowerer.{WorkbenchLowerer, LoweredText};
 import Workbench.LoweredDocument.{LoweredDocument, withoutBrackets};
 import Workbench.DataLowering.{lowerData, outputCapFor};
@@ -29,6 +30,9 @@ export fun lowerDocument(language: LanguageDeclaration, source: SourceText, name
         return document;
     }
     document.root = root;
+    if (language.checks.length > 0 && document.diagnostics.length == 0) {
+        DomainChecks(language, lexed.tokens, document.diagnostics).run(root);
+    }
     WorkbenchBinding binding = WorkbenchBinder.bindDocument(language, source, root, lexed.tokens, document.diagnostics);
     document.definitions = binding.definitions;
     document.references = binding.references;

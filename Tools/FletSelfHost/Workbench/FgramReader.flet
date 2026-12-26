@@ -9,6 +9,7 @@
 import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorFixity, GrammarAnnotation, ScopeAnnotation, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, TemplatePart, TextPart, SplicePart, EachPart, JoinPart, ModulePart, OperationCall, OperationArgument, OperationParameter, OperationDeclaration};
 import Workbench.Pattern.{readPattern, PatternReading, Pattern};
 import Workbench.FgramSource.{FgramSource};
+import Workbench.DomainCheck.{DomainCheck, CheckKind};
 import Workbench.TextTools.{isWhiteSpace, isAsciiLetter, isNameCode, isPlainName, trimmed, replaceLineEndings, splitAt};
 import Host.Chars.{codeUnitsOf, utf8Bytes};
 import Host.StringBuilder.{StringBuilder};
@@ -84,6 +85,7 @@ export class FgramLimits {
     static var maximumBytes: Int = 524288;
     static var maximumTokens: Int = 256;
     static var maximumRules: Int = 256;
+    static var maximumChecks: Int = 256;
     static var maximumModes: Int = 64;
     static var maximumPatternLength: Int = 256;
     /// Groups, labels and lookaheads nest at most this deep in one rule.
@@ -173,6 +175,10 @@ export class RecoverLine {
 
 export class FgramLower extends FgramBlock {
     var templates: List<Template> = [];
+}
+
+export class FgramDomainChecks extends FgramBlock {
+    var lines: List<DomainCheck> = [];
 }
 
 /// `operations minic { … }`.
@@ -327,6 +333,7 @@ class FgramReader {
     var ruleNames: Set<String>;
     var owners: Set<String>;
     var tokenCount: Int = 0;
+    var checkCount: Int = 0;
     var additions: Int = 0;
     var position: Int = 0;
     var nesting: Int = 0;
@@ -399,11 +406,124 @@ class FgramReader {
                 this.file.base = this.readInclude();
             } else if (block == "needs") {
                 this.readNeeds();
-            } else if (block == "layout" || block == "checks") {
+            } else if (block == "checks") {
+                this.readChecks();
+            } else if (block == "layout") {
                 throw this.stopAt(at, "the " + block + " block is not implemented by this version of the workbench");
             } else {
                 throw this.stopAt(at, "unknown block '" + block + "' (language, tokens, mode, rules, lower)");
             }
+        }
+    }
+
+    fun readChecks() {
+        FgramDomainChecks block = FgramDomainChecks();
+        this.file.blocks.add(block);
+        this.expectCode(123);
+        this.skipSpace();
+        while (!this.takeCode(125)) {
+            this.checkCount += 1;
+            if (this.checkCount > FgramLimits.maximumChecks) {
+                throw this.stopAt(this.position, "more than ${FgramLimits.maximumChecks} checks");
+            }
+            Int start = this.position;
+            String action = this.readIdentifier("a check (count, require, forbid, type)");
+            if (action != "type" && action != "count" && action != "require" && action != "forbid") {
+                throw this.stopAt(start, "unknown check '${action}' (count, require, forbid, type)");
+            }
+            this.skipSpace();
+            Int at = this.position;
+            DomainCheck line = DomainCheck(CheckKind.AtLeast, this.readIdentifier("a rule name"), this.source, at);
+            if (action == "type") {
+                this.readTypeCheck(line);
+            } else {
+                this.readShapeCheck(action, line);
+            }
+            this.skipSpace();
+            if (this.current() == 34) {
+                line.message = this.readShown();
+                this.skipSpace();
+            }
+            block.lines.add(line);
+        }
+    }
+
+    fun checkLabel(line: DomainCheck) {
+        this.skipSpace();
+        Int at = this.position;
+        String label = this.readIdentifier("a label");
+        if (line.labels.contains(label)) {
+            throw this.stopAt(at, "the label '${label}' is given twice");
+        }
+        line.labelAt.add(at);
+        line.labels.add(label);
+        this.skipSpace();
+    }
+
+    fun readTypeCheck(line: DomainCheck) {
+        this.skipSpace();
+        if (this.current() == 34) {
+            line.operatorAt = this.position;
+            line.operatorText = this.quotedString();
+            if (line.operatorText == "") { throw this.stopAt(line.operatorAt, "an operator cannot be empty"); }
+        }
+        this.expectCode(61);
+        this.skipSpace();
+        if (!this.takeWord("same")) {
+            line.kind = CheckKind.Fixed;
+            line.argumentAt = this.position;
+            line.argument = this.readIdentifier("a type name or same(label, …)");
+            return;
+        }
+        line.kind = CheckKind.Same;
+        this.expectCode(40);
+        this.checkLabel(line);
+        while (this.takeCode(44)) {
+            if (line.labels.length >= FgramLimits.maximumAnnotationArguments) {
+                throw this.stopAt(this.position, "too many labels in same");
+            }
+            this.checkLabel(line);
+        }
+        this.expectCode(41);
+    }
+
+    fun readShapeCheck(action: String, line: DomainCheck) {
+        if (this.takeCode(46)) { this.checkLabel(line); }
+        this.skipSpace();
+        if (action == "forbid") {
+            line.kind = CheckKind.Forbid;
+        } else if (action == "count") {
+            if (line.labels.length == 0 || !this.takeWord("at")) {
+                throw this.stopAt(this.position, "expected count Rule.label at least or at most");
+            }
+            this.skipSpace();
+            if (this.takeWord("most")) { line.kind = CheckKind.AtMost; }
+            else if (!this.takeWord("least")) { throw this.stopAt(this.position, "expected 'least' or 'most'"); }
+            this.skipSpace();
+            if (!FgramReader.isDigit(this.current())) { throw this.stopAt(this.position, "expected a non-negative count"); }
+            while (FgramReader.isDigit(this.current())) {
+                line.bound = line.bound * 10 + this.current() - 48;
+                if (line.bound > 1000000) { throw this.stopAt(this.position, "a count cannot exceed 1000000"); }
+                this.position += 1;
+            }
+        } else if (line.labels.length > 0) {
+            if (!this.takeWord("is")) {
+                line.bound = 1;
+                return;
+            }
+            line.kind = CheckKind.Expected;
+            this.skipSpace();
+            line.argumentAt = this.position;
+            line.argument = this.readIdentifier("a type name");
+        } else {
+            if (this.takeWord("starts")) { line.kind = CheckKind.Starts; }
+            else if (this.takeWord("ends")) { line.kind = CheckKind.Ends; }
+            else { throw this.stopAt(this.position, "expected a label, 'starts with' or 'ends with'"); }
+            this.skipSpace();
+            if (!this.takeWord("with")) { throw this.stopAt(this.position, "expected 'with'"); }
+            this.skipSpace();
+            line.argumentAt = this.position;
+            line.argument = this.readIdentifier("a child rule");
         }
     }
 

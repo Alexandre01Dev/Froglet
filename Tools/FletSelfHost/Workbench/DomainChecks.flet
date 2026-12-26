@@ -1,0 +1,141 @@
+// Flint on the source tree. No expression in a grammar is executed. Types belong to this document only.
+import Workbench.Declaration.{LanguageDeclaration, OperatorsExpression, RuleDeclaration};
+import Workbench.DomainCheck.{DomainCheck, CheckKind};
+import Workbench.WorkbenchParser.{CstNode, CstElement};
+import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchToken};
+import Text.TextSpan.{TextSpan};
+
+/// `DomainChecks(language, tokens, diagnostics).run(root)` checks a successfully parsed file before lowering.
+export class DomainChecks {
+    var language: LanguageDeclaration;
+    var tokens: List<WorkbenchToken>;
+    var diagnostics: List<WorkbenchDiagnostic>;
+    /// Missing: no type declared. Empty: already reported in this subtree.
+    var types: Map<Int, String> = {};
+    var remaining: Int = 100;
+
+    init(language: LanguageDeclaration, tokens: List<WorkbenchToken>, diagnostics: List<WorkbenchDiagnostic>) {
+        this.language = language;
+        this.tokens = tokens;
+        this.diagnostics = diagnostics;
+    }
+
+    /// Children first, in source order. A chain of operators can be much deeper than the call stack.
+    fun run(root: CstNode) {
+        List<CstNode> nodes = [root];
+        List<Int> next = [0];
+        while (nodes.length > 0 && this.remaining > 0) {
+            Int top = nodes.length - 1;
+            CstNode node = nodes[top];
+            Int index = next[top];
+            if (index < node.children.length) {
+                next[top] = index + 1;
+                CstNode? child = node.children[index].node;
+                if (child != null) {
+                    nodes.add(child);
+                    next.add(0);
+                }
+                continue;
+            }
+            nodes.pop();
+            next.pop();
+            List<DomainCheck>? checks = this.language.checks.get(node.rule);
+            if (checks != null) {
+                for (line in checks) {
+                    if (this.remaining == 0) { return; }
+                    if (line.kind == CheckKind.Fixed) {
+                        this.types[node.number] = line.argument;
+                    } else if (line.kind == CheckKind.Same || line.kind == CheckKind.Expected) {
+                        this.checkTypes(node, line);
+                    } else {
+                        this.checkShape(node, line);
+                    }
+                }
+            }
+            // The table wraps its result, even when it read just the operand.
+            if (node.children.length == 1 && this.language.rules[node.rule].body is OperatorsExpression && !this.types.containsKey(node.number)) {
+                CstNode? child = node.children[0].node;
+                if (child != null && this.types.containsKey(child.number)) {
+                    this.types[node.number] = this.types[child.number];
+                }
+            }
+        }
+    }
+
+    fun report(line: DomainCheck, span: TextSpan, message: String) {
+        this.remaining -= 1;
+        this.diagnostics.add(WorkbenchDiagnostic(line.code(), if (line.message == "") message else line.message, span));
+    }
+
+    fun spanOf(element: CstElement): TextSpan {
+        return element.node?.span ?? this.tokens[element.tokenIndex].span;
+    }
+
+    fun checkShape(node: CstNode, line: DomainCheck) {
+        if (line.namesChild()) {
+            CstNode? edge = null;
+            for (child in node.children) {
+                if (child.node != null) {
+                    edge = child.node;
+                    if (line.kind == CheckKind.Starts) { break; }
+                }
+            }
+            if (edge?.rule != line.argument) {
+                String verb = if (line.kind == CheckKind.Starts) "start" else "end";
+                this.report(line, edge?.span ?? node.span, "${node.rule} must ${verb} with ${line.argument}");
+            }
+            return;
+        }
+        if (line.labels.length == 0) {
+            this.report(line, node.span, "${node.rule} is forbidden");
+            return;
+        }
+        String label = line.labels[0];
+        var count = 0;
+        for (child in node.children) {
+            if (child.label != label) { continue; }
+            count += 1;
+            if (line.kind == CheckKind.Forbid) {
+                this.report(line, this.spanOf(child), "${node.rule}.${label} is forbidden");
+                return;
+            }
+            if (line.kind == CheckKind.AtMost && count > line.bound) {
+                this.report(line, this.spanOf(child), "${node.rule}.${label}: expected at most ${line.bound}");
+                return;
+            }
+        }
+        if (count < line.bound && line.kind == CheckKind.AtLeast) {
+            this.report(line, node.span, "${node.rule}.${label}: expected at least ${line.bound}, found ${count}");
+        }
+    }
+
+    fun checkTypes(node: CstNode, line: DomainCheck) {
+        String wanted = line.argument;
+        Bool failed = false;
+        Bool found = false;
+        for (child in node.children) {
+            String label = child.label ?? "";
+            if (!line.labels.contains(label)) { continue; }
+            found = true;
+            CstNode? inner = child.node;
+            String? actual = if (inner == null) null else this.types.get(inner.number);
+            if (actual == null) {
+                this.report(line, this.spanOf(child), "${node.rule}.${label} has no declared type");
+                failed = true;
+            } else if (actual == "") {
+                failed = true;
+            } else if (wanted == "") {
+                wanted = actual;
+            } else if (wanted != actual) {
+                this.report(line, this.spanOf(child), "${node.rule}.${label}: expected ${wanted}, found ${actual}");
+                failed = true;
+            }
+            if (this.remaining == 0) { return; }
+        }
+        if (!found) {
+            this.report(line, node.span, "${node.rule}: expected a typed element (${line.labels.join(", ")})");
+            failed = true;
+        }
+        if (line.kind == CheckKind.Same) { this.types[node.number] = if (failed) "" else wanted; }
+    }
+}
