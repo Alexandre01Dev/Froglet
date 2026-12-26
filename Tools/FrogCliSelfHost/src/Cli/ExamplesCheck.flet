@@ -424,21 +424,24 @@ fun exampleMetadata(example: RunExample, names: List<String>, name: String, chec
     return text;
 }
 
-fun exampleInFolder(folder: String, id: String): RunExample {
+fun exampleInFolder(folder: String, id: String, names: List<String>, pages: Bool): RunExample {
     RunExample example = RunExample();
     example.onDisk = true;
     example.id = id;
     example.origin = folder;
-    List<String> names = sortedNames(folder);
     example.hasProject = names.contains("project.pad");
     Bool checked = checkedLeaves(folder, names);
     String? description = exampleMetadata(example, names, "example.json", checked);
-    example.expected = exampleMetadata(example, names, "expected.txt", checked);
-    example.stdin = exampleMetadata(example, names, "stdin.txt", checked);
     if (example.problem != "") { return example; }
     JsonValue? json = if (description == null) null else parseJson(description as String);
     if (description != null && json == null) { return failedExample(folder, "example.json is not JSON."); }
     JsonValue? command = if (json == null) null else (json as JsonValue).get("command");
+    // Command examples cannot be page pairs. Do not collect command inputs
+    // (or a command's expectations) when only compiling pages.
+    if (pages && command != null && command.kind != 0) { return example; }
+    example.expected = exampleMetadata(example, names, "expected.txt", checked);
+    example.stdin = exampleMetadata(example, names, "stdin.txt", checked);
+    if (example.problem != "") { return example; }
     addFiles(example, folder, "", command == null || (command as JsonValue).kind == 0, names, checked);
     return if (json == null) checkedExample(example) else describeExample(example, json as JsonValue);
 }
@@ -555,37 +558,65 @@ fun relativeId(root: String, path: String): String {
     return if (path == root) getFileName(path) else (if (path.startsWith(root)) path.substring(root.length + 1).replace("\\", "/") else path);
 }
 
-fun examplesInFile(file: String, root: String, found: List<RunExample>) {
+fun examplesInFile(file: String, root: String, found: List<RunExample>, pages: Bool) {
     String name = getFileName(file);
     String folder = getDirectoryName(file) ?? root;
     if (name == "coderun-examples.json" || name.toLower().endsWith(".md")) {
+        if (pages) { return; }
         String? text = if (checkedChild(root, file, false, 4194304) == 1) unixText(file) else null;
         if (text == null || text.length > 4194304) {
             found.add(failedExample(file, "Cannot read this example document as a regular file of at most 4194304 characters."));
         } else if (name == "coderun-examples.json") { examplesInManifest(text, relativeId(root, file), found); }
         else { examplesInPage(relativeId(root, file), text, found); }
     }
-    else if (name == "main.flet" || name == "example.json") { found.add(exampleInFolder(folder, relativeId(root, folder))); }
+    else if (name == "main.flet" || name == "example.json" || (pages && name == "main.fletx")) {
+        List<String> names = sortedNames(folder);
+        if (!pages || (names.contains("main.flet") && names.contains("main.fletx"))) {
+            found.add(exampleInFolder(folder, relativeId(root, folder), names, pages));
+        }
+    }
 }
 
-fun examplesUnder(root: String, folder: String, found: List<RunExample>) {
+// A common directory contains just a group of examples. One physical
+// directory check per group avoids starting a shell per child. A partial
+// result, a link or any failure falls back to the component-by-component check.
+fun allExampleFolders(folder: String, names: List<String>): Bool {
+    if (isWindowsHost() || !folder.startsWith("/") || folder.startsWith("//") ||
+            names.length < 2 || names.length > 128 || folder.contains("\n")) { return false; }
+    List<String> paths = [];
+    for (name in names) {
+        if (name.contains("\\") || name.contains("\n") || isSkippedFolder(name) ||
+                name == "coderun-examples.json" || name.toLower().endsWith(".md")) { return false; }
+        paths.add(combine(folder, name));
+    }
+    String expected = paths.join("\n") + "\n";
+    if (expected.length > 32768) { return false; }
+    for (word in ["-prune", "-type", "d", "-print"]) { paths.add(word); }
+    try { return toolOutput("/usr/bin/find", paths) == expected; }
+    catch (error: Error) { return false; }
+}
+
+fun examplesUnder(root: String, folder: String, found: List<RunExample>, pages: Bool) {
     List<String> names = sortedNames(folder);
     if (names.contains("main.flet") || names.contains("example.json")) {
-        found.add(exampleInFolder(folder, relativeId(root, folder)));
+        if (!pages || (names.contains("main.flet") && names.contains("main.fletx"))) {
+            found.add(exampleInFolder(folder, relativeId(root, folder), names, pages));
+        }
         return;
     }
     List<String> subfolders = [];
+    Bool directories = allExampleFolders(folder, names);
     for (name in names) {
         if (isSkippedFolder(name)) { continue; }
         String full = combine(folder, name);
         if (name.contains("\\")) { found.add(failedExample(full, "Cannot check example path.")); continue; }
         if (name == "coderun-examples.json" || name.toLower().endsWith(".md")) {
-            examplesInFile(full, root, found);
-        } else if (checkedChild(root, full, false, 4194304) == 2) {
+            examplesInFile(full, root, found, pages);
+        } else if (directories || checkedChild(root, full, false, 4194304) == 2) {
             subfolders.add(full);
         }
     }
-    for (child in subfolders) { examplesUnder(root, child, found); }
+    for (child in subfolders) { examplesUnder(root, child, found, pages); }
 }
 
 fun oneLine(text: String): String {
@@ -1070,11 +1101,11 @@ export fun runExamples(args: CliArguments): Int {
         for (path in paths) {
             String full = getFullPath(path);
             List<RunExample> found = [];
-            if (isDirectory(full)) { examplesUnder(full, full, found); }
-            else if (fileExists(full)) { examplesInFile(full, getDirectoryName(full) ?? full, found); }
+            if (isDirectory(full)) { examplesUnder(full, full, found, pages); }
+            else if (fileExists(full)) { examplesInFile(full, getDirectoryName(full) ?? full, found, pages); }
             else { found.add(failedExample(path, "No such file or folder.")); }
             for (example in found) {
-                if (example.problem != "") { outcomes.add(ExampleOutcome(example, "", "invalid", example.problem)); continue; }
+                if (example.problem != "") { outcomes.add(ExampleOutcome(example, if (pages) "web" else "", "invalid", example.problem)); continue; }
                 String folder = combine(scratch as String, "e${index}");
                 if (pages) { checkPageExample(example, folder, outcomes); }
                 else { checkOne(example, tiers, folder, outcomes); }

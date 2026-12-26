@@ -250,6 +250,33 @@ help_text = subprocess.check_output([frog, "help", "examples"], text=True, timeo
 assert "--pages" in help_text
 print("ok   companion pages, no execution, console precedence, expected rejections and isolated Web imports")
 
+# Discovery must not read the unrelated examples, documents or command inputs.
+group = work / "all-pages"
+group.mkdir()
+for label in ("b", "a", "c"):
+    pair = create("all-pages/" + label, 'print("ok");\n')
+    (pair / "example.json").write_text(json.dumps({"id": label}))
+    (pair / "main.fletx").write_text('print("page");\n')
+rows = pages([group])
+assert [r["id"] for r in rows] == ["a", "b", "c"], rows
+assert all(r["result"]["stdout"] == "" for r in rows)
+assert [r["id"] for r in pages([group / "b/main.fletx"])] == ["b"]
+folder_check = subprocess.run([frog, "examples", "check", group, "--json"],
+                              capture_output=True, text=True, timeout=30, env=env)
+assert folder_check.returncode == 0 and [r["id"] for r in json.loads(folder_check.stdout)["examples"]] == ["a", "b", "c"]
+unrelated = create("all-pages/console", plain)
+(unrelated / "example.json").write_text("deliberately invalid")
+(command_page / "forbidden input").write_text("not a page")
+(group / "coderun-examples.json").write_text("deliberately invalid")
+if os.name == "posix":
+    os.mkfifo(group / "doc.md")
+    (group / "alias").symlink_to(group / "a", target_is_directory=True)
+    (group / "cycle").symlink_to(group, target_is_directory=True)
+assert [r["id"] for r in pages([group, command_page, group / "coderun-examples.json"])] == ["a", "b", "c"]
+(group / "b/example.json").write_text("invalid")
+assert [r["status"] for r in pages([group], 1)] == ["compiled", "invalid", "compiled"]
+print("ok   page discovery, stable order, explicit page, invalid metadata and unrelated files")
+
 local = create("local-inputs", """import calc.twice;
 include "data/items.csv" using interop.csv as items;
 include "settings.toml" using interop.toml as settings;

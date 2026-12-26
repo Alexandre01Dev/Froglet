@@ -168,7 +168,9 @@ with a companion `main.fletx`, including runnable examples. The `web` rows repor
 `main.flet` must compile first, even when both files have the same error.
 The check never runs the console program, the page or command examples.
 It ignores runtime output expectations. Check those separately with the default
-VM command. `--pages` and `--tiers` are mutually exclusive.
+VM command. `--pages` and `--tiers` are mutually exclusive. You can also
+name the companion `main.fletx` directly. Page discovery skips Markdown,
+inline manifests, folders without a pair and the inputs of command examples.
 
 Keep the directory unchanged during the check. A nested `project.pad`
 does not grant permissions. Up to 32 module directories and eight directory
