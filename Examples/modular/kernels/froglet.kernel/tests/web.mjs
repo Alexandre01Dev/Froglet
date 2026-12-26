@@ -10,7 +10,7 @@ const kernels = fileURLToPath(new URL("../../", import.meta.url));
 const runtime = resolve(process.env.RUNTIME || join(kernels, "../../.."));
 const work = mkdtempSync(join(tmpdir(), "kernel-inspect-"));
 console.log(`Scratch: ${work}`);
-const options = { cwd: work, env: { ...process.env, HOME: work }, encoding: "utf8" };
+const options = { cwd: work, env: { ...process.env, HOME: work, USERPROFILE: work }, encoding: "utf8" };
 const frog = (...args) => execFileSync(process.env.FROG || "frog", [...args, "--runtime", runtime], options);
 const doc = file => frog("doc", file, "--json");
 const documents = ["minic", "minigo", "classroom", "algebra"].map(id => doc(join(kernels, id + ".fgram")));
@@ -62,3 +62,10 @@ classroom.kernel.add -> froglet.kernel/capped.flet: add(left: Int, right: Int): 
 algebra.kernel.add -> froglet.kernel/symbolic.flet: add(left: Term, right: Term): Term
 checks passed`);
 process.stdout.write(output);
+if (process.argv.includes("--native")) {
+    const binary = join(work, process.platform === "win32" ? "verify.exe" : "verify");
+    frog("build", "--native", "--no-cache", "verify.flet", "-o", binary);
+    const native = execFileSync(binary, [], options);
+    assert.equal(native.replaceAll("\r\n", "\n"), output.replaceAll("\r\n", "\n"));
+    console.log("Native and web outputs match.");
+}

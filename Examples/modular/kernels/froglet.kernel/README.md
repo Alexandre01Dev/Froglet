@@ -72,6 +72,10 @@ Node.js and a Froglet-built `frog`:
 FROG=/path/to/frog node froglet.kernel/tests/web.mjs
 ```
 
+Append `--native` to build the same consumer as a native executable and
+compare its output with the web program. The JVM backend currently lacks
+`std.json.tryParse` (`FLETJVM1001`), which this reader needs.
+
 Set `RUNTIME` to a full Froglet checkout when using a sparse checkout. The
 driver prints its temporary directory, uses it as `HOME`, collects fresh
 `frog doc --json` output, checks and builds the consumer for web, and runs it
