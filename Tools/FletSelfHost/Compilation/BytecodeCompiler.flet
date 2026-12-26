@@ -1769,6 +1769,7 @@ export class BytecodeCompiler {
             }
             body.instructions.add(RecordedInstruction(instruction.opCode, (first as List<Int>)[0], (first as List<Int>)[1],
                 (second as List<Int>)[0], (second as List<Int>)[1], instruction.span.start, instruction.span.length, sourceModule));
+            if (instruction.given != 0) { body.noteGiven(at - start, instruction.given); }
         }
         String path = record.path;
         for (index in diagnosticStart..this.diagnostics.count()) {
@@ -2162,6 +2163,12 @@ export class BytecodeCompiler {
                 operand2 = constantIndexes[recorded.operand2];
             }
             this.instructions.add(Instruction(recorded.opCode, operand, operand2, TextSpan(recorded.spanStart, recorded.spanLength), modules[recorded.sourceModule].source.sourceIndex));
+        }
+        if (body.givenChecks != null) {
+            List<Int> checks = body.givenChecks as List<Int>;
+            for (pair in 0..(checks.length / 2)) {
+                this.instructions[start + checks[2 * pair]].given = checks[2 * pair + 1];
+            }
         }
         for (diagnostic in body.diagnostics) {
             this.diagnostics.items.add(copyDiagnostic(diagnostic));
