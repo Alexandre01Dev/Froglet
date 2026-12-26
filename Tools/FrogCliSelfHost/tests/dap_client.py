@@ -347,10 +347,21 @@ def main():
         check.equal("system: arguments, a program's output, files; an empty input", session.text("stdout"), "args a+b\nfrom echo\nline none\nprice 12 24\n")
         check.equal("system: the error output", session.text("stderr"), "to the errors\n")
         session.close()
-        program("event/project.pad", 'project event {\n    version = "0.1.0"\n    include std\n    startup { file = "main.flet", event = opened }\n}\n')
-        told = program("event/main.flet", 'print("top");\non opened() {\n    print("first");\n}\non opened() {\n    print("second");\n}\n')
+        manifest = 'project events {\n    version = "0.1.0"\n    include std\n    startup { file = "main.flet", event = opened }\n}\n'
+        program("event/project.pad", manifest.replace("project events", "project event"))
+        told = program("event/main.flet", 'event opened();\nprint("top");\non opened() {\n    print("first");\n}\non opened() {\n    print("second");\n}\n')
+        # A keyword as a project name rejects launch; no program will send an exited event.
+        session = start(told.parent, run=False)
+        check.true("startup event: keyword project name rejected",
+                   not session.launched["success"] and "FLET1513" in session.text("stderr"), session.text())
+        session.close()
+        program("event/project.pad", manifest)
         for launched, printed, name in ((told.parent, "top\nfirst\nsecond\n", "project event (main.flet, then event opened)"), (told, "top\n", "main.flet")):
             session = start(launched)
+            if not session.launched["success"]:
+                check.true(f"startup event: {name} launches", False, session.text())
+                session.close()
+                continue
             session.until("exited")
             check.equal(f"startup event: {name}", session.text("stdout"), printed)
             check.true(f"startup event: {name}, said", f"Froglet: {name} runs" in session.text("console"), session.text("console"))
