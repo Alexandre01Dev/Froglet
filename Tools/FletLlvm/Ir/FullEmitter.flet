@@ -3312,6 +3312,7 @@ class FullWriter {
         var iteration = -1;
         var limit = 0;
         var repeatAt = -1;
+        var repeatHandler = -1;
         var accumulator = -1;
         var period = 0;
         var seed = "";
@@ -3452,10 +3453,17 @@ class FullWriter {
                     this.entryAt(0).bits == "0" && this.kindAt(ip) == 2 && iteration < 0 && !this.projected &&
                     this.module.directMemoryState && this.refs == null && !this.limitedBody && facts != null) {
                 Int jump = this.module.operands[ip + 4] - 1;
-                Int store = this.beforeIntStore(jump - 1) - 3;
-                period = this.slicePeriod(flow, ip + 1, store, jump);
+                Int handler = if (this.module.ops[ip + 5] == 50) this.module.operands[ip + 5] else -1;
+                Int store = if (handler >= 0) handler - 3 else this.beforeIntStore(jump - 1) - 3;
+                period = if (handler >= 0) this.caughtPeriod(flow, ip + 1, handler, jump)
+                    else this.slicePeriod(flow, ip + 1, store, jump);
                 if (period > 0) {
                     repeatAt = jump;
+                    repeatHandler = handler;
+                    if (handler >= 0) {
+                        this.framePlaces.add("%cached${jump} = alloca i1");
+                        this.line("store i1 true, ptr %cached${jump}");
+                    }
                     accumulator = this.module.operands[store];
                     seed = this.loadLocal(accumulator, 2).bits;
                     for (side in ["low", "high"]) {
@@ -3464,8 +3472,11 @@ class FullWriter {
                     }
                 }
             }
+            if (ip == repeatHandler) {
+                this.noteCaught(repeatAt);
+            }
             if (ip == repeatAt) {
-                this.repeatSlices(a, ip, accumulator, period, seed);
+                this.repeatPeriod(a, ip, accumulator, period, seed, repeatHandler >= 0);
             }
             open = !this.emitInstruction(ip, op, if (op == 3 && a == view) source else a, this.module.operands2[ip]);
             if (op == 4 && depth == 1 && rel >= 8 && this.module.ops[ip - 1] == 49 &&
@@ -3572,11 +3583,169 @@ class FullWriter {
         return if (slice && adding) period else 0;
     }
 
+    /// A closed leaf over Ints. Every allocation it can request is on a
+    /// throwing path; the handler must see a cached Error for us to skip it.
+    fun periodicLeaf(id: Int, count: Int): Bool {
+        Module m = this.module;
+        if (id < 0 || id >= m.functions.length || count < 0) { return false; }
+        Function f = m.functions[id];
+        List<Int> shape = this.shapeOf(id);
+        if (f.parameters.length != count || shape.length != count + 1 || shape[count] != 2 ||
+                f.returnTypeName != "Int" || f.captureCount != 0 || f.capturedLocalCount != 0 ||
+                f.captures.length != 0 || f.capturedLocals.length != 0 || f.cellTypeSlots.length != 0) { return false; }
+        for (k in 0..count) {
+            if (shape[k] != 2 || f.parameters[k].isReference || typeOfParameter(m, id, k) != "Int") { return false; }
+        }
+        Int start = f.entryPoint;
+        Int end = regionEnd(m, start);
+        if (end - start > 128) { return false; }
+        for (p in start..end) {
+            Int op = m.ops[p];
+            // homesOf considers even dead captures when allocating entry cells.
+            if (op == 5 || op == 60 || op == 65) { return false; }
+            if (!this.runs(p)) { continue; }
+            Int a = m.operands[p];
+            if (m.given.containsKey(p)) { return false; }
+            if (op == 0) {
+                Int kind = m.constants[a].kind;
+                if (kind != 3 && kind != 5) { return false; }
+            } else if (op == 3 || op == 4 || (op >= 17 && op <= 22)) {
+                if (this.kindAt(p) != 2) { return false; }
+            } else if (op == 13 || op == 15) {
+                if (this.flagAt(p) != 1) { return false; }
+            } else if (op == 31 || op == 32) {
+                if (a <= p || a >= end) { return false; }
+            } else if (op == 37) {
+                if (a != 2 || p + 1 >= end || m.ops[p + 1] != 53 || m.operands[p + 1] != 0) { return false; }
+            } else if (op == 53) {
+                if (a != 0 || p == start || m.ops[p - 1] != 37) { return false; }
+            } else if ((op < 23 || op > 30) && !(op == 56 && a < 0)) { return false; }
+        }
+        return true;
+    }
+
+    /// One addition or subtraction on success, at most one in the handler.
+    /// Neither the decision nor the term can read the accumulator. The only
+    /// other state carried round the loop is the induction variable and the
+    /// last Error, overwritten before use only on the exceptional edge.
+    fun caughtPeriod(flow: RegionFlow, h: Int, handler: Int, jump: Int): Int {
+        Module m = this.module;
+        List<Int> ops = m.ops;
+        List<Int> a = m.operands;
+        Int advance = this.beforeIntStore(jump - 1) - 2;
+        Int leave = advance - 4;
+        if (this.function < 0 || this.checks() || meetsOthers(m) || m.externs.length != 0 ||
+                m.rethrows || m.places != null || this.tryIps.length != 0 || jump - h > 128 || handler < h + 11 ||
+                handler > leave - 4 || ops[h] != 3 || a[h - 1] != a[h] || !this.fixedInt(h + 1) ||
+                ops[h + 2] != 26 || this.flagAt(h + 3) != 0 || ops[jump] != 31 || a[jump] != h ||
+                ops[advance] != 3 || a[advance] != a[h] || !this.intLiteral(advance + 1, 1) ||
+                ops[advance + 2] != 17 || ops[jump - 1] != 4 || a[jump - 1] != a[h] ||
+                flow.depthAt[h - this.base] != 0 || flow.depthAt[advance - this.base] != 0) { return 0; }
+        // One exhaustive handler. The compiler's final rethrow (LoadLocal,
+        // Throw) is dead. LeaveTry and LeaveCatch jump to the same increment.
+        if (this.remembers(h + 4) || m.operands2[h + 4] < 0 || !catchesAll(m.constants[m.operands2[h + 4]]) ||
+                ops[handler - 3] != 4 || ops[handler - 2] != 51 || ops[handler - 1] != 31 ||
+                a[handler - 1] != advance || ops[handler] != 4 || ops[handler + 1] != 3 ||
+                a[handler + 1] != a[handler] || ops[handler + 2] != 14 || this.flagAt(handler + 2) != 1 ||
+                ops[handler + 3] != 32 || this.flagAt(handler + 3) != 2 || a[handler + 3] != leave + 2 ||
+                ops[leave] != 52 || ops[leave + 1] != 31 || a[leave + 1] != advance ||
+                ops[leave + 2] != 3 || ops[leave + 3] != 53 || this.runs(leave + 2) || this.runs(leave + 3)) { return 0; }
+        Int index = a[h];
+        Int sum = a[handler - 3];
+        Int error = a[handler];
+        if (index == sum || index == error || sum == error || !this.isPlainLocal(error) ||
+                !this.plainIntWord(index) || !this.plainIntWord(sum) || this.borrowedParam[index] ||
+                this.borrowedParam[sum] || this.kindAt(handler) != 79 || flow.depthAt[handler - this.base] != 1) { return 0; }
+        for (name in m.nativeNames) {
+            if (name.startsWith("nativememory.")) { return 0; }
+        }
+        for (p in this.base..this.bodyEnd) {
+            if (p >= h && p <= jump) { continue; }
+            if ((ops[p] == 31 || ops[p] == 32 || ops[p] == 50) && a[p] >= h && a[p] <= jump) { return 0; }
+        }
+        var period = 0;
+        var adding = false;
+        var stored = -1;
+        for (p in h..jump + 1) {
+            if (p == leave + 2 || p == leave + 3) { continue; }
+            if (!this.runs(p) || m.given.containsKey(p)) { return 0; }
+            Int op = ops[p];
+            Int k = a[p];
+            Int kind = this.kindAt(p);
+            if (p == handler - 2) {
+                if (stored != p - 1 || adding) { return 0; }
+                stored = -1;
+            }
+            if (p < h + 5 || (p >= handler - 2 && p < handler + 4) || (p >= leave && p < advance) || p == jump) { continue; }
+            if (p >= advance) {
+                if (kind != 2 || (op == 13 && m.constants[k].text != "Int")) { return 0; }
+                continue;
+            }
+            Int depth = flow.depthAt[p - this.base];
+            // Only the final arithmetic operation may consume the old sum.
+            if (adding && depth <= opPops(m, op, k, m.operands2[p])) {
+                if (depth != 2 || (op != 17 && op != 18) || kind != 2) { return 0; }
+                Int store = if (ops[p + 1] == 4) p + 1 else p + 2;
+                if (store >= leave || this.beforeIntStore(store) != p || ops[store] != 4 || a[store] != sum) { return 0; }
+                adding = false;
+                stored = store;
+            }
+            if (op == 3) {
+                if (k == error) {
+                    if (p < handler || ops[p + 1] != 54 || kind != 79) { return 0; }
+                } else if (kind != 2 || !this.plainIntWord(k)) {
+                    return 0;
+                } else if (k == index) {
+                    if (ops[p + 1] != 0 || ops[p + 2] != 21) { return 0; }
+                    Constant d = m.constants[a[p + 1]];
+                    if (d.kind != 3 || d.intValue <= 0 || (period != 0 && period != d.intValue)) { return 0; }
+                    period = d.intValue;
+                } else if (k == sum) {
+                    if (depth != 0 || adding || stored >= 0) { return 0; }
+                    adding = true;
+                }
+            } else if (op == 4) {
+                if (p != stored || k != sum || kind != 2 || depth != 1) { return 0; }
+            } else if (op == 0) {
+                if (kind != 2 && kind != 6) { return 0; }
+            } else if (op == 13 || op == 15) {
+                if (this.flagAt(p) != 1 || kind != 2 || (op == 13 && m.constants[k].text != "Int")) { return 0; }
+            } else if (op == 33) {
+                if (kind != 2 || !this.periodicLeaf(k, m.operands2[p])) { return 0; }
+            } else if (op == 54) {
+                if (p < handler || ops[p - 1] != 3 || a[p - 1] != error || listPropertyOf(m.constants[k]) >= 0 ||
+                        ops[p + 1] != 0 || this.kindAt(p + 1) != 6 || (ops[p + 2] != 24 && ops[p + 2] != 25)) { return 0; }
+            } else if (op == 31 || op == 32) {
+                if (p < handler || adding || k <= p || k > leave || depth != opPops(m, op, k, 0) ||
+                        flow.depthAt[k - this.base] != 0) { return 0; }
+            } else if (op < 17 || op > 30 || (op <= 22 && kind != 2)) { return 0; }
+        }
+        return if (adding) 0 else period;
+    }
+
+    /// Only a module-owned constant Error (FROGLET_NUMBER_CONSTANT_ERROR)
+    /// repeats without allocation. In particular an overflow of the first
+    /// period's accumulator, even when caught and ignored, cancels the skip.
+    fun noteCaught(jump: Int) {
+        VEntry e = this.entryAt(0);
+        String boxed = this.freshLabel("boxed");
+        String cancel = this.freshLabel("cancel");
+        String done = this.freshLabel("caught");
+        this.line("br i1 ${this.isKind(e, 11)}, label %${boxed}, label %${cancel}");
+        this.label(boxed);
+        String cached = this.op("icmp eq i32 ${this.numberIn(this.cell(e))}, 11");
+        this.line("br i1 ${cached}, label %${done}, label %${cancel}");
+        this.label(cancel);
+        this.line("store i1 false, ptr %cached${jump}");
+        this.line("br label %${done}");
+        this.label(done);
+    }
+
     /// Execute the first period with the original bounds, reads and failure
     /// sites. Each later prefix is the same prefix translated by a multiple
     /// of the period's change. If both extremes fit at the furthest shift,
     /// all intermediate additions fit too. Otherwise resume one step at a time.
-    fun repeatSlices(h: Int, jump: Int, sum: Int, period: Int, seed: String) {
+    fun repeatPeriod(h: Int, jump: Int, sum: Int, period: Int, seed: String, caught: Bool) {
         Int index = this.module.operands[h];
         String i = this.loadLocal(index, 2).bits;
         String value = this.loadLocal(sum, 2).bits;
@@ -3588,10 +3757,18 @@ class FullWriter {
             this.line("store i64 ${next}, ptr %${side}${jump}");
             extremes.add(next);
         }
-        String test = this.freshLabel("slice_period");
-        String resume = this.freshLabel("slice_resume");
+        String test = this.freshLabel(if (caught) "caught_period" else "slice_period");
+        String resume = this.freshLabel(if (caught) "caught_resume" else "slice_resume");
         this.line("br i1 ${this.op("icmp eq i64 ${i}, ${period}")}, label %${test}, label %${resume}");
         this.label(test);
+        if (caught) {
+            this.readsMemoryState = true;
+            String ready = this.freshLabel("repeat");
+            String cached = this.op("load i1, ptr %cached${jump}");
+            String free = this.op("xor i1 ${this.needsAllocations()}, true");
+            this.line("br i1 ${this.both(cached, free)}, label %${ready}, label %${resume}");
+            this.label(ready);
+        }
         // Here n >= period > 0. Advance to the largest multiple <= n,
         // leaving every temporary as the last complete period would.
         String n = this.affineWord(h + 1);
