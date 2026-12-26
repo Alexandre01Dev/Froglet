@@ -14,7 +14,9 @@ Its `Int` argument is evaluated once, even when several steps use `input`.
 
 Use `name=builder1 Int …` or `name=builder1 Bool …` with single spaces.
 The result type is checked on every reachable return. By default an operation
-takes one `Int`. To accept one to eight `Int` or `Bool` arguments, put
+takes one `Int`. Use `args:()` for no arguments: `bonus=builder1 Int args:() int:42 return`
+is invoked as `score.bonus` in the grammar. `input` and `arg:0` are invalid
+in that definition. To accept one to eight `Int` or `Bool` arguments, put
 `args:` followed by comma-separated types after the result type. For example:
 
 ```
@@ -30,7 +32,9 @@ Each definition may contain up to 64 steps:
 |---|---|
 | `input`, `arg:2` | Push the first argument or the argument at a zero-based index. |
 | `int:-5`, `true`, `false` | Push a signed 32-bit decimal literal or a Boolean. |
-| `add`, `subtract`, `multiply`, `less` | Consume two integers in push order. Arithmetic checks for overflow. `input int:2 subtract` computes the first argument minus two. |
+| `add`, `subtract`, `multiply` | Consume two integers in push order. Arithmetic checks for overflow. `input int:2 subtract` computes the first argument minus two. |
+| `less`, `lessOrEqual`, `greater`, `greaterOrEqual` | Compare two integers in push order and push a Boolean. |
+| `equal`, `not` | Compare two integers or two Booleans for equality, or invert one Boolean. Use `equal not` for inequality. |
 | `Int:x`, `Bool:y`, `load:x`, `store:y` | Declare a zero-initialized local, read it or write it. |
 | `mark:L`, `jump:L`, `branch:L` | Mark a label, jump, or jump if the top Boolean is false. |
 | `try`, `catch`, `end`, `throw` | Protect a region and pass an integer to its handler. |

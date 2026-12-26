@@ -44,6 +44,13 @@ for answer, expected in [
     ("bonus=inc\ninc=builder1 Int input int:-1 add return", "49"),
     ("bonus=builder1 Int int:-2147483648 return", "-2147483648"),
     ("bonus=builder1 Bool input int:51 less return", "true"),
+    ("bonus=builder1 Bool input int:50 lessOrEqual return", "true"),
+    ("bonus=builder1 Bool input int:50 greater return", "false"),
+    ("bonus=builder1 Bool input int:50 greaterOrEqual return", "true"),
+    ("bonus=builder1 Bool input int:49 equal not return", "true"),
+    ("bonus=builder1 Bool input int:50 equal false equal return", "false"),
+    ("bonus=builder1 Bool input int:50 greaterOrEqual branch:low true false equal not return mark:low false return", "true"),
+    ("bonus=builder1 Bool input int:50 greater branch:low true return mark:low input int:50 lessOrEqual return", "true"),
     ("bonus=builder1 Int Int:x input store:x load:x load:x add return", "100"),
     ("bonus=builder1 Int int:8 input subtract int:-2 multiply return", "84"),
     ("bonus=builder1 Int try input int:8 subtract int:2 multiply return catch return end", "84"),
@@ -64,6 +71,17 @@ web("50")
 (folder / grammar).write_text(files[grammar])
 print("ok   mixed argument types and branches")
 
+nullary = "bonus=builder1 Bool args:() true not return"
+(folder / kernel).write_text(body(nullary))
+run("lower", source, fail="it takes no argument")
+constant = files[grammar].replace("score.bonus(core.number(value))", "score.bonus")
+(folder / grammar).write_text(constant)
+web("false")
+(folder / kernel).write_text(body("bonus=base\nbase=builder1 Int args:() int:42 return"))
+web("42")
+(folder / grammar).write_text(files[grammar])
+print("ok   explicit zero arguments, alias and arity check")
+
 bad = [
     ("Int input true multiply return", "BuilderType"),
     ("Int false input subtract return", "BuilderType"),
@@ -71,6 +89,16 @@ bad = [
     ("Int args:Int,Bool arg:1 return", "BuilderType"),
     ("Int args:Int,String input return", "BuilderType"),
     ("Int args: input return", "BuilderArgument"),
+    ("Bool args:() input return", "BuilderArgument"),
+    ("Bool args:() arg:0 return", "BuilderArgument"),
+    ("Bool input true equal return", "BuilderType"),
+    ("Bool true input equal return", "BuilderType"),
+    ("Bool true true greater return", "BuilderType"),
+    ("Bool false input lessOrEqual return", "BuilderType"),
+    ("Bool input false greaterOrEqual return", "BuilderType"),
+    ("Bool input not return", "BuilderType"),
+    ("Bool equal return", "BuilderStack"),
+    ("Bool not return", "BuilderStack"),
     ("Int args:Int, input return", "BuilderArgument"),
     ("Int args:Int,Bool arg:2 return", "BuilderArgument"),
     ("Int args:Int,Int,Int,Int,Int,Int,Int,Int,Int input return", "BuilderLimit"),
@@ -126,6 +154,18 @@ try:
         assert len(notes) == 1 and "BuilderType" in notes[0]["message"], (name, notes)
     assert not project.places("definition", grammar, "score.bonus", delta=8)
     print("ok   Builder hover, definition, completion and invalidation on unsaved error")
+finally:
+    project.client.stop()
+
+project = Program(str(frog), str(work), "nullary", dict(files, **{grammar:constant, kernel:body(nullary)}))
+try:
+    for name, needle in ((grammar, "score.bonus"), (source, "bonus")):
+        mark = project.open(name)
+        notes = project.client.diagnostics(project.uri(name), mark, 10)
+        assert not notes, (name, notes)
+        hover = project.hover(name, needle, delta=len(needle)-2)
+        assert "() -> Bool" in hover and "score.bonus" in hover, hover
+    print("ok   nullary signature in both hovers")
 finally:
     project.client.stop()
 

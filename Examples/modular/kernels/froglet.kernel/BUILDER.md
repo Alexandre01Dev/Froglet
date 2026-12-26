@@ -184,7 +184,7 @@ Each `Step` preserves the internal `op` and `arg`:
 | `load`, `store` | Local index |
 | `jump`, `branch`, `mark` | Label index in reservation order; `targets[arg]` is the index of its `mark` instruction. `branch` jumps on false. |
 | `call` | Function index in the unit |
-| `add`, `subtract`, `multiply`, `less`, `return`, `throw` | 0 |
+| `add`, `subtract`, `multiply`, `less`, `lessOrEqual`, `greater`, `greaterOrEqual`, `equal`, `not`, `return`, `throw` | 0 |
 | `try` | Handler index in opening order |
 
 `beginCatch()` and `endTry()` are delimiters without their own steps.
@@ -267,7 +267,10 @@ bash Tools/FletSelfHost/tests/kernel_graph.sh /absolute/path/to/frog "$TMPDIR"
 | `call(callee)` | Replace the argument slots with the callee's single result. |
 | `local(typeName)` | Allocate a function-local slot. `"Int"` starts at 0 and `"Bool"` at false. |
 | `load(slot)`, `store(slot)` | Push the slot's value or pop one value of its declared type into it. |
-| `add()`, `subtract()`, `multiply()`, `less()` | Pop two integers. Push `first + second`, `first - second`, `first * second` or `first < second`, in push order. |
+| `add()`, `subtract()`, `multiply()` | Pop two integers. Push `first + second`, `first - second` or `first * second`, in push order. |
+| `less()`, `lessOrEqual()`, `greater()`, `greaterOrEqual()` | Compare two integers in push order and push the Boolean result. |
+| `equal()` | Pop two integers or two Booleans and push whether they are equal. Mixed types raise `BuilderType`. |
+| `logicalNot()` | Invert one Boolean. Its graph step is `not`. |
 | `label()`, `mark(label)` | Reserve a target, then bind it exactly once. Each mark counts as an instruction. |
 | `jump(label)`, `jumpIfFalse(label)` | Transfer control directly, or pop a `Bool` and transfer only when false. |
 | `beginProtected()`, `endProtected()` | Open and close a lexical region. Normal sequential entry is allowed. A jump may stay in its region or exit to an ancestor. |

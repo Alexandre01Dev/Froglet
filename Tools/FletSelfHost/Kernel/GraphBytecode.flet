@@ -121,6 +121,11 @@ class Writer {
             else if (op == "subtract") { this.emitOp(OpCode.Subtract); }
             else if (op == "multiply") { this.emitOp(OpCode.Multiply); }
             else if (op == "less") { this.emitOp(OpCode.Less); }
+            else if (op == "lessOrEqual") { this.emitOp(OpCode.LessOrEqual); }
+            else if (op == "greater") { this.emitOp(OpCode.Greater); }
+            else if (op == "greaterOrEqual") { this.emitOp(OpCode.GreaterOrEqual); }
+            else if (op == "equal") { this.emitOp(OpCode.Equal); }
+            else if (op == "not") { this.emitOp(OpCode.Not); }
             else if (op == "call") { this.emitOp(OpCode.CallFlet, arg, graphs[arg].graph.parameters.length); }
             else if (op == "return") {
                 this.leave(exits(handlers, pc, -1));
