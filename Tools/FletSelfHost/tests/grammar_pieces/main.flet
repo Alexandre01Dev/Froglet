@@ -561,10 +561,11 @@ fun checkCall(folder: String, call: String, sample: String, accepted: Bool, repo
     } else {
         SourceText source = SourceText.from(doc.froglet ?? "", doc.source.filePath);
         report.check("delegate " + sample, "true", str(doc.isClean() && coreSyntax(doc, source) == null));
-        if (diagnostic != "") {
-            String result = compiled(source.toString(), folder + "/input.flet");
-            report.check("diagnostic " + sample, diagnostic, if (result.startsWith("refused: " + diagnostic + " ")) diagnostic else result);
-        }
+    }
+    // A clean tree can still fail type checking.
+    if (diagnostic != "") {
+        String result = compiled(doc.froglet ?? "", folder + "/input.flet");
+        report.check("diagnostic " + sample, diagnostic, if (result.startsWith("refused: " + diagnostic + " ")) diagnostic else result);
     }
 }
 
@@ -701,6 +702,68 @@ fun checkCallTrees(cases: String, report: Report) {
     }
 }
 
+fun checkPostfixTrees(cases: String, report: Report) {
+    checkCall(cases, "core.module(core.evaluate(core.call(core.new(core.typeNamed(\"api.factory\"), core.named(\"n\", 1)), 2)), " +
+        "core.print(core.call(core.orElse(core.memberOrNull(\"service\", \"read\"), \"fallback\"), 3)))",
+        "calling a factory result and a fallback function", true, report);
+    checkCall(cases, "core.module(core.evaluate(core.await(core.call(\"load\"))), " +
+        "core.print(core.call(core.await(core.call(\"factory\")), 1)), " +
+        "core.print(core.call(core.propagate(core.await(core.call(\"read\"))), 2)))",
+        "awaited and propagated callbacks", true, report);
+    checkCall(cases, "core.module(core.evaluate(core.propagate(core.call(core.propagate(\"callback\"), 1))), " +
+        "core.print(core.await(core.call(\"run\", core.call(core.propagate(\"callback\"), 2)))), " +
+        "core.print(core.await(core.index(\"tasks\", core.propagate(\"index\")))))",
+        "a question mark before a call, after it and inside an argument or index", true, report);
+    checkCall(cases, "core.module(core.print(core.new(core.Map(core.String, core.Function(core.nullable(core.Int), " +
+        "result: core.nullable(core.String))))), core.print(core.orElse(core.propagate(\"r\"), 0)))",
+        "function types in a constructor and separate propagation and coalescing tokens", true, report);
+    checkCall(cases, "core.module(core.print(core.call(core.asTypeOrNull(\"v\", core.Function(result: core.Int)))), " +
+        "core.evaluate(core.call(core.makeVariant(\"Shape\", \"Box\"), 1)))",
+        "a function cast with as? and a variant constructor as call targets", true, report);
+    checkCall(cases, "core.module(core.print(core.slice(\"a\", core.propagate(\"r\"))), " +
+        "core.print(core.slice(\"a\", core.propagate(core.call(\"start\")), core.propagate(\"end\"))))",
+        "propagation next to a slice colon in Froglet", true, report);
+    checkCall(cases, "core.module(core.evaluate(core.propagate(core.succeed(1))))",
+        "propagation outside a Result function", true, report, "FLET1268");
+    checkCall(cases, "core.module(core.print(core.call(core.new(core.List(core.Function(core.Int, result: core.Int))), 2)))",
+        "a list of functions is not callable", true, report, "FLET1203");
+    // In `await f?().x` the question mark ends the await operand, even under later postfix operators.
+    for (value in ["core.call(core.propagate(\"f\"))", "core.member(core.call(core.propagate(\"f\")), \"x\")",
+                   "core.index(core.call(core.propagate(\"f\")), 0)", "core.slice(core.call(core.propagate(\"f\")), 1)",
+                   "core.callMethod(core.call(core.propagate(\"f\")), \"read\")"]) {
+        checkCall(cases, "core.module(core.print(core.await(" + value + ")))", "await " + value, false, report);
+    }
+    for (value in ["core.new(core.Function(result: core.Int))", "core.new(core.nullable(core.typeNamed(\"F\")))",
+                   "core.propagate(core.propagate(\"f\"))", "core.member(core.propagate(\"f\"), \"x\")",
+                   "core.index(core.propagate(\"f\"), 0)", "core.matchValue(1)"]) {
+        checkCall(cases, "core.module(core.evaluate(core.call(" + value + ")))", "calling " + value, false, report);
+    }
+    checkCall(cases, "core.module(core.evaluate(core.new(core.Function(result: core.Int))))",
+        "nullary function type in statement position", false, report, "FLET1103");
+    checkCall(cases, "core.module(core.print(core.slice(core.propagate(\"r\"), 1, 3)))",
+        "optional indexing cannot start a slice", false, report, "FLET1101");
+    checkCall(cases, "core.module(core.print(core.propagate(core.propagate(\"r\"))))",
+        "adjacent question marks start coalescing", false, report, "FLET1102");
+    checkCall(cases, "core.module(core.forRange(\"i\", core.propagate(\"r\"), 5, body: core.print(1)))",
+        "a question mark consumes the first range dot", false, report, "FLET1103");
+}
+
+fun checkEmptyArms(cases: String, report: Report) {
+    // Without a first pattern and arrow the parser reads a call to `match` with a child block.
+    checkCall(cases, "core.module(core.match(1))", "empty match statement", false, report, "FLET1204");
+    checkCall(cases, "core.module(core.print(core.matchValue(1)))", "empty match expression", false, report, "FLET1204");
+    String grammar = "language arms { start = File }\ntokens { skip SPACE = / +/\n keywords \"run\" \"any\" \"step\" }\n" +
+        "rules { File = \"run\" arms:Arm* EOF\n Arm = \"any\" steps:Step*\n Step = \"step\" }\n" +
+        "lower { File = core.module(core.match(1, arms))\n Arm = core.arm(core.anyPattern, steps)\n Step = core.print(1) }\n";
+    FgramReading reading = readFgram(grammar, cases + "/arms.fgram", cases, [".x"]);
+    LanguageDeclaration? language = reading.declaration;
+    if (language == null) { report.check("captured arms", "valid", reading.message()); return; }
+    String path = cases + "/input.x";
+    LoweredDocument empty = lowerDocument(language, SourceText.from("run", path));
+    report.check("no captured arm defers", "true", str(empty.isClean() && coreSyntax(empty, SourceText.from(empty.froglet ?? "", path)) == null));
+    compareTree("one arm with an empty body", lowerDocument(language, SourceText.from("run any", path)), report);
+}
+
 fun checkDirect(root: String, cases: String, report: Report) {
     for (one in readCases(readFile(cases + "/core.cases"))) {
         if (one.sections.containsKey("tree")) { checkCall(cases, one.sections["call"], one.name, true, report); }
@@ -710,6 +773,8 @@ fun checkDirect(root: String, cases: String, report: Report) {
     checkLambdaTrees(cases, report);
     checkLambdaFallbacks(cases, report);
     checkCallTrees(cases, report);
+    checkPostfixTrees(cases, report);
+    checkEmptyArms(cases, report);
     checkCall(cases, "\"var x = 1;\"", "literal declaration template", false, report);
     checkCall(cases, "core.module(core.print(core.new(core.typeNamed(\"A.B\"))), " +
         "core.print(core.new(core.typeNamed(\"api.data.Item\"), core.named(\"n\", 1))))", "qualified construction targets", true, report);
@@ -745,11 +810,10 @@ fun checkDirect(root: String, cases: String, report: Report) {
         checkCall(cases, "core.module(core.match(\"x\", core.arm(" + pattern + ", core.print(1))))", pattern, false, report);
     }
     for (call in ["core.print(core.index(\"await\", 0))", "core.print(core.index(core.propagate(\"r\"), 0))",
-                  "core.print(core.slice(\"a\", core.propagate(\"r\")))", "core.print(core.propagate(core.propagate(\"r\")))",
                   "core.print(core.callMethod(core.propagate(\"r\"), \"read\"))", "core.print(core.memberOrNull(core.propagate(\"r\"), \"x\"))",
-                  "core.print(core.await(core.propagate(\"r\")))", "core.forRange(\"i\", core.propagate(\"r\"), 5, body: core.print(1))",
+                  "core.print(core.await(core.propagate(\"r\")))",
                   "core.print(core.callMethod(\"a\", \"b.c\"))", "core.print(core.map(core.fieldValue(\"k\", 1)))",
-                  "core.print(core.list(1, \"x + y\"))", "core.print(core.emptyList(\"Int\"))", "core.match(1)",
+                  "core.print(core.list(1, \"x + y\"))", "core.print(core.emptyList(\"Int\"))",
                   "core.match(1, core.armValue(core.anyPattern, 1))", "core.print(core.matchValue(1, core.arm(core.anyPattern, core.print(1))))",
                   "core.match(1, core.arm(core.namePattern(\"x\"), core.print(1)))", "core.match(1, core.arm(core.valuePattern(\"x\"), core.print(1)))",
                   "core.match(1, core.arm(core.variantPattern(\"E\", \"A\", core.namePattern(\"_\")), core.print(1)))",

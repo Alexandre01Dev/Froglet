@@ -14,6 +14,7 @@ import Syntax.SyntaxNodes.{ListExpressionSyntax, MapExpressionSyntax, MapEntrySy
 import Syntax.SyntaxNodes.{SyntaxNode, MatchStatementSyntax, MatchExpressionSyntax, MatchArmSyntax, MatchPatternSyntax,
     MatchWildcardPatternSyntax, MatchLiteralPatternSyntax, MatchBindingPatternSyntax, EnumVariantPatternSyntax, TypePatternSyntax};
 import Workbench.WorkbenchParser.{CstNode, CstElement};
+import Syntax.CcmelLanguage.{ccmelExtensions};
 import Syntax.SyntaxFacts.{SyntaxFacts};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Syntax.SyntaxToken.{SyntaxToken};
@@ -177,13 +178,12 @@ class CoreBuilder {
             return this.classNode(item, depth);
         }
         if (item.name == "core.function" || item.name == "core.asyncFunction") { return this.functionNode(item, depth); }
-        if (item.name == "core.evaluate" && item.slots.length == 1 &&
-            (item.slots[0][0].name == "core.call" || item.slots[0][0].name == "core.new" ||
-             item.slots[0][0].name == "core.callMethod" || item.slots[0][0].name == "core.callBase")) {
-            ExpressionSyntax? call = this.expression(item.slots[0][0], depth);
-            if (call == null) { return null; }
+        if (item.name == "core.evaluate" && item.slots.length == 1) {
+            ExpressionSyntax? value = this.expression(item.slots[0][0], depth);
+            if (value == null || (!(value is CallExpressionSyntax) && !(value is GenericConstructionExpressionSyntax) &&
+                !(value is ResultPropagationExpressionSyntax) && item.slots[0][0].name != "core.await")) { return null; }
             this.write(";");
-            return ExpressionStatementSyntax(call);
+            return ExpressionStatementSyntax(value);
         }
         if (item.name == "core.branch" || item.name == "core.loop") { return this.control(item, depth); }
         if (item.name == "core.variable" || item.name == "core.constant") { return this.declaration(item, depth); }
@@ -918,8 +918,8 @@ class CoreBuilder {
             if (first == null) { return null; }
             return IndexExpressionSyntax(receiver, open, first, this.token(SyntaxKind.CloseBracketToken, "]"));
         }
-        // A trailing question mark would combine with the colon into `?:`.
-        if (first is ResultPropagationExpressionSyntax || term.slots[2].length > 1) { return null; }
+        // Only CCMEL combines the question mark and the slice colon into `?:`.
+        if ((first is ResultPropagationExpressionSyntax && ccmelExtensions()) || term.slots[2].length > 1) { return null; }
         SyntaxToken colon = this.token(SyntaxKind.ColonToken, ":");
         ExpressionSyntax? end = null;
         if (term.slots[2].length == 1) {
@@ -971,7 +971,9 @@ class CoreBuilder {
             if (callee.name != "core.lambda" && callee.name != "core.closure" && callee.name != "core.choose" &&
                 callee.name != "core.matchValue" && callee.name != "core.member" && callee.name != "core.memberOrNull" &&
                 callee.name != "core.index" && callee.name != "core.call" && callee.name != "core.callMethod" &&
-                callee.name != "core.callBase") { return null; }
+                callee.name != "core.callBase" && callee.name != "core.new" && callee.name != "core.makeVariant" &&
+                callee.name != "core.asType" && callee.name != "core.asTypeOrNull" && callee.name != "core.orElse" &&
+                callee.name != "core.await" && callee.name != "core.propagate") { return null; }
             ExpressionSyntax? function = this.expression(callee, depth + 1);
             if (function == null) { return null; }
             return this.invocation(function, term.slots[1], depth, null);
@@ -1008,6 +1010,16 @@ class CoreBuilder {
             return GenericConstructionExpressionSyntax(type, open, arguments, close);
         }
         return CallExpressionSyntax(target, open, arguments, close);
+    }
+
+    // In `await f?().x` the parser stops the await operand at `?`. Parentheses, arguments
+    // and index values start their own expression, so only follow the postfix receiver.
+    fun stopsAwait(value: ExpressionSyntax): Bool {
+        if (value is CallExpressionSyntax call) { return this.stopsAwait(call.target); }
+        if (value is MemberAccessExpressionSyntax member) { return this.stopsAwait(member.receiver); }
+        if (value is IndexExpressionSyntax index) { return this.stopsAwait(index.receiver); }
+        if (value is SliceExpressionSyntax slice) { return this.stopsAwait(slice.receiver); }
+        return value is ResultPropagationExpressionSyntax;
     }
 
     fun expression(term: CoreTerm, depth: Int): ExpressionSyntax? {
@@ -1093,8 +1105,7 @@ class CoreBuilder {
             SyntaxToken keyword = this.token(SyntaxKind.IdentifierToken, "await");
             this.write(" ");
             ExpressionSyntax? operand = this.expression(term.slots[0][0], depth + 1);
-            // `await f()?` propagates the awaited result.
-            if (operand == null || operand is ResultPropagationExpressionSyntax) { return null; }
+            if (operand == null || this.stopsAwait(operand)) { return null; }
             body = AwaitExpressionSyntax(keyword, operand);
         } else if (term.name == "core.choose") {
             body = this.choice(term, depth);

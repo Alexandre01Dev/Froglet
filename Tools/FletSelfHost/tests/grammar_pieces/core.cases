@@ -56,6 +56,36 @@ print(f(1));
 fun factory(): fun(Int): Int { return fun(x: Int): Int => x; }
 var fs = [factory()];
 print(factory()(1)); print(fs[0](2));
+%%% case calling the result of a factory or a cast to a function type
+%%% tree
+%%% call core.module(core.function("inc", core.parameter("x", core.Int), core.Int, core.return(core.add("x", 1))), core.function("factory", result: core.Function(core.Int, result: core.Int), body: core.return("inc")), core.function("apply", core.parameter("v", core.Any), core.Int, core.return(core.call(core.asType("v", core.Function(core.Int, result: core.Int)), 2))), core.print(core.call(core.new(core.typeNamed("factory")), 1)))
+%%% same
+fun inc(x: Int): Int { return x + 1; }
+fun factory(): fun(Int): Int { return inc; }
+fun apply(v: Any): Int { return (v as fun(Int): Int)(2); }
+print(factory()(1));
+%%% case calling a function from a Result
+%%% tree
+%%% call core.module(core.function("apply", core.parameter("callback", core.Result(core.Function(core.Int, result: core.Int), core.String)), core.Result(core.Int, core.String), core.return(core.succeed(core.call(core.propagate("callback"), 42)))))
+%%% same
+fun apply(callback: Result<fun(Int): Int, String>): Result<Int, String> { return Ok(callback?(42)); }
+%%% case propagation as a statement
+%%% tree
+%%% call core.module(core.function("read", result: core.Result(core.Int, core.String), body: core.return(core.succeed(1))), core.function("twice", result: core.Result(core.Int, core.String), body: core.evaluate(core.propagate(core.call("read"))), body: core.return(core.call("read"))))
+%%% same
+fun read(): Result<Int, String> { return Ok(1); }
+fun twice(): Result<Int, String> { read()?; return read(); }
+%%% case propagation in a slice bound
+%%% tree
+%%% call core.module(core.function("tail", parameters: core.parameter("items", core.List(core.Int)), parameters: core.parameter("start", core.Result(core.Int, core.String)), result: core.Result(core.List(core.Int), core.String), body: core.return(core.succeed(core.slice("items", core.propagate("start"))))))
+%%% same
+fun tail(items: List<Int>, start: Result<Int, String>): Result<List<Int>, String> { return Ok(items[start? :]); }
+%%% case enum constructor as a statement
+%%% tree
+%%% call core.module(core.enum("Shape", core.variant("Box", core.Int)), core.evaluate(core.makeVariant("Shape", "Box", 1)))
+%%% same
+enum Shape { Box(Int) }
+Shape.Box(1);
 %%% case member as a call target
 %%% tree
 %%% call core.module(core.variable("items", value: core.list(1)), core.evaluate(core.call(core.member("items", "add"), 2)), core.print("items"))
