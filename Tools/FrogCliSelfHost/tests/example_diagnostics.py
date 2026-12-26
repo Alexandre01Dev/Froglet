@@ -155,7 +155,9 @@ cases += [dict(common, id="duplicate", expected=short, expectCodes=["FLET2002"] 
                'include std.cli as cli;\ncli.eprint("extra");\n' + code})]
 manifest.write_text(json.dumps({"format": "coderun-examples/1", "examples": cases}))
 result = subprocess.run([frog, "examples", "check", manifest, "--json"], capture_output=True, text=True)
-assert result.returncode == 1 and not result.stderr, result
+assert result.returncode == 1, result
+assert result.stderr == (f"error: {len(cases)-len(good)} example checks failed of {len(cases)}\n"
+                         "  → Fix the example, or what it must give (expected.txt, expectExit, expectCodes).\n"), result.stderr
 rows = json.loads(result.stdout)["examples"]
 assert len(rows) == len(cases)
 for row in rows:

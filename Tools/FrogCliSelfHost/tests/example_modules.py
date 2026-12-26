@@ -7,6 +7,11 @@ import sys
 
 frog, work = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
 work.mkdir(parents=True)
+temp = work / "temp ' & $(echo marker)"
+old = temp / "frog-examples"
+old.mkdir(parents=True)
+(old / "keep").write_text("unchanged")
+env = dict(os.environ, TEMP=str(temp), TMPDIR=str(temp), NO_COLOR="1")
 
 
 def create(label, code, output="ok\n"):
@@ -19,9 +24,14 @@ def create(label, code, output="ok\n"):
 
 def check(path, status, reason=""):
     command = [frog, "examples", "check", path, "--json"]
-    result = subprocess.run(command, capture_output=True, text=True, timeout=30)
+    result = subprocess.run(command, capture_output=True, text=True, timeout=30, env=env)
+    assert list(temp.iterdir()) == [old] and (old / "keep").read_text() == "unchanged"
     assert result.returncode == int(status != "passed"), (path, result)
-    assert not result.stderr, result.stderr
+    expected_error = "" if status == "passed" else (
+        "error: 1 example check failed of 1\n"
+        "  → Fix the example, or what it must give (expected.txt, expectExit, expectCodes).\n"
+    )
+    assert result.stderr == expected_error, result.stderr
     row, = json.loads(result.stdout)["examples"]
     assert row["status"] == status and reason in row.get("detail", ""), (path, row)
     if status == "invalid":
@@ -102,4 +112,9 @@ for i in range(4):
 check(total, "invalid", "262144")
 blocked = create("isolated", 'include std.fs as fs;\nprint(fs.readText("main.flet"));')
 check(blocked, "failed", "FLETVM02")
+if os.name == "posix":
+    result = subprocess.run([frog, "examples", "check", example, "--json"], cwd=work, capture_output=True,
+                            text=True, timeout=15, env=dict(env, TMPDIR=str(work / "absent")))
+    assert result.returncode == 1 and "Cannot create a temporary folder" in result.stderr, result
+    assert not (work / "e0").exists()
 print("ok   example subfolders, limits, virtual arguments and separate standard error")

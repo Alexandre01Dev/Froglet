@@ -11,7 +11,7 @@ import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Cli.Json.{JsonValue, parseJson};
 import Cli.JsonTree.{jsonText, jsonNumber, jsonBool, jsonList, jsonObject, putJson, jsonIndented};
-import Cli.NativeToolchain.{frogFolder, isWindowsHost};
+import Cli.NativeToolchain.{frogFolder, isWindowsHost, powershellPath};
 import Cli.PatternMatch.{matchesPattern};
 import Cli.LspAnalysis.{millisSince};
 import Cli.Said.{elapsedText, sayFailure, sayUsage, sayDone, sayWarning, counted, displayPath, variableOrNull};
@@ -812,9 +812,40 @@ fun reportText(outcomes: List<ExampleOutcome>): String {
     return jsonIndented(report, false);
 }
 
-fun scratchFolder(): String {
-    if (isWindowsHost()) { return combine(variableOrNull("TEMP") ?? currentDirectory(), "frog-examples"); }
-    return toolOutput("sh", ["-c", "mktemp -d \"\${TMPDIR:-/tmp}/frog-examples.XXXXXX\""]).trim();
+// The temporary tree must belong to this invocation, including on Windows.
+// Only the generated ASCII leaf name crosses the PowerShell boundary.
+fun scratchFolder(): String? {
+    try {
+        if (isWindowsHost()) {
+            String root = variableOrNull("TEMP") ?? "";
+            if (root == "" || root != getFullPath(root)) { return null; }
+            String name = toolOutput(powershellPath(), ["-NoProfile", "-NonInteractive", "-Command",
+                "\$ErrorActionPreference='Stop'; \$name='frog-examples-'+[Guid]::NewGuid().ToString('N'); " +
+                "\$dir=[IO.Path]::Combine(\$env:TEMP,\$name); " +
+                "if ([IO.Directory]::Exists(\$dir)) { exit 1 }; [void][IO.Directory]::CreateDirectory(\$dir); \$name"]).trim();
+            if (!matchesPattern("frog-examples-[a-f0-9]{32}", name)) { return null; }
+            return combine(root, name);
+        }
+        String root = variableOrNull("TMPDIR") ?? "";
+        root = if (root == "") "/tmp" else getFullPath(root);
+        String prefix = combine(root, "frog-examples.");
+        String made = toolOutput("/usr/bin/mktemp", ["-d", prefix + "XXXXXX"]);
+        if (!made.startsWith(prefix) || !made.endsWith("\n") || made.length != prefix.length + 7) { return null; }
+        return made.substring(0, made.length - 1);
+    } catch (error: Error) {
+        return null;
+    }
+}
+
+fun removeScratch(folder: String) {
+    if (isWindowsHost()) {
+        String name = getFileName(folder);
+        if (!matchesPattern("frog-examples-[a-f0-9]{32}", name)) { return; }
+        runTool(powershellPath(), ["-NoProfile", "-NonInteractive", "-Command",
+            "\$ErrorActionPreference='Stop'; [IO.Directory]::Delete([IO.Path]::Combine(\$env:TEMP,'${name}'),\$true)"]);
+    } else {
+        runTool("/bin/rm", ["-rf", folder]);
+    }
 }
 
 export fun runExamples(args: CliArguments): Int {
@@ -835,7 +866,8 @@ export fun runExamples(args: CliArguments): Int {
     List<String> paths = if (args.positionals.length > 1) args.positionals[1:] else [currentDirectory()];
     var started = now();
     // A folder of this run alone: no project.pad is above it, so an example has no right of a project around it.
-    String scratch = scratchFolder();
+    String? scratch = scratchFolder();
+    if (scratch == null) { return sayFailure("Cannot create a temporary folder for the examples."); }
     List<ExampleOutcome> outcomes = [];
     var index = 0;
     for (path in paths) {
@@ -846,13 +878,11 @@ export fun runExamples(args: CliArguments): Int {
         else { found.add(failedExample(path, "No such file or folder.")); }
         for (example in found) {
             if (example.problem != "") { outcomes.add(ExampleOutcome(example, "", "invalid", example.problem)); continue; }
-            checkOne(example, tiers, combine(scratch, "e${index}"), outcomes);
+            checkOne(example, tiers, combine(scratch as String, "e${index}"), outcomes);
             index += 1;
         }
     }
-    if (index > 0) {
-        if (isWindowsHost()) { runTool("cmd", ["/c", "rmdir", "/s", "/q", scratch]); } else { runTool("rm", ["-rf", scratch]); }
-    }
+    removeScratch(scratch as String);
     Bool json = args.hasFlag("json");
     if (args.getValue("output") != null) { writeAllText(getFullPath(args.getValue("output") as String), reportText(outcomes) + "\n"); }
     else if (json) { cli.writeText(reportText(outcomes) + "\n"); }
