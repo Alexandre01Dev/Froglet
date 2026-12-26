@@ -88,8 +88,8 @@ fun populateLeafFunctions(module: BytecodeModule, constKinds: List<Int>, program
     }
 }
 
-export fun compileFastProgram(module: BytecodeModule, constKinds: List<Int>, constInts: List<Int>, constMemberKind: List<Int>, constSimpleType: List<Int>, strNativeIndex: Int): FastProgram {
-    FastProgram program = FastProgram();
+export fun compileFastProgram(module: BytecodeModule, constKinds: List<Int>, constInts: List<Int>, constMemberKind: List<Int>, constSimpleType: List<Int>, strNativeIndex: Int, into: FastProgram? = null): FastProgram {
+    FastProgram program = into ?? FastProgram();
     List<Int> ops = module.ops;
     List<Int> operands = module.operands;
     List<Int> operands2 = module.operands2;
