@@ -1,0 +1,25 @@
+// The caller has verified the exact list descriptor and a positive length.
+// Picking an integer has no observable intermediate state. Use the signed
+// identity so even a one-element list has the same counted loop and no tail
+// needs to read beyond the last element.
+export fun emitIntegerExtreme(out: List<String>, maximum: Bool) {
+    String name = if (maximum) "max" else "min";
+    String predicate = if (maximum) "sgt" else "slt";
+    String identity = if (maximum) "-9223372036854775808" else "9223372036854775807";
+    out.add("define internal i64 @fl.${name}.ints(ptr %data, i64 %count) nounwind {");
+    out.add("entry:");
+    out.add("  br label %scan");
+    out.add("scan:");
+    out.add("  %i = phi i64 [ 0, %entry ], [ %next, %scan ]");
+    out.add("  %best = phi i64 [ ${identity}, %entry ], [ %chosen, %scan ]");
+    out.add("  %address = getelementptr inbounds i64, ptr %data, i64 %i");
+    out.add("  %item = load i64, ptr %address, align 8");
+    out.add("  %better = icmp ${predicate} i64 %item, %best");
+    out.add("  %chosen = select i1 %better, i64 %item, i64 %best");
+    out.add("  %next = add nuw nsw i64 %i, 1");
+    out.add("  %done = icmp eq i64 %next, %count");
+    out.add("  br i1 %done, label %exit, label %scan");
+    out.add("exit:");
+    out.add("  ret i64 %chosen");
+    out.add("}");
+}
