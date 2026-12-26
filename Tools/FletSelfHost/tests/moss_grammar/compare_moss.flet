@@ -1,5 +1,6 @@
 // Run by moss_grammar.sh against the self-hosted reader and both engines of moss.fgram.
 import Compare.{Compare};
+import MossTrees.{compareMossTrees};
 import Same.{compareTokens, compareTree};
 import Host.Files.{readAllText, writeAllText, FileText};
 import Text.SourceText.{SourceText};
@@ -10,7 +11,7 @@ import Moss.MossTree.{mossFileFromCst};
 import Moss.MossReader.{readMossGrammar, readMoss};
 import Moss.MossResolver.{mossResolve};
 import Moss.MossCss.{mossCss};
-import Moss.MossSyntax.{MossFile, StyleNode, BlockNode, DeclarationNode};
+import Moss.MossSyntax.{MossFile};
 import Moss.MossText.{MossDiagnosticBag, MossDiagnostic, cssNumber};
 import Host.Numbers.{tryParseFloat};
 import Workbench.Catalog.{localGrammar, GrammarFile};
@@ -73,7 +74,8 @@ fun compareDiagnostics(before: MossDiagnosticBag, after: MossDiagnosticBag) {
     }
 }
 
-fun compareCss(file: MossFile, built: MossFile) {
+fun compareResult(file: MossFile, built: MossFile) {
+    compareMossTrees(file, built);
     MossDiagnosticBag before = MossDiagnosticBag();
     MossDiagnosticBag after = MossDiagnosticBag();
     String expected = mossCss(mossResolve(file, before));
@@ -147,13 +149,13 @@ class Proof {
             this.sameAll += 1;
             this.diagnostics += directErrors.count();
             if (recovered != null) {
-                compareCss(file, recovered);
+                compareResult(file, recovered);
                 this.recovered += 1;
-            }
+            } else if (example) { throw Error("Recovery", "the bundled reader deferred this refusal"); }
             MossDiagnosticBag routedErrors = MossDiagnosticBag();
             MossFile routed = readMoss(source, routedErrors);
             compareDiagnostics(problems, routedErrors);
-            compareCss(file, routed);
+            compareResult(file, routed);
             this.refused += 1;
             return;
         }
@@ -171,12 +173,12 @@ class Proof {
         Compare direct = Compare(source, document.tokens);
         direct.file(root, built);
         if (direct.nodes != compare.nodes) { throw Error("Tree", "Moss node counts differ"); }
-        compareCss(file, built);
+        compareResult(file, built);
         if (shipped == null) { throw Error("Tree", "embedded reader deferred a clean sheet"); }
         Compare embedded = Compare(source, document.tokens);
         embedded.file(root, shipped);
         if (embedded.nodes != direct.nodes) { throw Error("Tree", "embedded node count differs"); }
-        compareCss(file, shipped);
+        compareResult(file, shipped);
         if (fast == null) { throw Error("Fast", "compiled grammar deferred"); }
         checkLexing(this.fast, source, fast.tokens);
         String difference = compareTree(root, document.tokens, fast);
@@ -212,32 +214,25 @@ class Proof {
     }
 }
 
-fun recovery(text: String, count: Int, keep: Bool) {
+fun recovery(text: String, count: Int, keep: Bool, tentative: Int = -1) {
     SourceText source = SourceText.from(text, "recovery.moss");
     MossDiagnosticBag expected = MossDiagnosticBag();
     MossFile before = mossParse(source, expected);
     MossDiagnosticBag direct = MossDiagnosticBag();
     MossFile? after = readMossGrammar(source, direct);
     if (expected.count() != count || (after != null) != keep) { throw Error("Recovery", text + ": ${expected.count()} errors, recovered ${after != null}"); }
-    if (count > 0 && (direct.count() == 0 || !sameDiagnostic(expected.items[0], direct.items[0]))) { throw Error("Recovery", "missing or wrong first error: " + text); }
-    if (after != null) {
-        compareDiagnostics(expected, direct);
-        compareCss(before, after);
-        if (after.source != source || after.items.length != before.items.length) { throw Error("Recovery", "lost source or items"); }
-        StyleNode a = before.items[0] as StyleNode;
-        StyleNode b = after.items[0] as StyleNode;
-        if (a.body.members.length != b.body.members.length || place(a.body.span) != place(b.body.span)) { throw Error("Recovery", "different body"); }
-        List<DeclarationNode> left = a.body.declarations();
-        List<DeclarationNode> right = b.body.declarations();
-        if (left.length != right.length) { throw Error("Recovery", "lost a declaration"); }
-        for (i in 0..left.length) {
-            if (left[i].name != right[i].name || place(left[i].span) != place(right[i].span)) { throw Error("Recovery", "different declaration"); }
+    if (tentative < 0 || after != null) { compareDiagnostics(expected, direct); }
+    else {
+        if (direct.count() != tentative) { throw Error("Recovery", "unexpected diagnostic count: " + text); }
+        for (i in 0..tentative) {
+            if (!sameDiagnostic(expected.items[i], direct.items[i])) { throw Error("Recovery", "wrong tentative diagnostic: " + text); }
         }
     }
+    if (after != null) { compareResult(before, after); }
     MossDiagnosticBag routed = MossDiagnosticBag();
     MossFile file = readMoss(source, routed);
     compareDiagnostics(expected, routed);
-    compareCss(before, file);
+    compareResult(before, file);
 }
 
 fun recoveryCases() {
@@ -245,10 +240,22 @@ fun recoveryCases() {
     recovery("style x { color: #az; width: -.5pt; opacity: .8 }", 2, true);
     recovery("style x { width 4px; :hovr { color: #abc } height: 2px }", 2, true);
     recovery("style x { :hover { :focus {} } width 1px\n color: #az } style y {}", 3, true);
+    recovery("style x { width 1px; color: ; opacity: .5 }", 2, true);
+    recovery("style x { width 1px; color: #zzz", 3, true);
+    recovery("page local /**/ ; style x extends /**/ { width: ; height: 2px }", 3, true);
+    recovery("tokens @dark { ink: #fff; space: ; ink2: #000 } style card { :hover { width:/**/", 4, true);
+    recovery("style x { : hover {} width: 1; :: after {} height: 2; [hidden {} color: #abc }", 3, true);
+    recovery("style x { when in row (a) { :hover {} } opacity: .6; variant s: a | {} height: 1 }", 2, true);
+    recovery("style x { variant size: s | m { width: 1; m { height: 2 } } }", 1, true);
+    recovery("page { :hover {} body { width: 1 } } @keyframes x { from,\nto { opacity: 1 } }", 2, true);
+    recovery("style x { color: #xyz-3; width: 1e-3; height: ?; opacity: .5 }", 3, true);
+    recovery("style x { a: 1 b: 2; width: 1; b: f(1,); c: (); opacity: .9 }", 3, true);
+    recovery("style x { a: ; b: ; c: ; d: }", 4, true);
     // Keep diagnostics tentative until the entire tree is usable.
-    recovery("style x { width 1px; color: ; opacity: .5 }", 2, false);
-    recovery("style x { width 1px; color: #zzz", 3, false);
-    recovery("style x { " + "width 1px; ".repeat(6) + "opacity: .5 }", 6, false);
+    recovery("style x { a: ; b: ; c: ; d: ; e: }", 5, false);
+    recovery("style x { width: ; color: 1) }", 2, false);
+    recovery("style x { width: ; when in row(a b) {} height: 1 }", 2, false);
+    recovery("style x { " + "width 1px; ".repeat(6) + "opacity: .5 }", 6, false, 5);
     recovery("style x { width: -" + "9".repeat(310) + "pt }", 2, false);
     recovery("style x { width: 🌱? }", 2, false);
     recovery("style x { width: 1) }", 1, false);
@@ -355,6 +362,10 @@ fun main(): Int {
         if (!proof.seen.contains(rule)) { print("FAIL no accepted case for " + rule); proof.failures += 1; }
     }
     proof.cases(cases, "refused.cases");
+    if (proof.refused != 72 || proof.recovered != proof.refused || proof.diagnostics != 78) {
+        print("FAIL expected 72 recovered refusals with 78 diagnostics");
+        proof.failures += 1;
+    }
     print("cases: ${proof.accepted} accepted, ${proof.refused} refused (${proof.samePlace} same first diagnostic spans), ${proof.seen.length}/${language.rules.length - language.highlights.length} rules in accepted sheets");
     print("direct Moss grammar: ${proof.sameFirst} identical first diagnostics, ${proof.sameAll} identical lists (${proof.diagnostics} diagnostics), ${proof.recovered} recovered trees");
     var files = 0;

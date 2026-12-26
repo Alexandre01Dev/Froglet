@@ -1,0 +1,176 @@
+// CSS can discard whole subtrees, including declarations with no value. Compare
+// the syntax from the two readers before passing either tree to resolution.
+import Text.TextSpan.{TextSpan};
+import Moss.MossSyntax.{MossFile, MossItemNode, TokensNode, BreakpointsNode, PageNode, PageResetNode, StyleNode, KeyframesNode, KeyframeNode, BlockNode, MossMemberNode, DeclarationNode, PageRuleNode, StateBlockNode, ElementBlockNode, AttributeBlockNode, BreakpointBlockNode, VariantNode, VariantOptionSyntax, VariantOptionBlockNode, WhenNode, WhenTermSyntax, WhenAncestorSyntax, ValueListNode, ValueSequenceNode, MossValueNode, NumberNode, HexColorNode, StringNode, IdentifierNode, ParenthesizedNode, FunctionNode, NegateNode, BinaryNode};
+
+fun check(ok: Bool, at: TextSpan) {
+    if (!ok) { throw Error("Tree", "different Moss syntax at ${at.start}+${at.length}"); }
+}
+
+fun span(a: TextSpan, b: TextSpan) {
+    check(a.start == b.start && a.length == b.length, a);
+}
+
+fun values(a: List<MossValueNode>, b: List<MossValueNode>, at: TextSpan) {
+    check(a.length == b.length, at);
+    for (i in 0..a.length) { value(a[i], b[i]); }
+}
+
+fun sequences(a: ValueListNode, b: ValueListNode) {
+    span(a.span, b.span);
+    check(a.items.length == b.items.length, a.span);
+    for (i in 0..a.items.length) {
+        span(a.items[i].span, b.items[i].span);
+        values(a.items[i].components, b.items[i].components, a.items[i].span);
+    }
+}
+
+fun value(a: MossValueNode, b: MossValueNode) {
+    span(a.span, b.span);
+    check(typeOf(a) == typeOf(b), a.span);
+    if (a is NumberNode number) {
+        NumberNode other = b as NumberNode;
+        check(number.value == other.value && number.unit == other.unit, a.span);
+    } else if (a is HexColorNode color) {
+        check(color.text == (b as HexColorNode).text, a.span);
+    } else if (a is StringNode string) {
+        check(string.text == (b as StringNode).text, a.span);
+    } else if (a is IdentifierNode name) {
+        check(name.name == (b as IdentifierNode).name, a.span);
+    } else if (a is FunctionNode call) {
+        FunctionNode other = b as FunctionNode;
+        check(call.name == other.name, a.span);
+        span(call.nameSpan, other.nameSpan);
+        sequences(call.arguments, other.arguments);
+    } else if (a is ParenthesizedNode group) {
+        value(group.inner, (b as ParenthesizedNode).inner);
+    } else if (a is NegateNode negative) {
+        value(negative.operand, (b as NegateNode).operand);
+    } else if (a is BinaryNode binary) {
+        BinaryNode other = b as BinaryNode;
+        check(binary.operator == other.operator, a.span);
+        value(binary.left, other.left);
+        value(binary.right, other.right);
+    } else { throw Error("Tree", "unknown value"); }
+}
+
+fun terms(a: List<WhenTermSyntax>, b: List<WhenTermSyntax>, at: TextSpan) {
+    check(a.length == b.length, at);
+    for (i in 0..a.length) {
+        span(a[i].span, b[i].span);
+        check(a[i].variant == b[i].variant && a[i].option == b[i].option && a[i].negated == b[i].negated, a[i].span);
+    }
+}
+
+fun block(a: BlockNode, b: BlockNode) {
+    span(a.span, b.span);
+    check(a.members.length == b.members.length, a.span);
+    for (i in 0..a.members.length) { member(a.members[i], b.members[i]); }
+}
+
+fun member(a: MossMemberNode, b: MossMemberNode) {
+    span(a.span, b.span);
+    check(typeOf(a) == typeOf(b), a.span);
+    if (a is DeclarationNode declaration) {
+        DeclarationNode other = b as DeclarationNode;
+        check(declaration.name == other.name && (declaration.value == null) == (other.value == null), a.span);
+        span(declaration.nameSpan, other.nameSpan);
+        if (declaration.value != null) { sequences(declaration.value as ValueListNode, other.value as ValueListNode); }
+    } else if (a is PageRuleNode rule) {
+        PageRuleNode other = b as PageRuleNode;
+        span(rule.selectorSpan, other.selectorSpan);
+        check(rule.selectors.length == other.selectors.length, a.span);
+        for (i in 0..rule.selectors.length) { check(rule.selectors[i] == other.selectors[i], a.span); }
+        block(rule.body, other.body);
+    } else if (a is StateBlockNode state) {
+        StateBlockNode other = b as StateBlockNode;
+        check(state.state == other.state, a.span);
+        span(state.stateSpan, other.stateSpan);
+        block(state.body, other.body);
+    } else if (a is BreakpointBlockNode point) {
+        BreakpointBlockNode other = b as BreakpointBlockNode;
+        check(point.breakpoint == other.breakpoint, a.span);
+        span(point.nameSpan, other.nameSpan);
+        block(point.body, other.body);
+    } else if (a is ElementBlockNode element) {
+        ElementBlockNode other = b as ElementBlockNode;
+        check(element.element == other.element, a.span);
+        span(element.nameSpan, other.nameSpan);
+        block(element.body, other.body);
+    } else if (a is AttributeBlockNode attribute) {
+        AttributeBlockNode other = b as AttributeBlockNode;
+        check(attribute.name == other.name && attribute.value == other.value, a.span);
+        span(attribute.nameSpan, other.nameSpan);
+        block(attribute.body, other.body);
+    } else if (a is VariantNode variant) {
+        VariantNode other = b as VariantNode;
+        span(variant.nameSpan, other.nameSpan);
+        check(variant.name == other.name && variant.isChoice == other.isChoice && variant.options.length == other.options.length, a.span);
+        for (i in 0..variant.options.length) {
+            span(variant.options[i].span, other.options[i].span);
+            check(variant.options[i].name == other.options[i].name && variant.options[i].isDefault == other.options[i].isDefault, a.span);
+        }
+        block(variant.body, other.body);
+    } else if (a is VariantOptionBlockNode option) {
+        VariantOptionBlockNode other = b as VariantOptionBlockNode;
+        check(option.option == other.option, a.span);
+        span(option.nameSpan, other.nameSpan);
+        block(option.body, other.body);
+    } else if (a is WhenNode condition) {
+        WhenNode other = b as WhenNode;
+        terms(condition.terms, other.terms, a.span);
+        check(condition.ancestors.length == other.ancestors.length, a.span);
+        for (i in 0..condition.ancestors.length) {
+            var x = condition.ancestors[i];
+            var y = other.ancestors[i];
+            span(x.span, y.span);
+            span(x.styleSpan, y.styleSpan);
+            check(x.style == y.style && x.state == y.state && x.attributeName == y.attributeName && x.attributeValue == y.attributeValue, x.span);
+            terms(x.terms, y.terms, x.span);
+        }
+        block(condition.body, other.body);
+    } else { throw Error("Tree", "unknown member"); }
+}
+
+export fun compareMossTrees(expected: MossFile, actual: MossFile) {
+    if (expected.source != actual.source || expected.items.length != actual.items.length) {
+        throw Error("Tree", "different source or item count");
+    }
+    for (i in 0..expected.items.length) {
+        var a = expected.items[i];
+        var b = actual.items[i];
+        span(a.span, b.span);
+        check(typeOf(a) == typeOf(b), a.span);
+        if (a is TokensNode tokens) {
+            TokensNode other = b as TokensNode;
+            check(tokens.theme == other.theme, a.span);
+            span(tokens.themeSpan, other.themeSpan);
+            block(tokens.body, other.body);
+        } else if (a is BreakpointsNode points) {
+            block(points.body, (b as BreakpointsNode).body);
+        } else if (a is PageNode page) {
+            block(page.body, (b as PageNode).body);
+        } else if (a is PageResetNode reset) {
+            PageResetNode other = b as PageResetNode;
+            check(reset.mode == other.mode, a.span);
+            span(reset.modeSpan, other.modeSpan);
+        } else if (a is StyleNode style) {
+            StyleNode other = b as StyleNode;
+            check(style.name == other.name && style.extendsName == other.extendsName, a.span);
+            span(style.nameSpan, other.nameSpan);
+            span(style.extendsSpan, other.extendsSpan);
+            block(style.body, other.body);
+        } else if (a is KeyframesNode frames) {
+            KeyframesNode other = b as KeyframesNode;
+            check(frames.name == other.name && frames.frames.length == other.frames.length, a.span);
+            span(frames.nameSpan, other.nameSpan);
+            for (j in 0..frames.frames.length) {
+                var x = frames.frames[j];
+                var y = other.frames[j];
+                span(x.span, y.span);
+                values(x.selectors, y.selectors, x.span);
+                block(x.body, y.body);
+            }
+        } else { throw Error("Tree", "unknown item"); }
+    }
+}

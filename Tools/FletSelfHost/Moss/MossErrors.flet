@@ -7,7 +7,7 @@ import Moss.MossTree.{mossFileFromCst};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Workbench.Declaration.{LanguageDeclaration, ReferenceExpression};
-import Workbench.WorkbenchLexer.{WorkbenchLexer, WorkbenchToken, WorkbenchDiagnostic, LexedDocument};
+import Workbench.WorkbenchLexer.{WorkbenchLexer, WorkbenchToken, WorkbenchTokenKind, WorkbenchDiagnostic, LexedDocument};
 import Workbench.WorkbenchParser.{WorkbenchParser, CstElement};
 
 /// Retry a failed fast read with the diagnostic grammar. A null result requires fallback.
@@ -18,6 +18,8 @@ export fun recoverMoss(language: LanguageDeclaration, source: SourceText, proble
     List<WorkbenchToken> raw = WorkbenchLexer.lexDocument(language, source, errors).tokens;
     List<WorkbenchToken> tokens = [];
     if (!recoverTokens(source, raw, errors, tokens, problems)) { return null; }
+    List<WorkbenchToken> missing = [];
+    List<WorkbenchToken> resets = [];
     // Bound the number of whole-document retries, even for long sequences of broken members.
     for (attempt in 0..5) {
         WorkbenchParser parser = WorkbenchParser(language, tokens, []);
@@ -28,11 +30,14 @@ export fun recoverMoss(language: LanguageDeclaration, source: SourceText, proble
             if (!problems.hasErrors() || result.length != 1) { return null; }
             var root = result[0].node;
             if (root == null) { return null; }
-            return mossFileFromCst(root, tokens, source);
+            // The grammar checked the shape of the reset. Keep the actual mode,
+            // including its spelling and span, in the tree and in resolution.
+            for (mode in resets) { mode.text = source.getText(mode.span); }
+            return mossFileFromCst(root, tokens, source, missing);
         }
         if (parser.farthest < 0 || parser.farthest >= tokens.length) { return null; }
         parser.reportFarthest(0);
-        if (!MossFailure(parser, problems).report()) { return null; }
+        if (!MossFailure(parser, problems, missing, resets).report()) { return null; }
     }
     return null;
 }
@@ -46,9 +51,10 @@ fun badUnit(token: WorkbenchToken, problems: MossDiagnosticBag) {
 // The lexer omits unrecognised runs, but keeps rejected numbers. An overflow and
 // a bad suffix on the same literal are reported in suffix-first order.
 fun recoverTokens(source: SourceText, raw: List<WorkbenchToken>, errors: List<WorkbenchDiagnostic>, tokens: List<WorkbenchToken>, problems: MossDiagnosticBag): Bool {
+    var handled = false;
     for (i in 0..raw.length) {
         WorkbenchToken token = raw[i];
-        if (errors.length > 0 && errors[0].span.start <= token.span.start) {
+        if (!handled && errors.length > 0 && errors[0].span.start <= token.span.start) {
             TextSpan span = errors[0].span;
             if (span.start < token.span.start) {
                 var at = span.start;
@@ -60,6 +66,14 @@ fun recoverTokens(source: SourceText, raw: List<WorkbenchToken>, errors: List<Wo
                     problems.report("LF1001", character, "unexpected character `${source.getText(character)}`", "remove it; .moss values contain no logic or selectors");
                     at += size;
                 }
+                // A bad character is a significant token. Only a value failure
+                // can consume it without an additional parser diagnostic.
+                if (errors.length != 1 || span.end() != token.span.start || span.length != 1) { return false; }
+                var previous = tokens.length - 1;
+                while (previous >= 0 && (tokens[previous].name == "MOSS_SPACE" || tokens[previous].name == "MOSS_COMMENT")) { previous -= 1; }
+                if (previous < 0 || tokens[previous].text != ":") { return false; }
+                tokens.add(WorkbenchToken("MOSS_BAD_CHAR", WorkbenchTokenKind.Declared, span, source.getText(span), null));
+                handled = true;
             } else {
                 Int number = if (token.name == "MOSS_SIGN") i + 1 else i;
                 if (number >= raw.length - 1 || (raw[number].name != "MOSS_NUMBER" && raw[number].name != "MOSS_DIMENSION")) { return false; }
@@ -69,8 +83,8 @@ fun recoverTokens(source: SourceText, raw: List<WorkbenchToken>, errors: List<Wo
                     span = TextSpan.fromBounds(span.start, next.span.end());
                 }
                 problems.report("LF1006", span, "numeric literal is outside the finite number range", "use a finite number with fewer digits");
+                return false;
             }
-            return false;
         }
         if (token.name == "MOSS_UNCLOSED_COMMENT") {
             problems.report("LF1003", token.span, "unterminated block comment", "close the comment with `*/`");
@@ -81,12 +95,15 @@ fun recoverTokens(source: SourceText, raw: List<WorkbenchToken>, errors: List<Wo
             tokens.add(raw[raw.length - 1]);
             return true;
         }
+        // The sign guard saw the rejected token. After a colour or dimension
+        // an adjacent minus is subtraction, even when followed by digits.
+        if ((token.name == "MOSS_BAD_COLOR" || token.name == "MOSS_BAD_UNIT") &&
+            i + 1 < raw.length && raw[i + 1].name == "MOSS_SIGN") { raw[i + 1].name = "MOSS_MINUS"; }
         if (token.name == "MOSS_UNCLOSED_STRING") {
             problems.report("LF1002", token.span, "unterminated string", "close the string with `\"` before the end of the line");
             token.name = "MOSS_STRING";
         } else if (token.name == "MOSS_BAD_COLOR") {
             problems.report("LF1004", token.span, "invalid hex colour `${token.text}`", "write #rgb, #rgba, #rrggbb or #rrggbbaa");
-            if (i + 1 < raw.length && raw[i + 1].name == "MOSS_SIGN") { return false; }
             token.name = "MOSS_COLOR";
         } else if (token.name == "MOSS_BAD_UNIT") {
             badUnit(token, problems);
@@ -95,8 +112,6 @@ fun recoverTokens(source: SourceText, raw: List<WorkbenchToken>, errors: List<Wo
             number.name = "MOSS_DIMENSION";
             number.span = TextSpan.fromBounds(number.span.start, token.span.end());
             number.text = source.getText(number.span);
-            // The sign guard saw BAD_UNIT, not the reconstituted dimension.
-            if (i + 1 < raw.length && raw[i + 1].name == "MOSS_SIGN") { return false; }
             continue;
         }
         tokens.add(token);
@@ -108,15 +123,19 @@ class MossFailure {
     var parser: WorkbenchParser;
     var tokens: List<WorkbenchToken>;
     var problems: MossDiagnosticBag;
+    var missing: List<WorkbenchToken>;
+    var resets: List<WorkbenchToken>;
     var span: TextSpan;
     var context: String = "";
     var start: Int = 0;
     var at: Int = 0;
 
-    init(parser: WorkbenchParser, problems: MossDiagnosticBag) {
+    init(parser: WorkbenchParser, problems: MossDiagnosticBag, missing: List<WorkbenchToken>, resets: List<WorkbenchToken>) {
         this.parser = parser;
         this.tokens = parser.tokens;
         this.problems = problems;
+        this.missing = missing;
+        this.resets = resets;
         this.span = parser.diagnostics[0].span;
         this.at = parser.farthest;
     }
@@ -155,6 +174,14 @@ class MossFailure {
 
     fun expected(what: String, help: String? = null) {
         WorkbenchToken found = this.tokens[this.at];
+        if (found.name == "MOSS_SIGN" && this.at + 1 < this.tokens.length) {
+            WorkbenchToken number = this.tokens[this.at + 1];
+            if (number.name == "MOSS_NUMBER" || number.name == "MOSS_DIMENSION") {
+                TextSpan span = TextSpan.fromBounds(found.span.start, number.span.end());
+                this.problems.report("LF1010", span, "expected ${what}, found `-${number.text}`", help);
+                return;
+            }
+        }
         String text = if (found.name == "EOF") "end of file" else if (found.name == "MOSS_NL") "end of line" else "`${found.text}`";
         this.problems.report("LF1010", found.span, "expected ${what}, found ${text}", help);
     }
@@ -171,21 +198,39 @@ class MossFailure {
         return this.skip(this.parser.wouldMatch(ReferenceExpression(name), index, null));
     }
 
+    // Missing syntax consumes no source. The tree builder checks where each
+    // inserted token ended up after the entire sheet has matched again.
+    fun insert(index: Int, name: String, text: String) {
+        WorkbenchToken token = WorkbenchToken(name, WorkbenchTokenKind.Declared, TextSpan(this.tokens[index].span.start, 0), text, null);
+        this.missing.add(token);
+        var i = this.tokens.length;
+        this.tokens.add(token);
+        while (i > index) {
+            this.tokens[i] = this.tokens[i - 1];
+            i -= 1;
+        }
+        this.tokens[index] = token;
+    }
+
     // At EOF each enclosing block reports its own missing brace, innermost first.
-    fun missingBraces() {
+    fun missingBraces(): Bool {
         Int item = this.lastFailure("MossItem");
-        if (item < 0) { return; }
+        if (item < 0 || this.lastFailure("MossDeclaration") != this.at) { return false; }
         var depth = 0;
         for (i in item..this.at) {
             if (this.tokens[i].name == "MOSS_SPACE") { continue; }
             if (this.tokens[i].text == "{") { depth += 1; }
             if (this.tokens[i].text == "}") { depth -= 1; }
         }
+        if (depth <= 0 || depth > WorkbenchParser.maximumDepth) { return false; }
         while (depth > 0) {
             if (depth == 1 && this.tokens[item].text == "@keyframes") { this.expected("`}` to close the keyframes"); }
             else { this.problems.report("LF1010", this.tokens[this.at].span, "expected `}` to close the block", "add the missing `}`"); }
+            this.insert(this.at, "}", "}");
+            this.at += 1;
             depth -= 1;
         }
+        return true;
     }
 
     fun report(): Bool {
@@ -200,22 +245,27 @@ class MossFailure {
             Int frame = this.lastFailure("MossKeyframe");
             if (frame > this.lastFailure("MossItem")) {
                 if (this.tokens[this.at].name == "EOF" && frame == this.at) { this.expected("`}` to close the keyframes"); }
-                else { this.expected("a keyframe selector (`from`, `to` or a percentage)"); }
+                else {
+                    this.expected("a keyframe selector (`from`, `to` or a percentage)");
+                    this.start = frame;
+                    if (frame == this.at || this.tokens[this.previous(this.at)].text == ",") { return this.skipLine(this.at); }
+                }
                 return false;
             }
             return this.item();
         }
         if (this.tokens[this.at].name == "EOF" && this.span.length == 0) {
-            this.missingBraces();
-            return false;
+            return this.missingBraces();
         }
         if (block == "MossPageBlock") {
             this.expected("an element selector", "a page rule starts with tag names, `*` or a pseudo-element: `html, body { … }`, `::scrollbar { … }`");
-            return false;
+            this.start = this.lastFailure("MossPageRule");
+            return this.start == this.at && this.tokens[this.at].text == ":" && this.tokens[this.next(this.at)].text != ":" && this.skipHeader();
         }
         if (block == "MossChoiceBlock") {
             this.expected("an option block", "a choice variant holds one `option { … }` block per option; declarations go inside them");
-            return false;
+            this.start = this.lastFailure("MossOptionBlock");
+            return this.start == this.at && this.tokens[this.at].name == "MOSS_NAME" && this.tokens[this.next(this.at)].text != "{" && this.skipHeader();
         }
         this.start = this.lastFailure("MossDeclaration");
         // The cut after a choice's colon can prevent the declaration alternative.
@@ -245,13 +295,19 @@ class MossFailure {
                 this.expected("a style name", "write `style name { … }`");
                 return this.skipLine(this.at, true);
             }
-            if (this.tokens[this.previous(this.at)].text == "extends") { this.expected("the name of the style to extend"); }
-            else {
-                this.expected("`{`");
-                return this.skipLine(this.at, true);
+            if (this.tokens[this.previous(this.at)].text == "extends") {
+                this.expected("the name of the style to extend");
+                this.start = this.previous(this.at);
+                return found.text == "{" && this.skip(this.at);
             }
+            this.expected("`{`");
+            return this.skipLine(this.at, true);
         } else if (first.text == "page" && found.name == "MOSS_NAME" && this.at != this.start) {
             this.problems.report("LF1011", found.span, "unknown page reset `${found.text}`", "write `page scoped` (the page base applies inside [data-lf-root] only) or `page global`");
+            if (this.at != this.next(this.start)) { return false; }
+            this.resets.add(found);
+            found.text = "global";
+            return true;
         } else if (first.text == "@keyframes" && this.at == this.next(this.start)) {
             this.expected("a keyframes name", "write `@keyframes name { from { … } to { … } }`");
             return this.skipLine(this.at, true);
@@ -283,7 +339,7 @@ class MossFailure {
             else if (this.tokens[this.previous(this.at)].text == "=") { this.expected("an attribute value", "write a name, a number or a \"string\" after `=`"); }
             else if (this.tokens[this.previous(this.at)].text == "]") { this.expected("`{` after the attribute"); }
             else { this.expected("`]`"); }
-            return false;
+            return this.at > this.start && this.tokens[this.previous(this.at)].name != "MOSS_SIGN" && this.skipHeader();
         }
         if (first.name == "MOSS_AT") {
             if (following.text != "{") { this.expected("`{` after `${first.text}`"); return false; }
@@ -303,11 +359,10 @@ class MossFailure {
             }
             if (this.lastFailure("MossOption") == this.at) {
                 this.expected("an option name", "write `variant ${name}: first | second { … }`; `default` before an option marks the default one");
-                if (this.tokens[this.at].name == "MOSS_NL") { return this.skip(this.at); }
             } else {
                 this.expected(if (choice) "`|` or `{`" else "`{` or `:`", "write `variant ${name} { … }` or `variant ${name}: first | second { … }`");
             }
-            return false;
+            return this.at > second && this.skipHeader();
         }
         if (first.text == "when" && following.name == "MOSS_NAME") {
             if (this.span.start == first.span.start) {
@@ -317,9 +372,19 @@ class MossFailure {
             if (this.lastFailure("MossTerm") == this.at) {
                 this.expected("a variant name or `variant.option`", "write `when selected and not size.small and in pane(focused) { … }`");
             } else {
+                // A term inside an unfinished ancestor belongs to its argument
+                // list. The missing delimiter there is `)`, not a block opener.
+                var inside = false;
+                for (i in second..this.at) {
+                    if (this.tokens[i].text == "(") { inside = true; }
+                    if (this.tokens[i].text == ")") { inside = false; }
+                    if (this.tokens[i].text == "[" || this.tokens[i].text == ":") { return false; }
+                }
+                if (inside) { this.expected("`and` or `)`"); return false; }
+                if (this.tokens[this.previous(this.at)].name != "MOSS_NAME") { return false; }
                 this.expected("`and` or `{`", "conditions are joined by `and`: `when selected and size.small { … }`");
             }
-            return false;
+            return this.at > second && this.skipHeader();
         }
         if (following.text == "{") {
             this.problems.report("LF1013", this.span, "`${first.text} { … }` cannot appear inside a block", "states are written `:hover { … }` and breakpoints `@compact { … }`");
@@ -330,12 +395,14 @@ class MossFailure {
             this.expected("`:` after `${first.text}`", "write `${first.text}: value`");
             return this.skipLine(second);
         }
-        WorkbenchToken value = this.tokens[this.next(second)];
+        Int index = this.next(second);
+        WorkbenchToken value = this.tokens[index];
+        if (value.name == "MOSS_BAD_CHAR" && this.at == index) { return this.skipLine(index + 1); }
         if (value.name == "EOF" || value.name == "MOSS_NL" || value.text == ";" || value.text == "}") {
             this.problems.report("LF1012", this.span, "`${first.text}` has no value", "write `${first.text}: value` or remove the line");
-            if (value.name == "EOF") { this.missingBraces(); }
-            // An empty declaration survives in Moss with a null value.
-            return false;
+            if (this.at != index || this.span.start != first.span.start || this.span.end() != value.span.end()) { return false; }
+            this.insert(index, "MOSS_NAME", "");
+            return true;
         }
         WorkbenchToken found = this.tokens[this.at];
         if (found.text == ")" && this.parser.wouldMatch(ReferenceExpression("MossValueList"), this.next(second), null) > 0) {
@@ -343,6 +410,17 @@ class MossFailure {
             return false;
         }
         this.expected("a value");
+        // A colon cannot continue a sequence. A closing parenthesis immediately
+        // after an opening parenthesis or comma has no expression to close.
+        if (found.text == ":") {
+            Int end = this.parser.wouldMatch(ReferenceExpression("MossValueList"), index, null);
+            return (index == this.at || end == this.previous(this.at) + 1) && this.skipLine(this.at);
+        }
+        if (found.text == ")") {
+            var before = this.previous(this.at);
+            while (before > index && this.tokens[before].name == "MOSS_NL") { before = this.previous(before); }
+            if (this.tokens[before].text == "(" || this.tokens[before].text == ",") { return this.skipLine(this.at); }
+        }
         // A missing closer or failed call can keep part of a value. Only discard
         // a bad initial component or a line ending immediately after an operator.
         if (found.name == "MOSS_NL" && ["+", "-", "*", "/"].contains(this.tokens[this.previous(this.at)].text)) {
@@ -352,19 +430,25 @@ class MossFailure {
         return false;
     }
 
-    fun skipLine(from: Int, top: Bool = false): Bool {
+    // A discarded header owns at most one brace block, even if a sibling
+    // follows on the same line. Parentheses in the header do not nest blocks.
+    fun skipHeader(): Bool {
+        return this.skipLine(this.at, false, true);
+    }
+
+    fun skipLine(from: Int, top: Bool = false, header: Bool = false): Bool {
         var depth = 0;
         for (i in from..this.tokens.length) {
             WorkbenchToken token = this.tokens[i];
             if (token.name == "EOF") { return this.skip(i); }
             if (depth == 0 && (token.name == "MOSS_NL" || (!top && token.text == ";"))) { return this.skip(i); }
-            if (token.text == "{" || (!top && token.text == "(")) { depth += 1; }
+            if (token.text == "{" || (!top && !header && token.text == "(")) { depth += 1; }
             if (token.text == "}") {
-                if (top && depth <= 1) { return this.skip(i + 1); }
+                if ((top && depth <= 1) || (header && depth == 1)) { return this.skip(i + 1); }
                 if (depth == 0) { return this.skip(i); }
                 depth -= 1;
             }
-            if (!top && token.text == ")" && depth > 0) { depth -= 1; }
+            if (!top && !header && token.text == ")" && depth > 0) { depth -= 1; }
         }
         return false;
     }
@@ -378,7 +462,7 @@ class MossFailure {
             this.at = index;
             if (element) { this.expected("a pseudo-element name after `::`", "write `::after { … }`"); }
             else { this.expected("a state name after `:`", "write `:hover { … }`"); }
-            return false;
+            return if (element) this.skipHeader() else this.skipLine(index);
         }
         Int body = this.next(index);
         if (this.tokens[body].text != "{") {
