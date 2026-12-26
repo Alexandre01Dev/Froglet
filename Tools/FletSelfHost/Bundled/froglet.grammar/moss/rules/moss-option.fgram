@@ -1,8 +1,9 @@
 // `small { … }` in a choice variant.
 needs MOSS_NAME, MossGap, MossVariantBlock
 
+tokens { keywords ":" }
 rules {
     /// Use a name from the choice list to set that option's values, as in `large { padding: 12px 16px }`.
-    MossOptionBlock = name:MOSS_NAME MossGap body:MossVariantBlock
+    MossOptionBlock named "an option block" = !(MOSS_NAME ":") name:MOSS_NAME MossGap body:MossVariantBlock
         @node(outline: name, symbol: property, fold)
 }

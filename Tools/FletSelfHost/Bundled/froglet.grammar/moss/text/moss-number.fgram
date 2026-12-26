@@ -4,9 +4,15 @@ needs MOSS_NAME, MOSS_AT, MOSS_STRING, MOSS_COLOR
 tokens {
     token MOSS_SIGN = /-/ not after MOSS_NAME, MOSS_AT, MOSS_STRING, MOSS_COLOR, MOSS_NUMBER, MOSS_DIMENSION, ")", "}", "[", "]", "=", "|" not before /[^0-9.]/ as number named "'-'"
     token MOSS_MINUS = /-/ as operator named "'-'"
+    // `2%a` is a percentage and a name. In `2pxmore` all the letters belong to the unknown unit.
+    token MOSS_DIMENSION = /([0-9]+(\.[0-9]+)?|\.[0-9]+)%/ finite as number named "a dimension"
+    token MOSS_DIMENSION = /([0-9]+(\.[0-9]+)?|\.[0-9]+)(px|em|rem|vw|vh|ch|fr|ms|s|deg|rad|turn)/ not before /[a-zA-Z]/ finite as number named "a dimension"
+    // A valid dimension wins by length. Otherwise report just the letters following the number.
+    token MOSS_NUMBER = /([0-9]+(\.[0-9]+)?|\.[0-9]+)/ before /[a-zA-Z]/ finite as number named "a number" push mossUnit
     token MOSS_NUMBER = /([0-9]+(\.[0-9]+)?|\.[0-9]+)/ finite as number named "a number"
-    token MOSS_DIMENSION = /([0-9]+(\.[0-9]+)?|\.[0-9]+)(px|%|em|rem|vw|vh|ch|fr|ms|s|deg|rad|turn)/ finite as number named "a dimension"
-    token MOSS_BAD_UNIT = /([0-9]+(\.[0-9]+)?|\.[0-9]+)[a-zA-Z]+/
+}
+mode mossUnit {
+    token MOSS_BAD_UNIT = /[a-zA-Z]+/ pop
 }
 rules {
     /// A number such as `.5`, optionally signed with `-`. Attach the unit directly, as in `-2px`, `50%` or `0.2s`.

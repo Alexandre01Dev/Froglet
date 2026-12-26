@@ -17,6 +17,7 @@ import Workbench.Catalog.{localGrammar, GrammarFile};
 import Workbench.CompiledGrammar.{CompiledGrammar};
 import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.Engine.{lowerDocument};
+import Workbench.FastLexer.{FastTokens, lexFast};
 import Workbench.FlatTree.{FlatTree, parseFast};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.TextTools.{splitAt};
@@ -39,6 +40,17 @@ fun grammar(folder: String, name: String): LanguageDeclaration {
 }
 
 fun place(span: TextSpan): String { return "${span.start}+${span.length}"; }
+
+// Compare tokens before parsing colours contextual words, including on refused sheets.
+fun checkLexing(grammar: CompiledGrammar, source: SourceText, fast: FastTokens?) {
+    List<WorkbenchDiagnostic> errors = [];
+    LexedDocument lexed = WorkbenchLexer.lexDocument(grammar.language, source, errors);
+    if ((fast == null) != (errors.length > 0)) { throw Error("Fast", "lexers disagree"); }
+    if (fast != null) {
+        String difference = compareTokens(grammar, source, lexed, fast);
+        if (difference != "") { throw Error("Fast", difference); }
+    }
+}
 
 fun compareCss(file: MossFile, built: MossFile) {
     MossDiagnosticBag before = MossDiagnosticBag();
@@ -98,6 +110,7 @@ class Proof {
             if (expected == "=" || document.diagnostics.length == 0 || fast != null) {
                 throw Error("Refusal", "Moss: " + diagnostic + "; workbench errors: ${document.diagnostics.length}, fast accepted: ${fast != null}");
             }
+            checkLexing(this.fast, source, lexFast(this.fast, source));
             WorkbenchDiagnostic other = document.diagnostics[0];
             if (other.code != "FLW1001" && other.code != "FLW1002") { throw Error(other.code, other.message); }
             String actual = first.code;
@@ -131,11 +144,8 @@ class Proof {
         if (embedded.nodes != direct.nodes) { throw Error("Tree", "embedded node count differs"); }
         compareCss(file, shipped);
         if (fast == null) { throw Error("Fast", "compiled grammar deferred"); }
-        // Contextual words are coloured during parsing. Compare token types before that step.
-        List<WorkbenchDiagnostic> errors = [];
-        LexedDocument lexed = WorkbenchLexer.lexDocument(this.language, source, errors);
-        String difference = compareTokens(this.fast, source, lexed, fast.tokens);
-        if (difference == "") { difference = compareTree(root, document.tokens, fast); }
+        checkLexing(this.fast, source, fast.tokens);
+        String difference = compareTree(root, document.tokens, fast);
         if (difference != "") { throw Error("Fast", difference); }
         if (example) {
             for (node in nodesOf(root)) { this.seen.add(node.rule); }
@@ -221,14 +231,21 @@ fun numericRange(proof: Proof) {
     if (decimal.length != 309 || !decimal.startsWith(edge) || tryParseFloat(decimal) != largest) {
         throw Error("CSS", "largest finite number did not round trip");
     }
-    for (number in ["9".repeat(310) + "px", "-" + "9".repeat(310) + "%", "9".repeat(309),
-                    edge + "9" + "0".repeat(292) + "em", "0".repeat(400) + "2" + "0".repeat(308) + ".0s"]) {
+    // At 17 significant digits the ending 8 still rounds to the largest Float; 9 overflows.
+    String finite = edge + "8" + "0".repeat(292);
+    String large = edge + "9" + "0".repeat(292);
+    String tiny = "." + "0".repeat(323);
+    List<String> overflows = ["9".repeat(310) + "px", "-" + "9".repeat(310) + "%", "9".repeat(309),
+                             large + "em", "0".repeat(400) + "2" + "0".repeat(308) + ".0s", large, "-" + large + ".0%"];
+    for (number in overflows) {
         proof.compare(SourceText.from("style x { width: " + number + " }", "overflow.moss"), "LF1006", false);
     }
-    for (number in ["0".repeat(400) + "1px", edge + "7" + "0".repeat(292), "9".repeat(308) + ".99%", "-.5em"]) {
+    List<String> accepted = ["0".repeat(400) + "1px", edge + "7" + "0".repeat(292), "9".repeat(308) + ".99%", "-.5em",
+                            finite, "-" + finite + "px", "0".repeat(310) + "1.5%", tiny + "2", "-" + tiny + "3em"];
+    for (number in accepted) {
         proof.compare(SourceText.from("style x { width: " + number + " }", "finite.moss"), "=", false);
     }
-    print("finite numbers: 5 matching refusals and spans, 4 accepted");
+    print("finite numbers: ${overflows.length} matching refusals and spans, ${accepted.length} accepted");
 }
 
 fun palette() {

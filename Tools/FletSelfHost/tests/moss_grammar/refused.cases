@@ -57,7 +57,7 @@ tokens { :hover {} }
 style x { variant a { variant b {} } }
 ==== LF1013@19+4/24+1 nested when
 style x { when a { when b {} } }
-==== LF1010@32+5/37+1 choice needs option blocks
+==== LF1010 choice needs option blocks
 style x { variant size: s | m { width: 1 } }
 ==== LF1010 trailing choice separator
 style x { variant size: s | {} }
@@ -76,7 +76,7 @@ style x { when in row (a) {} }
 style x { when in row :hover {} }
 ==== LF1010 separated ancestor attribute
 style x { when in row/**/[open] {} }
-==== LF1010@7+1/8+5 page selector required
+==== LF1010 page selector required
 page { :hover {} }
 ==== LF1013@14+12/22+4 variant in a page rule
 page { body { variant dark {} } }
@@ -110,7 +110,23 @@ style x { a: "oops
 style x { a: #AAAbz }
 ==== LF1004 bad colour length
 style x { a: #abcdef0 }
-==== LF1005@14+6/13+7 unknown unit
+==== LF1005 unknown unit
 style x { a: 3pxmore }
-==== LF1005@16+2/14+4 unknown unit on a signed decimal
+==== LF1005 unknown unit on a signed decimal
 style x { a: -.5pt }
+==== LF1005 uppercase unit
+style x { a: 1PX }
+==== LF1005 unknown unit before a digit
+style x { a: 1msx2 }
+==== LF1005 exponent notation starts a unit
+style x { a: 1e-3 }
+==== LF1005 unit stops at an underscore
+style x { a: 0.25secs_more }
+==== LF1005 unknown unit after a surrogate pair
+style x { a: "🌱" 3.5PX-more }
+==== LF1005 unknown unit on a keyframe selector
+@keyframes x { -3percent {} }
+==== LF1005 unknown unit on an attribute value
+style x { [count=3pt] {} }
+==== LF1005 unknown unit matching a contextual word
+style x { a: 2when }
