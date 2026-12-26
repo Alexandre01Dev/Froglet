@@ -3176,8 +3176,287 @@ class FullWriter {
         this.line("ret { i64, i64 } ${this.op("insertvalue { i64, i64 } ${low}, i64 ${tag}, 1")}${said}");
     }
 
+    // The full module has the bodies and facts for both traversals and their shared function.
+    // A unit's cache key does not cover the bodies of its callees.
+    fun productShape(id: Int, expected: List<Int>): Bool {
+        Module m = this.module;
+        if (id < 0 || id >= m.functions.length || (this.facts as Facts).valued[id]) { return false; }
+        Function f = m.functions[id];
+        List<Int> shape = this.shapeOf(id);
+        if (shape.length != expected.length || f.parameters.length + 1 != shape.length ||
+                f.captures.length != 0 || f.capturedLocals.length != 0) { return false; }
+        for (k in 0..shape.length) {
+            if (shape[k] != expected[k]) { return false; }
+            if (k < f.parameters.length && (f.parameters[k].isReference ||
+                    (shape[k] == 2 && typeOfParameter(m, id, k) != "Int"))) { return false; }
+        }
+        return (f.runtimeReturnTypeName ?? f.returnTypeName) == (if (shape[shape.length - 1] == 3) "Float" else "Void");
+    }
+
+    /// Only straight-line arithmetic on two nonnegative indices below 2^20. A number of
+    /// power p is zero or in [2^-p, 2^p]; positive rules out zero. All endpoints are
+    /// representable, so rounding cannot enlarge these closed bounds. Reject any operation
+    /// that could fail, observe the lists, or produce a non-finite value.
+    fun totalCoefficient(id: Int): Bool {
+        if (!this.productShape(id, [2, 2, 3])) { return false; }
+        Module m = this.module;
+        Function f = m.functions[id];
+        Int first = f.entryPoint;
+        Int end = regionEnd(m, first);
+        Int base = f.localCount;
+        if (base < 2 || base > 16 || end - first < 4 || end - first > 64 ||
+                m.ops[end - 2] != 0 || m.constants[m.operands[end - 2]].kind != 0 ||
+                m.ops[end - 1] != 56) { return false; }
+        List<Int> kind = [];
+        List<Int> power = [];
+        List<Bool> positive = [];
+        for (k in 0..(base + end - first)) {
+            kind.add(if (k < 2) 2 else 0);
+            power.add(20);
+            positive.add(false);
+        }
+        var top = base - 1;
+        var divides = false;
+        for (ip in first..end - 2) {
+            Int op = m.ops[ip];
+            Int a = m.operands[ip];
+            if (!this.runs(ip) || m.given.containsKey(ip) ||
+                    m.operands2[ip] != (if (op == 35) 1 else 0)) { return false; }
+            if (op == 0) {
+                Constant c = m.constants[a];
+                top += 1;
+                if (c.kind == 3 && c.intValue >= 0 && c.intValue <= 65535) {
+                    kind[top] = 2;
+                    power[top] = 16;
+                    positive[top] = c.intValue != 0;
+                } else if (c.kind == 4 && (c.text.startsWith("0x3FE") || c.text.startsWith("0x3FF"))) {
+                    // Any positive binary64 literal in [0.5, 2).
+                    kind[top] = 3;
+                    power[top] = 1;
+                    positive[top] = true;
+                } else { return false; }
+            } else if (op == 3 || op == 4) {
+                if (a < 0 || a >= base || (op == 3 && kind[a] == 0) ||
+                        (op == 4 && (a < 2 || top < base))) { return false; }
+                Int from = if (op == 3) a else top;
+                Int to = if (op == 3) top + 1 else a;
+                if (this.kindAt(ip) != kind[from]) { return false; }
+                kind[to] = kind[from];
+                power[to] = power[from];
+                positive[to] = positive[from];
+                top += if (op == 3) 1 else -1;
+                continue;
+            } else if (op == 13 && top >= base && this.flagAt(ip) == 1) {
+                if (m.constants[a].text != (if (kind[top] == 2) "Int" else "Float")) { return false; }
+            } else if (op == 35 && top >= base && kind[top] == 2 && a >= 0 &&
+                    a < m.nativeNames.length && m.nativeNames[a] == "std.Float") {
+                kind[top] = 3;
+            } else if ((op == 17 || op == 19 || op == 20) && top > base) {
+                Int rhs = top;
+                top -= 1;
+                if (kind[top] != kind[rhs]) { return false; }
+                if (op == 20) {
+                    if (kind[top] != 3 || !positive[rhs]) { return false; }
+                    divides = true;
+                }
+                if (op == 17) {
+                    power[top] = 1 + (if (power[top] > power[rhs]) power[top] else power[rhs]);
+                    positive[top] = positive[top] || positive[rhs];
+                } else {
+                    power[top] += power[rhs];
+                    positive[top] = positive[top] && positive[rhs];
+                }
+                if (power[top] > (if (kind[top] == 2) 62 else 128)) { return false; }
+            } else {
+                return op == 56 && ip == end - 3 && a == -1 && top == base && kind[top] == 3 && divides;
+            }
+            if (this.kindAt(ip) != kind[top]) { return false; }
+        }
+        return false;
+    }
+
+    /// dst[i] = sum_j coeff(i, j) * src[j], or coeff(j, i) for the transpose.
+    /// Check the entire body, including both loop exits, the seeds and the index store.
+    fun productCoefficient(id: Int, transpose: Bool): Int {
+        if (!this.productShape(id, [2, 133, 133, 32])) { return -1; }
+        Module m = this.module;
+        Function f = m.functions[id];
+        Int h = f.entryPoint;
+        if (f.localCount != 6 || regionEnd(m, h) != h + 44 || !this.unwatched(h + 34)) { return -1; }
+        List<Int> a = m.operands;
+        List<Int> code = [0, 13, 4, 3, 3, 26, 32, 0, 13, 4, 0, 13, 4, 3, 3, 26, 32,
+            3, 3, 3, 33, 3, 3, 43, 19, 17, 4, 3, 0, 17, 4, 31, 3, 3, 9, 3, 12, 3, 0, 17, 4, 31, 0, 56];
+        List<Int> args = [a[h], a[h + 1], 3, 3, 0, 0, h + 42, a[h + 7], a[h + 8], 4, a[h], a[h + 1], 5, 5, 0, 0, h + 32,
+            4, if (transpose) 5 else 3, if (transpose) 3 else 5, a[h + 20], 1, 5, 0, 0, 0, 4,
+            5, a[h + 28], 0, 5, h + 13, 2, 3, 0, 4, 0, 3, a[h + 28], 0, 3, h + 3, a[h + 42], -1];
+        for (k in 0..code.length) {
+            Int ip = h + k;
+            if (m.ops[ip] != code[k] || a[ip] != args[k] || m.operands2[ip] != (if (k == 20) 2 else 0) ||
+                    !this.runs(ip) || m.given.containsKey(ip) || (code[k] == 13 && this.flagAt(ip) != 1)) { return -1; }
+        }
+        Constant zero = m.constants[a[h]];
+        Constant seed = m.constants[a[h + 7]];
+        Constant step = m.constants[a[h + 28]];
+        if (zero.kind != 3 || zero.intValue != 0 || step.kind != 3 || step.intValue != 1 ||
+                seed.kind != 4 || seed.text != "0x0000000000000000" || m.constants[a[h + 42]].kind != 0 ||
+                m.constants[a[h + 1]].text != "Int" || m.constants[a[h + 8]].text != "Float" ||
+                this.kindAt(h + 21) != 133 || this.kindAt(h + 32) != 133) { return -1; }
+        for (k in [17, 20, 23, 24, 25, 26, 35]) {
+            if (this.kindAt(h + k) != 3) { return -1; }
+        }
+        return a[h + 20];
+    }
+
+    fun pairedProducts(h: Int) {
+        Module m = this.module;
+        if (this.refs != null || !m.directMemoryState || this.limitedBody || this.checks() ||
+                meetsOthers(m) || m.externs.length != 0 || !this.productShape(this.function, [2, 133, 133, 133, 32]) ||
+                this.homes.length != 4 || this.resultFact != 32) { return; }
+        for (k in 0..4) {
+            if (!this.isPlainLocal(k) || !this.borrowedParam[k]) { return; }
+        }
+        List<Int> a = m.operands;
+        List<Int> code = [3, 3, 3, 33, 57, 3, 3, 3, 33, 57, 0, 56];
+        List<Int> args = [0, 1, 2, a[h + 3], 0, 0, 2, 3, a[h + 8], 0, a[h + 10], -1];
+        for (k in 0..code.length) {
+            Int ip = h + k;
+            if (m.ops[ip] != code[k] || a[ip] != args[k] || m.operands2[ip] != (if (code[k] == 33) 3 else 0) ||
+                    !this.runs(ip) || m.given.containsKey(ip)) { return; }
+        }
+        if (m.constants[a[h + 10]].kind != 0) { return; }
+        for (native in m.nativeNames) {
+            if (native.startsWith("nativememory.")) { return; }
+        }
+        Int id = this.productCoefficient(a[h + 3], false);
+        if (id < 0 || this.productCoefficient(a[h + 8], true) != id || !this.totalCoefficient(id)) { return; }
+        this.calledDirect[id] = true;
+        String coefficient = this.directSymbol(id);
+
+        // Check counts, disjoint element ranges and |x| < 2^512 by bits before any store.
+        // Unsigned n - 64 <= 2^20 - 64 also excludes negative n.
+        // With coefficients <= 2^128 and n <= 2^20 neither sum can overflow. NaNs,
+        // infinities, extreme values and all possibly failing cases use the original body.
+        // Each row consumes x in order. Only the unfinished suffix of the intermediate
+        // list holds coefficients; every output accumulates rows in the original order.
+        this.line("%span = sub i64 %p0.0, 64");
+        this.line("%range = icmp ule i64 %span, 1048512");
+        this.line("br i1 %range, label %pair.check, label %pair.original");
+        this.label("pair.check");
+        this.line("%bytes = shl i64 %p0.0, 3");
+        this.line("%src.cell = inttoptr i64 %p1.0 to ptr");
+        this.line("%tmp.cell = inttoptr i64 %p2.0 to ptr");
+        this.line("%dst.cell = inttoptr i64 %p3.0 to ptr");
+        this.line("%src.len = getelementptr i8, ptr %src.cell, i64 8");
+        this.line("%tmp.len = getelementptr i8, ptr %tmp.cell, i64 8");
+        this.line("%dst.len = getelementptr i8, ptr %dst.cell, i64 8");
+        this.line("%src.n = load i64, ptr %src.len");
+        this.line("%tmp.n = load i64, ptr %tmp.len");
+        this.line("%dst.n = load i64, ptr %dst.len");
+        this.line("%src.ok = icmp uge i64 %src.n, %p0.0");
+        this.line("%tmp.ok = icmp uge i64 %tmp.n, %p0.0");
+        this.line("%dst.ok = icmp uge i64 %dst.n, %p0.0");
+        this.line("%enough2 = and i1 %src.ok, %tmp.ok");
+        this.line("%enough = and i1 %enough2, %dst.ok");
+        this.line("br i1 %enough, label %pair.alias, label %pair.original");
+        this.label("pair.alias");
+        this.line("%src.buf = getelementptr i8, ptr %src.cell, i64 24");
+        this.line("%tmp.buf = getelementptr i8, ptr %tmp.cell, i64 24");
+        this.line("%dst.buf = getelementptr i8, ptr %dst.cell, i64 24");
+        this.line("%src = load ptr, ptr %src.buf");
+        this.line("%tmp.data = load ptr, ptr %tmp.buf");
+        this.line("%dst = load ptr, ptr %dst.buf");
+        this.line("%src.end = getelementptr double, ptr %src, i64 %p0.0");
+        this.line("%tmp.end = getelementptr double, ptr %tmp.data, i64 %p0.0");
+        this.line("%dst.end = getelementptr double, ptr %dst, i64 %p0.0");
+        this.line("%st = icmp ule ptr %src.end, %tmp.data");
+        this.line("%ts = icmp ule ptr %tmp.end, %src");
+        this.line("%sd = icmp ule ptr %src.end, %dst");
+        this.line("%ds = icmp ule ptr %dst.end, %src");
+        this.line("%td = icmp ule ptr %tmp.end, %dst");
+        this.line("%dt = icmp ule ptr %dst.end, %tmp.data");
+        this.line("%st.ok = or i1 %st, %ts");
+        this.line("%sd.ok = or i1 %sd, %ds");
+        this.line("%td.ok = or i1 %td, %dt");
+        this.line("%distinct2 = and i1 %st.ok, %sd.ok");
+        this.line("%distinct = and i1 %distinct2, %td.ok");
+        this.line("br i1 %distinct, label %pair.scan, label %pair.original");
+        this.label("pair.scan");
+        this.line("%pos = phi i64 [0, %pair.alias], [%more, %pair.next]");
+        this.line("%check.at = getelementptr double, ptr %src, i64 %pos");
+        this.line("%raw = load i64, ptr %check.at");
+        this.line("%mag = and i64 %raw, 9223372036854775807");
+        this.line("%small = icmp ult i64 %mag, 6913025428013711360");
+        this.line("br i1 %small, label %pair.next, label %pair.original");
+        this.label("pair.next");
+        this.line("%more = add i64 %pos, 1");
+        this.line("%scanned = icmp eq i64 %more, %p0.0");
+        this.line("br i1 %scanned, label %pair.zero, label %pair.scan");
+        this.label("pair.zero");
+        this.line("call void @llvm.memset.p0.i64(ptr %dst, i8 0, i64 %bytes, i1 false)");
+        this.line("br label %pair.row");
+        this.label("pair.row");
+        this.line("%i = phi i64 [0, %pair.zero], [%inext, %pair.store]");
+        this.line("br label %pair.dot");
+        this.label("pair.dot");
+        this.line("%j = phi i64 [0, %pair.row], [%jnext, %pair.advance]");
+        this.line("%acc = phi double [0.0, %pair.row], [%sum, %pair.advance]");
+        this.line("%a = call double @${coefficient}(ptr %mod, ptr %status, i64 %i, i64 %j)");
+        this.line("%x.at = getelementptr double, ptr %src, i64 %j");
+        this.line("%x = load double, ptr %x.at");
+        this.line("%ax = fmul double %a, %x");
+        this.line("%sum = fadd double %acc, %ax");
+        this.line("%unused = icmp uge i64 %j, %i");
+        this.line("br i1 %unused, label %pair.cache, label %pair.advance");
+        this.label("pair.cache");
+        this.line("%cache.at = getelementptr double, ptr %tmp.data, i64 %j");
+        this.line("store double %a, ptr %cache.at");
+        this.line("br label %pair.advance");
+        this.label("pair.advance");
+        this.line("%jnext = add i64 %j, 1");
+        this.line("%dot.done = icmp eq i64 %jnext, %p0.0");
+        this.line("br i1 %dot.done, label %pair.split, label %pair.dot");
+        this.label("pair.split");
+        this.line("%first = icmp eq i64 %i, 0");
+        this.line("br i1 %first, label %pair.tail, label %pair.prefix");
+        this.label("pair.prefix");
+        this.line("%u = phi i64 [0, %pair.split], [%unext, %pair.prefix]");
+        this.line("%b = call double @${coefficient}(ptr %mod, ptr %status, i64 %i, i64 %u)");
+        this.line("%left = getelementptr double, ptr %dst, i64 %u");
+        this.line("%old = load double, ptr %left");
+        this.line("%by = fmul double %b, %sum");
+        this.line("%add = fadd double %old, %by");
+        this.line("store double %add, ptr %left");
+        this.line("%unext = add i64 %u, 1");
+        this.line("%prefix.done = icmp eq i64 %unext, %i");
+        this.line("br i1 %prefix.done, label %pair.tail, label %pair.prefix");
+        this.label("pair.tail");
+        this.line("%v = phi i64 [%i, %pair.split], [%i, %pair.prefix], [%vnext, %pair.tail]");
+        this.line("%saved = getelementptr double, ptr %tmp.data, i64 %v");
+        this.line("%c = load double, ptr %saved");
+        this.line("%right = getelementptr double, ptr %dst, i64 %v");
+        this.line("%before = load double, ptr %right");
+        this.line("%cy = fmul double %c, %sum");
+        this.line("%plus = fadd double %before, %cy");
+        this.line("store double %plus, ptr %right");
+        this.line("%vnext = add i64 %v, 1");
+        this.line("%tail.done = icmp eq i64 %vnext, %p0.0");
+        this.line("br i1 %tail.done, label %pair.store, label %pair.tail");
+        this.label("pair.store");
+        this.line("%y = getelementptr double, ptr %tmp.data, i64 %i");
+        this.line("store double %sum, ptr %y");
+        this.line("%inext = add i64 %i, 1");
+        this.line("%done = icmp eq i64 %inext, %p0.0");
+        this.line("br i1 %done, label %pair.end, label %pair.row");
+        this.label("pair.end");
+        this.line("ret void");
+        this.label("pair.original");
+    }
+
     /// The code in [start, end): each block the program reaches, its operand stack in registers.
     fun emitCode(flow: RegionFlow, start: Int, end: Int) {
+        if (end == start + 12 && this.function >= 0 && this.facts != null && this.module.ops[start + 3] == 33) {
+            this.pairedProducts(start);
+        }
         // Whether the code before the instruction goes on to it.
         var open = true;
         var resume = start;
