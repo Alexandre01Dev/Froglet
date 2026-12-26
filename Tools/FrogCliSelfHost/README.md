@@ -29,6 +29,9 @@ What every native build does, `--dev` or not:
   machine (`HANDOVER-fast-native.md`).
 - The module the front end compiled goes to the LLVM back end in memory (`Cli/NativeModule.flet`); the bytecode file
   is written only by `build --bytecode`, or beside the units with `FROG_KEEP_BYTECODE=1`.
+- Cached function bodies preserve the runtime type checks for arguments and field assignments of type `Any`.
+  The front end rebuilds older records on first use. `tests/BodyChecks.sh` checks cold and incremental builds
+  with different unit sizes, including an obsolete record with a valid checksum.
 - A large program (more than 128 functions) is cut into LLVM units by a hash of each function's name (about 16
   functions a unit, `--chunks`), each unit reading the module's tables through its own table of indices: adding,
   removing or changing a function recompiles its own unit and the initialization unit only.

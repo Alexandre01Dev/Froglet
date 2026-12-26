@@ -197,6 +197,9 @@ export class RecordedFunctionState {
 export class FunctionBodyRecord {
     var constants: List<FletValue> = [];
     var instructions: List<RecordedInstruction> = [];
+    /// Pairs of instruction offset and nonzero Instruction.given mask. Most
+    /// functions need no runtime checks for arguments or field assignments.
+    var givenChecks: List<Int>? = null;
     var events: List<RecordedEvent> = [];
     var diagnostics: List<Diagnostic> = [];
     var warnings: List<Diagnostic> = [];
@@ -218,6 +221,13 @@ export class FunctionBodyRecord {
     /// The module's name counters once the body is compiled (ModuleState.temporaryCounter and the others).
     var counters: List<Int> = [];
     var state: RecordedFunctionState? = null;
+
+    fun noteGiven(offset: Int, mask: Int) {
+        if (this.givenChecks == null) { this.givenChecks = List<Int>(); }
+        List<Int> pairs = this.givenChecks as List<Int>;
+        pairs.add(offset);
+        pairs.add(mask);
+    }
 
     init() {
     }
@@ -374,7 +384,7 @@ export class TextHash {
 
 /// The format's version: a record of another version is ignored.
 export fun bodyRecordFormat(): String {
-    return "frog-bodies 3";
+    return "frog-bodies 4";
 }
 
 export fun allOpCodes(): List<OpCode> {
@@ -743,6 +753,11 @@ fun writeFunctionBodyRecord(out: RecordWriter, body: FunctionBodyRecord): Bool {
         out.int(instruction.sourceModule);
         out.breakLine();
     }
+    if (body.givenChecks == null) {
+        out.int(0);
+    } else {
+        out.ints(body.givenChecks as List<Int>);
+    }
     out.int(body.events.length);
     for (bodyEvent in body.events) {
         out.int(bodyEvent.kind);
@@ -1031,6 +1046,22 @@ export fun readModuleBodyRecord(text: String): ModuleBodyRecord? {
             Int spanStart = input.int();
             Int spanLength = input.int();
             body.instructions.add(RecordedInstruction(opCodes[number], operand, operandModule, operand2, operand2Module, spanStart, spanLength, input.int()));
+        }
+        Int checks = input.int();
+        if (checks < 0 || checks % 2 != 0 || checks / 2 > instructionCount) { return null; }
+        Int last = -1;
+        for (pair in 0..(checks / 2)) {
+            Int at = input.int();
+            Int mask = input.int();
+            if (at <= last || at >= instructionCount || mask <= 0) { return null; }
+            OpCode op = body.instructions[at].opCode;
+            if (op != OpCode.CallFlet && op != OpCode.CallObjectMethod && op != OpCode.CallValue) {
+                if (op != OpCode.StoreReference && op != OpCode.StoreReferenceDiscard &&
+                    op != OpCode.SetObjectField && op != OpCode.InitializeObjectField) { return null; }
+                if (mask != 1 && mask != 3) { return null; }
+            }
+            body.noteGiven(at, mask);
+            last = at;
         }
         Int eventCount = input.int();
         for (e in 0..eventCount) {
