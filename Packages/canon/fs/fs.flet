@@ -466,32 +466,13 @@ export class TextReader : Disposable {
 
     /// Reads the next window into `pending`, keeping what was not consumed. False at the end.
     fun fill(): Result<Bool, FsError> {
-        if (this.ended) {
-            return Ok(false);
-        }
-        List<UInt8> piece = this.stream.read()?;
-        if (piece.length == 0) {
-            this.ended = true;
-            return Ok(false);
-        }
-        List<UInt8> kept = this.pending[this.position:this.pending.length];
-        for (byte in piece) {
-            kept.add(byte);
-        }
-        this.pending = kept;
-        this.position = 0;
-        if (!this.started) {
-            this.started = true;
-            if (kept.length >= 3 && kept[0] == 239 && kept[1] == 187 && kept[2] == 191) {
-                this.position = 3;
-            }
-        }
-        return Ok(true);
+        return fillWindow(this, false);
     }
 
     /// The next line without its `\n` or `\r\n`, or `null` at the end of the file.
     fun readLine(): Result<String?, FsError> {
         Int scan = this.position;
+        Bool filled = false;
         while (true) {
             while (scan < this.pending.length) {
                 if (this.pending[scan] == 10) {
@@ -506,7 +487,7 @@ export class TextReader : Disposable {
                 scan = scan + 1;
             }
             Int consumed = this.position;
-            if (!this.fill()?) {
+            if (!fillWindow(this, filled)?) {
                 if (this.position >= this.pending.length) {
                     return Ok(null);
                 }
@@ -518,14 +499,17 @@ export class TextReader : Disposable {
                 this.position = this.pending.length;
                 return Ok(last);
             }
-            scan = scan - consumed;
+            filled = true;
+            scan = max(this.position, scan - consumed);
         }
         return Ok(null);
     }
 
     /// The rest of the file's text.
     fun readToEnd(): Result<String, FsError> {
-        while (this.fill()?) {
+        Bool filled = false;
+        while (fillWindow(this, filled)?) {
+            filled = true;
         }
         String rest = fromUtf8(this.pending[this.position:this.pending.length]);
         this.position = this.pending.length;
@@ -535,6 +519,43 @@ export class TextReader : Disposable {
     fun dispose() {
         this.stream.dispose();
     }
+}
+
+// A caller may still hold pending. Detach on the first successful fill of each call, then grow that
+// private list in place. A skipped BOM is the only prefix consumed between fills of the same call.
+fun fillWindow(reader: TextReader, filled: Bool): Result<Bool, FsError> {
+    if (reader.ended) {
+        return Ok(false);
+    }
+    List<UInt8> piece = reader.stream.read()?;
+    if (piece.length == 0) {
+        reader.ended = true;
+        // A truncated BOM is part of the text.
+        reader.started = reader.started || reader.pending.length > 0;
+        return Ok(false);
+    }
+    List<UInt8> kept = reader.pending;
+    if (!filled || reader.position != 0) {
+        kept = kept[reader.position:kept.length];
+    }
+    for (byte in piece) {
+        kept.add(byte);
+    }
+    reader.pending = kept;
+    reader.position = 0;
+    if (!reader.started) {
+        // Defer the decision only while the whole buffer is a possible BOM prefix.
+        if (kept[0] == 239 && (kept.length == 1 || kept[1] == 187)) {
+            if (kept.length < 3) {
+                return Ok(true);
+            }
+            if (kept[2] == 191) {
+                reader.position = 3;
+            }
+        }
+        reader.started = true;
+    }
+    return Ok(true);
 }
 
 /// A text file written in pieces, kept in memory until 64 KiB have gathered (or `flush`, or `dispose`).
