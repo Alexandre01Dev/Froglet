@@ -832,6 +832,7 @@ class FullWriter {
     // common entry, and directly (emitDirectCall).
     var called: Map<Int, Bool> = {};
     var calledDirect: Map<Int, Bool> = {};
+    var readsMemoryState: Bool = false;
     var temp: Int = 0;
     var labelCounter: Int = 0;
     // The first instruction of the body being written: labels and private globals are named from it, so that the IR of
@@ -3151,6 +3152,14 @@ class FullWriter {
             }
             Int op = this.module.ops[ip];
             Int a = this.module.operands[ip];
+            if (op == 0 && facts != null && !this.checks()) {
+                Int? reduced = (facts as Facts).reductions.get(ip);
+                if (reduced != null && !this.leaders[rel + 1] && !this.leaders[rel + 2]) {
+                    this.reduceTemporary(ip, reduced as Int);
+                    resume = ip + 3;
+                    continue;
+                }
+            }
             if (op == 41 && depth == 0 && facts != null && (facts as Facts).flags[ip] / 8 % 2 == 1) {
                 // Frames.copyRead: no other use of these slots, and all reads precede any further creation.
                 // Keep the original GetIndex, including negative indices, handlers and source locations.
@@ -3165,6 +3174,36 @@ class FullWriter {
             this.push(this.nullEntry());
             this.emitReturn();
         }
+    }
+
+    /// Keep the original calls whenever the runtime enforces a quota or injects
+    /// allocation failures. Pin before the split so both paths own the same counts.
+    fun reduceTemporary(ip: Int, result: Int) {
+        this.readsMemoryState = true;
+        this.pin();
+        // The first allocation can be inside the producer. Until the default
+        // world opens, its quota and failure settings have not been read.
+        String world = this.op("call ptr @froglet_world_current()");
+        String missing = this.op("icmp eq ptr ${world}, null");
+        String limited = this.op("load i8, ptr @froglet_oom_catchable");
+        String guarded = this.op("icmp ne i8 ${limited}, 0");
+        String before = this.block;
+        String original = this.freshLabel("limited");
+        String done = this.freshLabel("reduced");
+        this.unlikely(this.op("or i1 ${missing}, ${guarded}"), original, done);
+        this.label(original);
+        this.push(this.constant(this.module.operands[ip]));
+        for (i in ip + 1..ip + 3) {
+            this.current = i;
+            this.filledNow = this.filled[i - this.base];
+            this.emitDirectCall(this.module.operands[i], 1, this.kindAt(i));
+        }
+        String slow = this.entryAt(0).bits;
+        this.forget(1);
+        String after = this.block;
+        this.line("br label %${done}");
+        this.label(done);
+        this.push(this.intEntry(this.op("phi i64 [ ${result}, %${before} ], [ ${slow}, %${after} ]")));
     }
 
     /// The common entry of a function (`define void @<symbol>(ptr %mod, ptr %env, ptr %args, i32 %argc, ptr %ret,
@@ -8649,6 +8688,11 @@ fun emitProgramMain(module: Module, entryFuncName: String?, out: List<String>, s
     return entries;
 }
 
+fun memoryStateDeclarations(out: List<String>) {
+    out.add("declare ptr @froglet_world_current()");
+    out.add("@froglet_oom_catchable = external global i8");
+}
+
 /// Emits the entire module as one standalone LLVM IR (.ll) translation unit supporting all 82 opcodes. A `library` is
 /// called by code that is not in the module: nothing is taken for granted of its values. With `check`, each value whose
 /// kind is taken for granted is checked when it is loaded (fletllvm_check_fact). `collector`: the program's own threshold
@@ -8684,6 +8728,7 @@ export fun emitFullModule(module: Module, entryFuncName: String? = null, library
     tellOthers(module, out);
     out.add("");
     emitRuntimeDecls(out);
+    if (w.readsMemoryState) { memoryStateDeclarations(out); }
     programMainDeclarations(module, entryFuncName, out);
     pool.emitGlobals(out);
     for (g in w.extraGlobals) {
@@ -9308,7 +9353,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 17", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 18 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");
@@ -9369,6 +9414,9 @@ export class FullUnits {
                 Int op = this.module.ops[ip];
                 Int op1 = this.module.operands[ip];
                 Int op2 = this.module.operands2[ip];
+                if (op == 0 && this.facts.reductions.containsKey(ip)) {
+                    code.add("reduce ${this.facts.reductions[ip]}");
+                }
                 String first = operandTable(op, false);
                 String second = operandTable(op, true);
                 String a = if (first != "" && op1 >= 0) "${first}${table.slotOf(first, op1)}" else "${op1}";
@@ -9604,6 +9652,7 @@ export fun functionUnitIr(module: Module, name: String, table: UnitRefs, functio
     tellOthers(module, u);
     u.add("");
     emitRuntimeDecls(u);
+    if (w.readsMemoryState) { memoryStateDeclarations(u); }
     calledDeclarations(w, defined, u);
     refTableDeclaration(table, u);
     u.add("");

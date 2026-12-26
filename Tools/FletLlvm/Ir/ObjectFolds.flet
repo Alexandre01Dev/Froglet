@@ -1,0 +1,279 @@
+// Constant propagation through a temporary object graph. The producer starts
+// with a literal Int, and the only user of the graph returns an Int. Neither
+// call may observe identity, write a field, access globals or call the host.
+// The evaluator only knows small integers, booleans, null and immutable tuples.
+import Bytecode.Module.{Module, ClassDef, ClassConstructor, ClassField, Constant, Function, Parameter};
+import Ir.Kinds.{Facts, Kinds, resultMark};
+
+const limit: Int = 2147483647;
+const nilValue: Int = 2147483648;
+const no: Int = 2147483649;
+const yes: Int = 2147483650;
+const pending: Int = 2147483651;
+const firstNode: Int = 2147483652;
+const refused: Int = -2147483648;
+const maxDepth: Int = 48;
+const maxFields: Int = 32768;
+const maxObjects: Int = 4194304;
+
+class ObjectFold {
+    var m: Module;
+    var kinds: Kinds;
+    var ends: List<Int>;
+    var steps: Int = 524288;
+    var attempts: Int = 32;
+    var owner: Int;
+    var constructor: Int;
+    var name: String = "";
+    var nullable: String = "";
+    var fields: List<Int> = [];
+    // Each entry holds the result, call height and allocations without sharing.
+    // Sharing is private to the evaluator: no operation can compare two nodes.
+    var memo: Map<Int, List<Int>> = {};
+    var height: Int = 0;
+    var objects: Int = 0;
+
+    init(kinds: Kinds) {
+        this.m = kinds.module;
+        this.kinds = kinds;
+        this.ends = kinds.ends;
+        this.owner = -1;
+        this.constructor = -1;
+    }
+
+    // The entire constructor must be field assignments from its parameters
+    // followed by return this. Each object becomes visible only after that.
+    fun simple(c: ClassDef): Bool {
+        var m = this.m;
+        if (c.id != this.owner || c.isAbstract || c.isInterface ||
+            c.isStruct || c.isError || c.baseClassId >= 0 || c.methods.length != 0 ||
+            c.fields.length < 1 || c.fields.length > 4 || c.constructors.length != 1 ||
+            c.unnamedConstructor == null || toUtf8(c.name).length >= 255 ||
+            this.kinds.declaredFact(c.name) != 9 + 64 * (c.id + 1)) { return false; }
+        var ctor = c.constructors[0];
+        Int f = ctor.functionId;
+        if (f < 0 || f >= m.functions.length || f != (c.unnamedConstructor as ClassConstructor).functionId ||
+            ctor.name != null || ctor.parameters.length != c.fields.length) { return false; }
+        this.constructor = f;
+        this.name = c.name;
+        this.nullable = c.name + "?";
+        Function fn = m.functions[f];
+        Int p = fn.entryPoint;
+        if (fn.parameters.length != c.fields.length + 1 || fn.localCount != fn.parameters.length ||
+            fn.captures.length != 0 || fn.cellTypeSlots.length != 0 ||
+            fn.capturedLocals.length != 0 || this.ends[f] != p + 4 * c.fields.length + 2 ||
+            fn.returnTypeName != c.name || fn.runtimeReturnTypeName != null ||
+            fn.parameters[0].name != "this" || fn.parameters[0].typeName != c.name) { return false; }
+        for (arg in fn.parameters) {
+            if (arg.isReference || arg.runtimeTypeName != null) { return false; }
+        }
+        for (i in p..this.ends[f]) { if (m.given.containsKey(i)) { return false; } }
+        for (i in 0..c.fields.length) {
+            var field = c.fields[i];
+            // CreateObject installs these defaults *before* evaluating arguments.
+            // Only inert values, all overwritten before any field can be read.
+            var param = ctor.parameters[i];
+            if (field.defaultKind != 0 || field.runtimeTypeName != null ||
+                !((field.typeName == "Int" && field.defaultConstant.kind == 3) ||
+                  (field.typeName == this.nullable && field.defaultConstant.kind == 0)) ||
+                param.isReference || param.runtimeTypeName != null || param.typeName != field.typeName ||
+                fn.parameters[i + 1].typeName != field.typeName ||
+                m.ops[p] != 3 || m.operands[p] != 0 ||
+                m.ops[p + 1] != 7 || m.operands[p + 1] != i || m.operands2[p + 1] != c.id ||
+                m.ops[p + 2] != 3 || m.operands[p + 2] != i + 1 || m.ops[p + 3] != 12) { return false; }
+            p += 4;
+        }
+        return m.ops[p] == 3 && m.operands[p] == 0 && m.ops[p + 1] == 56 && m.operands[p + 1] < 0;
+    }
+
+    fun matches(value: Int, type: String?): Bool {
+        if (type == "Int") { return value >= -limit && value <= limit; }
+        if (type == "Bool") { return value == yes || value == no; }
+        if (value == nilValue) { return type == this.nullable; }
+        return value >= firstNode && (type == this.name || type == this.nullable);
+    }
+
+    fun reduce(f: Int, input: Int, depth: Int, producer: Bool): Int {
+        if (depth >= maxDepth || this.steps <= 0) { return refused; }
+        var memo = this.memo;
+        List<Int>? known = memo.get(input);
+        if (known != null) {
+            this.height = known[1];
+            this.objects += known[2];
+            if (depth + this.height > maxDepth || this.objects > maxObjects) { return refused; }
+            return known[0];
+        }
+        Int height = 1;
+        Int before = this.objects;
+        var m = this.m;
+        var fn = m.functions[f];
+        if (!this.matches(input, fn.parameters[0].typeName)) { return refused; }
+        var locals = [input];
+        locals.resize(fn.localCount, refused);
+        List<Int> stack = [];
+        var ip = fn.entryPoint;
+        var end = this.ends[f];
+        while (ip >= fn.entryPoint && ip < end && this.steps > 0 && stack.length < 32) {
+            this.steps -= 1;
+            if (this.kinds.kinds[ip] == 0 || m.given.containsKey(ip)) { return refused; }
+            var op = m.ops[ip];
+            var a = m.operands[ip];
+            var b = m.operands2[ip];
+            ip += 1;
+            var size = stack.length;
+            if (op == 0) {
+                if (a < 0 || a >= m.constants.length) { return refused; }
+                var k = m.constants[a];
+                if (k.kind == 3 && k.intValue >= -limit && k.intValue <= limit) { stack.add(k.intValue); }
+                else if (k.kind >= 0 && k.kind <= 2) { stack.add(nilValue + k.kind); }
+                else { return refused; }
+            } else if (op == 3 || op == 4) {
+                if (a < 0 || a >= locals.length) { return refused; }
+                if (op == 3) {
+                    if (locals[a] == refused) { return refused; }
+                    stack.add(locals[a]);
+                } else {
+                    if (size == 0 || stack[size - 1] == pending) { return refused; }
+                    String? type = fn.declaredLocalType(a);
+                    if (type != null && !this.matches(stack[size - 1], type)) { return refused; }
+                    locals[a] = stack.pop();
+                }
+            } else if (op == 31) {
+                ip = a;
+            } else if (op == 36 && producer && a == this.owner) {
+                stack.add(pending);
+            } else if (size == 0) {
+                return refused;
+            } else if (op == 32) {
+                var condition = stack.pop();
+                if (condition == no) { ip = a; }
+                else if (condition != yes) { return refused; }
+            } else if (op == 13) {
+                if (a < 0 || a >= m.constants.length || m.constants[a].kind != 5 ||
+                    !this.matches(stack[size - 1], m.constants[a].text)) { return refused; }
+            } else if (op == 15 || op == 49) {
+                if (stack[size - 1] > limit || (op == 49 && stack[size - 1] == 0)) { return refused; }
+            } else if (op == 33 && a == f && b == 1) {
+                var answer = this.reduce(f, stack.pop(), depth + 1, producer);
+                if (answer == refused) { return refused; }
+                if (this.height >= height) { height = this.height + 1; }
+                stack.add(answer);
+            } else if (op == 33 && producer && a == this.constructor) {
+                var c = m.classes[this.owner];
+                if (b != c.fields.length + 1 || b > size || stack[size - b] != pending ||
+                    this.fields.length + c.fields.length > maxFields || this.objects >= maxObjects) { return refused; }
+                this.objects += 1;
+                var node = firstNode + this.fields.length;
+                for (i in 0..c.fields.length) {
+                    var value = stack[size - b + i + 1];
+                    if (!this.matches(value, c.fields[i].typeName)) { return refused; }
+                    this.fields.add(value);
+                }
+                stack.resize(size - b, 0);
+                stack.add(node);
+            } else if (op == 38 && !producer && b == this.owner) {
+                var node = stack.pop();
+                if (node < firstNode || a < 0 || a >= m.classes[b].fields.length) { return refused; }
+                stack.add(this.fields[node - firstNode + a]);
+            } else if (op == 56 && size == 1 && this.matches(stack[0], fn.returnTypeName)) {
+                if (a >= 0 && (a >= m.constants.length || m.constants[a].kind != 5 ||
+                    !m.constants[a].text.startsWith((fn.returnTypeName as String) + resultMark()))) { return refused; }
+                this.height = height;
+                if (memo.length < 128) {
+                    List<Int> summary = [stack[0], height, this.objects - before];
+                    memo[input] = summary;
+                }
+                return stack[0];
+            } else if (size >= 2 && ((op >= 17 && op <= 19) || (op >= 24 && op <= 29))) {
+                var y = stack.pop();
+                var x = stack.pop();
+                if ((op == 24 || op == 25) && (x == nilValue || y == nilValue)) {
+                    if (x == pending || y == pending) { return refused; }
+                    stack.add(if ((x == y) == (op == 24)) yes else no);
+                } else if (x > limit || y > limit) {
+                    return refused;
+                } else if (op <= 19) {
+                    // Even the product of two bounded operands fits in an Int.
+                    var result = if (op == 17) x + y else if (op == 18) x - y else x * y;
+                    if (result < -limit || result > limit) { return refused; }
+                    stack.add(result);
+                } else {
+                    var test = match (op) { 24 => x == y, 25 => x != y, 26 => x < y, 27 => x <= y, 28 => x > y, _ => x >= y };
+                    stack.add(if (test) yes else no);
+                }
+            } else { return refused; }
+        }
+        return refused;
+    }
+
+    fun at(ip: Int, facts: Facts) {
+        var m = this.m;
+        var a = m.operands;
+        var make = a[ip + 1];
+        var read = a[ip + 2];
+        if (a[ip] < 0 || a[ip] >= m.constants.length) { return; }
+        var n = m.constants[a[ip]];
+        if (n.kind != 3 || n.intValue < -limit || n.intValue > limit ||
+            make < 0 || read < 0 || make >= m.functions.length || read >= m.functions.length ||
+            make == read || m.given.containsKey(ip) || m.given.containsKey(ip + 1) || m.given.containsKey(ip + 2)) { return; }
+        for (f in [make, read]) {
+            var fn = m.functions[f];
+            if (fn.parameters.length != 1 || fn.parameters[0].isReference || fn.parameters[0].runtimeTypeName != null ||
+                fn.runtimeReturnTypeName != null || fn.localCount < 1 || fn.localCount > 16 ||
+                fn.cellTypeSlots.length != 0 || fn.capturedLocals.length != 0 || fn.captures.length != 0 ||
+                fn.localTypeSlots.length > 16 || this.ends[f] - fn.entryPoint > 128) { return; }
+        }
+        if (m.functions[make].parameters[0].typeName != "Int" || m.functions[read].returnTypeName != "Int") { return; }
+        this.owner = -1;
+        for (p in m.functions[make].entryPoint..this.ends[make]) {
+            if (m.ops[p] == 36) {
+                if (this.owner >= 0 && this.owner != a[p]) { return; }
+                this.owner = a[p];
+            }
+        }
+        if (this.owner < 0 || this.owner >= m.classes.length || !this.simple(m.classes[this.owner])) { return; }
+        String? made = m.functions[make].returnTypeName;
+        String? taken = m.functions[read].parameters[0].typeName;
+        if ((made != this.name && made != this.nullable) || (taken != this.name && taken != this.nullable)) { return; }
+        this.attempts -= 1;
+        this.objects = 0;
+        this.memo = Map<Int, List<Int>>();
+        this.fields = List<Int>();
+        var root = this.reduce(make, n.intValue, 0, true);
+        if (root < firstNode) { return; }
+        this.memo = Map<Int, List<Int>>();
+        var answer = this.reduce(read, root, 0, false);
+        if (answer == refused || answer > limit) { return; }
+        facts.reductions[ip] = answer;
+    }
+}
+
+export fun foldTemporaryObjects(kinds: Kinds, facts: Facts) {
+    Module m = kinds.module;
+    // A handler could observe an allocation failure. Avoid changing such a
+    // program, including when the handler is several callers away.
+    if (m.classes.length == 0 || m.externs.length != 0 || m.shims.length != 0 || m.ops.contains(50)) { return; }
+    // A caller can observe collector work even after the last reference dies.
+    for (name in m.nativeNames) {
+        if (name.startsWith("nativememory.")) { return; }
+    }
+    var ops = m.ops;
+    var fold = ObjectFold(kinds);
+    var checks = 128;
+    for (f in 0..m.functions.length) {
+        if (!facts.reached[f]) { continue; }
+        var start = m.functions[f].entryPoint;
+        var end = kinds.ends[f];
+        for (ip in start..end - 2) {
+            if (ops[ip] != 0 || ops[ip + 1] != 33 || ops[ip + 2] != 33 ||
+                facts.kinds[ip] != 66 || facts.kinds[ip + 1] % 32 != 9 || facts.kinds[ip + 2] != 66 ||
+                m.operands2[ip + 1] != 1 || m.operands2[ip + 2] != 1) { continue; }
+            // Either call needs an operand. A block starting there therefore
+            // has a nonempty incoming stack, recorded by Kinds.noteStack.
+            if (facts.stacks.containsKey(ip + 1) || facts.stacks.containsKey(ip + 2)) { continue; }
+            checks -= 1;
+            fold.at(ip, facts);
+            if (checks == 0 || fold.attempts <= 0 || fold.steps <= 0) { return; }
+        }
+    }
+}

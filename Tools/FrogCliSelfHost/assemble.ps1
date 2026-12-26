@@ -96,7 +96,7 @@ Copy-Item -Force (Join-Path $ccmelSrc 'Host\Numbers.flet') (Join-Path $buildSrc 
 $llvmDir = Join-Path $RepoRoot 'Tools\FletLlvm'
 New-Item -ItemType Directory -Force -Path (Join-Path $buildSrc 'Llvm\Bytecode'), (Join-Path $buildSrc 'Llvm\Ir') | Out-Null
 foreach ($rel in @('Bytecode\ByteSource.flet', 'Bytecode\Module.flet', 'Bytecode\OpCode.flet',
-        'Ir\StackEffects.flet', 'Ir\Globals.flet', 'Ir\Constructors.flet', 'Ir\Handlers.flet', 'Ir\Kinds.flet', 'Ir\Frames.flet', 'Ir\FullEmitter.flet', 'Ir\UnitShares.flet', 'Ir\ExternCalls.flet')) {
+        'Ir\StackEffects.flet', 'Ir\Globals.flet', 'Ir\ObjectFolds.flet', 'Ir\Constructors.flet', 'Ir\Handlers.flet', 'Ir\Kinds.flet', 'Ir\Frames.flet', 'Ir\FullEmitter.flet', 'Ir\UnitShares.flet', 'Ir\ExternCalls.flet')) {
     $srcPath = Join-Path $llvmDir $rel
     $dstPath = Join-Path $buildSrc ("Llvm\" + $rel)
     $text = [System.IO.File]::ReadAllText($srcPath, [System.Text.UTF8Encoding]::new($false))

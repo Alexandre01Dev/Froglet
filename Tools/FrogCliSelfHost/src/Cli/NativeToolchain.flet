@@ -432,7 +432,7 @@ export fun nativeCacheKey(tc: ToolchainPaths, devMode: Bool): String {
     String linkLine = if (lldBesideClang(tc)) "link lld" else "link default";
     // Added and not interpolated: where frog runs on the C# frog, a text that long is cut by an interpolation.
     String sources = runtimeSources(tc) ?? "";
-    return "${devLine}\n${linkLine}\nclang ${tc.clang}\nclang version ${version}\n${gcLine}mimalloc ${tc.mimalloc}\nruntime\n" + sources;
+    return "${devLine}\n${linkLine}\ncheck kinds ${factsChecked()}\nclang ${tc.clang}\nclang version ${version}\n${gcLine}mimalloc ${tc.mimalloc}\nruntime\n" + sources;
 }
 
 /// The batch lines that set the environment vcvars64.bat makes, from its saved copy (2.5 s less a build), else by
@@ -1974,7 +1974,7 @@ fun linkFlags(dev: Bool): String {
 
 /// Whether the program can run workers: it names one of their functions. On Windows, whose runtime comes compiled
 /// (runtimeGiven), every program has the one that does.
-fun usesWorkers(mod: Module): Bool {
+export fun usesWorkers(mod: Module): Bool {
     if (isWindowsHost()) {
         return true;
     }
@@ -2266,7 +2266,9 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         rtTag = textTag(rtSources as String);
     }
     Bool linksItself = cache.writer != "" && isWindowsHost();
-    String rtFlags = runtimeFlags(linksItself, usesWorkers(mod), tc.mimallocFlags());
+    Bool workers = usesWorkers(mod);
+    mod.directMemoryState = !workers && cache.writer == "" && !factsChecked();
+    String rtFlags = runtimeFlags(linksItself, workers, tc.mimallocFlags());
     List<String>? runtime = runtimeObjects(tc, cache, rtFlags, rtSources, rtTag, cmds);
     if (runtime == null) {
         return false;

@@ -32,7 +32,7 @@ import Cli.TestRunner.{runTests, testFilesUnder};
 import Cli.Diagnostics.{printDiagnostics, explainDiagnostic, hintedDiagnostics, noteUndone, agentDiagnostics, printAgentReport, withoutRepeats};
 import Cli.NativeNames.{missingFromRuntime};
 import Cli.Places.{placesOf};
-import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey};
+import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey, usesWorkers};
 import Cli.NativeModule.{nativeModuleOf, entryRefusal};
 import Llvm.Bytecode.Module.{Module, readModule};
 import Llvm.Ir.UnitShares.{UnitShare, ShareReader, shareOf};
@@ -1394,6 +1394,8 @@ fun nativeModuleChecked(native: Module, mod: BytecodeModule, host: FletHost, chu
     read.grants = native.grants;
     read.places = native.places;
     read.given = native.given;
+    native.directMemoryState = !usesWorkers(native);
+    read.directMemoryState = native.directMemoryState;
     if (emitFullModule(native, entryFn) != emitFullModule(read, entryFn)) {
         cli.eprint("native module check: the whole module's IR differs from the bytecode's");
         return false;

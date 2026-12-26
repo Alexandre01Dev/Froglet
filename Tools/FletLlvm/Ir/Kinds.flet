@@ -4301,6 +4301,8 @@ export class Facts {
     var types: List<Int> = [];
     /// Kinds.flags.
     var flags: List<Int> = [];
+    /// Result of a pure read of a temporary graph, at the literal argument.
+    var reductions: Map<Int, Int> = {};
     /// For an instruction that stores into a field, a global, an element, a cell or through an address: the fact
     /// (Kinds.typed) of everything that place ever holds; 0 when it is not known.
     var places: List<Int> = [];
