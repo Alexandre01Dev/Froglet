@@ -157,6 +157,10 @@ fun agentFileAbove(dir: String): Bool {
     return false;
 }
 
+export fun briefHint(): String {
+    return "help: Froglet's rules in one page: frog brief";
+}
+
 /// After `frog check`, `frog run` or `frog build`: when its compilation failed and no AGENTS.md nor CLAUDE.md told an
 /// agent where Froglet's rules are, one last line says it. Gives `code` back.
 export fun briefHintAfter(code: Int): Int {
@@ -165,7 +169,7 @@ export fun briefHintAfter(code: Int): Int {
     if (code != 0 && failed != null) {
         String file = failed as String;
         if (!agentFileAbove(getDirectoryName(getFullPath(file)) ?? ".")) {
-            cli.eprint("help: Froglet's rules in one page: frog brief");
+            cli.eprint(briefHint());
         }
     }
     return code;

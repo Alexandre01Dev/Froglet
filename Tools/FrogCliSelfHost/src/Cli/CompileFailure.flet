@@ -1,0 +1,25 @@
+// The summary and the repair command after a failed compilation, shared with `frog examples check`.
+import Cli.Diagnostics.{pathFromHere};
+import Cli.ProjectManifest.{findProjectRoot};
+import Diagnostics.Diagnostic.{Diagnostic};
+import Host.FileSystem.{getDirectoryName, getFileName};
+
+/// `shown` already has its hints. In an isolated example the command names files relative to its folder.
+export fun compilationFailureLines(errors: Int, shown: List<Diagnostic>, command: String, folder: String? = null): List<String> {
+    List<String> lines = ["error: Compilation failed: ${errors} error(s)"];
+    if (command == "check") { return lines; }
+    List<String> files = [];
+    for (d in shown) {
+        if (d.write != null && str(d.severity).endsWith("Error") && !files.contains(d.filePath) && (d.filePath.endsWith(".flet") || d.filePath.endsWith(".fletx"))) {
+            files.add(d.filePath);
+        }
+    }
+    if (files.length > 0) {
+        List<String> names = [];
+        for (f in files) { names.add(getFileName(f)); }
+        String target = if (files.length == 1) files[0] else (findProjectRoot(getDirectoryName(files[0]) ?? ".") ?? files[0]);
+        if (folder != null) { target = pathFromHere(target, folder); }
+        lines.add("fix: `frog fix ${target}` applies the certain `write:` lines above to ${names.join(", ")} (or `frog check`, which applies them, then checks); frog ${command} never changes a file.");
+    }
+    return lines;
+}

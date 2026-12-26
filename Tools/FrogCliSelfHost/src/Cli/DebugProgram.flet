@@ -70,6 +70,8 @@ export class DebugBuild {
     var bytes: List<UInt8>? = null;
     var errorCount: Int = 0;
     var errors: String = "";
+    // Keep spans and proposed edits for examples. The debugger still gets its compact text.
+    var diagnostics: List<Diagnostic> = [];
 }
 
 export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false): DebugBuild {
@@ -93,6 +95,7 @@ export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false): Debu
             continue;
         }
         build.errorCount += 1;
+        build.diagnostics.add(diagnostic);
         TextPosition position = diagnostic.position;
         lines.add(diagnostic.filePath + ":" + str(position.line) + ":" + str(position.column) + ": error " + diagnostic.code + ": " + diagnostic.message + "\n");
         String? help = diagnostic.help;

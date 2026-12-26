@@ -3,7 +3,10 @@
 // the bytecode machine frog debug has, in this process, with its instruction budget and no file, process nor variable of the
 // system. This frog has no IL tier, and the C# frog checks none on native: those are reported as skipped.
 import Cli.CliArgs.{CliArguments};
+import Cli.AgentFiles.{briefHint};
+import Cli.CompileFailure.{compilationFailureLines};
 import Cli.DebugProgram.{DebugBuild, buildForDebugging};
+import Cli.Diagnostics.{humanDiagnostics};
 import Cli.Json.{JsonValue, parseJson};
 import Cli.JsonTree.{jsonText, jsonNumber, jsonBool, jsonList, jsonObject, putJson, jsonIndented};
 import Cli.NativeToolchain.{frogFolder, isWindowsHost};
@@ -457,6 +460,25 @@ fun writtenExample(example: RunExample, folder: String) {
     }
 }
 
+/// An expected compiler report starts with a diagnostic header. Other expectations still describe stdout alone.
+fun expectsCompilerReport(example: RunExample): Bool {
+    if (example.exitCode == null && example.codes.length == 0) { return false; }
+    if (example.exitCode != null && example.exitCode != 1) { return false; }
+    String text = example.expected ?? "";
+    if (!text.startsWith("error ")) { return false; }
+    Int colon = text.indexOf(":");
+    return colon > 6 && matchesPattern("[A-Z][A-Z0-9]*[0-9]", text.substring(6, colon - 6));
+}
+
+fun compilerReport(diagnostics: List<Diagnostic>, folder: String): String {
+    List<String> lines = [];
+    Int errors = humanDiagnostics(diagnostics, false, lines, folder);
+    for (line in compilationFailureLines(errors, diagnostics, "run", folder)) { lines.add(line); }
+    // The isolated example has no project instructions above it.
+    lines.add(briefHint());
+    return lines.join("\n") + "\n";
+}
+
 fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool): ExampleRun {
     ExampleRun run = ExampleRun();
     writtenExample(example, folder);
@@ -465,6 +487,14 @@ fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool): Exampl
     List<UInt8>? bytes = build.bytes;
     if (bytes == null) {
         run.exitCode = 1;
+        if (build.diagnostics.length > 0 && expectsCompilerReport(example)) {
+            // Codes are distinct; two errors with the same code still have their own places in the report.
+            for (d in build.diagnostics) {
+                if (!run.codes.contains(d.code)) { run.codes.add(d.code); }
+            }
+            run.said = compilerReport(build.diagnostics, folder);
+            return run;
+        }
         run.said = build.errors.replace(folder + "/", "");
         for (line in splitText(run.said, "\n")) {
             Int at = line.indexOf(": error ");
@@ -505,8 +535,28 @@ fun mismatchOf(example: RunExample, run: ExampleRun): String? {
         Int wanted = example.exitCode ?? 0;
         if (run.exitCode != wanted) { return "it exits with ${run.exitCode}, not ${wanted}" + (if (run.exitCode == 1 || run.exitCode == 2) ": ${run.firstMessage}" else ""); }
     }
-    if (example.expected != null && comparable(run.printed) != comparable(example.expected as String)) {
-        return "it prints something else.\n  expected: ${oneLine(example.expected as String)}\n  printed:  ${oneLine(run.printed)}";
+    if (example.expected == null) { return null; }
+    String expected = example.expected as String;
+    if (run.exitCode == 1 && expectsCompilerReport(example)) {
+        if (example.codes.length > 0) {
+            for (code in run.codes) {
+                if (!example.codes.contains(code)) { return "it also reported ${code}, which was not expected"; }
+            }
+            if (example.codes.length != run.codes.length) { return "it should report ${example.codes.join(", ")}, and reported ${run.codes.join(", ")}"; }
+        }
+        if (run.printed != "") { return "it also prints to stdout: ${oneLine(run.printed)}"; }
+        if (expected != run.said) {
+            // A long report often differs only in the final hint, beyond oneLine's limit.
+            List<String> want = splitText(expected, "\n");
+            List<String> got = splitText(run.said, "\n");
+            var at = 0;
+            while (at < want.length && at < got.length && want[at] == got[at]) { at += 1; }
+            String wantedLine = if (at < want.length) oneLine(want[at]) else "(end of output)";
+            String actualLine = if (at < got.length) oneLine(got[at]) else "(end of output)";
+            return "it prints something else, from line ${at + 1}.\n  expected: ${wantedLine}\n  printed:  ${actualLine}";
+        }
+    } else if (comparable(run.printed) != comparable(expected)) {
+        return "it prints something else.\n  expected: ${oneLine(expected)}\n  printed:  ${oneLine(run.printed)}";
     }
     return null;
 }
@@ -581,7 +631,12 @@ fun checkOne(example: RunExample, tiers: List<String>, folder: String, outcomes:
         ExampleRun compiled = runOnMachine(example, folder, true);
         String why = example.reason ?? (if (example.capabilities.length == 0) "not run"
             else "This example needs ${example.capabilities.join(", ")}, which examples run in a page do not get: its expected output is shown instead.");
-        String? mismatch = if (compiled.exitCode == 0) null else (if (example.codes.length > 0) mismatchOf(example, compiled) else "it does not compile: ${compiled.said.trim()}");
+        String? mismatch = null;
+        if (expectsCompilerReport(example) || (compiled.exitCode == 0 && example.exitCode == 1)) {
+            mismatch = mismatchOf(example, compiled);
+        } else if (compiled.exitCode != 0) {
+            mismatch = if (example.codes.length > 0) mismatchOf(example, compiled) else "it does not compile: ${compiled.said.trim()}";
+        }
         ExampleOutcome outcome = ExampleOutcome(example, "vm", if (mismatch == null) "compiled" else "failed", mismatch ?? why);
         outcome.result = runJson(compiled);
         outcomes.add(outcome);
