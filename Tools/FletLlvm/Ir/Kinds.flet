@@ -4335,7 +4335,7 @@ export class Facts {
     /// For each class, the facts of its fields when it is a struct a function gives by its fields (a result of fact 26).
     var structParts: List<List<Int>?> = [];
     /// For a method call whose receiver can be of a few classes: each of those and the function it runs, two by two. For a
-    /// CopyValue of a struct of structParts, its class.
+    /// CopyValue of a struct of structParts or a CallFlet of a field constructor, its class.
     var choices: Map<Int, List<Int>> = {};
     /// For each function: empty when it takes its arguments and gives its result as any values (it is entered from
     /// elsewhere than a known call); else a fact for each parameter, then its result's, or 60 when that is always its
@@ -4440,6 +4440,13 @@ export fun factsFrom(kinds: Kinds): Facts {
         }
         facts.fields.add(found);
     }
+    Map<Int, Int> builders = {};
+    for (f in kinds.constructors.owners) {
+        Int k = kinds.constructors.owners[f];
+        if (f >= 0 && f < module.functions.length && kinds.reached[f] && fieldConstructor(module, facts, f, ends[f], k)) {
+            builders[f] = k;
+        }
+    }
     List<Int> ops = module.ops;
     for (ip in 0..ops.length) {
         Int op = ops[ip];
@@ -4472,6 +4479,8 @@ export fun factsFrom(kinds: Kinds): Facts {
                 facts.flags[ip] = if (module.rethrows) 0 else 1;
             } else if (op == 15 && kinds.structCopied(ip) >= 0) {
                 facts.choices[ip] = [kinds.structCopied(ip)];
+            } else if (op == 33 && builders.containsKey(module.operands[ip])) {
+                facts.choices[ip] = [builders[module.operands[ip]]];
             } else if (op == 64) {
                 // CallValue: 1 the one function it can call, 2 one of those that share the shape of this one.
                 Int callee = kinds.typed(kinds.calleeAt.get(ip) ?? 0);
@@ -4509,6 +4518,37 @@ export fun factsFrom(kinds: Kinds): Facts {
         facts.shapes.add(shape);
     }
     return facts;
+}
+
+/// A constructor that only gives each field its corresponding argument. No conversions, tests or calls can
+/// intervene. The field flag 9 proves a first write to a known class. A scalar may replace a default.
+/// An object held with tag 9 cannot be a cycle candidate, so moving its count preserves the collector's work.
+fun fieldConstructor(module: Module, facts: Facts, f: Int, end: Int, k: Int): Bool {
+    Function fn = module.functions[f];
+    ClassDef c = module.classes[k];
+    List<Int> tags = facts.layouts[k].tags;
+    Int count = tags.length;
+    Int start = fn.entryPoint;
+    if (!c.plain || c.id != k || c.isStruct || c.isError || count > 8 || c.fields.length != count ||
+        fn.parameters.length != count + 1 || fn.capturedLocals.length != 0 || fn.captures.length != 0 ||
+        fn.parameters[0].isReference || fn.captureCount != 0 || fn.capturedLocalCount != 0 ||
+        end - start != count * 4 + 2 || !tags.contains(9)) {
+        return false;
+    }
+    List<Int> ops = module.ops;
+    List<Int> a = module.operands;
+    for (i in 0..count) {
+        Int ip = start + 4 * i;
+        Parameter p = fn.parameters[i + 1];
+        if (p.isReference || (tags[i] != 1 && tags[i] != 2 && tags[i] != 9) || isFloatName(p.runtimeTypeName ?? p.typeName) ||
+            ops[ip] != 3 || a[ip] != 0 || ops[ip + 1] != 7 || a[ip + 1] != i || module.operands2[ip + 1] != k ||
+            facts.flags[ip + 1] % 4 != 1 || (tags[i] == 9 && facts.flags[ip + 1] % 16 != 9) ||
+            ops[ip + 2] != 3 || a[ip + 2] != i + 1 || ops[ip + 3] != 12 ||
+            module.given.containsKey(ip + 3)) {
+            return false;
+        }
+    }
+    return ops[end - 2] == 3 && a[end - 2] == 0 && ops[end - 1] == 56 && a[end - 1] < 0;
 }
 
 /// Which of `count` definitions a shim makes: those whose places `placesOf` lists.
