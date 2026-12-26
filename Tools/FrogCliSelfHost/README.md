@@ -85,11 +85,47 @@ FROG=/path/to/frog OUT="$HOME/build/frog-release" Tools/FrogCliSelfHost/selfcomp
 ```
 
 This command rebuilds `frog-next` without the build cache. Both compilers must produce the same bytecode for the
-assembled compiler sources. The new executable then runs the tests for counted calls, list transfers, paired matrix
-products, record ownership, checked vector additions, integer loops, native module emission and the two build caches.
+assembled compiler sources. The new executable then runs the tests for counted calls, list transfers and refills,
+paired matrix products, record ownership and lifetimes, checked vector additions, integer loops, signed division,
+power-of-two remainders, native module emission and the two build caches.
 Each suite has a fresh directory under `OUT/release-check.*`. A failed comparison or suite stops the command with a
 nonzero status. The command does not publish artifacts.
 
 Run this check on the target machine before distributing the native compiler. It needs Bash, Python 3, the native
 toolchain and GNU coreutils on `PATH`. `--dev` is incompatible with `--verify-release`. The optimization tests check
 the emitted code and observable behavior; timing measurements are separate.
+
+## Automatic native optimizations
+
+These transformations run during native code generation. They need no source annotations. The compiler uses
+the program's instructions, types and uses of values to decide which transformations are safe. The table lists
+the most important conditions and what to test when changing them.
+
+| Operation | When the compiler can simplify it | What has to stay observable |
+|---|---|---|
+| Repeated integer calls | A pure counted loop from zero to an invariant upper bound, with unit step and no early exit. A sufficiently large input can reuse up to three successful results within one caller. | Arguments still run in order. Short or uncertain cases keep the ordinary body. A failing call never populates the cache. |
+| Integer list copy and reversal | The complete unit-step loop matches, both ranges are valid, elements are packed and no iterator observes the version. Single-element copies use a load and a store. A self-copy can skip the writes at identical offsets. | Keep the final indices and forward copy order. Invalid and negative ranges take the original loop, including writes before an error. |
+| Integer list refill | A list or an alias has an explicit removal operation, the fill value is zero and the size grows within the current capacity. | Zero only the new suffix. Advance the iteration version once per added element. Shrinking, a negative size or growth requiring allocation uses the runtime, including partial growth under a quota. |
+| Nonnegative remainder | Every incoming divisor is a positive power of two, even if the constants differ. With a nonnegative dividend, the low bits give the remainder. | Preserve zero checks and signed arithmetic when the proof is lost. Changing a caller can invalidate the unit containing the remainder. |
+| Record construction and traversal | Transfer an eligible local child only after allocation succeeds. A recursive reader can borrow an unchanged child. | Keep shared, cyclic and dynamically marked references alive. Errors, cleanup and allocation counts stay observable. |
+
+`Ir/PairedProducts.flet` recognizes a matrix-vector product followed by its transpose using the same pure
+coefficient function. Both loop bodies and the coefficient must be visible together. Before writing anything,
+the generated code checks the size, list lengths, disjoint storage and input magnitudes. The compiler bounds
+the intermediate arithmetic and rules out zero divisors. Otherwise it keeps the original two traversals.
+Each sum starts at positive zero and accumulates terms in the original order. For identical rows the compiler
+computes the dot product once and copies its result. For identical columns it does the same on the transpose.
+When both indices matter, only the unfinished suffix of the intermediate list may temporarily hold coefficients.
+All three paths require a size between 64 and 1,048,576, inclusive.
+
+To run a focused check, pass the absolute compiler path and an existing scratch directory:
+
+```sh
+bash Tools/FrogCliSelfHost/tests/PairedProducts.sh /path/to/frog "$TMPDIR"
+bash Tools/FrogCliSelfHost/tests/ListZeroFill.sh /path/to/frog "$TMPDIR"
+```
+
+For performance comparisons, use the same sources, inputs, compiler options and target. Verify outputs first.
+Measure fresh processes after warm-up, alternate the order and compare medians for elapsed time, cycles,
+instructions and peak memory separately. Include small inputs, values on both sides of each size cutoff and
+overlapping lists. Lower instruction counts alone do not establish a time saving.
