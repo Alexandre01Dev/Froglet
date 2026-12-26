@@ -195,6 +195,7 @@ export class Kinds {
     /// values (not bytes); CreateList: 1 it is never part of a cycle; CreateMap: 1 it is never part of a cycle; IsEnumVariant: 1 a value of that enum, whose tag tells its variant; JumpIfFalse: 1 always jumps, 2 never does; CopyValue, CheckType: 1 the value stays as it is.
     /// Divide, Remainder: 1 only the dividend is known nonnegative, 2 only the divisor (both: naturals).
     /// Remainder: 3 both are natural and the divisor is a positive power of two.
+    /// CallFlet giving an enum: the two variants' payload tags, three bits each (enumTags).
     /// List.resize: 32 more when some alias can explicitly remove elements.
     var flags: List<Int> = [];
     /// What the operand stack holds at the start of each block that finds something on it, by its first instruction.
@@ -272,6 +273,13 @@ export class Kinds {
     var recordCells: List<Int> = [];
     var enumCells: List<Int> = [];
     var enumWidth: List<Int> = [];
+    /// The actual operand of each single-payload enum constructor, before it joins the other variants.
+    var payloadKinds: Map<Int, Int> = {};
+    /// For an arm reached only by testing a copy of a direct call's result, the call instruction.
+    var testedCalls: Map<Int, Int> = {};
+    /// By function: the payload tags on return, and whether every String among them is a module constant.
+    var enumTags: Map<Int, Int> = {};
+    var literalEnums: Map<Int, Bool> = {};
     /// Each class's fields' places: an inherited field has the place of the class that declares it.
     var fieldCells: List<List<Int>> = [];
     /// Those of the fields that something else than a constructor may set, or one once other code may have the object
@@ -2305,6 +2313,18 @@ export class Kinds {
         for (b in 1..blocks) {
             this.blockInline[base + b] = before[b].length == 1 && before[b][0] == b - 1 &&
                 (ops[this.blockStart[base + b] - 1] != 31);
+            Int at = this.blockStart[base + b];
+            if ((ops[at] == 16 || ops[at] == 69) && before[b].length == 1 && before[b][0] >= 0) {
+                Int p = base + before[b][0];
+                Int jump = (if (p + 1 < base + blocks) this.blockStart[p + 1] else end) - 1;
+                // Duplicate, IsEnumVariant, JumpIfFalse leave the original on both edges.
+                if (jump >= this.blockStart[p] + 3 && ops[jump] == 32 && (jump + 1 == at || operands[jump] == at) &&
+                        ops[jump - 1] == 68 && ops[jump - 2] == 16) {
+                    var call = jump - 3;
+                    if (ops[call] == 13 && call > this.blockStart[p]) { call -= 1; }
+                    if (ops[call] == 33) { this.testedCalls[at] = call; }
+                }
+            }
         }
         for (k in 0..size) {
             if (region.cells[k] >= 0 && this.seenUnset(region, k, before)) {
@@ -2986,6 +3006,9 @@ export class Kinds {
             var width = 0;
             if (a >= 0 && a < module.enums.length && b >= 0 && b < module.enums[a].variants.length) {
                 width = module.enums[a].variants[b].payloadTypes.length;
+            }
+            if (width == 1 && ip + 1 < this.region.end && module.ops[ip + 1] == 56) {
+                this.payloadKinds[ip] = this.stack[depth - 1] % 64;
             }
             for (k in 0..width) {
                 this.storeCell(this.enumCells[a] + k, this.stack[depth - width + k]);
@@ -3966,6 +3989,53 @@ export class Kinds {
         return this.cellFact[this.find(this.parameterCells[f])] % 32 == 9 && givesFirst(this.module, f, this.ends[f], this.kinds);
     }
 
+    /// The String consumed at `ip` is a literal, or a payload from a producer
+    /// already proved to give only literals for Strings. A type check may fail
+    /// but cannot turn another value into a String.
+    fun literalTextAt(ip: Int): Bool {
+        List<Int> ops = this.module.ops;
+        if (this.blockAt[ip] >= 0) { return false; }
+        var at = ip - 1;
+        if (ops[at] == 13 && this.blockAt[at] < 0) { at -= 1; }
+        if (ops[at] == 0) { return ops[ip] == 67 && this.module.constants[this.module.operands[at]].kind == 5; }
+        if (ops[at] != 69 || this.module.operands[at] != 0) { return false; }
+        if (this.blockAt[at] < 0 && ops[at - 1] == 16) { at -= 1; }
+        Int call = this.testedCalls.get(at) ?? -1;
+        return call >= 0 && this.kinds[call] > 0 && this.literalEnums.containsKey(this.module.operands[call]);
+    }
+
+    /// Only the constructors feeding this function's returns count. The same enum may
+    /// have unrelated producers, including the runtime, with entirely different payloads.
+    fun noteEnumReturn(f: Int) {
+        Int result = this.cellFact[this.find(this.resultCells[f])];
+        if (result < 64 || result % 64 != 8 || this.entered[f]) { return; }
+        Int e = result / 64 - 1;
+        Module m = this.module;
+        if (m.enums[e].variants.length != 2 || this.enumWidth[e] != 1 || m.externs.length > 0 || m.shims.length > 0) { return; }
+        Int start = m.functions[f].entryPoint;
+        Int end = this.ends[f];
+        List<Int> tags = [0, 0];
+        var literals = true;
+        for (ip in start..end) {
+            if (this.kinds[ip] == 0) { continue; }
+            if (m.ops[ip] == 58 || (ip + 1 == end && m.ops[ip] != 56)) { return; }
+            if (m.ops[ip] != 56) { continue; }
+            // No other edge can supply the return value.
+            if (ip == start || this.blockAt[ip] >= 0 || m.ops[ip - 1] != 67 || m.operands[ip - 1] != e ||
+                    m.given.containsKey(ip - 1)) { return; }
+            Int tag = this.payloadKinds.get(ip - 1) ?? 0;
+            if (tag != 1 && tag != 2 && tag != 3 && tag != 6) { return; }
+            Int v = m.operands2[ip - 1];
+            if (tags[v] != 0 && tags[v] != tag) { return; }
+            tags[v] = tag;
+            if (tag == 6 && !this.literalTextAt(ip - 1)) { literals = false; }
+        }
+        if (tags[0] != 0 && tags[1] != 0) {
+            this.enumTags[f] = tags[0] + 8 * tags[1];
+            if (literals) { this.literalEnums[f] = true; }
+        }
+    }
+
     /// The facts of the fields of class `k` when it is a struct of a few numbers and Bools, else null.
     fun fieldsOfStruct(k: Int): List<Int>? {
         ClassDef c = this.module.classes[k];
@@ -4623,6 +4693,12 @@ export fun factsFrom(kinds: Kinds): Facts {
                 facts.choices[ip] = [kinds.structCopied(ip)];
             } else if (op == 33 && builders.containsKey(module.operands[ip])) {
                 facts.choices[ip] = [builders[module.operands[ip]]];
+            } else if (op == 33 && kinds.wholes[ip] % 64 == 8 && kinds.wholes[ip] >= 64) {
+                Int e = kinds.wholes[ip] / 64 - 1;
+                List<Int>? parts = facts.enumParts[e];
+                if (parts != null && parts.length == 1 && parts[0] % 32 == 15) {
+                    facts.flags[ip] = kinds.enumTags.get(module.operands[ip]) ?? 0;
+                }
             } else if (op == 64) {
                 // CallValue: 1 the one function it can call, 2 one of those that share the shape of this one.
                 Int callee = kinds.typed(kinds.calleeAt.get(ip) ?? 0);

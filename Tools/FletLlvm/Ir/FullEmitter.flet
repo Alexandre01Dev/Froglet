@@ -2348,7 +2348,7 @@ class FullWriter {
         for (k in 0..size) {
             Bool flat = flats[k] > 0 && this.heldByParts(flats[k]);
             // What goes from its parts to a cell has a count of its own.
-            Bool free = ways[k] > 0 && (flat || !boxes[k]) && (ways[k] == 1 || !this.keepsCounts);
+            Bool free = ways[k] > 0 && (flat || !boxes[k]) && (ways[k] != 2 || !this.keepsCounts);
             lent[k] = free && ways[k] == 2;
             if (flat) {
                 // Its words: `%l<k>.<i>` (flatWords).
@@ -5119,6 +5119,18 @@ class FullWriter {
             return;
         }
         if (this.localCounted[k] == 0) {
+            if (e.kind == 6 && this.flagAt(this.current) == 3 && !this.checks()) {
+                // The module has a count of this literal for the whole run.
+                // Returning the call's count cannot be the last release, even
+                // when a match has lent the payload to the copy on top.
+                VEntry? owner = if (e.state == 5) e else this.giverOf(e);
+                if (owner != null) {
+                    String p = this.cell(e);
+                    String n = this.op("load i32, ptr ${p}${memoryNote(3)}");
+                    this.line("store i32 ${this.op("sub nsw i32 ${n}, 1")}, ptr ${p}${memoryNote(3)}");
+                    (owner as VEntry).state = 2;
+                }
+            }
             if (this.localLent[k]) {
                 for (leaf in this.leavesOf(e)) {
                     this.countLost = this.countLost || leaf.state == 5;
@@ -6378,7 +6390,9 @@ class FullWriter {
             this.boundBy(same, meet(same.fact(), kind));
             return;
         }
-        VEntry result = this.given(r, fact, kind);
+        Int tags = if (fact >= 64 && fact % 64 == 8 && this.module.ops[this.current] == 33)
+            (this.facts as Facts).flags[this.current] else 0;
+        VEntry result = this.given(r, fact, kind, tags);
         if (id == this.function && this.plainResult) { result.tag = "4"; }
         this.finish(count, result);
     }
@@ -6410,7 +6424,7 @@ class FullWriter {
     }
 
     /// What a call gave as `r`, of the type resultType says of the words of `fact`: a value of its own, of fact `kind` too.
-    fun given(r: String, fact: Int, kind: Int): VEntry {
+    fun given(r: String, fact: Int, kind: Int, tags: Int = 0): VEntry {
         List<String> types = this.wordTypes(fact);
         List<String> words = [];
         if (types.length == 1) {
@@ -6422,8 +6436,24 @@ class FullWriter {
                 words.add(if (types[i] == "double") this.op("bitcast i64 ${word} to double") else word);
             }
         }
-        for (i in 2..types.length) {
-            words.add(this.op("load ${types[i]}, ptr ${this.at("%rest", 8 * i - 16)}"));
+        if (tags >= 8 && types.length == 3) {
+            // The producer fixes the payload tag on each arm. Derive it from
+            // the variant already in a register, keeping the normal call ABI.
+            String first = this.op("icmp eq i64 ${words[0]}, 1");
+            if (this.checks()) {
+                String actual = this.op("load i64, ptr %rest");
+                String expected = this.op("select i1 ${first}, i32 ${tags % 8}, i32 ${tags / 8}");
+                this.line("call void @fletllvm_check_fact(i64 ${actual}, i32 ${expected}, i32 ${this.checkIp()})");
+                words.add(actual);
+            } else {
+                // Both variant tests then depend on the very same condition as the payload tag.
+                words[0] = this.op("select i1 ${first}, i64 1, i64 2");
+                words.add(this.op("select i1 ${first}, i64 ${tags % 8}, i64 ${tags / 8}"));
+            }
+        } else {
+            for (i in 2..types.length) {
+                words.add(this.op("load ${types[i]}, ptr ${this.at("%rest", 8 * i - 16)}"));
+            }
         }
         VEntry e = this.fromWords(fact, words, 5, -1);
         if (fact % 64 == 26) {
