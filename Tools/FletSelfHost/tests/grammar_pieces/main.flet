@@ -666,6 +666,30 @@ fun checkNameScan(report: Report) {
     report.check("punctuation", "true", str(holdsName("prefix.missing.word()", "word")));
 }
 
+fun checkSourceUnits(report: Report) {
+    String prefix = "a".repeat(4096);
+    String text = prefix + "🐸é\r\nb\n";
+    SourceText source = SourceText.from(text);
+    List<Int> held = source.codeUnits();
+    source.releaseCodeUnits();
+    report.check("the lexer keeps its own reference", "4103", str(held.length));
+    report.check("UTF-16 length survives release", "4103", str(source.length()));
+    report.check("line starts survive release", "4101", str(source.getLineStart(1)));
+    report.check("line ends before CRLF", "4099", str(source.getLineEnd(0)));
+    source.releaseCodeUnits();
+    report.check("recreated surrogate pair", "55357,56376", "${source.charAt(4096)},${source.charAt(4097)}");
+    source.releaseCodeUnits();
+    SourceText appended = source.append("end");
+    report.check("append after release", text + "end", appended.toString());
+    report.check("append keeps the earlier length", "4103", str(appended.appendedAt ?? -1));
+    SourceText made = SourceText.rewritten(source, "!" + text, [0, 0, 1, 1, 0, 0]);
+    made.releaseCodeUnits();
+    source.releaseCodeUnits();
+    TextSpan author = made.authorSpan(TextSpan(4097, 2));
+    report.check("source map after release", "🐸", made.author().getText(author));
+    report.check("rebuilt author code units", "233", str(made.author().charAt(4098)));
+}
+
 fun main(): Int {
     String folder = env.get("PIECES_CASES") ?? "";
     String recorded = env.get("WORKBENCH_CASES") ?? "";
@@ -684,6 +708,7 @@ fun main(): Int {
     }
     if (only == "" || only == "direct") { checkDirect(root, folder, report); }
     if (only == "" || only == "highlight") { checkHighlights(work, report); }
+    if (only == "" || only == "units") { checkSourceUnits(report); }
     if (only == "") {
         checkNameScan(report);
         checkCore(readFile(folder + "/core.cases"), report);
