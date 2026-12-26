@@ -87,20 +87,22 @@ export class Builder {
     private var openHandlers: List<Handler> = [];
     private var serial: Int = 0;
 
-    init(version: Int, resultType: String) {
+    init(version: Int, resultType: String, parameterTypes: List<String>? = null) {
         if (version != API_VERSION) { throw Error("BuilderVersion", "Expected froglet.kernel.builder/1."); }
         this.body = FunctionBody(resultType);
+        if (parameterTypes != null) {
+            if (parameterTypes.length > 8) { throw Error("BuilderLimit", "At most 8 parameters per function."); }
+            String signature = "";
+            for (name in parameterTypes) { signature += kindOf(name); }
+            this.body.parameters = signature;
+        }
         this.functions = [this.body];
     }
 
     /// Declare a function in this unit: `var choose = b.helper(["Int", "Bool"], "Int");`.
     fun helper(parameterTypes: List<String>, resultType: String): Builder {
         if (this.functions.length >= 16) { throw Error("BuilderLimit", "At most 16 functions per unit."); }
-        if (parameterTypes.length > 8) { throw Error("BuilderLimit", "At most 8 parameters per function."); }
-        String signature = "";
-        for (name in parameterTypes) { signature += kindOf(name); }
-        Builder child = Builder(API_VERSION, resultType);
-        child.body.parameters = signature;
+        Builder child = Builder(API_VERSION, resultType, parameterTypes);
         child.functions = this.functions;
         this.functions.add(child.body);
         return child;

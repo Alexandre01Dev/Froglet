@@ -128,7 +128,7 @@ export fun languageHover(file: LanguageFile, offset: Int, workspace: LspWorkspac
         OperationDeclaration? alias = aliasAt(document, offset);
         OperationDeclaration? target = alias?.aliasOf;
         if (alias != null && alias.builderResult != "") {
-            parts.add("`${alias.fullSignature()}`\n\nVerified Builder operation: `Int -> ${alias.builderResult}`");
+            parts.add("`${alias.fullSignature()}`\n\nVerified Builder operation: `${alias.builderInputs} -> ${alias.builderResult}`");
             span = document.tokens[tokenIndexAt(document, offset)].span;
         } else if (alias != null && target != null) {
             parts.add("`${alias.fullSignature()}`\n\nAlias of `${target.fullSignature()}`");

@@ -7,6 +7,7 @@ import Hosting.FletHost.{FletHost};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Vm.Bytecode.BytecodeModule.{BytecodeModule};
+import Vm.Bytecode.FletFunction.{FletFunction, FletParameterInfo};
 import Vm.Bytecode.Serialization.FletBytecodeReader.{readBytecode};
 import Vm.Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult};
 import Vm.Runtime.Values.{FletClosure, FletReferenceCell, FletRuntimeError};
@@ -19,14 +20,28 @@ export fun graphBytes(builder: Builder): List<UInt8> {
 
 /// Execute the entry with a bounded instruction budget in a fresh VM.
 export fun runGraph(builder: Builder, input: Int, budget: Int = 100000): Any {
+    return runGraphInputs(builder, [input], budget);
+}
+
+/// Validate the arguments against the verified entry before exposing them to the VM.
+export fun runGraphInputs(builder: Builder, inputs: List<Any?>, budget: Int = 100000): Any {
     if (budget < 1 || budget > 1000000) { throw Error("BuilderBudget", "Use 1 to 1000000 instructions."); }
     BytecodeModule? read = readBytecode(graphBytes(builder));
     if (read == null) { throw Error("BuilderBytecode", "Could not read the generated module."); }
+    List<FletParameterInfo> parameters = read.functions[0].parameters;
+    if (parameters.length != inputs.length) { throw Error("BuilderArgument", "Wrong number of arguments."); }
+    List<Any?> arguments = [];
+    for (i in 0..parameters.length) {
+        Any? item = inputs[i];
+        String? kind = parameters[i].typeName;
+        if ((kind == "Int" && item is Int) || (kind == "Bool" && item is Bool)) {
+            arguments.add(item);
+        } else { throw Error("BuilderArgument", "Wrong argument type at index ${i}."); }
+    }
     FletVirtualMachine machine = FletVirtualMachine(read, StandardFletModule());
     FletExecutionResult start = machine.executeWithBudget(budget);
     if (!start.isSuccess) { throw Error("BuilderBytecode", "Could not initialize the generated module."); }
     machine.resetExecutionState(false);
-    List<Any?> arguments = [input];
     List<FletReferenceCell> cells = [];
     FletExecutionResult result = machine.finish(machine.invokeClosure(FletClosure(0, cells, 0), arguments));
     if (!result.isSuccess) {

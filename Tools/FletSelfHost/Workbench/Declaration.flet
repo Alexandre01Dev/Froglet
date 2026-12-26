@@ -602,6 +602,7 @@ export class OperationParameter {
 export class OperationDeclaration {
     /// Nonempty for verified kernel operations; points to the extension entry.
     var builderResult: String = "";
+    var builderInputs: String = "";
     fun definitionLength(): Int {
         if (this.builderResult == "") { return this.name.length; }
         return if (this.source.path.endsWith(".flet")) "extend".length else 0;

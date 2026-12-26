@@ -52,7 +52,25 @@ for answer, expected in [
     web(expected)
 print("ok   Builder branches, forward alias, Bool, locals, handler and loop")
 
+typed = "bonus=builder1 Int args:Int,Bool,Int arg:1 branch:skip input arg:2 add return mark:skip input return"
+(folder / kernel).write_text(body(typed))
+multi = files[grammar].replace("score.bonus(core.number(value))", "score.bonus(core.number(value), core.true, 7)")
+(folder / grammar).write_text(multi)
+web("57")
+(folder / grammar).write_text(multi.replace("core.true", "core.false"))
+web("50")
+(folder / grammar).write_text(files[grammar])
+print("ok   mixed argument types and branches")
+
 bad = [
+    ("Int args:Int,Bool arg:1 return", "BuilderType"),
+    ("Int args:Int,String input return", "BuilderType"),
+    ("Int args: input return", "BuilderArgument"),
+    ("Int args:Int, input return", "BuilderArgument"),
+    ("Int args:Int,Bool arg:2 return", "BuilderArgument"),
+    ("Int args:Int,Int,Int,Int,Int,Int,Int,Int,Int input return", "BuilderLimit"),
+    ("Int args:Int arg:-1 return", "BuilderArgument"),
+    ("Int args:Int " + "input " * 64 + "return", "BuilderLimit"),
     ("Int input", "BuilderFlow"), ("Int true return", "BuilderType"),
     ("Int return", "BuilderStack"), ("Int input input return", "BuilderStack"),
     ("Int mark:x jump:x", "BuilderFlow"), ("Int jump:x", "BuilderLabel"),
@@ -103,6 +121,19 @@ try:
         assert len(notes) == 1 and "BuilderType" in notes[0]["message"], (name, notes)
     assert not project.places("definition", grammar, "score.bonus", delta=8)
     print("ok   Builder hover, definition, completion and invalidation on unsaved error")
+finally:
+    project.client.stop()
+
+project = Program(str(frog), str(work), "multi", dict(files, **{grammar:multi, kernel:body(typed)}))
+try:
+    for name in (grammar, source):
+        mark = project.open(name)
+        notes = project.client.diagnostics(project.uri(name), mark, 10)
+        assert not notes, (name, notes)
+    for name, needle in ((grammar, "score.bonus"), (source, "bonus")):
+        hover = project.hover(name, needle, delta=len(needle)-2)
+        assert "Int, Bool, Int -> Int" in hover, hover
+    print("ok   typed signature in grammar and program hovers")
 finally:
     project.client.stop()
 PY
