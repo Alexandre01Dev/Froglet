@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The syntaxes a project's packages bring (Extensions/FletSyntaxActivation.flet, FletExtensionLowerer.flet): each program
-# of the list is checked, or built and run, with FROG, and compared with what the C# frog says of it.
+# of the list is checked with FROG against the documented activation and conflict rules.
 #
 #   FROG=<a frog> bash Tools/FletSelfHost/tests/package_syntax.sh [--check]     (--check: no native build)
 set -u
@@ -32,8 +32,9 @@ refuses FLET1765 Tests/Froglet.Conformance/modular/allocation/main.flet
 refuses FLET1766 Tests/Froglet.Conformance/modular/recursion/main.flet
 for name in alias async await block import loop; do refuses FLET1759 Tests/Froglet.Conformance/modular/$name/main.flet; done
 for code in 1741 1742 1743 1744; do refuses FLET$code Site/examples/reference/diagnostics/flet$code/wrong/main.flet; done
-# (The C# frog takes the example of FLET1745, two packages with one keyword, when the project turns both on by name.)
-accepts Site/examples/reference/diagnostics/flet1745/wrong/main.flet
+# Both owners are active in the wrong example. Only acme.twice is active in the fixed one.
+refuses FLET1745 Site/examples/reference/diagnostics/flet1745/wrong/main.flet
+accepts Site/examples/reference/diagnostics/flet1745/fixed/main.flet
 refuses FLET1746 Tools/FletSelfHost/tests/package_syntax/flet1746/main.flet
-echo "$((total - failed)) of $total programs answer as the C# frog does"
+echo "$((total - failed)) of $total programs match the syntax policy"
 [ "$failed" = 0 ]

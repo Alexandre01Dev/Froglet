@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Every probe program (Tools/FletSelfHost/tests/backends/probes, Tools/FletLlvm/probes) does the same thing whether
 # fletobj (Tools/FletLlvm/runtime/fletobj.c) or clang -O2 writes its objects: same output, same exit code, same error
-# code. On Linux x86-64 fletobj is asked for with FROG_FLETOBJ=1: this is the test to pass there before it becomes the
+# code. On Linux x86-64 and ARM64 fletobj is asked for with FROG_FLETOBJ=1: this is the test to pass there before it becomes the
 # default (HANDOVER-fast-native.md).
 #
 #   bash Tools/FrogCliSelfHost/tests/FletobjProbes.sh <native frog> [work folder] [programs at once, 4]
@@ -38,7 +38,11 @@ one() {
         return
     fi
     if [ $built = 0 ]; then
-        written=$(grep -o 'fletobj wrote [0-9]* of [0-9]*' "$out.log" | awk '{ print $3 == $5 ? "all" : "some" }')
+        written=$(grep -o 'fletobj wrote [0-9][0-9]* of [0-9][0-9]*' "$out.log" | awk '{ print ($3 > 0 && $3 == $5 ? "all" : "some") }')
+        if [ -z "$written" ]; then
+            echo "FAIL $name: no fletobj count; both builds may have used clang"
+            return
+        fi
         [ "$written" = all ] || { echo "FAIL $name: $(grep -m1 'fletobj' "$out.log")"; return; }
         does "$out.exe" "$out.txt"
         does "$out.clang.exe" "$out.clang.txt"
