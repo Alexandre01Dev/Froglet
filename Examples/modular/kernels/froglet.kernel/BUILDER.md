@@ -1,4 +1,4 @@
-# Build Froglet functions with labels and typed calls
+# Build Froglet functions with labels, typed calls and error handlers
 
 [builder.flet](builder.flet) is a standalone Froglet library. `Builder(1, resultType)`
 starts a unit with one exported function, `built`, taking one `Int` argument
@@ -92,6 +92,62 @@ with `BuilderRecursion`, including cycles on conditional paths. Body errors
 in a multi-function unit identify the function by declaration order: 0 is
 `built`, 1 is `helper1`, and so on. Only `built` is exported.
 
+## Throw and catch an integer
+
+This function returns nonnegative inputs unchanged. A negative input
+raises a Builder error carrying the input. The handler adds 10 to that
+value, so `built(-2)` returns 8.
+
+```flet
+include "froglet.kernel/builder.flet" as kernel;
+
+var b = kernel.Builder(1, "Int");
+var ok = b.label();
+b.beginTry();
+b.input(); b.integer(0); b.less(); b.jumpIfFalse(ok);
+b.input(); b.throwError();
+b.mark(ok); b.input();
+b.beginCatch();
+b.integer(10); b.add();
+b.endTry();
+b.ret();
+print(b.source());
+```
+
+`beginTry()` requires an empty stack. A successful path skips the catch.
+`throwError()` requires exactly one `Int` and ends that path. The nearest
+enclosing try receives the error, including errors raised by a callee.
+The handler starts with just the integer payload. Values pending on the
+caller's operand stack are discarded; its locals retain their values.
+Store the payload in an `Int` local if the handler needs an empty stack.
+The verifier checks every catch with this initial state, even when the try
+contains no throwing operation.
+
+`endTry()` closes the catch. Paths that continue after it must agree on
+the whole stack. Either arm may return or jump out. Labels inside an arm
+can be reached by jumps within that arm, including from nested blocks.
+Jumps from outside into either arm or from one arm into the other raise
+`BuilderRegion`. A throw in a catch goes to the next enclosing try or to
+the caller. To propagate the same integer, call `throwError()` with the
+payload still on the stack. This creates a fresh error.
+
+Use exactly one nonempty try and one nonempty catch per block. Missing,
+extra, empty or improperly nested arms raise `BuilderHandler`. One try/catch
+uses one of the 32 region slots and `beginTry()` counts as one instruction.
+`beginProtected()` remains a branch boundary with no handler. A `Bool`
+payload raises `BuilderType`; missing or extra operands and nonempty try
+entry stacks raise `BuilderStack`. There is no `finally`, filter, arbitrary
+error type, or facility to inject an error message.
+
+The generated Froglet wraps protected calls and throws in `try`/`catch`.
+An escaping error is a Froglet `Error` with code `BuilderThrown` and the
+decimal payload as its message. Other error codes propagate unchanged.
+Each invocation of `built` in a unit with error instructions owns a single
+`List<Int>` slot shared with its private helpers. A handler copies the
+payload from that slot on entry, preserving the full integer without
+parsing the message. Units without error instructions retain their previous
+source and function signatures.
+
 ## Instruction and verification rules
 
 | Method | Effect |
@@ -105,6 +161,8 @@ in a multi-function unit identify the function by declaration order: 0 is
 | `label()`, `mark(label)` | Reserve a target, then bind it exactly once. Each mark counts as an instruction. |
 | `jump(label)`, `jumpIfFalse(label)` | Transfer control directly, or pop a `Bool` and transfer only when false. |
 | `beginProtected()`, `endProtected()` | Open and close a lexical region. Normal sequential entry is allowed. A jump may stay in its region or exit to an ancestor. |
+| `beginTry()`, `beginCatch()`, `endTry()` | Delimit a protected body and its handler. On error the handler receives one `Int`. |
+| `throwError()` | Throw the only stack value, an `Int`, to the nearest enclosing handler or the caller. |
 | `ret()` | Require exactly one value of the declared result type and return it. |
 
 Handles belong to their issuing builder. Foreign or fabricated handles fail
@@ -120,7 +178,7 @@ its height and every type (`BuilderJoin`). Diagnostics use zero-based
 instruction numbers, `I` for `Int` and `B` for `Bool`, bottom first.
 Underflow and extra return values raise `BuilderStack`; wrong types raise
 `BuilderType`. `BuilderFlow` covers falling off the end, unreachable
-instructions and graphs without a reachable return.
+instructions and graphs without a reachable return or escaping throw.
 
 `BuilderLimit` caps each function at 256 instructions, 64 labels, 32 locals,
 32 stack slots, 32 protected regions and 8 parameters. It also checks the
@@ -140,9 +198,8 @@ large modules in chunks to avoid truncating a single `print` call; see
 the end of [verify_builder.flet](tests/verify_builder.flet).
 
 This version emits Froglet source only. The caller handles compilation and
-execution. Regions enforce branch boundaries only; exception handling, external calls,
-direct bytecode emission, compiler hooks and execution budgets are outside
-this example.
+execution. External calls, direct bytecode emission, compiler hooks and
+execution budgets are outside this example.
 
 ## Run the Web test
 
@@ -156,18 +213,23 @@ FROG=/path/to/frog RUNTIME=/path/to/full/checkout node froglet.kernel/tests/buil
 The [driver](tests/builder_web.mjs) creates a temporary project and uses it
 as `HOME`. It checks and builds [the generator](tests/verify_builder.flet)
 for Web, then runs it with the repository's Node.js page runner. The generator
-checks invalid graphs and produces five modules. The driver checks, builds
-and runs a second Web program importing those modules unchanged. It asserts
+checks invalid graphs and produces nine modules. The driver compares the
+five original modules with their SHA-256 digests from `41e6ff2ed`, then
+checks, builds and runs a second Web program importing all nine. It asserts
 `32 * n - 1` for the single-function boundary case and `n` for a unit with
 16 functions, 8 parameters on one helper, 64 call sites and 1024 instructions.
-The printed columns are `n`, sum, `n >= -1` and the nested call result:
+It also tests direct throws, jumps out of a try, escaping errors, propagation
+through two calls, throwing from a catch and 32 nested handlers. The columns
+are `n`, sum, `n >= -1`, the nested call result and the recovery result.
+Recovery adds 15 to negative inputs across two handlers; the normal path
+adds 100 and skips both.
 
 ```text
 builder checks passed
--2 0 false 108
--1 0 true 109
-0 0 true 100
-1 1 true 101
-5 15 true 105
-10 55 true 110
+-2 0 false 108 13
+-1 0 true 109 14
+0 0 true 100 100
+1 1 true 101 101
+5 15 true 105 105
+10 55 true 110 110
 ```
