@@ -3468,6 +3468,12 @@ class FullWriter {
                 this.repeatSlices(a, ip, accumulator, period, seed);
             }
             open = !this.emitInstruction(ip, op, if (op == 3 && a == view) source else a, this.module.operands2[ip]);
+            if (op == 57 && rel >= 25 && depth == 1 && ip + 1 < end && this.module.ops[ip + 1] == 31 &&
+                    this.module.ops[ip - 1] == 55 && this.module.ops[ip - 4] == 32 && this.refs == null &&
+                    this.module.directMemoryState && facts != null && this.function >= 0 && this.tryIps.length == 0 &&
+                    !this.limitedBody && !this.projected && view < 0 && iteration < 0 && this.byteLookupLoop(ip - 25)) {
+                this.appendLookups(ip - 25);
+            }
             if (op == 4 && depth == 1 && rel >= 8 && this.module.ops[ip - 1] == 49 &&
                     this.vs.length == 0 && !this.limitedBody && !this.projected) {
                 this.affineRange(flow, ip - 8, end);
@@ -4398,6 +4404,137 @@ class FullWriter {
         this.line("br i1 ${this.op("icmp eq i64 ${offset}, 4")}, label %${retry}, label %${found}");
         this.label(found);
         this.finishIntLoop(after, retry);
+    }
+
+    /// while (i < limit) { UInt8 x = src[i]; i += 1; UInt8 y = table[x];
+    ///     if (y OP bound) { dst.add(y); } else ... }
+    /// Only the successful append must go straight back to the test.
+    fun byteLookupLoop(h: Int): Bool {
+        Module m = this.module;
+        List<Int> a = m.operands;
+        Int back = a[h + 26];
+        Int cmp = m.ops[h + 20];
+        if (this.checks() || meetsOthers(m) || this.unchecked || this.plainLoop ||
+                this.flagAt(h + 3) != 0 || this.flagAt(h + 21) != 0 ||
+                this.flagAt(h + 6) != 2 || this.flagAt(h + 24) != 2 || cmp < 24 || cmp > 29 ||
+                !this.fixedInt(h + 19) || !this.intLiteral(h + 10, 1) ||
+                listMethodOf(m.constants[a[h + 24]]) != 1) { return false; }
+        if (back != h && (back <= h + 26 || back >= this.bodyEnd || m.ops[back] != 31 || a[back] != h ||
+                m.operands2[back] != 0 || !this.runs(back) || m.given.containsKey(back))) { return false; }
+        Int i = a[h];
+        Int limit = a[h + 1];
+        Int src = a[h + 4];
+        Int x = a[h + 8];
+        Int table = a[h + 13];
+        Int y = a[h + 17];
+        Int dst = a[h + 22];
+        if (i == limit || !this.plainIntWord(i) || this.borrowedParam[i] || !this.plainIntWord(limit) ||
+                x == y || src == dst || src == table || dst == table) { return false; }
+        for (k in [src, table, dst]) {
+            if (!this.isPlainLocal(k) || k == i || k == limit || k == x || k == y) { return false; }
+        }
+        for (k in [x, y]) {
+            // widthsOf requires a UInt8/Byte check at every store to this local.
+            if (!this.isPlainLocal(k) || this.localWidth[k] != "i8 z" || this.localCounted[k] != 0 ||
+                    this.borrowedParam[k] || k == i || k == limit) { return false; }
+        }
+        List<Int> code = [3, 3, 26, 32, 3, 3, 43, 13, 4, 3, 0, 17, 4, 3, 3, 43, 13, 4,
+            3, m.ops[h + 19], cmp, 32, 3, 3, 55, 57, 31];
+        List<Int> args = [i, limit, 0, a[h + 3], src, i, 0, a[h + 7], x, i, a[h + 10], 0, i,
+            table, x, 0, a[h + 16], y, y, a[h + 19], 0, a[h + 21], dst, y, a[h + 24], 0, back];
+        for (k in 0..code.length) {
+            Int p = h + k;
+            if (m.ops[p] != code[k] || a[p] != args[k] || m.operands2[p] != (if (k == 24) 1 else 0) ||
+                    !this.runs(p) || m.given.containsKey(p) || (k > 0 && k < 26 && this.entries[p - this.base] != 0)) { return false; }
+            if (k == 3 || k == 21 || k >= 24) { continue; }
+            Int kind = if (k == 4 || k == 22) 5 else if (k == 13) 69 else if (k == 2 || k == 20) 1 else 2;
+            if (this.kindAt(p) != kind) { return false; }
+        }
+        return true;
+    }
+
+    /// The scalar append has already succeeded. Copy a run that needs no
+    /// growth, leaving the first failed check or rejected key to the original
+    /// loop, including all effects of its other branch.
+    fun appendLookups(h: Int) {
+        List<Int> a = this.module.operands;
+        String i = this.loadLocal(a[h], 2).bits;
+        // Alternating hits and misses would pay for all the guards on every
+        // append. Space out probes after a short run. An index reset or a
+        // wrapped distance merely retries the guards sooner.
+        String retry = this.freshLabel("lookup_scalar");
+        String probe = this.freshLabel("lookup_probe");
+        String last = "%lookup${h - this.base}";
+        this.framePlaces.add("${last} = alloca i64");
+        this.framePlaces.add("store i64 -256, ptr ${last}");
+        String distance = this.op("sub i64 ${i}, ${this.op("load i64, ptr ${last}")}");
+        this.line("br i1 ${this.op("icmp uge i64 ${distance}, 256")}, label %${probe}, label %${retry}");
+        this.label(probe);
+        this.line("store i64 ${i}, ptr ${last}");
+        String limit = this.loadLocal(a[h + 1], 2).bits;
+        String src = this.cell(this.loadLocal(a[h + 4], 5));
+        String table = this.cell(this.loadLocal(a[h + 13], 69));
+        String dst = this.cell(this.loadLocal(a[h + 22], 5));
+        String countAt = this.at(dst, 8);
+        String count = this.op("load i64, ptr ${countAt}${memoryNote(5)}");
+        String capacity = this.op("load i64, ptr ${this.at(dst, 16)}${memoryNote(6)}");
+        String size = this.op("load i64, ptr ${this.at(src, 8)}${memoryNote(5)}");
+        String keys = this.op("load i64, ptr ${this.at(table, 8)}${memoryNote(5)}");
+        String room = this.op("sub i64 ${capacity}, ${count}");
+        String left = this.op("sub i64 ${limit}, ${i}");
+        String n = this.op("select i1 ${this.op("icmp slt i64 ${room}, ${left}")}, i64 ${room}, i64 ${left}");
+        String forward = this.both(this.op("icmp sge i64 ${i}, 0"), this.op("icmp slt i64 ${i}, ${limit}"));
+        String fits = this.both(this.op("icmp ule i64 ${limit}, ${size}"), this.op("icmp uge i64 ${keys}, 256"));
+        String distinct = this.both(this.op("icmp ne ptr ${src}, ${dst}"), this.op("icmp ne ptr ${table}, ${dst}"));
+        this.readsMemoryState = true;
+        String free = this.op("icmp eq i8 ${this.op("load i8, ptr @froglet_oom_catchable")}, 0");
+        String check = this.freshLabel("lookup_check");
+        String ok = this.both(this.both(forward, fits), this.both(distinct, free));
+        this.likely(this.both(ok, this.op("icmp sge i64 ${n}, 4")), check, retry);
+        this.label(check);
+        this.requireBytes(src, retry);
+        this.requireBytes(dst, retry);
+        // Distinct lists own their storage. A read-only view cannot extend
+        // into the unused suffix of the destination.
+        String from = this.elementAt(this.op("load ptr, ptr ${this.at(src, 24)}${memoryNote(6)}"), i, 3);
+        String to = this.elementAt(this.op("load ptr, ptr ${this.at(dst, 24)}${memoryNote(6)}"), count, 3);
+        String data = this.op("load ptr, ptr ${this.at(table, 24)}${memoryNote(6)}");
+        String bound = this.fixedWord(h + 19);
+        List<String> predicates = ["eq", "ne", "slt", "sle", "sgt", "sge"];
+        String cmp = predicates[this.module.ops[h + 20] - 24];
+        String start = this.block;
+        String loop = this.freshLabel("lookup_bytes");
+        String write = this.freshLabel("lookup_add");
+        String done = this.freshLabel("lookup_done");
+        String update = this.freshLabel("lookup_update");
+        this.line("br label %${loop}");
+        this.label(loop);
+        String next = this.fresh();
+        String pos = this.op("phi i64 [ 0, %${start} ], [ ${next}, %${write} ]");
+        String byte = this.op("load i8, ptr ${this.elementAt(from, pos, 3)}${memoryNote(7)}");
+        String key = this.op("zext i8 ${byte} to i64");
+        String value = this.op("load i64, ptr ${this.elementAt(data, key, 1)}${memoryNote(7)}");
+        String valid = this.op("icmp ult i64 ${value}, 256");
+        this.likely(this.both(valid, this.op("icmp ${cmp} i64 ${value}, ${bound}")), write, done);
+        this.label(write);
+        this.line("store i8 ${this.op("trunc i64 ${value} to i8")}, ptr ${this.elementAt(to, pos, 3)}${memoryNote(7)}");
+        this.setLocal(a[h + 8], this.intEntry(key));
+        this.setLocal(a[h + 17], this.intEntry(value));
+        this.line("${next} = add nuw nsw i64 ${pos}, 1");
+        this.line("br i1 ${this.op("icmp ult i64 ${next}, ${n}")}, label %${loop}, label %${done}");
+        this.label(done);
+        String added = this.op("phi i64 [ ${pos}, %${loop} ], [ ${next}, %${write} ]");
+        String again = this.op("select i1 ${this.op("icmp ult i64 ${added}, 8")}, i64 ${i}, i64 -256");
+        this.line("store i64 ${again}, ptr ${last}");
+        this.line("br i1 ${this.op("icmp eq i64 ${added}, 0")}, label %${retry}, label %${update}");
+        this.label(update);
+        String total = this.op("add nuw nsw i64 ${count}, ${added}");
+        this.line("store i64 ${total}, ptr ${countAt}${memoryNote(5)}");
+        this.moveVersionAfterAdd(dst, total, h + 24, added);
+        this.setLocal(a[h], this.intEntry(this.op("add nuw nsw i64 ${i}, ${added}")));
+        this.line("br label %${retry}");
+        this.label(retry);
+        this.arrive(-1, false);
     }
 
     /// while (i < limit) { j -= 1; dst[i] = src[j]; i += 1; }
