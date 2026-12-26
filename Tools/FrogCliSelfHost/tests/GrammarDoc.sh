@@ -191,6 +191,18 @@ no_output = source.replace("    /// ```output\n    /// 42\n    /// ```\n", "")
 compile_only = write("static.fgram", no_output.replace("core.module(item)", '"throw \\"do not run this\\";"'))
 checked = json.loads(run("doc", compile_only, "--json"))
 assert checked["examplesCompiled"] == 1 and checked["outputsChecked"] == 0
+constant_cases = [
+    ("true", "true"), ("false", "false"), ("7 / 3", "2"), ("-7 / 3", "-2"), ("-7 % 3", "-1"),
+    ("6 * 7 == 42", "true"), ("!(3 >= 1)", "false"), ("3 < 4 && 5 > 2", "true"),
+    ("3 != 3 || 7 <= 6", "false"),
+]
+prints = " ".join(f"print({expr});" for expr, _ in constant_cases)
+outputs = "\n    /// ".join(answer for _, answer in constant_cases)
+constants = source.replace("core.module(item)", f'"{prints}"').replace("/// 42", "/// " + outputs)
+verified = write("constants.fgram", constants)
+assert json.loads(run("doc", verified, "--json"))["outputsChecked"] == 1
+run("doc", write("wrong.fgram", constants.replace("6 * 7 == 42", "6 * 7 != 42")), fail="output mismatch")
+print("ok   signed integer arithmetic and Boolean outputs checked without execution")
 for old, new, error in [
     ("/// 42", "/// 43", "output mismatch"),
     ("/// total", "/// show", "FLW1001"),
@@ -202,6 +214,9 @@ for old, new, error in [
     ("core.module(item)", '"include std.fs as fs; fs.writeText(\\"touched\\", \\"x\\");"', "self-contained"),
     ("core.module(item)", '"var result = 42; print(result);"', "cannot verify output"),
     ("core.module(item)", '"print(1000001 - 999959);"', "cannot verify output"),
+    ("core.module(item)", '"print(false && (1000001 < 0));"', "cannot verify output"),
+    ("core.module(item)", '"print(42 / (2 - 2));"', "cannot verify output"),
+    ("core.module(item)", '"print(42 % (2 - 2));"', "cannot verify output"),
     ("/// total 2 + 5 times 8", "/// " + "1" * 4097, "4096"),
     ('"arithmetic.fgram"', '"../outside.fgram"', "outside the folder"),
 ]:
