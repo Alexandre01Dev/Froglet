@@ -1,0 +1,136 @@
+// Declaration evidence for `from` operations. No filesystem access, module graph or target selection.
+import Diagnostics.Diagnostic.{Diagnostic, FletDiagnosticSeverity};
+import Hosting.FletPlatforms.{allSlots, commonSlots, joinedSlots, slotsOf, slotsIn};
+import Syntax.SyntaxNodes.{AnnotationArgumentSyntax, AnnotationStatementSyntax, ClassDeclarationSyntax, CompilationUnitSyntax, EnumDeclarationSyntax, ExportDeclarationSyntax, FileSelectionHeader, FunctionDeclarationSyntax, InterfaceDeclarationSyntax, NewtypeDeclarationSyntax, ParameterSyntax, RecordDeclarationSyntax, StatementSyntax, TypeParameterListSyntax, TypeReferenceSyntax};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Workbench.Declaration.{LanguageDeclaration};
+import Workbench.FgramAssembler.{FgramDetails};
+import Workbench.FgramDocs.{GrammarPage};
+import Workbench.TextTools.{relativeInclude};
+
+/// File headers and function annotations each narrow the set of possible target/platform pairs.
+/// No declaration, an unknown name or conflicting selectors give no positive evidence.
+class Selection {
+    var slots: Int;
+    var keys: Set<String>;
+
+    init() {
+        this.slots = allSlots();
+        this.keys = Set<String>();
+    }
+
+    fun restrict(key: String, names: List<String>) {
+        if (this.keys.contains(key)) { this.slots = 0; return; }
+        this.keys.add(key);
+        var choices = 0;
+        for (name in names) {
+            Int part = slotsOf(name, key == "target");
+            if (part == 0) { this.slots = 0; return; }
+            choices = joinedSlots(choices, part);
+        }
+        this.slots = commonSlots(this.slots, choices);
+    }
+
+    fun declared(file: Selection? = null): List<String>? {
+        Int mask = if (file == null) this.slots else commonSlots(this.slots, file.slots);
+        if (mask == 0 || (this.keys.length == 0 && (file == null || file.keys.length == 0))) { return null; }
+        return slotsIn(mask);
+    }
+}
+
+fun genericNames(parameters: TypeParameterListSyntax?): String {
+    return if (parameters == null) "" else "<" + parameters.names().join(", ") + ">";
+}
+
+fun exportedType(node: StatementSyntax): String? {
+    if (node is RecordDeclarationSyntax recordType) { return "record " + recordType.identifier.text + genericNames(recordType.typeParameters); }
+    if (node is EnumDeclarationSyntax enumeration) { return "enum " + enumeration.identifier.text + genericNames(enumeration.typeParameters); }
+    if (node is NewtypeDeclarationSyntax alias) { return "type " + alias.identifier.text + " = " + alias.underlyingType.name(); }
+    if (node is ClassDeclarationSyntax objectType) { return "class " + objectType.identifier.text; }
+    if (node is InterfaceDeclarationSyntax contract) { return "interface " + contract.identifier.text; }
+    return null;
+}
+
+/// Build the signature from syntax nodes so bodies, comments and default expressions stay private.
+export class LibraryFunction {
+    var name: String;
+    var signature: String;
+    var parameters: Map<String, String?> = {};
+    var result: String?;
+    var availability: List<String>?;
+
+    init(node: FunctionDeclarationSyntax, availability: List<String>?) {
+        this.name = node.identifier.text;
+        this.availability = availability;
+        List<String> parameters = [];
+        for (parameter in node.parameters) {
+            String? typeName = parameter.type?.name();
+            String name = parameter.identifier.text;
+            this.parameters[name] = typeName;
+            parameters.add(name + (if (typeName == null) "" else ": " + typeName));
+        }
+        String? result = node.returnType?.name();
+        this.result = result;
+        this.signature = this.name + genericNames(node.typeParameters) + "(" + parameters.join(", ") + ")" +
+            (if (result == null) "" else ": " + result);
+    }
+}
+
+export class LibraryDoc {
+    var file: String;
+    var names: List<String>;
+    var types: List<String> = [];
+    var functions: List<LibraryFunction> = [];
+    var availability: List<String>? = null;
+    var inspected: Bool = false;
+
+    init(file: String, names: List<String>, text: String?) {
+        this.file = file;
+        this.names = names;
+        if (text == null) { return; }
+        SyntaxTree tree = SyntaxTree.parseText(text, "library.flet");
+        for (problem in tree.diagnostics) {
+            if (problem.severity == FletDiagnosticSeverity.Error) { return; }
+        }
+        this.inspected = true;
+        Selection headers = Selection();
+        for (header in tree.root.selectionHeaders) {
+            List<String> words = [];
+            for (token in header.names) { words.add(token.text); }
+            headers.restrict(header.keyword.text, words);
+        }
+        this.availability = headers.declared();
+        Selection pending = Selection();
+        for (statement in tree.root.statements) {
+            if (statement is AnnotationStatementSyntax marker) {
+                String key = marker.qualifiedName();
+                if (key == "target" || key == "platform") {
+                    List<String> words = [];
+                    for (argument in marker.arguments) { words.add(argument.nameToken.text); }
+                    pending.restrict(key, words);
+                }
+                continue;
+            }
+            if (statement is ExportDeclarationSyntax exposed) {
+                if (exposed.declaration is FunctionDeclarationSyntax function) {
+                    if (names.contains(function.identifier.text)) {
+                        this.functions.add(LibraryFunction(function, pending.declared(headers)));
+                    }
+                } else {
+                    String? typeName = exportedType(exposed.declaration);
+                    if (typeName != null) { this.types.add(typeName); }
+                }
+            }
+            pending = Selection();
+        }
+    }
+}
+
+export fun libraryDocs(page: GrammarPage): List<LibraryDoc> {
+    List<LibraryDoc> libraries = [];
+    for (path in page.libraries) {
+        libraries.add(LibraryDoc(relativeInclude(page.language.folder, path), page.libraries[path], page.details.moduleTexts.get(path)));
+    }
+    return libraries;
+}

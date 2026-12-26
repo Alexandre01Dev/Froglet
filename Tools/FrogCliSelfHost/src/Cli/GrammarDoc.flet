@@ -1,8 +1,9 @@
 // `frog doc x.fgram`: write only after the grammar and every marked example have passed.
 import Cli.CliArgs.{CliArguments};
 import Cli.GrammarExamples.{GrammarExamples};
+import Cli.GrammarLibraries.{LibraryDoc, LibraryFunction, libraryDocs};
 import Cli.Json.{JsonValue};
-import Cli.JsonTree.{jsonObject, jsonList, jsonText, jsonNumber, jsonTexts, jsonIndented, putJson};
+import Cli.JsonTree.{jsonObject, jsonList, jsonText, jsonNumber, jsonBool, jsonTexts, jsonTextOrNull, jsonIndented, putJson};
 import Cli.Said.{counted, sayRefused, sayUsage};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Hosting.FletPlatforms.{targetNames};
@@ -11,7 +12,7 @@ import Host.FileSystem.{combine, fileExists, getDirectoryName, getFullPath};
 import ProjectSystem.FletModularity.{FletModularity, extensionOf};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings, FletSyntaxSetting};
 import Workbench.Catalog.{WorkbenchLanguageEntry, readLanguageEntry};
-import Workbench.Declaration.{LanguageDeclaration, OperationDeclaration};
+import Workbench.Declaration.{LanguageDeclaration, OperationDeclaration, OperationParameter};
 import Workbench.FgramAssembler.{readFgram, FgramDetails};
 import Workbench.FgramDocs.{GrammarPage, GrammarItem};
 import Workbench.FgramReader.{FgramReading, FgramProblem};
@@ -93,8 +94,9 @@ export fun grammarDoc(args: CliArguments): Int {
             return 0;
         }
     }
+    List<LibraryDoc> libraries = libraryDocs(page);
     if (output == null) {
-        cli.writeText(if (json) model(page, examples, selectors) else markdown(page, examples, selectors));
+        cli.writeText(if (json) model(page, examples, selectors, libraries) else markdown(page, examples, selectors, libraries));
         return 0;
     }
     String target = getFullPath(output);
@@ -102,12 +104,12 @@ export fun grammarDoc(args: CliArguments): Int {
         if (target.toLower().endsWith(".fgram") || fileExists(target)) {
             return sayRefused("Choose a new documentation file as --output.");
         }
-        if (!writeAllText(target, if (json) model(page, examples, selectors) else markdown(page, examples, selectors))) { return sayRefused("Cannot write '${output}'."); }
+        if (!writeAllText(target, if (json) model(page, examples, selectors, libraries) else markdown(page, examples, selectors, libraries))) { return sayRefused("Cannot write '${output}'."); }
     } else {
         String index = combine(target, "index.md");
         String data = combine(target, "grammar.json");
         if (fileExists(index) || fileExists(data)) { return sayRefused("Choose a folder without index.md or grammar.json."); }
-        if ((!fileExists(target) && !createFolder(target)) || !writeAllText(data, model(page, examples, selectors)) || !writeAllText(index, markdown(page, examples, selectors))) {
+        if ((!fileExists(target) && !createFolder(target)) || !writeAllText(data, model(page, examples, selectors, libraries)) || !writeAllText(index, markdown(page, examples, selectors, libraries))) {
             return sayRefused("Cannot write documentation in '${output}'.");
         }
     }
@@ -150,6 +152,25 @@ fun items(entries: List<GrammarItem>, samples: Map<String, String>): JsonValue {
             putJson(item, "priority", jsonNumber(entry.priority));
             putJson(item, "fixity", jsonText(entry.fixity));
         }
+        if (entry.library != "") {
+            putJson(item, "library", jsonText(entry.library));
+            JsonValue parameters = jsonList();
+            for (parameter in entry.parameters) {
+                JsonValue field = jsonObject();
+                putJson(field, "name", jsonText(parameter.name));
+                putJson(field, "kind", jsonText(parameter.kind));
+                putJson(field, "optional", jsonBool(parameter.isOptional));
+                putJson(field, "many", jsonBool(parameter.isMany));
+                parameters.items.add(field);
+            }
+            putJson(item, "parameters", parameters);
+        }
+        if (entry.fromFile != "") {
+            JsonValue dependency = jsonObject();
+            putJson(dependency, "file", jsonText(entry.fromFile));
+            putJson(dependency, "name", jsonText(entry.functionName));
+            putJson(item, "from", dependency);
+        }
         if (entry.result != "") { putJson(item, "result", jsonText(entry.result)); }
         if (entry.lowering != "") { putJson(item, "lowering", jsonText(entry.lowering)); }
         if (entry.calls.length > 0) { putJson(item, "calls", jsonTexts(entry.calls)); }
@@ -159,7 +180,43 @@ fun items(entries: List<GrammarItem>, samples: Map<String, String>): JsonValue {
     return list;
 }
 
-fun model(page: GrammarPage, examples: GrammarExamples, selectors: List<String>): String {
+fun availabilityJson(slots: List<String>?): JsonValue {
+    return if (slots == null) JsonValue() else jsonTexts(slots);
+}
+
+fun libraryJson(libraries: List<LibraryDoc>): JsonValue {
+    JsonValue list = jsonList();
+    for (library in libraries) {
+        JsonValue item = jsonObject();
+        putJson(item, "file", jsonText(library.file));
+        putJson(item, "names", jsonTexts(library.names));
+        putJson(item, "inspected", jsonBool(library.inspected));
+        putJson(item, "declaredAvailability", availabilityJson(library.availability));
+        putJson(item, "types", jsonTexts(library.types));
+        JsonValue functions = jsonList();
+        for (function in library.functions) {
+            JsonValue entry = jsonObject();
+            putJson(entry, "name", jsonText(function.name));
+            putJson(entry, "signature", jsonText(function.signature));
+            JsonValue parameters = jsonList();
+            for (name in function.parameters) {
+                JsonValue field = jsonObject();
+                putJson(field, "name", jsonText(name));
+                putJson(field, "type", jsonTextOrNull(function.parameters[name]));
+                parameters.items.add(field);
+            }
+            putJson(entry, "parameters", parameters);
+            putJson(entry, "result", jsonTextOrNull(function.result));
+            putJson(entry, "declaredAvailability", availabilityJson(function.availability));
+            functions.items.add(entry);
+        }
+        putJson(item, "functions", functions);
+        list.items.add(item);
+    }
+    return list;
+}
+
+fun model(page: GrammarPage, examples: GrammarExamples, selectors: List<String>, libraries: List<LibraryDoc>): String {
     LanguageDeclaration language = page.language;
     JsonValue root = jsonObject();
     putJson(root, "format", jsonText("frog-grammar-doc/1"));
@@ -176,6 +233,7 @@ fun model(page: GrammarPage, examples: GrammarExamples, selectors: List<String>)
     putJson(root, "forms", items(page.forms, examples.samples));
     putJson(root, "operators", items(page.operators, examples.samples));
     putJson(root, "operations", items(page.operations, {}));
+    putJson(root, "libraries", libraryJson(libraries));
     putJson(root, "types", jsonTexts(page.types));
     putJson(root, "imports", jsonTexts(page.imports));
     putJson(root, "checks", jsonTexts(page.checks));
@@ -231,6 +289,7 @@ fun describe(lines: List<String>, entry: GrammarItem, page: GrammarPage, example
     String? sample = examples.samples.get(entry.name);
     if (sample != null && !entry.doc.contains("```" + page.language.id)) { lines.add("Example: " + code(sample) + "\n"); }
     if (entry.lowering != "") { lines.add("Lowering: " + code(entry.lowering) + "\n"); }
+    if (entry.fromFile != "") { lines.add("Library: " + code(entry.fromFile) + " · function " + code(entry.functionName) + "\n"); }
     for (name in entry.calls) {
         OperationDeclaration operation = page.details.operations[name];
         // An operation's examples and long descriptions appear once, under Operations.
@@ -241,7 +300,27 @@ fun describe(lines: List<String>, entry: GrammarItem, page: GrammarPage, example
     if (entry.origins.length > 0) { lines.add("Source: " + code(entry.origins.join(", ")) + "\n"); }
 }
 
-fun markdown(page: GrammarPage, examples: GrammarExamples, selectors: List<String>): String {
+fun availabilityText(slots: List<String>?): String {
+    return "Declared availability: " + (if (slots == null) "unknown" else code(slots.join(", "))) + ".";
+}
+
+fun describeLibraries(lines: List<String>, libraries: List<LibraryDoc>) {
+    if (libraries.length == 0) { return; }
+    lines.add("## Kernel libraries\n");
+    lines.add("Paths are relative to the grammar. Availability reflects explicit file and function selectors only. No library was run.\n");
+    for (library in libraries) {
+        lines.add("### " + code(library.file) + "\n");
+        lines.add("Requested names: " + code(library.names.join(", ")) + ". " + availabilityText(library.availability) + "\n");
+        if (!library.inspected) { lines.add("Export declarations unavailable.\n"); continue; }
+        for (name in library.types) { lines.add("- Exported type: " + code(name)); }
+        for (function in library.functions) {
+            lines.add("- " + code(function.signature) + " — " + availabilityText(function.availability));
+        }
+        lines.add("");
+    }
+}
+
+fun markdown(page: GrammarPage, examples: GrammarExamples, selectors: List<String>, libraries: List<LibraryDoc>): String {
     LanguageDeclaration language = page.language;
     List<String> lines = ["# " + language.id + "\n"];
     if (page.summary != "") { lines.add(prose(page.summary) + "\n"); }
@@ -279,6 +358,7 @@ fun markdown(page: GrammarPage, examples: GrammarExamples, selectors: List<Strin
         lines.add("### " + code(operation.shape) + "\n");
         describe(lines, operation, page, examples);
     }
+    describeLibraries(lines, libraries);
     listOf(lines, "Types", page.types);
     listOf(lines, "Imports", page.imports);
     listOf(lines, "Checks and messages", page.checks);

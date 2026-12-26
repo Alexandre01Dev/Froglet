@@ -19,6 +19,8 @@ export class FgramDetails {
     var lowerings: Map<String, Template> = {};
     var operations: Map<String, OperationDeclaration> = {};
     var asked: Map<String, List<TokenDeclaration>> = {};
+    /// Reuse the text already read for `from` name checks. Never follow imports for documentation.
+    var moduleTexts: Map<String, String> = {};
 }
 
 /// Reads a grammar, with the files it includes and extends, into a LanguageDeclaration, and refuses what a declaration
@@ -45,6 +47,10 @@ export fun shippedGrammar(name: String, extensions: List<String>): FgramReading?
 fun assembleGrammar(reading: FgramReading, grammar: FgramFile, folder: String, extensions: List<String>, root: String?, details: FgramDetails?): FgramReading {
     reading.files.add(grammar);
     FgramAssembler assembler = FgramAssembler(reading, grammar.source, root ?? folder);
+    if (details != null) {
+        details.moduleTexts = Map<String, String>();
+        assembler.moduleTexts = details.moduleTexts;
+    }
     FgramParts parts = assembler.partsOf(grammar, folder, List<IncludeStep>());
     assembler.finishGrammar(parts, details);
     FgramLanguage? language = grammar.language;
@@ -295,6 +301,8 @@ class NeededName {
 }
 
 class FgramAssembler {
+    var moduleTexts: Map<String, String>? = null;
+    var remainingUnits: Int = 524288;
     var checkCount: Int = 0;
     var reading: FgramReading;
     var problems: List<FgramProblem>;
@@ -615,7 +623,12 @@ class FgramAssembler {
             this.reading.missing.add(full);
             this.problemAt(source, module.at, "the file \"" + path + "\" does not exist");
         } else if (path.endsWith(".flet")) {
-            String text = readAllText(full)?.text ?? "";
+            Map<String, String>? texts = this.moduleTexts;
+            String text = texts?.get(full) ?? readAllText(full)?.text ?? "";
+            if (texts != null && !texts.containsKey(full) && text.length <= this.remainingUnits) {
+                texts[full] = text;
+                this.remainingUnits -= text.length;
+            }
             if (!holdsName(text, operation.name)) {
                 // It is read again once the function is there.
                 this.reading.texts[full] = text;
