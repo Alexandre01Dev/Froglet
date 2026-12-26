@@ -160,3 +160,29 @@ assert [r["status"] for r in json.loads(isolated.stdout)["examples"]] == ["compi
 (web / "main.flet").write_text("const item = 1;\nitem = 2;\n")
 check(web, "failed", "FLET1206")
 print("ok   disk screens, styles and pages, companion diagnostics and original entry priority")
+
+local = create("local-inputs", """import calc.twice;
+include "data/items.csv" using interop.csv as items;
+include "settings.toml" using interop.toml as settings;
+print(items.all()[0].label, twice(settings.value));
+""", "Leap 42\n")
+(local / "calc.dew").write_text("export fun twice(x: Int): Int { return x + x }\n")
+(local / "data").mkdir()
+(local / "data/items.csv").write_text("id,label\n1,Leap\n")
+(local / "settings.toml").write_text("value = 21\n")
+assert check(local, "passed")["stdout"] == "Leap 42\n"
+(local / "settings.toml").write_text("value = broken\n")
+check(local, "failed", "FLW1002")
+for suffix in ("dew", "csv", "toml"):
+    root = create(f"bad-{suffix}", plain)
+    (root / f"part.web.{suffix}").write_text("")
+    check(root, "invalid", "is not a file name")
+    if os.name == "posix":
+        root = create(f"linked-{suffix}", plain)
+        (root / f"input.{suffix}").symlink_to(local / "calc.dew")
+        check(root, "invalid", "Cannot check module file")
+for name in ("Cargo.toml", "PYPROJECT.toml"):
+    root = create("manifest-" + name, f'include "{name}" using interop.toml as data;\nprint(data.value);\n')
+    (root / name).write_text('value = "ok"\n')
+    check(root, "failed", "FLET1302")
+print("ok   local DEW, CSV and TOML inputs, bad names, links and foreign manifests")
