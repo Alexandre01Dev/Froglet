@@ -6169,46 +6169,112 @@ class FullWriter {
         return true;
     }
 
-    /// A closed Int leaf with one straight-line loop. A successful call must
+    fun integerStruct(k: Int): Bool {
+        Facts facts = this.facts as Facts;
+        if (k < 0 || k >= facts.structParts.length) { return false; }
+        List<Int>? fields = facts.structParts[k];
+        if (fields == null) { return false; }
+        for (field in fields) {
+            if (field != 2) { return false; }
+        }
+        return true;
+    }
+
+    /// Only the outer call takes an input from outside this graph, a single
+    /// Int. All receivers come from its own frame or a nested call. Even a
+    /// temporary allocation would be visible to quotas and failure injection:
+    /// require frame storage, virtual field references and unboxed returns.
+    fun closedCalculation(id: Int, head: Int, jump: Int, checked: Map<Int, Bool>): Bool {
+        if (checked.containsKey(id)) { return checked[id]; }
+        if (checked.length >= 8) { return false; }
+        checked[id] = false; // A call back into an unfinished proof is recursive.
+        Module m = this.module;
+        Facts facts = this.facts as Facts;
+        Function f = m.functions[id];
+        Int start = f.entryPoint;
+        Int end = regionEnd(m, start);
+        List<Int> shape = facts.shapes[id];
+        if (end - start > 128 || shape.length != f.parameters.length + 1 || facts.valued[id] ||
+            f.captures.length != 0 || f.capturedLocals.length != 0 || f.captureCount != 0 ||
+            f.capturedLocalCount != 0 || f.cellTypeSlots.length != 0) { return false; }
+        // Fact 9 does not identify a class. Only CreateObject below can
+        // introduce an object, and each field access proves its class.
+        for (i in 0..f.parameters.length) {
+            if (f.parameters[i].isReference || (shape[i] != 2 && shape[i] != 9)) { return false; }
+        }
+        Int result = shape[f.parameters.length];
+        if (result != 2 && result != 32 && result != 60 &&
+            (result % 64 != 26 || !this.integerStruct(result / 64 - 1))) { return false; }
+        List<Int> ops = m.ops;
+        List<Int> a = m.operands;
+        Map<Int, Int>? sites = null;
+        for (p in start..end) {
+            if (!this.runs(p) || m.given.containsKey(p)) { return false; }
+            Int op = ops[p];
+            Int kind = this.kindAt(p);
+            if (op == 0) {
+                if (m.constants[a[p]].kind > 3) { return false; }
+            } else if (op == 3 || op == 4 || op == 13) {
+                if (kind != 2 && kind != 9) { return false; }
+                if ((op == 4 && head >= 0 && a[p] == 0) || (op == 13 && this.flagAt(p) != 1)) { return false; }
+            } else if (op == 15) {
+                if (facts.choices.containsKey(p)) {
+                    if (this.flagAt(p) < 4) { return false; }
+                } else if (this.flagAt(p) != 1) { return false; }
+            } else if (op == 36) {
+                if (this.flagAt(p) != 1 || !this.integerStruct(a[p]) || newInstance(m, a[p]) == "") { return false; }
+            } else if (op == 7 || op == 38 || op == 39 || op == 40) {
+                if (this.fieldFlagAt(p) % 4 != 1 || !this.integerStruct(m.operands2[p])) { return false; }
+                if (op == 7) {
+                    if (sites == null) {
+                        sites = virtualReferences(m, start, end, analyseFlow(m, start, end), blockLeaders(m, start, end));
+                    }
+                    if (!(sites as Map<Int, Int>).containsKey(p - start)) { return false; }
+                }
+            } else if (op == 33 || op == 34) {
+                Int target = if (op == 33) a[p] else facts.targets.get(p) ?? -1;
+                Int count = m.operands2[p] + (if (op == 34) 1 else 0);
+                if (target < 0 || target >= m.functions.length || m.functions[target].parameters.length != count ||
+                    (op == 34 && this.flagAt(p) % 4 != 1) || !this.closedCalculation(target, -1, -1, checked) ||
+                    (facts.shapes[target][count] % 64 == 26 && this.flagAt(p) < 4)) { return false; }
+            } else if (op >= 17 && op <= 22) {
+                if (kind != 2) { return false; }
+            } else if (op == 31 || op == 32) {
+                // Helpers are straight-line. Branches inside the loop can
+                // skip work but cannot bypass its step or reach the return.
+                if (p == jump || (head >= 0 && p == head + 3)) { continue; }
+                if (p < head + 4 || a[p] <= p || a[p] > jump - 4) { return false; }
+            } else if (op == 56) {
+                if (p <= jump || a[p] >= 0) { return false; }
+                checked[id] = true;
+                return true;
+            } else if (op != 16 && op != 57 && (op < 10 || op > 12) && (op < 26 || op > 29)) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    /// A closed Int calculation with one loop. A successful call must
     /// run max(n, 0) turns: zero start, sole unit step, no early exit. An
     /// upper bound alone would admit a loop starting at n - 1.
     fun countedCalculation(id: Int): Bool {
         Module m = this.module;
         Function f = m.functions[id];
-        if (f.parameters.length != 1 || f.parameters[0].isReference || f.captures.length != 0 ||
-            f.capturedLocals.length != 0 || f.captureCount != 0 || f.capturedLocalCount != 0 ||
-            f.cellTypeSlots.length != 0 || f.returnTypeName != "Int" || typeOfParameter(m, id, 0) != "Int") { return false; }
+        if (f.parameters.length != 1 || f.returnTypeName != "Int" || typeOfParameter(m, id, 0) != "Int") { return false; }
         Int start = f.entryPoint;
         Int end = regionEnd(m, start);
         if (end - start < 16 || end - start > 128) { return false; }
         List<Int> ops = m.ops;
         List<Int> a = m.operands;
-        var head = -1;
         var jump = -1;
-        var returned = false;
         for (p in start..end) {
-            if (returned) { break; }
-            if (!this.runs(p) || m.given.containsKey(p)) { return false; }
-            Int op = ops[p];
-            if (op == 0) {
-                if (m.constants[a[p]].kind != 3) { return false; }
-            } else if (op == 3 || op == 4 || (op >= 17 && op <= 22)) {
-                if (this.kindAt(p) != 2 || (op == 4 && a[p] == 0)) { return false; }
-            } else if (op == 13 || op == 15) {
-                if (this.flagAt(p) != 1 || (op == 13 && typeTestKind(m.constants[a[p]]) != 2)) { return false; }
-            } else if (op == 26) {
-                if (head >= 0 || p < start + 2 || p + 1 >= end || ops[p + 1] != 32) { return false; }
-                head = p - 2;
-            } else if (op == 32) {
-                if (head < 0 || p != head + 3) { return false; }
-            } else if (op == 31) {
-                if (jump >= 0 || head < 0 || p < head + 10 || a[p] != head || a[head + 3] != p + 1) { return false; }
-                jump = p;
-            } else if (op == 56) {
-                returned = true;
-            } else { return false; }
+            if (ops[p] == 31 && a[p] < p) { jump = p; break; }
         }
-        if (!returned || jump < 0 || ops[head] != 3 || ops[head + 1] != 3 || a[head + 1] != 0) { return false; }
+        if (jump < 0) { return false; }
+        Int head = a[jump];
+        if (head < start || jump < head + 10 || ops[head] != 3 || ops[head + 1] != 3 || a[head + 1] != 0 ||
+            ops[head + 2] != 26 || ops[head + 3] != 32 || a[head + 3] != jump + 1) { return false; }
         Int index = a[head];
         if (index == 0 || ops[jump - 4] != 3 || a[jump - 4] != index || !this.intLiteral(jump - 3, 1) ||
             ops[jump - 2] != 17 || ops[jump - 1] != 4 || a[jump - 1] != index) { return false; }
@@ -6220,7 +6286,8 @@ class FullWriter {
             if (value < start || !this.intLiteral(value, 0)) { return false; }
             initialized = true;
         }
-        return initialized;
+        Map<Int, Bool> checked = {};
+        return initialized && this.closedCalculation(id, head, jump, checked);
     }
 
     /// A loop-invariant count, optionally offset by a small remainder. Only
