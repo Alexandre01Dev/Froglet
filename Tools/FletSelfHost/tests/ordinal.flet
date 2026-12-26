@@ -1,0 +1,89 @@
+// Run with ordinal.sh. Sort original positions so a broken tie is visible even for identical strings.
+import Host.Ordinal.{compareOrdinal, orderedOrdinalStrings, orderByOrdinal, orderByPureOrdinalKey};
+import Sqlite.{names};
+
+fun check(keys: List<String>) {
+    List<String> before = keys[:];
+    List<Int> positions = [];
+    for (i in 0..keys.length) { positions.add(i); }
+    List<Int> sorted = orderByPureOrdinalKey(positions, fun(i: Int): String => keys[i]);
+    List<Int> other = orderByOrdinal(positions, fun(i: Int): String => keys[i]);
+    List<String> strings = orderedOrdinalStrings(keys);
+    assert(strings.length == keys.length);
+    assert(sorted.length == keys.length && other.length == keys.length);
+    for (i in 0..keys.length) {
+        assert(positions[i] == i && sorted[i] == other[i]);
+        assert(keys[i] == before[i] && strings[i] == before[sorted[i]]);
+        if (i > 0) {
+            Int a = sorted[i - 1];
+            Int b = sorted[i];
+            Int cmp = compareOrdinal(keys[a], keys[b]);
+            assert(cmp < 0 || (cmp == 0 && a < b), "order or stability");
+        }
+    }
+    sorted.add(-1);
+    other.add(-1);
+    strings.add("extra");
+    assert(positions.length == before.length && keys.length == before.length, "aliased input");
+}
+
+fun selectors() {
+    List<String> items = ["d", "b", "c", "a"];
+    List<String> calls = [];
+    List<String> ordered = orderByOrdinal(items, fun(s: String): String {
+        calls.add(s);
+        return s;
+    });
+    assert(ordered.join("") == "abcd" && calls.join("") == "dbdcdbadcb");
+    calls.clear();
+    try {
+        orderByOrdinal(items, fun(s: String): String {
+            calls.add(s);
+            if (calls.length == 6) { throw Error("Selector", s); }
+            return s;
+        });
+        panic("lost selector failure");
+    } catch (e: Error) {
+        assert(e.code == "Selector" && e.message == "b" && calls.join("") == "dbdcdb");
+    }
+    try {
+        orderByPureOrdinalKey(items, fun(s: String): String {
+            if (s == "b" || s == "a") { throw Error("BadKey", s); }
+            return s;
+        });
+        panic("lost the first key failure");
+    } catch (e: Error) {
+        assert(e.code == "BadKey" && e.message == "b");
+    }
+    assert(items.join("") == "dbca");
+}
+
+String pair = "𐀀"; // U+10000
+String privateUse = ""; // U+E000
+String replacement = "�"; // U+FFFD
+String high = pair.substring(0, 1);
+String low = pair.substring(1, 1);
+assert(compareOrdinal(pair, privateUse) < 0, "UTF-16 order");
+assert(compareOrdinal(high, replacement) == 0 && compareOrdinal(low, replacement) == 0);
+List<String> alphabet = ["", "A", "a", "aa", "ab", "é", "é", pair, privateUse, low, replacement, high];
+check([]);
+check(["x"]);
+check(["a", "a", "a"]);
+check(alphabet);
+check(alphabet[::-1]);
+selectors();
+var seed = 9241;
+for (trial in 0..128) {
+    List<String> keys = [];
+    for (i in 0..(trial % 41)) {
+        seed = (seed * 48271) % 2147483647;
+        Int count = if (trial % 2 == 0) alphabet.length else 5;
+        keys.add(alphabet[seed % count]);
+    }
+    check(keys);
+}
+List<String> exports = names();
+List<String> copy = exports[:];
+List<String> ordered = orderedOrdinalStrings(exports);
+assert(exports.join("\n") == copy.join("\n"));
+print(ordered.join("\n"));
