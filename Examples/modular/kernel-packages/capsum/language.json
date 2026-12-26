@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "capsum",
+  "kind": "language",
+  "displayName": "Capped sums",
+  "match": { "extensions": [".capsum"] },
+  "grammar": { "kind": "none" },
+  "analyzer": "workbench",
+  "workbench": { "grammar": "main.fgram" }
+}

@@ -1,0 +1,17 @@
+// Both packages provide kernel.add. The shared syntax knows neither implementation.
+include "sum.fgram"
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "(" ")" "=" ";"
+    token ID = /[a-zA-Z][a-zA-Z0-9_]*/ as variable
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = functions:Function+ EOF
+    Function = name:ID "(" arg:ID ")" "=" value:Sum ";"
+    Atom = NUMBER / ID
+}
+lower {
+    File = core.module(functions)
+    Function = core.export(core.function(name, core.parameter(arg, core.Int), core.Int, core.return(value)))
+}

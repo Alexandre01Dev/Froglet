@@ -35,6 +35,8 @@ Each `from` path starts beside the declaring piece. `frog lower math.minic`
 shows calls to `int32.flet` and `pointer.flet`; `frog lower math.minigo` includes
 only `slice.flet`. Both kernels can define `load` and `store` with different arities.
 The host can also explicitly include the libraries, as [the tests](kernels_test.flet) do.
+To share the same syntax and two kernels across projects, see
+[installing language packages](../kernel-packages/README.md).
 
 ## Classroom scores
 

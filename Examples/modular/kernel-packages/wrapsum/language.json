@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "wrapsum",
+  "kind": "language",
+  "displayName": "Wrapping sums",
+  "match": { "extensions": [".wrapsum"] },
+  "grammar": { "kind": "none" },
+  "analyzer": "workbench",
+  "workbench": { "grammar": "main.fgram" }
+}
