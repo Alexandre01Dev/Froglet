@@ -589,12 +589,60 @@ fun checkClassFallbacks(cases: String, report: Report) {
     }
 }
 
+fun checkLambdaTrees(cases: String, report: Report) {
+    checkCall(cases, "core.module(core.print(core.call(core.lambda(value: 42))), " +
+        "core.evaluate(core.call(core.closure(body: core.print(core.text(\"🐸\"))))))",
+        "immediate calls on nullary anonymous functions", true, report);
+    checkCall(cases, "core.module(core.variable(\"offset\", value: 3), core.evaluate(core.call(\"run\", " +
+        "core.lambda(parameters: core.parameter(\"x\"), parameters: core.parameter(\"step\", core.Int, 1), " +
+        "value: core.add(\"x\", \"step\")), core.named(\"finish\", core.closure(parameters: core.parameter(\"n\"), " +
+        "body: core.addTo(\"offset\", \"n\"), body: core.return(\"offset\"))))))",
+        "callbacks with defaults and a captured variable", true, report);
+    checkCall(cases, "core.module(core.variable(\"factory\", value: core.lambda(result: core.Function(core.Int, result: core.Int), " +
+        "value: core.closure(core.parameter(\"n\", core.Int), core.Int, core.statements(core.print(\"n\"), core.return(\"n\"))))))",
+        "lambda returning a closure with grouped statements", true, report);
+    checkCall(cases, "core.module(core.variable(\"apply\", value: core.closure(parameters: core.parameter(\"read\", " +
+        "core.Function(result: core.nullable(core.typeNamed(\"api.Data\"))), core.lambda(value: core.null)), " +
+        "result: core.nullable(core.typeNamed(\"api.Data\")), body: core.return(core.call(\"read\")))))",
+        "closure with a lambda default and a nullable result", true, report);
+
+    String grammar = "language callbacks { start = File }\ntokens { skip SPACE = / +/\n token NAME = /[a-z]+/ }\n" +
+        "rules { File = arg:NAME steps:Step* EOF\n Step = name:NAME }\n" +
+        "lower { File = core.module(core.variable(\"id\", value: core.lambda(parameters: core.parameter(arg), value: arg)), " +
+        "core.variable(\"log\", value: core.closure(body: steps)))\n Step = core.print(name) }\n";
+    FgramReading reading = readFgram(grammar, cases + "/callbacks.fgram", cases, [".x"]);
+    LanguageDeclaration? language = reading.declaration;
+    if (language == null) { report.check("callback captures", "valid", reading.message()); return; }
+    String path = cases + "/input.x";
+    compareTree("empty closure body", lowerDocument(language, SourceText.from("item", path)), report);
+    LoweredDocument doc = lowerDocument(language, SourceText.from("item first last", path));
+    compareTree("reused lambda parameter and repeated closure statements", doc, report);
+    SourceText changed = SourceText.from((doc.froglet ?? "").replace("=>", "->"), path);
+    report.check("changed lambda arrow of equal length", "true", str(coreSyntax(doc, changed) == null));
+}
+
+fun checkLambdaFallbacks(cases: String, report: Report) {
+    for (call in ["core.lambda(parameters: core.field(\"x\", core.Int), value: \"x\")",
+                  "core.lambda(parameters: core.parameter(\"if\"), value: 1)",
+                  "core.lambda(result: \"Int\", value: 1)", "core.lambda(value: \"x + 1\")",
+                  "core.lambda(value: core.named(\"n\", 1))", "core.lambda(value: core.call(\"await\", 1))",
+                  "core.closure(parameters: core.parameter(\"x\", \"Int\"), body: core.return(\"x\"))",
+                  "core.closure(result: core.nullable(core.Function(result: core.Int)), body: core.return())",
+                  "core.closure(body: core.print(1), body: core.property(\"x\", core.Int))",
+                  "core.closure(body: core.makeBase())", "core.closure(body: \"return 1;\")",
+                  "core.call(core.lambda(value: \"bad.name\"))", "core.call(core.closure(body: core.return()), \"x + y\")"]) {
+        checkCall(cases, "core.module(core.variable(\"f\", value: " + call + "))", call, false, report);
+    }
+}
+
 fun checkDirect(root: String, cases: String, report: Report) {
     for (one in readCases(readFile(cases + "/core.cases"))) {
         if (one.sections.containsKey("tree")) { checkCall(cases, one.sections["call"], one.name, true, report); }
     }
     checkClassTrees(cases, report);
     checkClassFallbacks(cases, report);
+    checkLambdaTrees(cases, report);
+    checkLambdaFallbacks(cases, report);
     checkCall(cases, "\"var x = 1;\"", "literal declaration template", false, report);
     checkCall(cases, "core.module(core.print(core.new(core.typeNamed(\"A.B\"))), " +
         "core.print(core.new(core.typeNamed(\"api.data.Item\"), core.named(\"n\", 1))))", "qualified construction targets", true, report);
