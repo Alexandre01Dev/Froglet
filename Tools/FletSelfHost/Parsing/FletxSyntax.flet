@@ -1,3 +1,4 @@
+import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Extensions.FletActiveSyntaxSet.{FletActiveSyntaxSet};
 import Lexing.Lexer.{Lexer};
 import Parsing.FrogletTokens.{FrogletVocabulary, FrogletTokens};
