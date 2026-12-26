@@ -3,7 +3,7 @@
 import Workbench.CoreForms.{CoreForms, CoreTerm};
 import Workbench.Declaration.{LanguageDeclaration, GrammarExpression, RuleDeclaration, ModeDeclaration, TokenDeclaration, LiteralExpression, ReferenceExpression, SequenceExpression, LabeledExpression, RepeatExpression, ChoiceExpression, CutExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity};
 import Workbench.Pattern.{Pattern};
-import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchCodes, WorkbenchToken};
+import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchCodes, WorkbenchToken, WorkbenchTokenKind};
 import Workbench.TextTools.{isWhiteSpace};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.Engine.{lowerDocument};
@@ -201,6 +201,7 @@ class Writer {
             return true;
         }
         if (item is ReferenceExpression reference) {
+            if (this.layoutMarker(reference.name)) { return true; }
             return this.language.tokensByName.get(reference.name)?.literal != null;
         }
         return item is LiteralExpression;
@@ -303,8 +304,15 @@ class Writer {
         return true;
     }
 
+    fun layoutMarker(name: String): Bool {
+        return this.language.readsIndentation && (name == "INDENT" || name == "DEDENT") &&
+            !this.language.lowerings.containsKey(name);
+    }
+
     fun body(expression: GrammarExpression, value: CoreTerm, labels: Map<String, List<CoreTerm>>, table: OperatorsExpression?, op: OperatorDeclaration?): Bool {
         if (expression is SequenceExpression sequence) {
+            // A failed alternative must leave the following one at its original level.
+            Int level = this.indent;
             var start = 0;
             while (start < sequence.items.length) {
                 GrammarExpression item = sequence.items[start];
@@ -316,10 +324,17 @@ class Writer {
                         end += 1;
                     }
                 }
-                if (end > start + 1) {
-                    if (!this.sections(sequence.items, start, end, value, labels)) { return false; }
-                } else if (!this.body(item, value, labels, table, op)) { return false; }
+                Bool ok = if (end > start + 1) this.sections(sequence.items, start, end, value, labels)
+                    else this.body(item, value, labels, table, op);
+                if (!ok || this.indent < level) {
+                    this.indent = level;
+                    return false;
+                }
                 start = end;
+            }
+            if (this.indent != level) {
+                this.indent = level;
+                return this.refuse(value, "unbalanced indentation in the target sequence");
             }
             return true;
         }
@@ -327,13 +342,17 @@ class Writer {
         if (expression is LiteralExpression literal) { return this.word(literal.text, value, false); }
         if (expression is ReferenceExpression reference) {
             if (reference.name == "EOF") { return true; }
+            if (this.layoutMarker(reference.name)) {
+                this.indent += if (reference.name == "INDENT") 1 else -1;
+                return true;
+            }
             TokenDeclaration? token = this.language.tokensByName.get(reference.name);
             String? literal = token?.literal;
             return literal != null && this.word(literal, value, false);
         }
         if (expression is RepeatExpression || expression is LabeledExpression) {
             GrammarExpression item = if (expression is LabeledExpression labeled) labeled.item else expression;
-            Bool block = item is RepeatExpression && (item as RepeatExpression).unbounded &&
+            Bool block = !this.language.readsIndentation && item is RepeatExpression && (item as RepeatExpression).unbounded &&
                 (value.name == "core.loop" || value.name == "core.branch" || value.name == "core.block");
             if (block) { this.indent += 1; }
             Bool ok = if (expression is RepeatExpression repeat) this.group(repeat, value, labels, table, op)
@@ -389,6 +408,8 @@ fun attachComments(document: LoweredDocument, forms: CoreForms): WorkbenchDiagno
     var next = 0;
     var beforeCode = true;
     for (token in document.tokens) {
+        // The next real token owns comments before one or more level changes.
+        if (token.kind == WorkbenchTokenKind.Indentation) { continue; }
         while (at < token.span.start) {
             if (next < document.trivia.length && document.trivia[next].span.start == at) {
                 WorkbenchToken note = document.trivia[next];

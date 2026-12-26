@@ -55,6 +55,20 @@ done
 
 The last `when` has no `otherwise`. Both programs print `12`, `9` and `21`.
 
+The [Steps grammar](../../Examples/modular/countdown/steps.fgram) inherits the same
+operations from Count and uses indentation for its blocks. Try the following from
+`Examples/modular/countdown`:
+
+```sh
+frog translate notes.count --to steps.fgram > notes.steps
+frog translate notes.steps --to count.fgram
+```
+
+In an `indentation = spaces` target, pair `INDENT` and `DEDENT` in the same
+sequence. Each level adds four spaces. These markers must be unlabelled and
+have no lowering of their own. Comments before the first or next statement
+follow that statement across changes of level.
+
 The placement of a repetition determines which words are repeated:
 
 | Target rule fragment | How the writer uses the argument |

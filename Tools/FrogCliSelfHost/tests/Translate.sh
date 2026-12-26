@@ -165,6 +165,19 @@ PY
 "$frog" translate annotated.count --to march.fgram > again.march
 cmp annotated.march again.march
 "$frog" lower notes.count > notes.txt
+for source in example notes; do
+    "$frog" translate "$source.count" --to steps.fgram > "$source.steps"
+    sed -e 's/;$//' -e 's/ {$//' -e 's/} else$/else/' -e '/^[ ]*}$/d' "$source.count" > expected.steps
+    [[ $(cat "$source.steps") == "$(cat expected.steps)" ]]
+    "$frog" translate "$source.steps" --to count.fgram > restored.count
+    "$frog" translate restored.count --to steps.fgram > restored.steps
+    cmp "$source.steps" restored.steps
+    "$frog" lower "$source.count" > before.txt
+    "$frog" lower "$source.steps" > after.txt
+    cmp before.txt after.txt
+done
+sed 's/body:Step+ DEDENT/body:Step+/' steps.fgram > open.fgram
+refuse FLW1202 'example.count:4:1' example.count --to open.fgram
 for file in annotated.march annotated.count; do
     "$frog" lower "$file" > translated.txt
     cmp notes.txt translated.txt

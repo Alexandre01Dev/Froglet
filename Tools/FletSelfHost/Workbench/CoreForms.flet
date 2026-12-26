@@ -208,6 +208,8 @@ export class CoreForms {
             if (label == null) {
                 if (child.node != null) { return this.refuse((child.node as CstNode).span, "unlabelled rule in '${node.rule}'"); }
                 WorkbenchToken token = document.tokens[child.tokenIndex];
+                // An unlabelled layout marker carries no source text or argument.
+                if (token.kind == WorkbenchTokenKind.Indentation && !this.language.lowerings.containsKey(token.name)) { continue; }
                 if (token.kind != WorkbenchTokenKind.Declared ||
                     (this.language.tokensByName[token.name].literal == null && !this.language.asked.containsKey(token.text))) {
                     return this.refuse(token.span, "'${node.rule}' leaves a token without a core argument");

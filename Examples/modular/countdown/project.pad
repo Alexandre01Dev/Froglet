@@ -4,5 +4,6 @@ project countdown {
         count = "count.fgram"
         march = "march.fgram"
         pairs = "pairs.fgram"
+        steps = "steps.fgram"
     }
 }

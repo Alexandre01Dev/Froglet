@@ -1,0 +1,12 @@
+language steps {
+    indentation = spaces
+}
+extends "count.fgram"
+rules {
+    Let = "let" name:ID "=" value:Expr
+    Set = "set" name:ID "=" value:Expr
+    Add = "add" value:Expr "to" name:ID
+    Show = "show" value:Expr
+    While = "while" test:Expr INDENT body:Step+ DEDENT
+    If = "if" test:Expr INDENT yes:Step+ DEDENT ("else" INDENT no:Step+ DEDENT)?
+}
