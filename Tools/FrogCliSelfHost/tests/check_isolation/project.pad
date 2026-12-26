@@ -1,0 +1,12 @@
+project colours {
+    include std
+    extensions = ["froglet-package.json"]
+    features {
+        warm.kernel = [lowering-code]
+        cool.kernel = [lowering-code]
+    }
+    languages {
+        warm = "warm.fgram"
+        cool = "cool.fgram"
+    }
+}

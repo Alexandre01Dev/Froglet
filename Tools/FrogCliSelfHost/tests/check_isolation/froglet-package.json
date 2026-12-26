@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "colours",
+  "version": "1.0.0",
+  "features": [
+    { "name": "warm.kernel", "permissions": ["lowering-code"] },
+    { "name": "cool.kernel", "permissions": ["lowering-code"] }
+  ]
+}

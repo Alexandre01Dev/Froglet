@@ -1,0 +1,19 @@
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "combine" "red" "blue"
+    token NUMBER = /[0-9]+/
+}
+rules {
+    File = "combine" left:Value right:Value EOF
+    Value = colour:(Red / Blue)
+    Red = amount:NUMBER "red"
+    Blue = amount:NUMBER "blue"
+}
+checks {
+    type Value = same(colour)
+    type File = same(left, right)
+}
+lower {
+    Red = "{amount}"
+    Blue = "{amount}"
+}
