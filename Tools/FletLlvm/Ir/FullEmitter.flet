@@ -3194,6 +3194,14 @@ class FullWriter {
             }
             Int op = this.module.ops[ip];
             Int a = this.module.operands[ip];
+            if (op == 3 && depth == 0 && rel >= 4 && this.entries[rel] == 1 && this.module.ops[ip - 1] == 4 &&
+                    ip + 19 < end && iteration < 0 && view < 0 && facts != null) {
+                resume = this.bisect(ip, end);
+                if (resume > ip) {
+                    open = false;
+                    continue;
+                }
+            }
             if (iteration >= 0) {
                 if (ip >= this.module.operands[iteration + 12]) {
                     iteration = -1;
@@ -3441,6 +3449,187 @@ class FullWriter {
         this.extraGlobals.add("done:");
         this.extraGlobals.add("  ret i64 %end");
         this.extraGlobals.add("}");
+    }
+
+    /// The value just before a store, allowing an inert type test or copy.
+    fun beforeIntStore(store: Int): Int {
+        Int p = store - 1;
+        Int op = this.module.ops[p];
+        return if ((op == 13 || op == 15) && this.flagAt(p) == 1 && this.kindAt(p) == 2) p - 1 else p;
+    }
+
+    fun intLiteral(ip: Int, value: Int): Bool {
+        if (this.module.ops[ip] != 0) { return false; }
+        Constant c = this.module.constants[this.module.operands[ip]];
+        return c.kind == 3 && c.intValue == value;
+    }
+
+    /// Match a loop by its two transitions. No assumption about which way the
+    /// predicate goes, or even whether it is monotone. Return ip on any doubt.
+    fun bisect(ip: Int, end: Int): Int {
+        if (this.function < 0 || this.checks() || meetsOthers(this.module) || this.limitedBody) { return ip; }
+        Module m = this.module;
+        List<Int> ops = m.ops;
+        List<Int> a = m.operands;
+        Int upper = this.beforeIntStore(ip - 1);
+        if (upper < this.base + 2 || ops[upper] != 0 || ops[upper - 1] != 4) { return ip; }
+        Int lower = this.beforeIntStore(upper - 1);
+        if (lower < this.base || ops[lower] != 0) { return ip; }
+        Int lo = a[upper - 1];
+        Int hi = a[ip - 1];
+        Constant left = m.constants[a[lower]];
+        Constant right = m.constants[a[upper]];
+        if (lo == hi || left.kind != 3 || right.kind != 3 || left.intValue < 0 ||
+                right.intValue <= left.intValue) { return ip; }
+        Int span = right.intValue - left.intValue;
+        // lo < hi advances lo to mid + 1. lo + 1 < hi and hi - lo > 1 keep mid.
+        Bool advance = a[ip] == lo && ops[ip + 1] == 3 && a[ip + 1] == hi && ops[ip + 2] == 26;
+        if (!advance && (span < 2 || !((a[ip] == lo && this.intLiteral(ip + 1, 1) &&
+                ops[ip + 2] == 17 && ops[ip + 3] == 3 && a[ip + 3] == hi && ops[ip + 4] == 26) ||
+                (a[ip] == hi && ops[ip + 1] == 3 && a[ip + 1] == lo && ops[ip + 2] == 18 &&
+                this.intLiteral(ip + 3, 1) && ops[ip + 4] == 28)))) { return ip; }
+        Int test = ip + (if (advance) 3 else 5);
+        Int after = a[test];
+        if (ops[test] != 32 || this.flagAt(test) != 0 || after >= end || after < test + 16 ||
+                ops[after - 1] != 31 || a[after - 1] != ip) { return ip; }
+        // (lo + hi) / 2 has a representable sum when lo < hi <= 2^62.
+        // lo + (hi - lo) / 2 is safe over the whole non-negative domain.
+        Int p = test + 1;
+        if (ops[p] != 3 || a[p] != lo || ops[p + 1] != 3 || a[p + 1] != hi) { return ip; }
+        var store = p + 5;
+        if (ops[p + 2] == 17 && this.intLiteral(p + 3, 2) && ops[p + 4] == 20) {
+            if (right.intValue > 4611686018427387904) { return ip; }
+        } else if (ops[p + 2] == 3 && a[p + 2] == lo && ops[p + 3] == 18 &&
+                this.intLiteral(p + 4, 2) && ops[p + 5] == 20 && ops[p + 6] == 17) {
+            store += 2;
+        } else { return ip; }
+        if (ops[store] == 13 || ops[store] == 15) { store += 1; }
+        if (ops[store] != 4) { return ip; }
+        Int mid = a[store];
+        if (mid == lo || mid == hi) { return ip; }
+        for (k in [lo, hi, mid]) {
+            if (!this.isPlainLocal(k) || this.localCounted[k] != 0 || this.borrowedParam[k] ||
+                    !this.localBits[k] || this.placeType(k) != "i64") { return ip; }
+        }
+        // Work backwards through the two assignments and their join.
+        var branch = after - 1;
+        Bool lowerFirst = a[after - 2] == hi;
+        var otherwise = -1;
+        for (i in 0..2) {
+            Bool lowerArm = (i == 1) == lowerFirst;
+            if (branch < store + 6 || ops[branch - 1] != 4 || a[branch - 1] != (if (lowerArm) lo else hi)) { return ip; }
+            var value = this.beforeIntStore(branch - 1);
+            if (lowerArm && advance) {
+                if (ops[value] != 17 || !this.intLiteral(value - 1, 1)) { return ip; }
+                value -= 2;
+            }
+            if (ops[value] != 3 || a[value] != mid) { return ip; }
+            branch = value - 1;
+            if (i == 0) {
+                otherwise = value;
+                if (ops[branch] != 31 || a[branch] != after - 1) { return ip; }
+            }
+        }
+        if (branch < store + 4 || ops[branch] != 32 || a[branch] != otherwise || this.flagAt(branch) != 0 ||
+                ops[branch - 1] < 24 || ops[branch - 1] > 29) { return ip; }
+        // The only jumps in are the back edge, the false arm and the join.
+        for (q in lower..after) {
+            Int op = ops[q];
+            if (!this.runs(q) || m.given.containsKey(q) || (q != lower &&
+                    this.entries[q - this.base] != (if (q == ip || q == otherwise || q == after - 1) 1 else 0))) { return ip; }
+            if ((op == 13 || op == 15) && this.flagAt(q) != 1) { return ip; }
+            if (op == 3 && !this.isPlainLocal(a[q])) { return ip; }
+            if (op == 0 && m.constants[a[q]].kind != 3) { return ip; }
+            if (op < 24 && this.kindAt(q) != 2) { return ip; }
+            if (q > store && q < branch - 1 && op != 0 && op != 3 && (op < 17 || op > 21)) { return ip; }
+        }
+        // The interval has span + 1 candidates with advance, span otherwise.
+        // Only a power of two halves exactly on BOTH edges, down to one.
+        Bool full = advance && span == 9223372036854775807;
+        var count = if (full) 1 else if (advance) span + 1 else span;
+        var turns = if (full) 63 else 0;
+        while (count % 2 == 0) {
+            count = count / 2;
+            turns += 1;
+        }
+        this.emitBisect(lo, hi, mid, store + 1, branch, after, advance, lowerFirst,
+            right.intValue, if (count == 1) turns else 0);
+        return after;
+    }
+
+    fun emitBisect(lo: Int, hi: Int, mid: Int, first: Int, branch: Int, after: Int, advance: Bool, lowerFirst: Bool, bound: Int, turns: Int) {
+        String entry = this.block;
+        String loop = this.freshLabel("bisect");
+        String latch = this.freshLabel("narrow");
+        this.line("br label %${loop}");
+        this.label(loop);
+        String next = this.fresh();
+        if (turns > 0) {
+            String left = this.op("phi i64 [ ${turns}, %${entry} ], [ ${next}, %${latch} ]");
+            this.line("${next} = sub nuw i64 ${left}, 1");
+        }
+        String x = this.loadLocal(lo, 2).bits;
+        var y = "";
+        var gap = "";
+        var middle = "";
+        if (turns > 0) {
+            String half = this.op("shl nuw i64 1, ${next}");
+            gap = if (advance) this.op("sub nuw i64 ${half}, 1") else half;
+            middle = this.op("add nuw nsw i64 ${x}, ${gap}");
+        } else {
+            y = this.loadLocal(hi, 2).bits;
+            String span = this.op("sub nuw i64 ${y}, ${x}");
+            middle = this.op("add nuw nsw i64 ${x}, ${this.op("lshr i64 ${span}, 1")}");
+        }
+        this.setLocal(mid, this.intEntry(middle));
+        String test = this.bisectPredicate(first, branch, mid, bound);
+        String raised = if (advance) this.op("add nuw nsw i64 ${middle}, 1") else middle;
+        String low = this.op("select i1 ${test}, i64 ${if (lowerFirst) raised else x}, i64 ${if (lowerFirst) x else raised}");
+        // The new distance is independent of the predicate for exact halves.
+        String high = if (turns > 0) this.op("add nuw nsw i64 ${low}, ${gap}")
+            else this.op("select i1 ${test}, i64 ${if (lowerFirst) y else middle}, i64 ${if (lowerFirst) middle else y}");
+        this.setLocal(lo, this.intEntry(low));
+        this.setLocal(hi, this.intEntry(high));
+        this.line("br label %${latch}");
+        this.label(latch);
+        String more = if (turns > 0) this.op("icmp ne i64 ${next}, 0")
+            else this.op("icmp ult i64 ${if (advance) low else this.op("add nuw i64 ${low}, 1")}, ${high}");
+        this.line("br i1 ${more}, label %${loop}, label %${this.labelOf(after)}");
+    }
+
+    /// Upper bounds for non-negative operands, -1 if unknown. Unproved
+    /// operations use the regular checked emitter at the original instruction.
+    fun bisectPredicate(first: Int, branch: Int, mid: Int, bound: Int): String {
+        List<Int> limits = [];
+        for (p in first..branch) {
+            this.current = p;
+            this.filledNow = this.filled[p - this.base];
+            Int op = this.module.ops[p];
+            Int a = this.module.operands[p];
+            if (op == 0 || op == 3) {
+                limits.add(if (op == 0) this.module.constants[a].intValue else if (a == mid) bound - 1 else -1);
+            } else if (op >= 17 && op <= 21) {
+                Int b = limits[limits.length - 1];
+                limits.removeAt(limits.length - 1);
+                Int x = limits[limits.length - 1];
+                var limit = -1;
+                if (x >= 0 && b >= 0) {
+                    if (op == 17 && x <= 9223372036854775807 - b) { limit = x + b; }
+                    if (op == 19 && (b == 0 || x <= 9223372036854775807 / b)) { limit = x * b; }
+                }
+                limits[limits.length - 1] = limit;
+                if (limit >= 0) {
+                    String code = if (op == 17) "add" else "mul";
+                    String bits = this.op("${code} nuw nsw i64 ${this.entryAt(1).bits}, ${this.entryAt(0).bits}");
+                    this.finish(2, this.intEntry(bits));
+                    continue;
+                }
+            }
+            this.emitInstruction(p, op, a, this.module.operands2[p]);
+        }
+        String truth = this.truthOf(this.entryAt(0));
+        this.drop(1);
+        return truth;
     }
 
     fun needsAllocations(): String {
