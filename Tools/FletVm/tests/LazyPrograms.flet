@@ -1,0 +1,175 @@
+// LazyPrograms.sh runs this beside the VM sources, without the standalone native tiers.
+import Bytecode.BytecodeModule.{BytecodeModule, FletSourceText};
+import Bytecode.FletFunction.{FletFunction};
+import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult, FletDebugHook, FletCallRedirect};
+import Runtime.TypedProgram.{TypedProgram, compileTypedProgram};
+import Runtime.Values.{FletRuntimeError, FletClosure};
+import StandardLibrary.StandardFletModule.{StandardFletModule};
+include std.cli as cli;
+
+// Call answer(), store the result, halt. The body computes 40 + 2 or 40 / 0.
+// The unused second function contains FastProgram's list-filling loop (37).
+fun machine(divide: Bool = false, missing: Bool = false): FletVirtualMachine {
+    List<Int> ops = [33, 2, 58, 0, 0, if (divide) 20 else 17, 56,
+        3, 3, 26, 32, 3, 3, 9, 0, 12, 3, 3, 17, 15, 4, 31, 0, 56];
+    List<Int> args = [0, 0, 0, 0, if (divide) 2 else 1, 0, 0,
+        0, 1, 0, 22, 2, 0, 0, 0, 0, 0, 3, 0, 0, 0, 7, 0, 0];
+    List<Int> zeros = [];
+    List<Int> starts = [];
+    for (i in 0..ops.length) { zeros.add(0); starts.add(i); }
+    List<FletFunction> functions = [FletFunction("answer", 3, [], 0, "Int", "Int", [], []),
+        FletFunction("fill", 7, [], 4, "Int", "Int", [], [])];
+    BytecodeModule module = BytecodeModule([FletSourceText("call, store, halt; answer; fill", "test.flet")],
+        [40, 2, 0], ops, args, zeros, zeros, starts, zeros, ["result"], [], functions, [], [], [], [], [], []);
+    if (missing) { module.nativeNames.add("std.Worker"); module.nativeIsGlobal.add(true); }
+    FletVirtualMachine vm = FletVirtualMachine(module, StandardFletModule());
+    vm.slowOpCounts.resize(82, 0);
+    return vm;
+}
+
+class Hook : FletDebugHook {
+    var steps: List<String> = [];
+    var errors: Int = 0;
+    var detach: Bool = false;
+    var stop: Bool = false;
+
+    fun beforeInstruction(vm: FletVirtualMachine, instruction: Int, depth: Int): Bool {
+        this.steps.add(str(instruction));
+        assert(vm.executedInstructionCount == this.steps.length);
+        assert(depth == (if (instruction >= 3) 1 else 0));
+        if (this.detach) { vm.debugHook = null; }
+        return !this.stop;
+    }
+
+    fun atError(vm: FletVirtualMachine, error: FletRuntimeError, value: Any?, isCaught: Bool): Bool {
+        this.errors += 1;
+        assert(error.code == "FLET2002" && !isCaught);
+        return true;
+    }
+
+    fun whileWaiting(): Bool { return true; }
+}
+
+class Redirect : FletCallRedirect {
+    fun tryCall(vm: FletVirtualMachine, functionId: Int, basePointer: Int, argumentCount: Int): Bool {
+        vm.push(99);
+        return true;
+    }
+}
+
+fun checkCold(vm: FletVirtualMachine, eager: Bool) {
+    Int size = if (eager) vm.module.ops.length else 0;
+    assert(vm.fastOp.length == size && vm.fastMisses.length == size);
+    assert(vm.fastNext.length == size && vm.leafKind.length == (if (eager) 2 else 0));
+    assert(vm.typedProgram.entry.length == size && vm.typedProgram.misses.length == size);
+    assert((vm.typedProgram.code.length > 0) == eager);
+    assert(vm.typedEntries == 0 && vm.fastEntries == 0);
+}
+
+fun checkError(run: FletExecutionResult, code: String, count: Int, at: Int) {
+    assert(!run.isSuccess && run.executedInstructionCount == count);
+    FletRuntimeError err = run.error as FletRuntimeError;
+    assert(err.code == code && err.filePath == "test.flet" && err.spanStart == at);
+    print(code, err.message, err.filePath, err.spanStart, count);
+}
+
+fun checkRun(vm: FletVirtualMachine, run: FletExecutionResult, count: Int, typed: Int, fast: Int = 0) {
+    assert(run.isSuccess && vm.globals[0] == 42);
+    assert(run.executedInstructionCount == count && vm.typedEntries == typed && vm.fastEntries == fast);
+    print(run.executedInstructionCount, vm.typedEntries, vm.fastEntries, vm.slowOpCounts[0], vm.slowOpCounts[56]);
+}
+
+fun onWorker(budget: Int): Int {
+    FletVirtualMachine vm = machine();
+    vm.slowOpCounts.clear();
+    assert(vm.executeWithBudget(budget).isSuccess && vm.globals[0] == 42);
+    assert(vm.typedEntries == 0 && vm.fastEntries == 0);
+    return vm.fastOp.length;
+}
+
+fun checkPrograms(eager: Bool) {
+    FletVirtualMachine vm = machine();
+    checkCold(vm, eager);
+    checkError(vm.executeWithBudget(0), "FLET5001", 1, 0);
+    checkError(vm.executeWithBudget(3), "FLET5001", 4, 5);
+    checkRun(vm, vm.executeWithBudget(7), 7, 0);
+    checkError(vm.executeFunction(0), "FLET5001", 8, 3);
+    checkCold(vm, eager);
+    checkRun(vm, vm.execute(), 3, 1);
+    assert(vm.typedProgram.covered[7] == 0 && vm.fastOp[7] == 37);
+    var typed = vm.typedProgram;
+    var fast = vm.fastOp;
+    vm.fastMisses[7] = 9;
+    vm.typedProgram.misses[7] = 3;
+    checkRun(vm, vm.executeWithBudget(7), 7, 1);
+    checkRun(vm, vm.execute(), 3, 2);
+    assert(vm.typedProgram == typed && vm.fastOp == fast);
+    assert(vm.fastOp.length == vm.module.ops.length && vm.typedProgram.entry.length == vm.module.ops.length);
+    assert(vm.fastMisses[7] == 9 && vm.typedProgram.misses[7] == 3);
+    assert(vm.slowOpCounts[0] == 7 && vm.slowOpCounts[56] == 2);
+
+    FletVirtualMachine debug = machine();
+    Hook hook = Hook();
+    debug.debugHook = hook;
+    checkRun(debug, debug.execute(), 7, 0);
+    assert(hook.steps.join(",") == "0,3,4,5,6,1,2");
+    checkCold(debug, eager);
+    debug.debugHook = null;
+    assert(debug.executeFunction(0).value == 42 && debug.typedEntries > 0);
+
+    FletVirtualMachine detached = machine();
+    Hook once = Hook();
+    once.detach = true;
+    detached.debugHook = once;
+    checkRun(detached, detached.execute(), 3, 1);
+    assert(once.steps.length == 1);
+
+    FletVirtualMachine stopped = machine();
+    Hook stop = Hook();
+    stop.stop = true;
+    stopped.debugHook = stop;
+    checkError(stopped.executeWithBudget(0), "FLETVM90", 1, 0);
+    checkCold(stopped, eager);
+    FletVirtualMachine refused = machine(false, true);
+    assert(refused.loadError != null);
+    checkError(refused.execute(), "FLETVM02", 0, 0);
+    checkCold(refused, eager);
+
+    FletVirtualMachine failed = machine(true);
+    Hook listener = Hook();
+    failed.debugHook = listener;
+    checkError(failed.execute(), "FLET2002", 4, 5);
+    assert(listener.errors == 1);
+    checkCold(failed, eager);
+    failed.debugHook = null;
+    checkError(failed.execute(), "FLET2002", 2, 5);
+
+    FletVirtualMachine fastOnly = machine();
+    fastOnly.typedEnabled = false;
+    assert(fastOnly.invokeClosure(FletClosure(0, [], 0), []).value == 42);
+    assert(fastOnly.typedEntries == 0 && fastOnly.fastEntries > 0);
+    fastOnly.typedEnabled = true;
+    checkRun(fastOnly, fastOnly.execute(), 3, 1, 2);
+
+    // Driver.applyTypedSetting for FLETVM_TYPED=2, before the first run.
+    FletVirtualMachine all = machine();
+    all.typedProgram = compileTypedProgram(all.module, all.constKinds, all.constSimpleType, all.constMemberKind, all.fastOp, false);
+    checkRun(all, all.executeWithBudget(7), 7, 0);
+    checkCold(all, eager);
+    checkRun(all, all.execute(), 3, 1);
+    assert(all.typedProgram.covered[7] == 1 && all.typedProgram.entry[7] == -1);
+
+    FletVirtualMachine redirected = machine();
+    redirected.funcFastFlags[0] = 0;
+    redirected.funcPlanCalls[0] = 0;
+    redirected.callRedirect = Redirect();
+    assert(redirected.execute().isSuccess && redirected.globals[0] == 99);
+    assert(redirected.typedProgram.translatedFunctions == 1 && redirected.typedEntries == 0);
+    var bounded = Worker.spawn(onWorker, 7);
+    var unlimited = Worker.spawn(onWorker, -1);
+    assert(bounded.joinBlocking() == (if (eager) vm.module.ops.length else 0));
+    assert(unlimited.joinBlocking() == vm.module.ops.length);
+    print("VM parity passed");
+}
+
+checkPrograms(cli.args()[0] == "eager");

@@ -55,6 +55,8 @@ import Bytecode.FletEnum.{FletEnumDefinition, FletEnumVariantDefinition};
 // (locals, deepest stack and one) and in e the callee's entry pc, or -1.
 
 export class TypedProgram {
+    /// Driver can request translation of even the fast functions before the machine has decoded its loops.
+    var leaveFastFunctions: Bool = true;
     var op: List<Int> = [];
     var a: List<Int> = [];
     var b: List<Int> = [];
@@ -357,8 +359,13 @@ fun keepsFunctionFast(fop: Int): Bool {
 /// Translates every function whose code it can follow (reachable code with one stack depth per instruction, no
 /// CallExtern) into register code; the others keep running in the slow loop. A local a closure captures is read and
 /// written through its cell (CELL_LOAD, CELL_STORE), never as an operand.
-export fun compileTypedProgram(module: BytecodeModule, constKinds: List<Int>, constSimpleType: List<Int>, constMemberKind: List<Int>, fastOps: List<Int>, leaveFastFunctions: Bool): TypedProgram {
-    TypedProgram program = TypedProgram();
+export fun compileTypedProgram(module: BytecodeModule, constKinds: List<Int>, constSimpleType: List<Int>, constMemberKind: List<Int>, fastOps: List<Int>, leaveFastFunctions: Bool, into: TypedProgram? = null): TypedProgram {
+    TypedProgram program = into ?? TypedProgram();
+    program.leaveFastFunctions = leaveFastFunctions;
+    // FLETVM_TYPED=2 still needs the loop superinstructions. Keep the request until fastOps is ready.
+    if (!leaveFastFunctions && fastOps.length == 0 && module.ops.length > 0) {
+        return program;
+    }
     List<Int> ops = module.ops;
     List<Int> operands = module.operands;
     List<Int> operands2 = module.operands2;

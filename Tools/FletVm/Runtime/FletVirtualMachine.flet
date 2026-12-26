@@ -436,19 +436,20 @@ export class FletVirtualMachine {
     /// The error the hook last heard of, so that one error crossing nested executions is told once.
     var debuggedError: FletRuntimeError? = null;
     var inSettle: Bool = false;
-    var fastOp: List<Int> = [];
-    var fastA: List<Int> = [];
-    var fastB: List<Int> = [];
-    var fastC: List<Int> = [];
-    var fastD: List<Int> = [];
-    var fastE: List<Int> = [];
-    var fastNext: List<Int> = [];
-    var leafKind: List<Int> = [];
-    var leafSlotA: List<Int> = [];
-    var leafSlotB: List<Int> = [];
-    var leafConstHi: List<Int> = [];
-    var leafConstLo: List<Int> = [];
-    var leafClassId: List<Int> = [];
+    var fastProgram: FastProgram;
+    var fastOp: List<Int>;
+    var fastA: List<Int>;
+    var fastB: List<Int>;
+    var fastC: List<Int>;
+    var fastD: List<Int>;
+    var fastE: List<Int>;
+    var fastNext: List<Int>;
+    var leafKind: List<Int>;
+    var leafSlotA: List<Int>;
+    var leafSlotB: List<Int>;
+    var leafConstHi: List<Int>;
+    var leafConstLo: List<Int>;
+    var leafClassId: List<Int>;
     var smallIntStrings: List<String> = [];
     /// Per instruction: how many times in a row executeFast was entered there and gave it back at once (a guard of
     /// its superinstruction failed: a Float where it handles Ints, a cell, a call it does not make). Past
@@ -710,12 +711,10 @@ export class FletVirtualMachine {
             this.smallIntStrings.add("${i}");
         }
         this.intHashSuffix = intHashSuffixOf();
-        FastProgram fastProg = compileFastProgram(module, this.constKinds, this.constInts, this.constMemberKind, this.constSimpleType, this.strNativeIndex);
-        this.typedProgram = compileTypedProgram(module, this.constKinds, this.constSimpleType, this.constMemberKind, fastProg.ops, true);
+        FastProgram fastProg = FastProgram();
+        this.fastProgram = fastProg;
+        this.typedProgram = TypedProgram();
         this.fastOp = fastProg.ops;
-        for (i in 0..fastProg.ops.length) {
-            this.fastMisses.add(0);
-        }
         this.fastA = fastProg.a;
         this.fastB = fastProg.b;
         this.fastC = fastProg.c;
@@ -728,6 +727,16 @@ export class FletVirtualMachine {
         this.leafConstHi = fastProg.leafConstHi;
         this.leafConstLo = fastProg.leafConstLo;
         this.leafClassId = fastProg.leafClassId;
+    }
+
+    /// Fill the tables in place: a debugger can detach while executeInstructions already holds their lists.
+    fun ensurePrograms() {
+        if (this.fastOp.length > 0 || this.module.ops.length == 0) { return; }
+        compileFastProgram(this.module, this.constKinds, this.constInts, this.constMemberKind, this.constSimpleType, this.strNativeIndex, this.fastProgram);
+        compileTypedProgram(this.module, this.constKinds, this.constSimpleType, this.constMemberKind, this.fastOp, this.typedProgram.leaveFastFunctions, this.typedProgram);
+        for (i in 0..this.fastOp.length) {
+            this.fastMisses.add(0);
+        }
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -4353,6 +4362,8 @@ export class FletVirtualMachine {
         var typedFail = false;
 
         Int budget = this.instructionBudget;
+        // An unrestricted run reports the translated functions even when it only runs top-level code.
+        if (budget < 0 && this.debugHook == null) { this.ensurePrograms(); }
         Int strNativeIdx = this.strNativeIndex;
         var executed = this.executedInstructionCount;
         var sp = this.stackPointer;
@@ -4389,6 +4400,7 @@ export class FletVirtualMachine {
         var tryFast = true;
         while (ip < count) {
             if (tryFast && budget < 0 && this.frameCount > 0 && !(countOps && this.debugHook != null)) {
+                if (countOps && fastOp.length == 0) { this.ensurePrograms(); }
                 this.stackPointer = sp;
                 Int fastStart = ip;
                 if (typedOn && typedEntry[ip] >= 0) {
