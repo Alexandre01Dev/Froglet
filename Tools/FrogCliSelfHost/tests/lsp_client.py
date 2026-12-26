@@ -601,6 +601,7 @@ def run_checks(frog, repo, work):
     check_language_selectors(c, frog, work)
     check_grammar_navigation(c, frog, work)
     check_token_conditions(c, frog, work)
+    check_grammar_checks(c, frog, work)
     check_unfinished(c, frog, work)
     check_named(c, frog, work)
     check_every_rename(c, frog, work)
@@ -2104,6 +2105,68 @@ rules {
         h = program.hover(name, needle, delta=1)
         c.check("hover on a token condition: " + needle, expected in h, h)
     program.client.stop()
+
+
+def check_grammar_checks(c, frog, work):
+    """Flint checks through an open source document and an unfinished grammar."""
+    units = pathlib.Path(__file__).resolve().parents[3] / "Examples/modular/units"
+    name = "units.fgram"
+    grammar = (units / name).read_text().replace("tokens {", "tokens {\n    skip NOTE = /#[^#]*#/")
+    grammar = grammar.replace("checks {", "checks {\n    count File.lines at most 2")
+    source = "main.units"
+    good = (units / source).read_text()
+    program = Program(frog, work, "grammar-checks", {
+        "project.pad": (units / "project.pad").read_text(), name: grammar, source: good})
+    try:
+        for path in (name, source):
+            errors = program.errors(path, program.open(path))
+            c.check("checks: clean " + path, errors == [], errors)
+        bad = "show 12s + 3s\r\nwalk 2m + 3m + #🐸# 15s\r\nshow 1s\r\n"
+        found = program.client.diagnostics(program.uri(source), program.edit(source, bad), 60)
+        spans = {d["code"]: (d["range"], d["severity"]) for d in found or []}
+        c.check("checks: the mismatched unit and the extra instruction, in UTF-16", len(found or []) == 2 and spans == {
+            "FLINT1009": ({"start": {"line": 1, "character": 20}, "end": {"line": 1, "character": 23}}, 1),
+            "FLINT1008": ({"start": {"line": 2, "character": 0}, "end": {"line": 2, "character": 7}}, 1)}, found)
+        changed = program.shown(source, program.edit(source, "walk 3s + 4s"))
+        c.check("checks: the custom message covers the whole sum",
+                changed == [("FLINT1009", 1, "3s + 4s", "Walk expects a distance in metres.")], changed)
+        errors = program.errors(source, program.edit(source, good))
+        c.check("checks: editing the source clears both errors", errors == [], errors)
+        shown = program.shown(name, program.edit(name, grammar.replace("Walk.total", "Walk.typo")))
+        c.check("checks: only the unknown label is underlined", shown is not None and
+                [(d[0], d[2]) for d in shown] == [("FLW1000", "typo")], shown)
+        errors = program.errors(name, program.edit(name, grammar))
+        c.check("checks: restoring the label clears the grammar error", errors == [], errors)
+        for needle, delta, expected in [
+                ("checks {", 1, "FLINT1008"), ("count File.lines", 1, "direct children"),
+                ("at most", 1, "minimum"), ("most 2", 1, "first extra child"),
+                ("type Metres", 1, "local to this grammar"), ("same(left", 1, "FLINT1009"),
+                ("Walk.total", 6, "total:Sum"), ("is Length", 1, "every match"), ("is Length", 4, "Metres")]:
+            h = program.hover(name, needle, delta=delta)
+            c.check("checks: hover " + needle, expected in h, h)
+        for needle, typed, wanted, unwanted in [
+                ("}\n", "ch|", {"checks"}, {"require"}),
+                ("checks {", "\n    |", {"count", "type", "forbid", "require"}, {"token", "each"}),
+                ("checks {", " require |", {"Walk", "Quantity"}, {"NUMBER", "same"}),
+                ("checks {", " count File.|", {"lines"}, {"total"}),
+                ("checks {", " count File.lines |", {"at"}, {"is"}),
+                ("checks {", " count File.lines at |", {"least", "most"}, {"at"}),
+                ("checks {", " count File.lines at le|", {"least"}, {"at", "is"}),
+                ("checks {", " require Walk |", {"starts", "ends"}, {"is"}),
+                ("checks {", " require Walk starts |", {"with"}, {"at"}),
+                ("checks {", " require Walk ends with |", {"Quantity"}, {"with"}),
+                ("checks {", " forbid Walk.to|", {"total"}, {"lines"}),
+                ("checks {", " require Walk.total |", {"is"}, {"at"}),
+                ("checks {", " require Walk.total is |", {"Length", "Time"}, {"same", "File"}),
+                ("checks {", " type Quantity = |", {"same", "Length"}, {"count", "require"}),
+                ("checks {", " type Quantity = same(|", {"value"}, {"total"}),
+                ("checks {", ' type Sum "+" = same(left, |', {"right"}, {"left", "value"}),
+                ("checks {", ' forbid Walk "say |"', set(), {"type", "Walk"}),
+                ("checks {", " // |", set(), {"count", "type"})]:
+            items = set(labels(program.offered(name, needle, typed)))
+            c.check("checks: completion " + typed, wanted <= items and not unwanted & items, sorted(items))
+    finally:
+        program.client.stop()
 
 
 def check_grammar_files(c, program):

@@ -372,6 +372,14 @@ fun explainForeignDiagnostic(c: String): String? {
 
 export fun explainDiagnostic(code: String): String? {
     String c = code.trim().toUpper();
+    if (c == "FLINT1008") {
+        return "FLINT1008: A source form breaks a shape rule in the language's .fgram checks block.\n" +
+            "Check `count`, `require` and `forbid` for the highlighted form. Add a missing child to its parent, remove a forbidden or extra child, or correct the first or last child. For example, `count Scene.lines at most 2` points to the third matching child.";
+    }
+    if (c == "FLINT1009") {
+        return "FLINT1009: A value has a missing or incompatible type in the language's .fgram checks block.\n" +
+            "Use the type required by `is` or match the first operand's type for `same(left, right)`. For example, add `2m + 3m` instead of `2m + 3s`. If the type is missing, check the matched rule's `type` declaration. These types are checked before lowering to Froglet.";
+    }
     String? foreign = explainForeignDiagnostic(c);
     if (foreign != null) {
         return foreign;
