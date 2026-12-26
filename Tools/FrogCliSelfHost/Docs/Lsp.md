@@ -129,6 +129,12 @@ including from a source keyword when its rule calls the matching alias.
 An invalid answer or a revoked grant removes all aliases immediately and
 reports the problem in both the grammar and its source files.
 
+For a `builder1` operation, the grammar and a matching source keyword
+show the verified function type. Go to Definition opens `extend` in the
+Froglet kernel, or the start of the original project-language module when
+its generated positions have no source mapping. An invalid definition
+removes the entire answer, including any aliases, until the error is fixed.
+
 In a `.fgram`:
 
 - every mistake shows at its place, though the compiler stops at the first; so does a template that does not write Froglet, a

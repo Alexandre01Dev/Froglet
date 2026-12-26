@@ -3,6 +3,8 @@
 // the frog that has one gives a runner (Tools/FrogCliSelfHost/src/Cli/PackageCodeMachine.flet); without one, such a
 // syntax is FLET1750.
 
+import Workbench.Declaration.{OperationDeclaration};
+
 export class PackageCodeCall {
     /// The package's folder, and the module and function its manifest names.
     var folder: String = "";
@@ -25,6 +27,8 @@ export fun allowsLoweringCode(permissions: Int): Bool {
 
 export class PackageCodeAnswer {
     var output: String = "";
+    /// Only the trusted host constructs operations, after verifying the VM result.
+    var built: Map<Int, OperationDeclaration>? = null;
     /// Why there is no output, or "".
     var problem: String = "";
 }

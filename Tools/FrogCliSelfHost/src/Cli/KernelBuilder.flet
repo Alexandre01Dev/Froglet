@@ -1,0 +1,99 @@
+// Kernel VM results describe bounded calls to the public Builder. No extension
+// string is parsed as Froglet or passed to the bytecode reader.
+import Extensions.PackageCode.{PackageCodeAnswer};
+import Host.Numbers.{tryParseInt};
+import Kernel.Builder.{Builder, Label, Local};
+import Lexing.Lexer.{Lexer};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Text.SourceText.{SourceText};
+import Workbench.Declaration.{OperationDeclaration, OperationParameter, Template, TextPart, SplicePart};
+import Workbench.FgramSource.{FgramSource};
+import Workbench.TextTools.{isPlainName, splitAt};
+
+/// Read a canonical signed decimal. The Builder also checks its 32-bit range.
+fun literal(text: String): Int {
+    Bool negative = text.startsWith("-");
+    Int? magnitude = tryParseInt(if (negative) text.substring(1) else text);
+    if (magnitude == null) { throw Error("BuilderArgument", "Invalid integer."); }
+    Int value = if (negative) 0 - magnitude else magnitude;
+    if (str(value) != text) { throw Error("BuilderArgument", "Invalid integer."); }
+    return value;
+}
+
+fun operation(id: String, name: String, spec: String, source: FgramSource, at: Int): OperationDeclaration {
+    List<String> words = splitAt(spec, 32);
+    if (words.length < 3 || words.length > 66 || (words[1] != "Int" && words[1] != "Bool")) {
+        throw Error("BuilderLimit", "Expected builder1 Int or Bool and 1 to 64 steps.");
+    }
+    Builder b = Builder(1, words[1]);
+    Map<String, Label> labels = {};
+    Map<String, Local> slots = {};
+    for (word in words[2:]) {
+        if (word == "input") { b.input(); }
+        else if (word == "add") { b.add(); }
+        else if (word == "less") { b.less(); }
+        else if (word == "true" || word == "false") { b.boolean(word == "true"); }
+        else if (word == "return") { b.ret(); }
+        else if (word == "try") { b.beginTry(); }
+        else if (word == "catch") { b.beginCatch(); }
+        else if (word == "end") { b.endTry(); }
+        else if (word == "throw") { b.throwError(); }
+        else {
+            List<String> pair = splitAt(word, 58);
+            if (pair.length != 2) { throw Error("BuilderStep", "Expected a builder step."); }
+            String op = pair[0];
+            String key = pair[1];
+            if (op == "int") { b.integer(literal(key)); continue; }
+            if (!isPlainName(key)) { throw Error("BuilderArgument", "Expected a local or label name."); }
+            if (op == "jump" || op == "branch" || op == "mark") {
+                if (!labels.containsKey(key)) { labels[key] = b.label(); }
+                if (op == "jump") { b.jump(labels[key]); }
+                else if (op == "branch") { b.jumpIfFalse(labels[key]); }
+                else { b.mark(labels[key]); }
+            } else if (op == "Int" || op == "Bool") {
+                if (slots.containsKey(key)) { throw Error("BuilderLocal", "Duplicate local."); }
+                slots[key] = b.local(op);
+            } else if (op == "load" || op == "store") {
+                if (!slots.containsKey(key)) { throw Error("BuilderLocal", "Unknown local."); }
+                if (op == "load") { b.load(slots[key]); } else { b.store(slots[key]); }
+            } else { throw Error("BuilderStep", "Unknown builder step."); }
+        }
+    }
+    // The argument is evaluated once, outside the generated function's scope.
+    String expression = b.expression();
+    Template body = Template(name, [TextPart(expression + "("), SplicePart(["value"], [], null), TextPart(")")]);
+    body.source = source;
+    body.at = at;
+    OperationDeclaration made = OperationDeclaration(id, name, body, source, at);
+    made.builderResult = words[1];
+    made.parameters.add(OperationParameter("value", "Expression", at));
+    made.result = "Expression";
+    return made;
+}
+
+export fun buildKernelOperations(answer: PackageCodeAnswer, id: String, path: String, code: SourceText) {
+    List<String> lines = splitAt(answer.output, 10);
+    if (lines.length > 16) { answer.problem = "extend permits at most 16 aliases or operations"; return; }
+    // A project-language entry is lowered text. Point to the original file,
+    // never to an offset in its synthetic Froglet.
+    Bool direct = path.endsWith(".flet");
+    FgramSource source = FgramSource(path, false, if (direct) code.toString() else "");
+    Int at = 0;
+    if (direct) {
+        for (token in Lexer(code).lexAll()) {
+            if (token.text == "extend") { at = token.position; break; }
+        }
+    }
+    Map<Int, OperationDeclaration> verified = {};
+    for (i in 0..lines.length) {
+        List<String> pair = splitAt(lines[i], 61);
+        if (pair.length != 2 || !pair[1].startsWith("builder1 ") || !isPlainName(pair[0])) { continue; }
+        try {
+            verified[i] = operation(id, pair[0], pair[1], source, at);
+        } catch (error: Error) {
+            answer.problem = "${id}.${pair[0]}: ${error.code}: ${error.message}";
+            return;
+        }
+    }
+    answer.built = verified;
+}

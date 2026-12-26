@@ -1,0 +1,6 @@
+project score {
+    include std
+    extensions = ["froglet-package.json"]
+    features { score.kernel = [lowering-code] }
+    languages { score = "score.fgram" }
+}

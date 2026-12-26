@@ -186,6 +186,16 @@ Use `functionsWithHandlers()` for a fresh verified snapshot with both
 gives `[start, catchAt)` and `[catchAt, after)` in step indices.
 `start` is the `try` instruction. Normal completion skips the catch.
 
+## Define a local operation
+
+`b.expression()` verifies a single-function unit and returns a closed anonymous
+function. Units with helpers require `b.source()` or the bytecode adapter.
+The [score example](../../kernel-builder/README.md) shows how a restricted
+extension can request an operation with `bonus=builder1 Int input int:2 add return`.
+The compiler constructs the Builder itself, verifies it, and applies the
+function to the argument in the generated program. `extend` cannot pass in
+function text, import Builder code or run that function in the compiler.
+
 ## Emit bytecode directly
 
 The optional [compiler adapter](../../../../Tools/FletSelfHost/Kernel/GraphBytecode.flet)

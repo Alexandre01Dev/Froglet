@@ -11,7 +11,8 @@ trap 'rm -rf "$work"' EXIT
 cli=Tools/FrogCliSelfHost
 pieces=Tools/FletSelfHost/Bundled/froglet.grammar
 for path in "$cli"/{assemble.sh,assemble.ps1,src} Tools/FletSelfHost/{Host,Workbench/ShippedPieces.flet,Bundled/interop.typescript} \
-    "$pieces" Tools/Ccmel/src Tools/FletJvm/Jvm Tools/FletLlvm/{Bytecode,Ir,runtime} \
+    "$pieces" Tools/FletSelfHost/Kernel Examples/modular/kernels/froglet.kernel/builder.flet \
+    Tools/Ccmel/src Tools/FletJvm/Jvm Tools/FletLlvm/{Bytecode,Ir,runtime} \
     Tools/FletVm/{Bytecode,Runtime,Debugging,Host,StandardLibrary} Froglet/Native; do
     mkdir -p "$work/${path%/*}"
     cp -R "$root/$path" "$work/$path"
@@ -24,11 +25,13 @@ printf '\357\273\277%s\r\n\r\n%s' "$line" 'end' > "$work/$pieces/$fixture"
 : > "$work/$pieces/empty.fgram"
 printf 'ignored\n' > "$work/$pieces/ignored.txt"
 bash "$work/$cli/assemble.sh" "$work/src"
+cmp "$root/Examples/modular/kernels/froglet.kernel/builder.flet" "$work/src/Kernel/Builder.flet"
 module=Workbench/ShippedPieces.flet
 if grep -q $'\r' "$work/src/$module"; then echo "Unexpected CR in $module" >&2; exit 1; fi
 if ps=$(command -v pwsh || command -v powershell); then
     "$ps" -NoProfile -NonInteractive -File "$work/$cli/assemble.ps1"
     cmp "$work/src/$module" "$work/$cli/build/src/$module"
+    cmp "$work/src/Kernel/Builder.flet" "$work/$cli/build/src/Kernel/Builder.flet"
 else
     echo "SKIP assemble.ps1: PowerShell is not installed"
 fi

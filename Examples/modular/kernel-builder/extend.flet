@@ -1,0 +1,4 @@
+/// Add two points below the threshold and leave other scores unchanged.
+export fun extend(language: String, version: String): String {
+    return "bonus=builder1 Int input int:50 less branch:keep input int:2 add return mark:keep input return";
+}

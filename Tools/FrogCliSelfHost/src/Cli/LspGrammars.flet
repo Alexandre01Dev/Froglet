@@ -105,6 +105,9 @@ class OperationLink {
             this.description += "\n\nAlias of `" + target.fullSignature() + "`";
             operation = target;
         }
+        if (operation.builderResult != "") {
+            this.description += "\n\nVerified Builder operation: `Int -> ${operation.builderResult}`";
+        }
         String doc = operation.source.docAbove(operation.at);
         if (doc != "") { this.description += "\n\n" + doc; }
         for (part in operation.body.parts) {
