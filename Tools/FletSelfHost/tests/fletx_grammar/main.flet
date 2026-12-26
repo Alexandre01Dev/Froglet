@@ -2,8 +2,10 @@
 // copies that note what they decide about markup (notes.awk).
 //   PROOF        check   what each says of the files of a list, the text lowered, the two lists of (kind, start, end)
 //                cases   the same on *.cases, each with its verdict, and the languages
+//                markup  only the host's checks on clean grammar trees
 //                mutate  the same on copies of the files with one token removed, doubled or moved
 //                time    each alone                        show  the two lists of one file
+//   PROOF_MARKUP 1 to request those checks in check, mutate and show as well
 //   PROOF_LIST   one path per line, under PROOF_ROOT       PROOF_GRAMMAR  fletx.fgram       PROOF_KINDS  the table of kinds
 //   PROOF_CASES  the folder of the cases                   PROOF_COUNT    mutations per file, or repetitions
 //   PROOF_SEED   of the mutations, with the name of the file: a file has the same ones in any list
@@ -30,7 +32,7 @@ import Workbench.Catalog.{localGrammar, GrammarFile};
 import Workbench.CompiledGrammar.{CompiledGrammar};
 import Workbench.FgramReader.{FgramProblem};
 import Workbench.Declaration.{LanguageDeclaration};
-import Workbench.FletxGrammar.{fletxGrammar};
+import Workbench.FletxGrammar.{fletxGrammar, checkFletxMarkup};
 import Workbench.Engine.{lowerDocument};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.WorkbenchLexer.{WorkbenchLexer, WorkbenchToken, WorkbenchDiagnostic, LexedDocument};
@@ -60,6 +62,7 @@ class Prover {
     var lister: MarkupLister;
     var last: String = "";
     var number: Int = 0;
+    var markup: Bool = false;
 
     init(language: LanguageDeclaration, table: String) {
         this.language = language;
@@ -113,6 +116,9 @@ class Prover {
         } else {
             tokens = WorkbenchLexer.lexDocument(this.language, source, document.diagnostics).tokens;
             root = WorkbenchParser.parseDocument(this.language, tokens, document.diagnostics);
+        }
+        if (this.markup && root != null && document.diagnostics.length == 0) {
+            for (item in checkFletxMarkup(root, tokens)) { document.diagnostics.add(item); }
         }
         Bool parses = tree.diagnostics.length == 0;
         Bool reads = root != null;
@@ -222,6 +228,69 @@ fun runCases(prover: Prover, folder: String, file: String, mark: String): Int {
             wrong += 1;
             print("FAIL " + file + ": " + item[0] + ": expected " + expected + ", found " + verdict.mark + " " + verdict.detail);
         }
+    }
+    return wrong;
+}
+
+/// Require a clean raw tree first. Only the test reads the same source with the old reader,
+/// as an oracle for every diagnostic, including its wording, order and full span.
+fun markupCase(prover: Prover, source: SourceText, code: String): Int {
+    LoweredDocument document = lowerDocument(prover.language, source, null, null, prover.fast);
+    CstNode? root = document.root;
+    String label = "FAIL markup " + source.filePath + ": ";
+    if (root == null || !document.isClean()) {
+        print(label + "expected a clean raw tree");
+        return 1;
+    }
+    List<WorkbenchDiagnostic> found = checkFletxMarkup(root, document.tokens);
+    Lexer.notes.clear();
+    List<Diagnostic> expected = SyntaxTree.parse(source).diagnostics;
+    String first = if (found.length == 0) "ok" else found[0].code;
+    if (first != code || found.length != expected.length) {
+        print(label + "expected ${code} (${expected.length} diagnostics), found ${first} (${found.length})");
+        return 1;
+    }
+    for (i in 0..found.length) {
+        Diagnostic a = expected[i];
+        WorkbenchDiagnostic b = found[i];
+        if (a.code != b.code || a.message != b.message || a.span.start != b.span.start || a.span.length != b.span.length) {
+            print(label + "${a.code} ${a.span.start}+${a.span.length} ${a.message} | ${b.code} ${b.span.start}+${b.span.length} ${b.message}");
+            return 1;
+        }
+    }
+    return 0;
+}
+
+fun markupCases(prover: Prover, folder: String): Int {
+    var wrong = 0;
+    for (name in ["accepted.cases", "known.cases", "markup.cases"]) {
+        FileText? file = readAllText(folder + "/" + name);
+        if (file == null) { print("cannot read " + name); return 1; }
+        for (item in casesOf(file.text)) {
+            String code = "ok";
+            if (name == "known.cases") {
+                if (!item[0].startsWith("A FLET191") && !item[0].startsWith("A FLET192")) { continue; }
+                code = item[0].substring(2, 8);
+            } else if (name == "markup.cases") {
+                code = splitAt(item[0], 32)[0];
+            }
+            wrong += markupCase(prover, SourceText.from(item[1], item[0] + ".fletx"), code);
+        }
+    }
+    String examples = "Site/examples/reference/expressions/markup/";
+    for (entry in [
+        "FLET1913 Site/data/programs/systems-F14/shop.fletx",
+        "FLET1917 " + examples + "attribute-twice/view.fletx",
+        "FLET1920 " + examples + "class-name/view.fletx",
+        "FLET1912 " + examples + "refused-element/view.fletx",
+        "FLET1921 " + examples + "script-address/view.fletx",
+        "FLET1913 " + examples + "unknown-element/view.fletx",
+        "FLET1920 Tools/FletSelfHost/tests/hints/screen-select-value/failing.fletx"
+    ]) {
+        String path = entry.substring(9);
+        FileText? file = readAllText(folder + "/../../../../" + path);
+        if (file == null) { print("cannot read " + path); return 1; }
+        wrong += markupCase(prover, SourceText.fromCodes(file.text, file.codes, path), entry.substring(0, 8));
     }
     return wrong;
 }
@@ -367,6 +436,11 @@ fun main(): Int {
     if (how == "time") { print("grammar loaded in ${milliseconds(started, now())} ms"); }
     Prover prover = Prover(language, env.get("PROOF_KINDS") ?? "");
     prover.last = env.get("PROOF_LAST") ?? "";
+    if (how == "markup") {
+        Int wrong = markupCases(prover, env.get("PROOF_CASES") ?? "");
+        print(if (wrong == 0) "markup ok" else "${wrong} wrong");
+        return if (wrong == 0) 0 else 1;
+    }
     if (how == "cases") {
         String folder = env.get("PROOF_CASES") ?? "";
         var wrong = runCases(prover, folder, "accepted.cases", "=") + runCases(prover, folder, "refused.cases", "-") +
@@ -381,6 +455,7 @@ fun main(): Int {
         print(if (wrong == 0) "cases ok" else "${wrong} wrong");
         return if (wrong == 0) 0 else 1;
     }
+    prover.markup = env.get("PROOF_MARKUP") == "1";
     FileText? list = readAllText(env.get("PROOF_LIST") ?? "");
     if (list == null) { print("cannot read the list"); return 2; }
     Int first = whole(env.get("PROOF_FROM") ?? "0");
@@ -408,6 +483,9 @@ fun main(): Int {
             List<WorkbenchDiagnostic> problems = [];
             List<WorkbenchToken> tokens = WorkbenchLexer.lexDocument(language, source, problems).tokens;
             CstNode? read = WorkbenchParser.parseDocument(language, tokens, problems);
+            if (prover.markup && read != null && problems.length == 0) {
+                for (item in checkFletxMarkup(read, tokens)) { problems.add(item); }
+            }
             for (item in problems) { print("grammar " + item.code + " " + placeOf(source, item.span.start) + " " + flat(item.message)); }
             if (read != null) {
                 for (key in prover.listRead(source, read, tokens)) { print("grammar " + prover.nameOf(key, source)); }

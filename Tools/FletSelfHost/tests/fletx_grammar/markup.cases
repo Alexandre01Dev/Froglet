@@ -1,0 +1,42 @@
+Each text must have a clean CST. The first word is the host's first diagnostic, or ok.
+==== ok SVG roots, direct descendants, HTML siblings and independent templates
+const a = <main><svg viewBox="0 0 1 1"><title>Map</title><g><linearGradient/><path d="M0 0"/></g>{<p/>}<Card><b/></Card></svg><p/></main>
+const b = <linearGradient gradientUnits="userSpaceOnUse"><stop offset="0"/></linearGradient>
+const c = <Card><title>Label</title><circle cx="1"/></Card>
+==== FLET1912 SVG cannot contain a foreign object or a script
+const a = <svg><foreignObject/><script/></svg>
+==== FLET1912 title in HTML
+const a = <div><title>Label</title></div>
+==== FLET1913 a nested SVG name needs an SVG parent
+const a = <div><path/></div>
+==== FLET1913 SVG names are case-sensitive and HTML tags cannot occur directly in SVG
+const a = <svg><lineargradient/><div/></svg>
+==== FLET1913 mixed case HTML
+const a = <dIv/>
+==== FLET1914 mismatched closes include the angle brackets and trailing space
+const a = <ui.Card><b>text</i  ></ui.card>
+==== FLET1914 void elements with content
+const a = <main><img>text</img><input></input><hr/></main>
+==== FLET1915 a numeric entity must be a scalar
+const a = <p>text &#xD800;</p>
+==== FLET1917 repeated argument and explicit children with a real hole
+const a = <Card x x={1} children={kids}>{text}</Card>
+==== FLET1917 repeated events and flags
+const a = <button disabled disabled onClick={save} onClick={cancel}/>
+==== ok listeners, component arguments, empty holes, expressions and safe literals
+const a = <button onEvent("first", save) onEvent("next", save) aria-label="Save" data-test="yes"/>
+const b = <Card className="x" href="javascript:example" children={kids}>
+    {}{/* nothing */}
+</Card>
+const c = <a href="/page?a=b&amp;c=d" style="color: red"/>
+const d = <a href={link}/>
+==== FLET1920 mixed case attribute
+const a = <input readOnly/>
+==== FLET1920 HTML rules resume after SVG
+const a = <main><svg viewBox="0 0 1 1"/><div viewBox="bad"/></main>
+==== FLET1921 SVG link with an encoded scheme
+const a = <svg><use xlink:href='  JaVa&#x53;cr&#105;pt:go()'/></svg>
+==== FLET1921 encoded control characters, other schemes and unsafe styles
+const a = <form action="vb&#9;script:go()"><img src="DATA:text/html,hi"/><b style="background:u&#114;l(x)"/></form>
+==== FLET1913 tags in argument values, holes and event listeners
+const a = <Card icon={<buton/>}>{<blink/>}<button onClick={fun() { return <unknown/>; }}/></Card>

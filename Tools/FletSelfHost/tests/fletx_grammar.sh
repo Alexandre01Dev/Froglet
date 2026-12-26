@@ -7,6 +7,7 @@
 #   fletx_grammar/accepted.cases  texts of every form, that must read alike; every rule of these pieces must serve in one
 #   fletx_grammar/refused.cases   texts that both must refuse
 #   fletx_grammar/known.cases     the differences there are, each with its reason
+#   fletx_grammar/markup.cases    checks requested by the Fletx host on clean trees, separate from the raw reader
 #   fletx_grammar/languages/      a small language with other words that takes the pieces of markup and state
 #   and about 60 files of the repository, their text given back to the character
 # A form that changes in Lexer.flet changes in its piece, and gets a case here.
@@ -15,6 +16,7 @@
 #
 # FROG runs the driver, `$CSFROG run --vm` when it is not set. GRAMMAR_FOLDER is another folder of pieces to try.
 # PROOF_FAST=1 also compares the compiled grammar. PROOF_LIST may point to a list of files under PROOF_INPUT.
+# PROOF_MARKUP=1 applies the host's markup checks to that list.
 set -euo pipefail
 frog=${FROG:-${CSFROG:?set FROG to a command that runs a .flet file, or CSFROG to the C# frog} run --vm}
 here=$(cd "$(dirname "$0")" && pwd)
@@ -65,7 +67,7 @@ guarded() {
     wait "$group" 2> /dev/null
 }
 status=0
-for proof in cases check; do
+for proof in cases markup check; do
     ended=0
     guarded "$proof" || ended=$?
     [ "$ended" = 0 ] || status=1

@@ -1,8 +1,19 @@
 import Workbench.Catalog.{GrammarFile, localGrammar};
 import Workbench.Declaration.{ModeGroup};
+import Workbench.FletxMarkupChecks.{FletxMarkupChecks};
+import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchToken};
+import Workbench.WorkbenchParser.{CstNode};
 
 /// For a host reading Froglet with markup, including a grammar that extends it. A tag, its
 /// content and a hole use one level. Including the same pieces elsewhere does not opt in.
 export fun fletxGrammar(root: String, module: String = "fletx.fgram"): GrammarFile {
     return localGrammar(root, module, [".fletx"], ModeGroup(["element", "component"], "content"));
+}
+
+/// After a clean parse, `checkFletxMarkup(root, tokens)` gives the host the markup
+/// diagnostics in source coordinates. Loading the grammar alone enables no checks.
+export fun checkFletxMarkup(root: CstNode, tokens: List<WorkbenchToken>): List<WorkbenchDiagnostic> {
+    FletxMarkupChecks checks = FletxMarkupChecks(tokens);
+    checks.walk(root);
+    return checks.diagnostics;
 }
