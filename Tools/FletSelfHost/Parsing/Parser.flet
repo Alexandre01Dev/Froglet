@@ -151,8 +151,9 @@ export class Parser {
     }
 
     /// The private Parser(SourceText, IReadOnlyList<SyntaxToken>, FletActiveSyntaxSet).
-    init withTokens(source: SourceText, tokens: List<SyntaxToken>, extensions: FletActiveSyntaxSet) {
+    init withTokens(source: SourceText, tokens: List<SyntaxToken>, extensions: FletActiveSyntaxSet, screen: Bool = false) {
         this.diagnostics = DiagnosticBag();
+        if (screen) { this.stateScopes.add(Map<String, String>()); }
         this.computeModifierAt = -1;
         this.bareBlockBrace = -1;
         this.source = source;

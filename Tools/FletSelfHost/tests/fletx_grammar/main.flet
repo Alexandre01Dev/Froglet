@@ -5,7 +5,7 @@
 //                markup  only the host's checks on clean grammar trees
 //                mutate  the same on copies of the files with one token removed, doubled or moved
 //                time    each alone                        show  the two lists of one file
-//   PROOF_MARKUP 1 to request those checks in check, mutate and show as well
+//   PROOF_MARKUP 1 to request markup and state checks in check, mutate and show
 //   PROOF_LIST   one path per line, under PROOF_ROOT       PROOF_GRAMMAR  fletx.fgram       PROOF_KINDS  the table of kinds
 //   PROOF_CASES  the folder of the cases                   PROOF_COUNT    mutations per file, or repetitions
 //   PROOF_SEED   of the mutations, with the name of the file: a file has the same ones in any list
@@ -32,7 +32,7 @@ import Workbench.Catalog.{localGrammar, GrammarFile};
 import Workbench.CompiledGrammar.{CompiledGrammar};
 import Workbench.FgramReader.{FgramProblem};
 import Workbench.Declaration.{LanguageDeclaration};
-import Workbench.FletxGrammar.{fletxGrammar, checkFletxMarkup};
+import Workbench.FletxGrammar.{fletxGrammar, checkFletxMarkup, checkFletx};
 import Workbench.Engine.{lowerDocument};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.WorkbenchLexer.{WorkbenchLexer, WorkbenchToken, WorkbenchDiagnostic, LexedDocument};
@@ -118,7 +118,7 @@ class Prover {
             root = WorkbenchParser.parseDocument(this.language, tokens, document.diagnostics);
         }
         if (this.markup && root != null && document.diagnostics.length == 0) {
-            for (item in checkFletxMarkup(root, tokens)) { document.diagnostics.add(item); }
+            for (item in checkFletx(root, tokens)) { document.diagnostics.add(item); }
         }
         Bool parses = tree.diagnostics.length == 0;
         Bool reads = root != null;
@@ -484,7 +484,7 @@ fun main(): Int {
             List<WorkbenchToken> tokens = WorkbenchLexer.lexDocument(language, source, problems).tokens;
             CstNode? read = WorkbenchParser.parseDocument(language, tokens, problems);
             if (prover.markup && read != null && problems.length == 0) {
-                for (item in checkFletxMarkup(read, tokens)) { problems.add(item); }
+                for (item in checkFletx(read, tokens)) { problems.add(item); }
             }
             for (item in problems) { print("grammar " + item.code + " " + placeOf(source, item.span.start) + " " + flat(item.message)); }
             if (read != null) {

@@ -1,0 +1,56 @@
+import Extensions.FletActiveSyntaxSet.{FletActiveSyntaxSet};
+import Lexing.Lexer.{Lexer};
+import Parsing.FrogletTokens.{FrogletVocabulary, FrogletTokens};
+import Parsing.Parser.{Parser};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax};
+import Syntax.SyntaxToken.{SyntaxToken};
+import Text.SourceText.{SourceText};
+import Workbench.CompiledGrammar.{CompiledGrammar};
+import Workbench.Declaration.{LanguageDeclaration, ModeGroup};
+import Workbench.FgramAssembler.{shippedGrammar};
+import Workbench.FgramReader.{FgramReading};
+import Workbench.FlatDocument.{expandTree};
+import Workbench.FlatTree.{FlatTree, parseFast};
+import Workbench.FletxGrammar.{checkFletx};
+import Workbench.WorkbenchLexer.{LexedDocument};
+import Workbench.WorkbenchParser.{CstNode, WorkbenchParser};
+
+/// Screen-specific checks only run on trees from the embedded grammar.
+/// The UI expander and the parser of the resulting Froglet stay shared.
+export class FletxSyntax {
+    var vocabulary: FrogletVocabulary;
+
+    init(grammar: CompiledGrammar) { this.vocabulary = FrogletVocabulary(grammar); }
+
+    static fun shipped(): FletxSyntax? {
+        FgramReading? reading = shippedGrammar("fletx.fgram", [".fletx"]);
+        if (reading == null || reading.problems.length > 0) { return null; }
+        LanguageDeclaration? language = reading.declaration;
+        if (language == null || language.id != "fletx" || !language.keepsLayout) { return null; }
+        language.modeGroup = ModeGroup(["element", "component"], "content");
+        CompiledGrammar grammar = CompiledGrammar(language, WorkbenchParser.maximumDepth, WorkbenchParser.maximumFrames);
+        return if (grammar.isUsable) FletxSyntax(grammar) else null;
+    }
+
+    fun tokens(source: SourceText): List<SyntaxToken>? {
+        if (!source.filePath.toLower().endsWith(".fletx")) { return null; }
+        FlatTree? flat = parseFast(this.vocabulary.grammar, source);
+        if (flat == null) { return null; }
+        LexedDocument document = LexedDocument();
+        CstNode? root = expandTree(flat, document);
+        if (root == null || checkFletx(root, document.tokens).length > 0) { return null; }
+        FrogletTokens reader = FrogletTokens(this.vocabulary, source, flat.tokens);
+        List<SyntaxToken>? made = reader.collect(Lexer(source));
+        if (made == null || made.length == 0 || reader.diagnostics.items.length > 0) { return null; }
+        return if (made[made.length - 1].kind == SyntaxKind.EndOfFileToken) made else null;
+    }
+
+    fun read(source: SourceText): CompilationUnitSyntax? {
+        List<SyntaxToken>? made = this.tokens(source);
+        if (made == null) { return null; }
+        Parser parser = Parser.withTokens(source, made, FletActiveSyntaxSet.empty(), true);
+        CompilationUnitSyntax root = parser.parseCompilationUnit();
+        return if (parser.diagnostics.items.length == 0) root else null;
+    }
+}
