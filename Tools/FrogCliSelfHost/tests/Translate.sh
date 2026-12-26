@@ -156,6 +156,79 @@ assert at == len(text) and markers == ["if", "set"]
 assert operators == [("mod", "%"), ("equals", "=="), ("minus", "-")]
 PY
 
+# Comments precede the entire repeated group, including "do". Read them back
+# through both grammars and compare the actual lowering in both directions.
+"$frog" translate notes.count --to march.fgram > annotated.march
+[[ $(cat annotated.march) == "$(cat notes.march)" ]]
+"$frog" translate annotated.march --to count.fgram > annotated.count
+[[ $(cat annotated.count) == "$(sed 's/;/ ;/' notes.count)" ]]
+"$frog" translate annotated.count --to march.fgram > again.march
+cmp annotated.march again.march
+"$frog" lower notes.count > notes.txt
+for file in annotated.march annotated.count; do
+    "$frog" lower "$file" > translated.txt
+    cmp notes.txt translated.txt
+done
+
+# Empty comments, an embedded delimiter, trailing spaces, non-BMP text and CRLF.
+printf 'show 1;\r\n  #\r\n  #  frog 🐸 // #  \r\nshow 2;\r\n' > unicode.count
+"$frog" translate unicode.count --to march.fgram > unicode.march
+"$frog" translate unicode.count --to march.fgram --map > changed.json
+"$frog" translate unicode.count --to count.fgram > same.count
+"$frog" translate unicode.count --to count.fgram --map > same.json
+python3 - <<'PY'
+import json, pathlib
+def units(path):
+    return pathlib.Path(path).read_bytes().decode().encode('utf-16-le')
+def part(text, start, length):
+    assert 0 <= 2 * start < 2 * (start + length) <= len(text)
+    return text[2*start:2*(start+length)].decode('utf-16-le')
+source = units("unicode.count")
+body = "  frog 🐸 // #  "
+for file, name, marker in [("unicode.march", "changed", "//"), ("same.count", "same", "#")]:
+    text = units(file)
+    lines = text.decode("utf-16-le").split("\n")
+    assert lines[1:3] == [marker, marker + body]
+    at, notes = 0, []
+    for s in json.loads(pathlib.Path(name + ".json").read_text())["segments"]:
+        assert s["generatedStart"] == at
+        before = part(source, s["sourceStart"], s["sourceLength"])
+        after = part(text, at, s["generatedLength"])
+        if s["verbatim"]:
+            assert before == after
+        if after in (marker, marker + body, body):
+            notes.append((before, after, s["verbatim"]))
+        at += s["generatedLength"]
+    assert 2 * at == len(text)
+    if marker == "//":
+        assert notes == [("#", "//", False)] * 2 + [(body, body, True)]
+    else:
+        assert notes == [("#", "#", True), ("#" + body, "#" + body, True)]
+PY
+
+# Do not silently drop unsupported trivia. An earlier untyped skip can win
+# even though the target declares a matching comment and still lowers identically.
+sed '/skip COMMENT/d' march.fgram > plain.fgram
+refuse FLW1202 'unicode.count:2:3' unicode.count --to plain.fgram
+refuse 'cannot represent this comment' 'unicode.count:2:3' unicode.count --to plain.fgram --map
+sed '/skip COMMENT/{h;s/COMMENT/IGNORED/;s/ as comment//;p;g;}' march.fgram > hidden.fgram
+refuse FLW1202 'unicode.count:2:3' unicode.count --to hidden.fgram --map
+sed '/skip COMMENT/{h;s/COMMENT/LONG/;s|\*/ as|*\\n/ as|;p;g;}' march.fgram > longer.fgram
+refuse 'changes a leading comment' 'unicode.count:2:3' unicode.count --to longer.fgram
+sed '/skip SPACE/s/\\r\\n//' march.fgram > single-line.fgram
+refuse 'cannot represent this comment' 'unicode.count:2:3' unicode.count --to single-line.fgram
+printf 'show 1; # trailing\nshow 2;\n' > stray.count
+refuse FLW1202 'stray.count:1:9' stray.count --to march.fgram
+printf 'show 1;\n# orphan\n' > stray.count
+refuse FLW1202 'stray.count:2:1' stray.count --to march.fgram --map
+printf 'show 1 +\n  # inside an expression\n  2;\n' > stray.count
+refuse FLW1202 'stray.count:2:3' stray.count --to march.fgram
+sed '/skip NOTE/s/ as comment//' count.fgram > untyped.fgram
+sed 's/"count.fgram"/"untyped.fgram"/' project.pad > changed.pad
+cp changed.pad project.pad
+refuse 'cannot discard skipped text' 'unicode.count:2:3' unicode.count --to march.fgram
+cp "$root/Examples/modular/countdown/project.pad" project.pad
+
 # An optional group wraps the entire argument, once. A repeated group wraps
 # each element separately. Both preserve order and support an empty slot.
 printf 'if n > 1 { show 1; show 2; } else { show n; show 0; }\n' > many.count
@@ -281,4 +354,4 @@ for definition in 'triple ( x ) = x * 3' 'triple ( n ) = n + 3' 'triple ( n k ) 
 done
 printf 'define triple ( n ) = n * 3\napply 14 2 to triple\n' > formula/extra.formula
 refuse "'input' needs one value, got 2" 'extra.formula:2:1' formula/extra.formula --to scale.fgram
-echo 'translate: round trips, functions, blocks, core calls, operators, maps and refusals passed'
+echo 'translate: round trips, comments, functions, blocks, core calls, operators, maps and refusals passed'

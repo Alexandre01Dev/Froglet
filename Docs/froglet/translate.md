@@ -69,6 +69,32 @@ iteration. For example, `("do" action:Command+)+` loses the boundaries between g
 the writer refuses to guess how to partition the statements. A group with no label or
 several labels also fails. No prefix of the translation is printed on failure.
 
+## Keep comments with their statements
+
+From `Examples/modular/countdown`, try `frog translate notes.count --to march.fgram`.
+Count declares `skip NOTE = /#[^\r\n]*/ as comment`. March declares
+`skip COMMENT = /\/\/[^\r\n]*/ as comment`. The last instruction in the loop
+keeps its comment above the entire command, including March's `do`:
+
+```text
+    // Advance
+    do put n minus 1 into n
+```
+
+Frog attaches consecutive comments to the following statement. It copies a comment
+verbatim when the target accepts that spelling. For line comments with a literal
+`#`, `//`, `--` or `;` followed by `[^\r\n]*` or `[^\n]*`, it can also change the
+marker. The source map links the new marker to the original one and maps the copied
+body character by character. The writer uses the target indentation and LF line
+breaks. Re-reading must recover every comment at its expected span on the same
+operation, even if a competing skip rule would produce identical Froglet.
+
+Use `as comment` on both skipped tokens. The target needs a comment token in its
+default mode and must skip newlines. A comment after code on the same line, inside
+an expression or at the end of the file has no supported attachment. Frog refuses
+these cases, skipped non-whitespace text without a comment declaration and comments
+it cannot represent. Both text and `--map` remain empty on failure.
+
 ## Translate function definitions and calls
 
 [Scale](../../Examples/modular/functions/scale.fgram) supplies an implicit integer
@@ -153,7 +179,7 @@ punctuation, single-child alternatives, token arguments and operations defined t
 It cannot infer an operation from an arbitrary quoted template, a runtime module,
 a transformed splice or embedded Froglet. It can refuse valid programs that need
 more complex grammar choices, layout, grouping or recursion than the writer supports.
-Skipped comments and original spacing are discarded. When the target skips spaces and
+Original spacing is discarded. When the target skips spaces and
 newlines, the writer indents repeated statement bodies in loops, branches and blocks.
 Round trips preserve the verified operations and lowering; they may change the spelling
 and layout. For instance, `back.count` has spaces before semicolons.

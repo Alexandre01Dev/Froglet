@@ -1,0 +1,17 @@
+// Count down from two.
+start n at 2
+repeat while n above 0
+    // Show each value once.
+    // Keep zero out of the loop.
+    do when n above 1 then
+        // First pass
+        say n
+    otherwise
+        // Last pass
+        say 1
+    end
+    // Advance
+    do put n minus 1 into n
+done
+// Final value
+say n

@@ -3,7 +3,8 @@
 import Workbench.CoreForms.{CoreForms, CoreTerm};
 import Workbench.Declaration.{LanguageDeclaration, GrammarExpression, RuleDeclaration, ModeDeclaration, TokenDeclaration, LiteralExpression, ReferenceExpression, SequenceExpression, LabeledExpression, RepeatExpression, ChoiceExpression, CutExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity};
 import Workbench.Pattern.{Pattern};
-import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchCodes};
+import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchCodes, WorkbenchToken};
+import Workbench.TextTools.{isWhiteSpace};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.Engine.{lowerDocument};
 import Workbench.DataLowering.{outputCapFor};
@@ -11,6 +12,7 @@ import Text.FletSourceMap.{FletSourceMap, FletSourceMapSegment};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Host.StringBuilder.{StringBuilder};
+import Host.Chars.{codeUnitsOf};
 
 /// `translateDocument(source, target).text` is null on any error. Diagnostics refer to the author's file.
 export class Translation {
@@ -29,6 +31,7 @@ class Piece {
     var verbatim: Bool;
     var line: Bool = false;
     var indent: Int = 0;
+    var leading: List<WorkbenchToken>? = null;
 
     init(text: String, span: TextSpan, verbatim: Bool) {
         this.text = text;
@@ -113,6 +116,7 @@ class Writer {
             this.drop(mark);
             return this.refuse(value, "");
         }
+        if (value.leading != null && mark < this.pieces.length) { this.pieces[mark].leading = value.leading; }
         // Failed alternatives inside a successful child cannot explain a later failure.
         this.deepest = previousDepth;
         this.failed = previousFailure;
@@ -228,6 +232,7 @@ class Writer {
             one[label] = [values[i]];
             Int before = this.pieces.length;
             if (!this.body(repeat.item, values[i], one, table, op) || one.length != 0) { return false; }
+            if (values[i].leading != null && before < this.pieces.length) { this.pieces[before].leading = values[i].leading; }
             if (i > 0 && before < this.pieces.length) { this.pieces[before].line = true; }
         }
         return true;
@@ -363,6 +368,113 @@ fun skips(target: LanguageDeclaration, text: String, code: Int): Bool {
     return false;
 }
 
+// Walk the two lexer streams together. Untyped skips are absent from trivia:
+// only whitespace may disappear from the gaps between tokens.
+fun attachComments(document: LoweredDocument, forms: CoreForms): WorkbenchDiagnostic? {
+    SourceText source = document.source;
+    var at = 0;
+    var next = 0;
+    var beforeCode = true;
+    for (token in document.tokens) {
+        while (at < token.span.start) {
+            if (next < document.trivia.length && document.trivia[next].span.start == at) {
+                WorkbenchToken note = document.trivia[next];
+                next += 1;
+                if (note.semanticType == "comment") {
+                    CoreTerm? statement = forms.statements.get(token.span.start);
+                    if (statement == null || token.span.length == 0 || !beforeCode) {
+                        return WorkbenchDiagnostic(WorkbenchCodes.translation, "expected a leading comment before a statement", note.span);
+                    }
+                    List<WorkbenchToken> leading = statement.leading ?? List<WorkbenchToken>();
+                    leading.add(note);
+                    statement.leading = leading;
+                    at = note.span.end();
+                    continue;
+                }
+            }
+            Int code = source.charAt(at);
+            if (!isWhiteSpace(code)) {
+                return WorkbenchDiagnostic(WorkbenchCodes.translation, "cannot discard skipped text; declare comments with 'as comment'", TextSpan(at, 1));
+            }
+            if (code == 10 || code == 13) { beforeCode = true; }
+            at += 1;
+        }
+        at = token.span.end();
+        if (token.span.length > 0) { beforeCode = false; }
+    }
+    return null;
+}
+
+// Only change a delimiter when both declarations describe a simple line comment.
+// In particular, never infer where the body starts from the punctuation of one example.
+fun lineMark(token: TokenDeclaration): String {
+    for (mark in ["#", "//", "--", ";"]) {
+        String prefix = "/" + (if (mark == "//") "\\/\\/" else mark);
+        if (token.patternText == prefix + "[^\\r\\n]*/" || token.patternText == prefix + "[^\\n]*/") { return mark; }
+    }
+    return "";
+}
+
+fun newLine(output: StringBuilder, indent: Int, space: String) {
+    output.append("\n");
+    if (space == " ") {
+        for (level in 0..indent) { output.append("    "); }
+    }
+}
+
+fun writeComment(note: WorkbenchToken, source: LanguageDeclaration, target: LanguageDeclaration, output: StringBuilder, segments: List<FletSourceMapSegment>): Bool {
+    ModeDeclaration? mode = target.modes.get(LanguageDeclaration.defaultMode);
+    if (mode == null) { return false; }
+    String text = note.text;
+    String from = lineMark(source.tokensByName[note.name]);
+    // A [^\n]* token can include the CR of a CRLF line ending.
+    if (from != "" && text.endsWith("\r")) { text = text.substring(0, text.length - 1); }
+    List<Int> codes = codeUnitsOf(text);
+    var to = "";
+    for (token in mode.tokens) {
+        if (!token.skip || token.semanticType != "comment") { continue; }
+        Pattern? pattern = token.pattern;
+        if (token.literal == text || (pattern != null && pattern.matchLength(codes, 0) == codes.length)) {
+            segments.add(FletSourceMapSegment(TextSpan(output.length, text.length), TextSpan(note.span.start, text.length), true));
+            output.append(text);
+            return true;
+        }
+        if (to == "") { to = lineMark(token); }
+    }
+    if (from == "" || to == "" || !text.startsWith(from)) { return false; }
+    segments.add(FletSourceMapSegment(TextSpan(output.length, to.length), TextSpan(note.span.start, from.length), false));
+    output.append(to);
+    Int size = text.length - from.length;
+    if (size > 0) {
+        segments.add(FletSourceMapSegment(TextSpan(output.length, size), TextSpan(note.span.start + from.length, size), true));
+        output.append(text.substring(from.length, size));
+    }
+    return true;
+}
+
+// A successful lowering cannot prove that a skip was a comment, that it ended
+// at the right character, or that it still belongs to the same statement.
+fun differentComment(before: CoreTerm, after: CoreTerm, written: Map<Int, TextSpan>): TextSpan? {
+    List<WorkbenchToken>? left = before.leading;
+    List<WorkbenchToken>? right = after.leading;
+    if (left != null) {
+        if (right == null || left.length != right.length) { return left[0].span; }
+        for (i in 0..left.length) {
+            TextSpan? expected = written.get(left[i].span.start);
+            if (expected == null || expected.start != right[i].span.start || expected.length != right[i].span.length) {
+                return left[i].span;
+            }
+        }
+    } else if (right != null) { return before.span; }
+    for (i in 0..before.slots.length) {
+        for (j in 0..before.slots[i].length) {
+            TextSpan? problem = differentComment(before.slots[i][j], after.slots[i][j], written);
+            if (problem != null) { return problem; }
+        }
+    }
+    return null;
+}
+
 /// `translateDocument(lowerDocument(a, source), b)` checks that b reads exactly the same core operations.
 export fun translateDocument(document: LoweredDocument, target: LanguageDeclaration): Translation {
     Translation result = Translation();
@@ -376,6 +488,11 @@ export fun translateDocument(document: LoweredDocument, target: LanguageDeclarat
         result.diagnostics = forms.problems;
         return result;
     }
+    WorkbenchDiagnostic? unsupported = attachComments(document, forms);
+    if (unsupported != null) {
+        result.diagnostics.add(unsupported);
+        return result;
+    }
     Int limit = outputCapFor(document.source.length());
     Writer writer = Writer(target, tree, limit);
     if (!writer.write(target.start, tree)) {
@@ -387,18 +504,38 @@ export fun translateDocument(document: LoweredDocument, target: LanguageDeclarat
     }
     StringBuilder output = StringBuilder();
     List<FletSourceMapSegment> segments = [];
+    Map<Int, TextSpan> written = {};
     Bool newline = skips(target, "\n", 10);
     String space = if (skips(target, " ", 32)) " " else if (newline) "\n" else "";
     String sourceText = document.source.toString();
     Int previousIndent = 0;
     for (piece in writer.pieces) {
+        List<WorkbenchToken>? leading = piece.leading;
+        // A repeated group and its child may both mark a start. The prefix wins.
+        if (leading != null && !written.containsKey(leading[0].span.start)) {
+            for (note in leading) {
+                if (output.length > 0) {
+                    Int gap = output.length;
+                    newLine(output, piece.indent, space);
+                    segments.add(FletSourceMapSegment(TextSpan(gap, output.length - gap), note.span, false));
+                }
+                Int start = output.length;
+                if (!newline || !writeComment(note, document.language, target, output, segments)) {
+                    result.problem(note.span, "cannot represent this comment in '${target.id}'");
+                    return result;
+                }
+                if (output.length > limit) {
+                    result.problem(note.span, "translation exceeded its work limit");
+                    return result;
+                }
+                written[note.span.start] = TextSpan(start, output.length - start);
+            }
+            piece.line = true;
+        }
         if (output.length > 0 && space != "") {
             Int start = output.length;
             if (newline && (piece.line || piece.indent != previousIndent)) {
-                output.append("\n");
-                if (space == " ") {
-                    for (level in 0..piece.indent) { output.append("    "); }
-                }
+                newLine(output, piece.indent, space);
             } else { output.append(space); }
             segments.add(FletSourceMapSegment(TextSpan(start, output.length - start), piece.span, false));
         }
@@ -431,6 +568,18 @@ export fun translateDocument(document: LoweredDocument, target: LanguageDeclarat
     if (check.froglet != document.froglet) {
         result.problem(tree.span, "target '${target.id}' changes the Froglet lowering");
         return result;
+    }
+    if (document.trivia.length > 0 || check.trivia.length > 0) {
+        WorkbenchDiagnostic? unreadable = attachComments(check, back);
+        if (unreadable != null) {
+            result.problem(map.tryMapToSource(unreadable.span) ?? tree.span, "target '${target.id}': " + unreadable.message);
+            return result;
+        }
+        TextSpan? changed = differentComment(tree, actual as CoreTerm, written);
+        if (changed != null) {
+            result.problem(changed, "target '${target.id}' changes a leading comment");
+            return result;
+        }
     }
     result.text = text;
     result.map = map;

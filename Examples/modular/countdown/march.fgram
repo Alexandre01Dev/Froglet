@@ -1,6 +1,7 @@
 language march { start = Program }
 tokens {
     skip SPACE = /[ \t\r\n]+/
+    skip COMMENT = /\/\/[^\r\n]*/ as comment
     keywords "start" "at" "put" "into" "increase" "by" "say"
     keywords "repeat" "while" "do" "done" "when" "then" "otherwise" "end"
     keywords "equals" "above" "plus" "minus" "mod" "(" ")"
