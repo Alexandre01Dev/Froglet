@@ -15,7 +15,8 @@ import Workbench.JsonText.{JsonReader, JsonItem, JsonKind};
 import Workbench.TextTools.{relativeInclude, splitAt, isNameCode};
 import Host.Chars.{codeUnitsOf, utf8Bytes};
 import Host.Files.{readAllText, FileText};
-import Host.FileSystem.{combine, getFullPath, getDirectoryName, getFileName, getFileNameWithoutExtension, fileExists};
+import Host.FileSystem.{combine, getFullPath, getDirectoryName, getFileName, getFileNameWithoutExtension, fileExists, getExtension};
+import Host.LanguagePatterns.{languageSelector, scopedLanguage};
 
 /// A registry entry with `"analyzer": "workbench"`: where its declaration is and what files it claims.
 export class WorkbenchLanguageEntry {
@@ -23,6 +24,7 @@ export class WorkbenchLanguageEntry {
     var folder: String = "";
     var grammarPath: String = "";
     var extensions: List<String> = [];
+    var patterns: List<String> = [];
 
     init(id: String, folder: String, grammarPath: String, extensions: List<String>) {
         this.id = id;
@@ -30,6 +32,49 @@ export class WorkbenchLanguageEntry {
         this.grammarPath = grammarPath;
         this.extensions = extensions;
     }
+
+    /// Suffixes for documentation and grammar validation. A scoped suffix alone never claims a file.
+    fun suffixes(): List<String> {
+        if (this.patterns.length == 0) { return this.extensions; }
+        List<String> found = this.extensions[:];
+        for (pattern in this.patterns) {
+            String extension = getExtension(pattern);
+            if (!found.contains(extension)) { found.add(extension); }
+        }
+        return found;
+    }
+}
+
+/// Project rules are resolved before this lookup. Among distinct installed ids the more
+/// specific selector wins, with registry order breaking ties.
+export fun installedFor(entries: List<WorkbenchLanguageEntry>, project: String?, path: String): WorkbenchLanguageEntry? {
+    String extension = getExtension(path).toLower();
+    if (extension == "") { return null; }
+    WorkbenchLanguageEntry? fallback = null;
+    Map<String, String> scoped = {};
+    for (entry in entries) {
+        if (fallback == null) {
+            for (own in entry.extensions) {
+                if (own.toLower() == extension) { fallback = entry; break; }
+            }
+        }
+        for (pattern in entry.patterns) {
+            if (!pattern.endsWith(extension)) { continue; }
+            if (pattern == "*" + extension) {
+                if (fallback == null) { fallback = entry; }
+            } else if (project != null && !scoped.containsKey(pattern)) {
+                scoped[pattern] = entry.id;
+            }
+        }
+    }
+    if (project != null && scoped.length > 0) {
+        String root = getFullPath(project).replace("\\", "/");
+        String? id = scopedLanguage(scoped, if (root.endsWith("/")) root else root + "/", path, extension);
+        if (id != null) {
+            for (entry in entries) { if (entry.id == id) { return entry; } }
+        }
+    }
+    return fallback;
 }
 
 /// A grammar loaded from its file: the language, or why it is refused.
@@ -137,12 +182,13 @@ export fun loadGrammar(entry: WorkbenchLanguageEntry, root: String? = null, grou
         return GrammarFile.ofReading(FgramReading(entry.grammarPath, null, [FgramProblem(1, 1, "the declaration file does not exist")]));
     }
     String modes = if (group == null) "" else group.starts.join(",") + ":" + group.body;
-    String key = modes + "|" + entry.grammarPath + "|" + (root ?? "") + "|" + entry.extensions.join("|");
+    List<String> suffixes = entry.suffixes();
+    String key = modes + "|" + entry.grammarPath + "|" + (root ?? "") + "|" + suffixes.join("|");
     CachedGrammar? known = grammarCache.get(key);
     if (known != null && known.text == file.text && known.isCurrent()) {
         return known.grammar;
     }
-    GrammarFile grammar = GrammarFile.ofReading(readFgram(file.text, getFullPath(entry.grammarPath), entry.folder, entry.extensions, root));
+    GrammarFile grammar = GrammarFile.ofReading(readFgram(file.text, getFullPath(entry.grammarPath), entry.folder, suffixes, root));
     LanguageDeclaration? loaded = grammar.language;
     if (loaded != null && group != null) { loaded.modeGroup = ModeGroup(group.starts, group.body); }
     grammarCache[key] = CachedGrammar(file.text, grammar);
@@ -203,6 +249,7 @@ export fun readLanguageEntry(manifestPath: String): WorkbenchLanguageEntry? {
         return null;
     }
     List<String> extensions = [];
+    List<String> patterns = [];
     JsonItem? match = root.propertyOf("match");
     if (match != null) {
         // C# throws, and answers null, for a `match` that is no object or a list that holds something else than texts.
@@ -210,6 +257,17 @@ export fun readLanguageEntry(manifestPath: String): WorkbenchLanguageEntry? {
             return null;
         }
         JsonItem? list = match.propertyOf("extensions");
+        JsonItem? selectors = match.propertyOf("patterns");
+        if (selectors != null) {
+            if (selectors.kind != JsonKind.Array) { return null; }
+            for (item in selectors.items[0:64]) {
+                if (item.kind == JsonKind.Null) { continue; }
+                if (item.kind != JsonKind.String) { return null; }
+                if (item.text.length > 512) { continue; }
+                String? pattern = languageSelector(item.text);
+                if (pattern != null && !patterns.contains(pattern)) { patterns.add(pattern); }
+            }
+        }
         if (list != null) {
             if (list.kind != JsonKind.Array) {
                 return null;
@@ -228,7 +286,9 @@ export fun readLanguageEntry(manifestPath: String): WorkbenchLanguageEntry? {
         }
     }
     String folder = getDirectoryName(getFullPath(manifestPath)) ?? "";
-    return WorkbenchLanguageEntry(id, folder, combine(folder, grammar), extensions);
+    WorkbenchLanguageEntry entry = WorkbenchLanguageEntry(id, folder, combine(folder, grammar), extensions);
+    entry.patterns = patterns;
+    return entry;
 }
 
 fun textProperty(item: JsonItem, name: String): String? {

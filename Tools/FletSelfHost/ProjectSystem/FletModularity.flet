@@ -8,8 +8,8 @@
 //     profile = shader                       no allocation and no recursion in what the program compiles to
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import Extensions.FletPackageLimits.{FletCoreKeywords};
-import Host.Chars.{codeUnitsOf};
-import Host.FileSystem.{getFileName, getFullPath, getDirectoryName, lastIndexOf};
+import Host.LanguagePatterns.{languageSelector, scopedLanguage, relativeProjectFile, sourceIdentifier};
+import Host.FileSystem.{getFileName, getFullPath, getDirectoryName};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 
@@ -53,42 +53,13 @@ export class FletModularity {
         if (this.languages.length == 0) { return null; }
         String extension = extensionOf(path).toLower();
         if (!(this.languageExtensions.get(extension) ?? false)) { return this.languages.get("*" + extension); }
-        String file = getFullPath(path).replace("\\", "/");
-        if (file.startsWith(this.languageRoot)) {
-            String relative = file.substring(this.languageRoot.length);
-            String? exact = this.languages.get(relative.substring(0, relative.length - extension.length) + extension);
-            if (exact != null) { return exact; }
-            var slash = lastIndexOf(relative, "/");
-            if (slash >= 0) {
-                String? direct = this.languages.get(relative.substring(0, slash + 1) + "*" + extension);
-                if (direct != null) { return direct; }
-            }
-            while (slash >= 0) {
-                String? recursive = this.languages.get(relative.substring(0, slash + 1) + "**/*" + extension);
-                if (recursive != null) { return recursive; }
-                slash = lastIndexOf(relative.substring(0, slash), "/");
-            }
-        }
-        return this.languages.get("*" + extension);
+        return scopedLanguage(this.languages, this.languageRoot, path, extension) ?? this.languages.get("*" + extension);
     }
 
     /// Accept literal paths, dir/*.ext and dir/**/*.ext. No other wildcards or parent segments.
     static fun languagePattern(key: String, quoted: Bool): String? {
         if (!quoted && !isSourceIdentifier(key)) { return null; }
-        String pattern = if (quoted) key else "*." + key;
-        if (quoted && (!isProjectFile(pattern) || pattern.contains("\\") || pattern.contains("?") || pattern.contains("[") ||
-                pattern.contains("]") || pattern.contains("{") || pattern.contains("}") ||
-                codeUnitsOf(pattern).any((unit: Int) => unit < 32))) { return null; }
-        String extension = extensionOf(pattern);
-        if (extension.length < 2 || !isSourceIdentifier(extension.substring(1))) { return null; }
-        if ([".flet", ".fletx", ".fletproj", ".fleti", ".pad"].contains(extension.toLower())) { return null; }
-        String stem = pattern.substring(0, pattern.length - extension.length);
-        if (stem == "**/*") { return "*" + extension.toLower(); }
-        if (stem.contains("*") && stem != "*") {
-            Int suffix = if (stem.endsWith("/**/*")) 5 else (if (stem.endsWith("/*")) 2 else 0);
-            if (suffix == 0 || stem.substring(0, stem.length - suffix).contains("*")) { return null; }
-        }
-        return stem + extension.toLower();
+        return languageSelector(if (quoted) key else "*." + key);
     }
 
     /// Validate the whole group before making any of it visible to the compiler or the editor.
@@ -156,12 +127,7 @@ export fun isTestFile(path: String): Bool {
 
 /// FletPackageNames.IsIdentifier.
 export fun isSourceIdentifier(value: String): Bool {
-    String letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_";
-    if (value.length == 0 || value.length > 64 || !letters.contains(value.substring(0, 1))) { return false; }
-    for (i in 1..value.length) {
-        if (!(letters + "0123456789").contains(value.substring(i, 1))) { return false; }
-    }
-    return true;
+    return sourceIdentifier(value);
 }
 
 /// FletPackageNames.IsModuleName: dotted lower-case identifiers.
@@ -184,10 +150,5 @@ export fun isModulePath(value: String): Bool {
 
 /// A relative path without a drive or an empty, `.` or `..` segment.
 fun isProjectFile(path: String): Bool {
-    if (path.length == 0 || path.contains(":")) { return false; }
-    for (whole in ["/", "\\"]) {
-        if (path.startsWith(whole) || path.endsWith(whole)) { return false; }
-    }
-    String text = "/" + path.replace("\\", "/") + "/";
-    return !text.contains("//") && !text.contains("/./") && !text.contains("/../");
+    return relativeProjectFile(path);
 }

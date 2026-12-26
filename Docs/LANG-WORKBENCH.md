@@ -60,8 +60,16 @@ analyzer is `workbench`:
 - A manifest is at most 256 KiB; a larger one is skipped unread.
 - `workbench` is refused under any other analyzer, and the `workbench` analyzer without `workbench.grammar` is
   refused.
-- The editors and the server recognise the language's files by `match`, as for every language. frog recognises a
-  file to lower by its extension only (`match.extensions`).
+- `match.extensions` claims a suffix. Use `match.patterns` to restrict an installed grammar to specific
+  paths for `frog lower`, path includes and the language server. For example,
+  `"match": { "patterns": ["data/current.calc", "archive/**/*.calc"] }` leaves other `.calc` files alone.
+  The two lists are alternatives. Adding `.calc` to `extensions` would claim every `.calc` file.
+- Patterns use the same syntax as quoted `languages` keys in `project.pad`. Paths start at the consuming
+  project's root, not the package folder. Without a project only extension-wide selectors apply.
+  The first 64 entries of each list are considered. Invalid patterns and patterns longer than 512
+  characters are ignored. Project settings take priority over installed languages. Among installed
+  languages an exact path wins, then `dir/*.calc`, then the nearest `dir/**/*.calc`, then an extension.
+  Registry order breaks ties. The grammar's own includes remain confined to the installed language folder.
 
 ## 3. The `.fgram` file
 
