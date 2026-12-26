@@ -3735,7 +3735,7 @@ class FullWriter {
             }
         }
         if (this.moved == k) {
-            // Its value's count went into the new one (joinTexts).
+            // Its value's count went into the new one (joinTexts, fillFields).
             this.moved = 999999999;
             this.setLocal(k, e);
             this.forget(1);
@@ -4594,6 +4594,39 @@ class FullWriter {
         return true;
     }
 
+    /// A field constructor (Kinds.fieldConstructor) on a heap object. All arguments have succeeded and the
+    /// stores cannot fail. Keep the receiver on the stack and give each field its argument's count, including
+    /// the count of a local the result immediately replaces. givenBack protects any other loans from it.
+    fun fillFields(count: Int, kind: Int): Bool {
+        List<Int>? known = (this.facts as Facts).choices.get(this.current);
+        if (known == null || known.length != 1 || count < 2 || this.checks()) { return false; }
+        VEntry object = this.entryAt(count - 1);
+        if (object.state != 5 || object.kind != 9) { return false; }
+        Layout? layout = this.layoutOf(known[0]);
+        if (layout == null || layout.tags.length != count - 1) { return false; }
+        for (i in 0..count - 1) {
+            VEntry v = this.entryAt(count - 2 - i);
+            Int tag = heldIn(layout, i);
+            if (v.parts != null || v.state == 4 || (v.kind % 32 == 9 && v.state == 3) ||
+                (v.kind != tag && !(tag == 9 && (v.kind == 41 || v.kind == 32)))) {
+                return false;
+            }
+        }
+        String cell = this.cell(object);
+        for (i in 0..count - 1) {
+            VEntry v = this.entryAt(count - 2 - i);
+            if (v.kind % 32 == 9 && v.local >= 0 && this.localFlat[v.local] == 0 && this.givenBack(this.current, v)) {
+                this.moved = v.local;
+            } else {
+                this.ownCount(v);
+            }
+            this.toPlace(v, cell, layout, i, fieldNote(i));
+        }
+        this.forget(count - 1);
+        this.boundBy(object, meet(object.fact(), kind));
+        return true;
+    }
+
     /// Calls the direct entry of function `id` with the `count` entries at the top, each passed by its words, as its fact
     /// has them (wordTypes), and borrowed for the call; its result takes their place.
     fun emitDirectCall(id: Int, count: Int, kind: Int) {
@@ -4601,6 +4634,9 @@ class FullWriter {
         if (!reader) { this.pin(); }
         List<Int> shape = this.shapeOf(id);
         Bool typed = shape.length > 0;
+        if (typed && shape[count] == 60 && this.module.ops[this.current] == 33 && this.fillFields(count, kind)) {
+            return;
+        }
         String args = this.argumentWords(shape, count);
         this.calledDirect[id] = true;
         Int fact = if (typed) shape[count] else 47;
