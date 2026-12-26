@@ -15,7 +15,6 @@ include std.env as env;
 String surfacePath = "Tools/Ccmel/host-surface.txt";
 String overlayPath = "Tools/FrogCliSelfHost/surface/cli-host-surface.txt";
 String outputPath = "Tools/FrogCliSelfHost/src/Cli/DefaultHostSurface.flet";
-Int linesPerChunk = 100;
 Int charactersPerChunk = 32000;
 
 fun readLines(path: String): List<String> {
@@ -130,33 +129,24 @@ fun flet(lines: List<String>): String {
     List<String> out = [];
     out.add("// Embedded Froglet standard host surface (native + OS/CLI modules). Generated from Tools/Ccmel/host-surface.txt");
     out.add("// and Tools/FrogCliSelfHost/surface/cli-host-surface.txt by Tools/FrogCliSelfHost/surface/generate.flet: do not edit.");
-    var chunks = 0;
-    var inChunk = 0;
+    out.add("export fun defaultHostSurfaceText(): String {");
+    out.add("    List<String> chunks = [];");
+    // Join rows at generation time so frog carries one constant per chunk. Keep long source rows intact.
+    List<String> chunk = [];
     var characters = 0;
     for (line in lines) {
-        if (inChunk > 0 && (inChunk >= linesPerChunk || characters + line.length > charactersPerChunk)) {
-            out.add("}");
-            inChunk = 0;
+        if (chunk.length > 0 && characters + line.length > charactersPerChunk) {
+            out.add("    chunks.add(\"" + escaped(chunk.join("\n")) + "\");");
+            chunk.clear();
             characters = 0;
         }
-        if (inChunk == 0) {
-            out.add("fun surfaceChunk${chunks}(out: List<String>) {");
-            chunks = chunks + 1;
-        }
-        // Concatenated, not interpolated: an interpolated value is displayed, and a display stops at 16 KiB.
-        out.add("    out.add(\"" + escaped(line) + "\");");
-        inChunk = inChunk + 1;
-        characters = characters + line.length;
+        chunk.add(line);
+        characters += line.length + 1;
     }
-    if (inChunk > 0) {
-        out.add("}");
+    if (chunk.length > 0) {
+        out.add("    chunks.add(\"" + escaped(chunk.join("\n")) + "\");");
     }
-    out.add("export fun defaultHostSurfaceText(): String {");
-    out.add("    List<String> lines = [];");
-    for (i in 0..chunks) {
-        out.add("    surfaceChunk${i}(lines);");
-    }
-    out.add("    return lines.join(\"\\n\");");
+    out.add("    return chunks.join(\"\\n\");");
     out.add("}");
     return out.join("\n") + "\n";
 }

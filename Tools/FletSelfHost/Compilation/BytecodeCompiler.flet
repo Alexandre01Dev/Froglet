@@ -768,6 +768,8 @@ export class BytecodeCompiler {
     var diagnostics: DiagnosticBag;
     var constants: List<FletValue> = [];
     var constantIndex: Map<String, Int> = {};
+    // Keep the String itself as the key. Prefixing it would copy every literal, including embedded source files.
+    var stringConstantIndex: Map<String, Int> = {};
     var floatConstants: List<Int> = [];
     var instructions: List<Instruction> = [];
     // What markGiven marks the next call with.
@@ -11348,14 +11350,16 @@ export class BytecodeCompiler {
     fun addConstantCore(value: FletValue): Int {
         // The first constant sameConstant finds equal: found by key for the kinds it compares by an exact key, by a
         // scan of the Float and Length constants for those (-0 equals 0, NaN equals NaN); other kinds equal nothing.
-        String? key = BytecodeCompiler.constantKey(value);
+        Bool text = value.kind == FletValueKind.String;
+        String? key = if (text) value.stringValue else BytecodeCompiler.constantKey(value);
         if (key != null) {
-            Int? existing = this.constantIndex.get(key as String);
+            Map<String, Int> indices = if (text) this.stringConstantIndex else this.constantIndex;
+            Int? existing = indices.get(key as String);
             if (existing != null) {
                 return existing;
             }
             this.constants.add(value);
-            this.constantIndex[key as String] = this.constants.length - 1;
+            indices[key as String] = this.constants.length - 1;
             return this.constants.length - 1;
         }
         if (value.kind == FletValueKind.Float || value.kind == FletValueKind.Length) {
@@ -11378,7 +11382,6 @@ export class BytecodeCompiler {
             FletValueKind.Null => "n",
             FletValueKind.Bool => if (value.boolValue) "b1" else "b0",
             FletValueKind.Integer => "i${value.integerValue}",
-            FletValueKind.String => "s" + value.stringValue,
             FletValueKind.PersistentList => "pl",
             FletValueKind.PersistentMap => "pm",
             _ => null
