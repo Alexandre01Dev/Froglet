@@ -1212,7 +1212,8 @@ def check_result_profile(c, frog, work):
     labels = {i["label"] for i in program.offered(pad, "startup = ", "|")}
     c.check("project.pad: offer preceding names without reading files", labels == {"settings", "mode"}, labels)
     labels = {i["label"] for i in program.offered(pad, "using interop.", "|")}
-    c.check("project.pad: offer bounded readers", labels == {"env", "json"}, labels)
+    readers = {"env", "ini", "json", "toml", "yaml"}
+    c.check("project.pad: offer bounded readers", labels == readers, labels)
     program.edit(pad, 'project choices {\n    import "policy.flet" as policy\n'
                  '    import "build.json" using interop.json as paths\n    startup = policy.entry(paths.dev)\n}\n')
     h = program.hover(pad, "interop.json", delta=9)
@@ -1222,7 +1223,12 @@ def check_result_profile(c, frog, work):
     labels = {i["label"] for i in program.offered(pad, "startup = ", "|")}
     c.check("project.pad: import names without input access", labels == {"policy", "paths"}, labels)
     labels = {i["label"] for i in program.offered(pad, "using interop.", "|")}
-    c.check("project.pad: import readers", labels == {"env", "json"}, labels)
+    c.check("project.pad: import readers", labels == readers, labels)
+    for reader in ["ini", "toml", "yaml"]:
+        program.edit(pad, 'project choices {\n    import "not-present" using interop.' + reader +
+                     ' as config\n    startup = config.paths["release-file"]\n}\n')
+        h = program.hover(pad, "interop." + reader, delta=9)
+        c.check("project.pad: " + reader + " hover explains the grant", "FROG_PAD_ROOT" in h, h)
     program.edit(pad, manifest)
     for text, code, edit, preferred in [(None, "FLINT1006", "save()?;", False),
                                         (save + "var _ = save();\nvar _ = save();\n", "FLET1201", "_ = save();", True),

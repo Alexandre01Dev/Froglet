@@ -22,6 +22,7 @@ import Compilation.InteropLines.{InteropLine, interopLine};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletProjectFeatureAuthorization};
 import ProjectSystem.FletSyntaxSettings.{FletSyntaxSettings};
+import ProjectSystem.ManifestExpressions.{manifestReaders};
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import ProjectSystem.FletModularity.{isModulePath, isTestFile};
 import Extensions.FletModulePolicy.{FletModulePolicy};
@@ -229,7 +230,7 @@ fun padBindings(source: SourceText, offset: Int, completion: Bool, start: Int): 
     String key = tokens[entry].text;
     Completions found = Completions();
     if ((key == "include" || key == "import") && before.endsWith("using interop.")) {
-        for (reader in ["env", "json"]) {
+        for (reader in manifestReaders()) {
             String help = "Reads a project data file with `interop.${reader}`. Requires `FROG_PAD_ROOT` for the trusted project.";
             if (completion) {
                 found.add(reader, 9, "Manifest data reader", help, reader);

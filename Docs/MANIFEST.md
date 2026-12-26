@@ -94,6 +94,24 @@ Both data and policy bindings also accept `import`, for example `import ".env" u
 and `import "policy.flet" as policy`. The two spellings share one set of names, permissions and limits.
 The separate `include std` declaration stays unchanged.
 
+The object readers are `interop.env`, `interop.ini`, `interop.json`, `interop.toml`
+and `interop.yaml`. They use the same data formats as module imports. Use quoted
+keys for names containing punctuation and zero-based integer indices for nested
+arrays. Missing keys and out-of-range indices yield `null`; using an index on an
+object or a key on a list is an error. For example, with
+`{"entry-points":[{"file":"dev.flet"},{"file":"release.flet"}]}` in `build.json`:
+
+```text
+project choices {
+    include std
+    import "build.json" using interop.json as build
+    startup = build["entry-points"][1].file
+}
+```
+
+Files named `.env`, `.env.*` or `*.env` retain the environment path restriction
+even when another reader can parse their contents.
+
 Bindings are local to the top level of a `project` block, declared before use. Values
 include strings, booleans, `null` and properties of objects. `==` and `!=` compare scalar
 kinds and spellings; `??` evaluates its right side only for null or a missing key.
