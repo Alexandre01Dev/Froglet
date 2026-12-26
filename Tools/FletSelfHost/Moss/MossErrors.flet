@@ -245,20 +245,48 @@ class MossFailure {
         return true;
     }
 
+    fun missingValueCloser(): String? {
+        // A group holds exactly one expression. Even another valid component
+        // must be reported at its first token, before skipping the declaration.
+        Int group = this.lastFailure("MossParenthesized", "(");
+        if (group > this.start) {
+            Int end = this.parser.wouldMatch(ReferenceExpression("MossExpression"), this.next(group), null);
+            if (end == this.previous(this.at) + 1) { return "`)`"; }
+        }
+        // Calls accept more components, even across lines. Only a complete
+        // argument list at a declaration boundary can be missing just `)`.
+        WorkbenchToken found = this.tokens[this.at];
+        if (found.text != ";" && found.text != "}" && found.name != "EOF") { return null; }
+        var arguments = this.parser.ruleMatches.get("MossArguments");
+        if (arguments == null) { return null; }
+        for (i in arguments) {
+            if (i <= this.start || i >= this.at) { continue; }
+            Int end = this.parser.wouldMatch(ReferenceExpression("MossArguments"), i, null);
+            if (end <= i || this.parser.wouldMatch(ReferenceExpression("MossLines"), end, null) != this.at) { continue; }
+            Int open = this.previous(i);
+            if (open > this.start && this.tokens[open].text == "(" && this.tokens[open - 1].name == "MOSS_NAME") {
+                return "`)` to close `${this.tokens[open - 1].text}(`";
+            }
+        }
+        return null;
+    }
+
     // Keep recovery-specific method names out of unrelated dynamic dispatch sets.
     fun reportMossFailure(): Bool {
+        if (this.parser.farthestExpected.contains("')'")) {
+            this.start = this.lastFailure("MossDeclaration");
+            if (this.start >= 0) {
+                String? closer = this.missingValueCloser();
+                if (closer != null) {
+                    this.expected(closer);
+                    return this.skipLine(this.at);
+                }
+            }
+        }
         // Only a failed primary consumes a bad token without a syntax error.
         if (this.tokens[this.at].name == "MOSS_BAD_VALUE") {
             this.start = this.lastFailure("MossDeclaration");
-            if (this.start < 0) { return false; }
-            if (this.lastFailure("MossPrimary") == this.at) { return this.skipLine(this.at + 1); }
-            // A group holds one expression, unlike a call's sequence of arguments.
-            Int group = this.lastFailure("MossParenthesized", "(");
-            if (group <= this.start) { return false; }
-            Int end = this.parser.wouldMatch(ReferenceExpression("MossExpression"), this.next(group), null);
-            if (end != this.previous(this.at) + 1) { return false; }
-            this.expected("`)`");
-            return this.skipLine(this.at);
+            return this.start >= 0 && this.lastFailure("MossPrimary") == this.at && this.skipLine(this.at + 1);
         }
         var open = -1;
         var block = "";
