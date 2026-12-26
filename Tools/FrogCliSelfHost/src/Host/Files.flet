@@ -84,10 +84,37 @@ export fun openTextOf(path: String): FileText? {
     return openTexts.get(openTextKey(path));
 }
 
-/// The build cache must never persist the contents of a manifest data file.
+Map<String, String?>? manifestInputs = null;
+
+/// `withManifestInputs(true, run)` gives one command its own first read of each input.
+/// A nested command starts fresh; `false` suspends any enclosing snapshot for a server.
+export fun withManifestInputs(snapshot: Bool, run: fun(): Int): Int {
+    Map<String, String?>? previous = manifestInputs;
+    manifestInputs = if (snapshot) Map<String, String?>() else null;
+    try {
+        return run();
+    } finally {
+        manifestInputs = previous;
+    }
+}
+
+/// ManifestExpressions checks the project grant before each call. A build may start
+/// recording after discovery, so even a hit must mark its record unsafe, without the text.
 export fun readManifestInput(path: String): String? {
     noteUnsafeInput();
     noteInput("manifestInput", path, "");
+    Map<String, String?>? inputs = manifestInputs;
+    if (inputs == null) { return manifestText(path); }
+    String key = getFullPath(path);
+    if (inputs.containsKey(key)) { return inputs[key]; }
+    String? text = manifestText(path);
+    // Keep a failed read for a missing or oversized input, never a large rejected payload.
+    if (text != null && text.length > 65536) { text = null; }
+    inputs[key] = text;
+    return text;
+}
+
+fun manifestText(path: String): String? {
     FileText? open = openTextOf(path);
     if (open != null) { return open.text; }
     String? instead = readInstead.get(path);

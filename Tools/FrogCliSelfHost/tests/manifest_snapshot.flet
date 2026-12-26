@@ -1,0 +1,63 @@
+// Exercise the CLI host in one process, including failure and nested command boundaries.
+import Host.Files.{readManifestInput, withManifestInputs};
+import Host.InputLog.{Observation, observeInto, startInputLog, stopInputLog, inputLogUnsafe, inputLogRecord};
+include std.fs as fs;
+
+fun nested(): Int {
+    assert(readManifestInput("data") == "second");
+    fs.writeText("data", "third");
+    assert(readManifestInput("data") == "second");
+    throw Error("Probe", "end nested command");
+}
+
+fun server(): Int {
+    assert(readManifestInput("data") == "third");
+    fs.writeText("data", "fourth");
+    assert(readManifestInput("data") == "fourth");
+    return 0;
+}
+
+fun first(): Int {
+    assert(readManifestInput("data") == "private-first");
+    assert(readManifestInput("missing") == null);
+    fs.writeText("data", "second");
+    fs.writeText("missing", "now present");
+
+    // Compilation starts recording after the initial project discovery.
+    List<Observation> seen = [];
+    startInputLog();
+    observeInto(seen, fun() {
+        assert(readManifestInput("data") == "private-first");
+        assert(readManifestInput("missing") == null);
+        assert(readManifestInput("data") == "private-first");
+    });
+    stopInputLog();
+    assert(inputLogUnsafe());
+    assert(!inputLogRecord().contains("private-first"));
+    assert(seen.length == 3 && seen[0].path == "data" && seen[1].path == "missing" && seen[2].path == "data");
+    for (item in seen) { assert(item.kind == "manifestInput" && item.value == ""); }
+
+    var failed = false;
+    try {
+        withManifestInputs(true, nested);
+    } catch (problem: Error) {
+        failed = problem.code == "Probe";
+    }
+    assert(failed && readManifestInput("data") == "private-first");
+    assert(withManifestInputs(false, server) == 0);
+    assert(readManifestInput("data") == "private-first");
+    return 7;
+}
+
+fun nextCommand(): Int {
+    assert(readManifestInput("data") == "fourth");
+    assert(readManifestInput("missing") == "now present");
+    return 0;
+}
+
+fs.writeText("data", "private-first");
+assert(withManifestInputs(true, first) == 7);
+assert(withManifestInputs(true, nextCommand) == 0);
+fs.writeText("data", "after");
+assert(readManifestInput("data") == "after");
+print("ok   missing inputs, observations, nested commands, exception and server isolation");
