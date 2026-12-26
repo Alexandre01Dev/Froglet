@@ -1,0 +1,6 @@
+language capsum { version = "1.0.0" start = File }
+include "syntax.fgram"
+operations kernel {
+    /// Add nonnegative scores up to the package's limit.
+    add(left: Expression, right: Expression): Expression = from "kernel/add.flet"
+}

@@ -1,0 +1,6 @@
+language wrapsum { version = "1.0.0" start = File }
+include "syntax.fgram"
+operations kernel {
+    /// Add as a signed 32-bit word.
+    add(left: Expression, right: Expression): Expression = from "kernel/add.flet"
+}

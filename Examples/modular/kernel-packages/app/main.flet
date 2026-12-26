@@ -1,0 +1,7 @@
+include "math.wrapsum" as words;
+include "math.capsum" as scores;
+
+Int maximum = 2147483647;
+print(words.increment(maximum));
+print(scores.increment(maximum));
+print(maximum + 1);
