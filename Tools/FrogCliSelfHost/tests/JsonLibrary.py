@@ -53,9 +53,19 @@ def check(name, actual, expected):
     print(f"{name}: {len(actual.splitlines())} matching lines", flush=True)
 
 
-def embedded(build, work):
+def embedded(build, work, frog, runtime):
     # Check the new embedding even when testing with a frog built before this change.
     module = library.parents[1] / "Compilation/JsonLibrary.flet"
+    # FletSelfHost's project.pad does not grant the generator file or environment access.
+    # Check copies in the test directory, preserving the relative path to the target.
+    source = work / "Bundled/std.json"
+    source.mkdir(parents=True, exist_ok=True)
+    for name in ("generate.flet", "decoder.flet", "encoder.flet"):
+        (source / name).write_bytes((library / name).read_bytes())
+    (work / "Compilation").mkdir(exist_ok=True)
+    (work / "Compilation" / module.name).write_bytes(module.read_bytes())
+    subprocess.run([frog, "run", "generate.flet", "--runtime", runtime], check=True, cwd=source,
+                   env=dict(os.environ, FROG_JSON_CHECK="1"))
     (work / module.name).write_bytes(module.read_bytes())
     driver = """import JsonLibrary.{decoderSource, encoderSource};
 fun main() {
@@ -97,14 +107,33 @@ def compare_corpus(build, work):
         at = rng.randrange(len(text))
         change = rng.choice(['\n', ':', ',', ']', '/', '\\', '{', 'é', ' ', 't', '💙', '\0', '1'])
         cases.extend([text, text[:at] + change + text[at + 1:], text[:at]])
-    (work / "inputs").write_bytes(("\x1e".join(cases) + "\x1e").encode())
     helpers = fixture("reads", "flet", "END").split("fun main()")[0]
     source = "include std.fs as fs;\n" + helpers + (here / "json_library/corpus.flet").read_text()
-    native = subprocess.check_output([build("reference", source)], cwd=work)
-    candidate = subprocess.check_output([build("candidate", standalone(source))], cwd=work)
-    if not native:
-        raise SystemExit("Empty reference output")
-    check(f"corpus ({len(cases)} inputs)", candidate.decode(), native.decode())
+    native = build("reference", source)
+    candidate = build("candidate", standalone(source))
+
+    def compare(name, inputs):
+        (work / "inputs").write_bytes(("\x1e".join(inputs) + "\x1e").encode())
+        expected = subprocess.check_output([native], cwd=work)
+        actual = subprocess.check_output([candidate], cwd=work)
+        if not expected:
+            raise SystemExit("Empty reference output")
+        check(f"{name} ({len(inputs)} inputs)", actual.decode(), expected.decode())
+
+    boundaries = [
+        '[0,[],1,{},2]', '[{},[[],{"":3}],[],4]',
+        '{"a":1,"\\u0061":[{},2],"b":{},"a":3}',
+        '[-0,999999999999999999,-999999999999999999,1000000000000000000,1e2,-1.25]',
+        '"\\t' + 'é' * 2048 + '\\n' + '😀' * 1024 + '"',
+        '"' + '\\u0000' * 4096 + '\\ud83d\\ude00"',
+    ]
+    # A multi-byte scalar can cross the decoder's buffer boundary. Exercise
+    # both raw and escaped forms, then access a malformed surrogate after it.
+    for size in range(4093, 4098):
+        for tail in ('😀', '\\ud83d\\ude00', 'é€\\ud800'):
+            boundaries.append('"' + 'a' * size + tail + '\\n"')
+    compare("reader boundaries", boundaries)
+    compare("corpus", cases)
 
 
 def measure(build):
@@ -150,9 +179,7 @@ def main():
                         "-o", binary, path], check=True, cwd=work)
         return binary
 
-    subprocess.run([frog, "run", "generate.flet", "--runtime", runtime], check=True, cwd=library,
-                   env=dict(os.environ, FROG_JSON_CHECK="1"))
-    embedded(build, work)
+    embedded(build, work, frog, runtime)
     for case in ["reads", "members", "types"] + (["limits"] if args.limits else []):
         source = fixture(case, "flet", "END")
         expected = fixture(case, "expected", "SAID")
