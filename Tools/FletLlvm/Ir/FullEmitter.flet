@@ -8661,16 +8661,21 @@ class FullWriter {
         return limit.intValue;
     }
 
-    /// A zero-capacity list has no inline elements. Install the equivalent of
-    /// fletllvm_u8_list_def before publishing it. The original allocation opens
-    /// the world, so even the first list observes quotas and injected failures.
-    fun useBytes(bits: String) {
+    /// Match fletllvm_u8_list_def on the 64-bit targets supported here.
+    fun byteDefinition() {
         if (!this.hasByteList) {
             this.hasByteList = true;
             this.readsMemoryState = true;
             this.extraGlobals.add("@fl.bytes.name = private constant [12 x i8] c\"List<UInt8>\\00\"");
             this.extraGlobals.add("@fl.bytes.def = private constant { ptr, i8, i16, ptr, i8, i8, i32 } { ptr @fl.bytes.name, i8 19, i16 1, ptr null, i8 0, i8 0, i32 0 }, align 8");
         }
+    }
+
+    /// A zero-capacity list has no inline elements. Install the descriptor
+    /// before publishing it. The original allocation opens the world, so
+    /// even the first list observes quotas and injected failures.
+    fun useBytes(bits: String) {
+        this.byteDefinition();
         String compact = this.freshLabel("compact");
         String ready = this.freshLabel("ready");
         this.unlikely(this.needsAllocations(), ready, compact);
@@ -9020,7 +9025,40 @@ class FullWriter {
         String number = this.tableRef("n", native);
         String symbol = if (name == "std.print") this.printSymbol(argc) else this.nativeSymbol(name);
         String call = "call void @${symbol}(ptr %mod, i32 ${number}, ptr ${this.slotOr(argc)}, i32 ${argc}, ptr %tmp, ptr %status)";
+        if (name == "std.fs.readBytes" && argc == 1 && kind == 5 && this.flagAt(this.current) == 2 &&
+                this.module.directByteReads && this.module.grants == null && this.module.directMemoryState &&
+                this.refs == null && !this.checks() && !this.unchecked && !this.limitedBody && this.entryAt(0).kind == 6) {
+            this.finish(argc, this.readByteList(call));
+            return;
+        }
         this.finish(argc, if (name == "std.range") this.rangeList(call, argc, kind) else this.asHeld(call, kind));
+    }
+
+    /// Preserve the native file reader's compact result when every write through
+    /// an alias fits. Call exactly one reader, including on an I/O failure.
+    fun readByteList(call: String): VEntry {
+        this.byteDefinition();
+        if (!this.calledNatives.containsKey("froglet_std_fs_read_bytes")) {
+            this.calledNatives["froglet_std_fs_read_bytes"] = true;
+            this.extraGlobals.add("declare [2 x i64] @froglet_std_fs_read_bytes([2 x i64], ptr, ptr)");
+        }
+        String wide = this.freshLabel("read_tagged");
+        String compact = this.freshLabel("read_bytes");
+        String done = this.freshLabel("read_done");
+        this.unlikely(this.needsAllocations(), wide, compact);
+        this.label(compact);
+        String path = this.op("insertvalue [2 x i64] [i64 0, i64 6], i64 ${this.entryAt(0).bits}, 0");
+        String result = this.op("call [2 x i64] @froglet_std_fs_read_bytes([2 x i64] ${path}, ptr @fl.bytes.def, ptr %status)");
+        this.checkStatus(false);
+        String bits = this.op("extractvalue [2 x i64] ${result}, 0");
+        String fastEnd = this.block;
+        this.line("br label %${done}");
+        this.label(wide);
+        VEntry fallback = this.result(call, 5);
+        String slowEnd = this.block;
+        this.line("br label %${done}");
+        this.label(done);
+        return this.merge(5, 5, [this.entry(5, 5, bits, "5"), fallback], [fastEnd, slowEnd]);
     }
 
     /// Only a whole program can rule out observers of the temporary list.
