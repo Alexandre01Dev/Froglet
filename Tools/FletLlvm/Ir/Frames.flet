@@ -68,7 +68,7 @@ class Frames {
     var cells: Map<String, Bool> = {};
     /// The StoreLocal instructions of the locals that have no count to keep: 1, they only ever hold what stays, or what the
     /// caller holds (a parameter's value); 2, what they hold is borrowed from a place that has a count of it, and nothing
-    /// that may let go of it runs while they are still to be read.
+    /// that may let go of it runs while they are still to be read; 3, a String the module holds.
     var uncounted: Map<Int, Int> = {};
     /// How much each function can change what others have (levelOf).
     var levels: List<Int> = [];
@@ -733,6 +733,9 @@ class Frames {
         List<Int> order = this.calleesFirst();
         for (f in order) {
             if (this.kinds.reached[f]) {
+                // A forwarded payload can borrow from a producer already seen.
+                // Across a recursive edge no such proof is assumed.
+                this.kinds.noteEnumReturn(f);
                 this.ask(f);
             }
         }
@@ -2024,9 +2027,16 @@ class Frames {
                 }
             }
         }
+        CodeRegion region = this.kinds.regionOf(this.current);
         for (ip in this.start..this.end) {
-            if (this.module.ops[ip] == 4 && way[this.module.operands[ip]] > 0) {
-                this.uncounted[ip] = way[this.module.operands[ip]];
+            if (this.module.ops[ip] != 4) { continue; }
+            Int k = this.module.operands[ip];
+            if (way[k] > 0) {
+                this.uncounted[ip] = way[k];
+            } else if (k >= this.parameters && this.plain[k] && !region.many[k] &&
+                    this.kinds.wholes[ip] % 64 == 6 && this.kinds.literalTextAt(ip)) {
+                // The module keeps this single store's String alive, even across calls.
+                this.uncounted[ip] = 3;
             }
         }
     }
