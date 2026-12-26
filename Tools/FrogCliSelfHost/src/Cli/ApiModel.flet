@@ -14,7 +14,7 @@ import ProjectSystem.FletPackageNaming.{FletPackageNaming};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
 import ProjectSystem.FletVersions.{FletSemanticVersion, splitText};
-import Syntax.SyntaxNodes.{StatementSyntax, BlockStatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, RecordFieldSyntax, EnumDeclarationSyntax, EnumVariantSyntax, NewtypeDeclarationSyntax, VariableDeclarationSyntax, ParameterSyntax, TypeReferenceSyntax, CompilationUnitSyntax};
+import Syntax.SyntaxNodes.{StatementSyntax, AnnotationStatementSyntax, BlockStatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, ClassDeclarationSyntax, InterfaceDeclarationSyntax, RecordDeclarationSyntax, RecordFieldSyntax, EnumDeclarationSyntax, EnumVariantSyntax, NewtypeDeclarationSyntax, VariableDeclarationSyntax, ParameterSyntax, TypeReferenceSyntax, CompilationUnitSyntax};
 import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Text.SourceText.{SourceText};
@@ -87,12 +87,41 @@ fun docOfModule(source: SourceText): String? {
     return if (lines.length == 0 || index >= source.lineCount() || docLine(source, index).length != 0) null else lines.join("\n");
 }
 
+// Walk only adjacent annotation nodes. A blank line or intervening comment ends the group,
+// so a second doc block just above the declaration takes precedence.
+fun docAnchor(source: SourceText, statements: List<StatementSyntax>, index: Int, start: Int): Int {
+    var anchor = start;
+    var i = index - 1;
+    while (i >= 0 && statements[i] is AnnotationStatementSyntax) {
+        TextSpan span = statements[i].span();
+        Int end = span.end();
+        if (end > anchor || source.getPosition(anchor).line > source.getPosition(end).line + 1 ||
+            source.getText(TextSpan.fromBounds(end, anchor)).trim() != "") { break; }
+        anchor = span.start;
+        i -= 1;
+    }
+    return anchor;
+}
+
+// Only the first declaration on a line can own the block above it. In particular,
+// `enum Color { Red, Blue }` has one place for a comment, on Color.
+fun startsLine(source: SourceText, anchor: Int): Bool {
+    Int begin = source.getLineStart(source.getPosition(anchor).line - 1);
+    var at = anchor;
+    while (at > begin) {
+        at -= 1;
+        Int c = source.charAt(at);
+        if (c != 32 && c != 9 && c != 12) { return false; }
+    }
+    return true;
+}
+
 fun apiItem(source: SourceText, kind: String, name: String, start: Int, end: Int, anchor: Int): ApiItem {
     ApiItem item = ApiItem();
     item.kind = kind;
     item.name = name;
     item.signature = foldedText(source.getText(TextSpan.fromBounds(start, if (end < start) start else end)));
-    item.doc = docAbove(source, anchor);
+    if (startsLine(source, anchor)) { item.doc = docAbove(source, anchor); }
     TextPosition place = source.getPosition(start);
     item.line = place.line;
     return item;
@@ -116,13 +145,17 @@ fun functionItem(source: SourceText, function: FunctionDeclarationSyntax, kind: 
 
 fun memberItems(source: SourceText, members: List<StatementSyntax>): List<ApiItem> {
     List<ApiItem> items = [];
-    for (member in members) {
+    for (index in 0..members.length) {
+        StatementSyntax member = members[index];
         TextSpan span = member.span();
         if (member is FunctionDeclarationSyntax function) {
-            items.add(functionItem(source, function, "method", span.start));
+            items.add(functionItem(source, function, "method", docAnchor(source, members, index, span.start)));
         } else if (member is VariableDeclarationSyntax field) {
             if (field.isPrivate()) { continue; }
-            ApiItem item = apiItem(source, "field", "", span.start, span.end(), span.start);
+            // A static field's span can start after its modifier.
+            SyntaxToken? modifier = field.staticKeyword;
+            Int first = if (modifier == null) span.start else min(span.start, modifier.span().start);
+            ApiItem item = apiItem(source, "field", "", span.start, span.end(), docAnchor(source, members, index, first));
             Int equals = item.signature.indexOf(" = ");
             if (equals > 0) { item.signature = item.signature.substring(0, equals); }
             for (word in splitText(item.signature.replace(":", " "), " ")) {
@@ -222,10 +255,11 @@ fun apiModules(root: String, manifest: FletProjectManifest, name: String): List<
         described.name = module;
         described.path = path;
         described.doc = docOfModule(source);
-        for (statement in unit.statements) {
-            if (statement is ExportDeclarationSyntax exported) {
+        for (index in 0..unit.statements.length) {
+            if (unit.statements[index] is ExportDeclarationSyntax exported) {
                 if (exported.isInternal()) { continue; }
-                ApiItem? item = declaredItem(source, exported.declaration, exported.span().start);
+                Int anchor = docAnchor(source, unit.statements, index, exported.span().start);
+                ApiItem? item = declaredItem(source, exported.declaration, anchor);
                 if (item != null) { described.items.add(item as ApiItem); }
             }
         }

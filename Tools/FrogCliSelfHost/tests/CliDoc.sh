@@ -2,6 +2,7 @@
 # `frog doc --json`, `frog doc` (the documentation package, .frog/doc) and `frog api diff` in the frog written in Froglet, against
 # the C# frog's answers (tests/cli/doc.txt): every kind of declaration, the comments, api blocks, sub-modules, what each change
 # to an API needs of the version number; the pages, examples and images of a package, and the frogdoc.json it may write itself.
+# Intentional difference in both JSON dumps: only Color owns "Colors."; Red and Mix share its line.
 #
 #   Tools/FrogCliSelfHost/tests/CliDoc.sh <frog> <work folder> [--write]           (tests/cli/transcript.sh)
 . "$(dirname "$0")/cli/transcript.sh" doc "$@"
