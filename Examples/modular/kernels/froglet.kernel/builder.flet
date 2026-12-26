@@ -287,6 +287,8 @@ export class Builder {
     fun expression(): String {
         if (this.functions.length != 1) { throw Error("BuilderCall", "An inline operation cannot have helpers."); }
         List<List<String>> states = verifyUnit(this.functions);
+        String? direct = linearExpression(this.body, states[0]);
+        if (direct != null) { return direct; }
         return "(" + writeFunction(this.functions, 0, states[0], usesErrors(this.functions), true) + ")";
     }
 }
@@ -489,6 +491,48 @@ fun header(fn: FunctionBody, index: Int, errors: Bool, anonymous: Bool): String 
     }
     if (errors && index != 0) { parameters.add("payload: List<Int>"); }
     return prefix + "(" + parameters.join(", ") + "): " + typeName(fn.resultKind) + " {";
+}
+
+// Only the parameter, literals and saved values can wait on the stack. A load
+// must precede any later store, and even an unused sum can overflow.
+fun linearExpression(fn: FunctionBody, states: List<String>): String? {
+    Int last = fn.code.length - 1;
+    if (fn.handlers.length != 0 || fn.code[last].op != "return") { return null; }
+    if (fn.targets.length != 0) {
+        for (ins in fn.code) {
+            if (ins.op == "jump" || ins.op == "branch") { return null; }
+        }
+    }
+    List<String> lines = ["(" + header(fn, 0, false, true)];
+    for (i in 0..fn.kinds.length) { lines.add(declaration(fn.kinds[i], "v${i}")); }
+    List<String> stack = [];
+    for (i in 0..last) {
+        Instruction ins = fn.code[i];
+        String op = ins.op;
+        Int a = ins.arg;
+        if (op == "mark") { continue; }
+        if (op == "input") { stack.add(argumentName(a)); }
+        else if (op == "integer") { stack.add(str(a)); }
+        else if (op == "boolean") { stack.add(if (a == 1) "true" else "false"); }
+        else if (op == "store") { lines.add("    v${a} = " + stack.pop() + ";"); }
+        else if (op == "load" || op == "add" || op == "less") {
+            String value = "";
+            if (op == "load") { value = "v${a}"; }
+            else {
+                String right = stack.pop();
+                value = stack.pop() + (if (op == "add") " + " else " < ") + right;
+            }
+            if (i + 1 == last) { stack.add(value); }
+            else {
+                String kind = states[i + 1].substring(stack.length, 1);
+                lines.add("    " + typeName(kind) + " t${i} = " + value + ";");
+                stack.add("t${i}");
+            }
+        } else { return null; }
+    }
+    lines.add("    return " + stack.pop() + ";");
+    lines.add("})");
+    return lines.join("\n");
 }
 
 fun writeCall(callee: FunctionBody, index: Int, height: Int, errors: Bool): String {

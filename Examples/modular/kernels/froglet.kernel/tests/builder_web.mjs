@@ -34,10 +34,18 @@ const legacy = {
     maximum: "3ca7ac03ab728f189ca8e17875d20c089b41490dafa35cc04e67a3922b992eb8",
 };
 const modules = [...Object.keys(legacy), "recovery", "escaping", "again", "deepest"];
-assert.equal(parts.length, modules.length + 1);
 const status = parts.pop();
 assert.equal(status, "builder checks passed");
 console.log(status);
+const expressions = parts.splice(modules.length);
+assert.equal(expressions.length, 6);
+const [twice, before, literal, checked, branch, guarded] = expressions;
+for (const direct of [twice, before, literal, checked]) {
+    assert.doesNotMatch(direct, /\b(pc|while)\b/);
+}
+for (const full of [branch, guarded]) { assert.match(full, /while \(pc >= 0\)/); }
+const previousTwiceBytes = 337; // Builder.expression() at a0032651c.
+assert.ok(Buffer.byteLength(twice) * 4 < previousTwiceBytes, "Repeated input should take under a quarter of the source");
 for (const [index, name] of modules.entries()) {
     if (legacy[name]) {
         assert.equal(createHash("sha256").update(parts[index]).digest("hex"), legacy[name], name);
@@ -53,6 +61,24 @@ include "recovery.flet" as recovery;
 include "escaping.flet" as escaping;
 include "again.flet" as again;
 include "deepest.flet" as deepest;
+fun next(calls: List<Int>): Int {
+    calls.add(21);
+    return calls.length * 21;
+}
+List<Int> calls = [];
+Int doubled = ${twice}(next(calls));
+assert(doubled == 42 && calls.length == 1, "evaluate a repeated input once");
+assert(${literal}(next(calls)) == -2147483648 && calls.length == 2, "evaluate an unused argument once");
+var positive = ${before};
+assert(positive(1) && !positive(-1), "load before store and compare in push order");
+var ordered = ${checked};
+assert(ordered(9223372036854775806) == 9223372036854775806, "wide arithmetic");
+String overflow = "";
+try { ordered(9223372036854775807); } catch (e: Error) { overflow = e.code; }
+assert(overflow == "FLET2003", "intermediate addition must overflow before subtracting one");
+var bonus = ${branch};
+assert(bonus(40) == 42 && bonus(50) == 50, "conditional branch");
+assert(${guarded}(40) == 42, "catch the original input");
 fun checkEscaping(n: Int) {
     try { escaping.built(n); }
     catch (e: Error) {
