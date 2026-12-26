@@ -160,7 +160,7 @@ export class ManifestExpressions {
             this.values[alias] = missingValue();
             this.policy(alias, text);
         } else {
-            JsonItem item = DataReader(text).readData(format);
+            JsonItem item = DataReader(text).readData(format, true);
             if (item.kind != JsonKind.Object) { throw this.fail("A manifest data input must be an object."); }
             // An env file may also be valid INI. A different reader must not make
             // an environment value eligible to supply the startup path.

@@ -23,7 +23,7 @@ export class DataReader {
         return Error("Format", message);
     }
 
-    fun readData(format: String): JsonItem {
+    fun readData(format: String, uniqueTomlKeys: Bool = false): JsonItem {
         if (this.text.length > 4194304) {
             throw this.invalid("Data input exceeds four million characters.");
         }
@@ -48,7 +48,9 @@ export class DataReader {
                 return YamlReader(this.text, said).readDocument();
             }
             if (format == "toml") {
-                return TomlReader(this.text, said).readDocument();
+                TomlReader reader = TomlReader(this.text, said);
+                reader.uniqueKeys = uniqueTomlKeys;
+                return reader.readDocument();
             }
             if (format == "kdl") {
                 return KdlReader(this.text, said).readDocument();

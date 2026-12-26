@@ -110,7 +110,8 @@ project choices {
 ```
 
 Files named `.env`, `.env.*` or `*.env` retain the environment path restriction
-even when another reader can parse their contents.
+even when another reader can parse their contents. Manifest inputs reject duplicate
+keys, including TOML assignments that ordinary TOML modules resolve to the last value.
 
 Bindings are local to the top level of a `project` block, declared before use. Values
 include strings, booleans, `null` and properties of objects. `==` and `!=` compare scalar
