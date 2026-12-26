@@ -11,6 +11,7 @@ import Cli.Facts.{runFacts};
 import Cli.GrammarDoc.{grammarDoc};
 import Cli.Lookup.{LookupAnswer, lookupDoc};
 import Cli.ProjectCreate.{newProject, initProject};
+import Cli.Said.{sayUsage};
 import Cli.TraceReports.{runTrace};
 import Host.FileSystem.{getFullPath, isDirectory};
 
@@ -31,6 +32,7 @@ export fun runPorted(args: CliArguments, runHere: fun(List<String>): Int): Int? 
         if (args.positionals.length > 0 && args.positionals[0].endsWith(".fgram") && !isDirectory(getFullPath(args.positionals[0]))) {
             return grammarDoc(args);
         }
+        if (args.hasFlag("examples")) { return sayUsage("doc", "--examples needs a .fgram file"); }
         if (args.positionals.length > 0 && isBundledName(args.positionals[0])) {
             // The page of the AI folder first, which lists the members (frog doc std.math); the package's card without one.
             LookupAnswer page = lookupDoc(args.positionals.join(" "), args.hasFlag("all"));

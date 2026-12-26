@@ -1,0 +1,431 @@
+// Derive complete inputs from the assembled PEG. First find short terminating
+// alternatives, then carry a prefix and suffix from the start rule to each slot.
+import Host.Chars.{codeUnitsOf};
+import Text.SourceText.{SourceText};
+import Text.TextSpan.{TextSpan};
+import Workbench.Declaration.{LanguageDeclaration, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity};
+import Workbench.DomainCheck.{DomainCheck, CheckKind};
+import Workbench.Pattern.{Pattern, MatchNode, MatchKind};
+import Workbench.PatternSyntax.{CodeSet};
+import Workbench.WorkbenchLexer.{WorkbenchLexer, LexedDocument, WorkbenchDiagnostic, WorkbenchToken};
+import Workbench.WorkbenchParser.{WorkbenchParser, CstNode, CstElement};
+
+export class GrammarDraft {
+    var need: String;
+    var title: String;
+    var code: String;
+    var form: String;
+    var documented: Bool;
+
+    init(need: String, title: String, code: String, form: String, documented: Bool) {
+        this.need = need;
+        this.title = title;
+        this.code = code;
+        this.form = form;
+        this.documented = documented;
+    }
+}
+
+export class GrammarDrafts {
+    var language: LanguageDeclaration;
+    var files: List<GrammarDraft> = [];
+    var seen: Set<String>;
+    var started: Duration;
+    var limited: Bool = false;
+    var steps: Int = 0;
+    var calls: Map<String, List<String>> = {};
+    var spellings: Map<String, String> = {};
+    var focus: Set<String>;
+
+    init(language: LanguageDeclaration) {
+        this.language = language;
+        this.seen = Set<String>();
+        this.focus = Set<String>();
+        this.started = now();
+        for (name in language.tokensByName) {
+            TokenDeclaration token = language.tokensByName[name];
+            String? original = token.written;
+            String? actual = token.literal;
+            if (original != null && actual != null && actual.length < 64 &&
+                    ["var", "for", "in", "if", "else", "fun", "return", "while", "print", "match", "step"].contains(original)) {
+                this.spellings[original] = actual;
+            }
+        }
+    }
+
+    fun expired(): Bool {
+        Any elapsed = now() - this.started;
+        return (elapsed as Float) >= 20.0;
+    }
+
+    fun full(): Bool {
+        this.steps += 1;
+        if (this.files.length >= 1536 || this.steps >= 200000 || (this.steps % 256 == 0 && this.expired())) {
+            this.limited = true;
+        }
+        return this.limited;
+    }
+
+    fun add(need: String, title: String, code: String, form: String = "", documented: Bool = false) {
+        if (this.focus.length > 0 && !this.focus.contains(form)) { return; }
+        if (this.full() || code.length > 1024 || code.trim() == "" || this.seen.contains(code)) { return; }
+        this.seen.add(code);
+        this.files.add(GrammarDraft(need, title, code, form, documented));
+    }
+
+    // Rewrite whole common keywords at their boundaries in task templates.
+    // Leave authored files and PEG derivations in the language's own spelling.
+    fun adapt(start: Int) {
+        if (this.spellings.length == 0) { return; }
+        for (i in start..this.files.length) {
+            GrammarDraft draft = this.files[i];
+            String text = draft.code;
+            List<String> pieces = [];
+            var at = 0;
+            while (at < text.length) {
+                Int first = at;
+                while (at < text.length && "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_".contains(text.substring(at, 1))) { at += 1; }
+                if (first == at) { at += 1; }
+                String part = text.substring(first, at - first);
+                pieces.add(this.spellings.get(part) ?? part);
+            }
+            draft.code = pieces.join("");
+        }
+    }
+}
+
+// Use a representative word if it matches the declared pattern. For more
+// specific patterns (SKU codes, dates, units), walk the pattern itself.
+fun spell(node: MatchNode, depth: Int): String? {
+    if (depth > 24) { return null; }
+    if (node.kind == MatchKind.Set) {
+        CodeSet codes = node.codeSet as CodeSet;
+        String pool = "aA2_ abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ013456789-+*/=.,:;#@'\"!?()[]{}<>%&|~^\\\$\n\t";
+        List<Int> values = codeUnitsOf(pool);
+        for (i in 0..values.length) {
+            if (codes.holds(values[i])) { return pool.substring(i, 1); }
+        }
+    } else if (node.kind == MatchKind.Concat || node.kind == MatchKind.Alternate) {
+        String? a = spell(node.leftNode(), depth + 1);
+        if (node.kind == MatchKind.Alternate && a != null) { return a; }
+        String? b = spell(node.rightNode(), depth + 1);
+        if (node.kind == MatchKind.Alternate) { return b; }
+        if (a != null && b != null && a.length + b.length <= 64) { return a + b; }
+    } else if (node.kind == MatchKind.Loop) {
+        if (node.low == 0) { return ""; }
+        String? part = spell(node.leftNode(), depth + 1);
+        if (part != null && node.low <= 32 && part.length * node.low <= 64) {
+            var value = "";
+            for (i in 0..node.low) { value += part; }
+            return value;
+        }
+    } else if (node.kind != MatchKind.Nothing) { return ""; }
+    return null;
+}
+
+fun tokenWord(token: TokenDeclaration): String? {
+    if (token.literal != null) { return token.literal; }
+    Pattern? pattern = token.pattern;
+    if (pattern == null) { return null; }
+    for (value in ["6", "score", "\"Ready\"", "A", "x", "2.5", "8px", "#246", " ", "\n", "'Hi'", "a1", "Int"]) {
+        if (pattern.matchLength(codeUnitsOf(value), 0) == value.length) { return value; }
+    }
+    return spell(pattern.root, 0);
+}
+
+fun joinWords(a: String, b: String): String {
+    if (a == "" || b == "" || a.endsWith("\n") || b.startsWith("\n") || a.endsWith(" ") || b.startsWith(" ") ||
+            a.endsWith("(") || a.endsWith("[") || b.startsWith(")") || b.startsWith("]") ||
+            b.startsWith(",") || b.startsWith(";") || b.startsWith(":")) { return a + b; }
+    return a + " " + b;
+}
+
+class Slot {
+    var name: String;
+    var before: String;
+    var after: String;
+
+    init(name: String, before: String, after: String) {
+        this.name = name;
+        this.before = before;
+        this.after = after;
+    }
+
+    fun fill(text: String): String {
+        return joinWords(joinWords(this.before, text), this.after);
+    }
+}
+
+class Derivation {
+    var out: GrammarDrafts;
+    var language: LanguageDeclaration;
+    var short: Map<String, String> = {};
+    var slots: List<Slot> = [];
+    var visits: Map<String, Int> = {};
+
+    init(out: GrammarDrafts) {
+        this.out = out;
+        this.language = out.language;
+    }
+
+    // A checked comment can supply both a token the pattern sampler missed
+    // and a real surrounding file for an otherwise hard-to-reach expression.
+    fun seed(code: String) {
+        SourceText source = SourceText.from(code, "<seed>");
+        List<WorkbenchDiagnostic> errors = [];
+        LexedDocument lexed = WorkbenchLexer.lexDocument(this.language, source, errors);
+        if (errors.length > 0) { return; }
+        CstNode? root = WorkbenchParser.parseDocument(this.language, lexed.tokens, errors);
+        if (root == null || errors.length > 0) { return; }
+        for (token in lexed.tokens) {
+            if (!this.short.containsKey(token.name) && token.text.length <= 64) { this.short[token.name] = token.text; }
+        }
+        List<CstNode> nodes = [root];
+        var index = 0;
+        while (index < nodes.length && index < 512 && !this.out.full()) {
+            CstNode current = nodes[index];
+            index += 1;
+            if (current.span.length > 0 && this.language.rules.containsKey(current.rule) &&
+                    !this.language.operators.containsKey(current.rule) && !this.visits.containsKey(current.rule) &&
+                    this.slots.length < 64) {
+                this.visits[current.rule] = 1;
+                this.slots.add(Slot(current.rule, code.substring(0, current.span.start), code.substring(current.span.end())));
+            }
+            for (child in current.children) {
+                CstNode? sub = child.node;
+                if (sub != null) { nodes.add(sub); }
+            }
+        }
+    }
+
+    fun build() {
+        this.short["EOF"] = "";
+        this.short["INDENT"] = "\n    ";
+        this.short["DEDENT"] = "\n";
+        this.short["froglet.expression"] = "6";
+        this.short["froglet.type"] = "Int";
+        this.short["froglet.parameters"] = "score: Int";
+        this.short["froglet.statements"] = "print(6);";
+        this.short["froglet.block"] = "print(6);";
+        for (name in this.language.tokensByName) {
+            if (this.out.full()) { return; }
+            String? word = tokenWord(this.language.tokensByName[name]);
+            if (word != null && word.length <= 128) { this.short[name] = word; }
+        }
+        this.slots.add(Slot(this.language.start, "", ""));
+        for (draft in this.out.files) {
+            if (!draft.documented || this.out.full()) { break; }
+            this.seed(draft.code);
+        }
+        for (pass in 0..32) {
+            var changed = false;
+            for (name in this.language.rules) {
+                if (this.out.full()) { return; }
+                if (this.language.operators.containsKey(name)) { continue; }
+                String? text = this.small(this.language.rules[name].body, 0);
+                String? old = this.short.get(name);
+                if (text != null && (old == null || text.length < old.length)) {
+                    this.short[name] = text;
+                    changed = true;
+                }
+            }
+            if (!changed) { break; }
+        }
+        if (this.out.focus.length > 0) {
+            // Put added statements in a useful context when they extend Froglet.
+            if (this.short.containsKey("Condition")) { this.short["Condition"] = "(false)"; }
+            if (this.short.containsKey("Block")) { this.short["Block"] = "{ print(\"Ready\"); }"; }
+        } else { this.programs(); }
+        var index = 0;
+        while (index < this.slots.length && !this.out.full()) {
+            Slot slot = this.slots[index];
+            index += 1;
+            GrammarExpression body = this.language.rules[slot.name].body;
+            this.expand(slot, body, 0);
+        }
+        // Give every reachable form a turn before exploring combinations.
+        if (this.out.focus.length > 0) { return; }
+        for (slot in this.slots) {
+            if (this.out.full()) { return; }
+            GrammarExpression body = this.language.rules[slot.name].body;
+            if (body is OperatorsExpression table) { this.combinations(slot, table); }
+        }
+    }
+
+    // Look up tasks by their lowering, independently of the source keywords
+    // and rule names. Reparse and compile the whole sequence like any input.
+    fun programs() {
+        Map<String, String> statements = {};
+        for (rule in this.language.rules) {
+            if (!this.short.containsKey(rule) || !this.out.calls.containsKey(rule)) { continue; }
+            for (call in this.out.calls[rule]) {
+                if (call.startsWith("core.") && !statements.containsKey(call)) { statements[call] = this.short[rule]; }
+            }
+        }
+        String? define = statements.get("core.variable");
+        String? show = statements.get("core.print");
+        if (define != null && show != null && define.contains("score") && show.contains("6")) {
+            String read = show.replace("6", "score");
+            this.out.add("Inspect a value", "Read a variable after declaring it", define + "\n" + read);
+            for (op in ["core.assign", "core.addTo", "core.subtractFrom", "core.multiplyBy", "core.divideBy"]) {
+                String? update = statements.get(op);
+                if (update == null) { continue; }
+                this.out.add("Update a variable", "Show the result of " + op,
+                    define + "\n" + update.replace("6", "2") + "\n" + read);
+                this.out.add("Update a variable", "Compare the value before and after " + op,
+                    define + "\n" + read + "\n" + update.replace("6", "2") + "\n" + read);
+            }
+        }
+        String? function = statements.get("core.function");
+        String? call = statements.get("core.call");
+        if (function != null && call != null) {
+            this.out.add("Call a function", "Define a function before calling it", function + "\n" + call);
+        }
+    }
+
+    fun small(body: GrammarExpression, depth: Int): String? {
+        if (depth > 32 || this.out.full()) { return null; }
+        if (body is LiteralExpression literal) { return literal.text; }
+        if (body is ReferenceExpression ref_) { return this.short.get(ref_.name); }
+        if (body is LookaheadExpression) { return ""; }
+        if (body is CutExpression cut) { return this.small(cut.item, depth + 1); }
+        if (body is LabeledExpression label) { return this.small(label.item, depth + 1); }
+        if (body is RepeatExpression many) { return if (many.minimum == 0) "" else this.small(many.item, depth + 1); }
+        if (body is OperatorsExpression table) { return this.small(table.operand, depth + 1); }
+        if (body is ChoiceExpression choice) {
+            String? best = null;
+            for (item in choice.alternatives) {
+                String? value = this.small(item, depth + 1);
+                if (value != null && (best == null || value.length < best.length)) { best = value; }
+            }
+            return best;
+        }
+        if (body is SequenceExpression sequence) {
+            var text = "";
+            for (item in sequence.items) {
+                String? value = this.small(item, depth + 1);
+                if (value == null || value.length + text.length > 512) { return null; }
+                text = joinWords(text, value);
+            }
+            return text;
+        }
+        return null;
+    }
+
+    fun expand(slot: Slot, body: GrammarExpression, depth: Int) {
+        if (depth > 32 || this.out.full() || slot.before.length + slot.after.length > 512) { return; }
+        String? value = this.small(body, depth);
+        if (value != null && value != "" && (depth == 0 || body is LiteralExpression || body is SequenceExpression || body is ReferenceExpression)) {
+            String title = "Use " + slot.name;
+            if (value.length < 60 && !value.contains("\n")) { title += " with " + value; }
+            this.out.add("Write a complete file", title, slot.fill(value), slot.name);
+        }
+        if (body is ReferenceExpression reference) {
+            if (!this.language.rules.containsKey(reference.name)) { return; }
+            Int count = this.visits.get(reference.name) ?? 0;
+            Int cap = if (this.language.rules.length > 64) 1 else 4;
+            if (count < cap && this.slots.length < 512) {
+                for (known in this.slots) {
+                    if (known.name == reference.name && known.before == slot.before && known.after == slot.after) { return; }
+                }
+                this.visits[reference.name] = count + 1;
+                this.slots.add(Slot(reference.name, slot.before, slot.after));
+            }
+        } else if (body is CutExpression cut) { this.expand(slot, cut.item, depth + 1); }
+        else if (body is LabeledExpression label) {
+            this.expand(slot, label.item, depth + 1);
+            this.bounds(slot, label.label, label.item);
+        }
+        else if (body is RepeatExpression many) {
+            this.expand(slot, many.item, depth + 1);
+            if (many.item is LabeledExpression label) { this.bounds(slot, label.label, label.item); }
+        } else if (body is ChoiceExpression choice) {
+            for (item in choice.alternatives) { this.expand(slot, item, depth + 1); }
+        } else if (body is SequenceExpression sequence) {
+            if (sequence.items.length > 64) { return; }
+            List<String?> pieces = [];
+            for (item in sequence.items) { pieces.add(this.small(item, depth + 1)); }
+            for (i in 0..pieces.length) {
+                var before = slot.before;
+                var after = "";
+                var known = true;
+                for (j in 0..pieces.length) {
+                    if (i == j) { continue; }
+                    String? part = pieces[j];
+                    if (part == null) { known = false; break; }
+                    if (j < i) { before = joinWords(before, part); }
+                    else { after = joinWords(after, part); }
+                    if (before.length + after.length > 512) { known = false; break; }
+                }
+                if (known) { this.expand(Slot(slot.name, before, joinWords(after, slot.after)), sequence.items[i], depth + 1); }
+            }
+        } else if (body is OperatorsExpression table) {
+            this.expand(slot, table.operand, depth + 1);
+            String? atom = this.small(table.operand, depth + 1);
+            if (atom == null) { return; }
+            for (op in table.operators) {
+                String? word = this.small(op.form, depth + 1);
+                if (word == null || word == "") { continue; }
+                this.out.add("Apply an operator", "Use " + word + " in " + table.name,
+                    slot.fill(applyOp(op, word, atom, if (atom == "6") "3" else atom)), op.name);
+            }
+        }
+    }
+
+    fun bounds(slot: Slot, label: String, body: GrammarExpression) {
+        if (!this.language.checks.containsKey(slot.name)) { return; }
+        for (check in this.language.checks[slot.name]) {
+            if ((check.kind != CheckKind.AtLeast && check.kind != CheckKind.AtMost) || !check.labels.contains(label) ||
+                    check.bound < 2 || check.bound > 16) { continue; }
+            GrammarExpression part = if (body is RepeatExpression) (body as RepeatExpression).item else body;
+            String? one = this.small(part, 0);
+            if (one == null || one == "") { continue; }
+            List<String> copies = [];
+            for (i in 0..check.bound) { copies.add(one); }
+            this.out.add("Meet a count limit", "Use ${check.bound} items for " + slot.name + "." + label,
+                slot.fill(copies.join("\n")), slot.name);
+        }
+    }
+
+    fun combinations(slot: Slot, table: OperatorsExpression) {
+        String? atom = this.small(table.operand, 0);
+        if (atom == null || atom.length > 64 || atom == "") { return; }
+        String middle = if (atom == "6") "3" else atom;
+        String last = if (atom == "6") "2" else atom;
+        for (first in table.operators) {
+            String? a = this.small(first.form, 0);
+            if (a == null || a == "" || a.length > 32) { continue; }
+            String left = applyOp(first, a, atom, middle);
+            for (second in table.operators) {
+                if (this.out.full()) { return; }
+                String? b = this.small(second.form, 0);
+                if (b == null || b == "" || b.length > 32) { continue; }
+                String title = "Combine " + a + " and " + b + " in " + table.name;
+                String both = applyOp(second, b, left, last);
+                this.out.add("Compare operator precedence", title, slot.fill(both), second.name);
+                if (table.operators.length <= 8) {
+                    this.out.add("Group a calculation", "Group " + a + " before " + b,
+                        slot.fill(applyOp(second, b, "(" + left + ")", last)), second.name);
+                    this.out.add("Group a calculation", "Use " + a + " on the right of " + b,
+                        slot.fill(applyOp(second, b, last, "(" + left + ")")), second.name);
+                    for (third in table.operators) {
+                        String? c = this.small(third.form, 0);
+                        if (c == null || c == "" || c.length > 32) { continue; }
+                        this.out.add("Chain operators", "Combine " + a + ", " + b + " and " + c,
+                            slot.fill(applyOp(third, c, both, if (atom == "6") "4" else atom)), third.name);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun applyOp(op: OperatorDeclaration, word: String, left: String, right: String): String {
+    if (op.fixity == OperatorFixity.Prefix) { return joinWords(word, left); }
+    if (op.fixity == OperatorFixity.Suffix) { return joinWords(left, word); }
+    return joinWords(joinWords(left, word), right);
+}
+
+export fun deriveFiles(out: GrammarDrafts) {
+    Derivation(out).build();
+}

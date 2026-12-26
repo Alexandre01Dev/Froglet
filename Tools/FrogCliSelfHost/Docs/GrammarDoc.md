@@ -12,9 +12,79 @@ by name. Project `syntax.deny` entries still apply.
 | `frog doc tally.fgram -o tally.md` | Write the page to a new file. |
 | `frog doc tally.fgram --json` | Print the `frog-grammar-doc/1` model. Add `-o tally.json` to write it to a new file. |
 | `frog doc tally.fgram --output book` | Write `book/index.md` and `book/grammar.json`. Choose a folder where neither file exists. |
+| `frog doc tally.fgram --examples` | Generate a separate catalogue of complete examples grouped by task. |
+| `frog doc tally.fgram --examples --filter core.multiply --json` | Return the examples that use multiplication. |
 
 With `--check`, missing text prevents output. Without it, undocumented forms still appear. A bad grammar or a failed
-example prevents output in every mode. Try [Tally](../../../Examples/modular/grammar-doc/).
+example prevents reference output. Try [Tally](../../../Examples/modular/grammar-doc/).
+
+## Generating a catalogue
+
+Run these commands from the repository root:
+
+```sh
+frog doc Tools/FletSelfHost/Bundled/froglet.grammar/froglet.fgram --examples --filter "accumulate"
+frog doc Tools/FletSelfHost/Bundled/froglet.grammar/fletx.fgram --examples --filter MarkupFor
+frog doc Tools/FletSelfHost/Bundled/froglet.grammar/moss.fgram --examples --filter MossAttribute --json
+frog doc Examples/modular/grammar-doc/tally.fgram --examples -o tally-book
+```
+
+`--examples` uses the same output paths as the reference. It runs separately from `--check` and `--declarations`.
+The optional `--filter` matches a substring of a task, title, form or operation, ignoring case. An empty
+catalogue is a successful result. Omit the filter to see all tasks found for the grammar.
+
+The generator starts with fenced inputs from `///` comments. It derives more files by following the start
+rule through choices, optional parts, repetitions, token patterns and operator tables. A parsed example
+can also supply a token spelling or a surrounding file into which the generator inserts an alternative.
+The generator uses operation names to combine steps such as declaring, updating and displaying a variable.
+For example, Tally
+uses the name `Total` and the word `times` from its include bindings. For larger grammars, task templates
+combine expressions with loops, variables and functions, markup with component arguments, or style declarations
+with selectors. Only inputs accepted by the assembled grammar survive. Changing a piece on disk changes the
+next catalogue. A grammar that accepts just one command may yield only one example. The search is bounded
+and cannot guarantee coverage of every form, lexer mode or context-sensitive constraint. For count checks,
+it tries bounds of up to 16 repeated items. A smaller vocabulary can also produce a smaller catalogue.
+
+`--json` writes `frog-grammar-examples/1`. The root contains `language`, `version`, `executed: false`, `limited`,
+`count` and an `examples` array. The array groups entries by `need`:
+
+```json
+{
+  "need": "Apply an operator",
+  "title": "Use times in Calculation",
+  "code": "total 6 times 3",
+  "forms": ["File", "Total", "Calculation", "Calculation \"times\"", "Number"],
+  "operations": ["core.module", "arithmetic.answer", "core.multiply", "core.number", "core.print"],
+  "origin": "generated",
+  "validation": "compiled"
+}
+```
+
+For localization, translate `need` and `title`. Preserve code, identifiers and enum values. `forms` lists
+rules and operator nodes in the accepted tree. `operations` follows their declared calls, including calls
+inside other operations. A call in a kernel grammar may be unresolved. The list describes declarations;
+it cannot tell which calls would execute.
+
+Every entry passed whole-file lexing and parsing without recovery diagnostics, plus any declared grammar checks.
+`validation` records the rest:
+
+| Value | Checks |
+|---|---|
+| `compiled` | Binding, lowering and isolated bytecode compilation as described below. A failure drops the candidate. |
+| `screen` | The Fletx screen parser also accepted the original text. |
+| `sheet` | The Moss parser also accepted the original sheet. |
+| `syntax` | Grammar checks only, including languages with kernel extensions, external dependencies or no lowering. |
+
+Generation uses the declaration-only grammar reader. It never loads an extension kernel, resolves example
+imports, runs an example or checks expected output. The reader still checks `from` names against local files.
+`origin: "documented"` means a comment supplied the input. Stale inputs are skipped during generation;
+use the ordinary reference command to check the author's examples and expected outputs.
+
+The search considers up to 64 documented inputs, 1,536 distinct candidates, 200,000 generation steps and
+512 accepted files before filtering. The time budget is 20 seconds, checked between candidates and during
+generation. `limited` reports when a search budget stops the generator. Each candidate is at most 1,024
+UTF-16 code units, with at most 4,096 after lowering. The generator ignores changes to integer magnitude
+alone when removing duplicates.
 
 ## Writing the text once
 

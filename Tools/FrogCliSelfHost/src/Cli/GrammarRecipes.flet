@@ -1,0 +1,245 @@
+// Meaningful inputs for common families of rules. The surrounding file changes
+// with the task; the effective grammar and the checker decide what survives.
+import Cli.GrammarDerivations.{GrammarDrafts};
+import Workbench.Declaration.{LanguageDeclaration, RuleDeclaration, GrammarExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, LiteralExpression, LabeledExpression, ChoiceExpression, SequenceExpression};
+import Workbench.Operators.{firstLeaf};
+
+export fun addRecipes(out: GrammarDrafts): Bool {
+    LanguageDeclaration language = out.language;
+    if (language.rules.containsKey("MossFile") && language.rules.containsKey("MossStyle") && language.rules.containsKey("MossDeclaration")) {
+        styles(out);
+        return true;
+    }
+    if (language.rules.containsKey("Statement") && language.rules.containsKey("Expression") && language.rules.containsKey("Binary")) {
+        Bool screen = language.rules.containsKey("Markup");
+        if (screen) { screens(out); }
+        else { declarations(out); }
+        calculations(out, screen);
+        return language.rules.containsKey("Module");
+    }
+    return false;
+}
+
+fun declarations(out: GrammarDrafts) {
+    String need = "Model a value";
+    out.add(need, "Store two named fields", "record Size { width: Int, height: Int }\nvar box = Size(width: 8, height: 6);\nprint(box.width);", "Record");
+    out.add(need, "Declare alternatives with data", "enum Load<T> { Idle, Ready(T), Failed(String) }", "Enum");
+    out.add(need, "Give an identifier a distinct type", "type UserId = Int", "Newtype");
+    out.add(need, "Describe a shared method", "interface Named { fun name(): String }", "Interface");
+    out.add(need, "Initialize an instance",
+        "class Counter {\n    var count: Int;\n    init(start: Int) { this.count = start; }\n}\nprint(Counter(3).count);", "Constructor");
+    out.add(need, "Increment an instance field",
+        "class Counter {\n    var count = 0;\n    fun next(): Int { this.count += 1; return this.count; }\n}\nprint(Counter().next());", "Class");
+    out.add("Handle an error", "Report a missing value",
+        "try {\n    throw \"Missing value\";\n} catch (error) {\n    print(error);\n}", "Try");
+    out.add("Handle an error", "Always report completion",
+        "try { print(\"Reading\"); } finally { print(\"Finished\"); }", "Finally");
+    out.add("Handle an error", "Schedule cleanup before returning",
+        "fun read() {\n    defer print(\"Finished\");\n    print(\"Reading\");\n}\nread();", "Defer");
+    out.add("Return a result", "Keep a generic result type",
+        "fun first<T>(items: List<T>): T { return items[0]; }\nprint(first([3, 5]));", "TypeParameters");
+    out.add("Return a result", "Supply arguments by name",
+        "fun area(width: Int, height: Int): Int { return width * height; }\nprint(area(height: 3, width: 4));", "NamedArgument");
+    out.add("Control a loop", "Stop at the first matching item",
+        "for (n in [3, 6, 9]) {\n    if (n > 5) { print(n); break; }\n}", "For");
+}
+
+// Each pair gives a goal and an expression in terms of the current item `n`.
+// Derive arithmetic and tests from the operator table, including renamed forms.
+fun expressions(language: LanguageDeclaration): List<List<String>> {
+    List<List<String>> values = [
+        ["current value", "n"], ["first list item", "[n, 9, 12][0]"],
+        ["list length", "[n, 9, 12].length"], ["map lookup", "{east: n, west: 4}[\"east\"]"],
+        ["size of a slice", "[n, 9, 12][1:].length"], ["length of a label", "str(n).length"],
+        ["lower bound", "if (n < 5) 5 else n"], ["upper bound", "if (n > 10) 10 else n"],
+        ["absolute value", "if (n < 0) -n else n"], ["parity flag", "if (n % 2 == 0) 1 else 0"],
+        ["tiered price", "if (n >= 10) n * 4 else n * 5"],
+        ["sign", "if (n == 0) 0 else if (n < 0) -1 else 1"],
+        ["score for a rank", "match (n) { 1 => 10, 2 => 5, _ => 0 }"],
+        ["rounded-up pair count", "(n + 1) / 2"], ["position in a grid", "(n / 4) * 10 + n % 4"],
+        ["square of the next value", "(n + 1) * (n + 1)"], ["distance from a goal", "100 - n"],
+        ["discounted amount", "n - n / 10"], ["total including a fee", "n * 3 + 2"],
+        ["last two digits", "n % 100"], ["next whole hour", "(n / 60 + 1) * 60"]
+    ];
+    RuleDeclaration? binary = language.rules.get("Binary");
+    if (binary == null || !(binary.body is OperatorsExpression)) { return values; }
+    OperatorsExpression table = binary.body as OperatorsExpression;
+    for (op in table.operators) {
+        if (values.length >= 48) { break; }
+        GrammarExpression leaf = firstLeaf(op.form);
+        if (!(leaf is LiteralExpression)) { continue; }
+        LiteralExpression literal = leaf as LiteralExpression;
+        String word = literal.text;
+        String meaning = literal.written ?? word;
+        if (op.fixity == OperatorFixity.Prefix) {
+            if (meaning == "-") { values.add(["opposite value", word + "n"]); }
+            continue;
+        }
+        String goal = match (meaning) {
+            "+" => "next value", "-" => "previous value", "*" => "square", "/" => "complete groups of three",
+            "%" => "position in a cycle", "<" => "below-target flag", "<=" => "within-budget flag",
+            ">" => "above-target flag", ">=" => "minimum score flag", "==" => "exact match flag",
+            "!=" => "different value flag", _ => ""
+        };
+        if (goal == "") { continue; }
+        String right = match (meaning) { "+" => "1", "-" => "1", "*" => "n", "/" => "3", "%" => "3", _ => "6" };
+        String expression = "n " + word + " " + right;
+        values.add([goal, if (right == "6") "if (" + expression + ") 1 else 0" else expression]);
+    }
+    return values;
+}
+
+fun calculations(out: GrammarDrafts, screen: Bool) {
+    String start = "var n = 7;\n";
+    for (goal in expressions(out.language)) {
+        String what = goal[0];
+        String value = goal[1];
+        if (screen) {
+            out.add("Display a calculated value", "Show the " + what, start + "var result = <output>{" + value + "}</output>;", "Markup");
+            out.add("Update a view from state", "Track the " + what,
+                "state n = 7;\nderived result = " + value + ";\nvar badge = <span>{result}</span>;", "State");
+            out.add("Render a collection", "Show each item's " + what,
+                "var rows = <ul>{for (n in [3, 5, 7]) key(n) <li>{" + value + "}</li>}</ul>;", "MarkupFor");
+            continue;
+        }
+        out.add("Inspect a value", "Print the " + what, start + "print(" + value + ");", "Call");
+        out.add("Declare a typed variable", "Store the " + what, start + "var result: Int = " + value + ";\nprint(result);", "Variable");
+        out.add("Return a result", "Write a function for the " + what,
+            "fun measure(n: Int): Int {\n    return " + value + ";\n}\nprint(measure(7));", "Function");
+        out.add("Pass a computation as a value", "Use a lambda for the " + what,
+            "var measure = fun(n: Int): Int { return " + value + "; };\nprint(measure(7));", "Lambda");
+        out.add("Iterate over a range", "Find the " + what + " at every second step",
+            "for (n in 1..10 step 2) {\n    print(" + value + ");\n}", "Range");
+        out.add("Accumulate a total", "Sum each item's " + what,
+            "var total = 0;\nfor (n in [3, 5, 7]) {\n    total += " + value + ";\n}\nprint(total);", "For");
+        out.add("Build a list", "Collect the " + what + " for each input",
+            "List<Int> results = [];\nfor (n in [3, 5, 7]) {\n    results.add(" + value + ");\n}\nprint(results);", "List");
+        out.add("Index results by name", "Save the " + what + " in a map",
+            start + "var scores = {raw: n, result: " + value + "};\nprint(scores[\"result\"]);", "Map");
+        out.add("Choose a branch", "Check whether the " + what + " is positive",
+            start + "if ((" + value + ") > 0) {\n    print(\"Positive\");\n} else {\n    print(\"Zero or negative\");\n}", "If");
+        out.add("Control a loop", "Skip a zero " + what,
+            "var n = 4;\nwhile (n > 0) {\n    n -= 1;\n    var result = " + value +
+            ";\n    if (result == 0) { continue; }\n    print(result);\n}", "While");
+        out.add("Match a result", "Classify the " + what,
+            start + "var label = match (" + value + ") { 0 => \"none\", 1 => \"one\", _ => \"other\" };\nprint(label);", "MatchExpression");
+        out.add("Update a list in place", "Replace the first item with its " + what,
+            "var data = [7, 9];\nvar n = data[0];\ndata[0] = " + value + ";\nprint(data);", "Assignment");
+    }
+}
+
+fun screens(out: GrammarDrafts) {
+    out.add("Update a view from state", "Report changes in an effect",
+        "state count = 3;\neffect { print(count); }\nvar badge = <span>{count}</span>;", "Effect");
+    out.add("Update a view from state", "Read a shared counter",
+        "store { count: Int = 0 }\nvar badge = <span>{count()}</span>;", "Store");
+    List<List<String>> children = [
+        ["a text label", "Ready"], ["an escaped comparison", "Small &lt; Large"],
+        ["a text expression", "{\"Ready\"}"], ["a numeric expression", "{3 * 4}"],
+        ["a nested element", "<strong>Ready</strong>"], ["an empty element", "First<br/>Second"],
+        ["a tooltip", "<span title=\"Updated today\">Status</span>"],
+        ["a computed attribute", "<span id={\"status\"}>Ready</span>"],
+        ["a state value", "{count} items"], ["a calculated total", "Total: {count * 4}"],
+        ["a fallback label", "{if (count > 0) \"Available\" else \"Sold out\"}"],
+        ["an optional badge", "{if (count > 0) <b>New</b>}"],
+        ["alternative elements", "{if (count == 1) <i>One</i> else <b>Many</b>}"],
+        ["a repeated label", "{for (i in 0..count) <span>{i}</span>}"],
+        ["keyed children", "{for (i in [2, 4, 6]) key(i) <b>{i}</b>}"],
+        ["a nested loop", "{for (i in 0..count) <span>{for (j in 0..i) <b>{j}</b>}</span>}"],
+        ["a computed list item", "{[\"low\", \"high\"][count % 2]}"],
+        ["a map entry", "{{label: \"Ready\"}[\"label\"]}"],
+        ["a component", "<Badge/>"], ["a component with a flag", "<Badge visible/>"],
+        ["a named component argument", "<Badge label=\"Ready\"/>"],
+        ["a computed argument", "<Badge value={count}/>"],
+        ["component content", "<Badge><b>{count}</b></Badge>"],
+        ["a qualified component", "<ui.Badge value={count}/>"]
+    ];
+    for (pair in children) {
+        String what = pair[0];
+        String body = pair[1];
+        String start = if (body.contains("count")) "state count = 3;\n" else "";
+        out.add("Compose an element", "Insert " + what, start + "var view = <div>" + body + "</div>;", "Element");
+        out.add("Style an element", "Apply a class to " + what, start + "var view = <span class=\"note\">" + body + "</span>;", "Attribute");
+        out.add("Toggle visibility", "Hide " + what + " with a flag",
+            start + "state closed = false;\nvar view = <div hidden={closed}>" + body + "</div>;", "MarkupValue");
+        out.add("Handle an event", "Put " + what + " in a button",
+            start + "fun save() { print(\"Saved\"); }\nvar view = <button onClick={save}>" + body + "</button>;", "Attribute");
+        out.add("Show optional content", "Show " + what + " only when ready",
+            start + "state ready = true;\nvar view = <div>{if (ready) <span>" + body + "</span>}</div>;", "MarkupIf");
+        out.add("Render a collection", "Pair " + what + " with each name",
+            start + "var view = <ul>{for (name in [\"Ada\", \"Sam\"]) key(name) <li>{name}: " + body + "</li>}</ul>;", "MarkupFor");
+        out.add("Supply component content", "Pass " + what + " to a panel",
+            start + "var view = <Panel title=\"Summary\">" + body + "</Panel>;", "ComponentArgument");
+        out.add("Return markup from a function", "Wrap " + what + " in a reusable view",
+            start + "fun summary() {\n    return <section>" + body + "</section>;\n}\nvar view = summary();", "Function");
+        out.add("Reuse an element", "Bind " + what + " before inserting it",
+            start + "var badge = <b>" + body + "</b>;\nvar view = <div>Status: {badge}</div>;", "MarkupBraces");
+    }
+}
+
+// Read the available selector vocabulary from the effective choice, so a
+// removed state cannot linger and a new state needs no entry in a second list.
+fun selectorNames(body: GrammarExpression, names: List<String>, depth: Int) {
+    if (depth > 20 || names.length >= 24) { return; }
+    if (body is LabeledExpression label) { selectorNames(label.item, names, depth + 1); }
+    else if (body is SequenceExpression seq) {
+        for (item in seq.items) { selectorNames(item, names, depth + 1); }
+    } else if (body is ChoiceExpression choice) {
+        for (item in choice.alternatives) { selectorNames(item, names, depth + 1); }
+    } else if (body is LiteralExpression literal) {
+        if (literal.text != ":" && literal.text.length <= 32) { names.add(literal.text); }
+    }
+}
+
+fun styles(out: GrammarDrafts) {
+    out.add("Reuse a token", "Scale a spacing token", "tokens { space.m: 12px }\nstyle card { padding: space.m / 2 }", "MossTokens");
+    out.add("Reuse a token", "Override a color in the dark theme",
+        "tokens { color.ink: #123 }\ntokens @dark { color.ink: #eee }\nstyle card { color: color.ink }", "MossTokens");
+    out.add("Adapt to available space", "Define custom width ranges",
+        "breakpoints { compact: 0px; wide: 900px }\nstyle card { @wide { padding: 16px } }", "MossBreakpoints");
+    out.add("Style a page", "Limit the reset to a scoped page", "page scoped;\npage { body { margin: 0 } }", "MossPageReset");
+    out.add("Animate a transition", "Fade in a panel",
+        "@keyframes fade { from { opacity: 0 } to { opacity: 1 } }\nstyle panel { animation: fade 200ms ease-out }", "MossKeyframes");
+    List<List<String>> properties = [
+        ["text color", "color: #246"], ["background color", "background: #eef6ff"],
+        ["opacity", "opacity: 0.75"], ["font weight", "font-weight: 600"],
+        ["font family", "font-family: \"Inter\""], ["line height", "line-height: 1.5"],
+        ["horizontal and vertical padding", "padding: 8px 12px"], ["spacing between items", "gap: 4px * 2"],
+        ["border", "border: 1px solid #abc"], ["corner radius", "border-radius: 6px"],
+        ["minimum width", "min-width: 12px + 3px * 2"], ["alignment", "text-align: center"],
+        ["outer margin", "margin: (8px + 4px) / 2"], ["display mode", "display: flex"]
+    ];
+    List<String> selectors = [];
+    for (name in ["MossState", "MossStructural"]) {
+        RuleDeclaration? rule = out.language.rules.get(name);
+        if (rule != null) { selectorNames(rule.body, selectors, 0); }
+    }
+    for (pair in properties) {
+        String what = pair[0];
+        String value = pair[1];
+        out.add("Define a reusable style", "Set the " + what, "style card { " + value + " }", "MossStyle");
+        out.add("Style a page", "Set the " + what + " on every section", "page { section { " + value + " } }", "MossPage");
+        out.add("Extend a style", "Add " + what + " to an existing panel",
+            "style panel { padding: 8px }\nstyle card extends panel { " + value + " }", "MossStyle");
+        out.add("Add a variant", "Change the " + what + " when selected",
+            "style card { variant selected { " + value + " } }", "MossVariant");
+        out.add("Choose a variant", "Change the " + what + " for the large size",
+            "style card { variant size: default small | large { large { " + value + " } } }", "MossChoice");
+        out.add("Match an ancestor", "Apply " + what + " inside a panel",
+            "style panel { padding: 8px }\nstyle card { when in panel { " + value + " } }", "MossWhen");
+        out.add("Match an attribute", "Change the " + what + " for open elements",
+            "style card { [open] { " + value + " } }", "MossAttribute");
+        out.add("Match an attribute", "Change the " + what + " for the current page",
+            "style link { [aria-current=\"page\"] { " + value + " } }", "MossAttribute");
+        out.add("Adapt to available space", "Set the " + what + " on wide screens",
+            "style card { @wide { " + value + " } }", "MossBreakpoint");
+        out.add("Combine conditions", "Change the " + what + " on hover in a compact layout",
+            "style card { @compact { :hover { " + value + " } } }", "MossState");
+        out.add("Style a pseudo-element", "Apply " + what + " before the content",
+            "style card { ::before { content: \"New\"; " + value + " } }", "MossElement");
+        for (selector in selectors) {
+            out.add("Style a state or position", "Set the " + what + " for :" + selector,
+                "style item { :" + selector + " { " + value + " } }", "MossStyle");
+        }
+    }
+}

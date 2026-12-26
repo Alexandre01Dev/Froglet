@@ -167,7 +167,7 @@ export fun parseCliArgs(raw: List<String>): CliArguments {
                 i += 2;
                 continue;
             }
-            if (isKnownFlag(rest) || referenceFlagOption(rest)) {
+            if (isKnownFlag(rest) || referenceFlagOption(rest) || (parsed.command == "doc" && rest == "examples")) {
                 parsed.flags[rest] = true;
                 i += 1;
                 continue;
