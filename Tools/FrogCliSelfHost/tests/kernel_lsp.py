@@ -120,6 +120,32 @@ try:
         assert not project.hover(other, "calc.combine" if name == grammar else "combine", delta=2)
     print("ok   unmapped grammar and project outside the workspace")
 
+    def folders(added, removed):
+        mark = project.client.mark()
+        def entries(uris):
+            return [{"uri": uri, "name": "calc"} for uri in uris]
+        project.client.notify("workspace/didChangeWorkspaceFolders", {
+            "event": {"added": entries(added), "removed": entries(removed)}})
+        return mark
+
+    inside = Path(project.folder).resolve().as_uri()
+    outside = (Path(project.folder).parent / "outside").resolve().as_uri()
+    other_files = ("../outside/" + grammar, "../outside/" + source)
+    mark = folders([outside, outside + "/"], [])
+    diagnostics(mark, names=other_files)
+    binding("sum")
+    assert "calc.product(" in project.hover(other_files[0], "calc.combine", delta=8)
+    mark = folders(["untitled:other"], [inside + "/"])
+    diagnostics(mark, "FLET1750")
+    binding()
+    assert "calc.product(" in project.hover(other_files[0], "calc.combine", delta=8)
+    mark = folders([inside], [outside])
+    diagnostics(mark, "FLET1750", other_files)
+    diagnostics(mark)
+    binding("sum")
+    assert not project.hover(other_files[0], "calc.combine", delta=8)
+    print("ok   adding, removing and swapping roots rechecks grants in open documents")
+
     before, body = files[grammar].split("operations calc {")
     operations, after = body.split("lower {")
     project.write("ops.fgram", "operations calc {" + operations)

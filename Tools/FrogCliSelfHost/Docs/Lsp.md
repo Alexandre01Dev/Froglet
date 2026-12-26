@@ -123,6 +123,10 @@ While the file does not read, its names stay as they last did.
 
 For a [local kernel](../../../Examples/modular/kernel-many/README.md), the saved
 project must map the grammar and grant `lowering-code` inside the workspace.
+The server handles `workspace/didChangeWorkspaceFolders` without a restart.
+Adding or removing a folder rechecks open files, including programs that import
+another language. A removed folder loses its kernel permissions unless another
+workspace root still covers it. Only file URIs can supply roots.
 Completion lists all aliases from a successful answer. Hover shows each alias
 and its final operation. Definition follows the chain to that declaration,
 including from a source keyword when its rule calls the matching alias.
