@@ -44,7 +44,7 @@ export class MachineOfPackageCode extends PackageCodeRunner {
         String? lowered = null;
         if (call.isKernel && !module.endsWith(".flet")) {
             KernelLanguage syntax = KernelLanguage();
-            answer.problem = syntax.lower(path, call.manifestPath, call.grammarPath);
+            answer.problem = syntax.lower(path, call.manifestPath, call.grantManifestText, call.grammarPath, call.ownerGrammarText);
             if (answer.problem != "") { return answer; }
             lowered = syntax.code;
         }

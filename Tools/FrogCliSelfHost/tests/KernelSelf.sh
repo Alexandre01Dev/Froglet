@@ -40,6 +40,16 @@ try:
         assert not project.client.diagnostics(project.uri(name), project.open(name), 10)
     binding("product")
     assert "interface version" in project.hover(grammar, "kernelApi", delta=3)
+    # The editor's declaration and its private policy reader must see one grammar.
+    # Disk compilation must still use the saved declaration.
+    unsafe = files[grammar].replace(" return ", " now(); return ")
+    mark = project.edit(grammar, unsafe)
+    notes = project.client.diagnostics(project.uri(grammar), mark, 10)
+    assert any("CallNative" in item["message"] for item in notes), notes
+    lower("print((6 * 7));")
+    mark = project.edit(grammar, files[grammar])
+    assert not project.client.diagnostics(project.uri(grammar), mark, 10)
+    binding("product")
     project.write(kernel, "choose sum")
     lower("print((6 + 7));")
     binding("sum")

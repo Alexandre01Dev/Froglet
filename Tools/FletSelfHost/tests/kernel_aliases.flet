@@ -13,6 +13,8 @@ class Answers extends PackageCodeRunner {
     var output: String = "";
 
     fun answerPackageCode(call: PackageCodeCall): PackageCodeAnswer {
+        assert(call.ownerGrammarText == "owner snapshot" && call.grammarPath == "calc.fgram", "Wrong owner snapshot");
+        assert(call.grantManifestText == "calc.kernel = [lowering-code]" && call.manifestPath == "project.pad", "Wrong grant snapshot");
         PackageCodeAnswer answer = PackageCodeAnswer();
         answer.output = this.output;
         return answer;
@@ -27,7 +29,7 @@ fun main() {
     SourceText pad = SourceText.from("calc.kernel = [lowering-code]", "project.pad");
     FletProjectFeatureAuthorization grant = FletProjectFeatureAuthorization("calc.kernel",
         FletSyntaxSettings.permissionFlag("lowering-code"), pad, TextSpan(0, 11));
-    FgramSource source = FgramSource("calc.fgram", false, "");
+    FgramSource source = FgramSource("calc.fgram", false, "owner snapshot");
     OperationDeclaration sum = OperationDeclaration("calc", "sum", Template("sum", []), source, 0);
     OperationDeclaration other = OperationDeclaration("other", "product", Template("product", []), source, 0);
     Map<String, OperationDeclaration> operations = {};
@@ -36,13 +38,13 @@ fun main() {
     for (last in ["product", "later=product", "later=other.product", "a=later", "sum=a",
                   "later=loop\nloop=later", "x".repeat(1024) + "=sum"]) {
         runner.output = "a=sum\nb=a\n" + last;
-        String problem = extendOperations(language, "extend.flet", ".", source.path, [grant], operations);
+        String problem = extendOperations(language, "extend.flet", ".", source, [grant], operations);
         assert(problem.startsWith("FLET1751:"), "Expected refusal: " + last);
         assert(operations.length == 2 && operations["calc.sum"] == sum && operations["other.product"] == other,
                "Rejected answer changed operations: " + last);
     }
     runner.output = "a=b\nb=sum\nc=a";
-    String result = extendOperations(language, "extend.flet", ".", source.path, [grant], operations);
+    String result = extendOperations(language, "extend.flet", ".", source, [grant], operations);
     assert(result == "" && operations.length == 5, "Expected three aliases: " + result);
     for (key in ["calc.a", "calc.b", "calc.c"]) {
         assert(operations[key].aliasOf == sum, "Expected final declaration for " + key);
