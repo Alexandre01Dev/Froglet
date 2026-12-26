@@ -3107,7 +3107,14 @@ class FullWriter {
     fun emitCode(flow: RegionFlow, start: Int, end: Int) {
         // Whether the code before the instruction goes on to it.
         var open = true;
+        var resume = start;
+        var view = -1;
+        var source = -1;
+        Facts? facts = this.facts;
         for (ip in start..end) {
+            if (ip < resume) {
+                continue;
+            }
             Int rel = ip - start;
             Int depth = flow.depthAt[rel];
             if (depth < 0 || !this.runs(ip)) {
@@ -3139,7 +3146,17 @@ class FullWriter {
             if (this.vs.length != depth) {
                 throw Error("FLET2005", "FletLlvm: ${this.fnName}, instruction ${ip}: the operand stack holds ${this.vs.length} entries where ${depth} are expected.");
             }
-            open = !this.emitInstruction(ip, this.module.ops[ip], this.module.operands[ip], this.module.operands2[ip]);
+            Int op = this.module.ops[ip];
+            Int a = this.module.operands[ip];
+            if (op == 41 && depth == 0 && facts != null && (facts as Facts).flags[ip] / 8 % 2 == 1) {
+                // Frames.copyRead: no other use of these slots, and all reads precede any further creation.
+                // Keep the original GetIndex, including negative indices, handlers and source locations.
+                view = this.module.operands[ip + 2];
+                source = this.module.operands[ip + 3];
+                resume = ip + 30;
+                continue;
+            }
+            open = !this.emitInstruction(ip, op, if (op == 3 && a == view) source else a, this.module.operands2[ip]);
         }
         if (open) {
             this.push(this.nullEntry());
