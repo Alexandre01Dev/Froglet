@@ -17,7 +17,7 @@
 import Kinds.{Listing, listSyntax};
 import Same.{compareFast};
 import Markup.{MarkupLister, listNotes, listWritten, fromFirstName, whole};
-import Lexing.Lexer.{Lexer};
+import Lexing.Lexer.{Lexer, maxMarkupDepth};
 import Host.Files.{readAllText, writeAllText, FileText};
 import Host.FileSystem.{getFullPath, getDirectoryName, getFileName};
 import Host.Chars.{codeUnitsOf};
@@ -30,6 +30,8 @@ import Syntax.SyntaxNodes.{SyntaxNode, CompilationUnitSyntax};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Workbench.Catalog.{localGrammar, GrammarFile};
 import Workbench.CompiledGrammar.{CompiledGrammar};
+import Workbench.FlatTree.{FlatTree, parseFast};
+import Workbench.FlatDocument.{expandTree};
 import Workbench.FgramReader.{FgramProblem};
 import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.FletxGrammar.{fletxGrammar, checkFletxMarkup, checkFletx};
@@ -118,7 +120,7 @@ class Prover {
             root = WorkbenchParser.parseDocument(this.language, tokens, document.diagnostics);
         }
         if (this.markup && root != null && document.diagnostics.length == 0) {
-            for (item in checkFletx(root, tokens)) { document.diagnostics.add(item); }
+            for (item in checkFletx(root, tokens, source)) { document.diagnostics.add(item); }
         }
         Bool parses = tree.diagnostics.length == 0;
         Bool reads = root != null;
@@ -242,7 +244,7 @@ fun markupCase(prover: Prover, source: SourceText, code: String): Int {
         print(label + "expected a clean raw tree");
         return 1;
     }
-    List<WorkbenchDiagnostic> found = checkFletxMarkup(root, document.tokens);
+    List<WorkbenchDiagnostic> found = checkFletxMarkup(root, document.tokens, source);
     Lexer.notes.clear();
     List<Diagnostic> expected = SyntaxTree.parse(source).diagnostics;
     String first = if (found.length == 0) "ok" else found[0].code;
@@ -310,6 +312,79 @@ fun nestedIfs(): Int {
     if (conditions == 8 && bodies == 1 && at == text.indexOf("show")) { return 0; }
     print("FAIL nested ifs: expected 8 conditions and 1 body at its source position, found ${conditions} and ${bodies} at ${at}");
     return 1;
+}
+
+// The raw grammar accepts both sides of these limits. Check the first error before
+// the ordinary reader's recovery adds errors for unfinished strings and tags.
+fun depthCase(prover: Prover, name: String, text: String, code: String): Int {
+    SourceText source = SourceText.from(text, name + ".fletx");
+    Lexer.notes.clear();
+    List<Diagnostic> errors = SyntaxTree.parse(source).diagnostics;
+    if ((if (errors.length == 0) "ok" else errors[0].code) != code) {
+        print("FAIL depth fixture ${name}: expected ${code}");
+        return 1;
+    }
+    CompiledGrammar? grammar = prover.fast;
+    for (fast in [false, true]) {
+        List<WorkbenchDiagnostic> problems = [];
+        LexedDocument document = LexedDocument();
+        CstNode? root = null;
+        if (fast) {
+            if (grammar == null) { continue; }
+            FlatTree? flat = parseFast(grammar, source);
+            if (flat != null) { root = expandTree(flat, document); }
+        } else {
+            document = WorkbenchLexer.lexDocument(prover.language, source, problems);
+            root = WorkbenchParser.parseDocument(prover.language, document.tokens, problems);
+        }
+        if (root == null || problems.length > 0) {
+            print("FAIL depth ${name} fast=${fast}: expected a clean raw tree");
+            return 1;
+        }
+        var found = checkFletx(root, document.tokens, source);
+        if (code == "ok" && found.length == 0) { continue; }
+        if (code != "ok" && found.length == 1 && found[0].code == code && found[0].message == errors[0].message &&
+            found[0].span.start == errors[0].span.start && found[0].span.length == errors[0].span.length) { continue; }
+        print("FAIL depth ${name} fast=${fast}: expected ${code} at the compiler's span, found ${found.length} diagnostics");
+        return 1;
+    }
+    return 0;
+}
+
+fun nestedTags(count: Int): String {
+    return "<b>".repeat(count - 1) + "<Card/>" + "</b>".repeat(count - 1);
+}
+
+fun screenDepth(prover: Prover): Int {
+    Int wrong = 0;
+    for (extra in 0..2) {
+        String code = if (extra == 0) "ok" else "FLET1911";
+        String tags = nestedTags(maxMarkupDepth - 1 + extra);
+        wrong += depthCase(prover, "app", "export fun App(): Node {\r\nreturn " + tags + "; }", code);
+        wrong += depthCase(prover, "state", "state n = " + tags + ";", code);
+        wrong += depthCase(prover, "effect", "effect { var n = " + tags + "; }", code);
+        wrong += depthCase(prover, "probe", "fun App(n: Node = " + tags + "): Any { return n; }", code);
+        String store = if (extra == 0) "ok" else "FLET1934";
+        wrong += depthCase(prover, "store", "store { n: Node = " + tags + " }", store);
+        wrong += depthCase(prover, "nested", "fun App(): Element { derived n = <b>{" +
+            nestedTags(maxMarkupDepth - 3 + extra) + "}</b>; }", code);
+        Int holes = Lexer.maxInterpolationDepth() + extra;
+        String value = "\"\${".repeat(holes) + "x" + "}\"".repeat(holes);
+        code = if (extra == 0) "ok" else "FLET1007";
+        wrong += depthCase(prover, "strings", "state n = " + value + ";", code);
+        wrong += depthCase(prover, "store-strings", "store { n: String = " + value + " }", store);
+        wrong += depthCase(prover, "attribute", "var n = <b title={" + value + "}/>;", code);
+        wrong += depthCase(prover, "content", "fun App(): Node { return <b>{" + value + "}</b>; }", code);
+    }
+    String full = nestedTags(maxMarkupDepth);
+    wrong += depthCase(prover, "exported", "export state n = " + full + ";", "ok");
+    wrong += depthCase(prover, "static", "class C { static fun App(): Node { return " + full + "; } }", "ok");
+    wrong += depthCase(prover, "siblings", "var n = \"" + "\${x}".repeat(Lexer.maxInterpolationDepth() + 1) + "\";", "ok");
+    for (head in ["fun lower(): Node", "fun App(): Any", "fun App(): Node\n", "fun /* gap */ App(): Node",
+                  "fun App(n: Node = <b>" + "<i/>".repeat(maxMarkupDepth) + "</b>): Any"]) {
+        wrong += depthCase(prover, "ordinary", head + " { return " + full + "; }", "ok");
+    }
+    return wrong;
 }
 
 /// Count elements across holes and components. The tag and its content used to take two of the 64 modes.
@@ -437,7 +512,7 @@ fun main(): Int {
     Prover prover = Prover(language, env.get("PROOF_KINDS") ?? "");
     prover.last = env.get("PROOF_LAST") ?? "";
     if (how == "markup") {
-        Int wrong = markupCases(prover, env.get("PROOF_CASES") ?? "");
+        Int wrong = markupCases(prover, env.get("PROOF_CASES") ?? "") + screenDepth(prover);
         print(if (wrong == 0) "markup ok" else "${wrong} wrong");
         return if (wrong == 0) 0 else 1;
     }
@@ -484,7 +559,7 @@ fun main(): Int {
             List<WorkbenchToken> tokens = WorkbenchLexer.lexDocument(language, source, problems).tokens;
             CstNode? read = WorkbenchParser.parseDocument(language, tokens, problems);
             if (prover.markup && read != null && problems.length == 0) {
-                for (item in checkFletx(read, tokens)) { problems.add(item); }
+                for (item in checkFletx(read, tokens, source)) { problems.add(item); }
             }
             for (item in problems) { print("grammar " + item.code + " " + placeOf(source, item.span.start) + " " + flat(item.message)); }
             if (read != null) {

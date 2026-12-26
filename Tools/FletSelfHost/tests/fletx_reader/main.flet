@@ -92,6 +92,10 @@ class Proof {
         this.markup("component-default", "fun App(n: Node = ", "): Node { return n; }", 1);
         this.markup("ordinary-default", "fun lower(n: Node = ", "): Any { return n; }", 0);
         this.markup("probed-default", "fun App(n: Node = ", "): Any { return n; }", 1);
+        // Text, argument names and string parts cannot open UI statements during the parameter probe.
+        String children = "<b>state</b><Card effect/><Card label={\"fun\${x}\"}/>";
+        this.compare("words-in-default.fletx", "fun App(n: Node = " + "<b>".repeat(maxMarkupDepth - 2) +
+            children + "</b>".repeat(maxMarkupDepth - 2) + "): Any { return n; }", true);
         this.markup("inner-default", "fun Outer(): Node { fun Inner(n: Node = ", "): Any { return n; } }", 2);
         this.markup("after-default", "fun App(n: Node = <b>" + "<i/>".repeat(maxMarkupDepth) + "</b>): Any { return ", "; }", 0);
         Int limit = Lexer.maxInterpolationDepth();

@@ -41,7 +41,7 @@ export class FletxSyntax {
         if (flat == null) { return null; }
         LexedDocument document = LexedDocument();
         CstNode? root = expandTree(flat, document);
-        if (root == null || checkFletx(root, document.tokens).length > 0) { return null; }
+        if (root == null || checkFletx(root, document.tokens, source).length > 0) { return null; }
         FrogletTokens reader = FrogletTokens(this.vocabulary, source, flat.tokens);
         List<SyntaxToken>? made = ScreenTokens(flat, document.tokens, reader).collect();
         if (made == null || made.length == 0 || reader.diagnostics.items.length > 0) { return null; }
@@ -172,7 +172,9 @@ class ScreenTokens {
         Int levels = depth + 1;
         for (i in this.at..after) {
             WorkbenchToken token = this.tokens[i];
-            if (token.name == "ELEMENT_OPEN" || token.name == "COMPONENT_OPEN" || this.uiWord(token.text)) {
+            // A word in markup text, an argument name or a string part cannot start a statement.
+            Bool statement = token.name == "fun" || (token.name == "IDENT" && this.uiWord(token.text));
+            if (token.name == "ELEMENT_OPEN" || token.name == "COMPONENT_OPEN" || statement) {
                 levels += 1;
                 if (levels > maxMarkupDepth) { return null; }
             } else if (token.name == "TAG_EMPTY" || token.name == "TAG_CLOSE") { levels -= 1; }

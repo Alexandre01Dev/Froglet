@@ -1,29 +1,55 @@
 import Lexing.FletMarkupFacts.{MarkupFacts};
-import Lexing.Lexer.{Lexer};
+import Lexing.Lexer.{Lexer, maxMarkupDepth};
+import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchToken};
 import Workbench.WorkbenchParser.{CstNode, CstElement};
-import Workbench.TextTools.{trimmed};
+import Workbench.TextTools.{trimmed, isPlainName};
 
 /// The Fletx host calls `FletxMarkupChecks(tokens).walk(root)` on the tree of flet-markup.fgram.
 export class FletxMarkupChecks {
     var tokens: List<WorkbenchToken>;
     var diagnostics: List<WorkbenchDiagnostic> = [];
+    var source: SourceText?;
+    var depth: Int = 0;
+    var interpolations: Int = 0;
+    var store: TextSpan? = null;
 
-    init(tokens: List<WorkbenchToken>) { this.tokens = tokens; }
+    init(tokens: List<WorkbenchToken>, source: SourceText? = null) {
+        this.tokens = tokens;
+        this.source = source;
+    }
 
     fun report(code: String, message: String, span: TextSpan) {
         this.diagnostics.add(WorkbenchDiagnostic(code, message, span));
     }
 
-    // Only markup nests calls. An operator chain in an expression can be arbitrarily deep.
+    // Only tags, UI statements and string holes nest calls. Operator chains can be arbitrarily deep.
     // A component's children and expressions in braces start fresh templates (parentSvg = null).
     fun walk(root: CstNode, parentSvg: Bool? = null) {
         List<CstNode> pending = [root];
         while (pending.length > 0) {
             CstNode node = pending.pop();
             if (node.rule == "Element" || node.rule == "Component") {
+                if (this.depth >= maxMarkupDepth) {
+                    this.overflow("FLET1911", "Markup is nested more than ${maxMarkupDepth} levels deep.", TextSpan(node.span.start, 1));
+                    return;
+                }
+                this.depth += 1;
                 this.tag(node, parentSvg);
+                this.depth -= 1;
+            } else if (node.rule == "StringHole") {
+                if (this.interpolations >= Lexer.maxInterpolationDepth()) {
+                    this.overflow("FLET1007", "String interpolations nest more than ${Lexer.maxInterpolationDepth()} levels deep.",
+                        this.tokens[node.children[0].tokenIndex].span);
+                    return;
+                }
+                this.interpolations += 1;
+                this.walk(node.children[1].node as CstNode);
+                this.interpolations -= 1;
+            } else if ((node.rule == "Function" || node.rule == "State" || node.rule == "Effect" || node.rule == "Store") &&
+                       this.uiStatement(node)) {
+                this.statement(node);
             } else if (node.rule == "MarkupBraces" && parentSvg != null) {
                 this.walk(node);
             } else if (node.rule == "MarkupTextPart") {
@@ -40,6 +66,60 @@ export class FletxMarkupChecks {
                 }
             }
         }
+    }
+
+    fun overflow(code: String, message: String, span: TextSpan) {
+        // uiStore reaches EOF before it copies the field lexer's diagnostics.
+        TextSpan? start = this.store;
+        if (start != null) {
+            this.report("FLET1934", "A store holds fields: name: Type = value, one per line.", start);
+        } else { this.report(code, message, span); }
+    }
+
+    fun inlineGap(i: Int): Bool {
+        SourceText? source = this.source;
+        if (source == null) { return true; }
+        for (at in this.tokens[i].span.end()..this.tokens[i + 1].span.start) {
+            Int code = source.charAt(at);
+            if (code != 32 && code != 9) { return false; }
+        }
+        return true;
+    }
+
+    fun uiStatement(node: CstNode): Bool {
+        Int i = node.children[0].tokenIndex;
+        if (i < 0 || !this.inlineGap(i)) { return false; }
+        if (i > 0) {
+            WorkbenchToken prior = this.tokens[i - 1];
+            if (prior.name != "NEWLINE" && prior.text != ";" && prior.text != "{" && prior.text != "}" &&
+                !(node.rule == "Function" && prior.text == "export")) { return false; }
+        }
+        if (node.rule == "State") { return isPlainName(this.tokens[i + 1].text) && this.inlineGap(i + 1); }
+        if (node.rule != "Function") { return true; }
+        return "ABCDEFGHIJKLMNOPQRSTUVWXYZ".contains(this.tokens[i + 1].text.substring(0, 1)) &&
+            this.tokens[i + 2].text == "(";
+    }
+
+    fun statement(node: CstNode) {
+        // uiFunction probes the parameters before seeing the return type. Only
+        // an immediate Node or Element body keeps that level after the probe.
+        Bool function = node.rule == "Function";
+        Bool component = false;
+        if (function && node.children.length == 6 && node.children[4].label == "result" && node.children[5].label == "body") {
+            CstNode body = node.children[5].node as CstNode;
+            String type = this.tokens[body.children[0].tokenIndex - 1].text;
+            component = (type == "Node" || type == "Element") && node.children[4].node?.span?.length == type.length;
+        }
+        if (node.rule == "Store") { this.store = this.tokens[node.children[0].tokenIndex].span; }
+        for (part in node.children) {
+            CstNode? child = part.node;
+            if (child == null) { continue; }
+            Bool deeper = !function || component || child.rule == "Parameters";
+            if (deeper) { this.depth += 1; }
+            this.walk(child);
+            if (deeper) { this.depth -= 1; }
+        }
+        if (node.rule == "Store") { this.store = null; }
     }
 
     fun tag(node: CstNode, parentSvg: Bool?) {

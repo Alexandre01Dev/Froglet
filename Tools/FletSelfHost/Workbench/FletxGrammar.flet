@@ -1,3 +1,4 @@
+import Text.SourceText.{SourceText};
 import Workbench.Catalog.{GrammarFile, localGrammar};
 import Workbench.Declaration.{ModeGroup};
 import Workbench.FletxMarkupChecks.{FletxMarkupChecks};
@@ -12,16 +13,17 @@ export fun fletxGrammar(root: String, module: String = "fletx.fgram"): GrammarFi
 }
 
 /// After a clean parse, `checkFletxMarkup(root, tokens)` gives the host the markup
-/// diagnostics in source coordinates. Loading the grammar alone enables no checks.
-export fun checkFletxMarkup(root: CstNode, tokens: List<WorkbenchToken>): List<WorkbenchDiagnostic> {
-    FletxMarkupChecks checks = FletxMarkupChecks(tokens);
+/// diagnostics in source coordinates. Pass `source` to distinguish spaces from skipped
+/// comments in UI declarations. Loading the grammar alone enables no checks.
+export fun checkFletxMarkup(root: CstNode, tokens: List<WorkbenchToken>, source: SourceText? = null): List<WorkbenchDiagnostic> {
+    FletxMarkupChecks checks = FletxMarkupChecks(tokens, source);
     checks.walk(root);
     return checks.diagnostics;
 }
 
 /// Only the screen host opts into these checks on a complete Fletx tree.
-export fun checkFletx(root: CstNode, tokens: List<WorkbenchToken>): List<WorkbenchDiagnostic> {
-    List<WorkbenchDiagnostic> problems = checkFletxMarkup(root, tokens);
+export fun checkFletx(root: CstNode, tokens: List<WorkbenchToken>, source: SourceText? = null): List<WorkbenchDiagnostic> {
+    List<WorkbenchDiagnostic> problems = checkFletxMarkup(root, tokens, source);
     for (problem in checkFletxState(root, tokens)) { problems.add(problem); }
     return problems;
 }
