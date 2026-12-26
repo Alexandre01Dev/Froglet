@@ -12,6 +12,7 @@ import Dump.ModuleDump.{writeModuleDump};
 import CompileDriver.{compileSource, CompiledSource, lastPhaseTimes, setCompileProgress, setContractChecks, setBytecodeBackend, setBodyCache};
 import Cli.Contracts.{runContractTests, runCompared};
 import Ccmel.BytecodeWriter.{writeBytecode};
+import std.codec as codec;
 import Cli.AnalysisSession.{defaultHost, claimSourceLanguages, targetWeb, targetJvm, replayCheck, bodyCacheFor, saveBodyCache};
 import Cli.Jvm.{writeProgramJar, buildJavaLibrary, JavaLibrary, javaProgram, javaRelease, isJavaName, ownFolder, removeOwnFolder};
 import Compilation.BodyRecords.{BodyCache};
@@ -1177,7 +1178,9 @@ fun cmdBuild(args: CliArguments): Int {
     }
     List<UInt8> bcBytes = [];
     if (keepBytecode) {
-        bcBytes = writeBytecode(mod, res.host);
+        // Raw supplies compact byte storage on the native host. A general list
+        // can reserve a full tagged value per byte in every section of the file.
+        bcBytes = writeBytecode(mod, res.host, codec.toBytes("Raw", ""));
     }
     if (args.hasFlag("verbose")) {
         print(if (keepBytecode) "  compiled in ${compiled - started}, bytecode written in ${now() - compiled}" else "  compiled in ${compiled - started}");
