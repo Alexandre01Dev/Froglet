@@ -1,0 +1,20 @@
+language notice {
+    forms = module
+    start = File
+}
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    token NUMBER = /[0-9]+/ numeric
+    keywords "send"
+}
+rules {
+    /// Send a numbered notice through this target's channel.
+    File = "send" id:NUMBER EOF
+}
+operations notice {
+    /// Format the message with the channel selected by the compiler.
+    message(id: Expression): Expression = from "channels.flet"
+}
+lower {
+    File = core.module(core.print(notice.message(core.number(id))))
+}

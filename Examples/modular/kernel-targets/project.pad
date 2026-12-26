@@ -1,0 +1,4 @@
+project messenger {
+    include std
+    languages { notice = "notice.fgram" }
+}

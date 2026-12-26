@@ -15,6 +15,20 @@ const frog = (...args) => execFileSync(process.env.FROG || "frog", [...args, "--
 const doc = file => frog("doc", file, "--json");
 const original = doc(join(kernels, "classroom.fgram"));
 const go = doc(join(kernels, "minigo.fgram"));
+const notice = JSON.parse(doc(join(kernels, "../kernel-targets/notice.fgram")));
+function change(edit) {
+    const copy = structuredClone(notice);
+    edit(copy.libraries[0].functions);
+    return JSON.stringify(copy);
+}
+const messages = [
+    JSON.stringify(notice),
+    change(items => items.reverse()),
+    change(items => items.push(items[1])),
+    change(items => { items[2].signature = "message(id: Int): Int"; }),
+    change(items => { items[0].declaredAvailability = null; }),
+    change(items => items.shift())
+];
 
 const example = join(work, "example");
 mkdirSync(join(example, "froglet.kernel"), { recursive: true });
@@ -61,6 +75,7 @@ writeFileSync(join(work, "project.pad"), "project choices {\n    include std\n}\
 const data = JSON.stringify([variants, original, go, JSON.stringify(damaged)]).replaceAll("${", () => "\\${");
 writeFileSync(join(work, "verify.flet"), `include "froglet.kernel/tests/verify_targets.flet" as verify;
 verify.run(${data});
+verify.messages(${JSON.stringify(messages).replaceAll("${", () => "\\${")});
 print("target checks passed");
 `);
 frog("check", "--target", "web", "--no-fix", "verify.flet");
