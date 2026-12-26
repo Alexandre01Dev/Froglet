@@ -175,8 +175,31 @@ export class ByteSource {
         throw formatError("FLET6001", "an integer longer than 64 bits.", offset);
     }
 
+    /// Decode up to five groups without a temporary list. Leave long or
+    /// noncanonical inputs at their start for the full reader's diagnostics.
+    fun smallUnsigned(): Int {
+        Int start = this.position;
+        Int first = this.readByte();
+        if (first < 128) { return first; }
+        Int value = first % 128;
+        Int weight = 128;
+        while (this.position - start < 5) {
+            Int next = this.readByte();
+            if (next == 0) { break; }
+            value += (next % 128) * weight;
+            if (next < 128) { return value; }
+            weight *= 128;
+        }
+        this.position = start;
+        return -1;
+    }
+
     /// Long: a zigzag-encoded signed integer.
     fun readLong(): Int {
+        Int raw = this.smallUnsigned();
+        if (raw >= 0) {
+            return if (raw % 2 == 1) 0 - raw / 2 - 1 else raw / 2;
+        }
         List<Int> groups = this.readGroups();
         // raw >> 1, by weighing each group by half its power of 128; it stays below 2^63, so nothing overflows.
         var half = groups[0] / 2;
@@ -196,6 +219,13 @@ export class ByteSource {
     /// Index: an index or a size, at most Int32.MaxValue.
     fun readIndex(): Int {
         Int offset = this.position;
+        Int small = this.smallUnsigned();
+        if (small >= 0) {
+            if (small > 2147483647) {
+                throw formatError("FLET6001", "${small} is too large for an index.", offset);
+            }
+            return small;
+        }
         List<Int> groups = this.readGroups();
         if (groups.length > 5) {
             throw formatError("FLET6001", "${unsignedText(groups)} is too large for an index.", offset);

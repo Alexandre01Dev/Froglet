@@ -107,14 +107,34 @@ export class ByteSource {
         throw formatError("an integer longer than 64 bits.", offset);
     }
 
+    /// Up to five groups fit in 35 bits. Let the full reader handle long
+    /// encodings, including incomplete ones, from their original offset.
+    fun moreGroups(first: Int): Int {
+        Int start = this.position;
+        this.position += 1;
+        Int value = first % 128;
+        Int weight = 128;
+        while (this.position - start < 5) {
+            Int next = this.readByte();
+            value += (next % 128) * weight;
+            if (next < 128) { return value; }
+            weight *= 128;
+        }
+        this.position = start;
+        return -1;
+    }
+
     /// A zigzag-encoded signed integer: raw / 2, negated (minus one) when raw is odd.
     fun readLong(): Int {
-        // One byte (below 128): most operands. No list of groups for it.
         if (this.position < this.end) {
             Int first = this.data[this.position];
             if (first < 128) {
                 this.position += 1;
                 return if (first % 2 == 1) 0 - first / 2 - 1 else first / 2;
+            }
+            Int raw = this.moreGroups(first);
+            if (raw >= 0) {
+                return if (raw % 2 == 1) 0 - raw / 2 - 1 else raw / 2;
             }
         }
         List<Int> groups = this.readGroups();
@@ -140,6 +160,8 @@ export class ByteSource {
                 this.position += 1;
                 return first;
             }
+            Int small = this.moreGroups(first);
+            if (small >= 0) { return small; }
         }
         Int offset = this.position;
         List<Int> groups = this.readGroups();
