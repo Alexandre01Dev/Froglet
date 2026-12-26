@@ -459,6 +459,60 @@ fun printModule(large: String) {
     print("---");
 }
 
+fun refusedExpression(b: kernel.Builder, code: String) {
+    try { b.expression(); }
+    catch (e: Error) {
+        assert(e.code == code, "Expected " + code + ", got " + e.code);
+        return;
+    }
+    throw "Accepted " + code;
+}
+
+fun expressions() {
+    var twice = kernel.Builder(1, "Int");
+    twice.input(); twice.input(); twice.add(); twice.ret();
+    printModule(twice.expression());
+    twice.ret();
+    refusedExpression(twice, "BuilderFlow");
+    var wrong = kernel.Builder(1, "Int");
+    wrong.boolean(true); wrong.ret();
+    refusedExpression(wrong, "BuilderType");
+    var extra = kernel.Builder(1, "Int");
+    extra.input(); extra.input(); extra.ret();
+    refusedExpression(extra, "BuilderStack");
+    var recursive = kernel.Builder(1, "Int");
+    recursive.input(); recursive.call(recursive); recursive.ret();
+    refusedExpression(recursive, "BuilderRecursion");
+    var unit = kernel.Builder(1, "Int");
+    var helper = unit.helper([], "Int");
+    helper.integer(1); helper.ret(); unit.call(helper); unit.ret();
+    refusedExpression(unit, "BuilderCall");
+
+    var before = kernel.Builder(1, "Bool");
+    var n = before.local("Int");
+    var flag = before.local("Bool");
+    before.beginProtected(); before.mark(before.label());
+    before.load(n); before.input(); before.store(n); before.load(n); before.less();
+    before.store(flag); before.load(flag); before.boolean(false); before.store(flag);
+    before.endProtected(); before.ret();
+    printModule(before.expression());
+    var literal = kernel.Builder(1, "Int");
+    literal.integer(-2147483648); literal.ret();
+    printModule(literal.expression());
+    var checked = kernel.Builder(1, "Int");
+    checked.input(); checked.integer(1); checked.add(); checked.integer(-1); checked.add(); checked.ret();
+    printModule(checked.expression());
+    var branch = kernel.Builder(1, "Int");
+    var done = branch.label();
+    branch.input(); branch.input(); branch.integer(50); branch.less(); branch.jumpIfFalse(done);
+    branch.integer(2); branch.add(); branch.mark(done); branch.ret();
+    printModule(branch.expression());
+    var guarded = kernel.Builder(1, "Int");
+    guarded.beginTry(); guarded.input(); guarded.throwError();
+    guarded.beginCatch(); guarded.integer(2); guarded.add(); guarded.endTry(); guarded.ret();
+    printModule(guarded.expression());
+}
+
 assert(kernel.API_VERSION == 1, "builder API");
 badHandles();
 badFlow();
@@ -479,4 +533,5 @@ printModule(recovery());
 printModule(escaping());
 printModule(thrownAgain());
 printModule(deepest());
+expressions();
 print("builder checks passed");

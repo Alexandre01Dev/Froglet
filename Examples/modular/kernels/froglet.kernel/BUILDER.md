@@ -203,6 +203,29 @@ The compiler constructs the Builder itself, verifies it, and applies the
 function to the argument in the generated program. `extend` cannot pass in
 function text, import Builder code or run that function in the compiler.
 
+For a straight-line operation, `expression()` emits an ordinary function body
+without a program counter or loop. For example:
+
+```flet
+var twice = kernel.Builder(1, "Int");
+twice.input(); twice.input(); twice.add(); twice.ret();
+print(twice.expression());
+```
+
+```flet
+(fun(arg: Int): Int {
+    return arg + arg;
+})
+```
+
+This expression takes 46 bytes of Froglet source, down from 337 at `a0032651c`.
+The caller supplies one argument, evaluated once even if the body reads it
+several times or ignores it. A load saves the value before any later store.
+Each addition runs in instruction order with Froglet's checked `Int` arithmetic.
+Marks alone need no code. Jumps, conditional branches, throws and handlers
+keep the full control-flow translation. Both paths verify the entire graph
+on every call. `source()` still uses a program counter for every function.
+
 ## Emit bytecode directly
 
 The optional [compiler adapter](../../../../Tools/FletSelfHost/Kernel/GraphBytecode.flet)
@@ -300,7 +323,9 @@ FROG=/path/to/frog RUNTIME=/path/to/full/checkout node froglet.kernel/tests/buil
 The [driver](tests/builder_web.mjs) creates a temporary project and uses it
 as `HOME`. It checks and builds [the generator](tests/verify_builder.flet)
 for Web, then runs it with the repository's Node.js page runner. The generator
-checks invalid graphs and produces nine modules. The driver compares the
+checks invalid graphs and produces nine modules and six anonymous functions.
+The driver checks the size and shape of the generated expressions, then tests
+argument evaluation, local reads, overflow, branches and a handler. It compares the
 five original modules with their SHA-256 digests from `41e6ff2ed`, then
 checks, builds and runs a second Web program importing all nine. It asserts
 `32 * n - 1` for the single-function boundary case and `n` for a unit with
