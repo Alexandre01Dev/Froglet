@@ -116,7 +116,53 @@ fun denseEscapes() {
     }
 }
 
+// A late escape must not change the decoded prefix or the first deferred
+// error. The second escape in a pair can start in a different window.
+fun resumeEscapes() {
+    // Leave the middle elements unread. They cross byte windows and include
+    // lone surrogates, but a malformed escape must still fail during parsing.
+    String row = "\"" + "\\u20AC\\n" * 4096 + "\\ud800\",";
+    String array = "[1," + " " * 16384 + row * 9;
+    Json mixed = json.parse(array + "2]");
+    if (mixed.length != 11 || mixed.at(0)?.int != 1 || mixed.at(10)?.int != 2 ||
+        json.tryParse(array.substring(0, array.length - 3) + "x\",2]") != null) {
+        throw Error("FLET3001", "Incorrect validation of unread strings.");
+    }
+
+    String gap = "x" * (262144 - 2046 - 5);
+    String run = "\\t" * 1023 + gap;
+    Json valid = json.parse("\"" + run + "\\uD83D\\uDE00\\n\"");
+    if (valid.text != "\t" * 1023 + gap + "😀\n" || measured(valid) != str(1026 + gap.length)) {
+        throw Error("FLET3001", "Lost text before a late escape.");
+    }
+
+    String head = "[\r\n\n  \"";
+    Json j = json.parse(head + run + "\\uD800\\u0061\\uDC00\",17]");
+    if (j.length != 2 || j.at(1)?.int != 17) { throw Error("FLET3001", "Lost the next array element."); }
+    Json item = j.at(0) as Json;
+    for (member in ["length", "text", "length"]) {
+        try {
+            if (member == "length") { item.length; }
+            else { item.text; }
+        } catch (e) {
+            if (e.code == "FLET3001" && e.message.contains(member + "'") && e.message.contains("0x61")) { continue; }
+            throw;
+        }
+        throw Error("FLET3001", "A malformed surrogate was cached as text.");
+    }
+
+    String prefix = run + "\\uD800\\u00";
+    try { json.parse(head + prefix + "x1\"]"); }
+    catch (e) {
+        if (e.code == "FLET3303" && e.message.contains("not a hex digit") &&
+            e.message.contains("LineNumber: 2 | BytePositionInLine: ${prefix.length + 3}.")) { return; }
+        throw;
+    }
+    throw Error("FLET3001", "Lost the syntax error after a late escape.");
+}
+
 fun escapedBlocks() {
+    resumeEscapes();
     String body = "\\t\\u00e9\\u20AC\\uD83d\\uDE00\\\"\\\\\\/" * 8192;
     String expected = "\té€😀\"\\/" * 8192;
     Json root = json.parse("\"" + body + "\"");
