@@ -6601,7 +6601,9 @@ class FullWriter {
         } else {
             r = this.op(call);
         }
-        this.checkStatus(false);
+        if (this.module.ops[this.current] != 33 || this.flagAt(this.current) != 2 || this.checks()) {
+            this.checkStatus(false);
+        }
         if (fact == 60) {
             VEntry a = this.entryAt(count - 1);
             VEntry same = a.sameAgain();
@@ -8412,6 +8414,8 @@ class FullWriter {
     /// arguments of a call, or the value a field takes, which a Float field keeps as one.
     fun testGiven(op: Int, op1: Int, op2: Int, given: Int) {
         if (op == 33) {
+            Int proof = this.flagAt(this.current);
+            if ((proof == 1 || proof == 2) && !this.checks()) { return; }
             this.lendTop(op2);
             this.line("call void @fletllvm_check_given(ptr %mod, i32 ${this.tableRef("f", op1)}, ptr %s0, i32 ${op2}, i64 ${given}, ptr %status)");
             this.checkStatus(false);

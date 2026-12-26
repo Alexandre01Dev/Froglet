@@ -195,6 +195,7 @@ export class Kinds {
     /// values (not bytes); CreateList: 1 it is never part of a cycle; CreateMap: 1 it is never part of a cycle; IsEnumVariant: 1 a value of that enum, whose tag tells its variant; JumpIfFalse: 1 always jumps, 2 never does; CopyValue, CheckType: 1 the value stays as it is.
     /// Divide, Remainder: 1 only the dividend is known nonnegative, 2 only the divisor (both: naturals).
     /// Remainder: 3 both are natural and the divisor is a positive power of two.
+    /// CallFlet: 1 all arguments fit their scalar parameters, 2 the body too cannot fail (scalarCall).
     /// List.resize: 32 more when some alias can explicitly remove elements.
     var flags: List<Int> = [];
     /// What the operand stack holds at the start of each block that finds something on it, by its first instruction.
@@ -4572,6 +4573,7 @@ export fun factsFrom(kinds: Kinds): Facts {
     Map<Int, Bool> refill = {};
     for (cell in kinds.shortened) { refill[kinds.find(cell)] = true; }
     List<Int> ops = module.ops;
+    List<Int> directCalls = [];
     for (ip in 0..ops.length) {
         Int op = ops[ip];
         var place = 0;
@@ -4623,6 +4625,9 @@ export fun factsFrom(kinds: Kinds): Facts {
                 facts.choices[ip] = [kinds.structCopied(ip)];
             } else if (op == 33 && builders.containsKey(module.operands[ip])) {
                 facts.choices[ip] = [builders[module.operands[ip]]];
+            } else if (op == 33 && !kinds.foreign && facts.flags[ip] == 0 &&
+                    module.operands2[ip] == module.functions[module.operands[ip]].parameters.length) {
+                directCalls.add(ip);
             } else if (op == 64) {
                 // CallValue: 1 the one function it can call, 2 one of those that share the shape of this one.
                 Int callee = kinds.typed(kinds.calleeAt.get(ip) ?? 0);
@@ -4643,6 +4648,7 @@ export fun factsFrom(kinds: Kinds): Facts {
         }
         facts.places.add(place);
     }
+    List<Int> calls = [];
     for (f in 0..module.functions.length) {
         List<Int> shape = [];
         if (kinds.reached[f] && !kinds.entered[f]) {
@@ -4658,8 +4664,69 @@ export fun factsFrom(kinds: Kinds): Facts {
             }
         }
         facts.shapes.add(shape);
+        calls.add(if (shape.length == 0 || kinds.foreign) 0 else scalarCall(module, facts, f, ends[f], shape));
+    }
+    // The calling unit may see neither the parameter types nor the body. The
+    // instruction flag travels with its share and is part of its cache key.
+    for (ip in directCalls) {
+        Int f = module.operands[ip];
+        if (calls[f] == 2 || (calls[f] == 1 && module.given.containsKey(ip))) {
+            facts.flags[ip] = calls[f];
+        }
     }
     return facts;
+}
+
+/// The shape joins the actual arguments before conversions. Only exact scalar
+/// types with no range test can dispense with fletllvm_check_given. Lending
+/// even an unchecked argument can otherwise box a value and fail.
+fun scalarCall(m: Module, facts: Facts, f: Int, end: Int, shape: List<Int>): Int {
+    Function fn = m.functions[f];
+    Int count = fn.parameters.length;
+    if (shape.length != count + 1 || facts.valued[f] || shape[count] < 1 || shape[count] > 3 ||
+            end - fn.entryPoint > 24 || fn.localCount != count || fn.capturedLocals.length != 0 ||
+            fn.captures.length != 0 || fn.captureCount != 0 || fn.capturedLocalCount != 0 ||
+            fn.cellTypeSlots.length != 0) { return 0; }
+    for (p in 0..count) {
+        String? type = fn.llvmParameterType(p);
+        if (fn.parameters[p].isReference || !((shape[p] == 1 && type == "Bool") ||
+                (shape[p] == 2 && (type == "Int" || type == "Int64")) ||
+                (shape[p] == 3 && (type == "Float" || type == "Float64")))) { return 0; }
+    }
+    // Keep only the two most recent operands in a straight line. No
+    // comparison or arithmetic may rely on a value across a join.
+    var left = 0;
+    var right = 0;
+    for (ip in fn.entryPoint..end) {
+        if (facts.kinds[ip] == 0 || m.given.containsKey(ip)) { return 1; }
+        Int op = m.ops[ip];
+        Int a = m.operands[ip];
+        Int kind = facts.instructionKind(ip);
+        if (facts.stacks.containsKey(ip)) { left = 0; right = 0; }
+        if (op == 0 || op == 3) {
+            if (kind < 1 || kind > 3 || (op == 3 && (a < 0 || a >= count || shape[a] != kind))) { return 1; }
+            left = right;
+            right = kind;
+        } else if ((op == 23 || op == 30) && right != 0) {
+            right = 1;
+        } else if (op >= 24 && op <= 29 && left == right && (left >= 2 || (left == 1 && op <= 25))) {
+            left = 0;
+            right = 1;
+        } else if (op >= 17 && op <= 19 && left == 3 && right == 3) {
+            left = 0;
+            right = 3;
+        } else if ((op == 31 || op == 32) && a > ip && a < end && facts.kinds[a] != 0) {
+            left = 0;
+            right = 0;
+        } else if (op == 56 && a < 0 && kind == shape[count]) {
+            // Only the implicit return may follow: even unreachable code
+            // can make the prologue allocate a captured parameter's cell.
+            if (ip + 1 == end || (ip + 3 == end && m.ops[ip + 1] == 0 && m.ops[ip + 2] == 56 &&
+                    facts.kinds[ip + 1] == 0 && facts.kinds[ip + 2] == 0)) { return 2; }
+            return 1;
+        } else { return 1; }
+    }
+    return 1;
 }
 
 /// A constructor that only gives each field its corresponding argument. No conversions, tests or calls can
