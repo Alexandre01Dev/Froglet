@@ -276,7 +276,7 @@ export fun documentationAt(source: SourceText, start: Int): String {
 
 // ---- the modules a file names ----
 
-/// An import or an include: `import physics.{step}`, `include std.cli as cli`, `include "page.html" as page`,
+/// An import or an include: `import physics.{step}`, `import std.cli as cli`, `include "page.html" as page`,
 /// `import c "physics.h" as physics`.
 export class ModuleUse {
     var span: TextSpan;

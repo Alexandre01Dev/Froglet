@@ -381,6 +381,12 @@ public final class FrogletParser implements PsiParser {
             } else if (!expectSegment && builder.getTokenType() == FrogletTokenTypes.DOT) {
                 builder.advanceLexer();
                 expectSegment = true;
+            } else if (!expectSegment && (isText(builder, "using") || isText(builder, "as"))) {
+                if (parseModuleSuffix(builder)) {
+                    marker.done(FrogletElementTypes.INCLUDE_DECLARATION);
+                    return;
+                }
+                break;
             } else {
                 builder.error("FLET1301 Expected an import path segment.");
                 builder.advanceLexer();
@@ -390,6 +396,28 @@ public final class FrogletParser implements PsiParser {
             builder.error("FLET1301 Import paths must contain a module and a symbol.");
         }
         marker.done(FrogletElementTypes.IMPORT_DECLARATION);
+    }
+
+    private boolean parseModuleSuffix(PsiBuilder builder) {
+        if (isText(builder, "using")) {
+            builder.advanceLexer();
+            while (isIdentifier(builder.getTokenType())) {
+                builder.advanceLexer();
+                if (builder.getTokenType() != FrogletTokenTypes.DOT) break;
+                builder.advanceLexer();
+            }
+        }
+        boolean aliased = isText(builder, "as");
+        if (aliased) {
+            builder.advanceLexer();
+            if (isIdentifier(builder.getTokenType())) builder.advanceLexer();
+            else builder.error("Expected a module alias after 'as'.");
+        }
+        if ((isText(builder, "with") || isText(builder, "without")) && lookAheadText(builder, 1, "syntax")) {
+            builder.advanceLexer();
+            builder.advanceLexer();
+        }
+        return aliased;
     }
 
     private void parseExclude(PsiBuilder builder) {
@@ -432,10 +460,8 @@ public final class FrogletParser implements PsiParser {
             } else if (!expectSegment && builder.getTokenType() == FrogletTokenTypes.DOT) {
                 builder.advanceLexer();
                 expectSegment = true;
-            } else if (include && !expectSegment && isText(builder, "as")) {
-                builder.advanceLexer();
-                if (isIdentifier(builder.getTokenType())) builder.advanceLexer();
-                else builder.error("Expected an include alias after 'as'.");
+            } else if (include && !expectSegment && (isText(builder, "using") || isText(builder, "as"))) {
+                parseModuleSuffix(builder);
                 break;
             } else {
                 builder.error("Expected a qualified extension module name.");

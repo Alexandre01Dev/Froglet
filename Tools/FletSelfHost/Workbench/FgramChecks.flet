@@ -35,6 +35,7 @@ export class FgramParts {
     var moduleForm: Bool = false;
     /// `source` or `tokens`; "" when it is not given.
     var layout: String = "";
+    var indentation: String = "";
     /// The words that are names where no rule asks for them, by mode.
     var asked: Map<String, List<TokenDeclaration>> = {};
     /// LanguageDeclaration.words.
@@ -168,6 +169,11 @@ export class FgramChecks {
                     }
                 }
             }
+        }
+        // These are inserted after token selection, so `not after` only sees real tokens.
+        if (parts.indentation == "spaces") {
+            tokenNames.add("INDENT");
+            tokenNames.add("DEDENT");
         }
         for (name in this.rules) {
             this.checkRule(this.rules[name], tokenNames, literals, frogletTokens);

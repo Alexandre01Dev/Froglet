@@ -18,7 +18,7 @@ export class ImportForm {
     }
 }
 
-const listed = "Froglet names what it takes of a file, `import shop.{price}`, or takes all of it behind a name, `include shop as shop;`.";
+const listed = "Froglet names what it takes of a file, `import shop.{price}`, or takes all of it behind a name, `import shop as shop;`.";
 
 /// The extensions that a file of a module may have, Froglet's own first.
 fun moduleExtensions(): List<String> {
@@ -136,7 +136,7 @@ fun fromJavaScript(line: String, file: String): ImportForm? {
     }
     String own = moduleBeside(path, file);
     String alias = (if (taken.startsWith("* as ")) taken.substring(5) else taken).trim();
-    return if (own == "" || !isPlainName(alias)) null else ImportForm(listed, "include ${own} as ${alias};", true);
+    return if (own == "" || !isPlainName(alias)) null else ImportForm(listed, "import ${own} as ${alias};", true);
 }
 
 /// `#include "shop.h"`
@@ -195,24 +195,23 @@ fun ofLanguage(language: String, rest: String): ImportForm? {
     return if (!isPlainName(alias) || words[0].contains("{")) null else ImportForm("What is not a file of yours is named between quotes.", "import ${language} \"${words[0]}\" as ${alias}", true);
 }
 
-/// `import "shop.py" as s`, `import shop as s`
+/// `import "shop.py" as s`
 fun ofPath(rest: String, file: String): ImportForm? {
     Int at = rest.indexOf(" as ");
     String asked = if (at < 0) rest else rest.substring(0, at).trim();
-    Bool isQuoted = asked.startsWith("\"") || asked.startsWith("'");
-    String path = if (isQuoted) quotedPart(asked) else asked;
+    if (!asked.startsWith("\"") && !asked.startsWith("'")) { return null; }
+    String path = quotedPart(asked);
     String own = if (path == "") "" else moduleBeside(path, file);
     String alias = if (at < 0) lastName(own) else rest.substring(at + 4).trim();
     if (own != "" && isPlainName(alias)) {
         // A path with its extension says which of two files is meant.
-        return ImportForm(listed, "include ${if (isQuoted) "\"${path}\"" else own} as ${alias};", true);
+        return ImportForm(listed, "include \"${path}\" as ${alias};", true);
     }
-    if (isQuoted && path.endsWith(".h") && !path.startsWith(".")) {
+    if (path.endsWith(".h") && !path.startsWith(".")) {
         String name = if (at < 0) lastName(path.substring(0, path.length - 2)) else alias;
         return if (isPlainName(name)) ImportForm("No ${path} is beside this file. The header of an installed library is named by its language.", "import c \"${path}\" as ${name}") else null;
     }
-    return if (isQuoted || at < 0 || path == "math") null
-        else ImportForm("No file named ${path} is beside this one. A module of another language is named by it: `import python \"${path}\" as ${alias}`.");
+    return null;
 }
 
 /// What the line `written` of the file at `file` is in Froglet, or null when it is no such line.

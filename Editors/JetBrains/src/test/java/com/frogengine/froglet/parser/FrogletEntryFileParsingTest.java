@@ -34,6 +34,10 @@ public final class FrogletEntryFileParsingTest {
             include std;
             include core as engine;
             include combat.events as combat;
+            import core as runtime;
+            import game.math as math;
+            import physics using interop.c as sim without syntax;
+            runtime.print(math.add(1, 2));
             engine.print(1);
             on combat.damaged(amount) { engine.print(amount); }
             """);

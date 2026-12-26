@@ -3406,6 +3406,12 @@ export fun importHint(source: SourceText, span: TextSpan, stdModules: List<Strin
     }
     Bool grouped = t.kind(j + 1) == SyntaxKind.DotToken && t.kind(j + 2) == SyntaxKind.OpenBraceToken;
     Bool wildcard = t.kind(j + 1) == SyntaxKind.DotToken && t.kind(j + 2) == SyntaxKind.StarToken;
+    var suffix = j + 1;
+    if (t.kind(suffix) == SyntaxKind.UsingKeyword) {
+        suffix += 2;
+        while (t.kind(suffix) == SyntaxKind.DotToken) { suffix += 2; }
+    }
+    Bool aliased = t.kind(suffix) == SyntaxKind.AsKeyword;
     List<String> symbols = [];
     var moduleCount = segments.length;
     if (grouped) {
@@ -3413,7 +3419,7 @@ export fun importHint(source: SourceText, span: TextSpan, stdModules: List<Strin
         if (close > 0) {
             symbols = t.wordsOf(j + 3, close - 1);
         }
-    } else if (!including && !wildcard && segments.length > 1) {
+    } else if (!including && !wildcard && !aliased && segments.length > 1) {
         symbols.add(segments[segments.length - 1]);
         moduleCount = segments.length - 1;
     }
@@ -3432,6 +3438,9 @@ export fun importHint(source: SourceText, span: TextSpan, stdModules: List<Strin
     }
     Bool foreign = ["java", "javax", "kotlin", "kotlinx", "scala", "android", "System", "Microsoft", "os"].contains(first);
     if (!foreign && first != "std") {
+        if (!including && aliased && suffix == j + 1 && segments.length == 1 && first != "math") {
+            return Hint("No file named ${first} is beside this one. A module of another language is named by it: `import python \"${first}\" as ${t.word(suffix + 1)}`.", null);
+        }
         return null;
     }
     if (allBuiltIn(symbols) || (wildcard && ["java.util", "java.lang", "kotlin", "kotlin.collections", "System.Collections.Generic", "System.Linq"].contains(module)) ||

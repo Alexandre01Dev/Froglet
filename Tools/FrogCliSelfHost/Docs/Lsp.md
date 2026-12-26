@@ -76,6 +76,10 @@ Go to definition opens `Tools/FletSelfHost/Bundled/std.future/future.flet` when 
 
 ### Replacing a module in a test
 
+After `import mailer ` completion offers `as`. With `import mailer as mail;`, completion on `mail.` lists the
+module's exports. Hover and definition on `mail.send()` follow the module, and a rename of `mail` stays in this file.
+Edition 2026 provides the same editor support for `include mailer as mail;`.
+
 In `mail_test.flet`, with `replace { mailer = fake }` above `import mailer.{send}`, hover and definition on `send()`
 show `fake.flet`, including edits that have not been saved. In the header, `mailer` leads to the original module whose
 signatures are required, and `fake` to the provider. Completion offers source modules on both sides of `=`, including

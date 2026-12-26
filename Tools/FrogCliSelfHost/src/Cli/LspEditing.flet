@@ -15,7 +15,7 @@ import Host.Files.{listDir, readTextAlone};
 import Diagnostics.FixTable.{splitOn, isWordChar};
 import Dew.DewLanguage.{dewExtension};
 import Workbench.Catalog.{dataLanguages};
-import Foreign.ForeignModel.{ForeignLanguage, announcedLanguages, announcedLanguageOf, foreignLanguages, foreignLanguageOf, foreignMaker, foreignRust};
+import Foreign.ForeignModel.{ForeignLanguage, announcedLanguages, announcedLanguageOf, foreignLanguages, foreignLanguageOf, foreignMaker, foreignRust, isPlainName};
 import Foreign.ForeignNames.{bareName};
 import Foreign.RustPackage.{RustPackage, rustPackageIn};
 import Compilation.InteropLines.{InteropLine, interopLine};
@@ -514,7 +514,7 @@ fun importAt(text: String, offset: Int): ImportWritten? {
     Int brace = rest.indexOf("{");
     String name = if (brace < 0) rest else rest.substring(0, brace);
     written.inBraces = brace >= 0;
-    written.isDone = brace < 0 && trimStart(name).contains(" ");
+    written.isDone = brace < 0 && (trimStart(name).contains(" ") || trimStart(name).contains("\t"));
     name = name.trim();
     written.module = if (written.inBraces && name.endsWith(".")) name.substring(0, name.length - 1) else name;
     return written;
@@ -554,6 +554,9 @@ fun trimStart(text: String): String {
 /// after `import ` or `include `, the modules, and after `import ` the languages whose files a string can name.
 fun importNames(file: ParsedFile, workspace: LspWorkspace, found: Completions, written: ImportWritten, text: String, offset: Int) {
     if (written.isDone) {
+        if (written.module != "" && splitOn(written.module, ".").all(fun(part: String): Bool => isPlainName(part))) {
+            found.add("as", 14, "module alias", "`import ${written.module} as name;` makes the module's exports available as `name.member`.", "0as");
+        }
         return;
     }
     String after = lineAfter(text, offset);

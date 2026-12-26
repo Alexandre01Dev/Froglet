@@ -1349,9 +1349,17 @@ function generateTextMateGrammar(value) {
         end: "(?=;|$)",
         patterns: [
           { include: "#comments" },
+          { include: "#strings" },
+          {
+            match: "\\b(as)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+            captures: {
+              "1": { name: "keyword.operator.alias.froglet" },
+              "2": { name: "entity.name.namespace.froglet" }
+            }
+          },
           {
             name: "entity.name.namespace.froglet",
-            match: "\\b[\\p{L}_][\\p{L}\\p{Nd}_]*(?=\\s*\\.)"
+            match: "\\b[\\p{L}_][\\p{L}\\p{Nd}_]*(?=\\s*\\.|\\s+(?:as|using)\\b)"
           },
           {
             name: "support.function.imported.froglet",

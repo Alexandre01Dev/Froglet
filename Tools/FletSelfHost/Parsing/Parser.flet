@@ -546,11 +546,16 @@ export class Parser {
             this.peek(1).kind == SyntaxKind.IdentifierToken && this.peek(1).text == "syntax";
     }
 
-    fun parseImportDeclaration(): ImportDeclarationSyntax {
+    fun parseImportDeclaration(): StatementSyntax {
         ImportDeclarationSyntax declaration = this.parseImportPath();
         if (this.cur.kind == SyntaxKind.UsingKeyword) {
             declaration.usingKeyword = this.nextToken();
             declaration.readerTokens = this.parseReaderName();
+        }
+        // A module alias binds the entire path. Keep the written keyword for diagnostics and source edits.
+        if (this.cur.kind == SyntaxKind.AsKeyword && !declaration.isGrouped() && !declaration.isWildcard() && declaration.renames.length == 0) {
+            return this.moduleDeclaration(declaration.importKeyword, declaration.pathSegments, declaration.dotTokens,
+                declaration.usingKeyword, declaration.readerTokens);
         }
         if (this.hasSyntaxSuffix()) {
             declaration.withKeyword = this.nextToken();
@@ -578,7 +583,7 @@ export class Parser {
 
         ImportDeclarationSyntax single = ImportDeclarationSyntax(importKeyword, pathSegments, dotTokens);
         // CCMEL's `import M.a as b`.
-        if (ccmelExtensions() && this.cur.kind == SyntaxKind.AsKeyword) {
+        if (ccmelExtensions() && pathSegments.length > 1 && this.cur.kind == SyntaxKind.AsKeyword) {
             this.nextToken();
             single.renames[pathSegments[pathSegments.length - 1].text] = this.matchToken(SyntaxKind.IdentifierToken).text;
         }
@@ -604,6 +609,10 @@ export class Parser {
             usingKeyword = this.nextToken();
             reader = this.parseReaderName();
         }
+        return this.moduleDeclaration(includeKeyword, pathSegments, dotTokens, usingKeyword, reader);
+    }
+
+    fun moduleDeclaration(keyword: SyntaxToken, pathSegments: List<SyntaxToken>, dotTokens: List<SyntaxToken>, usingKeyword: SyntaxToken?, reader: List<SyntaxToken>): IncludeDeclarationSyntax {
         SyntaxToken? asKeyword = null;
         SyntaxToken? alias = null;
         if (this.cur.kind == SyntaxKind.AsKeyword) {
@@ -611,7 +620,7 @@ export class Parser {
             alias = this.matchToken(SyntaxKind.IdentifierToken);
         }
 
-        IncludeDeclarationSyntax declaration = IncludeDeclarationSyntax(includeKeyword, pathSegments, dotTokens, asKeyword, alias);
+        IncludeDeclarationSyntax declaration = IncludeDeclarationSyntax(keyword, pathSegments, dotTokens, asKeyword, alias);
         declaration.usingKeyword = usingKeyword;
         declaration.readerTokens = reader;
         if (this.hasSyntaxSuffix()) {

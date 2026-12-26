@@ -416,6 +416,14 @@ printf 'replace{mailer=fake_mailer}\nimport shop.{open};\nfun testOpen() { print
 ran=$(cd "$swap" && "$frog" check --no-fix compact_test.flet 2>&1)
 [ "$?" = 0 ] && says "$ran" "OK compact_test.flet"
 check "frog check accepts a test's replace even without a space before its brace" $? "$ran"
+cat > "$swap/alias_test.flet" <<'EOF'
+replace { mailer = fake_mailer }
+import mailer as post;
+fun testAlias() { assert(post.send(post.Mail(to: "x")) == "fake x"); }
+EOF
+frog_test "$work" swap/alias_test.flet
+[ "$code" = 0 ] && says "$out" "testAlias"
+check "import as follows a test replacement for both a type and a function" $? "exit $code: $out $err"
 printf 'replace{mailer=missing}\nimport mailer.{send};\n' > "$swap/included_test.flet"
 printf 'include included_test;\n' > "$swap/includes.flet"
 ran=$(cd "$swap" && "$frog" check --no-fix includes.flet 2>&1)

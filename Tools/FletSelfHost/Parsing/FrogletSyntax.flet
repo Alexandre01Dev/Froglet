@@ -369,7 +369,7 @@ class Builder {
         }
         if (rule == "Enum" || rule == "Record") { return this.dataType(rule, base, first, end); }
         if (rule == "Class" || rule == "Interface") { return this.classNode(rule, base, first, end); }
-        if (rule == "Import" || rule == "Include" || rule == "Exclude" || rule == "Use") {
+        if (rule == "Import" || rule == "ModuleImport" || rule == "Include" || rule == "Exclude" || rule == "Use") {
             return this.library(rule, first, end);
         }
         if (rule == "Interop") { return InteropDirectiveSyntax(this.token(first), this.token(end - 1)); }
@@ -912,7 +912,7 @@ class Builder {
             choice = this.token(at);
             syntaxWord = this.token(at + 1);
         }
-        if (rule == "Include") {
+        if (rule == "Include" || rule == "ModuleImport") {
             var included = IncludeDeclarationSyntax(keyword, path, dots, asWord, alias, literal);
             included.usingKeyword = usingWord;
             included.readerTokens = reader;

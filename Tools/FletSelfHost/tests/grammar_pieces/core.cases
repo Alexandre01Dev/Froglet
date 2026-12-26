@@ -20,7 +20,7 @@ say(b: 3, a: "x");
 %%% case library, member
 %%% call core.module(core.library("std.math", "math"), core.print(core.callMethod("math", "sqrt", 4.0)), core.print(core.callMethod("math", "abs", -2)))
 %%% same
-include std.math as math;
+import std.math as math;
 print(math.sqrt(4.0)); print(math.abs(-2));
 %%% case include, import, export
 %%% beside

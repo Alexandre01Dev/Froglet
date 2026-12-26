@@ -359,6 +359,7 @@ export class WorkbenchLowerer {
             this.renderTemplate(template, context, token);
             return;
         }
+        if (token.kind == WorkbenchTokenKind.Indentation) { return; }
         if (element.word > 0 && this.language.words[element.word] != token.text) {
             // The grammar's word, not a name of the author's.
             this.writeWord(this.language.words[element.word], token.span);

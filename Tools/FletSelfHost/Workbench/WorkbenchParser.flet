@@ -288,6 +288,7 @@ export class WorkbenchParser {
         Int last = this.tokens.length - 1;
         WorkbenchToken token = this.tokens[if (index > last) last else index];
         String found = if (token.kind == WorkbenchTokenKind.EndOfFile) "the end of the file" else "'" + replaceLineEndings(token.text, "\\n") + "'";
+        if (token.kind == WorkbenchTokenKind.Indentation) { found = token.name; }
         var message = "unexpected " + found;
         String? before = this.unchained.get(index);
         if (before != null) {
@@ -399,7 +400,16 @@ export class WorkbenchParser {
             Int last = this.tokens.length - 1;
             return TextSpan(this.tokens[if (startToken < last) startToken else last].span.start, 0);
         }
-        return TextSpan.fromBounds(this.tokens[startToken].span.start, this.tokens[endToken - 1].span.end());
+        // A DEDENT stands at the next line or EOF. Keep the gap before it outside this node
+        // so layout = source writes that gap exactly once, including any skipped comments.
+        var end = endToken;
+        if (this.language.readsIndentation) {
+            while (end > startToken && this.tokens[end - 1].kind == WorkbenchTokenKind.Indentation) {
+                end -= 1;
+            }
+            if (end == startToken) { return TextSpan(this.tokens[startToken].span.start, 0); }
+        }
+        return TextSpan.fromBounds(this.tokens[startToken].span.start, this.tokens[end - 1].span.end());
     }
 
     /// Matches `expression` at token `position`: the token after the match, -1, or -2 when it failed after a `^`, which

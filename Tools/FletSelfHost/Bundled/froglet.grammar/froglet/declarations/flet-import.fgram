@@ -8,7 +8,9 @@ tokens {
     keywords "*" as operator
 }
 rules {
-    Statement /= ForeignImport / Import
+    Statement /= ForeignImport / ModuleImport / Import
+    /// Binds the whole module under a local name: `import geometry.shapes as shapes;` makes `shapes.Circle` available.
+    ModuleImport = "import" LibraryPath ("using" reader:LibraryPath)? "as" alias:Name SyntaxChoice?
     /// Imports names by path, selection (`import geometry.{Circle, Square}`) or wildcard (`import geometry.*`).
     /// An optional `using` clause selects a reader.
     Import = "import" LibraryPath ("." ("*" / ImportedNames))? ("using" reader:LibraryPath)? SyntaxChoice?

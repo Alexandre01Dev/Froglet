@@ -2,6 +2,7 @@
 // flushes from a local function is this class's state (GAPS.md §44).
 import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, ModeGroup};
 import Workbench.Pattern.{Pattern};
+import Workbench.Indentation.{Indentation};
 import Workbench.TextTools.{isNameCode, isWhiteSpace, replaceLineEndings};
 import Text.TextSpan.{TextSpan};
 import Text.SourceText.{SourceText};
@@ -11,10 +12,10 @@ import Syntax.SyntaxKind.{SyntaxKind};
 import Host.Chars.{codeUnitsOf};
 
 /// What a token of a source file is: one a mode declares, Froglet handed to Froglet's own lexer (`froglet.expression`
-/// and the like, copied verbatim when lowered), or the end of the file.
-export enum WorkbenchTokenKind { Declared, Froglet, EndOfFile }
+/// and the like, copied verbatim when lowered), the end of the file or a change of indentation.
+export enum WorkbenchTokenKind { Declared, Froglet, EndOfFile, Indentation }
 
-/// A token of a source file. Its name is the declared one, `froglet.expression` and the like, or `EOF`.
+/// A token of a source file. INDENT, DEDENT and EOF have empty text and a zero-width span.
 export class WorkbenchToken {
     var name: String = "";
     var kind: WorkbenchTokenKind;
@@ -163,7 +164,17 @@ export class WorkbenchLexer {
         var position = 0;
         var badStart = -1;
         var ignoredPushes = 0;
+        Indentation? indentation = null;
+        if (this.language.readsIndentation) {
+            indentation = Indentation(this.codes, fun(message: String, span: TextSpan): Void {
+                this.diagnostics.add(WorkbenchDiagnostic(WorkbenchCodes.lexical, message, span));
+            });
+        }
         while (position < length) {
+            if (indentation != null && this.modes.length == 1 && position < indentation.prefix) {
+                position = indentation.prefix;
+                if (position == length) { break; }
+            }
             ModeDeclaration mode = this.language.modes[this.currentMode()];
             WorkbenchToken? previous = if (mode.readsPrevious && lexed.tokens.length > 0) lexed.tokens[lexed.tokens.length - 1] else null;
             TokenDeclaration? best = this.longestToken(mode, position, previous?.name ?? "", previous?.text ?? "");
@@ -181,10 +192,14 @@ export class WorkbenchLexer {
             WorkbenchToken token = WorkbenchToken(best.name, WorkbenchTokenKind.Declared, span, this.text.substring(position, this.bestLength), best.semanticType);
             position += this.bestLength;
             if (best.skip) {
+                if (indentation != null && this.modes.length == 1) { indentation.lineBreaksIn(span); }
                 if (best.semanticType != null || (this.language.keepsLayout && this.language.lowerings.containsKey(best.name))) {
                     lexed.trivia.add(token);
                 }
                 continue;
+            }
+            if (indentation != null && this.modes.length == 1) {
+                WorkbenchLexer.addIndentation(lexed.tokens, span.start, indentation.before(span));
             }
             lexed.tokens.add(token);
 
@@ -192,6 +207,7 @@ export class WorkbenchLexer {
                 TokenDeclaration? opener = this.opener;
                 if (opener != null) {
                     this.countBracket(best, opener);
+                    if (indentation != null && this.modes.length == 1) { indentation.after(position); }
                 }
             } else if (best.action == ModeAction.Push) {
                 ModeDepth? depth = this.depth;
@@ -217,14 +233,26 @@ export class WorkbenchLexer {
                     ignoredPushes -= 1;
                 } else if (this.modes.length > 1) {
                     this.leave();
+                    if (indentation != null && this.modes.length == 1) { indentation.after(position); }
                 }
             } else if (best.action == ModeAction.PushFroglet) {
                 position = this.readFroglet(best, position, lexed.tokens);
             }
         }
         this.reportBad(badStart, position);
+        if (indentation != null) {
+            WorkbenchLexer.addIndentation(lexed.tokens, length, 1 - indentation.levels.length);
+        }
         lexed.tokens.add(WorkbenchToken("EOF", WorkbenchTokenKind.EndOfFile, TextSpan(length, 0), "", null));
         return lexed;
+    }
+
+    static fun addIndentation(tokens: List<WorkbenchToken>, at: Int, change: Int) {
+        if (change == 0) { return; }
+        Int count = if (change > 0) change else -change;
+        for (i in 0..count) {
+            tokens.add(WorkbenchToken(if (change > 0) "INDENT" else "DEDENT", WorkbenchTokenKind.Indentation, TextSpan(at, 0), "", null));
+        }
     }
 
     fun enter(mode: String, opener: TokenDeclaration?) {

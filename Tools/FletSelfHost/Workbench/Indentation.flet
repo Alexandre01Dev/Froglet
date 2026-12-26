@@ -1,0 +1,83 @@
+import Text.TextSpan.{TextSpan};
+
+/// One stack per document. A line only counts when the lexer keeps a token on it.
+export class Indentation {
+    var codes: List<Int>;
+    var levels: List<Int>;
+    var report: fun(String, TextSpan): Void;
+    // The pending line and the end of its horizontal prefix. -1 after its first token.
+    var line: Int = 0;
+    var prefix: Int = 0;
+    var tab: Int = 0;
+
+    init(codes: List<Int>, report: fun(String, TextSpan): Void) {
+        this.codes = codes;
+        this.levels = [0];
+        this.report = report;
+        this.begin(0);
+    }
+
+    fun begin(start: Int) {
+        this.line = start;
+        this.tab = -1;
+        var at = start;
+        while (at < this.codes.length && (this.codes[at] == 32 || this.codes[at] == 9)) {
+            if (this.codes[at] == 9 && this.tab < 0) { this.tab = at; }
+            at += 1;
+        }
+        this.prefix = at;
+    }
+
+    /// A single skip pattern may have consumed several lines and part or all of the next prefix.
+    fun lineBreaksIn(span: TextSpan) {
+        var at = span.end();
+        while (at > span.start) {
+            at -= 1;
+            if (this.codes[at] == 10 || this.codes[at] == 13) {
+                this.begin(at + 1);
+                return;
+            }
+        }
+    }
+
+    /// Positive for an INDENT, negative for one or more DEDENTs. Newline tokens stay in the grammar.
+    fun before(span: TextSpan): Int {
+        if (this.codes[span.start] == 10 || this.codes[span.start] == 13) {
+            this.lineBreaksIn(span);
+            return 0;
+        }
+        Int start = this.line;
+        Int change = if (start >= 0) this.compare(start) else 0;
+        this.after(span.end());
+        return change;
+    }
+
+    /// Also used when a nested mode ends: a closing newline starts a fresh outer line.
+    fun after(end: Int) {
+        this.line = -1;
+        if (this.codes[end - 1] == 10 || this.codes[end - 1] == 13) {
+            this.begin(end);
+        }
+    }
+
+    fun compare(start: Int): Int {
+        if (this.tab >= 0) {
+            this.report("a tab cannot indent a line; use spaces", TextSpan(this.tab, 1));
+            return 0;
+        }
+        Int width = this.prefix - start;
+        Int previous = this.levels.length;
+        if (width > this.levels[previous - 1]) {
+            this.levels.add(width);
+            return 1;
+        }
+        while (width < this.levels[this.levels.length - 1]) {
+            this.levels.pop();
+        }
+        Int level = this.levels[this.levels.length - 1];
+        if (width != level) {
+            this.report("inconsistent indentation: no open level at column ${width + 1}; nearest outer level at column ${level + 1}", TextSpan(start, width));
+        }
+        return this.levels.length - previous;
+    }
+}

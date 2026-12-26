@@ -1,0 +1,4 @@
+import game.score as score;
+import std as io;
+
+io.print(score.twice(21));

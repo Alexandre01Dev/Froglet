@@ -3269,6 +3269,7 @@ public final class FrogletGeneratedSyntax {
         new Snippet("isbind", "Test and bind a narrowed value", "if (${1:value} is ${2:Type} ${3:typedValue}) {\n    ${0}\n}"),
         new Snippet("safeaccess", "Safely access an optional receiver", "${1:value}?.${0:member}"),
         new Snippet("require", "Require an optional value or throw a structured Error", "${1:value} ?? throw Error(\"${2:VALUE_REQUIRED}\", \"${0:value is required}\");"),
+        new Snippet("importas", "Import a module under a local name", "import ${1:module} as ${2:alias};"),
         new Snippet("importgroup", "Grouped import", "import ${1:module}.{${2:symbols}};"),
         new Snippet("importall", "Wildcard import", "import ${1:module}.*;"),
         new Snippet("import", "Import exported function", "import ${1:module}.${0:symbol};"),

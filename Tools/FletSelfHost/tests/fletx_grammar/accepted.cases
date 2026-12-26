@@ -100,3 +100,4 @@ const h = <p>{n <limit}</p>
 include std.dom;
 include "app.moss" as s;
 import parts.{Badge}
+import game.score as score

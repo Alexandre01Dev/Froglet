@@ -142,7 +142,8 @@ export class CompiledGrammar {
 
     init(language: LanguageDeclaration, engineDepth: Int, engineFrames: Int) {
         this.language = language;
-        if (!language.modes.containsKey(LanguageDeclaration.defaultMode)) {
+        // Only WorkbenchLexer inserts the virtual indentation tokens.
+        if (language.readsIndentation || !language.modes.containsKey(LanguageDeclaration.defaultMode)) {
             this.isUsable = false;
             return;
         }

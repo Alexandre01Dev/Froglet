@@ -4590,8 +4590,8 @@ export class SourceModuleGraphBuilder {
                 used.add(words[k].text);
             }
         }
-        String own = if (isPrefix || used.length == 0) "include ${name} as ${name}" else "import ${name}.{${used.join(", ")}}";
-        Hint hint = Hint("`import ${name}.{...}` takes the names you list, `include ${name} as ${name}` takes all of them, used as ${name}.name.${shown}", rewriteSpan(text, importValue.span(), own));
+        String own = if (isPrefix || used.length == 0) "import ${name} as ${name}" else "import ${name}.{${used.join(", ")}}";
+        Hint hint = Hint("`import ${name}.{...}` takes the names you list, `import ${name} as ${name}` takes all of them, used as ${name}.name.${shown}", rewriteSpan(text, importValue.span(), own));
         hint.certain = hint.write != null && isPrefix != (used.length > 0);
         this.hintLast(hint);
     }
