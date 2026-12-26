@@ -873,6 +873,8 @@ class FullWriter {
     var framePlaces: List<String> = [];
     // Whether the index of the element being read or written is never below 0 (natural), and so never counts from the end.
     var fromStart: Bool = false;
+    // Packed list parameters in the copy of a loop where every subscript has been proved in range.
+    var boundedItems: Map<String, String>? = null;
     // Plain parameters the body never assigns: read where the caller put them (`%p<k>`, `%q<k>`, `%d<k>`) and borrowed,
     // since every caller holds its arguments for the call; no alloca, no count taken or given back.
     var borrowedParam: List<Bool> = [];
@@ -3333,6 +3335,12 @@ class FullWriter {
             this.tryStarts = flow.tryStarts[rel];
             if (this.entries[rel] > 0) {
                 if (open) {
+                    if (this.refs == null && this.module.directMemoryState && facts != null && this.function >= 0 &&
+                            depth == 0 && this.vs.length == 0 && this.entries[rel] == 1 && ip + 12 < end &&
+                            this.module.ops[ip] == 3 && this.module.ops[ip + 2] == 26 && this.module.ops[ip + 3] == 32 &&
+                            !this.limitedBody && !this.projected && iteration < 0 && view < 0 && this.tryIps.length == 0) {
+                        this.boundedTraversal(flow, ip, end);
+                    }
                     this.toPlaces(ip);
                     this.line("br label %${this.labelOf(ip)}");
                 }
@@ -3896,6 +3904,142 @@ class FullWriter {
         if (this.module.ops[ip] != 0) { return false; }
         Constant c = this.module.constants[this.module.operands[ip]];
         return c.kind == 3 && c.intValue == value;
+    }
+
+    /// A literal or a parameter that the body cannot replace, even by reference.
+    fun fixedInt(ip: Int): Bool {
+        Int k = this.module.operands[ip];
+        if (this.module.ops[ip] == 0) { return this.module.constants[k].kind == 3; }
+        return this.module.ops[ip] == 3 && this.plainIntWord(k) && this.borrowedParam[k];
+    }
+
+    fun fixedWord(ip: Int): String {
+        Int k = this.module.operands[ip];
+        return if (this.module.ops[ip] == 0) "${this.module.constants[k].intValue}" else this.loadLocal(k, 2).bits;
+    }
+
+    /// Version a short straight-line traversal with indirect subscripts. An
+    /// index is bounded by the loop limit or by the divisor of a nonnegative
+    /// remainder. A write may alias any read: only lengths and storage
+    /// addresses are invariant, not elements or versions.
+    fun boundedTraversal(flow: RegionFlow, h: Int, end: Int) {
+        Module m = this.module;
+        List<Int> ops = m.ops;
+        List<Int> a = m.operands;
+        Int index = a[h];
+        Int after = a[h + 3];
+        if (after < h + 13 || after > h + 64 || after >= end || ops[after - 1] != 31 || a[after - 1] != h ||
+                this.flagAt(h + 3) != 0 || !this.runs(after) || this.checks() || meetsOthers(m) ||
+                !this.plainIntWord(index) || this.borrowedParam[index] || !this.fixedInt(h + 1)) { return; }
+        Int add = this.beforeIntStore(after - 2);
+        Int advance = add - 2;
+        if (ops[after - 2] != 4 || a[after - 2] != index || ops[add] != 17 || ops[advance] != 3 ||
+                a[advance] != index || !this.fixedInt(add - 1) || flow.depthAt[advance - this.base] != 0) { return; }
+        for (p in h..after) {
+            if (!this.runs(p) || m.given.containsKey(p) || m.operands2[p] != 0 ||
+                    (p != h && this.entries[p - this.base] != 0)) { return; }
+            if ((ops[p] == 13 || ops[p] == 15) && this.flagAt(p) != 1) { return; }
+            if ((p < h + 2 || (p >= advance && p < after - 1)) && this.kindAt(p) != 2) { return; }
+        }
+        // Stack slots: the instruction loading the exclusive upper bound,
+        // -1 for an unknown Int, -2-k for list parameter k. No fact about a
+        // temporary survives a back edge.
+        List<Int> stack = [];
+        stack.resize(flow.maxStack, -1);
+        Map<Int, Int> bounds = {};
+        bounds[index] = h + 1;
+        List<Int> lists = [];
+        List<Int> limits = [];
+        var indirect = false;
+        var store = -1;
+        for (p in h + 4..advance) {
+            Int op = ops[p];
+            Int k = a[p];
+            Int d = flow.depthAt[p - this.base];
+            if (op == 3 && this.kindAt(p) == 69) {
+                if (!this.isPlainLocal(k) || !this.borrowedParam[k] || this.paramKind[k] != 69) { return; }
+                stack[d] = -2 - k;
+            } else if (op == 9 || op == 43) {
+                Int limit = stack[d - 1];
+                if (stack[d - 2] > -2 || limit < 0) { return; }
+                if (op == 9) {
+                    if (store >= 0) { return; }
+                    store = this.refSites.get(p - this.base) ?? -1;
+                    if (store < 0 || store + this.base >= advance || ops[store + this.base] != 12) { return; }
+                } else if (this.kindAt(p) != 2) { return; }
+                lists.add(-2 - stack[d - 2]);
+                limits.add(limit);
+                indirect = indirect || limit != h + 1;
+                stack[d - 2] = -1;
+            } else if (op == 16 && ops[p - 1] == 9 && ops[p + 1] == 10) {
+                stack[d] = -1;
+            } else if (op == 12 && store == p - this.base && stack[d - 1] >= -1) {
+                store = -1;
+            } else if (this.kindAt(p) != 2) {
+                return;
+            } else if (op == 0 && m.constants[k].kind == 3) {
+                stack[d] = -1;
+            } else if (op == 3 && this.plainIntWord(k)) {
+                stack[d] = bounds.get(k) ?? -1;
+            } else if (op == 4 && k != index && this.plainIntWord(k) && stack[d - 1] >= -1) {
+                bounds[k] = stack[d - 1];
+            } else if (op >= 17 && op <= 21 && stack[d - 2] >= -1 && stack[d - 1] >= -1) {
+                stack[d - 2] = if (op == 21 && this.natural(p) && this.fixedInt(p - 1)) p - 1 else -1;
+            } else if (op == 10 && ops[p - 1] == 16 && ops[p - 2] == 9) {
+                stack[d - 1] = -1;
+            } else if ((op != 13 && op != 15) || stack[d - 1] < -1) { return; }
+        }
+        if (!indirect || store >= 0) { return; }
+        for (name in m.nativeNames) {
+            if (name.startsWith("nativememory.")) { return; }
+        }
+        this.emitBoundedTraversal(h, advance, after, lists, limits);
+    }
+
+    fun emitBoundedTraversal(h: Int, advance: Int, after: Int, lists: List<Int>, limits: List<Int>) {
+        Int index = this.module.operands[h];
+        String i = this.loadLocal(index, 2).bits;
+        String n = this.fixedWord(h + 1);
+        String step = this.fixedWord(advance + 1);
+        String retry = this.freshLabel("checked_indices");
+        String check = this.freshLabel("check_lengths");
+        String loop = this.freshLabel("bounded_indices");
+        String done = this.freshLabel("bounded_done");
+        // A zero-trip loop touches neither list. For 0 <= i < n even the
+        // final increment fits if 0 < step <= MAX - n + 1.
+        String active = this.both(this.op("icmp sge i64 ${i}, 0"), this.op("icmp slt i64 ${i}, ${n}"));
+        this.line("br i1 ${active}, label %${check}, label %${retry}");
+        this.label(check);
+        String room = this.op("sub i64 9223372036854775807, ${n}");
+        var fits = this.op("icmp ule i64 ${this.op("sub i64 ${step}, 1")}, ${room}");
+        Map<String, String> items = {};
+        for (j in 0..lists.length) {
+            VEntry list = this.loadLocal(lists[j], 69);
+            String cell = this.cell(list);
+            String count = this.op("load i64, ptr ${this.at(cell, 8)}${memoryNote(5)}");
+            String limit = this.fixedWord(limits[j]);
+            fits = this.both(fits, this.op("icmp ule i64 ${limit}, ${count}"));
+            items[list.bits] = this.op("load ptr, ptr ${this.at(cell, 24)}${memoryNote(6)}");
+        }
+        this.likely(fits, loop, retry);
+        this.label(loop);
+        this.arrive(-1, false);
+        this.boundedItems = items;
+        // The usual emitter retains store order, version updates and all
+        // arithmetic failures (including a zero divisor) at their own sites.
+        for (p in h + 4..advance) {
+            this.current = p;
+            this.filledNow = this.filled[p - this.base];
+            this.emitInstruction(p, this.module.ops[p], this.module.operands[p], 0);
+        }
+        this.boundedItems = null;
+        String next = this.op("add nuw nsw i64 ${this.loadLocal(index, 2).bits}, ${step}");
+        this.setLocal(index, this.intEntry(next));
+        this.line("br i1 ${this.op("icmp ult i64 ${next}, ${n}")}, label %${loop}, label %${done}");
+        this.label(done);
+        this.finishIntLoop(after, retry);
+        this.current = h;
+        this.filledNow = this.filled[h - this.base];
     }
 
     /// Only virtual references to packed Int elements. There is no allocation,
@@ -6796,6 +6940,9 @@ class FullWriter {
     /// counts from the end. What has no such element, null, or a list that is not at version `ver` any more, fails as
     /// reading it does, or writing it when it is wanted to be `written`.
     fun elementPlace(c: VEntry, i: VEntry, ver: VEntry?, written: Bool): String {
+        if (this.boundedItems != null && c.kind == 5 && c.type == 1 && ver == null) {
+            return this.elementAt((this.boundedItems as Map<String, String>)[c.bits], i.bits, 1);
+        }
         String words = "i64 ${c.bits}, i64 ${c.tag}, i64 ${i.bits}";
         // The runtime is not shown the list for an index it has not: one that stays in the frame then keeps to registers.
         Bool looks = ver != null && !this.isStackStill(this.current);
