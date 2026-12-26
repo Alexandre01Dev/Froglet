@@ -170,5 +170,18 @@ cold toad
 check "a second bytecode build is reused" has "$work/b16.log" "(reused)"
 check "and it is a cold build's bytecode" cmp -s "$work/out/a.fletbc" "$work/cold/toad.fletbc"
 
+no_cache_twice() {
+    for i in 1 2; do
+        "$frog" build --no-cache --verbose --bytecode --entry main -o "$work/out/forced.fletbc" "$p/main.flet" > "$work/forced-$i.log" 2>&1 || return 1
+        has "$work/forced-$i.log" "bytecode written in" &&
+            lacks "$work/forced-$i.log" "bodies replayed" &&
+            lacks "$work/forced-$i.log" "(reused)" &&
+            cmp -s "$work/out/forced.fletbc" "$work/cold/toad.fletbc" || return 1
+    done
+    "$frog" build --bytecode --entry main -o "$work/out/a.fletbc" "$p/main.flet" > "$work/after-cold.log" 2>&1 &&
+        has "$work/after-cold.log" "(reused)"
+}
+check "--no-cache always recompiles and leaves the previous artifact intact" no_cache_twice
+
 echo "$pass of $total checks pass"
 [ "$pass" -eq "$total" ] || exit 1

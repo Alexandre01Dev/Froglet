@@ -27,8 +27,18 @@ include std.fs as fs;
 include std.cli as cli;
 include std.platform as platform;
 
-/// FROG_NO_CACHE=1: no cache of the native build is read or written (this one, the LLVM objects, the runtime objects).
+var forcedCold = false;
+
+/// Scope --no-cache to one command, including its toolchain calls.
+export fun setColdBuild(cold: Bool): Bool {
+    Bool previous = forcedCold;
+    forcedCold = cold;
+    return previous;
+}
+
+/// --no-cache or FROG_NO_CACHE=1: skip the artifact, LLVM and runtime caches.
 export fun cachesDisabled(): Bool {
+    if (forcedCold) { return true; }
     try {
         String? value = environmentVariable("FROG_NO_CACHE");
         return value != null && value != "" && value != "0";
@@ -248,7 +258,8 @@ export class BuildCache {
 
 /// Starts recording what the build observes (Host/InputLog.flet). Called before anything of the build is read.
 export fun beginBuildObservation(): Void {
-    startInputLog();
+    // Even an uncached native build uses the index to place shared libraries.
+    startInputLog(cachesDisabled());
 }
 
 /// Stops recording: what the compiler read is in the record; what the toolchain reads after it is keyed apart.
