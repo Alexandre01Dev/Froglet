@@ -3326,6 +3326,11 @@ class FullWriter {
                     this.vs.length == 0 && !this.limitedBody && !this.projected) {
                 this.affineRange(flow, ip - 8, end);
             }
+            if (op == 4 && depth == 1 && this.refs == null && this.module.directMemoryState &&
+                    ip + 12 < end && this.module.ops[ip + 6] == 32 && this.module.ops[ip + 9] == 17 &&
+                    !this.limitedBody && view < 0 && iteration < 0 && !this.projected) {
+                this.intScanPrefix(ip + 1);
+            }
             if (op == 4 && this.module.checkedVectorAdds && depth == 1 && ip + 18 < end && this.module.ops[ip + 18] == 31 &&
                     this.module.operands[ip + 18] == ip + 1 && this.module.directMemoryState &&
                     this.refs == null && !this.limitedBody && view < 0 && iteration < 0 && !this.projected) {
@@ -3694,6 +3699,75 @@ class FullWriter {
         this.departedWords.remove(after);
         this.label(retry);
         this.arrive(-1, false);
+    }
+
+    /// Peel the first four tests of while (x OP xs[i]) { i += 1; } or its
+    /// mirror, only on the edge from the store to i. An alias of the list
+    /// is harmless: the only write is to a private, full-width Int.
+    fun intScanPrefix(h: Int) {
+        Module m = this.module;
+        List<Int> ops = m.ops;
+        List<Int> a = m.operands;
+        Int cmp = ops[h + 4];
+        Int after = a[h + 5];
+        if (cmp < 24 || cmp > 29 || after != h + (if (ops[h + 9] == 15) 12 else 11) ||
+                after >= this.bodyEnd || ops[after - 1] != 31 || a[after - 1] != h ||
+                this.function < 0 || this.facts == null || this.checks() || meetsOthers(m) ||
+                m.externs.length != 0 || this.tryIps.length != 0 || this.vs.length != 0 ||
+                !this.runs(after) || this.entries[after - this.base] != 1 || this.flagAt(h + 5) != 0 ||
+                this.kindAt(h - 1) != 2 || this.kindAt(h + 4) != 1) { return; }
+        Bool keyFirst = ops[h + 3] == 43;
+        Int key = if (keyFirst) h else h + 3;
+        Int read = if (keyFirst) h + 1 else h;
+        Int xs = a[read];
+        Int i = a[h - 1];
+        if (ops[read] != 3 || ops[read + 1] != 3 || a[read + 1] != i || ops[read + 2] != 43 ||
+                a[read + 2] != 0 || a[h + 4] != 0 || ops[h + 6] != 3 || a[h + 6] != i ||
+                !this.intLiteral(h + 7, 1) || a[h + 8] != 0 || ops[after - 2] != 4 || a[after - 2] != i ||
+                (ops[h + 9] == 15 && (a[h + 9] != 0 || this.flagAt(h + 9) != 1)) ||
+                xs == i || !this.isPlainLocal(xs) || !this.plainIntWord(i) || this.borrowedParam[i]) { return; }
+        if (ops[key] == 3) {
+            if (a[key] == i || a[key] == xs || !this.plainIntWord(a[key])) { return; }
+        } else if (ops[key] != 0 || m.constants[a[key]].kind != 3) { return; }
+        for (p in h..after) {
+            if (!this.runs(p) || m.given.containsKey(p) || m.operands2[p] != 0 ||
+                    this.entries[p - this.base] != (if (p == h) 1 else 0)) { return; }
+            if (p != h + 4 && p != h + 5 && p != after - 1 &&
+                    this.kindAt(p) != (if (p == read) 69 else 2)) { return; }
+        }
+        for (name in m.nativeNames) {
+            if (name.startsWith("nativememory.")) { return; }
+        }
+
+        // The original loop handles negative indices, short spans and misses.
+        // In bounds, a packed Int read and comparison neither call nor allocate,
+        // even under a quota. Advancing by four at most reaches count.
+        String at = this.loadLocal(i, 2).bits;
+        String cell = this.cell(this.loadLocal(xs, 69));
+        String count = this.op("load i64, ptr ${this.at(cell, 8)}${memoryNote(5)}");
+        String last = this.op("sub nsw i64 ${count}, 4");
+        String fits = this.both(this.op("icmp sge i64 ${at}, 0"), this.op("icmp sle i64 ${at}, ${last}"));
+        String prefix = this.freshLabel("scan_prefix");
+        String retry = this.freshLabel("scan_scalar");
+        String found = this.freshLabel("scan_found");
+        this.line("br i1 ${fits}, label %${prefix}, label %${retry}");
+        this.label(prefix);
+        String data = this.op("load ptr, ptr ${this.at(cell, 24)}${memoryNote(6)}");
+        String base = this.elementAt(data, at, 1);
+        String x = if (ops[key] == 3) this.loadLocal(a[key], 2).bits else "${m.constants[a[key]].intValue}";
+        List<String> predicates = ["eq", "ne", "slt", "sle", "sgt", "sge"];
+        // The first false predicate wins, even with repeated or unsorted values.
+        var offset = "4";
+        for (lane in [3, 2, 1, 0]) {
+            String item = this.op("load i64, ptr ${this.at(base, lane * 8)}${memoryNote(7)}");
+            String args = if (keyFirst) "${x}, ${item}" else "${item}, ${x}";
+            String more = this.op("icmp ${predicates[cmp - 24]} i64 ${args}");
+            offset = this.op("select i1 ${more}, i64 ${offset}, i64 ${lane}");
+        }
+        this.setLocal(i, this.intEntry(this.op("add nuw nsw i64 ${at}, ${offset}")));
+        this.line("br i1 ${this.op("icmp eq i64 ${offset}, 4")}, label %${retry}, label %${found}");
+        this.label(found);
+        this.finishIntLoop(after, retry);
     }
 
     /// Keep a read and its matching write together even if storage overlaps.
