@@ -3088,13 +3088,22 @@ class FullWriter {
         }
     }
 
+    /// Before its first store or after giving its count to a field, a
+    /// record local has nothing to drop on this path. Shared failure
+    /// exits still read the original counts from memory.
+    fun emptyRecord(k: Int, first: Bool): Bool {
+        return this.localCounted[k] == 36 && !this.checks() && !meetsOthers(this.module) &&
+            (first || this.localNow.get("%m${k}") == "0");
+    }
+
     /// Gives back what the locals may hold here, but for plain local `moved`, whose value went elsewhere.
     fun releaseLocals(moved: Int) {
         var rank = this.filledNow;
         while (rank > 0) {
             rank -= 1;
-            if (this.chain[rank] != moved) {
-                this.releaseLocal(this.chain[rank]);
+            Int k = this.chain[rank];
+            if (k != moved && !this.emptyRecord(k, false)) {
+                this.releaseLocal(k);
             }
         }
     }
@@ -5362,7 +5371,8 @@ class FullWriter {
             this.drop(1);
             return;
         }
-        if (this.chainOf[k] > this.filledNow) {
+        Bool first = this.chainOf[k] > this.filledNow;
+        if (first) {
             this.filledNow = this.chainOf[k];
         }
         VEntry? giver = if (this.moved == k || this.localFlat[k] > 0) null else this.giverOf(e);
@@ -5378,8 +5388,8 @@ class FullWriter {
                 this.ownCount(other);
             }
         }
-        if (this.moved == k) {
-            // Its value's count went into the new one (joinTexts, fillFields).
+        if (this.moved == k || (giver == null && this.emptyRecord(k, first))) {
+            // Nothing to displace, or its count went into the new value.
             this.moved = 999999999;
             this.setLocal(k, e);
             this.forget(1);
@@ -9761,23 +9771,29 @@ class FullWriter {
         return true;
     }
 
-    /// Only a direct return after the allocation can consume local counts.
-    /// Boxing any operand could still fail, leaving a handler with live locals.
-    fun returningRecord(ip: Int, count: Int, kind: Int): Bool {
+    /// Which owners a successful allocation can consume: all on return
+    /// (-1), just the rank of the local it replaces, or none (0). Boxing
+    /// an operand could still fail, leaving a handler with live locals.
+    fun recordTransfer(ip: Int, count: Int, kind: Int): Int {
         Int next = ip + 1;
         if (this.filledNow == 0 || this.filledNow > 32 || this.vs.length != count ||
-            this.resultFact != kind || this.heldByParts(kind) || this.checks() || meetsOthers(this.module) ||
-            next - this.base >= this.entries.length || this.entries[next - this.base] != 0 ||
-            this.module.ops[next] != 56 || this.module.operands[next] >= 0 || !this.runs(next)) { return false; }
-        for (v in this.vs) { if (v.parts != null || v.state == 4) { return false; } }
-        return true;
+            this.heldByParts(kind) || this.checks() || meetsOthers(this.module) ||
+            next >= this.bodyEnd || this.leaders[next - this.base] || !this.runs(next)) { return 0; }
+        for (v in this.vs) { if (v.parts != null || v.state == 4) { return 0; } }
+        Int op = this.module.ops[next];
+        Int k = this.module.operands[next];
+        if (op == 56 && k < 0 && this.resultFact == kind) { return -1; }
+        if (op == 4 && kind >= 64 && kind % 64 == 4 && this.isPlainLocal(k) && this.localCounted[k] == 36 &&
+            this.localFlat[k] == 0 && this.kindAt(next) == kind) { return this.chainOf[k]; }
+        return 0;
     }
 
     /// Named fields can be staged in uncounted locals. Match both SSA words
     /// against a plain owner, then clear its tag once, even for repeated fields.
-    fun moveRecordPart(e: VEntry): Bool {
+    fun moveRecordPart(e: VEntry, transfer: Int): Bool {
         if ((e.state != 2 && e.state != 6) || e.kind % 32 != 4 || !e.bits.startsWith("%")) { return false; }
         for (rank in 0..this.filledNow) {
+            if (transfer > 0 && rank + 1 != transfer) { continue; }
             Int k = this.chain[rank];
             if (this.homes[k] == 0 && this.localFlat[k] == 0 && this.localCounted[k] == 36 &&
                 this.localNow.get("%l${k}") == e.bits && this.localNow.get("%m${k}") == e.tag) {
@@ -9790,8 +9806,10 @@ class FullWriter {
                     left = this.op("select i1 ${plain}, i64 0, i64 ${e.tag}");
                     this.line("call void @fl_keep_some(i64 ${e.bits}, i64 ${left})");
                 }
-                this.line("store i64 ${left}, ptr %m${k}");
-                this.localNow.remove("%m${k}");
+                // A return may use a shared epilogue. An immediate store
+                // uses localWord and overwrites the slot itself.
+                if (transfer < 0) { this.line("store i64 ${left}, ptr %m${k}"); }
+                this.localNow["%m${k}"] = left;
                 return true;
             }
         }
@@ -9847,10 +9865,10 @@ class FullWriter {
         this.checkStatus(false);
         String cell = this.op("inttoptr i64 ${bits} to ptr");
         Layout? layout = if (op == 70) this.recordLayout(op1) else this.enumLayout(op1);
-        Bool move = op == 70 && layout != null && layout.tags.contains(4) && this.returningRecord(ip, count, kind);
+        Int transfer = if (op == 70 && layout != null && layout.tags.contains(4)) this.recordTransfer(ip, count, kind) else 0;
         for (i in 0..count) {
             VEntry e = this.top(count - 1 - i);
-            if (!move || heldIn(layout, i) != 4 || !this.moveRecordPart(e)) { this.ownCount(e); }
+            if (transfer == 0 || heldIn(layout, i) != 4 || !this.moveRecordPart(e, transfer)) { this.ownCount(e); }
             this.toPlace(e, cell, layout, i, memoryNote(11));
             // Its count is the cell's now.
             if (e.state == 5) {

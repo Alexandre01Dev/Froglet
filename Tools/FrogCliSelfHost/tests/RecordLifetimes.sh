@@ -124,19 +124,32 @@ for chunks in 1 4; do
             fi
         done
         test "$caught" = 3
-        # A plain recursive constructor has no keep. A dynamic source
-        # keeps its original tag on the marked path, even after a cast.
+        # A replacement transfers only its own previous count. The keep
+        # and drop for a marked value must use the same guarded tag.
         awk '
-            /^define / { makes = keeps = guarded = marks = 0 }
-            /call i64 @fletllvm_new_record/ { makes++ }
+            /^define / {
+                header = $0
+                makes = keeps = guarded = paired = cold = drops = parent = borrowed = 0
+                test = tag = ""
+            }
+            /call i64 @fletllvm_new_record/ { makes++; parent = 1 }
             /call void @fl_keep/ { keeps++ }
-            /icmp eq i64 %[^,]+, 4$/ { marks++ }
-            marks && /call void @fl_keep_some/ { guarded++ }
-            /^}/ && makes == 1 && guarded && keeps == 1 { cast++ }
-            /^}/ && makes == 2 && !guarded && keeps == 1 { loop++ }
-            /^}/ && makes == 2 && !guarded && keeps == 2 { shared++ }
-            /^}/ && makes == 2 && !keeps { plain++ }
-            END { if (cast != 2 || !loop || !shared || !plain) exit 1 }
+            parent && /call void @fl_keep\(/ { borrowed++ }
+            /icmp eq i64 %[^,]+, 4$/ { test = $1 ","; old = $6; sub(/,$/, "", old) }
+            /select i1 / && $5 == test && $7 == "0," && $9 == old { tag = $1 ")" }
+            /call void @fl_keep_some/ && $NF == tag { guarded++; bits = $4 }
+            /call void @fl_drop_some/ && guarded && $4 == bits && $NF == tag { paired++ }
+            /^(fail|at)_[0-9]+:/ { cold = 1 }
+            !cold && /call void @fl_drop_some/ { drops++; parent = 0 }
+            /^}/ && header ~ /@flcall_flet_f_(parent|extend)\(/ && makes == 1 && guarded == 1 && keeps == 1 { cast++ }
+            /^}/ && header ~ /@flcall_flet_f_(replace|mayFail|twice)\(/ {
+                if (makes != 2 || guarded != 1 || paired != 1 || drops != 1) exit 1
+                if (keeps != (header ~ /_twice\(/ ? 2 : 1)) exit 1
+                loops++
+            }
+            /^}/ && header ~ /@flcall_flet_f_grow\(/ && makes == 2 && !keeps && !drops { plain++ }
+            /^}/ && header ~ /@flcall_flet_f_exercise\(/ && makes == 1 && !guarded && borrowed == 1 { distinct++ }
+            END { if (cast != 2 || loops != 3 || !plain || !distinct) exit 1 }
         ' "$work"/.frog/cache/selfhost-rt/work_lifetimes-*/*.ll
     fi
 done
