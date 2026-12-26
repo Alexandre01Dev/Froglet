@@ -80,7 +80,7 @@ export fun inputLogIndex(): String {
     return indexLines.join("\n");
 }
 
-/// Notes one observation: what `kind` (read, exists, dir, list, names, env) gave for `path`.
+/// Notes one observation: what `kind` (read, exists, dir, list, spelling, names, env) gave for `path`.
 export fun noteInput(kind: String, path: String, value: String): Void {
     List<Observation>? list = observations;
     if (list != null) {
@@ -212,6 +212,23 @@ export fun observedListing(path: String): String {
     }
 }
 
+/// The spelling on disk of a file found by name. Prefer an exact match on case-sensitive volumes.
+export fun observedSpelling(path: String): String {
+    String name = lastPart(path);
+    String folder = path.substring(0, path.length - name.length);
+    try {
+        List<String> names = fs.list(if (folder == "") "." else folder);
+        if (names.contains(name)) { return name; }
+        String wanted = name.toLower();
+        for (entry in names) {
+            if (entry.toLower() == wanted) { return entry; }
+        }
+    } catch (error: Error) {
+        return "";
+    }
+    return "";
+}
+
 /// The names of the files of a folder that end in one of a few ways, sorted. `asked` is those ways then the folder, with a `|`
 /// after each way: `.c|.cpp|/home/ada/physics`.
 export fun observedNames(asked: String): String {
@@ -278,6 +295,8 @@ export fun replayInputs(index: String): String? {
             value = observedIsDirectory(path);
         } else if (kind == "list") {
             value = observedListing(path);
+        } else if (kind == "spelling") {
+            value = observedSpelling(path);
         } else if (kind == "names") {
             value = observedNames(path);
         } else if (kind == "env") {

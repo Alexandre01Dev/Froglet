@@ -1,6 +1,6 @@
 // Pure Froglet filesystem & environment helpers (zero extern "c", uses std.fs / std.env).
 import Host.Chars.{codeUnitsOf};
-import Host.InputLog.{noteInput, noteUnsafeInput, inputTextWanted, observedNames, observedText, Observation};
+import Host.InputLog.{noteInput, noteUnsafeInput, inputTextWanted, observedNames, observedSpelling, observedText, Observation};
 import Host.FileSystem.{getFullPath, separator, fileExists, isDirectory};
 include std.fs as fs;
 include std.env as env;
@@ -183,6 +183,13 @@ export fun listDir(path: String): List<String>? {
     }
 }
 
+/// Checking the case of one import depends only on that name, even though finding it lists its folder.
+export fun fileSpelling(path: String): String {
+    String name = observedSpelling(path);
+    noteInput("spelling", path, name);
+    return name;
+}
+
 /// The names of the files of `folder` that end with one of `endings` (`.c`, in lower case), sorted; empty when it cannot be
 /// read. Files of other kinds are not looked at: one more of them changes nothing of what was observed.
 export fun filesNamed(folder: String, endings: List<String>): List<String> {
@@ -226,6 +233,9 @@ export fun observesTheSame(before: Observation): Bool {
     if (kind == "list") {
         List<String>? names = listDir(before.path);
         return if (names == null) before.value == "U" else before.value == "T" + names.join("\n");
+    }
+    if (kind == "spelling") {
+        return before.value == observedSpelling(before.path);
     }
     if (kind == "names") {
         return before.value == observedNames(before.path);
