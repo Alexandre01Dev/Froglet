@@ -5,6 +5,39 @@ include std.ui;
 include "site.moss" as s;
 include model as m;
 
+/// One language picker for package cards, guides, API pages and the home page.
+export fun LanguageSearch(name: String, version: String): Node {
+    return <section class={s.languageTools} data-doc-package={name} data-doc-version={version} hidden={true} aria-label="Code languages">
+        <div class={s.docLanguage}>
+            <label for="doc-language">Code language</label>
+            <input id="doc-language" type="search" class={s.input} value="Froglet" placeholder="Search languages" autocomplete="off" maxlength="80" aria-controls="language-results"/>
+            <span class={s.packTags} data-language-links=""></span>
+        </div>
+        <div id="language-results" hidden={true}></div>
+        <button type="button" class={s.btn(sm: true)} data-language-more="" hidden={true}>Search more packages</button>
+        <div class={s.languageRow} data-language-row="" hidden={true}>
+            <button type="button" class={s.btn}></button>
+            <span class={s.hint}></span>
+        </div>
+        <span class={s.hint} role="status"></span>
+        <details data-guide="froglet" hidden={true}>
+            <summary>Froglet guide and example</summary>
+            <p>Write functions in a .flet file. Parameters and the return value can declare their types. Call a function with arguments in parentheses.</p>
+            <pre><code>{"fun subtotal(cents: Int, count: Int): Int {\n    return cents * count;\n}\nprint(subtotal(14, 3));"}</code></pre>
+        </details>
+        <details data-guide="fletx" hidden={true}>
+            <summary>Fletx guide and example</summary>
+            <p>Use a .fletx file to build a view. A state variable can supply a value inside a markup expression.</p>
+            <pre><code>{"state count = 2;\nvar badge = <p>Items: {count}</p>;"}</code></pre>
+        </details>
+        <details data-guide="moss" hidden={true}>
+            <summary>Moss guide and example</summary>
+            <p>Define reusable values in a .moss file. Reference a token by name in a style and use a state such as hover to change it.</p>
+            <pre><code>{"tokens { space.m: 12px }\nstyle card {\n    padding: space.m\n    :hover { color: #246 }\n}"}</code></pre>
+        </details>
+    </section>;
+}
+
 // ───────── icons: 24×24 strokes drawn for frogpkg, in the colour of the text around them ─────────
 
 /// The icon called `name`, with the style `cls` (s.icon and its variants, or a style that extends it).

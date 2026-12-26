@@ -6,7 +6,7 @@ include std.dom;
 include std.ui;
 include "site.moss" as s;
 include model as m;
-import parts.{Icon, CopyButton, Empty};
+import parts.{Icon, CopyButton, Empty, LanguageSearch};
 import markdown.{Prose};
 import code.{Shown};
 
@@ -114,6 +114,7 @@ export fun BundledBody(model: m.BundledModel): List<Node> {
     var tabs: List<Node> = [];
     for (t in model.tabs) { tabs.add(TabLink(t)); }
     out.add(<nav class={s.tabs} aria-label="Package">{tabs}</nav>);
+    out.add(LanguageSearch(model.name, model.froglet));
     const content = if (model.tab == "code") CodeTab(model) else Readme(model);
     out.add(<div class={s.pkgLayout}><div>{content}</div><aside>{MetaCard(model)}</aside></div>);
     return out;

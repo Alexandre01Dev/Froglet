@@ -4,7 +4,7 @@ include std.dom;
 include std.ui;
 include "site.moss" as s;
 include model as m;
-import parts.{Icon, Install, Hash, Empty, PillOf, SuggestList, Avatar};
+import parts.{Icon, Install, Hash, Empty, PillOf, SuggestList, Avatar, LanguageSearch};
 
 /// Package cards in a grid, or what to do when there is none.
 /// Who the card's package belongs to: their avatar and name, or nothing when nobody owns it.
@@ -69,6 +69,7 @@ export fun HomeBody(model: m.HomeModel): List<Node> {
                 <div class={s.stat}><dt class={s.statLabel}>Downloads</dt><dd class={s.statValue}>{model.downloads}</dd></div>
             </dl>
         </section>,
+        LanguageSearch("", ""),
         <h2 class={s.sectionTitle}>Recently updated</h2>,
         Cards(model.recent),
         <h2 class={s.sectionTitle}>Most downloaded</h2>,

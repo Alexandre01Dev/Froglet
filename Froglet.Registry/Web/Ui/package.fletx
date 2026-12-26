@@ -5,7 +5,7 @@ include std.dom;
 include std.ui;
 include "site.moss" as s;
 include model as m;
-import parts.{Icon, Install, Hash, Empty, PillOf};
+import parts.{Icon, Install, Hash, Empty, PillOf, LanguageSearch};
 import markdown.{Prose};
 import ai.{AiTab};
 import code.{Shown};
@@ -384,6 +384,7 @@ export fun PackageBody(model: m.PackageModel): List<Node> {
         out.add(<p class={s.notice(yanked: true)}><Icon name="alert" cls={s.icon}/><span>{model.shown} is yanked: <code>frog add</code> and version ranges no longer pick it; projects whose lock holds it still install it.</span></p>);
     }
     out.add(Tabs(model));
+    out.add(LanguageSearch(model.name, model.shown));
     out.add(<div class={s.pkgLayout}><div>{Content(model)}</div><aside>{MetaCard(model)}</aside></div>);
     return out;
 }

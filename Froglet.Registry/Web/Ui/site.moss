@@ -446,6 +446,7 @@ style footerNav {
 
 style btn {
     display: inline-flex
+    [hidden] { display: none }
     align: center
     justify: center
     gap: 8px
@@ -1733,6 +1734,39 @@ style tocLink {
 style docContent {
     min-width: 0
     max-width: 75ch
+}
+
+style languageTools {
+    margin: 16px 0
+    padding: 12px 16px
+    border: 1px solid line
+    radius: 8px
+    font-size: 14px
+    overflow-wrap: anywhere
+    [hidden] { display: none }
+    @print { display: none }
+}
+
+style languageRow {
+    display: flex
+    wrap: wrap
+    align: center
+    gap: 16px
+    padding: 8px 0
+    border-top: 1px solid line
+    font-size: 14px
+    [hidden] { display: none }
+}
+
+style docLanguage {
+    display: flex
+    wrap: wrap
+    align: center
+    gap: 10px
+    font-size: 13px
+    font-weight: 500
+    [hidden] { display: none }
+    @print { display: none }
 }
 
 style docCrumbs {

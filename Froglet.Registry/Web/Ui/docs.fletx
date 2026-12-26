@@ -5,7 +5,7 @@ include std.dom;
 include std.ui;
 include "site.moss" as s;
 include model as m;
-import parts.{Icon, Empty};
+import parts.{Icon, Empty, LanguageSearch};
 import markdown.{Prose, MdNode, Tokens, CopyCode};
 
 // ───────── the navigation and "On this page" ─────────
@@ -52,8 +52,7 @@ fun Navigation(nav: m.DocNav): Node {
         out.add(NavList(components));
     }
     if (languages.length > 0) {
-        out.add(<h2 class={s.navTitle}>Languages</h2>);
-        out.add(NavList(languages));
+        out.add(<div data-language-nav=""><h2 class={s.navTitle}>Languages</h2>{NavList(languages)}</div>);
     }
     out.add(<h2 class={s.navTitle}>API</h2>);
     out.add(NavList(nav.api));
@@ -241,6 +240,7 @@ export fun DocsBody(model: m.DocsModel): List<Node> {
         <aside class={s.docNav}>{NavOf(model)}</aside>
         <article class={s.docContent}>
             <div class={s.docCrumbs}><a href={model.packageHref}>{model.name}</a><span>/</span><span class={s.mono}>{model.version}</span><span>/</span><a href={model.versionsHref}>other versions</a></div>
+            {LanguageSearch(model.name, model.version)}
             {Content(model.body)}
         </article>
         <aside class={s.toc} aria-label="On this page">{OnThisPage(model.toc)}</aside>

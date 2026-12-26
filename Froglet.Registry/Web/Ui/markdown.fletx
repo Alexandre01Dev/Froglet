@@ -163,7 +163,9 @@ fun TabGroup(n: m.Md, first: Bool): Node {
     var buttons: List<Node> = [];
     var panels: List<Node> = [];
     for (t in n.children ?? noMd()) {
-        buttons.add(<button type="button" role="tab" class={s.tabButton} data-tab-button="">{t.title ?? ""}</button>);
+        const body = t.children ?? noMd();
+        const lang = if (body.length == 1 && (body[0].k == "code" || body[0].k == "runnable")) body[0].lang ?? "" else "";
+        buttons.add(<button type="button" role="tab" class={s.tabButton} data-tab-button="" data-tab-language={lang}>{t.title ?? ""}</button>);
         panels.add(<div class={s.tabPanel} data-tab=""><p class={s.tabLabel} data-tab-label="">{t.title ?? ""}</p>{children(t)}</div>);
     }
     return <div class={s.tabGroup(first: first)} data-tabs=""><div class={s.tabList} role="tablist" data-tab-list="" hidden={true}>{buttons}</div>{panels}</div>;

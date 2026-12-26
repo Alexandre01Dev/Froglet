@@ -94,6 +94,16 @@
 
   // Tabs in a README or a guide (Docs/FROGDOC-MARKDOWN.md): the page stacks each tab under its label and hides the tab
   // list; here the list shows, one panel at a time (ARIA tabs: the arrows, Home and End move between tabs).
+  // Only language references in this version's public guide are candidates.
+  // An ordinary tab group (installation methods, platforms, etc.) stays local.
+  var languageBar = document.querySelector("[data-doc-package]");
+  var exampleGroups = [], publicLanguages = new Set();
+  if (languageBar) {
+    document.querySelectorAll('nav[aria-label="Documentation"] a[href]').forEach(function (link) {
+      var match = /\/languages\/([a-zA-Z][a-zA-Z0-9._-]{0,72})$/.exec(link.pathname);
+      if (match && link.origin === location.origin) publicLanguages.add(match[1]);
+    });
+  }
   document.querySelectorAll("[data-tabs]").forEach(function (group, g) {
     var list = group.querySelector("[data-tab-list]");
     var buttons = list ? Array.prototype.slice.call(list.querySelectorAll("[data-tab-button]")) : [];
@@ -129,7 +139,201 @@
     });
     list.hidden = false;
     select(0, false);
+    if (!languageBar || buttons.length < 2) return;
+    var ids = buttons.map(function (button) {
+      var id = button.getAttribute("data-tab-language");
+      return id === "flet" ? "froglet" : id;
+    });
+    if (new Set(ids).size !== ids.length || !ids.every(function (id, i) {
+      return publicLanguages.has(id) && buttons[i].textContent.trim() === id;
+    })) return;
+    exampleGroups.push({ ids: ids, select: select });
   });
+
+  // A bounded search, not a download of every language. A registry result
+  // supplies links only. It never supplies code to execute or a new renderer.
+  if (languageBar) (function (bar) {
+    var input = bar.querySelector("input"), list = bar.querySelector("#language-results");
+    var model = bar.querySelector("[data-language-row]"), status = bar.querySelector('[role="status"]');
+    var links = bar.querySelector("[data-language-links]"), more = bar.querySelector("[data-language-more]");
+    var guides = bar.querySelectorAll("[data-guide]");
+    var name = bar.dataset.docPackage, version = bar.dataset.docVersion;
+    var key = "frogpkg-examples:" + name + "@" + version;
+    var labels = new Map([["froglet", "Froglet"], ["fletx", "Fletx"], ["moss", "Moss"], ["fgram", ".fgram"]]);
+    var local = "/docs/" + name + "/" + version + "/";
+    var selected = "froglet", timer, request, generation = 0;
+    var catalogue = new Map(), pending = [], currentQuery = "", notice = "";
+    function title(id) { return labels.get(id) || id; }
+    function remember(root, owner, ids) {
+      ids.forEach(function (id) {
+        if (id.endsWith("-examples") && ids.has(id.slice(0, -9))) return;
+        var path = root + "languages/" + id;
+        catalogue.set(path, { id: id, path: path, owner: owner, local: root === local,
+          examples: ids.has(id + "-examples") });
+      });
+    }
+    function reset() {
+      catalogue.clear();
+      remember(local, name + " " + version, publicLanguages);
+      guides.forEach(function (guide) {
+        var id = guide.dataset.guide;
+        if (!publicLanguages.has(id)) catalogue.set(id, { id: id, local: true, owner: "Built-in guide" });
+      });
+    }
+    reset();
+    function addLinks(parent, item) {
+      if (!item.path) return;
+      ["Reference", "Examples"].forEach(function (label) {
+        if (label === "Examples" && !item.examples) return;
+        var a = document.createElement("a");
+        a.textContent = label;
+        a.href = item.path + (label === "Examples" ? "-examples" : "");
+        a.title = title(item.id) + " · " + item.owner;
+        parent.appendChild(a);
+      });
+    }
+    function show(id, item) {
+      selected = id;
+      input.value = title(id);
+      links.replaceChildren();
+      if (item) addLinks(links, item);
+      guides.forEach(function (guide) {
+        guide.hidden = guide.dataset.guide !== id || !!(item && item.path);
+        if (guide.hidden) guide.open = false;
+      });
+      var kept = 0;
+      exampleGroups.forEach(function (group) {
+        var index = item && item.local ? group.ids.indexOf(id) : -1;
+        if (index < 0) kept++;
+        group.select(Math.max(0, index), false);
+      });
+      notice = id !== "froglet" && name && (!exampleGroups.length || kept === exampleGroups.length) ?
+        "No translation on this page. Original examples are shown." :
+        kept && id !== "froglet" ? kept + " shown in the original language" : "";
+      status.textContent = notice;
+    }
+    function close() {
+      generation++;
+      clearTimeout(timer);
+      if (request) request.abort();
+      pending = [];
+      more.hidden = list.hidden = true;
+      input.value = title(selected);
+      status.textContent = notice;
+    }
+    function choose(item) {
+      close();
+      show(item.id, item);
+      if (!item.path) guides.forEach(function (guide) { if (!guide.hidden) guide.open = true; });
+      try { sessionStorage.setItem(key, item.local ? item.id : "froglet"); } catch (e) { /* optional */ }
+    }
+    function results(query, busy) {
+      var rows = Array.from(catalogue.values()).filter(function (item) {
+        return title(item.id).toLowerCase().includes(query) || item.owner.toLowerCase().includes(query);
+      });
+      rows.sort(function (a, b) {
+        function rank(x) {
+          return (x.id.toLowerCase() === (query || "froglet") ? 0 : 4) + (x.local ? 0 : 2) + (x.examples ? 0 : 1);
+        }
+        return rank(a) - rank(b) || a.id.localeCompare(b.id);
+      });
+      if (list.contains(document.activeElement)) return;
+      list.replaceChildren();
+      rows.slice(0, 8).forEach(function (item) {
+        var row = model.cloneNode(true), button = row.querySelector("button");
+        row.hidden = false;
+        button.textContent = title(item.id);
+        row.querySelector("span").textContent = item.owner;
+        button.addEventListener("click", function () { choose(item); });
+        addLinks(row, item);
+        list.appendChild(row);
+      });
+      list.hidden = false;
+      more.hidden = busy || !pending.length;
+      status.textContent = busy ? "Searching…" : !rows.length ? "No matching language. Try its package name." :
+        rows.length > 8 ? "Showing eight results. Type more to narrow the search." : "";
+    }
+    function readGuide(hit, signal) {
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(hit.name) || !/^[0-9][a-zA-Z0-9.+-]*$/.test(hit.version)) return;
+      var root = "/docs/" + hit.name + "/" + hit.version + "/";
+      if (root === local && publicLanguages.size) return;
+      return fetch(root + "llms.txt", { mode: "same-origin", redirect: "error", signal: signal })
+        .then(function (response) { return response.ok ? response.text() : ""; })
+        .then(function (text) {
+          if (signal.aborted || text.length > 262144) return;
+          var ids = new Set(), prefix = "](" + root + "languages/";
+          text.split("\n").forEach(function (line) {
+            var start = line.lastIndexOf(prefix);
+            if (!line.startsWith("- [") || start < 0 || !line.endsWith(".md)")) return;
+            var id = line.slice(start + prefix.length, -4);
+            if (/^[A-Za-z][A-Za-z0-9._-]{0,72}$/.test(id)) ids.add(id);
+          });
+          remember(root, hit.name + " " + hit.version, ids);
+        }).catch(function () { /* no public guide */ });
+    }
+    function nextGuides(seq, signal) {
+      var batch = pending.splice(0, 5);
+      return Promise.all(batch.map(function (hit) { return readGuide(hit, signal); }))
+        .then(function () { if (seq === generation) results(currentQuery, false); });
+    }
+    more.addEventListener("click", function () {
+      if (!pending.length || !request) return;
+      input.focus();
+      if (!pending.length) return;
+      results(currentQuery, true);
+      nextGuides(generation, request.signal);
+    });
+    function search(query) {
+      clearTimeout(timer);
+      if (request) request.abort();
+      var seq = ++generation;
+      currentQuery = query;
+      pending = [];
+      var remote = window.fetch && window.AbortController && (query.length >= 2 || !publicLanguages.size);
+      results(query, remote);
+      if (!remote) return;
+      timer = setTimeout(function () {
+        request = new AbortController();
+        var signal = request.signal;
+        fetch("/v1/search?q=" + encodeURIComponent(query || "froglet"), { signal: signal, mode: "same-origin", redirect: "error" })
+          .then(function (response) { return response.ok ? response.json() : []; })
+          .then(function (hits) {
+            if (seq !== generation || !Array.isArray(hits)) return;
+            reset();
+            pending = hits.slice(0, 50);
+            if (name && !publicLanguages.size && !pending.some(function (hit) { return hit.name === name && hit.version === version; }))
+              pending.unshift({ name: name, version: version });
+            return nextGuides(seq, signal);
+          }).catch(function () { if (seq === generation) results(query, false); });
+      }, 240);
+    }
+    input.addEventListener("focus", function () { if (list.hidden) { input.select(); search(""); } });
+    input.addEventListener("click", function () { if (list.hidden) { input.select(); search(""); } });
+    input.addEventListener("input", function () { search(input.value.trim().toLowerCase()); });
+    bar.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") { input.focus(); close(); return; }
+      if (list.hidden) return;
+      var buttons = Array.from(list.querySelectorAll("button"));
+      if (!buttons.length) return;
+      if (event.target === input && event.key === "Enter") { event.preventDefault(); buttons[0].click(); }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        var pos = buttons.indexOf(event.target) + (event.key === "ArrowDown" ? 1 : -1);
+        (pos < 0 ? input : buttons[Math.min(pos, buttons.length - 1)]).focus();
+      }
+    });
+    bar.addEventListener("focusout", function (e) {
+      if (!bar.contains(e.relatedTarget) && !list.hidden) close();
+    });
+    try {
+      var saved = sessionStorage.getItem(key);
+      if (publicLanguages.has(saved) || catalogue.has(saved)) selected = saved;
+    } catch (e) { /* storage refused */ }
+    show(selected, catalogue.get(local + "languages/" + selected) || catalogue.get(selected));
+    bar.hidden = false;
+    var nav = document.querySelector("[data-language-nav]");
+    if (nav && publicLanguages.size > 12) nav.hidden = true;
+  })(languageBar);
 
   // Suggestions under the search boxes. A box with data-suggest names its list (hidden; parts.fletx's SuggestList).
   // As the reader types, /search/suggest answers with the first packages the search page would list, and each becomes
