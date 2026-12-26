@@ -680,9 +680,11 @@ class FgramIndexer {
             count += 1;
             if (kind == "@scope" && count == 1) {
                 this.add(FgramKind.Scope, token, "", true);
+            } else if (kind == "@highlight" && count == 1) {
+                this.add(FgramKind.Rule, token, "", false);
             } else if ((kind == "@define" || kind == "@ref") && count == 1) {
                 this.add(FgramKind.Define, token, "", kind == "@define");
-            } else if ((kind == "@define" || kind == "@ref") && count == 2) {
+            } else if ((kind == "@define" || kind == "@ref" || kind == "@highlight") && count == 2) {
                 this.add(FgramKind.Label, token, item.name, false);
             }
             at += 1;
@@ -1199,6 +1201,7 @@ export fun fgramMeaning(word: String, block: String): String? {
         "@scope" => "`@scope(name)`: what the rule matches is a scope, where names are defined.",
         "@define" => "`@define(kind, label, in: scope, unique, export)`: the label is a new name of that kind.",
         "@ref" => "`@ref(kind, label)`: the label names something that a `@define` of that kind defined.",
+        "@highlight" => "`@highlight(Rule, label)`: after a parse error, match this pattern where Rule failed and underline the labelled part.",
         "@node" => "`@node(outline: label, symbol: kind, detail: label, fold)`: what an editor shows in its outline, and folds.",
         "recover" => "`recover Rule until TOKEN`: after an error in that rule, the reading goes on past that token, so that a file shows all its errors.",
         "open" => "`open Rule`: other pieces can add alternatives with `Rule /= …`. It matches nothing until they do.",
@@ -1759,7 +1762,7 @@ fun ruleOffers(index: FgramIndex, before: List<FgramToken>, typed: FgramToken?, 
 }
 
 fun annotationWords(): List<String> {
-    return ["@node", "@define", "@ref", "@scope"];
+    return ["@node", "@define", "@ref", "@scope", "@highlight"];
 }
 
 fun tokenSaid(index: FgramIndex, item: FgramItem?): String {
@@ -1774,7 +1777,11 @@ fun quotedText(text: String): String {
 }
 
 fun annotationOffers(index: FgramIndex, rule: String, annotation: String, count: Int, key: String, found: FgramOffers) {
-    if (key == "outline" || key == "detail" || ((annotation == "@define" || annotation == "@ref") && count == 1 && key == "")) {
+    if (annotation == "@highlight" && count == 0) {
+        for (name in index.declaredOf(FgramKind.Rule)) { found.add(name, "rule", "rule", "1"); }
+        return;
+    }
+    if (key == "outline" || key == "detail" || ((annotation == "@define" || annotation == "@ref" || annotation == "@highlight") && count == 1 && key == "")) {
         labelOffers(index, rule, found);
         return;
     }

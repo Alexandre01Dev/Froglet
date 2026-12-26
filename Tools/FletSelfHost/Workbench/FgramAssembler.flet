@@ -1,6 +1,6 @@
 // A grammar and the .fgram files it reads, put together: `include` with its replaced names and words, `without`,
 // `Rule /= …`, `extends`. Not a port of a C# file; `readFgram` has the name and the answers of FgramReader.cs's Read.
-import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, GrammarAnnotation, Template, TemplatePart, SplicePart, EachPart, JoinPart, ModulePart, OperationCall, OperationArgument, OperationDeclaration};
+import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, GrammarAnnotation, HighlightAnnotation, Template, TemplatePart, SplicePart, EachPart, JoinPart, ModulePart, OperationCall, OperationArgument, OperationDeclaration};
 import Workbench.FgramChecks.{FgramChecks, FgramParts};
 import Workbench.FgramReader.{FgramReading, FgramProblem, FgramLimits, FgramFile, FgramName, FgramLanguage, FgramBlock, FgramTokens, FgramRules, FgramLower, FgramInclude, FgramBinding, FgramOperators, FgramLevel, FgramOperator, RecoverLine, FgramOperations, problemIn, readFgramFile};
 import Workbench.FgramSource.{FgramSource};
@@ -77,6 +77,7 @@ fun assembleGrammar(reading: FgramReading, grammar: FgramFile, folder: String, e
         made.runtimePath = getFullPath(runtimePath);
     }
     made.rules = parts.rules;
+    made.highlights = parts.highlights;
     for (line in parts.checks) {
         String owner = line.owner();
         if (!made.checks.containsKey(owner)) { made.checks[owner] = List<DomainCheck>(); }
@@ -1090,7 +1091,17 @@ class FgramAssembler {
         if (first < 65 || first > 90) {
             this.problemAt(replacements.steps[0].source, replacements.steps[0].line.path.at, "'" + name + "' cannot replace the name of the rule '" + rule.name + "' of " + this.shownName(rule.source ?? this.grammar) + ": rules start with an upper-case letter");
         }
-        RuleDeclaration made = RuleDeclaration(name, FgramAssembler.replacedExpression(file, rule.body, replacements), rule.annotations, rule.line);
+        List<GrammarAnnotation> annotations = rule.annotations;
+        for (i in 0..rule.annotations.length) {
+            if (rule.annotations[i] is HighlightAnnotation highlight) {
+                HighlightAnnotation rebound = HighlightAnnotation(replacements.nameOf(highlight.target), highlight.label);
+                rebound.at = highlight.at;
+                annotations = rule.annotations[:];
+                annotations[i] = rebound;
+                break;
+            }
+        }
+        RuleDeclaration made = RuleDeclaration(name, FgramAssembler.replacedExpression(file, rule.body, replacements), annotations, rule.line);
         made.adds = rule.adds;
         made.shown = rule.shown;
         made.source = rule.source;

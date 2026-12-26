@@ -4,6 +4,7 @@ import Workbench.Catalog.{localGrammar, GrammarFile};
 import Workbench.Declaration.{LanguageDeclaration, OperationDeclaration};
 import Workbench.Engine.{lowerDocument};
 import Workbench.FgramAssembler.{readFgram};
+import Workbench.FgramEditor.{readIndex, fgramCompletion, fgramHover, FgramIndex, FgramHover, FgramOffers, FgramOffer};
 import Workbench.FgramReader.{FgramReading, FgramProblem, FgramBlock, FgramFile, FgramOperations, readFgramFile};
 import Workbench.ShippedPieces.{shippedPiece};
 import Workbench.LoweredDocument.{LoweredDocument};
@@ -444,6 +445,51 @@ fun checkManyWays(work: String, report: Report) {
     report.check("files reached by a million ways", "2:9: p20.fgram needs 'Missing': declare it, or bind it with include \"p0.fgram\" { Missing = … }", refused.problems.map(fun(problem: FgramProblem): String => problem.toString()).join("\n"));
 }
 
+fun checkHighlights(work: String, report: Report) {
+    String folder = work + "/highlight";
+    String path = folder + "/piece.fgram";
+    String piece = "tokens { keywords \"!\" \":\" \";\"\n    token NAME = /[a-z]+/ }\n" +
+        "rules {\n    Entry = NAME \":\" ^ NAME \";\"\n" +
+        "    Bad = mark:(NAME \":\") \"!\" / mark:NAME / mark:EOF\n        @highlight(Entry, mark)\n}";
+    String host = "language test { start = File layout = source }\ninclude \"piece.fgram\" { Entry = Pair }\nrules { File = \"!\" Pair EOF }";
+    writeFile(path, piece);
+    String grammar = folder + "/grammar.fgram";
+    FgramReading reading = readFgram(host, grammar, folder, [".x"]);
+    LanguageDeclaration? language = reading.declaration;
+    if (language == null) { report.check("highlight in a piece", "a language", reading.message()); return; }
+    for (sample in ["!ink:!", "!ink:blue!", "!"]) {
+        LoweredDocument doc = lowerDocument(language, SourceText.from(sample, folder + "/input.x"));
+        String expected = if (sample == "!") "1+0" else if (sample == "!ink:!") "1+4" else "9+1";
+        report.check("one error for " + sample, "1", str(doc.diagnostics.length));
+        if (doc.diagnostics.length == 1) {
+            WorkbenchDiagnostic error = doc.diagnostics[0];
+            report.check("highlight " + sample, "FLW1002 " + expected, "${error.code} ${error.span.start}+${error.span.length}");
+            if (sample == "!ink:!") { report.check("original expectations", "unexpected '!'; expected NAME", error.message); }
+        }
+    }
+    report.check("pattern does not reject a valid entry", "true", str(lowerDocument(language, SourceText.from("!ink:blue;")).isClean()));
+    LanguageNames names = languageNames(host, grammar, folder);
+    FgramIndex index = readIndex(SourceText.from(piece));
+    Int annotation = piece.indexOf("@highlight");
+    report.check("highlight hover", "true", str((fgramHover(index, annotation + 2)?.text ?? "").contains("@highlight(Rule, label)")));
+    for (word in ["Entry", "mark"]) {
+        Int at = piece.indexOf("Entry, mark") + (if (word == "Entry") 0 else 7);
+        List<WrittenName> found = names.declarationsAt(path, at);
+        report.check("highlight definition of " + word, str(piece.indexOf(word)), if (found.length > 0) str(found[0].start) else "missing");
+        report.check("highlight completion of " + word, "true", str(fgramCompletion(index, at).offers.any(fun(item: FgramOffer): Bool => item.label == word)));
+    }
+    writeFile(path, piece.replace("@highlight(Entry, mark)", ""));
+    LanguageDeclaration plain = readFgram(host, grammar, folder, [".x"]).declaration as LanguageDeclaration;
+    for (sample in ["!ink:!", "!"]) {
+        TextSpan span = lowerDocument(plain, SourceText.from(sample)).diagnostics[0].span;
+        report.check("default span for " + sample, if (sample == "!") "0+1" else "5+1", "${span.start}+${span.length}");
+    }
+    for (bad in ["@highlight(Entry)", "@highlight(Missing, mark)", "@highlight(Entry, missing)", "@highlight(Entry, mark) @highlight(Entry, mark)"]) {
+        writeFile(path, piece.replace("@highlight(Entry, mark)", bad));
+        report.check("invalid " + bad, "true", str(readFgram(host, grammar, folder, [".x"]).problems.length > 0));
+    }
+}
+
 /// With `layout = source` and no template, documents of every kind of line end and character come back as they are.
 fun checkKeptLayout(work: String, report: Report) {
     String folder = work + "/layout";
@@ -637,6 +683,7 @@ fun main(): Int {
         }
     }
     if (only == "" || only == "direct") { checkDirect(root, folder, report); }
+    if (only == "" || only == "highlight") { checkHighlights(work, report); }
     if (only == "") {
         checkNameScan(report);
         checkCore(readFile(folder + "/core.cases"), report);

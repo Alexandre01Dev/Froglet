@@ -5,7 +5,7 @@
 //   each; a build asks about none. A parse recovers there too (C#'s `recover` flag is always true here), but what is
 //   tried while tokens are skipped, or in a lookahead, is not noted: it is not what may be written there.
 // - The label is not a parameter of a rule's parse, which never read it.
-import Workbench.Declaration.{LanguageDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, OperatorIndex};
+import Workbench.Declaration.{LanguageDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, OperatorIndex, HighlightAnnotation};
 import Workbench.Operators.{mergedOperators};
 import Workbench.WorkbenchLexer.{WorkbenchToken, WorkbenchTokenKind, WorkbenchDiagnostic, WorkbenchCodes};
 import Workbench.TextTools.{replaceLineEndings, splitAt};
@@ -280,7 +280,48 @@ export class WorkbenchParser {
     }
 
     fun reportFarthest(fallback: Int) {
-        this.diagnostics.add(this.unexpectedAt(if (this.farthest >= 0) this.farthest else fallback, this.farthestExpected));
+        Int index = if (this.farthest >= 0) this.farthest else fallback;
+        WorkbenchDiagnostic diagnostic = this.unexpectedAt(index, this.farthestExpected);
+        if (this.language.highlights.length > 0) { this.highlightFailure(index, diagnostic); }
+        this.diagnostics.add(diagnostic);
+    }
+
+    /// Only a final failure can use a diagnostic pattern. Its probes must not contribute
+    /// to the expected tokens, the colours of matched words or the original memo table.
+    fun highlightFailure(index: Int, diagnostic: WorkbenchDiagnostic) {
+        WorkbenchParser probe = WorkbenchParser(this.language, this.tokens, []);
+        var best = -1;
+        for (name in this.language.highlights) {
+            HighlightAnnotation highlight = this.language.highlights[name];
+            Map<Int, RuleMatch>? matches = this.ruleMatches.get(highlight.target);
+            if (matches == null) { continue; }
+            var start = -1;
+            for (at in matches) {
+                if (at <= index && at > start && matches[at].end < 0) { start = at; }
+            }
+            if (start <= best) { continue; }
+            RuleMatch pattern = probe.matchRule(name, start);
+            if (probe.tooDeep) { return; }
+            CstNode? node = pattern.node;
+            // A shorter prefix must not hide an error later in the construct.
+            if (node == null || pattern.end < index || (pattern.end == index && index != this.tokens.length - 1)) { continue; }
+            List<CstElement> marked = node.labeledElements(highlight.label);
+            if (marked.length == 0) {
+                // EOF is a zero-width match and has no CST element.
+                if (start != index || index != this.tokens.length - 1) { continue; }
+                diagnostic.span = node.span;
+            } else {
+                TextSpan first = this.elementSpan(marked[0]);
+                TextSpan last = this.elementSpan(marked[marked.length - 1]);
+                diagnostic.span = TextSpan.fromBounds(first.start, last.end());
+            }
+            best = start;
+        }
+    }
+
+    fun elementSpan(element: CstElement): TextSpan {
+        CstNode? node = element.node;
+        return if (node == null) this.tokens[element.tokenIndex].span else node.span;
     }
 
     /// "unexpected 'x'; expected A, B" at a token.

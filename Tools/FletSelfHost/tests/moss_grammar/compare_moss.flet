@@ -42,13 +42,19 @@ fun grammar(folder: String, name: String): LanguageDeclaration {
 fun place(span: TextSpan): String { return "${span.start}+${span.length}"; }
 
 // Compare tokens before parsing colours contextual words, including on refused sheets.
-fun checkLexing(grammar: CompiledGrammar, source: SourceText, fast: FastTokens?) {
+fun checkLexing(grammar: CompiledGrammar, source: SourceText, fast: FastTokens?, refusal: WorkbenchDiagnostic? = null) {
     List<WorkbenchDiagnostic> errors = [];
     LexedDocument lexed = WorkbenchLexer.lexDocument(grammar.language, source, errors);
     if ((fast == null) != (errors.length > 0)) { throw Error("Fast", "lexers disagree"); }
     if (fast != null) {
         String difference = compareTokens(grammar, source, lexed, fast);
         if (difference != "") { throw Error("Fast", difference); }
+    }
+    if (refusal != null) {
+        if (errors.length == 0) { WorkbenchParser.parseDocument(grammar.language, lexed.tokens, errors); }
+        if (errors.length == 0 || errors[0].code != refusal.code || place(errors[0].span) != place(refusal.span)) {
+            throw Error("Diagnostic", "the raw grammar and the lowered document disagree");
+        }
     }
 }
 
@@ -110,16 +116,17 @@ class Proof {
             if (expected == "=" || document.diagnostics.length == 0 || fast != null) {
                 throw Error("Refusal", "Moss: " + diagnostic + "; workbench errors: ${document.diagnostics.length}, fast accepted: ${fast != null}");
             }
-            checkLexing(this.fast, source, lexFast(this.fast, source));
             WorkbenchDiagnostic other = document.diagnostics[0];
+            checkLexing(this.fast, source, lexFast(this.fast, source), other);
             if (other.code != "FLW1001" && other.code != "FLW1002") { throw Error(other.code, other.message); }
-            String actual = first.code;
-            if (place(first.span) == place(other.span)) {
-                this.samePlace += 1;
-            } else {
-                actual = actual + "@" + place(first.span) + "/" + place(other.span);
+            if (first.code.startsWith("LF101") && other.code != "FLW1002") { throw Error(other.code, "expected a syntax error"); }
+            if (expected != "" && expected != first.code && expected != first.code + "@" + place(first.span)) {
+                throw Error("Diagnostic", "found " + diagnostic);
             }
-            if (expected != "" && expected != actual) { throw Error("Diagnostic", "found " + actual + " " + other.message); }
+            if (place(first.span) != place(other.span)) {
+                throw Error("Diagnostic", diagnostic + "; grammar at " + place(other.span) + ": " + other.message);
+            }
+            this.samePlace += 1;
             this.refused += 1;
             return;
         }
@@ -257,6 +264,10 @@ fun palette() {
     for (bad in ["tokens {}", "palette { a: 3bogus }", "palette { a: mix(1,) }", "palette { :hover {} }"]) {
         if (lowerDocument(language, SourceText.from(bad, path)).isClean()) { throw Error("Palette", "accepted " + bad); }
     }
+    LoweredDocument empty = lowerDocument(language, SourceText.from("palette { ink: ; }", path));
+    if (empty.diagnostics.length != 1 || empty.diagnostics[0].code != "FLW1002" || place(empty.diagnostics[0].span) != "10+6") {
+        throw Error("Palette", "expected a syntax error on the whole empty entry");
+    }
     if (!writeAllText(env.get("PROOF_OUTPUT") ?? "", catalogue.froglet as String)) { throw Error("File", "cannot write palette module"); }
 }
 
@@ -268,10 +279,14 @@ fun main(): Int {
     proof.run("empty.moss", "", "=", true);
     proof.run("crlf.moss", "\t// 🌱\r\n \t\r\nstyle a {\r\n\tlabel: \"café\"\r\n}\t", "=", true);
     for (rule in language.rules) {
+        if (language.highlights.containsKey(rule)) {
+            if (proof.seen.contains(rule)) { throw Error("Tree", "diagnostic pattern in an accepted sheet"); }
+            continue;
+        }
         if (!proof.seen.contains(rule)) { print("FAIL no accepted case for " + rule); proof.failures += 1; }
     }
     proof.cases(cases, "refused.cases");
-    print("cases: ${proof.accepted} accepted, ${proof.refused} refused (${proof.samePlace} same first diagnostic spans), ${proof.seen.length}/${language.rules.length} rules");
+    print("cases: ${proof.accepted} accepted, ${proof.refused} refused (${proof.samePlace} same first diagnostic spans), ${proof.seen.length}/${language.rules.length - language.highlights.length} rules in accepted sheets");
     var files = 0;
     Int accepted = proof.accepted;
     Int refused = proof.refused;

@@ -10,6 +10,8 @@ include "moss-tokens.fgram" { "tokens" = "palette" }
 
 rules {
     Catalogue = MossLayout palette:MossTokens MossLayout EOF
+    EmptyEntry = entry:(MOSS_NAME MossGap ":" MossGap (";" / "}" / MOSS_NL / EOF))
+        @highlight(MossDeclaration, entry)
 }
 lower {
     Catalogue = """export fun names(): List<String> { return [{each palette.body.members sep ", "}]; }"""

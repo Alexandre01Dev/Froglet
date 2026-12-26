@@ -1,6 +1,6 @@
 // The checks of Froglet.Workbench/FgramReader.cs, on what a grammar and the files it reads declare together
 // (Workbench/FgramAssembler.flet).
-import Workbench.Declaration.{LanguageDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, SplicePart, EachPart, JoinPart, OperationCall, OperationParameter, OperationDeclaration};
+import Workbench.Declaration.{LanguageDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, DefineAnnotation, RefAnnotation, NodeAnnotation, HighlightAnnotation, Template, SplicePart, EachPart, JoinPart, OperationCall, OperationParameter, OperationDeclaration};
 import Workbench.FgramReader.{FgramProblem, FgramLimits, FgramOperators, RecoverLine, problemIn};
 import Workbench.FgramSource.{FgramSource};
 import Workbench.DomainCheck.{DomainCheck, CheckKind};
@@ -19,6 +19,7 @@ export class FgramParts {
     /// `Rule /= …`, by rule, in the order they are read.
     var additions: Map<String, List<RuleDeclaration>> = {};
     var recovers: Map<String, RecoverLine> = {};
+    var highlights: Map<String, HighlightAnnotation> = {};
     var checks: List<DomainCheck> = [];
     /// The tables of operators, each by its names.
     var tables: Map<String, FgramOperators> = {};
@@ -329,6 +330,15 @@ export class FgramChecks {
                 label = define.label;
             } else if (annotation is RefAnnotation reference) {
                 label = reference.label;
+            } else if (annotation is HighlightAnnotation highlight) {
+                if (!this.rules.containsKey(highlight.target)) {
+                    this.problemOnLine(rule.source, rule.line, place + "no rule is named '" + highlight.target + "'", highlight.at);
+                }
+                if (this.parts.highlights.containsKey(rule.name)) {
+                    this.problemOnLine(rule.source, rule.line, place + "a rule takes just one @highlight", highlight.at);
+                }
+                this.parts.highlights[rule.name] = highlight;
+                label = highlight.label;
             } else if (annotation is NodeAnnotation node) {
                 label = node.outline;
                 detail = node.detail;
