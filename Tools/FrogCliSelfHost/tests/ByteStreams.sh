@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # ByteStreams.sh <absolute path to the native frog> <scratch directory>
 set -euo pipefail
+case "$(uname -s)" in
+    Darwin|Linux) ;;
+    *) echo 'skip  byte streams need the POSIX read and bzero entry points'; exit 0 ;;
+esac
 frog=$1
 work=$(mktemp -d "$2/streams.XXXXXX")
 export HOME="$work" USERPROFILE="$work" FROG_CHECK_NATIVE_MODULE=1

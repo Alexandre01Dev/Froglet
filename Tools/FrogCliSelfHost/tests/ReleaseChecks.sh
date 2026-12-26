@@ -35,7 +35,7 @@ fi
 SH
 chmod +x "$FROG" "$driver/assemble.sh"
 suites=(CountedCalls ListTransfers ListZeroFill PairedProducts RecordTransfers RecordLifetimes
-        CheckedVectorAdds IntegerLoops DivisionGuards PowerRemainders NativeModule UnitCache BuildCache)
+        CheckedVectorAdds IntegerLoops DivisionGuards PowerRemainders ByteStreams NativeModule UnitCache BuildCache)
 for suite in "${suites[@]}"; do
     test -f "$here/$suite.sh"
     cat > "$driver/tests/$suite.sh" <<'SH'
@@ -67,6 +67,8 @@ grep -q 'the bytecode differs' "$work/log"
 test "$(wc -l < "$LOG")" -eq 3
 run 17 PairedProducts.sh
 test "$(tail -1 "$LOG")" = PairedProducts.sh
+run 17 ByteStreams.sh
+test "$(tail -1 "$LOG")" = ByteStreams.sh
 run 0 none
 grep -qx 'release checks passed' "$work/log"
 printf '%s.sh\n' "${suites[@]}" > "$work/expected"
