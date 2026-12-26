@@ -36,7 +36,7 @@ fun translate(src: List<UInt8>, dst: List<UInt8>, table: List<Int>, begin: Int, 
 fun trial(src: List<UInt8>, dst: List<UInt8>, table: List<Int>, begin: Int, limit: Int) {
     List<UInt8> alias = dst;
     try { translate(src, dst, table, begin, limit); }
-    catch (e: Error) { print(e.code, alias.length); }
+    catch (e: Error) { print(e.code, alias.length, e.message); }
     for (v in alias) { print(v); }
 }
 fun selectHigh(src: List<UInt8>, dst: List<UInt8>, table: List<Int>, limit: Int, cutoff: Int) {
@@ -104,10 +104,19 @@ fun probe() {
     table[src[13]] = 5;
     List<UInt8> dst = buffer(1);
     try { for (v in dst) { translate(src, dst, table, 0, 33); } }
-    catch (e: Error) { print(e.code); }
+    catch (e: Error) { print(e.code, e.message); }
     selectHigh(src, dst, table, 300, 58);
     effects(src, dst, table, 17);
     moving(src, dst, table, 20);
+
+    // Alternate rejects and appends across a retry. The first rejection
+    // changes the very next lookup, even when the destination is tagged.
+    for (i in 0..256) { table[i] = if (i % 2 == 1) 91 else i; }
+    table[36] = 91;
+    trial(src, buffer(0), table, 0, 300);
+    table[36] = 91;
+    table[src[11]] = 256;
+    trial(src, tagged, table, 0, 20);
 }
 probe();
 FLET
@@ -138,7 +147,7 @@ def translate(src, dst, table, i, limit):
             i += 1
             value = table[key]
             if not 0 <= value <= 255:
-                print("FLET2005", len(dst))
+                print("FLET2005", len(dst), "Expected a value of type 'UInt8', found 'Int'.")
                 return
             if value != 91:
                 dst.append(value)
@@ -147,7 +156,7 @@ def translate(src, dst, table, i, limit):
                 table[36] = 179
         print(i)
     except IndexError:
-        print("FLET2501", len(dst))
+        print("FLET2501", len(dst), "List index must be an Int within bounds.")
 
 def trial(src, dst, table, i, limit):
     translate(src, dst, table, i, limit)
@@ -178,7 +187,7 @@ for bad in [-1, 256, 2**63 - 1]:
 table[src[13]] = 5
 dst = buffer(1)
 translate(src, dst, table, 0, 33)
-print("FLET2504")
+print("FLET2504 A collection cannot be modified while it is being iterated.")
 dst.extend(table[k] for k in src if table[k] >= 58)
 print(300, len(dst))
 for k in src[:17]:
@@ -188,6 +197,12 @@ for k in src[:17]:
 print(table[36], len(dst))
 dst.extend(table[k] for i, k in enumerate(src[:20], 1) if table[k] != i)
 print(20, len(dst))
+table = [91 if i % 2 else i for i in range(256)]
+table[36] = 91
+trial(src, [], table, 0, 300)
+table[36] = 91
+table[src[11]] = 256
+trial(src, tagged, table, 0, 20)
 PY
 
 check() {
@@ -198,6 +213,7 @@ check() {
     FROGLET_FAIL_ALLOC_AT=1000000 "$1" > "$work/injection"
     cmp "$work/got" "$work/injection"
     test "$(grep -c '^lookup_bytes_' "$2")" = 2
+    grep -Eq 'icmp eq ptr %[^,]+, @fl\.bytes\.def' "$2"
 }
 
 failures() {
@@ -237,7 +253,7 @@ else
             check "$work/$mode" "$work"/.frog/cache/selfhost-rt/work_normal-*/module.ll
         else
             test -s "${files[0]}"
-            if grep -q '^lookup_bytes_' "${files[@]}"; then exit 1; fi
+            if grep -Eq '^lookup_bytes_|icmp eq ptr %[^,]+, @fl\.bytes\.def' "${files[@]}"; then exit 1; fi
             "$work/$mode" > "$work/got"
             diff -u "$work/expected" "$work/got"
         fi

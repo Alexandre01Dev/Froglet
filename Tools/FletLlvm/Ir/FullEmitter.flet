@@ -7773,9 +7773,17 @@ class FullWriter {
     /// With a quota or a nonempty literal the same site can see tagged values.
     fun requireBytes(cell: String, miss: String) {
         String def = this.op("load ptr, ptr ${this.at(cell, 32)}${memoryNote(11)}");
+        String found = this.freshLabel("bytes");
+        if (this.refs == null && this.module.directMemoryState && !this.checks()) {
+            // Lists packed here share an immutable descriptor. The runtime
+            // can supply another one with the same layout.
+            this.byteDefinition();
+            String inspect = this.freshLabel("byte_layout");
+            this.likely(this.op("icmp eq ptr ${def}, @fl.bytes.def"), found, inspect);
+            this.label(inspect);
+        }
         String slot = this.op("load i8, ptr ${this.at(def, 8)}${memoryNote(11)}");
         String refs = this.op("load i8, ptr ${this.at(def, 24)}${memoryNote(11)}");
-        String found = this.freshLabel("bytes");
         this.likely(this.both(this.op("icmp eq i8 ${slot}, 19"), this.op("icmp eq i8 ${refs}, 0")), found, miss);
         this.label(found);
     }
