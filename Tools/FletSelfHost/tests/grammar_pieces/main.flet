@@ -8,7 +8,7 @@ import Workbench.FgramReader.{FgramReading, FgramProblem, FgramBlock, FgramFile,
 import Workbench.ShippedPieces.{shippedPiece};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.FgramSource.{FgramSource};
-import Workbench.TextTools.{relativeInclude, splitAt};
+import Workbench.TextTools.{relativeInclude, splitAt, holdsName};
 import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchToken};
 import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
@@ -570,6 +570,20 @@ fun checkDirect(root: String, cases: String, report: Report) {
     }
 }
 
+fun checkNameScan(report: Report) {
+    List<String> lines = [];
+    for (i in 0..2000) { lines.add("requiresCount = _requires + requires2; // 🐸 requires requires\r\n"); }
+    String text = lines.join("");
+    var file = SourceText.from(text);
+    report.check("skip repeated slot prefixes and line comments", "false", str(holdsName(text, "requires", file.codeUnits(), true)));
+    report.check("module spelling includes comments", "true", str(holdsName(text, "requires")));
+    file = SourceText.from(text + "🐸 requires");
+    report.check("slot at EOF following a non-BMP character", "true", str(holdsName(file.toString(), "requires", file.codeUnits(), true)));
+    report.check("identifier boundaries", "false", str(holdsName("abc_word word1 wordword", "word")));
+    report.check("first position", "true", str(holdsName("word()", "word")));
+    report.check("punctuation", "true", str(holdsName("prefix.missing.word()", "word")));
+}
+
 fun main(): Int {
     String folder = env.get("PIECES_CASES") ?? "";
     String recorded = env.get("WORKBENCH_CASES") ?? "";
@@ -588,6 +602,7 @@ fun main(): Int {
     }
     if (only == "" || only == "direct") { checkDirect(root, folder, report); }
     if (only == "") {
+        checkNameScan(report);
         checkCore(readFile(folder + "/core.cases"), report);
         checkCaches(work, report);
         checkOpenPiece(work + "/open-piece", report);
