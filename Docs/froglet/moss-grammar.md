@@ -44,13 +44,14 @@ point to a second checkout. Set `PROOF_LIST` to the absolute path of a file with
 
 For accepted inputs it checks token text and positions, ordered children and their fields against `mossParse`, the
 complete tree of the compiled grammar against the interpreted one, and the verbatim text and source map. Every rule
-must occur in an accepted case. The test also exercises the workbench's outline, definition, hover and completion
-and runs the palette example with its freshly lowered module.
+except the diagnostic pattern `MossMemberError` must occur in an accepted case. The test also exercises the
+workbench's outline, definition, hover and completion and runs the palette example with its freshly lowered module.
 
 `refused.cases` gives the first Moss diagnostic code. The other reader must report a workbench lexical or syntax
-error, and the compiled grammar must defer. The test compares first diagnostic spans. When they differ, the case
-records both as `@start+length/start+length` (Moss first, zero-based UTF-16 offsets). For example, Moss marks the
-unit of `3pxmore` and the grammar marks the whole token. The workbench does not reproduce Moss recovery or messages.
+error, and the compiled grammar must defer. The first diagnostic spans must agree. `@start+length` also pins
+the expected zero-based UTF-16 range. For example, both readers underline the `:` and the name in `:hvoer`,
+and just `hover` in `: hover`. The `MossMemberError` pattern selects these ranges with
+[`@highlight`](../LANG-WORKBENCH.md#34-annotations) after a failed parse. The workbench keeps its own messages and recovery.
 
 `MOSS_NUMBER` and `MOSS_DIMENSION` use the `finite` token option. Both grammar readers reject overflowing
 decimals. The workbench reports `FLW1001` on the same signed number and unit as the Moss scanner's `LF1006`.

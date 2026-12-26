@@ -242,7 +242,7 @@ the rule is: another `Room`, or the end of the file.
 
 ### 3.4 Annotations
 
-Annotations follow a rule's expression and apply to every node of that rule:
+Annotations follow a rule's expression:
 
 | Annotation | Meaning |
 |---|---|
@@ -250,8 +250,17 @@ Annotations follow a rule's expression and apply to every node of that rule:
 | `@define(kind, label[, unique][, export][, in: scope])` | the text under `label` defines a name of `kind` in the enclosing scope; `unique`: a second definition of the same name is an error (`FLW1102`) |
 | `@ref(kind, label)` | the text under `label` uses a name of `kind`; it must be visible from here (`FLW1101`, with the closest name as a suggestion) |
 | `@node(outline: label, symbol: kind, detail: label, fold)` | an outline entry named by `label`, with an LSP symbol kind (`function`, `namespace`, `class`, `string`, …) and a detail; `fold` makes the node foldable |
+| `@highlight(Rule, label)` | after a failed parse, try this pattern where `Rule` failed and underline the elements under `label` |
 
 A reference may come before what it names. Names are looked up in the reference's scope, then in its parents.
+
+In the [palette example](../Examples/modular/moss-grammar/palette.fgram), `EmptyEntry` matches a declaration
+without a value. It has `@highlight(MossDeclaration, entry)`, so `ink: ;` is underlined from `ink` through `;`.
+Keep diagnostic patterns separate from the start rule's alternatives. The parser tries each pattern once, at
+the last failed attempt of its target at or before the reported token. The pattern must cover that token or reach
+the end of the file for an EOF error. The closest matching start wins. The span runs from the first labelled
+element through the last; a pattern matching just `EOF` gives a zero-width span there. The syntax error keeps
+its code and message. Lexical errors and errors recovered inside a repetition keep their usual spans.
 
 ### 3.5 Lowering
 

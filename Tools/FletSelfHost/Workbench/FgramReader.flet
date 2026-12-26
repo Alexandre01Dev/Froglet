@@ -6,7 +6,7 @@
 // - Left out: FgramSourceIndex, the exact ranges a visual editor reads.
 // - The few regular expressions the C# reads names and splices with are written out (GAPS.md §37).
 // - Not in the C#: `include`, `needs`, `extends` and `Rule /= …`.
-import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorFixity, GrammarAnnotation, ScopeAnnotation, DefineAnnotation, RefAnnotation, NodeAnnotation, Template, TemplatePart, TextPart, SplicePart, EachPart, JoinPart, ModulePart, OperationCall, OperationArgument, OperationParameter, OperationDeclaration};
+import Workbench.Declaration.{LanguageDeclaration, ModeDeclaration, ModeAction, TokenDeclaration, RuleDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorFixity, GrammarAnnotation, ScopeAnnotation, DefineAnnotation, RefAnnotation, NodeAnnotation, HighlightAnnotation, Template, TemplatePart, TextPart, SplicePart, EachPart, JoinPart, ModulePart, OperationCall, OperationArgument, OperationParameter, OperationDeclaration};
 import Workbench.Pattern.{readPattern, PatternReading, Pattern};
 import Workbench.FgramSource.{FgramSource};
 import Workbench.DomainCheck.{DomainCheck, CheckKind};
@@ -1695,6 +1695,12 @@ class FgramReader {
         }
         String firstValue = if (positional.length > 0) positional[0] else "";
         String secondValue = if (positional.length > 1) positional[1] else "";
+        if (kind == "highlight") {
+            if (this.inTable || positional.length != 2 || keys.length != 2) {
+                this.problemAt(at, "@highlight(Rule, label) belongs on a rule");
+            }
+            return HighlightAnnotation(firstValue, secondValue);
+        }
         if (kind == "scope") {
             if (positional.length != 1) {
                 this.problemAt(at, "@scope(name)");

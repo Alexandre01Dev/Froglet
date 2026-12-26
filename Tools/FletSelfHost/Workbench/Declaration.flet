@@ -48,6 +48,8 @@ export class LanguageDeclaration {
     var operators: Map<String, OperatorDeclaration> = {};
     /// `recover Rule until TOKEN`, by rule name.
     var recovers: Map<String, String> = {};
+    /// Diagnostic patterns by rule name, tried only after the parse fails.
+    var highlights: Map<String, HighlightAnnotation> = {};
     /// Flint checks by the rule of the node they apply to.
     var checks: Map<String, List<DomainCheck>> = {};
     /// The lowering templates, by rule or token name.
@@ -368,6 +370,17 @@ export class OperatorIndex {
 /// An annotation after a rule.
 export abstract class GrammarAnnotation {
     var at: Int = 0;
+}
+
+/// `@highlight(Rule, label)`: after a failed parse, try this pattern where Rule failed.
+export class HighlightAnnotation extends GrammarAnnotation {
+    var target: String;
+    var label: String;
+
+    init(target: String, label: String) {
+        this.target = target;
+        this.label = label;
+    }
 }
 
 /// `@scope(name)`: the node opens a scope.

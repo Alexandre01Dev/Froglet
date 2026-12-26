@@ -9,27 +9,27 @@ style x extends {}
 ==== LF1010 newline before block
 style card
 {}
-==== LF1010@18+0/17+1 missing closing brace
+==== LF1010@18+0 missing closing brace
 style x { width: 0
 ==== LF1010 missing colon
 style x { color red }
-==== LF1012@10+8/17+1 missing value
+==== LF1012@10+8 missing value
 style x { width: ; }
 ==== LF1010 two declarations on the same line
 style x { a: 1 b: 2 }
 ==== LF1010 state needs a separator after a value
 style x { a: 1 :hover {} }
-==== LF1013@10+5/16+1 bare block
+==== LF1013@10+5 bare block
 style x { hover {} }
-==== LF1014@10+6/11+5 unknown state
+==== LF1014@10+6 unknown state
 style x { :hvoer {} }
-==== LF1010@12+5/11+1 gap after state colon
+==== LF1010@12+5 gap after state colon
 style x { : hover {} }
-==== LF1010@15+5/11+4 comment after state colon
+==== LF1010@15+5 comment after state colon
 style x { :/**/hover {} }
-==== LF1010@12+1/11+1 gap inside pseudo-element
+==== LF1010@12+1 gap inside pseudo-element
 style x { : :after {} }
-==== LF1010@13+5/12+1 gap before pseudo-element name
+==== LF1010@13+5 gap before pseudo-element name
 style x { :: after {} }
 ==== LF1010 missing attribute name
 style x { [] {} }
@@ -39,23 +39,23 @@ style x { [level=3px] {} }
 style x { [level=-1] {} }
 ==== LF1010 missing bracket
 style x { [hidden {} }
-==== LF1013@19+6/20+5 nested states
+==== LF1013@19+6 nested states
 style x { :hover { :focus {} } }
-==== LF1013@19+5/19+1 attribute in a state
+==== LF1013@19+5 attribute in a state
 style x { :hover { [open] {} } }
-==== LF1013@20+8/21+7 structural condition in an element
+==== LF1013@20+8 structural condition in an element
 style x { ::after { :checked {} } }
-==== LF1013@20+8/21+1 element inside element
+==== LF1013@20+8 element inside element
 style x { ::after { ::before {} } }
 ==== LF1013 nested breakpoints
 style x { @dark { @wide {} } }
 ==== LF1013 breakpoint in a state
 style x { :hover { @wide {} } }
-==== LF1013@9+6/9+1 state inside tokens
+==== LF1013@9+6 state inside tokens
 tokens { :hover {} }
-==== LF1013@22+9/30+1 nested variant
+==== LF1013@22+9 nested variant
 style x { variant a { variant b {} } }
-==== LF1013@19+4/24+1 nested when
+==== LF1013@19+4 nested when
 style x { when a { when b {} } }
 ==== LF1010 choice needs option blocks
 style x { variant size: s | m { width: 1 } }
@@ -78,14 +78,14 @@ style x { when in row :hover {} }
 style x { when in row/**/[open] {} }
 ==== LF1010 page selector required
 page { :hover {} }
-==== LF1013@14+12/22+4 variant in a page rule
+==== LF1013@14+12 variant in a page rule
 page { body { variant dark {} } }
 ==== LF1010 keyframe selector
 @keyframes x { #abc {} }
 ==== LF1010 line break after keyframe selector
 @keyframes x { from,
 to {} }
-==== LF1013@22+7/22+1 state inside keyframe
+==== LF1013@22+7 state inside keyframe
 @keyframes x { from { :active {} } }
 ==== LF1010 expression required
 style x { a: () }
@@ -130,3 +130,22 @@ style x { a: "🌱" 3.5PX-more }
 style x { [count=3pt] {} }
 ==== LF1005 unknown unit matching a contextual word
 style x { a: 2when }
+==== LF1012@9+10 missing value before closing brace
+tokens { padding: }
+==== LF1012@10+10 missing value after comment at EOF
+style x { width:/**/
+==== LF1012@10+7 missing value before line break
+style x { width:
+}
+==== LF1010@20+5 separated element after a surrogate pair and spaces
+style x { ::/*🌱*/  after {} }
+==== LF1013@19+13 attribute name with leading trivia inside a state
+style x { :hover { [ /*x*/ title=true] {} } }
+==== LF1010@29+0 missing closing brace inside a state
+style x { :hover { color: red
+==== LF1010@27+1 an earlier state header cannot hide an error in the value
+style x { :hover { width: () } }
+==== LF1013@19+4 disallowed when with a comment
+style x { :hover { when/**/dark {} } }
+==== LF1013@19+15 disallowed choice with a comment
+style x { :hover { variant/**/size: s | m {} } }

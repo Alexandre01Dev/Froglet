@@ -1,7 +1,7 @@
 // The names of a language described by .fgram files: where each rule, token, word, mode, label, operation and parameter is
 // declared and used, in the grammar and in the pieces it reads, for an editor. Worked out when asked, from the files as they
 // are read, even when the grammar is refused. Not a port of a C# file.
-import Workbench.Declaration.{GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, GrammarAnnotation, DefineAnnotation, RefAnnotation, NodeAnnotation, ModeAction, TokenDeclaration, RuleDeclaration, OperationArgument, OperationParameter, Template, TemplatePart, SplicePart, EachPart, JoinPart, ModulePart, OperationCall, OperationDeclaration};
+import Workbench.Declaration.{GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, GrammarAnnotation, DefineAnnotation, RefAnnotation, NodeAnnotation, HighlightAnnotation, ModeAction, TokenDeclaration, RuleDeclaration, OperationArgument, OperationParameter, Template, TemplatePart, SplicePart, EachPart, JoinPart, ModulePart, OperationCall, OperationDeclaration};
 import Workbench.FgramAssembler.{FileVisit, IncludeStep, Replacements, visitedFiles};
 import Workbench.FgramReader.{FgramFile, FgramName, FgramLanguage, FgramBinding, FgramLevel, FgramOperator, RecoverLine, FgramInclude, FgramTokens, FgramRules, FgramLower, FgramOperators, FgramOperations};
 import Workbench.FgramReader.{FgramDomainChecks};
@@ -397,6 +397,9 @@ class NameCollector {
             this.useLabelAfter(define.kind, define.label, annotation.at, rule);
         } else if (annotation is RefAnnotation reference) {
             this.useLabelAfter(reference.kind, reference.label, annotation.at, rule);
+        } else if (annotation is HighlightAnnotation highlight) {
+            this.addReference(highlight.target, FgramNameRole.Used, this.source.wordAfter(highlight.target, annotation.at, this.source.codes.length));
+            this.useLabelAfter(highlight.target, highlight.label, annotation.at, rule);
         } else if (annotation is NodeAnnotation node) {
             this.useLabelAfter("outline", node.outline ?? "", annotation.at, rule);
             this.useLabelAfter("detail", node.detail ?? "", annotation.at, rule);

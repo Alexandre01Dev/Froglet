@@ -1,6 +1,6 @@
 // Text shared by a language's reference and the editor. A piece's source gives the comment, the assembled declaration
 // gives the names and words. In particular `written` is what the compiler writes, never what a reader should type.
-import Workbench.Declaration.{LanguageDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, TokenDeclaration, ModeAction, ModeDeclaration, RuleDeclaration, OperationCall, OperationArgument, OperationDeclaration, OperationParameter, Template, TextPart, ModulePart, DefineAnnotation, RefAnnotation};
+import Workbench.Declaration.{LanguageDeclaration, GrammarExpression, SequenceExpression, ChoiceExpression, RepeatExpression, CutExpression, LookaheadExpression, LabeledExpression, ReferenceExpression, LiteralExpression, OperatorsExpression, OperatorDeclaration, OperatorFixity, TokenDeclaration, ModeAction, ModeDeclaration, RuleDeclaration, OperationCall, OperationArgument, OperationDeclaration, OperationParameter, Template, TextPart, ModulePart, DefineAnnotation, RefAnnotation, HighlightAnnotation};
 import Workbench.FgramAssembler.{FgramDetails};
 import Workbench.FgramChecks.{FgramChecks};
 import Workbench.FgramReader.{FgramFile, FgramLanguage, FgramReading};
@@ -275,6 +275,8 @@ export class GrammarPage {
         for (annotation in rule.annotations) {
             if (annotation is RefAnnotation reference) {
                 this.checks.add("${WorkbenchCodes.unresolved} · ${rule.name}.${reference.label}: no ${reference.kind} is named '<name>'");
+            } else if (annotation is HighlightAnnotation highlight) {
+                this.checks.add("${WorkbenchCodes.syntax} · ${highlight.target}: highlight ${rule.name}.${highlight.label}");
             } else if (annotation is DefineAnnotation definition) {
                 if (definition.unique) {
                     this.checks.add("${WorkbenchCodes.duplicate} · ${rule.name}.${definition.label}: ${definition.kind} '<name>' is already defined");

@@ -44,4 +44,16 @@ include "moss/selectors/moss-element.fgram"
 rules {
     /// Write top-level blocks side by side in a `.moss` file. Keep each opening brace on the line with its header.
     MossFile = MossLayout (items:MossItem MossLayout)* EOF
+
+    /// When a block member fails, underline the offending header, separated name or empty declaration.
+    /// This pattern runs only after a syntax error, where the block tried a declaration.
+    MossMemberError = mark:(MOSS_NAME MossGap ":" MossGap (MOSS_NL / ";" / "}" / EOF))
+        / mark:MOSS_NAME MossGap "{"
+        / ":" ":"? (MOSS_SPACE / MOSS_COMMENT)+ mark:(MOSS_NAME / ":")
+        / mark:(":" ":"? MOSS_NAME) MossGap "{"
+        / mark:("[" MossGap MOSS_NAME) MossGap ("]" / "=")
+        / mark:("variant" MossGap MOSS_NAME) MossGap ("{" / ":")
+        / mark:"when" MossGap (MossAncestor / MossTerm) % (MossGap "and" MossGap) MossGap "{"
+        / mark:EOF
+        @highlight(MossDeclaration, mark)
 }
