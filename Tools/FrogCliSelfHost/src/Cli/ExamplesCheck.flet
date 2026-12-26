@@ -9,6 +9,7 @@ import Cli.DebugProgram.{DebugBuild, buildForDebugging};
 import Cli.Diagnostics.{humanDiagnostics, pathFromHere};
 import Cli.ExampleJson.{ExampleJson};
 import Cli.ExampleProject.{exampleProject};
+import Cli.ExplainCatalog.{CodeExplanation, codeExplanations};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Cli.Json.{JsonValue, parseJson};
@@ -613,6 +614,7 @@ class ExampleRun {
     var cut: Bool = false;
     var errorCut: Bool = false;
     var runtimeTranscript: String? = null;
+    var compilerTranscript: String? = null;
     var said: String = "";
     var codes: List<String> = [];
     var firstMessage: String = "(no diagnostic)";
@@ -637,13 +639,36 @@ fun expectsCompilerReport(example: RunExample): Bool {
     return colon > 6 && matchesPattern("[A-Z][A-Z0-9]*[0-9]", text.substring(6, colon - 6));
 }
 
-fun compilerReport(diagnostics: List<Diagnostic>, folder: String): String {
+// The guided CLI names the first reported error with both a failing and
+// a corrected example. The expected text never supplies a code or a hint.
+fun guidedAdvice(diagnostics: List<Diagnostic>): String {
+    for (d in diagnostics) {
+        if (!str(d.severity).endsWith("Error")) { continue; }
+        for (entry in codeExplanations()) {
+            if (entry.code == d.code && entry.failing != null && entry.fixed != null) {
+                return "  → frog explain ${d.code} shows why, with an example and its fix.";
+            }
+        }
+    }
+    return "  → frog check lists every problem of the project without running it.";
+}
+
+fun compilerReport(diagnostics: List<Diagnostic>, folder: String, expected: String, run: ExampleRun): String {
     List<String> lines = [];
     Int errors = humanDiagnostics(diagnostics, false, lines, folder);
-    for (line in compilationFailureLines(errors, diagnostics, "run", folder)) { lines.add(line); }
-    // The isolated example has no project instructions above it.
-    lines.add(briefHint());
-    return lines.join("\n") + "\n";
+    List<String> summary = compilationFailureLines(errors, diagnostics, "run", folder);
+    String body = lines.join("\n");
+    String project = body + "\n" + summary.join("\n") + "\n";
+    // Keep the isolated run's own stderr, including its environment hint.
+    // Other published formats must independently reproduce every character.
+    if (expected == project) {
+        run.compilerTranscript = "project";
+    } else if (errors > 0 && summary.length == 1 && expected.contains("\n  → frog ")) {
+        String guided = body + "error: Compilation failed: " + counted(errors, "error", "errors") +
+            "\n" + guidedAdvice(diagnostics) + "\n";
+        if (expected == guided) { run.compilerTranscript = "guided"; }
+    }
+    return project + briefHint() + "\n";
 }
 
 // Some examples document the VM's final error after the program's stdout.
@@ -736,7 +761,7 @@ fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool): Exampl
             for (d in build.diagnostics) {
                 if (!run.codes.contains(d.code)) { run.codes.add(d.code); }
             }
-            run.said = compilerReport(build.diagnostics, folder);
+            run.said = compilerReport(build.diagnostics, folder, example.expected as String, run);
             return run;
         }
         run.said = build.errors.replace(folder + "/", "");
@@ -789,7 +814,7 @@ fun mismatchOf(example: RunExample, run: ExampleRun): String? {
             if (example.codes.length != run.codes.length) { return "it should report ${example.codes.join(", ")}, and reported ${run.codes.join(", ")}"; }
         }
         if (run.printed != "") { return "it also prints to stdout: ${oneLine(run.printed)}"; }
-        if (expected != run.said) {
+        if (expected != run.said && run.compilerTranscript == null) {
             // A long report often differs only in the final hint, beyond oneLine's limit.
             List<String> want = splitText(expected, "\n");
             List<String> got = splitText(run.said, "\n");
@@ -816,6 +841,7 @@ fun runJson(run: ExampleRun): JsonValue {
     putJson(result, "exitCode", jsonNumber(run.exitCode));
     putJson(result, "stdout", jsonText(run.printed));
     putJson(result, "stderr", jsonText(run.said));
+    if (run.compilerTranscript != null) { putJson(result, "compilerTranscript", jsonText(run.compilerTranscript as String)); }
     putJson(result, "stdoutTruncated", jsonBool(run.cut));
     if (run.errorCut) { putJson(result, "stderrTruncated", jsonBool(true)); }
     return result;

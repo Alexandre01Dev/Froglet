@@ -126,6 +126,56 @@ for name, _, _ in mutations:
 assert (folder / "main.flet").read_text() == source
 print(f"ok   exact compiler reports, stdout on failure and {report['failed']} rejected mismatches")
 
+# A report captured in a project can omit the CLI's final environment hint.
+# The guided format instead gives the most specific available next command.
+project = expected.removesuffix("help: Froglet's rules in one page: frog brief\n")
+guided = two.split("\n\nerror: Compilation failed:")[0] + (
+    "\nerror: Compilation failed: 2 errors\n"
+    "  → frog explain FLET1202 shows why, with an example and its fix.\n")
+arithmetic = """error FLET1224: Operator '<' requires numeric operands, but found 'String' and 'Int'.
+  --> main.flet:1:7
+  |
+1 | print("a" < 1);
+  |       ^^^^^^^
+error: Compilation failed: 1 error
+  → frog check lists every problem of the project without running it.
+"""
+formats = [
+    {**starter, "id": "project", "expected": project},
+    {**both, "id": "guided", "expected": guided},
+    {"files": {"main.flet": 'print("a" < 1);\n'}, "id": "fallback", "expected": arithmetic, "expectExit": 1},
+    {**both, "id": "compiled-guided", "expected": guided, "run": False},
+]
+for name, old, new in [
+    ("wrong-summary", "2 errors", "1 error"), ("plural", "2 errors", "2 error"),
+    ("wrong-command", "explain FLET1202", "explain FLET1206"),
+    ("wrong-source", "1 | print", "1 |  print"), ("wrong-line", ":1:7", ":2:7"),
+    ("wrong-span", "^^^^^^^", "^^^^^^"), ("wrong-spacing", "\nerror:", "\n\nerror:"),
+    ("wrong-end", "fix.\n", "fix."), ("missing-advice", guided.splitlines()[-1] + "\n", ""),
+]:
+    assert guided.count(old) == 1
+    formats.append({**both, "id": name, "expected": guided.replace(old, new)})
+formats.extend([
+    {**both, "id": "incorrect-codes", "expected": guided, "expectCodes": ["FLET1202"]},
+    {**both, "id": "incorrect-exit", "expected": guided, "expectExit": 2},
+    {**starter, "id": "missing-repair", "expected": project.split("fix: `")[0]},
+    {**starter, "id": "partial-hint", "expected": project + "help:\n"},
+    {**formats[2], "id": "unknown-advice", "expected": arithmetic.replace("frog check", "frog fix")},
+])
+manifest.write_text(json.dumps({"format": "coderun-examples/1", "examples": formats}))
+result = subprocess.run([frog, "examples", "check", manifest, "--json"], capture_output=True, text=True, timeout=30)
+assert result.returncode == 1, result
+rows = json.loads(result.stdout)["examples"]
+assert [row["id"] for row in rows] == [entry["id"] for entry in formats]
+for i, row in enumerate(rows):
+    assert row["status"] == ("passed" if i < 3 else "compiled" if i == 3 else "failed"), row
+    if i < 4:
+        assert row["result"]["compilerTranscript"] == ("project" if i == 0 else "guided"), row
+    assert row["result"]["stdout"] == ""
+assert rows[0]["result"]["stderr"] == expected
+assert rows[1]["result"]["stderr"] == rows[3]["result"]["stderr"] == two
+print(f"ok   project and guided reports, unchanged stderr and {len(formats)-4} rejected mismatches")
+
 # A runtime transcript includes the program output in front of the error.
 # Keep the two streams separate in the report, including on mismatch.
 runtime = work / "runtime"

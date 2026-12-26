@@ -179,6 +179,16 @@ The virtual example gets a fresh empty list from each `std.cli.args()` call.
 output matched against `expected.txt`. Neither operation accesses the
 compiler's own command line or terminal.
 
+An expected compiler report includes the diagnostics in order, source
+locations, underlines, hints and summary. `result.stderr` always shows
+the isolated run. The checker also recognizes two complete transcripts:
+`project` omits the final `frog brief` reminder, as in a project with an
+agent guide; `guided` gives a singular or plural count followed by the
+first available `frog explain` example or the `frog check` suggestion.
+The checker regenerates the entire report from the diagnostics and the
+explanation catalog. A match in either format sets `result.compilerTranscript`.
+It does not change the required exit status, codes or stdout.
+
 An example with `expectExit: 2` can document stdout alone or follow it
 with the uncaught error. A short transcript ends with `CODE: message` and
 a newline. A full transcript includes the `error CODE: message` header,
