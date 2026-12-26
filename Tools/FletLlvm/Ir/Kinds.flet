@@ -213,6 +213,7 @@ export class Kinds {
     /// Divide, Remainder: 1 only the dividend is known nonnegative, 2 only the divisor (both: naturals).
     /// Remainder: 3 both are natural and the divisor is a positive power of two.
     /// Divide, Remainder: 4 the quotient is zero or one, 5 it is zero.
+    /// Remainder: 6 a natural product by a literal modulus fits a single fold.
     /// Integer Add, Multiply: 3 both operands and the result fit in 0..Int.max inclusive.
     /// CheckType: 3 the incoming nonnegative integer fits the exact width.
     /// CallFlet giving an enum: the two variants' payload tags, three bits each (enumTags).
@@ -1345,6 +1346,19 @@ export class Kinds {
         if (ip < this.region.start + 2 || ops[ip - 1] != 0) { return false; }
         return ops[ip - 2] == 0 || (ip >= this.region.start + 3 && ops[ip - 2] == 21 &&
             this.flags[ip - 2] < 4 && ops[ip - 3] == 0);
+    }
+
+    // For d = 2^k - 1 a product below d * (d+1) has high part < d.
+    // Keep small products on LLVM's narrow division path. Divide the
+    // bound instead of squaring d, which might overflow the compiler.
+    fun foldsProduct(ip: Int, d: Int): Bool {
+        if (this.productAt < 0 || this.productAt != ip - 2 || this.blockAt[ip] >= 0 ||
+                this.blockAt[ip - 1] >= 0 || this.module.ops[ip - 1] != 0 ||
+                this.productHigh <= 4294967295 || d < 3 || d == 9223372036854775807 ||
+                this.productHigh / (d + 1) >= d) { return false; }
+        var bits = d;
+        while (bits % 2 == 1) { bits /= 2; }
+        return bits == 0;
     }
 
     /// Widen a reassigned local, retaining an upper bound when its seed fits.
@@ -2825,6 +2839,8 @@ export class Kinds {
                     Int high = this.naturalHigh(x);
                     if (high / 2 < d && (op == 21 || !this.isPowerOfTwo(y)) && !this.directDividend(ip)) {
                         this.flags[ip] = if (high < d) 5 else 4;
+                    } else if (op == 21 && this.foldsProduct(ip, d)) {
+                        this.flags[ip] = 6;
                     }
                 }
             }

@@ -827,6 +827,7 @@ class FullWriter {
     var hasCheckedPrefix: Bool = false;
     var limitedBody: Bool = false;
     var projected: Bool = false;
+    var projectsReads: Bool = false;
     var graphPolicy: Int = 0;
     var closedGraphs: Set<Int>;
     var graphFactories: Set<Int>;
@@ -2592,6 +2593,7 @@ class FullWriter {
         this.reuseBase = -1;
         this.reuseSpan = -1;
         this.projected = false;
+        this.projectsReads = false;
         Facts? facts = this.facts;
         if (funcId >= 0 && facts != null && !(facts as Facts).reached[funcId]) {
             // Nothing calls it: the module's table has fletllvm_unreached_fn in its place (emitModuleInit).
@@ -3364,6 +3366,7 @@ class FullWriter {
             this.graphReads.add(ip);
         }
         this.projected = true;
+        this.projectsReads = true;
         this.finish(count, this.intEntry(graph.words[graph.result].bits));
         return graph.afterRead;
     }
@@ -3440,7 +3443,8 @@ class FullWriter {
             Int op = this.module.ops[ip];
             Int a = this.module.operands[ip];
             if (op == 33 && ip + 1 < end && this.module.ops[ip + 1] == 38 && this.refs == null &&
-                    !this.limitedBody && iteration < 0 && view < 0 && repeatAt < 0 && !this.projected) {
+                    !this.limitedBody && iteration < 0 && view < 0 && repeatAt < 0 &&
+                    (!this.projected || this.projectsReads)) {
                 resume = this.readGraph(ip, end, a);
                 if (resume > ip) { continue; }
             }
@@ -6082,6 +6086,19 @@ class FullWriter {
                     return this.op("and i64 ${x}, ${mask}");
                 }
                 if (flag == 5) { return if (op == 20) "0" else x; }
+                if (op == 21 && literal && flag == 6) {
+                    // Modulo 2^k - 1 the high word contributes once. The
+                    // sum is strictly below 2d, so one subtraction suffices.
+                    Int mask = this.module.constants[this.module.operands[this.current - 1]].intValue;
+                    Int shift = 0;
+                    while (mask > 0) { shift += 1; mask /= 2; }
+                    String lo = this.op("and i64 ${x}, ${y}");
+                    String hi = this.op("lshr i64 ${x}, ${shift}");
+                    String sum = this.op("add nuw nsw i64 ${lo}, ${hi}");
+                    String take = this.op("icmp uge i64 ${sum}, ${y}");
+                    String less = this.op("sub i64 ${sum}, ${y}");
+                    return this.op("select i1 ${take}, i64 ${less}, i64 ${sum}");
+                }
                 if (flag == 4) {
                     String take = this.op("icmp uge i64 ${x}, ${y}");
                     if (op == 20) { return this.op("zext i1 ${take} to i64"); }
@@ -12675,7 +12692,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 41 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 42 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");

@@ -212,6 +212,33 @@ assert ('@flcall_flet_fn_0(' in fast)==(sys.argv[2]=='reference')
 assert ('label %unlimited' in fast)==(sys.argv[2]=='static')
 PY
 done
+# Two separate reads in one expression share the quota guard. A caller
+# that stores even one of the returned objects must keep that call.
+sed '/^fun run(/,$d' "$d/pair.flet" > "$d/twice.flet"
+cat >> "$d/twice.flet" <<'FLET'
+fun twice(n: Int): Int {
+    return pair(n, 6).value + (pair(n + 1, 7).next as Vertex).value;
+}
+print(twice(27));
+FLET
+for mode in static reference; do
+    "$frog" build --native --gc "$mode" --release --keep-ir "$d/twice.flet" -o "$d/twice-$mode"
+    test "$("$d/twice-$mode")" = 34
+done
+python3 - "$d" <<'PY'
+import os,subprocess,sys
+from pathlib import Path
+def answer(mode,v):
+    p=subprocess.run([Path(sys.argv[1])/('twice-'+mode)],env=dict(os.environ,FROGLET_FAIL_ALLOC_AT=str(v)),capture_output=True)
+    assert p.returncode>=0
+    return p.returncode,p.stdout,p.stderr
+failures=0
+for i in range(1,33):
+    ref=answer('reference',i)
+    assert ref==answer('static',i),i
+    failures+=b'FLET9030' in ref[2]
+assert failures>0
+PY
 "$frog" build --native --gc static "$source" -o "$d/proved"
 test "$("$d/proved")" = $'42\n31'
 cp "$d/pair.flet" "$d/kept.flet"

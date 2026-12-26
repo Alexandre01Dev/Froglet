@@ -231,4 +231,51 @@ for chunks in 128 1; do
     "$d/prog" > "$d/got"
     diff -u "$d/want" "$d/got"
 done
-echo 'ok   bounded quotients, remainders, loop updates, widening, effects and overflow'
+# For a literal d = 2^k - 1, fold a bounded product only when its high
+# word is strictly below d. Also exercise the first excluded high word,
+# signed inputs, an unrelated literal, zero, a join and a failing multiply.
+python3 - "$d" <<'PY'
+from pathlib import Path
+import sys
+d=Path(sys.argv[1])
+with (d/'products.flet').open('w') as src,(d/'answers').open('w') as out:
+    for k in (17,19,23,29,30,31,32,33,40,47,52,61,62):
+        mask=(1<<k)-1
+        factor=min(mask, ((1<<63)-1)//(mask-1))
+        print(f'fun product{k}(x: Int): Int {{ return ((x % {mask}) * {factor}) % {mask}; }}',file=src)
+        print(f'fun below{k}(x: Int): Int {{ return ((x % {mask}) * {factor-1}) % {mask}; }}',file=src)
+        for x in (0,1,2,mask//2,mask-2,mask-1,mask,mask+1,2**63-1):
+            print(f'print(product{k}({x}), below{k}({x}));',file=src)
+            print(x*factor%mask,x*(factor-1)%mask,file=out)
+    print('''fun boundary(x: Int): Int { return ((x % 131072) * 131072) % 131071; }
+fun negative(x: Int): Int { return ((x % 524287) * 32101) % 524287; }
+fun wide(x: Int): Int { return ((x % 4294967295) * 4294967294) % 4294967295; }
+fun different(x: Int): Int { return ((x % 1048575) * 17001) % 1048573; }
+fun choice(x: Int, which: Bool): Int {
+    return (if (which) (x % 524287) * 32101 else x) % 524287;
+}
+fun zero(x: Int): Int { return ((x % 9223372036854775807) * 0) % 9223372036854775807; }
+print(boundary(131071), negative(-191917), different(1048574), zero(9223372036854775807));
+print(choice(9223372036854775807, false), choice(1089390, true));
+try { print(wide(4294967294)); } catch (e: Error) { print(e.code); }''',file=src)
+    print(0,-(191917*32101%524287),1048574*17001%1048573,0,file=out)
+    print((2**63-1)%524287,1089390*32101%524287,file=out)
+    print('FLET2003',file=out)
+PY
+for checked in 1 0; do
+    for chunks in 128 1; do
+        FROG_CHECK_KINDS=$checked "$frog" build --native --release --keep-ir --chunks "$chunks" "$d/products.flet" -o "$d/prog"
+        "$d/prog" > "$d/got"
+        diff -u "$d/answers" "$d/got"
+        if [ "$chunks" = 128 ]; then
+            ir=("$d"/.frog/cache/selfhost-rt/work_products-*/module.ll)
+            if [ "$checked" = 0 ]; then
+                grep -Eq 'lshr i64 .*, 31$' "${ir[@]}"
+                grep -Eq 'lshr i64 .*, 17$' "${ir[@]}"
+            elif grep -Eq 'lshr i64 .*, (17|31)$' "${ir[@]}"; then exit 1; fi
+            grep -Eq 'srem i64 .*, 524287$' "${ir[@]}"
+            grep -Eq 'urem i64 .*, 1048573$' "${ir[@]}"
+        fi
+    done
+done
+echo 'ok   bounded quotients, folded products, remainders, loop updates, widening, effects and overflow'
