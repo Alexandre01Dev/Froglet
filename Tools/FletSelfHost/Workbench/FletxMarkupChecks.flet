@@ -1,0 +1,164 @@
+import Lexing.FletMarkupFacts.{MarkupFacts};
+import Lexing.Lexer.{Lexer};
+import Text.TextSpan.{TextSpan};
+import Workbench.WorkbenchLexer.{WorkbenchDiagnostic, WorkbenchToken};
+import Workbench.WorkbenchParser.{CstNode, CstElement};
+import Workbench.TextTools.{trimmed};
+
+/// The Fletx host calls `FletxMarkupChecks(tokens).walk(root)` on the tree of flet-markup.fgram.
+export class FletxMarkupChecks {
+    var tokens: List<WorkbenchToken>;
+    var diagnostics: List<WorkbenchDiagnostic> = [];
+
+    init(tokens: List<WorkbenchToken>) { this.tokens = tokens; }
+
+    fun report(code: String, message: String, span: TextSpan) {
+        this.diagnostics.add(WorkbenchDiagnostic(code, message, span));
+    }
+
+    // Only markup nests calls. An operator chain in an expression can be arbitrarily deep.
+    // A component's children and expressions in braces start fresh templates (parentSvg = null).
+    fun walk(root: CstNode, parentSvg: Bool? = null) {
+        List<CstNode> pending = [root];
+        while (pending.length > 0) {
+            CstNode node = pending.pop();
+            if (node.rule == "Element" || node.rule == "Component") {
+                this.tag(node, parentSvg);
+            } else if (node.rule == "MarkupBraces" && parentSvg != null) {
+                this.walk(node);
+            } else if (node.rule == "MarkupTextPart") {
+                WorkbenchToken token = this.tokens[node.children[0].tokenIndex];
+                if (token.name == "ENTITY") {
+                    this.reference(token.text.substring(1, token.text.length - 2), node.parent?.span?.start ?? node.span.start);
+                }
+            } else {
+                var i = node.children.length;
+                while (i > 0) {
+                    i -= 1;
+                    CstNode? child = node.children[i].node;
+                    if (child != null) { pending.add(child); }
+                }
+            }
+        }
+    }
+
+    fun tag(node: CstNode, parentSvg: Bool?) {
+        WorkbenchToken open = this.tokens[node.children[0].tokenIndex];
+        String name = open.text.substring(1);
+        TextSpan span = TextSpan(open.span.start + 1, name.length);
+        Bool component = node.rule == "Component";
+        String lower = name.toLower();
+        Bool svg = !component && (lower == "svg" || (parentSvg ?? (MarkupFacts.isSvgElement(name) && !MarkupFacts.isHtmlElement(lower))));
+        if (!component) {
+            Bool known = if (svg) MarkupFacts.isSvgElement(name) else MarkupFacts.isHtmlElement(lower);
+            if (MarkupFacts.isRefusedElement(lower) && !(svg && known && lower == "title")) {
+                this.report("FLET1912", "<${name}> is refused in markup: a component holds no script, style sheet, frame or document part.", span);
+            } else if (!known) {
+                String extra = if (svg) " or SVG" else "";
+                this.report("FLET1913", "<${name}> is not an HTML${extra} element. A component's name starts with an upper-case letter.", span);
+            } else if (!svg && name != lower) {
+                this.report("FLET1913", "Write <${lower}>: an HTML element's name is lower-case.", span);
+            }
+        }
+        Set<String> seen = Set<String>();
+        Bool children = false;
+        for (part in node.children) {
+            CstNode? child = part.node;
+            if (child != null) {
+                if (child.rule == "MarkupContent") {
+                    if (!component && !svg && MarkupFacts.isVoidElement(lower)) {
+                        this.report("FLET1914", "<${lower}> has no content: write <${lower}/>.", span);
+                    }
+                    this.walk(child, if (component) null else svg);
+                    children = component && seen.contains("children") && this.hasChildren(child);
+                } else {
+                    this.attribute(child, if (svg) name else lower, svg, component, seen);
+                    this.walk(child);
+                }
+            } else if (part.label == "close") {
+                WorkbenchToken close = this.tokens[part.tokenIndex];
+                String closing = trimmed(close.text.substring(1, close.text.length - 2));
+                if (closing != name) {
+                    // CONTENT_END owns the '<' immediately before TAG_CLOSE.
+                    this.report("FLET1914", "</${closing}> closes <${name}>: the names differ.", TextSpan(close.span.start - 1, close.span.length + 1));
+                }
+            }
+        }
+        if (children) {
+            this.report("FLET1917", "The argument 'children' is given twice: as an attribute and as content.", span);
+        }
+    }
+
+    fun hasChildren(content: CstNode): Bool {
+        for (part in content.children) {
+            CstNode? child = part.node;
+            if (child != null && (child.rule != "MarkupBraces" || child.labeledElements("hole").length > 0)) { return true; }
+        }
+        return false;
+    }
+
+    fun attribute(node: CstNode, tag: String, svg: Bool, component: Bool, seen: Set<String>) {
+        WorkbenchToken first = this.tokens[node.children[0].tokenIndex];
+        if (first.name == "LISTENER_OPEN") { return; }
+        String name = first.text;
+        if (seen.contains(name)) {
+            this.report("FLET1917", if (component) "The argument '${name}' is given twice." else "The attribute '${name}' is written twice.", first.span);
+        }
+        seen.add(name);
+        if (first.name == "EVENT") { return; }
+        String attr = if (svg) name else name.toLower();
+        if (!component) {
+            if (attr.startsWith("on")) {
+                String proper = if (attr.length > 2) attr.substring(2, 1).toUpper() + attr.substring(3) else "X";
+                this.report("FLET1919", "'${name}' is an event: write it on${proper}={listener}, with a function.", first.span);
+            } else if (name == "className") {
+                this.report("FLET1920", "Write class, not className.", first.span);
+            } else if (!MarkupFacts.known(tag, attr, svg)) {
+                this.report("FLET1920", "<${tag}> has no attribute '${name}'.", first.span);
+            } else if (!svg && name != attr) {
+                this.report("FLET1920", "Write ${attr}: an attribute's name is lower-case.", first.span);
+            }
+        }
+        for (part in node.labeledElements("text")) {
+            WorkbenchToken literal = this.tokens[part.tokenIndex];
+            String value = this.decoded(literal);
+            if (component) { return; }
+            if (MarkupFacts.isUrlAttribute(attr.toLower()) && MarkupFacts.script(value)) {
+                this.report("FLET1921", "A ${attr} cannot be a javascript: address.", literal.span);
+            } else if (attr == "style" && MarkupFacts.unsafeStyle(value)) {
+                this.report("FLET1921", "A style written in markup holds no url(), no @import and no escape: put the picture in the page's style sheet.", literal.span);
+            }
+        }
+    }
+
+    // Use the existing pure character decoder; no source is lexed or lowered here.
+    fun reference(name: String, start: Int): String {
+        String? value = Lexer.entity(name);
+        if (value != null) { return value; }
+        this.report("FLET1915", "'&${name};' is not a character reference markup knows (amp, lt, gt, quot, apos, nbsp, #number): write the character itself.", TextSpan(start, 1));
+        return "&" + name + ";";
+    }
+
+    // ATTRIBUTE_TEXT is one token, including quotes. Decode once before checking a URL or style.
+    fun decoded(literal: WorkbenchToken): String {
+        String text = literal.text;
+        if (!text.contains("&")) { return text.substring(1, text.length - 2); }
+        List<String> parts = [];
+        var start = 1;
+        var amp = -1;
+        for (i in 1..(text.length - 1)) {
+            String c = text.substring(i, 1);
+            if (c == "&") { amp = i; }
+            else if (amp >= 0) {
+                if (c == ";" && i > amp + 1) {
+                    parts.add(text.substring(start, amp - start));
+                    parts.add(this.reference(text.substring(amp + 1, i - amp - 1), literal.span.start + 1));
+                    start = i + 1;
+                }
+                if (i - amp == 10 || !"abcdefghijklmnopqrstuvwxyz0123456789#".contains(c.toLower())) { amp = -1; }
+            }
+        }
+        parts.add(text.substring(start, text.length - 1 - start));
+        return parts.join("");
+    }
+}
