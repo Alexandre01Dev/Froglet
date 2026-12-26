@@ -1162,6 +1162,7 @@ export fun fgramMeaning(word: String, block: String): String? {
             "as" => "`as type`: how an editor colours it.",
             "complete" => "`complete css`: the vocabulary an editor offers in it.",
             "finite" => "`finite`: require a decimal number in the finite Float range, optionally followed by letters or `%`.",
+            "numeric" => "`numeric`: require a signed 64-bit Int or, with a decimal point, a finite Float. The pattern may include a sign and a suffix of letters or `%`.",
             "push" => "`push mode`: from there, the words are those of that mode. `push froglet.expression until \"}\"`: Froglet reads up to that text.",
             "default" => "`push default until \"}\"`: read the tokens of the initial mode up to the matching brace.",
             "pop" => "Back to the words of the mode before.",
@@ -1556,7 +1557,7 @@ fun tokenOffers(index: FgramIndex, before: List<FgramToken>, isFirst: Bool, type
         found.words(["until", "as", "complete"], "tokens", "1");
     } else if (item != null && ["keywords", "words"].contains(index.written[item.first].text) && last.mark == FgramMark.Text) {
         found.words(["as"], "tokens", "1");
-    } else if (last.text == "finite" || last.mark == FgramMark.Text || last.mark == FgramMark.Pattern || (last.mark == FgramMark.Word && before.length > 1 && before[before.length - 2].text == "as")) {
+    } else if (last.text == "finite" || last.text == "numeric" || last.mark == FgramMark.Text || last.mark == FgramMark.Pattern || (last.mark == FgramMark.Word && before.length > 1 && before[before.length - 2].text == "as")) {
         found.words(["as", "push", "pop", "complete"], "tokens", "1");
     }
 }
@@ -1666,7 +1667,7 @@ fun conditionOffers(index: FgramIndex, item: FgramItem, end: Int, found: FgramOf
     if (!before) { found.words(["before"], "tokens", "1"); }
     found.words(if (head == "skip") ["as"] else ["as", "push", "pop", "complete"], "tokens", "1");
     if (head == "token" && tokens[item.first + 3].mark == FgramMark.Pattern) {
-        found.words(["finite"], "tokens", "1");
+        found.words(["finite", "numeric"], "tokens", "1");
     }
     return true;
 }

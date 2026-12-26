@@ -1,4 +1,7 @@
 Texts that Froglet's parser and Froglet's grammar both read, to the same tree. A case starts at a line `==== name`.
+==== largest integer and larger decimals with and without units
+print(9223372036854775807, 0009223372036854775807px, 9223372036854775807%)
+print(9223372036854775808.0, 9223372036854775808.0em, 9223372036854775808.0%)
 ==== keyword or generated prefix inside string text
 print("is${number}fun${name}init")
 print("__fl${index}")

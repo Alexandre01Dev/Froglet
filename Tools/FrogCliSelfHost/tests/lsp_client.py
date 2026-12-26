@@ -2219,13 +2219,14 @@ rules {
     program.open(name)
     pattern = "token TOKEN = /[0-9]+/"
     for needle, typed, wanted, unwanted in [
-            (pattern, " |", {"not", "as", "finite", "before"}, {"after"}),
-            (pattern, " before /ab/ |", {"not", "as", "finite"}, {"before", "after"}),
+            (pattern, " |", {"not", "as", "finite", "numeric", "before"}, {"after"}),
+            (pattern, " before /ab/ |", {"not", "as", "finite", "numeric"}, {"before", "after"}),
             (pattern, " before /ab/ not |", {"after"}, {"before"}),
             (pattern, " not after IDENT before /ab/ |", {"as", "push"}, {"before", "not"}),
-            (pattern, " finite |", {"as", "push"}, {"finite", "not"}),
-            ("skip spaces = / +/", " |", {"as"}, {"finite"}),
-            ('token CLOSE = "]"', " |", {"as"}, {"finite"}),
+            (pattern, " finite |", {"as", "push"}, {"finite", "numeric", "not"}),
+            (pattern, " numeric |", {"as", "push"}, {"finite", "numeric", "not"}),
+            ("skip spaces = / +/", " |", {"as"}, {"finite", "numeric"}),
+            ('token CLOSE = "]"', " |", {"as"}, {"finite", "numeric"}),
             (pattern, " not |", {"before", "after"}, {"not", "as"}),
             (pattern, " not after |", {"IDENT", "CLOSE", "END"}, {"File", "spaces", "as"}),
             (pattern, " not after IDENT, |", {"CLOSE", "END"}, {"File", "spaces", "not"}),
@@ -2250,6 +2251,12 @@ rules {
                              ("IDENT,", "token IDENT = /[a-z]+/"), ("END not", 'token END = "!"'), ('"]",', 'token CLOSE = "]"')]:
         h = program.hover(name, needle, delta=1)
         c.check("hover on a token condition: " + needle, expected in h, h)
+    program.edit(name, text.replace(pattern, pattern + " numeric"))
+    h = program.hover(name, "numeric", delta=1)
+    c.check("hover on numeric", "signed 64-bit Int" in h and "finite Float" in h, h)
+    d = program.shown(name, program.edit(name, text.replace(pattern, pattern + " finite numeric")))
+    c.check("conflicting range checks at the second option",
+            d is not None and any(item[2] == "numeric" and "both finite and numeric" in item[3] for item in d), d)
     program.client.stop()
 
 

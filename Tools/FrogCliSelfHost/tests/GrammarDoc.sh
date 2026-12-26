@@ -116,6 +116,7 @@ assert model["operators"][0]["calls"] == ["core.multiply"]
 words = by_name(model["words"])
 assert "show" not in words and words["total"]["use"] == "keyword"
 assert words["note"]["use"] == "comment" and words["NUMBER"]["doc"] == "A non-negative whole number."
+assert words["NUMBER"]["shape"] == "NUMBER = /[0-9]+/ numeric" and words["NUMBER"]["shape"] in page
 forms = by_name(model["forms"])
 assert forms["Total"]["origins"][0].startswith("arithmetic.fgram:")
 assert forms["Total"]["example"] == (example / "answer.tally").read_text().strip()

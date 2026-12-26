@@ -85,7 +85,7 @@ export class CompiledGrammar {
     // Virtual markers are recognized by number, never by a user token's spelling.
     var indentKind: Int = 0;
     var dedentKind: Int = 0;
-    /// 0 a token, 1 skipped, 2 skipped and kept beside, 3 push, 4 pop, 5 Froglet. Add 8 for a finite decimal.
+    /// 0 a token, 1 skipped, 2 skipped and kept beside, 3 push, 4 pop, 5 Froglet. Add 8 for `finite`, 16 for `numeric`.
     var actions: List<Int> = [];
     /// By kind: the mode it pushes, or the kind of the Froglet that follows it.
     var targets: List<Int> = [];
@@ -265,8 +265,8 @@ export class CompiledGrammar {
         }
         for (kind in 1..this.kindNames.length) {
             TokenDeclaration? checked = this.kindTokens[kind];
-            if (checked != null && checked.finite && checked.name == this.kindNames[kind]) {
-                this.actions[kind] += 8;
+            if (checked != null && checked.numberCheck != null && checked.name == this.kindNames[kind]) {
+                this.actions[kind] += if (checked.numberCheck == "numeric") 16 else 8;
             }
             if (this.actions[kind] % 8 != 3) { continue; }
             TokenDeclaration opener = this.kindTokens[kind] as TokenDeclaration;

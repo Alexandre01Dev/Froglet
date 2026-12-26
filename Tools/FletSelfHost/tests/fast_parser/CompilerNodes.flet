@@ -246,8 +246,15 @@ export fun checkCompilerNodes(grammar: CompiledGrammar, folder: String) {
         lines = List<String>();
     }
     if (accepted == 0) { throw Error("Parity", "missing accepted fixtures"); }
+    for (text in ["print(9223372036854775808)", "9223372036854775808px", "9223372036854775808%", "var x = \"\${9223372036854775808}\""]) {
+        SourceText bad = SourceText.from(text, "overflow.flet");
+        if (parseFast(grammar, bad) != null || parseFast(shipped.vocabulary.grammar, bad) != null) {
+            throw Error("Parity", "grammar accepted an overflowing number: " + text);
+        }
+    }
+    String minutes = "1" + "0".repeat(308) + ".0min";
     List<String> invalidCases = [
-        "print(9223372036854775808)", "@deprecated\nextern \"lib\" { fun old() }", "var x = \"\${9223372036854775808}\"",
+        "print(" + minutes + ")", "@deprecated\nextern \"lib\" { fun old() }", "var x = \"\${" + minutes + "}\"",
         "for (a, a in data) { }", "if (f() { g() }) { }", "while (f() { g() }) { }", "for (a in f() { g() }) { }",
         "match (f() { g() }) { _ => 1 }", "using (a = f() { g() }) { }", "class A { readonly private readonly var x: Int = 1 }",
         "fun f(ref readonly ref a: Int) { }", "var a = \"\${f(b,\n c)}\"",

@@ -137,9 +137,10 @@ export fun checkCompilerTokens(grammar: CompiledGrammar, cases: String) {
     check.compare("words.flet", "true false null this super record async match __name café \"\" \"\\t\\n\" \"🐸\"");
     check.compare("numbers.flet", "0 1.0 3px 4% 4%3 4%(2) 1.25s 250ms 1min 45deg 0.5turn 3rad 9223372036854775807");
     check.compare("nested.flet", "print(\"a\${f(\"b\${x}\", { c: 1 })}d\")");
-    check.compare("overflow.flet", "// above Int\nprint(9223372036854775808)", "FLET1002");
-    check.compare("unit-overflow.flet", "9223372036854775808px", "FLET1002");
-    check.compare("hole-overflow.flet", "\"\${9223372036854775808}\"", "FLET1002");
+    // The grammar rejects literal overflow. Conversion still diagnoses overflow during unit normalization.
+    String minutes = "1" + "0".repeat(308) + ".0min";
+    check.compare("unit-overflow.flet", "// above Float when converted to seconds\nprint(" + minutes + ")", "FLET1002");
+    check.compare("hole-overflow.flet", "\"\${" + minutes + "}\"", "FLET1002");
     var name = "";
     List<String> lines = [];
     for (line in splitAt(load(cases + "/accepted.cases") + "\n==== ", 10)) {

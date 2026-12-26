@@ -11,12 +11,13 @@ import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxKind.{SyntaxKind};
 import Host.Chars.{codeUnitsOf};
 import Host.Numbers.{tryParseFloat, isFinite};
+import Host.Ordinal.{compareOrdinal};
 
 /// Check the winning token, never a shorter alternative. A decimal may have an
 /// attached unit. The overflow midpoint is an integer with 309 decimal digits:
 /// only at that length do we need conversion, and the fraction cannot change
 /// which side it falls on. Conversion work is bounded even for very long tokens.
-export fun finiteDecimal(source: SourceText, codes: List<Int>, start: Int, end: Int): Bool {
+export fun finiteDecimal(source: SourceText, codes: List<Int>, start: Int, end: Int, checkInt: Bool = false): Bool {
     var at = start;
     if (at < end && (codes[at] == 45 || codes[at] == 43)) { at += 1; }
     Int whole = at;
@@ -24,12 +25,19 @@ export fun finiteDecimal(source: SourceText, codes: List<Int>, start: Int, end: 
     Int significant = at;
     while (at < end && codes[at] >= 48 && codes[at] <= 57) { at += 1; }
     Int digits = at - significant;
-    if (digits > 309) { return false; }
-    if (digits == 309) {
+    Bool point = at < end && codes[at] == 46;
+    if (checkInt && !point) {
+        if (digits > 19) { return false; }
+        if (digits == 19) {
+            String limit = if (codes[start] == 45) "9223372036854775808" else "9223372036854775807";
+            if (compareOrdinal(source.getText(TextSpan(significant, digits)), limit) > 0) { return false; }
+        }
+    } else if (digits > 309) { return false; }
+    else if (digits == 309) {
         Float? value = tryParseFloat(source.getText(TextSpan(significant, digits)));
         if (value == null || !isFinite(value)) { return false; }
     }
-    if (at < end && codes[at] == 46) {
+    if (point) {
         at += 1;
         Int fraction = at;
         while (at < end && codes[at] >= 48 && codes[at] <= 57) { at += 1; }
@@ -224,7 +232,7 @@ export class WorkbenchLexer {
             TextSpan span = TextSpan(position, this.bestLength);
             WorkbenchToken token = WorkbenchToken(best.name, WorkbenchTokenKind.Declared, span, this.text.substring(position, this.bestLength), best.semanticType);
             position += this.bestLength;
-            if (best.finite && !finiteDecimal(this.source, this.codes, span.start, position)) {
+            if (best.numberCheck != null && !finiteDecimal(this.source, this.codes, span.start, position, best.numberCheck == "numeric")) {
                 var start = span.start;
                 if (lexed.tokens.length > 0) {
                     WorkbenchToken sign = lexed.tokens[lexed.tokens.length - 1];
@@ -232,7 +240,8 @@ export class WorkbenchLexer {
                         start -= 1;
                     }
                 }
-                this.diagnostics.add(WorkbenchDiagnostic(WorkbenchCodes.lexical, "expected a finite decimal number", TextSpan.fromBounds(start, position)));
+                String message = if (best.numberCheck == "numeric") "expected a signed 64-bit integer or a finite decimal with a point" else "expected a finite decimal number";
+                this.diagnostics.add(WorkbenchDiagnostic(WorkbenchCodes.lexical, message, TextSpan.fromBounds(start, position)));
             }
             if (best.skip) {
                 if (indentation != null && this.modes.length == 1) { indentation.lineBreaksIn(span); }

@@ -69,7 +69,7 @@ export fun tokenShape(token: TokenDeclaration): String {
     List<String> previous = [];
     for (item in token.notAfter ?? List<GrammarExpression>()) { previous.add(grammarShape(item)); }
     if (previous.length > 0) { text += " not after " + previous.join(", "); }
-    if (token.finite) { text += " finite"; }
+    if (token.numberCheck != null) { text += " ${token.numberCheck}"; }
     if (token.action == ModeAction.Pop) { text += " pop"; }
     if (token.target != null) { text += " push " + (token.target ?? ""); }
     if (token.until != null) { text += " until " + quoted(token.until ?? ""); }

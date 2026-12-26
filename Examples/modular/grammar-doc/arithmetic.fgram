@@ -5,7 +5,7 @@ tokens {
     keywords "show" as keyword
     keywords "+" "*" as operator
     /// A non-negative whole number.
-    token NUMBER = /[0-9]+/ as number named "a whole number"
+    token NUMBER = /[0-9]+/ numeric as number named "a whole number"
 }
 
 rules {
