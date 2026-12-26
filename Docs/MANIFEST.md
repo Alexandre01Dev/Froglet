@@ -90,6 +90,9 @@ in `.env`, `FROG_PAD_ROOT="$PWD" frog run` starts `release.flet`. A missing `MOD
 selects `dev.flet`. The input file itself must exist. No `.env` is read implicitly.
 The [working example](../Examples/modular/manifest) moves the decision into a function
 using `include "policy.flet" as policy` and `startup = policy.entry(mode, build.dev, build.release)`.
+Both data and policy bindings also accept `import`, for example `import ".env" using interop.env as env`
+and `import "policy.flet" as policy`. The two spellings share one set of names, permissions and limits.
+The separate `include std` declaration stays unchanged.
 
 Bindings are local to the top level of a `project` block, declared before use. Values
 include strings, booleans, `null` and properties of objects. `==` and `!=` compare scalar

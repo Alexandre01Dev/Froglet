@@ -196,7 +196,8 @@ fun padBindings(source: SourceText, offset: Int, completion: Bool, start: Int): 
     String text = source.toString();
     String before = lineBefore(text, start).trim();
     if (source.length() > 1048576 || codeContext(text, start) != 0 ||
-        (!before.startsWith("startup") && !before.startsWith("const ") && !before.startsWith("include "))) {
+        (!before.startsWith("startup") && !before.startsWith("const ") &&
+         !before.startsWith("include ") && !before.startsWith("import "))) {
         return null;
     }
     List<SyntaxToken> tokens = Lexer(source).lexAll();
@@ -215,7 +216,8 @@ fun padBindings(source: SourceText, offset: Int, completion: Bool, start: Int): 
                 if (tokens[entry].kind == SyntaxKind.ConstKeyword && tokens[entry + 1].kind == SyntaxKind.IdentifierToken) {
                     bindings[tokens[entry + 1].text] = "Manifest constant";
                 }
-                if (tokens[entry].kind == SyntaxKind.IncludeKeyword && tokens[entry + 1].kind == SyntaxKind.StringToken &&
+                if ((tokens[entry].kind == SyntaxKind.IncludeKeyword || tokens[entry].kind == SyntaxKind.ImportKeyword) &&
+                    tokens[entry + 1].kind == SyntaxKind.StringToken &&
                     tokens[i - 2].kind == SyntaxKind.AsKeyword && tokens[i - 1].kind == SyntaxKind.IdentifierToken) {
                     bindings[tokens[i - 1].text] = if (i - entry == 4) "Manifest policy" else "Manifest data";
                 }
@@ -226,7 +228,7 @@ fun padBindings(source: SourceText, offset: Int, completion: Bool, start: Int): 
     if (!project || depth != 1 || entry >= tokens.length) { return null; }
     String key = tokens[entry].text;
     Completions found = Completions();
-    if (key == "include" && before.endsWith("using interop.")) {
+    if ((key == "include" || key == "import") && before.endsWith("using interop.")) {
         for (reader in ["env", "json"]) {
             String help = "Reads a project data file with `interop.${reader}`. Requires `FROG_PAD_ROOT` for the trusted project.";
             if (completion) {

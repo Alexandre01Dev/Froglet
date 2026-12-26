@@ -4,6 +4,7 @@ Review the project and its inputs, then run `FROG_PAD_ROOT="$PWD" frog run`
 in this directory. The first run prints `development`. Change `MODE=dev` to
 `MODE=prod` in `settings.env` and run the same command to print `production`.
 Removing `MODE` uses the default. The project never reads the process's `MODE`.
+The three file bindings also accept `import`, for example `import "policy.flet" as policy`.
 
 The function in `policy.flet` is also an ordinary Froglet function. To keep the
 decision in the manifest, remove the policy include and use:
