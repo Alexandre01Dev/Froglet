@@ -77,15 +77,16 @@ class ScreenTokens {
     }
 
     fun collect(): List<SyntaxToken>? {
-        // Only the outermost tag or quoted string goes to its decoder. Avoid recursion on operator chains.
+        // Visit component arguments, including their expressions. The template
+        // decoder owns HTML/SVG elements and everything between paired tags.
         List<Int> pending = [this.tree.root];
         while (pending.length > 0) {
             Int node = pending.pop();
             String rule = this.tree.rule(node);
-            if (rule == "InterpolatedString") { continue; }
-            if (rule == "Markup" || rule == "Function" || rule == "State" || rule == "Effect" || rule == "Store") {
+            if (rule == "InterpolatedString" || rule == "MarkupContent") { continue; }
+            if (rule == "Element" || rule == "Component" || rule == "Function" || rule == "State" || rule == "Effect" || rule == "Store") {
                 this.forms.add(node);
-                if (rule == "Markup") { continue; }
+                if (rule == "Element") { continue; }
             }
             this.tree.pushChildren(node, pending, false);
         }
@@ -126,10 +127,16 @@ class ScreenTokens {
                 Bool afterValue = previous >= 0 && Lexer.afterValue(out[previous].kind);
                 if (afterValue != (node == 0)) { return false; }
             }
-            if (node != 0 && this.tree.rule(node) == "Markup") {
-                Int until = this.screen.expandScreenAt(start, out, depth);
-                i = this.tree.endToken(node);
-                if (until != this.tokens[i - 1].span.end() || this.screen.diagnostics.items.length > 0) { return false; }
+            if (node != 0 && this.codes[start] == 60) {
+                Int after = this.tree.endToken(node);
+                if (this.tree.rule(node) == "Component") {
+                    if (depth >= maxMarkupDepth || !this.componentCall(node, i, after, out, depth + 1)) { return false; }
+                } else {
+                    Int until = this.screen.expandScreenAt(start, out, depth);
+                    if (until != this.tokens[after - 1].span.end()) { return false; }
+                }
+                if (this.screen.diagnostics.items.length > 0) { return false; }
+                i = after;
                 continue;
             }
             if (this.uiWord(word)) {
@@ -143,15 +150,58 @@ class ScreenTokens {
                         i = this.tree.endToken(node);
                         continue;
                     }
-                    // Defer when an apparent UI statement matched another rule.
-                    if (node == 0 && (this.tokens[i + 1].text == "{" ||
-                        this.tokens[i + 1].name == "IDENT" || this.tokens[i + 1].name == "GENERATED_NAME")) { return false; }
+                    // A callback may declare a variable of type `state`. Defer only
+                    // when the ordinary lexer could expand a different statement.
+                    if (node == 0) {
+                        WorkbenchToken following = this.tokens[i + 1];
+                        if (word == "state" || word == "derived") {
+                            if (this.screen.uiVariableNameAt(following.span.start) != null) { return false; }
+                        } else if (following.text == "{" || (word == "fun" &&
+                            (following.name == "IDENT" || following.name == "GENERATED_NAME"))) { return false; }
+                    }
                 }
             }
             if (!this.reader.append(i, out)) { return false; }
             i = this.reader.next;
         }
         return i == end;
+    }
+
+    fun componentCall(node: Int, first: Int, end: Int, out: List<SyntaxToken>, depth: Int): Bool {
+        WorkbenchToken open = this.tokens[first];
+        String name = open.text.substring(1);
+        Set<String> seen = Set<String>();
+        List<SyntaxToken> made = [];
+        this.screen.beginComponentCall(made, open.span.start, name);
+        Int next = first + 1;
+        for (part in this.tree.children(node)) {
+            if (this.tree.label(part) != "arguments") { continue; }
+            Int index = this.tree.firstToken(part);
+            if (index != next) { return false; }
+            next = this.tree.endToken(part);
+            WorkbenchToken attr = this.tokens[index];
+            Bool flag = next == index + 1;
+            this.screen.beginComponentArgument(made, attr.span.start, attr.text, seen, flag);
+            if (flag) { continue; }
+            WorkbenchToken value = this.tokens[index + 2];
+            if (value.name == "ATTRIBUTE_TEXT") {
+                if (this.screen.emitComponentString(made, value.span.start) != value.span.end()) { return false; }
+            } else {
+                // Like balanced(), each pair of braces starts with no preceding value.
+                List<SyntaxToken> expression = [];
+                if (value.name != "VALUE_OPEN" || !this.write(index + 3, next - 1, expression, depth) ||
+                    expression.length == 0) { return false; }
+                for (token in expression) { made.add(token); }
+            }
+        }
+        WorkbenchToken close = this.tokens[next];
+        if (close.name == "TAG_END") {
+            Int until = this.screen.expandComponentChildrenAt(close.span.end(), depth, name, open.span.start, seen, made);
+            if (until != this.tokens[end - 1].span.end()) { return false; }
+        } else if (close.name != "TAG_EMPTY" || next + 1 != end) { return false; }
+        this.screen.endComponentCall(made, open.span.start);
+        this.screen.appendScreen(made, out);
+        return true;
     }
 
     // Exactly `fun Name(…): Node {…}` or `: Element`, with no intervening clause or line break.

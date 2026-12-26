@@ -64,7 +64,7 @@ class Proof {
     }
 
     // Both entry points must defer so that the ordinary parser keeps the original diagnostics.
-    fun overflow(path: String, text: String, code: String, start: Int, length: Int) {
+    fun refuse(path: String, text: String, code: String, start: Int, length: Int) {
         SourceText source = SourceText.from(text, path);
         var errors = SyntaxTree.parse(source).diagnostics;
         if (errors.length == 0 || errors[0].code != code || errors[0].span.start != start || errors[0].span.length != length) {
@@ -76,17 +76,63 @@ class Proof {
         this.refused += 1;
     }
 
+    fun calls() {
+        String path = "direct-call.fletx";
+        for (text in ["const logo = <Logo/>;",
+                      "var x = <ui.controls.Button\r\n class state effect label = \"A &amp; B\" icon='&#x1F438;' wide />;",
+                      "fun App(): Node { state n = 1; return <Counter n={n + 1} label={\"n=\${n}\"} onClick={fun() { n += 1; }}/>; }",
+                      "var x = <Card click={fun() { state temp; derived other; effect handler; store cache; }}/>;",
+                      "var x = [<Card icon={<ui.Icon active/>} count={f(2, 3)}/>, <Card data={{name: \"a\"}}/>];",
+                      "var x = <Page needs={[\"first\"]}>\r\n <p>Hi &amp; welcome</p><Badge wide/>{name}\r\n</Page>;",
+                      "var x = <ui.Panel>Title {for (item in items) <Row item={item}/>}</ui.Panel >;",
+                      "var x = <Card children={kids}>{/* empty */}</Card>; var y = <Card></Card>;",
+                      "var x = <Card value={f(x)<limit + 1} next={f(1,\r\n 2)\r\n}/>;"]) {
+            this.compare(path, text, true);
+        }
+        // Check the shared emitter against source offsets as well as against the reference reader.
+        String text = "<ui.Badge label='A &amp; B' wide/>";
+        this.compare(path, text, true);
+        var tokens = this.reader.tokens(SourceText.from(text, path));
+        if (tokens == null) { throw Error("Tokens", text); }
+        List<String> words = ["ui", ".", "Badge", "(", "label", ":", "'A &amp; B'", ",", "wide", ":", "true", ")"];
+        List<Int> positions = [1, 3, 4, 4, 10, 10, 16, 28, 28, 28, 28, 28];
+        for (i in 0..words.length) {
+            if (tokens[i].text != words[i] || tokens[i].position != positions[i]) { throw Error("Call", "token ${i}"); }
+        }
+        if (tokens[6].value != "A & B") { throw Error("Call", "attribute text"); }
+        String duplicate = "var x = <Card wide\r\n ";
+        this.refuse(path, duplicate + "wide={false}/>;", "FLET1917", duplicate.length, 4);
+        this.refuse(path, "var x = <Card children={kids}>Hi</Card>;", "FLET1917", 9, 4);
+        String closing = "var x = <ui.Card title='x'>text";
+        this.refuse(path, closing + "</Card>;", "FLET1914", closing.length, 7);
+        String entity = "var x = <Card label='";
+        this.refuse(path, entity + "&oops;'/>;", "FLET1915", entity.length, 1);
+        String empty = "var x = <Card n=";
+        this.refuse(path, empty + "{}/>;", "FLET1916", empty.length, 2);
+        String write = "derived n = 1; var x = <Card click={fun() { ";
+        this.refuse(path, write + "n = 2; }}/>;", "FLET1932", write.length, 1);
+        String missing = "var x = <Card click={fun() { ";
+        this.refuse(path, missing + "state n: Int; }}/>;", "FLET1934", missing.length, 7);
+        this.compare(path, "var bad = <Card n={999999999999999999999999}/>;", false);
+        // The grammar permits this newline, but a named argument cannot start with one.
+        this.compare(path, "var bad = <Card n={\r\n 1}/>;", false);
+        // Content still needs the template decoder, including when nested in a direct call.
+        this.compare("mixed.fletx", "var x = <Card body={<div><Badge/></div>}/>; var y = <Card wide>hello</Card>;", true);
+    }
+
     fun markup(name: String, prefix: String, suffix: String, levels: Int) {
         Int count = maxMarkupDepth - levels;
         String path = name + ".fletx";
         this.compare(path, prefix + "<b>".repeat(count - 1) + "<i/>" + "</b>".repeat(count - 1) + suffix, true);
         String start = prefix + "<b>".repeat(count);
-        this.overflow(path, start + "<i/>" + "</b>".repeat(count) + suffix, "FLET1911", start.length, 1);
+        this.refuse(path, start + "<i/>" + "</b>".repeat(count) + suffix, "FLET1911", start.length, 1);
     }
 
     fun depth() {
         this.markup("ordinary", "fun lower(): Node { return ", "; }", 0);
         this.markup("component", "export fun App(): Node {\r\nreturn ", "; }", 1);
+        this.markup("component-argument", "var x = <Card icon={", "}/>;", 1);
+        this.markup("component-content", "var x = <Card>", "</Card>;", 1);
         this.markup("state", "fun App(): Node { state n = ", "; }", 2);
         this.markup("effect", "effect { var n = ", "; }", 1);
         this.markup("component-default", "fun App(n: Node = ", "): Node { return n; }", 1);
@@ -106,7 +152,7 @@ class Proof {
             String suffix = if (inTag) "}</b>; }" else ";";
             String path = "interpolation-${inTag}.fletx";
             this.compare(path, prefix + open + "x" + close + suffix, true);
-            this.overflow(path, prefix + open + "\"\${x}\"" + close + suffix, "FLET1007", prefix.length + open.length + 1, 2);
+            this.refuse(path, prefix + open + "\"\${x}\"" + close + suffix, "FLET1007", prefix.length + open.length + 1, 2);
         }
     }
 
@@ -132,6 +178,7 @@ export fun main(): Int {
                   "fun Outer(): Node { fun Inner(): Node { state n = 2; return <i>{n}</i>; }\nreturn <Inner/>; }",
                   "fun Plain(): Node\n{ return <span/>; }\nfun lower(): Node { return <div/>; }",
                   "var state = 1; var derived = state; var store = state; var effect = store;",
+                  "state count\nderived other\neffect handler\nstore cache\n",
                   "store {}\nstore { rows: List<Int> = [1, 2], n: Int = f(3, 4);\n label: String = \"n\" }",
                   "state text = \"a\"; derived badge = <b>{text}</b>;",
                   "store { score: Int = 0 }", "var smaller = f(x)<limit + 1;",
@@ -147,6 +194,7 @@ export fun main(): Int {
     proof.delegate("record R { i: Int }store { a: Int = 0 }", "record R { i: Int }\nstore { a: Int = 0 }");
     proof.delegate("const a = <p>{f)(}</p>", "const a = <p>{f()}</p>");
     proof.delegate("const a = <p>{Likes: n}</p>", "const a = <p>Likes: {n}</p>");
+    proof.calls();
     proof.depth();
     proof.files(env.get("PROOF_LIST"), true);
     proof.files(env.get("PROOF_INVALID"), false);
