@@ -1,0 +1,39 @@
+language march { start = Program }
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "start" "at" "put" "into" "increase" "by" "say"
+    keywords "repeat" "while" "do" "done" "when" "then" "otherwise" "end"
+    keywords "equals" "above" "plus" "minus" "mod" "(" ")"
+    token NAME = /[a-zA-Z_][a-zA-Z_0-9]*/ as variable
+    token DIGITS = /[0-9]+/ as number
+}
+rules {
+    Program = commands:Command+ EOF
+    Command = Start / Put / Increase / Say / Repeat / When
+    Start = "start" counter:NAME "at" initial:Formula
+    Put = "put" result:Formula "into" counter:NAME
+    Increase = "increase" counter:NAME "by" amount:Formula
+    Say = "say" result:Formula
+    Repeat = "repeat" "while" condition:Formula ("do" action:Command)+ "done"
+    When = "when" condition:Formula "then" positive:Command+ ("otherwise" negative:Command+)? "end"
+    Term = DIGITS / NAME / Group
+    Group = "(" inner:Formula ")"
+}
+// Equality binds more tightly than mod, so testing parity requires a group.
+operators Formula over Term {
+    left "mod" = core.remainder(left, right)
+    left "equals" = core.equal(left, right)
+    left "above" = core.greater(left, right)
+    left "plus" = core.add(left, right)
+    left "minus" = core.subtract(left, right)
+}
+lower {
+    Program = core.module(commands)
+    Start = core.variable(counter, core.Int, initial)
+    Put = core.assign(counter, result)
+    Increase = core.addTo(counter, amount)
+    Say = core.print(result)
+    Repeat = core.loop(condition, action)
+    When = core.branch(condition, positive, negative)
+    Group = "{inner}"
+}
