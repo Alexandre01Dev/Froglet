@@ -126,6 +126,95 @@ fun roundedIntegerPart(whole: Int, digits: List<Int>, point: Int, significant: I
     return if (remainder == 0 && (denominator > 2 || whole % 2 == 1)) whole + 1 else whole;
 }
 
+// Multiply a little-endian base 10^9 integer by a power of 2 or 5.
+// Each product including carry is below 10^9 * 2^23 < 2^53.
+fun multiplyPower(words: List<Int>, base: Int, exponent: Int) {
+    Int width = if (base == 2) 23 else 9;
+    Int factor = if (base == 2) 8388608 else 1953125;
+    Int left = exponent;
+    while (left > 0) {
+        if (left < width) {
+            factor = 1;
+            for (i in 0..left) { factor = factor * base; }
+        }
+        Int carry = 0;
+        for (i in 0..words.length) {
+            Int product = words[i] * factor + carry;
+            words[i] = product % 1000000000;
+            carry = product / 1000000000;
+        }
+        if (carry != 0) { words.add(carry); }
+        left -= width;
+    }
+}
+
+// The significand is already rounded. Every intermediate power of two
+// and every finite product is exact, down to a final unit of 2^-1074.
+fun binaryScale(significand: Int, exponent: Int): Float {
+    Float value = Float(significand);
+    Float factor = if (exponent < 0) 0.5 else 2.0;
+    Int left = if (exponent < 0) -exponent else exponent;
+    while (left > 0) {
+        if (left % 2 == 1) { value = value * factor; }
+        left = left / 2;
+        if (left > 0) { factor = factor * factor; }
+    }
+    return value;
+}
+
+fun decimalFloat(digits: List<Int>, point: Int): Float {
+    if (digits.length == 0 || point < -323) { return 0.0; }
+    if (point > 309) { return binaryScale(1, 1024); }
+    Int places = digits.length - point;
+    if (digits.length <= 15 && places >= -22 && places <= 22) {
+        // Both operands are exact (5^22 < 2^53). Round only once.
+        Int coefficient = 0;
+        for (d in digits) { coefficient = coefficient * 10 + d; }
+        Float power = 1.0;
+        Int count = if (places < 0) -places else places;
+        for (i in 0..count) { power = power * 10.0; }
+        return if (places < 0) Float(coefficient) * power else Float(coefficient) / power;
+    }
+
+    // For z = point - 1 in [-324, 308], b = trunc(3.322*z) is within
+    // one bit of log2(10^z) (2^3321 < 10^1000 < 2^3322). Thus
+    // 2^(b-1) <= x < 2^(b+5). Scaling by 2^(54-b) puts the leading
+    // bit at index 53..58, unless limited by the subnormal spacing.
+    Int exponent = (point - 1) * 3322 / 1000 - 53;
+    if (exponent < -1074) { exponent = -1074; }
+    Int shift = 1 - exponent;
+    // Align the decimal point to a word boundary. For a right shift
+    // by n, account for the 10^-n in 2^-n = 5^n * 10^-n here.
+    if (shift < 0) { places -= shift; }
+    Int fraction = if (places > 0) (places + 8) / 9 else 0;
+    Int end = digits.length - places + fraction * 9;
+    List<Int> words = [];
+    while (end > 0) {
+        Int start = if (end > 9) end - 9 else 0;
+        Int word = 0;
+        for (i in start..end) { word = word * 10 + (if (i < digits.length) digits[i] else 0); }
+        words.add(word);
+        end = start;
+    }
+    if (shift < 0) { multiplyPower(words, 5, -shift); }
+    else { multiplyPower(words, 2, shift); }
+
+    // The scaled value is below 2^59. Preserve any nonzero remainder
+    // while removing excess bits, then round the guard bit to even.
+    Int bits = 0;
+    while (words.length > fraction) { bits = bits * 1000000000 + words.pop(); }
+    Bool sticky = false;
+    for (word in words) { if (word != 0) { sticky = true; break; } }
+    while (bits >= 18014398509481984) {
+        if (bits % 2 == 1) { sticky = true; }
+        bits = bits / 2;
+        exponent += 1;
+    }
+    Int significand = bits / 2;
+    if (bits % 2 == 1 && (sticky || significand % 2 == 1)) { significand += 1; }
+    return binaryScale(significand, exponent);
+}
+
 class Document {
     var bytes: List<UInt8>;
     var at: Int = 0;
@@ -452,10 +541,9 @@ class Document {
         return if (entry < 0) -entry / CONTAINER_STRIDE else node + 1;
     }
 
-    // Web and JVM cannot convert a numeric String through Float(Any).
     // Count places relative to the first nonzero digit, then shift by the exponent.
-    fun decimalIntegerPart(start: Int, end: Int): Int {
-        List<Int> digits = [];
+    // Beyond the longest relevant midpoint, only a nonzero tail matters.
+    fun decimalDigits(start: Int, end: Int, digits: List<Int>, limit: Int): Int {
         Int significant = 0;
         Int point = 0;
         Bool fraction = false;
@@ -468,19 +556,28 @@ class Document {
                 Int power = 0;
                 for (j in first..end) {
                     power = power * 10 + (this.byte(j) - 48);
-                    if (power > BYTE_LIMIT + 19) { return 0; }
+                    // Even a decimal point displaced by the entire input
+                    // cannot bring a larger exponent back into range.
+                    if (power > BYTE_LIMIT + 324) { break; }
                 }
                 point += if (sign == 45) -power else power;
                 break;
             }
             if (!fraction) { point += 1; }
             if (digits.length == 0 && c == 48) { point -= 1; continue; }
-            // The longest relevant midpoint is 1 - 2^-54. Beyond 54
-            // significant digits only the presence of a nonzero tail matters.
-            if (digits.length < 54) { digits.add(c - 48); }
-            else if (digits.length == 54 && c != 48) { digits.add(1); }
+            if (digits.length < limit) { digits.add(c - 48); }
+            else if (digits.length == limit && c != 48) { digits.add(1); }
             if (c != 48) { significant = digits.length; }
         }
+        while (digits.length > significant) { digits.pop(); }
+        return point;
+    }
+
+    fun decimalIntegerPart(start: Int, end: Int): Int {
+        // The longest midpoint relevant to truncation is 1 - 2^-54.
+        List<Int> digits = [];
+        Int point = this.decimalDigits(start, end, digits, 54);
+        Int significant = digits.length;
         if (significant == 0 || point < 0 || point > 19) { return 0; }
         // The reference requires a magnitude strictly below 9.2e18 after rounding.
         Int whole = 0;
@@ -490,6 +587,22 @@ class Document {
         }
         Int rounded = roundedIntegerPart(whole, digits, point, significant);
         return if (rounded < 9200000000000000000) rounded else 0;
+    }
+
+    fun numberFloat(entry: Int, negative: Bool): Float {
+        Float magnitude = 0.0;
+        if (entry >= INLINE_INTEGER) { magnitude = Float((entry - INLINE_INTEGER) / 2); }
+        else {
+            // A binary64 midpoint is m * 2^k with m < 2^54 and k >= -1075.
+            // (2^54 - 1) * 5^1075 has 768 digits; integer midpoints need at most 309.
+            // No midpoint lies strictly inside a 768-digit prefix interval,
+            // so replacing a nonzero suffix by one extra '1' preserves rounding.
+            List<Int> digits = [];
+            Int start = scalarStart(entry) + (if (negative) 1 else 0);
+            Int point = this.decimalDigits(start, scalarEnd(entry), digits, 768);
+            magnitude = decimalFloat(digits, point);
+        }
+        return if (negative) -magnitude else magnitude;
     }
 
     fun four(at: Int): Int {
@@ -750,9 +863,13 @@ export class Value {
 
     fun float(): Float {
         if (!this.isNumber()) { return 0.0; }
-        // The native runtime also accepts a numeric String through Any.
-        Any number = this.text();
-        return Float(number);
+        when target {
+            native => {
+                Any number = this.text();
+                return Float(number);
+            }
+            _ => { return this.doc.numberFloat(this.doc.nodes[this.node], this.kind == 45); }
+        }
     }
 
     fun int(): Int {

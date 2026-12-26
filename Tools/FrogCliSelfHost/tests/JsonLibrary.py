@@ -7,6 +7,7 @@ from pathlib import Path
 import random
 import re
 import statistics
+import struct
 import subprocess
 import time
 
@@ -83,24 +84,75 @@ fun main() {
     check("embedded", subprocess.check_output([build("embedded", driver)], text=True), expected)
 
 
+def compare_numbers(build, work, frog, targets, name, source, expected):
+    source = standalone(source)
+    check(f"{name} (native)", subprocess.check_output([build(name, source)], text=True), expected)
+    if "jvm" in targets:
+        subprocess.run([frog, "build", "--target", "jvm", "--java-release", "8", "--entry", "main",
+                        f"{name}.flet", "-o", f"{name}.jar"], cwd=work, check=True)
+        command = [os.environ.get("JAVA", "java"), "-jar", f"{name}.jar"]
+        check(f"{name} (jvm)", subprocess.check_output(command, cwd=work, text=True), expected)
+    if "web" in targets:
+        (work / f"{name}_page.flet").write_text(source + "\nmain();\n")
+        subprocess.run([frog, "build", "--target", "web", f"{name}_page.flet", "-o", f"{name}_web"],
+                       cwd=work, check=True)
+        command = ["node", here / "page_values.mjs", f"{name}_web/{name}_page.js"]
+        check(f"{name} (web)", subprocess.check_output(command, cwd=work, text=True), expected)
+
+
 def compare_integers(build, work, frog, targets):
     source = (here / "json_library/integers.flet").read_text()
     expected = subprocess.check_output([build("integer_reference", source)], text=True)
     if not expected:
         raise SystemExit("Empty integer reference output")
-    source = standalone(source)
-    check("integers (native)", subprocess.check_output([build("integers", source)], text=True), expected)
-    if "jvm" in targets:
-        subprocess.run([frog, "build", "--target", "jvm", "--java-release", "8", "--entry", "main",
-                        "integers.flet", "-o", "integers.jar"], cwd=work, check=True)
-        command = [os.environ.get("JAVA", "java"), "-jar", "integers.jar"]
-        check("integers (jvm)", subprocess.check_output(command, cwd=work, text=True), expected)
-    if "web" in targets:
-        (work / "integer_page.flet").write_text(source + "\nmain();\n")
-        subprocess.run([frog, "build", "--target", "web", "integer_page.flet", "-o", "integer_web"],
-                       cwd=work, check=True)
-        command = ["node", here / "page_values.mjs", "integer_web/integer_page.js"]
-        check("integers (web)", subprocess.check_output(command, cwd=work, text=True), expected)
+    compare_numbers(build, work, frog, targets, "integers", source, expected)
+
+
+def binary64(text):
+    bits, = struct.unpack(">Q", struct.pack(">d", float(text)))
+    sign = "-" if bits >> 63 else ""
+    exponent = bits >> 52 & 2047
+    fraction = bits & (2**52 - 1)
+    if exponent == 2047:
+        return sign + "Infinity"
+    if exponent:
+        fraction += 2**52
+    if not fraction:
+        return sign + "0"
+    return f"{sign}{fraction}p{max(1, exponent) - 1075}"
+
+
+def compare_floats(build, work, frog, targets):
+    cases = [
+        "0", "-0", "0.0", "-0.00E+1", "-0e99999999999", "1e99999999999", "-1e-99999999999",
+        "0.1", "3.141592653589793", "1e22", "-1e-22", "1e23", "-0.000123E+00005",
+        "999999999999999e22", "999999999999999e-22", "9007199254740993", "-9007199254740995",
+        "999999999999999999", "-1000000000000000000", "18446744073709551615",
+        "1e-325", "2.4703282292062327e-324", "-2.4703282292062328e-324", "5e-324",
+        "2.2250738585072012e-308", "1.7976931348623157e308", "-1.7976931348623159e308",
+    ]
+    # Form (significand + 1/2) * 2^exponent exactly, then perturb it far
+    # beyond the last digit of the midpoint. Include both parities at each
+    # spacing and the transitions at zero, the first normal and infinity.
+    for exponent in (-1074, -1073, -1024, -54, -53, -52, -1, 0, 1, 53, 511, 971):
+        significands = [2**52, 2**52 + 1, 2**53 - 1]
+        if exponent == -1074:
+            significands += [0, 1, 2**52 - 1]
+        for significand in significands:
+            places = max(0, 1 - exponent)
+            midpoint = ((2 * significand + 1) << max(0, exponent - 1)) * 5**places
+            for offset in (-1, 0, 1):
+                cases.append(f"{midpoint * 10**80 + offset}e-{places + 80}")
+    rng = random.Random(14768)
+    for _ in range(120):
+        width = rng.choice([8, 15, 16, 17, 18, 19, 53, 100, 768, 900])
+        digits = str(rng.randrange(10**(width - 1), 10**width))
+        cases.append(rng.choice(["", "-"]) + digits + "e" + str(rng.randint(-323, 309) - width))
+    source = (here / "json_library/floats.flet").read_text()
+    source = source.replace('["CASES"]', json.dumps(cases + ["null", "true", '"1.5"', "[]", "{}"]))
+    expected = "".join(binary64(text) + "\n" for text in cases)
+    expected += "0\n" * 5 + "4503599627370496p-52\n-4503599627370496p-52\n4503599627370497p-52\n"
+    compare_numbers(build, work, frog, targets, "floats", source, expected)
 
 
 def compare_corpus(build, work):
@@ -199,8 +251,8 @@ def main():
     parser.add_argument("frog", type=Path)
     parser.add_argument("work", type=Path, help="dedicated output directory")
     parser.add_argument("--runtime", type=Path, default=here.parents[2])
-    parser.add_argument("--integer-target", action="append", choices=("web", "jvm"), default=[],
-                        help="also compare integer access on this target (repeatable)")
+    parser.add_argument("--number-target", "--integer-target", action="append", choices=("web", "jvm"), default=[],
+                        help="also compare integer and float access on this target (repeatable)")
     parser.add_argument("--limits", action="store_true", help="include Json.sh's large inputs")
     parser.add_argument("--corpus", action="store_true", help="compare generated texts with the native reader")
     parser.add_argument("--measure", action="store_true", help="time the two compiled readers")
@@ -220,7 +272,8 @@ def main():
         return binary
 
     embedded(build, work, frog, runtime)
-    compare_integers(build, work, frog, args.integer_target)
+    compare_integers(build, work, frog, args.number_target)
+    compare_floats(build, work, frog, args.number_target)
     for case in ["reads", "members", "types"] + (["limits"] if args.limits else []):
         source = fixture(case, "flet", "END")
         expected = fixture(case, "expected", "SAID")

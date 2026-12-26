@@ -1,0 +1,35 @@
+include std.json as json;
+
+// Expose all 53 bits without relying on decimal formatting. Scaling by
+// powers of two is exact, including when a subnormal becomes normal.
+fun binary(value: Float): String {
+    if (value == 0.0 || value + value == value) { return str(value); }
+    Float magnitude = if (value < 0.0) -value else value;
+    Int exponent = 0;
+    while (magnitude >= 9007199254740992.0) {
+        magnitude = magnitude / 4503599627370496.0;
+        exponent += 52;
+    }
+    while (magnitude < 1.0 && exponent >= -1022) {
+        magnitude = magnitude * 4503599627370496.0;
+        exponent -= 52;
+    }
+    while (magnitude < 4503599627370496.0 && exponent > -1074) {
+        magnitude = magnitude * 2.0;
+        exponent -= 1;
+    }
+    String sign = if (value < 0.0) "-" else "";
+    return "${sign}${Int(magnitude)}p${exponent}";
+}
+
+fun main() {
+    for (text in ["CASES"]) {
+        print(binary(json.parse(text).float));
+    }
+    // Cross byte windows before the exponent or the digit breaking a tie.
+    String zeros = "0" * 262144;
+    String tie = "1.00000000000000011102230246251565404236316680908203125";
+    for (text in ["1" + zeros + "e-262144", "-0." + zeros + "1E+262145", tie + zeros + "1"]) {
+        print(binary(json.parse(text).float));
+    }
+}
