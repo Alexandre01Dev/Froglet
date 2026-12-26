@@ -1193,7 +1193,7 @@ export class Lexer {
     /// lexCore for a lexer without markup: the same tokens and diagnostics with far fewer calls. The trivia is skipped
     /// and the first character read once, here, and a newline or a punctuation token gets its text as a literal
     /// instead of a cut of the source. Locals are `var`: a typed declaration checks its value's type at run time.
-    fun lexFast(): SyntaxToken {
+    fun lexFast(words: List<SyntaxToken>? = null): SyntaxToken {
         var codes = this.codes;
         var end = this.limit;
         var at = this.position;
@@ -1268,6 +1268,24 @@ export class Lexer {
                 at += 1;
             }
             this.position = at;
+            if (words != null && at - start <= 64) {
+                var width = at - start;
+                var slot = (c * 43 + width * 19 + codes[at - 1]) % 256;
+                var prior = words[slot];
+                if (prior.text.length == width) {
+                    var from = prior.position;
+                    var i = 0;
+                    while (i < width && codes[from + i] == codes[start + i]) { i += 1; }
+                    if (i == width) { return SyntaxToken(prior.kind, start, prior.text, prior.value); }
+                }
+                var spelling = this.text.substring(start, width);
+                var classification = SyntaxFacts.getKeywordKind(spelling);
+                var made = SyntaxToken(classification, start, spelling);
+                if (classification == SyntaxKind.TrueKeyword) { made.value = true; }
+                else if (classification == SyntaxKind.FalseKeyword) { made.value = false; }
+                words[slot] = made;
+                return made;
+            }
             var word = this.text.substring(start, at - start);
             var kind = SyntaxFacts.getKeywordKind(word);
             if (c == 116 && word == "true") {                                           // 't'
@@ -1481,12 +1499,21 @@ export class Lexer {
         return !this.markup && this.badTokens == 0;
     }
 
+    // The table lives for one lexAll call. No caller can mutate its tokens
+    // while they are consulted. Only the spelling, kind and literal value
+    // are reused; every position gets its own SyntaxToken.
     fun lexAll(): List<SyntaxToken> {
         List<SyntaxToken> tokens = [];
         if (!this.markup) {
+            List<SyntaxToken>? words = null;
+            if (this.limit - this.position >= 4096) {
+                List<SyntaxToken> table = [];
+                table.resize(256, SyntaxToken(SyntaxKind.BadToken, 0, ""));
+                words = table;
+            }
             this.sawEnd = false;
             while (!this.sawEnd) {
-                tokens.add(this.lexFast());
+                tokens.add(this.lexFast(words));
             }
             return tokens;
         }

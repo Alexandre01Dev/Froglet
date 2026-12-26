@@ -135,6 +135,18 @@ export fun checkCompilerTokens(grammar: CompiledGrammar, cases: String) {
     check.compare("empty.flet", "");
     check.compare("lines.flet", "\r\n  \n\t\r \r\n// comment\r\n/*\r\n*/\n   ");
     check.compare("words.flet", "true false null this super record async match __name café \"\" \"\\t\\n\" \"🐸\"");
+    // Same first/last character and length must never suffice for a hit.
+    String words = ("true true tRue true false fasse false café côté café " + "x".repeat(65) + "\n").repeat(50);
+    check.compare("repeated.flet", words);
+    SourceText repeated = SourceText.from(words, "repeated.flet");
+    var batch = Lexer(repeated).lexAll();
+    var single = Lexer(repeated);
+    for (token in batch) {
+        if (!sameToken(token, single.lex())) { throw Error("Parity", "batch and single word differ"); }
+    }
+    batch[0].text = "changed";
+    batch[0].value = false;
+    if (batch[1].text != "true" || batch[1].value != true) { throw Error("Parity", "mutable tokens were shared"); }
     check.compare("numbers.flet", "0 1.0 3px 4% 4%3 4%(2) 1.25s 250ms 1min 45deg 0.5turn 3rad 9223372036854775807");
     check.compare("nested.flet", "print(\"a\${f(\"b\${x}\", { c: 1 })}d\")");
     // The grammar rejects literal overflow. Conversion still diagnoses overflow during unit normalization.
