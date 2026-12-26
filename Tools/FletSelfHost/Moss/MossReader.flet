@@ -27,6 +27,7 @@ export fun readMossGrammar(source: SourceText): MossFile? {
         if (language == null || language.id != "moss" || !language.keepsLayout) { return null; }
         bundled = language;
     }
+    if (language == null) { return null; }
     FlatTree? flat = parseFast(sourceTables(language), source);
     if (flat == null) { return null; }
     LexedDocument document = LexedDocument();
