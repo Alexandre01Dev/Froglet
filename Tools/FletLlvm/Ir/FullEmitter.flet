@@ -825,6 +825,7 @@ class FullWriter {
     var called: Map<Int, Bool> = {};
     var calledDirect: Map<Int, Bool> = {};
     var readsMemoryState: Bool = false;
+    var hasByteList: Bool = false;
     var bodyEnd: Int = 0;
     // Set on each body: -1 for no reuse, -2 for a fixed base, otherwise
     // the parameter whose value determines the cost of the inner loop.
@@ -6363,10 +6364,10 @@ class FullWriter {
         }
     }
 
-    /// The address of element `i` of `c` when `c` is a List of values (not of bytes: known with `whole`) and `i` an Int
+    /// The address of element `i` of `c` when `c` has the expected list layout and `i` is an Int
     /// within its bounds (and, with `ver`, its version that Int, as an iteration checks it); else a jump to `miss`.
     /// The offsets are checked by fletllvm-full-rt.c.
-    fun listElement(c: VEntry, i: VEntry, ver: VEntry?, whole: Bool, miss: String): String {
+    fun listElement(c: VEntry, i: VEntry, ver: VEntry?, whole: Bool, miss: String, bytes: Bool): String {
         String kinds = this.both(this.isKind(c, 5), this.isKind(i, 2));
         if (kinds != "true") {
             String bounds = this.freshLabel("list");
@@ -6394,11 +6395,13 @@ class FullWriter {
         String hit = this.freshLabel("item");
         this.likely(ok, hit, miss);
         this.label(hit);
-        if (!whole && form == 0) {
+        if (bytes) {
+            this.requireBytes(cell, miss);
+        } else if (!whole && form == 0) {
             this.notBytes(cell, miss);
         }
         String items = this.op("load ptr, ptr ${this.at(cell, 24)}${memoryNote(6)}");
-        return this.elementAt(items, at, form);
+        return this.elementAt(items, at, if (bytes) 3 else form);
     }
 
     /// The address of element `i`, an Int, of the List `c`, whose elements are held as its fact says: an index below 0
@@ -6454,6 +6457,16 @@ class FullWriter {
     /// Whether the elements of `c` are found by elementPlace: a List, of values or held as its fact says, by an Int.
     fun surelyHeld(c: VEntry, i: VEntry, whole: Bool): Bool {
         return c.kind % 32 == 5 && i.kind == 2 && (whole || c.type != 0);
+    }
+
+    /// With a quota or a nonempty literal the same site can see tagged values.
+    fun requireBytes(cell: String, miss: String) {
+        String def = this.op("load ptr, ptr ${this.at(cell, 32)}${memoryNote(11)}");
+        String slot = this.op("load i8, ptr ${this.at(def, 8)}${memoryNote(11)}");
+        String refs = this.op("load i8, ptr ${this.at(def, 24)}${memoryNote(11)}");
+        String found = this.freshLabel("bytes");
+        this.likely(this.both(this.op("icmp eq i8 ${slot}, 19"), this.op("icmp eq i8 ${refs}, 0")), found, miss);
+        this.label(found);
     }
 
     /// Goes on when the list `cell` holds values of any kind, to `miss` when it holds bytes, or others in a row.
@@ -6512,8 +6525,10 @@ class FullWriter {
         String slow = this.freshLabel("slow");
         String join = this.freshLabel("join");
         Int form = if (c.kind % 32 == 5) c.type else 0;
-        String place = this.listElement(c, i, ver, flag == 1, slow);
-        VEntry quick = this.elementFrom(place, form, kind, stays);
+        Bool bytes = flag == 2 && kind == 2;
+        String place = this.listElement(c, i, ver, flag == 1, slow, bytes);
+        VEntry quick = if (bytes) this.intEntry(this.op("zext i8 ${this.op("load i8, ptr ${place}${memoryNote(7)}")} to i64"))
+            else this.elementFrom(place, form, kind, stays);
         String quickEnd = this.block;
         this.line("br label %${join}");
         List<String> hot = this.aside(slow);
@@ -6564,11 +6579,12 @@ class FullWriter {
         String slow = this.freshLabel("slow");
         String join = this.freshLabel("join");
         Int form = if (c.kind % 32 == 5) c.type else 0;
-        String p = this.listElement(c, i, null, flag == 1, slow);
+        Bool bytes = flag == 2 && v.kind == 2;
+        String p = this.listElement(c, i, null, flag == 1, slow, bytes);
         if (!unwatched) {
             this.moveVersion(this.cell(c));
         }
-        this.replaceElement(p, form, if (flag == 1) place else 47, v);
+        this.replaceElement(p, if (bytes) 3 else form, if (flag == 1) place else 47, v);
         this.line("br label %${join}");
         List<String> hot = this.aside(slow);
         VEntry whole = if (v.parts == null) v else this.boxed(v);
@@ -7247,7 +7263,10 @@ class FullWriter {
             this.label(check);
         }
         String cell = this.cell(receiver);
-        if (this.flagAt(ip) != 1) {
+        Bool bytes = this.flagAt(ip) == 2 && a.kind == 2;
+        if (bytes) {
+            this.requireBytes(cell, slow);
+        } else if (this.flagAt(ip) != 1) {
             this.notBytes(cell, slow);
         }
         String countAt = this.at(cell, 8);
@@ -7257,11 +7276,11 @@ class FullWriter {
         this.likely(this.op("icmp slt i64 ${count}, ${capacity}"), hit, slow);
         this.label(hit);
         String items = this.op("load ptr, ptr ${this.at(cell, 24)}${memoryNote(6)}");
-        String place = this.op("getelementptr inbounds %FrogletValue, ptr ${items}, i64 ${count}");
+        String place = this.elementAt(items, count, if (bytes) 3 else 0);
         if (a.state != 5) {
             this.retain(a.kind, a.bits, a.tag);
         }
-        this.toMemory(a, place, this.at(place, 8), memoryNote(7));
+        this.elementTo(place, if (bytes) 3 else 0, a);
         String next = this.op("add i64 ${count}, 1");
         this.line("store i64 ${next}, ptr ${countAt}${memoryNote(5)}");
         this.moveVersionAfterAdd(cell, next);
@@ -8642,6 +8661,26 @@ class FullWriter {
         return limit.intValue;
     }
 
+    /// A zero-capacity list has no inline elements. Install the equivalent of
+    /// fletllvm_u8_list_def before publishing it. The original allocation opens
+    /// the world, so even the first list observes quotas and injected failures.
+    fun useBytes(bits: String) {
+        if (!this.hasByteList) {
+            this.hasByteList = true;
+            this.readsMemoryState = true;
+            this.extraGlobals.add("@fl.bytes.name = private constant [12 x i8] c\"List<UInt8>\\00\"");
+            this.extraGlobals.add("@fl.bytes.def = private constant { ptr, i8, i16, ptr, i8, i8, i32 } { ptr @fl.bytes.name, i8 19, i16 1, ptr null, i8 0, i8 0, i32 0 }, align 8");
+        }
+        String compact = this.freshLabel("compact");
+        String ready = this.freshLabel("ready");
+        this.unlikely(this.needsAllocations(), ready, compact);
+        this.label(compact);
+        String cell = this.op("inttoptr i64 ${bits} to ptr");
+        this.line("store ptr @fl.bytes.def, ptr ${this.at(cell, 32)}${memoryNote(11)}");
+        this.line("br label %${ready}");
+        this.label(ready);
+    }
+
     /// CreateList: a new list with room for the `count` values on top, which go into it as its fact says it holds them.
     fun makeList(ip: Int, count: Int, kind: Int) {
         Int form = if (kind % 64 == 5) kind / 64 else 0;
@@ -8650,7 +8689,7 @@ class FullWriter {
             return;
         }
         // One that is never part of a cycle: 1 in Kinds.flags.
-        Bool apart = this.flagAt(ip) == 1;
+        Bool apart = this.flagAt(ip) == 1 || this.flagAt(ip) == 3;
         String known = if (form == 0) (if (apart) "-1" else "0") else if (byAddress(form) && apart) "${-form}" else this.formOf(form);
         for (k in 0..count) {
             // What is held by its parts goes into a cell before the list is there.
@@ -8659,6 +8698,7 @@ class FullWriter {
         Int room = if (count == 0 && form > 0 && form < 64 && !meetsOthers(this.module)) this.initialListRoom(ip) else count;
         String bits = this.op("call i64 @fletllvm_new_list(ptr %mod, i32 ${known}, i64 ${room}, ptr %status)");
         this.checkStatus(false);
+        if (this.flagAt(ip) == 3 && form == 0 && count == 0) { this.useBytes(bits); }
         if (count == 0 && room > 0) {
             String empty = this.op("inttoptr i64 ${bits} to ptr");
             this.line("store i64 0, ptr ${this.at(empty, 8)}${memoryNote(5)}");
@@ -10928,7 +10968,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 27 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 28 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");
@@ -11143,6 +11183,7 @@ export class FullUnits {
             tellOthers(module, u);
             u.add("");
             emitRuntimeDecls(u);
+            if (w0.readsMemoryState) { memoryStateDeclarations(u); }
             programMainDeclarations(module, this.entryFuncName, u);
             Map<Int, Bool> none = {};
             calledDeclarations(w0, none, u);
