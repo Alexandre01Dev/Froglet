@@ -7,6 +7,7 @@ tokens {
 }
 rules {
     MossPageRule = selectors:MossSelector % (MossGap "," MossLines) MossGap body:MossPageRuleBlock
-    MossSelector = "*" / (":" MossGap ":" MossGap)? name:MOSS_NAME
+    // A single-colon state is a member of the rule, never its selector.
+    MossSelector named "a tag, '*' or '::' followed by a name" = "*" / !(":" MOSS_NAME) (":" MossGap ":" MossGap)? name:MOSS_NAME
     MossPageRuleBlock = "{" ^ MossLayout (members:MossPageRuleMember MossLayout)* "}"
 }

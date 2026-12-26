@@ -80,3 +80,10 @@ style x {
     d: f(-1, -2) / -3 - -4
     e: 1 * -2 /**/ - name
 }
+==== unit boundaries
+style x {
+    a: 2px3em 2px_ink 2px.5em 2px-name
+    b: .5%more 1%px 2%3px
+    c: -.5turn -3.25s .1ms 4s/**/ec
+    d: 3 pxmore 3/**/pxmore 3_extra
+}

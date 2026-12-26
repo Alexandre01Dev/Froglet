@@ -12,6 +12,7 @@ import Workbench.Catalog.{localGrammar, GrammarFile};
 import Workbench.CompiledGrammar.{CompiledGrammar};
 import Workbench.Declaration.{LanguageDeclaration};
 import Workbench.Engine.{lowerDocument};
+import Workbench.FastLexer.{FastTokens, lexFast};
 import Workbench.FlatTree.{FlatTree, parseFast};
 import Workbench.LoweredDocument.{LoweredDocument};
 import Workbench.TextTools.{splitAt};
@@ -34,6 +35,17 @@ fun grammar(folder: String, name: String): LanguageDeclaration {
 }
 
 fun place(span: TextSpan): String { return "${span.start}+${span.length}"; }
+
+// Compare before parsing colours contextual words, even when a token makes the grammar refuse the sheet.
+fun checkLexing(grammar: CompiledGrammar, source: SourceText, fast: FastTokens?) {
+    List<WorkbenchDiagnostic> errors = [];
+    LexedDocument lexed = WorkbenchLexer.lexDocument(grammar.language, source, errors);
+    if ((fast == null) != (errors.length > 0)) { throw Error("Fast", "lexers disagree"); }
+    if (fast != null) {
+        String difference = compareTokens(grammar, source, lexed, fast);
+        if (difference != "") { throw Error("Fast", difference); }
+    }
+}
 
 fun checkText(document: LoweredDocument) {
     if (document.froglet != document.source.toString()) { throw Error("Text", "lowered text differs"); }
@@ -75,6 +87,7 @@ class Proof {
             if (expected == "=" || document.diagnostics.length == 0 || fast != null) {
                 throw Error("Refusal", "Moss: " + diagnostic + "; workbench errors: ${document.diagnostics.length}, fast accepted: ${fast != null}");
             }
+            checkLexing(this.fast, source, lexFast(this.fast, source));
             WorkbenchDiagnostic other = document.diagnostics[0];
             if (other.code != "FLW1001" && other.code != "FLW1002") { throw Error(other.code, other.message); }
             String actual = first.code;
@@ -97,11 +110,8 @@ class Proof {
         Int count = compare.lexing();
         compare.file(root, file);
         if (fast == null) { throw Error("Fast", "compiled grammar deferred"); }
-        // Contextual words are coloured during parsing. Compare token types before that step.
-        List<WorkbenchDiagnostic> errors = [];
-        LexedDocument lexed = WorkbenchLexer.lexDocument(this.language, source, errors);
-        String difference = compareTokens(this.fast, source, lexed, fast.tokens);
-        if (difference == "") { difference = compareTree(root, document.tokens, fast); }
+        checkLexing(this.fast, source, fast.tokens);
+        String difference = compareTree(root, document.tokens, fast);
         if (difference != "") { throw Error("Fast", difference); }
         if (example) {
             for (node in nodesOf(root)) { this.seen.add(node.rule); }
@@ -152,17 +162,40 @@ fun editor(language: LanguageDeclaration) {
     throw Error("Editor", "missing 'when' in a style");
 }
 
-// The grammar checks the spelling of a number. The Moss scanner also converts it to a finite Float.
-fun numericRange(proof: Proof) {
-    SourceText source = SourceText.from("style x { width: " + "9".repeat(310) + "px }", "overflow.moss");
+// LF1006 covers the sign and unit too. Both grammars check spelling only.
+fun overflow(proof: Proof, literal: String) {
+    String prefix = "style x { width: ";
+    SourceText source = SourceText.from(prefix + literal + " }", "overflow.moss");
     MossDiagnosticBag problems = MossDiagnosticBag();
     mossParse(source, problems);
     LoweredDocument document = lowerDocument(proof.language, source);
-    if (problems.count() == 0 || problems.items[0].code != "LF1006" || !document.isClean() || parseFast(proof.fast, source) == null) {
-        throw Error("Range", "recheck the known difference on a number too large for a Float");
+    FlatTree? fast = parseFast(proof.fast, source);
+    if (problems.count() != 1 || problems.items[0].code != "LF1006" || !document.isClean() || fast == null) {
+        throw Error("Range", "expected LF1006 from Moss alone for " + literal);
     }
+    TextSpan span = problems.items[0].span;
+    if (span.start != prefix.length || span.length != literal.length) {
+        throw Error("Range", "LF1006 at " + place(span) + " for " + literal);
+    }
+    checkLexing(proof.fast, source, fast.tokens);
+    String difference = compareTree(document.root as CstNode, document.tokens, fast);
+    if (difference != "") { throw Error("Fast", difference); }
     checkText(document);
-    print("known difference: LF1006 on a 310-digit number, both grammars accept its spelling");
+}
+
+fun numericRange(proof: Proof) {
+    // At 17 significant digits these round to the largest finite Float and to infinity.
+    String finite = "17976931348623158" + "0".repeat(292);
+    String large = "17976931348623159" + "0".repeat(292);
+    proof.run("finite.moss", "style x { width: " + finite + " -" + finite + "px }", "=");
+    proof.run("leading-zeros.moss", "style x { width: " + "0".repeat(310) + "1.5% }", "=");
+    // Either side of the rounding threshold between zero and the smallest subnormal.
+    String tiny = "." + "0".repeat(323);
+    proof.run("tiny.moss", "style x { width: " + tiny + "2 -" + tiny + "3em }", "=");
+    overflow(proof, large);
+    overflow(proof, "-" + large + ".0%");
+    overflow(proof, "9".repeat(310) + "px");
+    print("known difference: both grammars accept the spelling of all three LF1006 overflows");
 }
 
 fun palette() {
@@ -184,6 +217,7 @@ fun main(): Int {
     proof.cases(cases, "accepted.cases");
     proof.run("empty.moss", "", "=", true);
     proof.run("crlf.moss", "\t// 🌱\r\n \t\r\nstyle a {\r\n\tlabel: \"café\"\r\n}\t", "=", true);
+    numericRange(proof);
     for (rule in language.rules) {
         if (!proof.seen.contains(rule)) { print("FAIL no accepted case for " + rule); proof.failures += 1; }
     }
@@ -200,7 +234,6 @@ fun main(): Int {
     print("corpus: ${files} files, ${proof.accepted - accepted} accepted, ${proof.refused - refused} refused");
     print("Moss and both grammar engines: ${proof.tokens} tokens, ${proof.nodes} nodes, ${proof.failures} failures");
     if (proof.failures != 0 || files == 0 || accepted == 0 || refused == 0) { return 1; }
-    numericRange(proof);
     editor(language);
     palette();
     return 0;
