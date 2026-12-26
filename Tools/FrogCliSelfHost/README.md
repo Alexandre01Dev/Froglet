@@ -147,14 +147,23 @@ In `frog examples check`, a folder example can import local Froglet modules
 such as `pond/weather.flet` from `main.flet`. Each directory name must be a
 lowercase module identifier. The runner checks each new directory and nested
 file before opening it and rejects links and pipes there. In addition to
-`.flet` sources, a disk example can include `.fletx`, `.moss`, `.css` and
-`.html` files with simple identifier names. For a compile-only example with
+`.flet` sources, a disk example can include `.fletx`, `.moss`, `.css`, `.html`,
+`.dew`, `.csv` and `.toml` files with simple identifier names. `Cargo.toml`
+and `pyproject.toml` are excluded. For a compile-only example with
 `expectExit: 1`, if `main.flet` succeeds, the runner checks `main.fletx`
 when present on a separate Web host. This never launches the page.
 Keep the directory unchanged during the check. A nested `project.pad`
 does not grant permissions. Up to 32 module directories and eight directory
 levels are allowed. The usual 16-file and text limits apply to the entire
 example. Inline `coderun-examples/1` file maps still use simple filenames.
+
+A literal `project.pad` can select an existing source directory or direct local
+packages pinned by `frog.lock`. The package names, versions, paths and source
+directories must match the checked files. The runner never installs packages.
+A standalone project may select an edition, platforms, `include std`, restrictions
+and a literal `startup = "main.flet"`. Unsupported project metadata stays outside
+the temporary folder. No computed settings, permission grants or extensions are
+copied. Project files share the source file count and size limits.
 
 Choose a trusted starting directory. Discovery skips linked subdirectories.
 The runner checks `example.json`, `expected.txt` and `stdin.txt` before

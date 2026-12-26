@@ -1,24 +1,48 @@
 // Only literal project metadata for modules already in a disk example.
 import Diagnostics.DiagnosticBag.{DiagnosticBag};
 import ProjectSystem.FletDependencyLock.{FletDependencyLock, FletDependencyLockResult, FletLockedLibrary, LockJson};
-import ProjectSystem.FletManifestSyntax.{FletManifestSyntax, FletManifestDocument, FletManifestEntrySyntax, FletManifestValue};
+import ProjectSystem.FletManifestSyntax.{FletManifestSyntax, FletManifestDocument, FletManifestEntrySyntax, FletManifestValue, FletManifestValueKind};
 import ProjectSystem.FletProjectManifest.{FletProjectManifest, FletPackageMetadata, FletProjectDependency};
 import ProjectSystem.FletProjectManifestLoader.{FletProjectManifestLoader, FletProjectManifestResult};
 import Text.SourceText.{SourceText};
 
-fun plainProject(text: String, path: String): FletProjectManifest? {
+// A flat project can constrain its own compilation even without any imports.
+// Check the syntax independently of semantic validity so a bad edition or an
+// unsupported platform still gets the compiler's ordinary diagnostic.
+fun localSettings(entries: List<FletManifestEntrySyntax>): Bool {
+    for (entry in entries) {
+        if (entry.expressionStart != null || entry.isBlock()) { return false; }
+        String key = entry.key.text;
+        if (key == "include") {
+            if (!entry.isStatement() || entry.arguments.length != 1 || entry.arguments[0].kind != FletManifestValueKind.Name ||
+                    entry.arguments[0].text != "std") { return false; }
+        } else if (key == "startup") {
+            FletManifestValue? value = entry.value;
+            if (value == null || value.kind != FletManifestValueKind.String || value.text != "main.flet") { return false; }
+        } else if (!["version", "froglet", "edition", "platforms", "forbid", "syntax.deny"].contains(key)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+fun projectSyntax(text: String, path: String): FletManifestDocument? {
     SourceText source = SourceText.from(text, path);
     if (!FletManifestSyntax.isBlock(source)) { return null; }
     DiagnosticBag problems = DiagnosticBag();
     FletManifestDocument? block = FletManifestSyntax.parse(source, problems);
     if (block == null || block.isPack || problems.count() != 0) { return null; }
+    return block;
+}
+
+fun plainProject(text: String, path: String, block: FletManifestDocument): FletProjectManifest? {
     // The compiler will read this exact text again. A binding can read an input
     // even when nothing else in the manifest refers to it.
     for (entry in block.entries) {
         if (entry.expressionStart != null ||
                 !["version", "froglet", "include", "sources", "dependencies", "api"].contains(entry.key.text)) { return null; }
     }
-    FletProjectManifest? project = FletProjectManifestLoader.parse(source, false, false).manifest;
+    FletProjectManifest? project = FletProjectManifestLoader.parse(SourceText.from(text, path), false, false).manifest;
     if (project == null || project.package.foreign.length != 0) { return null; }
     for (name in project.autoIncludes) {
         if (name != "std") { return null; }
@@ -49,7 +73,10 @@ export fun exampleProject(names: List<String>, texts: List<String>, read: fun(St
     }
     String? pad = take("project.pad");
     if (pad == null) { return null; }
-    FletProjectManifest? project = plainProject(pad, "project.pad");
+    FletManifestDocument? block = projectSyntax(pad, "project.pad");
+    if (block == null) { return null; }
+    if (localSettings(block.entries)) { return files; }
+    FletProjectManifest? project = plainProject(pad, "project.pad", block);
     if (project == null) { return null; }
     String? sources = project.sourcesFolder;
     if (sources != null && !hasFolder(sources)) { return null; }
@@ -73,7 +100,9 @@ export fun exampleProject(names: List<String>, texts: List<String>, read: fun(St
         String path = folder + "/project.pad";
         String? text = take(path);
         if (text == null) { return null; }
-        FletProjectManifest? child = plainProject(text, path);
+        FletManifestDocument? innerBlock = projectSyntax(text, path);
+        if (innerBlock == null) { return null; }
+        FletProjectManifest? child = plainProject(text, path, innerBlock);
         if (child == null || child.package.dependencies.length != 0 || child.package.name != package.name ||
                 child.package.version != package.version) { return null; }
         String? inner = child.sourcesFolder;

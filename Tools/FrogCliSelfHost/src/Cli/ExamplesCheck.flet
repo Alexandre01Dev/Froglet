@@ -37,6 +37,7 @@ class RunExample {
     var names: List<String> = [];
     var moduleFolders: Int = 0;
     var onDisk: Bool = false;
+    var hasProject: Bool = false;
     var texts: List<String> = [];
     var stdin: String? = null;
     var capabilities: List<String> = [];
@@ -411,6 +412,7 @@ fun exampleInFolder(folder: String, id: String): RunExample {
     example.id = id;
     example.origin = folder;
     List<String> names = sortedNames(folder);
+    example.hasProject = names.contains("project.pad");
     Bool checked = checkedLeaves(folder, names);
     String? description = exampleMetadata(example, names, "example.json", checked);
     example.expected = exampleMetadata(example, names, "expected.txt", checked);
@@ -588,6 +590,7 @@ fun comparable(text: String): String {
 
 /// What a run gave: 0, 1 (does not compile) or 2 (an error while running, its budget spent included).
 class ExampleRun {
+    var preparationFailed: Bool = false;
     var exitCode: Int = 0;
     var printed: String = "";
     var cut: Bool = false;
@@ -598,13 +601,13 @@ class ExampleRun {
     var firstMessage: String = "(no diagnostic)";
 }
 
-fun writtenExample(example: RunExample, folder: String) {
-    createFolder(folder);
+fun writtenExample(example: RunExample, folder: String): Bool {
+    if (!createFolder(folder)) { return false; }
     for (i in 0..example.names.length) {
         String path = combine(folder, example.names[i]);
-        createFolder(getDirectoryName(path) ?? folder);
-        writeAllText(path, example.texts[i]);
+        if (!createFolder(getDirectoryName(path) ?? folder) || !writeAllText(path, example.texts[i])) { return false; }
     }
+    return true;
 }
 
 /// An expected compiler report starts with a diagnostic header. Other expectations still describe stdout alone.
@@ -676,25 +679,30 @@ fun recordRuntimeFailure(example: RunExample, folder: String, run: ExampleRun, e
     run.said += report;
 }
 
-fun writeExampleProject(example: RunExample, folder: String) {
-    if (!example.onDisk || example.moduleFolders == 0) { return; }
+fun writeExampleProject(example: RunExample, folder: String): Bool {
+    if (!example.onDisk || !example.hasProject) { return true; }
     Map<String, String>? files = exampleProject(example.names, example.texts, fun(name: String): String? {
         String full = combine(example.origin, name);
-        if (!fileExists(full) || checkedChild(example.origin, full) != 1) { return null; }
+        if (checkedChild(example.origin, full) != 1) { return null; }
         return unixText(full);
     });
-    if (files == null) { return; }
+    if (files == null) { return true; }
     // Activate the project only after its whole lock and all child manifests.
     for (name in files) {
-        if (name != "project.pad" && !writeAllText(combine(folder, name), files[name])) { return; }
+        if (name != "project.pad" && !writeAllText(combine(folder, name), files[name])) { return false; }
     }
-    writeAllText(combine(folder, "project.pad"), files["project.pad"]);
+    return writeAllText(combine(folder, "project.pad"), files["project.pad"]);
 }
 
 fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool): ExampleRun {
     ExampleRun run = ExampleRun();
-    writtenExample(example, folder);
-    writeExampleProject(example, folder);
+    if (!writtenExample(example, folder) || !writeExampleProject(example, folder)) {
+        run.preparationFailed = true;
+        run.exitCode = 1;
+        run.firstMessage = "Cannot prepare the example's files.";
+        run.said = run.firstMessage + "\n";
+        return run;
+    }
     DebugBuild build = buildForDebugging(combine(folder, "main.flet"), onlyCompile);
     // A documented rejection can be in the companion page, which is not an
     // import of the console program. Never run the page or suppress an earlier error.
@@ -746,6 +754,7 @@ fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool): Exampl
 }
 
 fun mismatchOf(example: RunExample, run: ExampleRun): String? {
+    if (run.preparationFailed) { return run.firstMessage; }
     for (code in example.codes) {
         if (!run.codes.contains(code)) { return "it should report ${code}, and reported ${if (run.codes.length == 0) "none" else run.codes.join(", ")}"; }
     }
@@ -815,8 +824,9 @@ fun withoutDurations(text: String): String {
 fun commandOutcome(example: RunExample, folder: String): ExampleOutcome {
     String? own = frogFolder();
     if (own == null || isWindowsHost()) { return ExampleOutcome(example, "frog", "skipped", "this frog cannot start itself here"); }
-    writtenExample(example, folder);
-    writeAllText(folder + ".in", example.stdin ?? "");
+    if (!writtenExample(example, folder) || !writeAllText(folder + ".in", example.stdin ?? "")) {
+        return ExampleOutcome(example, "frog", "failed", "Cannot prepare the command's files.");
+    }
     List<String> line = ["-c", "cd \"\$0\" && NO_COLOR=1 \"\$@\" < \"\$0.in\" > \"\$0.out\" 2>&1", folder, combine(own as String, "frog")];
     for (word in example.command) { line.add(word); }
     Int code = runTool("sh", line);

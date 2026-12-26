@@ -23,6 +23,29 @@ def case(name, files, error=None):
     return root
 
 
+simple = {"main.flet": 'print("answer");\n'}
+case("explicit-std", {**simple, "project.pad": 'project pond { include std; startup = "main.flet" }'})
+case("no-std", {**simple, "project.pad": 'project pond { version = "1.0.0"; startup = "main.flet" }'}, "FLET1204")
+case("no-grant", {"main.flet": 'include std.fs as fs;\nprint(fs.exists("missing"));\n',
+                  "project.pad": "project pond { include std }"}, "FLET4202")
+case("unknown-edition", {**simple, "project.pad": 'project pond { include std; edition = 2030 }'}, "FLET1509")
+case("script-after-project", simple)
+for label, setting in (
+    ("binding", 'import ".env" using interop.env as env'),
+    ("computed", 'startup = if (true) "main.flet" else "other.flet"'),
+    ("path", 'startup = "../main.flet"'),
+    ("grants", 'capability fs "private"'),
+    ("loader", 'extensions = ["external.json"]'),
+):
+    # Unsupported metadata stays outside the scratch project. In particular
+    # it cannot remove the script's implicit std or trigger an external read.
+    case("flat-" + label, {**simple, "project.pad": "project demo { " + setting + " }"})
+if os.name == "posix":
+    root = case("flat-pipe", simple)
+    os.mkfifo(root / "project.pad")
+    root = case("flat-link", simple)
+    (root / "project.pad").symlink_to(work / "no-std/project.pad")
+
 source = {
     "main.flet": "import tools.answer;\nprint(answer());\n",
     "project.pad": 'project demo { include std; sources = "code/src" }\n',
@@ -85,4 +108,25 @@ for root, row, error in zip(paths, rows, expected):
         assert not row["result"]["stdout"], row
     assert not (root / ".frog").exists()
 assert not (work / "unlocked/frog.lock").exists()
+if os.name == "posix":
+    # A failure to write a source file must not satisfy an expected compiler
+    # rejection. The size limit applies only to the child; its output is piped.
+    import resource
+    import signal
+    def limit_child():
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (1, 1))
+    for mode in ("vm", "command"):
+        root = work / ("write-" + mode)
+        root.mkdir()
+        (root / "main.flet").write_text("print(unknown);\n")
+        metadata = {"expectExit": 1}
+        if mode == "command":
+            metadata["command"] = "check main.flet"
+        (root / "example.json").write_text(json.dumps(metadata))
+        p = subprocess.run([frog, "examples", "check", root, "--json"], capture_output=True,
+                           text=True, timeout=30, preexec_fn=limit_child)
+        assert p.returncode == 1, p
+        row, = json.loads(p.stdout)["examples"]
+        assert row["status"] == "failed" and "Cannot prepare" in row["detail"], row
 print("ok   example source roots, package API and capability checks, rejected metadata and file limits")
