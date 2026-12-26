@@ -3337,7 +3337,7 @@ The `fory` and `codec` modules (`Froglet.Fory`, an optional host assembly, not p
 
 ## 15. Source Modules and Classes
 
-Froglet source files form a compile-time module graph rooted at the entry file. An import names one symbol:
+Froglet source files form a compile-time module graph rooted at the entry file. An import can select one symbol, a group or all exports:
 
 ```flet
 import game.math.isOdd;
@@ -3346,13 +3346,13 @@ import game.math.*;
 import core.createSprite;
 ```
 
-A source-level include selects every public function and event from one source or native module. An optional alias
-keeps those declarations in a compile-time namespace instead of adding them globally:
+`import module as alias` takes the entire path as a source or native module. Its exports are available through the
+alias only. The alias is local to the importing file and must be distinct from its other module-scope names.
 
 ```flet
-include game.math as math;
-include combat.events as combat;
-include std as standard;
+import game.math as math;
+import combat.events as combat;
+import std as standard;
 
 Int result = math.add(20, 22);
 on combat.damaged(amount) {
@@ -3360,7 +3360,12 @@ on combat.damaged(amount) {
 }
 ```
 
-The final path segment is the local symbol name. For a source import, the preceding segments map to a `.flet` file
+Edition 2026 also accepts `include game.math as math;`. `frog migrate` converts that spelling to `import game.math as math;`.
+`include game.math;` brings exports into scope directly. A file path still uses `include "game/math.flet" as math;`.
+An explicit reader goes before the alias (`import physics using interop.c as p;`), a syntax choice after it.
+Neither a group nor a wildcard can take a module alias.
+
+For a single-symbol import without `as`, the final path segment is the local symbol name. For a source import, the preceding segments map to a `.flet` file
 relative to the entry directory. `game.math.isOdd` therefore loads `game/math.flet`. For a native import, the whole
 path resolves against a C# module registration such as `core.createSprite`.
 

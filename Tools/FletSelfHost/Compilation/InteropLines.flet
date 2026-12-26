@@ -1,21 +1,32 @@
 // Where a file announces that it imports files of another language (`using interop.c;`, SourceModuleGraph.checkAnnounced): what frog fix
 // and the editor write for one that does not.
 import Syntax.SyntaxTree.{SyntaxTree};
+import Lexing.Lexer.{Lexer};
+import Syntax.SyntaxKind.{SyntaxKind};
+import Syntax.SyntaxToken.{SyntaxToken};
 import Syntax.SyntaxNodes.{CompilationUnitSyntax, InteropDirectiveSyntax, StatementSyntax};
 import Text.SourceText.{SourceText};
 import Text.TextPosition.{TextPosition};
 import Text.TextSpan.{TextSpan};
 
-/// How the import or include `written` announces `language` by itself, as a message shows it: `include calc using interop.c as c;`.
+/// How the import or include `written` announces `language` by itself, as a message shows it: `import calc using interop.c as c;`.
 export fun announcedAlone(written: String, language: String): String {
     String said = " using interop.${language}";
     String bare = if (written.endsWith(";")) written.substring(0, written.length - 1) else written;
     if (bare.contains("\n")) {
         return "`} using interop.${language};`";
     }
-    // The name of an include, and the syntax that an import turns on, come after it.
-    Int at = if (bare.startsWith("include ")) bare.indexOf(" as ") else bare.indexOf(" with syntax");
-    return if (at < 0) "`${bare}${said};`" else "`${bare.substring(0, at)}${said}${bare.substring(at)};`";
+    // A quoted path or comment may itself contain ` as `. Insert after the last token of the path or selection.
+    List<SyntaxToken> tokens = Lexer(SourceText.from(bare)).lexAll();
+    for (i in 1..tokens.length) {
+        SyntaxToken token = tokens[i];
+        if (token.kind == SyntaxKind.AsKeyword || ((token.text == "with" || token.text == "without") &&
+            i + 1 < tokens.length && tokens[i + 1].text == "syntax")) {
+            Int at = tokens[i - 1].span().end();
+            return "`${bare.substring(0, at)}${said}${bare.substring(at)};`";
+        }
+    }
+    return "`${bare}${said};`";
 }
 
 /// A line of a file, from 1, and the two lines that take its place.

@@ -19,6 +19,9 @@ print(1);; print(2)
 ;
 ==== imports
 import geometry
+import geometry as geo
+import geometry.shapes as shapes without syntax
+import physics using interop.c as sim with syntax
 import geometry.shapes
 import geometry.*
 import geometry.{Circle}

@@ -182,6 +182,7 @@ export fun checkCompilerNodes(grammar: CompiledGrammar, folder: String) {
         "abstract class Child extends Parent: Named { private readonly var x: Int; init(x: Int) { this.x = x }; override fun name() { return this.x } }",
         "struct Pair { static const name = \"pair\"; Int a; init empty() {} }",
         "import shapes.{\n Circle,\n Square,\n}\nimport a.b.*\ninclude std.math as math\nexclude std.text\nuse app.syntax",
+        "import shapes as geo; import std.math as math\nimport lib.calc using interop.c as calc without syntax",
         "include \"colors.csv\" using std.csv as colors\nimport math.{sum} using interop.c with syntax\ninclude lib without syntax",
         "defer file.close()\ntry { f() } catch (e: Error) { throw e } catch (next) { throw } finally { cleanup() }",
         "var result = if (on != null) on else sharedPool", "enum Switch { on, off }\nvar s = .on",

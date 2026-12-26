@@ -1,6 +1,4 @@
 == import shop as s
-  - import shop as s
-  + include shop as s;
 OK line.flet
 == import "shop.py" as s
   - import "shop.py" as s
@@ -20,7 +18,7 @@ OK line.flet
 OK line.flet
 == import * as shop from './shop'
   - import * as shop from './shop'
-  + include shop as shop;
+  + import shop as shop;
 OK line.flet
 == import python math as m
   - import python math as m
@@ -45,7 +43,7 @@ OK line.flet
   --> <dir>/line.flet:4:10
   = help: A crate is named by its language, and used behind a name: `import rust "regex" as regex`, then `regex.Regex`. `frog add rust regex` adds it.
 == import numpy as np
-  --> <dir>/line.flet:4:14
+  --> <dir>/line.flet:4:1
   = help: No file named numpy is beside this one. A module of another language is named by it: `import python "numpy" as np`.
 == #include <sqlite3.h>
   --> <dir>/line.flet:4:1
@@ -53,14 +51,14 @@ OK line.flet
   = write: import c "sqlite3.h" as sqlite3
 fixed <dir>/alone.flet:1 FLET1301 syntax hint.FLET1301.import-takes-the-names-you-list
   - import shop
-  + include shop as shop
+  + import shop as shop
 fixed <dir>/alone.flet:2 FLET1301 syntax hint.FLET1301.import-takes-the-names-you-list
   - import legs
   + import legs.{hop}
 fixed <dir>/alone.flet:1 FLET1399 syntax hint.FLET1399
-  - include shop as shop
+  - import shop as shop
   + using interop.c;
-  + include shop as shop
+  + import shop as shop
 fixed <dir>/alone.flet:1 FLET1399 syntax hint.FLET1399
   - using interop.c;
   + using interop.c;
@@ -69,7 +67,7 @@ fixed 4 in 1 file
 OK alone.flet
 using interop.c;
 using interop.python;
-include shop as shop
+import shop as shop
 import legs.{hop}
 
 print(shop.price("fly"), hop(2));

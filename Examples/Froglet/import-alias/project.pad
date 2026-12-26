@@ -1,0 +1,4 @@
+project import_alias {
+    include std
+    edition = 2026
+}

@@ -50,6 +50,23 @@ test("include imports exported source symbols globally and exposes qualified ali
   assert.equal(index.diagnostics.some((entry) => entry.code === "FLET1262"), false);
 });
 
+test("import as binds the full module and leaves grouped and single imports alone", () => {
+  const root = path.resolve("/virtual/import-alias");
+  const mainPath = path.join(root, "main.flet");
+  const index = createModuleIndex([
+    { path: mainPath, source: "import game.math as calc;\nimport game.math.{add};\nimport game.math.subtract;\n" },
+    { path: path.join(root, "game/math.flet"), source: "export fun add() { }\nexport fun subtract() { }\nexport fun twice() { }" }
+  ], root);
+  const main = index.modules[0];
+  assert.equal(main.includeAliases.get("calc"), "game.math");
+  assert.equal(main.imports.length, 2);
+  assert.ok(getIncludedSymbols(index, mainPath).aliases.some(entry => entry.qualifiedName === "calc.twice"));
+  assert.equal(getImportedSymbols(index, mainPath).has("twice"), false);
+  assert.deepEqual(index.diagnostics, []);
+  const file = parseModule("import calc using interop.c as c;\nimport lib as l without syntax;", mainPath, root);
+  assert.deepEqual([...file.includeAliases], [["c", "calc"], ["l", "lib"]]);
+});
+
 test("include aliases and direct include names report FLET1308 conflicts", () => {
   const root = path.resolve("/virtual/include-alias-conflicts");
   const mainPath = path.join(root, "main.flet");

@@ -233,6 +233,7 @@ export class UseDeclarationSyntax extends StatementSyntax {
 }
 
 export class IncludeDeclarationSyntax extends StatementSyntax {
+    /// The original `include` or `import` token. Both spellings bind a module under its alias.
     var includeKeyword: SyntaxToken;
     /// The dotted module name segments; empty for the string-path form.
     var pathSegments: List<SyntaxToken>;

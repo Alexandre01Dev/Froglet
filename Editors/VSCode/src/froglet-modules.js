@@ -70,7 +70,8 @@ function parseModule(source, filePath, rootPath, manifestRegistry = new Map(), p
     }
     if (token.text === "import") {
       const parsed = parseImport(tokens, index);
-      imports.push(parsed.value);
+      if (parsed.value.alias) includes.push(parsed.value);
+      else imports.push(parsed.value);
       index = parsed.nextIndex;
       continue;
     }
@@ -379,9 +380,20 @@ function parseExtensionDeclaration(tokens, startIndex, kind) {
     if (tokens[cursor]?.text !== ".") break;
     cursor++;
   }
+  if (kind === "include" && tokens[cursor]?.text === "using") {
+    cursor++;
+    while (tokens[cursor]?.kind === "identifier") {
+      cursor++;
+      if (tokens[cursor]?.text !== ".") break;
+      cursor++;
+    }
+  }
   let alias;
   if (kind === "include" && tokens[cursor]?.text === "as" && tokens[cursor + 1]?.kind === "identifier") {
     alias = tokens[cursor + 1].text;
+    cursor += 2;
+  }
+  if (["with", "without"].includes(tokens[cursor]?.text) && tokens[cursor + 1]?.text === "syntax") {
     cursor += 2;
   }
   if (tokens[cursor]?.text === ";") cursor++;
@@ -398,9 +410,7 @@ function parseExtensionDeclaration(tokens, startIndex, kind) {
   };
 }
 
-// Includes are deliberately kept separate from imports: a direct include makes
-// every exported symbol available in the module, while an aliased include
-// creates a qualified namespace-like receiver (for example `math.add()`).
+// Both spellings of a module alias use the same qualified receiver (for example `math.add()`).
 function includedModuleSymbols(index, moduleName) {
   const symbols = [];
   for (const [qualifiedName, symbol] of index.nativeByPath ?? []) {
@@ -720,6 +730,11 @@ function parseImport(tokens, startIndex) {
       break;
     }
     pathSegments.push(tokens[cursor++]);
+  }
+  if (!grouped && !wildcard && pathSegments.length > 0 && dots.length === pathSegments.length - 1 &&
+      ["as", "using"].includes(tokens[cursor]?.text)) {
+    const module = parseExtensionDeclaration(tokens, startIndex, "include");
+    if (module.value.alias) return module;
   }
   if (tokens[cursor]?.text === ";") {
     cursor++;

@@ -1,6 +1,14 @@
 Texts that Froglet's parser and Froglet's grammar both refuse. A case starts at a line `==== name`.
 ==== an empty include path
 include ""
+==== missing module alias
+import geometry as ;
+==== a selection cannot be a module alias
+import geometry.{Circle} as shapes
+==== a wildcard cannot be a module alias
+import geometry.* as shapes
+==== a file path still needs include
+import "shapes.flet" as shapes
 ==== an empty include path behind an alias
 include "" as blank
 ==== a child block that returns

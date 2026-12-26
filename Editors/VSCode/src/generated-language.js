@@ -4865,6 +4865,11 @@ module.exports = {
       "insertText": "${1:value} ?? throw Error(\"${2:VALUE_REQUIRED}\", \"${0:value is required}\");"
     },
     {
+      "label": "importas",
+      "detail": "Import a module under a local name",
+      "insertText": "import ${1:module} as ${2:alias};"
+    },
+    {
       "label": "importgroup",
       "detail": "Grouped import",
       "insertText": "import ${1:module}.{${2:symbols}};"

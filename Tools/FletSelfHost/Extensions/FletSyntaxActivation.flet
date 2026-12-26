@@ -198,7 +198,7 @@ fun moduleDirectives(source: SourceText): List<ModuleDirective> {
             if (cursor < tokens.length && tokens[cursor].kind == SyntaxKind.DotToken) { cursor += 1; } else { break; }
         }
         if (segments.length == 0) { continue; }
-        // The rest of an import's path (`.*`, `.{a, b}`) or an include's `as alias`.
+        // The selection, reader and module alias come before `with syntax`.
         if (cursor < tokens.length && tokens[cursor].kind == SyntaxKind.StarToken) {
             end = tokens[cursor].span().end();
             cursor += 1;
@@ -208,6 +208,10 @@ fun moduleDirectives(source: SourceText): List<ModuleDirective> {
                 end = tokens[cursor].span().end();
                 cursor += 1;
             }
+        }
+        if (cursor + 1 < tokens.length && tokens[cursor].kind == SyntaxKind.UsingKeyword) {
+            cursor += 2;
+            while (cursor + 1 < tokens.length && tokens[cursor].kind == SyntaxKind.DotToken) { cursor += 2; }
         }
         if (cursor + 1 < tokens.length && tokens[cursor].kind == SyntaxKind.AsKeyword) { cursor += 2; }
         Bool withSyntax = cursor + 1 < tokens.length && isWord(tokens[cursor], "with") && isWord(tokens[cursor + 1], "syntax");

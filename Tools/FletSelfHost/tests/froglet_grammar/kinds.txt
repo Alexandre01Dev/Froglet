@@ -49,6 +49,7 @@ node Event EventContractDeclaration
 node EventHandler EventDeclaration
 node Emit EmitStatement
 node Import ImportDeclaration
+node ModuleImport IncludeDeclaration
 node ForeignImport ForeignImportDeclaration
 node Include IncludeDeclaration
 node Use UseDeclaration

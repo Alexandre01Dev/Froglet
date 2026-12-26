@@ -24,7 +24,7 @@ operations core {
     include(path: Text, name: Name): Statements = "include \"{escape(path)}\" as {name};"
 
     /// Makes a library that comes with Froglet available under a name: `math` for `std.math`.
-    library(path: Name, name: Name): Statements = "include {path} as {name};"
+    library(path: Name, name: Name): Statements = "import {path} as {name};"
 
     /// Takes names out of a module: `import Tools.Shapes.{area, perimeter}`.
     import(module: Name, names: Name*): Statements = "import {module}.{{names}};"

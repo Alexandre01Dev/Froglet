@@ -6,8 +6,8 @@ rewrites that cannot change what it does, or refuses and changes nothing. One ed
 out for code written before, not dialects to keep writing. The design, with its reasons, is
 `Tools/FrogletEvals/DESIGN-EDITIONS.md`; this guide needs the frog written in Froglet (`Tools/FrogCliSelfHost`).
 
-Today there is one edition, `2026`, and no form has changed: the machinery waits for the first change the author rules
-on. A test table (below) shows it working.
+Edition `2026` accepts both `import game.math as math;` and `include game.math as math;`. Both give access to
+`math.add` and leave `add` out of the local scope. No retirement date has been set for the second spelling.
 
 ## Stating the edition
 
@@ -68,6 +68,10 @@ frog migrate [folder] [--to <edition>] [--check] [--list]
 ```
 
 - `--list` prints the editions (current, accepted until a date, retired) and the changes.
+- Even within edition 2026, `frog migrate` changes `include game.math as math;` to `import game.math as math;`.
+  It changes only the keyword, keeping the alias, comments and spacing. `include game.math;`, quoted paths such as
+  `include "game/math.flet" as math;` and selections such as `import game.math.{add};` stay as written.
+  When the edition stays the same, `project.pad` stays as written too, including a manifest with no edition line.
 - Without options, it moves the project of the folder (or the one above it) to the current edition:
   1. the project's own `.flet` and `.fletx` files must compile in its own edition;
   2. compiled in the new edition, each place a change refuses is rewritten with the compiler's hint, only when that hint

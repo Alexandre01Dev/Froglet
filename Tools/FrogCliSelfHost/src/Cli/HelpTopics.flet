@@ -839,6 +839,8 @@ fun helpBesides(name: String): List<String> {
     }
     if (name == "migrate") {
         return ["Moves a project to the current edition with certain rewrites, or refuses:",
+            "Rewrites 'include module as name' to 'import module as name' even in edition 2026.",
+            "--check          preview changes; exit 1 if there is work to do",
             "--to <edition>   another edition than the current one; --list: the editions and what each one retired"];
     }
     if (name == "lower") {

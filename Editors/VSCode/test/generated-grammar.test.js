@@ -41,6 +41,16 @@ test("generated grammar highlights annotations, null, colon, dot, and canonical 
   assert.match(grammarText, /Float32/u);
 });
 
+test("the module alias snippet and import highlighting agree", () => {
+  const snippets = require("../snippets/froglet.json");
+  const snippet = Object.values(snippets).find(entry => entry.prefix === "importas");
+  assert.deepEqual(snippet.body, ["import ${1:module} as ${2:alias};"]);
+  const patterns = require("../syntaxes/froglet.tmLanguage.json").repository.importDeclaration.patterns;
+  const alias = patterns.find(entry => entry.captures?.[1]?.name === "keyword.operator.alias.froglet");
+  assert.equal(alias.captures[2].name, "entity.name.namespace.froglet");
+  assert.equal(new RegExp(alias.match, "u").exec("import game.score as points;")[2], "points");
+});
+
 test("generated grammar highlights source module declarations and paths", () => {
   const grammar = JSON.parse(
     readFileSync(path.join(extensionRoot, "syntaxes/froglet.tmLanguage.json"), "utf8")
