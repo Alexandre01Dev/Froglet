@@ -116,6 +116,7 @@ the most important conditions and what to test when changing them.
 | Linear search and indirect reads | For a pure comparison, up to four adjacent values can be read together. Some indirect loops can check bounds at entry. | Stop at the first mismatch. A short list, a negative index or an uncertain bound keeps the original checked path. |
 | Periodic slice sums | Read-only slices repeat with a known positive period. The first period establishes the change and the intermediate extrema. | Skip whole periods only if the shift and all intermediate sums fit. Run the remainder in order. |
 | Carry propagation | A straight-line loop over packed integers splits values by the same power of two. | Check the inputs and signs before committing a step. Resume the checked loop at the first uncertain step. |
+| Removing a numeric SlotMap value | After the runtime verifies the handle, the last dense word can move into the hole without releasing a child. | Update the moved slot, version and free list. Retire a slot at generation 2,147,483,647. `FROG_LONG_TESTS=1` enables the full lifetime test in `SlotLookups.sh`. |
 
 `Ir/PairedProducts.flet` recognizes a matrix-vector product followed by its transpose using the same pure
 coefficient function. Both loop bodies and the coefficient must be visible together. Before writing anything,

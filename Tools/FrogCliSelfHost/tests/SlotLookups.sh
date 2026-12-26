@@ -4,7 +4,7 @@ set -euo pipefail
 frog=$1
 d=$(mktemp -d "$2/slot-lookups.XXXXXX")
 export HOME="$d" USERPROFILE="$d" NO_COLOR=1 FROG_FLETOBJ=0 FROG_CHECK_NATIVE_MODULE=1
-unset FROGLET_MEMORY_QUOTA FROGLET_FAIL_ALLOC_AT FROGLET_FAIL_ONE_IN
+unset FROGLET_MEMORY_QUOTA FROGLET_FAIL_ALLOC_AT FROGLET_FAIL_ALLOC_ONE_IN
 cat > "$d/slots.flet" <<'FLET'
 fun records(n: Int) {
     List<Int> ids = [];
@@ -144,3 +144,37 @@ for ((at=1; at<=96; at++)); do
 done
 test "$caught" = 3
 echo 'ok   slot lookups, stale handles, aliasing, side effects, quotas and allocation failures'
+
+# Long test: reach the last generation through the public API. The old
+# handle must stay dead after the free list is populated a second time.
+if [ "${FROG_LONG_TESTS:-0}" = 1 ]; then
+    cat > "$d/retire.flet" <<'FLET'
+fun retire() {
+    SlotMap<Int> pool = SlotMap<Int>();
+    Int handle = pool.insert(0);
+    Int first = handle;
+    Int i = 1;
+    while (i < 2147483647) {
+        if (!pool.remove(handle)) { print("early miss", i); return; }
+        handle = pool.insert(i);
+        i += 1;
+    }
+    Int second = pool.insert(777);
+    print(handle, pool[handle], pool.contains(first));
+    print(pool.remove(handle), pool.contains(handle), pool[second], pool.handleAt(0));
+    Int third = pool.insert(42);
+    print(third, pool.remove(second), pool.insert(3), pool.remove(handle), pool[third]);
+}
+retire();
+FLET
+    cat > "$d/retired" <<'EXPECTED'
+9223372032559808512 2147483646 false
+true false 777 4294967297
+4294967298 true 8589934593 false 42
+EXPECTED
+    FROG_CHECK_KINDS=0 "$frog" build --native --release --no-cache --keep-ir --chunks 128 "$d/retire.flet" -o "$d/retire"
+    grep -q '^slot_retire_' "$d"/.frog/cache/selfhost-rt/work_retire-*/module.ll
+    "$d/retire" > "$d/out"
+    diff -u "$d/retired" "$d/out"
+    echo 'ok   retirement at generation 2147483647, moved handle and free list'
+fi
