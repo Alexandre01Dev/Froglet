@@ -22,22 +22,32 @@ export fun isNameCode(code: Int): Bool {
 }
 
 /// Whether `word`, a name, stands in `text` with nothing of a longer name around it.
-export fun holdsName(text: String, word: String): Bool {
-    var rest = text;
-    var before = 32;
-    while (true) {
-        Int at = rest.indexOf(word);
-        if (at < 0) {
-            return false;
+export fun holdsName(text: String, word: String, units: List<Int>? = null, skipComments: Bool = false): Bool {
+    // Most files never mention the word. Keep the native search for that case.
+    Int at = text.indexOf(word);
+    if (at < 0 || word.length == 0) { return false; }
+    List<Int> codes = units ?? codeUnitsOf(text);
+    List<Int> name = codeUnitsOf(word);
+    Int end = codes.length - name.length;
+    // Advance over the existing buffer instead of copying the remaining
+    // source at every occurrence inside a longer identifier.
+    while (at <= end) {
+        if (codes[at] == name[0] && (at == 0 || !isNameCode(codes[at - 1])) &&
+            (at == end || !isNameCode(codes[at + name.length]))) {
+            Int i = 1;
+            while (i < name.length && codes[at + i] == name[i]) { i += 1; }
+            if (i == name.length) {
+                if (!skipComments) { return true; }
+                // Preserve the slot prefilter's line rule. The lexer makes
+                // the final decision for strings and block comments.
+                Int before = at - 1;
+                while (before >= 1 && codes[before] != 10 &&
+                       !(codes[before] == 47 && codes[before - 1] == 47)) { before -= 1; }
+                if (before < 1 || codes[before] == 10) { return true; }
+                while (at <= end && codes[at] != 10) { at += 1; }
+            }
         }
-        List<Int> codes = codeUnitsOf(rest.substring(0, at));
-        before = if (codes.length == 0) before else codes[codes.length - 1];
-        rest = rest.substring(at + word.length, rest.length - at - word.length);
-        List<Int> after = codeUnitsOf(if (rest.length > 1) rest.substring(0, 1) else rest);
-        if (!isNameCode(before) && (after.length == 0 || !isNameCode(after[0]))) {
-            return true;
-        }
-        before = 95;
+        at += 1;
     }
     return false;
 }
