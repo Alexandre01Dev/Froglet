@@ -105,6 +105,16 @@ this decision. Quotas and allocation failure injection select the
 original function at entry. `--gc static` still rejects these regions:
 the fallback can allocate even without an explicit diagnostic setting.
 
+## Checking portability
+
+From the repository root, run `python3 Tools/FrogCliSelfHost/tests/GraphTargets.py /path/to/frog`
+with a native self-hosted compiler and clang with the AArch64 and x86 targets.
+The test runs both workloads with and without graph elimination on the host.
+It also compiles each optimized LLVM module to ARM64 and x64 object files for
+Windows, Linux and macOS and checks the CPU and object format. Cross-compilation
+does not link or run a target runtime. Use `--host-only` on each target machine
+to check native execution without requiring the other LLVM backends.
+
 ## Why one outgoing link helps
 
 In a directed graph with at most one outgoing link per node, removing an
