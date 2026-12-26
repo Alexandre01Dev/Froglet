@@ -71,8 +71,8 @@ same operations. See [the links example](../../../Examples/modular/links/README.
   through a short-lived pair. Each ring undergoes 16 data-dependent
   redirections. Two roots survive removal of the original 64 roots; they
   alias in 260 batches. A read, a self-link and another read give the sum
-  `35314902551300`. `auto` can eliminate the short-lived pairs while the
-  shared graph still needs dynamic management.
+  `35314902551300`. `auto` can eliminate the short-lived pairs and keep
+  the private batch in one bounded stack region.
 * `single.flet` is a standalone experiment on the same mutations and
   reads. The program supplies an indexed representation and lifetime
   operations explicitly. The compiler can eliminate its temporary pairs.
@@ -80,6 +80,30 @@ same operations. See [the links example](../../../Examples/modular/links/README.
   difference from `shared.flet` cannot be attributed to the collector
   alone. Its slots are reusable after each batch; storage for the arrays
   lasts for the whole run.
+
+## When a whole batch can share storage
+
+The native `auto` policy can prove that a private list of nullable nodes
+is filled in index order with one fresh node per slot. Each node then has
+an identity equal to its index. The list itself needs no storage. Each
+field gets a separate array, with at most 4 KiB of field data in total.
+Nodes can have several links and form arbitrary cycles. Clearing the
+list leaves the fields intact for any surviving local references.
+
+The proof checks every operation, including the loop back edge. A new
+batch starts only after the previous list was cleared and its local
+references became inaccessible. A partial clear, permutation of list
+entries, effectful call or reference escaping the loop defeats the proof.
+The first implementation handles fixed positive capacities, structured
+unit-step ranges and an integer result. Parameters must be integers.
+
+The original function can run from the beginning with its original
+inputs if an index is negative or out of bounds, a cast encounters null
+or arithmetic overflows. This preserves the language's negative indexing
+and diagnostics. The fast path has no externally visible effects before
+this decision. Quotas and allocation failure injection select the
+original function at entry. `--gc static` still rejects these regions:
+the fallback can allocate even without an explicit diagnostic setting.
 
 ## Why one outgoing link helps
 

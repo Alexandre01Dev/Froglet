@@ -27,6 +27,7 @@ import Ir.PairedProducts.{pairedCoefficient, productAxes, emitProducts};
 import Ir.IntegerExtrema.{emitIntegerExtreme};
 import Ir.Utf8Bytes.{emitUtf8Bytes};
 import Ir.LocalGraphs.{LocalGraph, GraphWord, localGraph, graphProblem};
+import Ir.GraphRegions.{GraphRegion, graphRegion};
 
 class StringPool {
     var literals: List<String> = [];
@@ -3411,9 +3412,147 @@ class FullWriter {
         return graph.afterRead;
     }
 
+    // This path is pure, with immutable scalar inputs. If a cast, index or
+    // arithmetic operation might fail, the original body performs the check
+    // at its original source location. No operation publishes any effect.
+    fun regionGuard(ok: String) {
+        String more = this.freshLabel("region.ok");
+        this.likely(ok, more, "limited");
+        this.label(more);
+    }
+
+    fun regionIdentity(id: Int, facts: Facts): Bool {
+        Module m = this.module;
+        if (id < 0 || id >= m.functions.length || id == this.function) { return false; }
+        var f = m.functions[id];
+        Int first = f.entryPoint;
+        if (f.parameters.length != 1 || first < 0 || first >= m.ops.length || m.ops[first] != 36) { return false; }
+        Int last = regionEnd(m, first);
+        if (last - first > 256) { return false; }
+        var sites = virtualReferences(m, first, last, analyseFlow(m, first, last), blockLeaders(m, first, last));
+        LocalGraph? graph = localGraph(m, facts, id, first, last, sites);
+        if (graph == null || graph.result != graph.inputBase) { return false; }
+        for (word in graph.words) { if (word.ip >= 0) { return false; } }
+        return true;
+    }
+
+    fun regionArithmetic(op: Int, x: String, y: String): String {
+        // GraphRegion admits division only by a positive literal.
+        if (op >= 20) { return this.integers(op, x, y); }
+        if ((op == 17 || op == 19) && this.flagAt(this.current) == 3) {
+            String plain = if (op == 17) "add" else "mul";
+            return this.op("${plain} nuw nsw i64 ${x}, ${y}");
+        }
+        String name = if (op == 17) "sadd" else if (op == 18) "ssub" else "smul";
+        String pair = this.op("call { i64, i1 } @llvm.${name}.with.overflow.i64(i64 ${x}, i64 ${y})");
+        String overflow = this.op("extractvalue { i64, i1 } ${pair}, 1");
+        this.regionGuard(this.op("xor i1 ${overflow}, true"));
+        return this.op("extractvalue { i64, i1 } ${pair}, 0");
+    }
+
+    fun regionRow(field: Int, index: String): String {
+        return this.op("getelementptr inbounds i64, ptr %region.field.${field}, i64 ${index}");
+    }
+
+    fun emitGraphRegion(start: Int, end: Int): Bool {
+        Module m = this.module;
+        if (start >= end || m.ops[start] != 41 || m.classes.length == 0 || m.graphMode == "static" ||
+                this.resultFact != 2 || this.resultFloat || !this.allowsGraphs()) { return false; }
+        Facts facts = this.facts as Facts;
+        GraphRegion? region = graphRegion(m, facts, this.function, start, end);
+        if (region == null) { return false; }
+        var r = region as GraphRegion;
+        for (ip in r.steps) {
+            if (!this.runs(ip) || (m.ops[ip] == 33 && !this.regionIdentity(m.operands[ip], facts))) { return false; }
+        }
+        this.projected = true;
+        this.filledNow = 0;
+        var f = m.functions[this.function];
+        var a = m.operands;
+        var ops = m.ops;
+        String name = m.classes[r.owner].name;
+        for (field in 0..r.layout.links.length) {
+            this.line("%region.field.${field} = alloca i64, i64 ${r.count}, align 16");
+        }
+        for (slot in 0..f.localCount) {
+            this.line("%region.slot.${slot} = alloca i64");
+            if (slot < f.parameters.length) { this.line("store i64 %p${slot}.0, ptr %region.slot.${slot}"); }
+        }
+        List<String> stack = [];
+        for (ip in r.steps) {
+            this.current = ip;
+            Int op = ops[ip];
+            Int arg = a[ip];
+            if (r.loops.contains(ip)) {
+                Int item = a[ip + 22];
+                String stop = if (ops[ip + 3] == 0) "${m.constants[a[ip + 3]].intValue}"
+                    else this.op("load i64, ptr %region.slot.${a[ip + 3]}");
+                this.line("store i64 0, ptr %region.slot.${item}");
+                this.line("br label %region.test.${ip}");
+                this.label("region.test.${ip}");
+                String index = this.op("load i64, ptr %region.slot.${item}");
+                String more = this.op("icmp slt i64 ${index}, ${stop}");
+                this.line("br i1 ${more}, label %region.body.${ip}, label %region.done.${ip}");
+                this.label("region.body.${ip}");
+            } else if (op == 31) {
+                Int h = arg - 9;
+                Int item = a[h + 22];
+                String index = this.op("load i64, ptr %region.slot.${item}");
+                String next = this.op("add nuw nsw i64 ${index}, 1");
+                this.line("store i64 ${next}, ptr %region.slot.${item}");
+                this.line("br label %region.test.${h}");
+                this.label("region.done.${h}");
+            } else if (op == 0) {
+                var c = m.constants[arg];
+                stack.add(if (c.kind == 0) "-1" else "${c.intValue}");
+            } else if (op == 3) {
+                stack.add(if (arg == r.roots) "" else this.op("load i64, ptr %region.slot.${arg}"));
+            } else if (op == 4) {
+                String value = stack.pop();
+                if (f.declaredLocalType(arg) == name) { this.regionGuard(this.op("icmp ne i64 ${value}, -1")); }
+                this.line("store i64 ${value}, ptr %region.slot.${arg}");
+            } else if (op == 36) {
+                String index = this.op("load i64, ptr %region.slot.${r.creationIndex}");
+                for (field in 0..r.layout.links.length) {
+                    Int initial = r.layout.defaults[field];
+                    String bits = if (initial == 0) "-1" else r.layout.words[-initial - 1].bits;
+                    this.line("store i64 ${bits}, ptr ${this.regionRow(field, index)}");
+                }
+                stack.add(index);
+            } else if (op == 43) {
+                String index = stack.pop();
+                stack.pop();
+                // Negative indexing and error formatting stay in the original body.
+                this.regionGuard(this.op("icmp ult i64 ${index}, ${r.count}"));
+                stack.add(index);
+            } else if (op == 13 || op == 80) {
+                if (m.constants[arg].text == name) {
+                    this.regionGuard(this.op("icmp ne i64 ${stack[stack.length - 1]}, -1"));
+                }
+            } else if (op == 7 || op == 38) {
+                String index = stack.pop();
+                this.regionGuard(this.op("icmp ne i64 ${index}, -1"));
+                String place = this.regionRow(arg, index);
+                stack.add(if (op == 7) place else this.op("load i64, ptr ${place}"));
+            } else if (op == 12) {
+                String value = stack.pop();
+                String place = stack.pop();
+                this.line("store i64 ${value}, ptr ${place}");
+            } else if (op >= 17 && op <= 21) {
+                String right = stack.pop();
+                String left = stack.pop();
+                stack.add(this.regionArithmetic(op, left, right));
+            } else if (op == 56) {
+                this.line("ret i64 ${stack.pop()}");
+            }
+            // A proved identity call leaves its only argument on the stack.
+        }
+        return true;
+    }
+
     /// The code in [start, end): each block the program reaches, its operand stack in registers.
     fun emitCode(flow: RegionFlow, start: Int, end: Int) {
-        if (this.emitLocalGraph(start, end)) { return; }
+        if (this.emitLocalGraph(start, end) || this.emitGraphRegion(start, end)) { return; }
         if (this.compactExtrema) { this.findExtrema(flow, start, end); }
         if (end == start + 12 && this.function >= 0 && this.facts != null && this.module.ops[start + 3] == 33) {
             this.pairedProducts(start);
@@ -12732,7 +12871,7 @@ export class FullUnits {
     /// identity.
     fun key(i: Int): String {
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 43 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 44 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");

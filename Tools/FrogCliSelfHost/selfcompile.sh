@@ -136,7 +136,7 @@ if [ "$verify" = 1 ]; then
                  CheckedVectorAdds IntegerLoops DivisionGuards PowerRemainders ByteStreams ByteFiles ReverseBytes \
                  ScalarFieldBorrows IntegerScans RangeLists ListAppendRows SlicePeriods BoundedIndices CarryRanges \
                  ListExtrema SlotLookups CaughtPeriods StructCalls EnumReturns ScalarCallStatus BoundedRemainders \
-                 Utf8Bytes ByteLookup LocalGraphs NativeModule BodyChecks UnitCache BuildCache; do
+                 Utf8Bytes ByteLookup LocalGraphs GraphRegions NativeModule BodyChecks UnitCache BuildCache; do
         echo "release check: $suite"
         mkdir "$work/$suite"
         HOME="$work/$suite" USERPROFILE="$work/$suite" TMPDIR="$work/$suite" \

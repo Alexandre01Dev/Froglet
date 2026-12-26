@@ -1,0 +1,244 @@
+// Verify a whole, side-effect-free function before assigning dense identities
+// to its local objects. The list is private and is either empty of references
+// or contains precisely the object born at each index. A link may change at
+// any time. No connectivity assumption is required.
+import Bytecode.Module.{Module, Function, Constant, ClassDef, Parameter};
+import Ir.Kinds.{Facts};
+import Ir.LocalGraphs.{LocalGraph};
+
+export class GraphRegion {
+    var layout: LocalGraph;
+    var owner: Int;
+    var count: Int;
+    var roots: Int;
+    var steps: List<Int> = [];
+    var loops: Set<Int>;
+    var creationIndex: Int;
+    var phase: Int = 0; // 0 before construction, 1 filling, 2 complete, 3 cleared
+    // Slot kind: 0 unassigned, 1 integer, 2 node or null, 3 root list,
+    // 4 current new node, 5 hidden loop temporary, 6 induction variable.
+    var kinds: List<Int> = [];
+    var depths: List<Int> = [];
+    var stack: List<Int> = [];
+    var pending: Int;
+
+    init(layout: LocalGraph, owner: Int, count: Int, roots: Int) {
+        this.layout = layout;
+        this.owner = owner;
+        this.count = count;
+        this.roots = roots;
+        this.loops = Set<Int>();
+        this.creationIndex = -1;
+        this.pending = -1;
+    }
+
+    fun regionName(c: Constant, name: String): Bool {
+        return c.kind == 5 && c.text == name;
+    }
+
+    fun slot(f: Function, index: Int, kind: Int, depth: Int): Bool {
+        if (index < 0 || index >= f.localCount || this.kinds[index] != 0) { return false; }
+        this.kinds[index] = kind;
+        this.depths[index] = depth;
+        return true;
+    }
+
+    // Accept only structured ranges [0,limit) with stride one. The hidden
+    // counters are private, and every control edge has a checked target.
+    fun rangeEnd(m: Module, f: Function, h: Int, end: Int, depth: Int): Int {
+        if (h + 28 > end || depth > 2) { return -1; }
+        var a = m.operands;
+        var ops = m.ops;
+        Int after = a[h + 20];
+        if (after > end || after < h + 28 || (ops[h + 3] != 0 && ops[h + 3] != 3)) { return -1; }
+        List<Int> header = [0, 13, 4, ops[h + 3], 13, 4, 0, 49, 4, 3, 0, 28, 32, 3, 3, 26, 31, 3, 3, 28, 32, 3, 4];
+        for (i in 0..23) { if (ops[h + i] != header[i]) { return -1; } }
+        Int index = a[h + 2];
+        Int bound = a[h + 5];
+        Int stride = a[h + 8];
+        Int item = a[h + 22];
+        if (!this.slot(f, index, 5, depth) || !this.slot(f, bound, 5, depth) ||
+                !this.slot(f, stride, 5, depth) || !this.slot(f, item, 6, depth)) { return -1; }
+        for (s in [index, bound, stride, item]) {
+            if ((f.declaredLocalType(s) ?? "Int") != "Int") { return -1; }
+        }
+        if (ops[h + 3] == 3) {
+            Int limit = a[h + 3];
+            if (limit < 0 || limit >= f.localCount || this.kinds[limit] != 1) { return -1; }
+        } else if (m.constants[a[h + 3]].kind != 3) { return -1; }
+        if (m.constants[a[h]].kind != 3 || m.constants[a[h]].intValue != 0 ||
+                m.constants[a[h + 6]].kind != 3 || m.constants[a[h + 6]].intValue != 1 ||
+                !this.regionName(m.constants[a[h + 1]], "Int") || !this.regionName(m.constants[a[h + 4]], "Int") ||
+                a[h + 9] != stride || a[h + 10] != a[h] || a[h + 12] != h + 17 ||
+                a[h + 13] != index || a[h + 14] != bound || a[h + 16] != h + 20 ||
+                a[h + 17] != index || a[h + 18] != bound || a[h + 21] != index ||
+                ops[after - 5] != 3 || a[after - 5] != index || ops[after - 4] != 3 ||
+                a[after - 4] != stride || ops[after - 3] != 17 || ops[after - 2] != 4 ||
+                a[after - 2] != index || ops[after - 1] != 31 || a[after - 1] != h + 9) { return -1; }
+        return after;
+    }
+
+    // A previous iteration must never supply an object (or an uninitialized
+    // scalar). An inner loop cannot overwrite an outer reference. A scalar
+    // initialized outside the loop can accumulate across its back edge.
+    fun endScope(depth: Int) {
+        for (k in 0..this.kinds.length) {
+            if (this.depths[k] == depth) { this.kinds[k] = 5; }
+        }
+    }
+
+    fun loop(m: Module, f: Function, h: Int, end: Int, depth: Int): Int {
+        Int after = this.rangeEnd(m, f, h, end, depth);
+        if (after < 0 || this.phase == 1) { return -1; }
+        var a = m.operands;
+        var ops = m.ops;
+        Int item = a[h + 22];
+        Int first = h + 23;
+        Int stop = after - 5;
+        Bool full = ops[h + 3] == 0 && m.constants[a[h + 3]].intValue == this.count;
+        if (this.phase == 2 && full && stop == first + 5 && ops[first] == 3 && a[first] == this.roots &&
+                ops[first + 1] == 3 && a[first + 1] == item && ops[first + 2] == 9 &&
+                ops[first + 3] == 0 && m.constants[a[first + 3]].kind == 0 && ops[first + 4] == 12) {
+            this.phase = 3;
+            this.endScope(depth);
+            return after;
+        }
+        Int before = this.phase;
+        this.steps.add(h);
+        this.loops.add(h);
+        // Exactly one creation per index. Only the identity just created
+        // can be installed, once, at the end of the body.
+        Bool fills = first < stop && ops[first] == 36;
+        if (fills) {
+            if (!full || before != 0 || first + 7 > stop || ops[first + 1] != 4 ||
+                    ops[stop - 5] != 3 || a[stop - 5] != this.roots ||
+                    ops[stop - 4] != 3 || a[stop - 4] != item || ops[stop - 3] != 9 ||
+                    ops[stop - 2] != 3 || a[stop - 2] != a[first + 1] || ops[stop - 1] != 12) { return -1; }
+            this.phase = 1;
+            this.creationIndex = item;
+            stop -= 5;
+        }
+        if (!this.segment(m, f, first, stop, depth)) { return -1; }
+        if (fills) {
+            if (this.kinds[a[first + 1]] != 4) { return -1; }
+            this.phase = 2;
+        } else if (this.phase != before && !(before == 0 && this.phase == 3 && depth == 1)) {
+            // A possibly empty loop cannot establish or clear the table for
+            // its caller. An entire lifetime inside one iteration is fine.
+            return -1;
+        }
+        this.endScope(depth);
+        this.steps.add(after - 1);
+        return after;
+    }
+
+    fun segment(m: Module, f: Function, start: Int, end: Int, depth: Int): Bool {
+        String name = m.classes[this.owner].name;
+        var ip = start;
+        var stack = this.stack;
+        while (ip < end) {
+            Int op = m.ops[ip];
+            Int a = m.operands[ip];
+            Int b = m.operands2[ip];
+            Int n = stack.length;
+            Int top = if (n == 0) 0 else stack[n - 1];
+            if (n > 32) { return false; }
+            if (n == 0 && op == 0 && ip + 7 < end && m.ops[ip + 7] == 49) {
+                ip = this.loop(m, f, ip, end, depth + 1);
+                if (ip < 0) { return false; }
+                continue;
+            }
+            if (op == 0) {
+                if (m.constants[a].kind == 3) { stack.add(1); }
+                else if (m.constants[a].kind == 0) { stack.add(2); }
+                else { return false; }
+            } else if (op == 36 && ip == start && this.phase == 1 && a == this.owner && b == 0) {
+                stack.add(4);
+            } else if (op == 3 || op == 4) {
+                if (a < 0 || a >= f.localCount) { return false; }
+                Int kind = this.kinds[a];
+                if (op == 3) {
+                    if (kind == 0 || kind == 5 || (kind == 3 && this.phase != 2)) { return false; }
+                    stack.add(if (kind == 6) 1 else if (kind == 4) 2 else kind);
+                } else {
+                    if (n != 1 || top == 3 || this.pending >= 0 || a < f.parameters.length) { return false; }
+                    if (kind == 0) {
+                        if (!this.slot(f, a, top, depth)) { return false; }
+                    } else if (kind != top || (kind != 1 && (kind != 2 || this.depths[a] != depth))) { return false; }
+                    String? type = f.declaredLocalType(a);
+                    if (type != null && !(if (top == 1) type == "Int" else type == name || type == name + "?")) { return false; }
+                    stack.pop();
+                }
+            } else if (op == 43 && n >= 2 && top == 1 && stack[n - 2] == 3) {
+                stack.pop();
+                stack[n - 2] = 2;
+            } else if ((op == 13 || op == 80) && (top == 1 || top == 2)) {
+                if (!this.regionName(m.constants[a], if (top == 1) "Int" else name)) { return false; }
+            } else if ((op == 7 || op == 38) && top == 2 && b == this.owner && a >= 0 && a < this.layout.links.length) {
+                if (op == 7) {
+                    if (n != 1 || this.pending >= 0) { return false; }
+                    this.pending = a;
+                    stack[0] = 5;
+                } else { stack[n - 1] = if (this.layout.links[a]) 2 else 1; }
+            } else if (op == 12 && n == 2 && stack[0] == 5 && this.pending >= 0) {
+                if (top != (if (this.layout.links[this.pending]) 2 else 1)) { return false; }
+                stack.pop(); stack.pop();
+                this.pending = -1;
+            } else if (op >= 17 && op <= 21 && n >= 2 && top == 1 && stack[n - 2] == 1) {
+                if (op >= 20 && (m.ops[ip - 1] != 0 || m.constants[m.operands[ip - 1]].intValue <= 0)) { return false; }
+                stack.pop();
+            } else if (op == 33 && b == 1 && top == 1) {
+                // The emitter must independently prove an Int identity call.
+            } else if (op == 56 && depth == 0 && ip == end - 1 && n == 1 && top == 1 && a < 0) {
+                stack.pop();
+            } else { return false; }
+            this.steps.add(ip);
+            ip += 1;
+        }
+        return stack.length == 0 && this.pending < 0;
+    }
+}
+
+export fun graphRegion(m: Module, facts: Facts, id: Int, start: Int, end: Int): GraphRegion? {
+    var f = m.functions[id];
+    if (f.localCount > 96 || f.localCount < f.parameters.length || facts.valued[id] ||
+            f.captureCount != 0 || f.capturedLocalCount != 0 || f.captures.length != 0 ||
+            f.capturedLocals.length != 0 || f.cellTypeSlots.length != 0 || f.runtimeReturnTypeName != null ||
+            f.returnTypeName != "Int" || facts.shapes[id].length != f.parameters.length + 1) { return null; }
+    var a = m.operands;
+    var ops = m.ops;
+    if (end - start < 64 || end - start > 768 || ops[start] != 41 || a[start] != 0 ||
+            m.operands2[start] != 0 || ops[start + 1] != 13 || ops[start + 2] != 4 ||
+            ops[start + 6] != 0 || ops[end - 3] != 56 || facts.kinds[end - 2] != 0 ||
+            facts.kinds[end - 1] != 0) { return null; }
+    Int owner = -1;
+    for (ip in start..end) {
+        if (m.given.containsKey(ip)) { return null; }
+        if (ops[ip] == 36) {
+            if (owner >= 0) { return null; }
+            owner = a[ip];
+        }
+    }
+    if (owner < 0 || owner >= m.classes.length || m.classes[owner].id != owner) { return null; }
+    var layout = LocalGraph();
+    if (!layout.layout(m.classes[owner])) { return null; }
+    Int count = m.constants[a[start + 6]].intValue;
+    if (count < 1 || count > 512 / layout.links.length) { return null; }
+    Int roots = a[start + 2];
+    var r = GraphRegion(layout, owner, count, roots);
+    String list = "List<${m.classes[owner].name}?>";
+    if (!r.regionName(m.constants[a[start + 1]], list) || (f.declaredLocalType(roots) ?? list) != list) { return null; }
+    r.kinds.resize(f.localCount, 0);
+    r.depths.resize(f.localCount, 0);
+    for (i in 0..f.parameters.length) {
+        if (f.parameters[i].isReference || f.llvmParameterType(i) != "Int" || facts.shapes[id][i] != 2) { return null; }
+        r.kinds[i] = 1;
+    }
+    if (!r.slot(f, roots, 3, 0) || r.rangeEnd(m, f, start + 3, end, 1) != start + 35 ||
+            ops[start + 26] != 3 || a[start + 26] != roots || ops[start + 27] != 0 ||
+            m.constants[a[start + 27]].kind != 0 || ops[start + 28] != 55 || m.operands2[start + 28] != 1 ||
+            !r.regionName(m.constants[a[start + 28]], "add") || ops[start + 29] != 57) { return null; }
+    r.endScope(1);
+    if (!r.segment(m, f, start + 35, end - 2, 0) || r.phase < 2) { return null; }
+    return r;
+}
