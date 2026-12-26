@@ -85,7 +85,13 @@ export class FletDebugInfo {
         this.valuePoints = valuePoints;
         this.globalTypeNames = globalTypeNames;
         this.globalDeclarations = globalDeclarations;
-        introSort(sequencePoints, fun(left: FletSequencePoint, right: FletSequencePoint): Int => FletDebugInfo.compareInts(left.instruction, right.instruction));
+        // Array.Sort can reorder equal keys. Skip it only for strictly increasing points.
+        for (i in 1..sequencePoints.length) {
+            if (sequencePoints[i - 1].instruction >= sequencePoints[i].instruction) {
+                introSort(sequencePoints, fun(left: FletSequencePoint, right: FletSequencePoint): Int => FletDebugInfo.compareInts(left.instruction, right.instruction));
+                break;
+            }
+        }
         this.sequencePoints = sequencePoints;
         this.moduleLocals = moduleLocals;
         this.functionLocals = functionLocals;
