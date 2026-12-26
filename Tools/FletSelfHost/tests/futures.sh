@@ -136,13 +136,26 @@ async fun check(name: String) {
         return fun() { stops += 1; };
     });
     Any mixed = [pending, 7, false];
+    Any wrong = 7;
     try {
         if (name == "all") { print(await Future.all(mixed)); }
         if (name == "any") { print(await Future.any(mixed)); }
         if (name == "race") { print(await Future.race(mixed)); }
         if (name == "timeout") { print(await Future.withTimeout(pending, 1s * math.sqrt(-1.0))); }
+        if (name == "infinite") { print(await Future.withTimeout(pending, 1s * math.exp(1000.0))); }
+        if (name == "negative-infinite") { print(await Future.withTimeout(pending, -1s * math.exp(1000.0))); }
+        if (name == "too-large") { print(await Future.withTimeout(pending, 461168601843s)); }
+        if (name == "negative") { print(await Future.withTimeout(pending, -1ms)); }
+        // A bad argument fails at the call itself, even without await.
+        if (name == "list") { Future.any(wrong).detach(); }
+        if (name == "runners") { Future.race(wrong).detach(); }
+        if (name == "work") { Future.withTimeout(wrong, 60min).detach(); }
     } catch (e) {
-        print(name, e.code, e.message, stops);
+        if (name == "list" || name == "runners" || name == "work") {
+            print(name, e.code, stops);
+        } else {
+            print(name, e.code, e.message, stops);
+        }
     }
     print(await Future.race([pending, Future.resolved("winner")]), stops);
 }
@@ -152,6 +165,13 @@ async fun main() {
     await check("any");
     await check("race");
     await check("timeout");
+    await check("infinite");
+    await check("negative-infinite");
+    await check("too-large");
+    await check("negative");
+    await check("list");
+    await check("runners");
+    await check("work");
 }
 main().detach();
 FLET
@@ -164,6 +184,20 @@ race FLET2005 Parameter 'future' expects 'Future<Any?>', but received 'Int'. 0
 winner 1
 timeout FLET3002 sleep needs a finite Duration. 0
 winner 1
+infinite FLET3002 sleep needs a finite Duration. 0
+winner 1
+negative-infinite FLET3002 sleep needs a finite Duration. 0
+winner 1
+too-large FLET3002 sleep needs a finite Duration. 0
+winner 1
+negative TimedOut The Future took longer than its limit. 1
+winner 1
+list FLET2005 0
+winner 1
+runners FLET2005 0
+winner 1
+work FLET2005 0
+winner 1
 END
 "$frog" build --no-cache --target web invalid.flet -o web-invalid > got 2>&1 && timeout 30 node "$here/shortcuts_web.mjs" web-invalid/invalid.js > got 2>&1
 check "listeners after invalid Future arguments, web" got expected
@@ -171,6 +205,17 @@ check "listeners after invalid Future arguments, web" got expected
 sed 's/Future<Any[?]>/Future<T>/' expected > expected-vm
 "$frog" build --no-cache --bytecode invalid.flet -o invalid.fletbc > got 2>&1 && FLETVM_FILE=invalid.fletbc timeout 30 "$fletvm" > got 2>&1
 check "listeners after invalid Future arguments, FletVm" got expected-vm
+# The native and JVM backends may describe the offending type differently. Check each code and both stop counts.
+outcomes() { awk 'NF > 3 && $2 ~ /^FLET[0-9]+$/ { print $1, $2, $NF; next } { print }' "$1"; }
+outcomes expected > expected-outcomes
+timeout 300 "$frog" run invalid.flet > native.log 2>&1 || echo "native failed: $?" >> native.log
+outcomes native.log > got
+check "listeners after invalid Future arguments, native" got expected-outcomes
+if [ -n "$java" ]; then
+    "$frog" build --target jvm invalid.flet -o invalid.jar > java.log 2>&1 && timeout 30 "$java" -jar invalid.jar > java.log 2>&1 || echo "Java failed: $?" >> java.log
+    outcomes java.log > got
+    check "listeners after invalid Future arguments, Java" got expected-outcomes
+fi
 
 if [ -n "${CSFROG:-}" ]; then
     mkdir -p plugin && cd plugin
