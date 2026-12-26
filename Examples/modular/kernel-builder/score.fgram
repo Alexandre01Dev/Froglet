@@ -1,0 +1,17 @@
+language score {
+    forms = module
+    kernelApi = "1"
+    kernel = "extend.flet"
+    start = File
+}
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    token NUMBER = /[0-9]+/
+    keywords "bonus"
+}
+rules {
+    File = "bonus" value:NUMBER EOF
+}
+lower {
+    File = core.module(core.print(score.bonus(core.number(value))))
+}

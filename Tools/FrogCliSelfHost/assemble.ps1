@@ -26,6 +26,9 @@ foreach ($topFile in @('CompileDriver.flet', 'Driver.flet')) {
     }
 }
 
+# Use the public verifier for kernel operations as well as standalone builders.
+Copy-Item -Force (Join-Path $RepoRoot 'Examples\modular\kernels\froglet.kernel\builder.flet') (Join-Path $buildSrc 'Kernel\Builder.flet')
+
 # 1b. TypeScript is a library (Bundled/interop.typescript): its front end under TypeScript/, and what its programs run, as a text
 $typescript = Join-Path $selfHost 'Bundled\interop.typescript'
 Copy-Item -Recurse -Force (Join-Path $typescript 'front') (Join-Path $buildSrc 'TypeScript')

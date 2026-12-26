@@ -29,8 +29,9 @@ For [several aliases](../kernel-many/README.md), separate the pairs with
 `\n` (LF). Return 1 to 16 lines of `alias=operation`, without spaces, blank
 lines or a final newline. Both names must be unqualified identifiers.
 Each alias must be new and appear only once. A target may name another
-alias in the same answer, in either order. Every chain must end at an
-operation declared in the grammar's own language library. A kernel cannot
+alias in the same answer, in either order. Every chain must end at a local
+operation declared in the grammar or a [verified Builder definition](../kernel-builder/README.md)
+in the same answer. A kernel cannot
 extend `core` or refer to another language's operations.
 
 The compiler checks the whole answer before adding any aliases. A duplicate,
@@ -95,5 +96,6 @@ the version on disk. A kernel grammar and its generated module never serve
 as the last valid answer after a failed check.
 
 A grammar cannot inherit a kernel through `extends`. There is no native
-extension, operation replacement or Builder access. The project permission
+extension or operation replacement. The host checks Builder steps after
+the restricted VM returns. The project permission
 applies only to restricted bytecode.

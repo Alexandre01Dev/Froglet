@@ -600,6 +600,12 @@ export class OperationParameter {
 
 /// An operation of a library: what a template cites, whatever says what it does.
 export class OperationDeclaration {
+    /// Nonempty for verified kernel operations; points to the extension entry.
+    var builderResult: String = "";
+    fun definitionLength(): Int {
+        if (this.builderResult == "") { return this.name.length; }
+        return if (this.source.path.endsWith(".flet")) "extend".length else 0;
+    }
     /// A kernel alias has no declaration of its own. Navigation goes to this operation.
     var aliasOf: OperationDeclaration? = null;
     var library: String = "";

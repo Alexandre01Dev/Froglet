@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "score",
+  "version": "1.0.0",
+  "features": [
+    { "name": "score.kernel", "permissions": ["lowering-code"] }
+  ]
+}

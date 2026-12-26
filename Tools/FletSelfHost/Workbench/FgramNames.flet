@@ -115,6 +115,13 @@ export fun languageNames(text: String, path: String, root: String? = null, open:
         for (key in assembled) {
             OperationDeclaration operation = assembled[key];
             if (operation.aliasOf != null) { made.operations[key] = operation; }
+            if (operation.builderResult != "") {
+                made.operations[key] = operation;
+                WrittenName entry = WrittenName(FgramNameKind.Operation, key, FgramNameRole.Declared,
+                    operation.source, operation.at, operation.definitionLength());
+                entry.operation = operation;
+                made.names.add(entry);
+            }
         }
     }
     for (collector in collectors) {

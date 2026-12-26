@@ -282,6 +282,13 @@ export class Builder {
         }
         return definitions.join("\n");
     }
+
+    /// A closed function value for a single verified entry, without module-level names.
+    fun expression(): String {
+        if (this.functions.length != 1) { throw Error("BuilderCall", "An inline operation cannot have helpers."); }
+        List<List<String>> states = verifyUnit(this.functions);
+        return "(" + writeFunction(this.functions, 0, states[0], usesErrors(this.functions), true) + ")";
+    }
 }
 
 fun usesErrors(functions: List<FunctionBody>): Bool {
@@ -474,8 +481,8 @@ fun argumentName(index: Int): String {
     return if (index == 0) "arg" else "arg${index}";
 }
 
-fun header(fn: FunctionBody, index: Int, errors: Bool): String {
-    String prefix = if (index == 0) "export fun built" else "fun helper${index}";
+fun header(fn: FunctionBody, index: Int, errors: Bool, anonymous: Bool): String {
+    String prefix = if (anonymous) "fun" else if (index == 0) "export fun built" else "fun helper${index}";
     List<String> parameters = [];
     for (i in 0..fn.parameters.length) {
         parameters.add(argumentName(i) + ": " + typeName(fn.parameters.substring(i, 1)));
@@ -495,12 +502,12 @@ fun writeCall(callee: FunctionBody, index: Int, height: Int, errors: Bool): Stri
 }
 
 // Each verified stack position has a statically typed variable for each kind used there.
-fun writeFunction(functions: List<FunctionBody>, index: Int, states: List<String>, errors: Bool): String {
+fun writeFunction(functions: List<FunctionBody>, index: Int, states: List<String>, errors: Bool, anonymous: Bool = false): String {
     FunctionBody fn = functions[index];
     List<Instruction> code = fn.code;
     List<String> kinds = fn.kinds;
     List<Int> targets = fn.targets;
-    List<String> lines = [header(fn, index, errors), "    Int pc = 0;"];
+    List<String> lines = [header(fn, index, errors, anonymous), "    Int pc = 0;"];
     // One slot per invocation, shared only with its private callees. The catch
     // reads it immediately, so no Int ever has to be parsed from an Error message.
     if (errors && index == 0) { lines.add("    List<Int> payload = [0];"); }
@@ -565,5 +572,5 @@ fun writeFunction(functions: List<FunctionBody>, index: Int, states: List<String
     lines.add("    }");
     lines.add("    throw \"Invalid program counter.\";");
     lines.add("}");
-    return lines.join("\n") + "\n";
+    return lines.join("\n") + (if (anonymous) "" else "\n");
 }

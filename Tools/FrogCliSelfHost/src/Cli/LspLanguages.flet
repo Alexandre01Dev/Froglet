@@ -53,7 +53,7 @@ fun aliasAt(document: LoweredDocument, offset: Int): OperationDeclaration? {
     WorkbenchToken token = document.tokens[index];
     if (offset < token.span.start || !language.literalTexts.contains(token.text)) { return null; }
     OperationDeclaration? alias = language.operations.get(language.id + "." + token.text);
-    if (alias == null || alias.aliasOf == null) { return null; }
+    if (alias == null || (alias.aliasOf == null && alias.builderResult == "")) { return null; }
     CstNode? node = document.root;
     while (node != null && !node.isError) {
         CstNode current = node as CstNode;
@@ -127,7 +127,10 @@ export fun languageHover(file: LanguageFile, offset: Int, workspace: LspWorkspac
     if (parts.length == 0) {
         OperationDeclaration? alias = aliasAt(document, offset);
         OperationDeclaration? target = alias?.aliasOf;
-        if (alias != null && target != null) {
+        if (alias != null && alias.builderResult != "") {
+            parts.add("`${alias.fullSignature()}`\n\nVerified Builder operation: `Int -> ${alias.builderResult}`");
+            span = document.tokens[tokenIndexAt(document, offset)].span;
+        } else if (alias != null && target != null) {
             parts.add("`${alias.fullSignature()}`\n\nAlias of `${target.fullSignature()}`");
             span = document.tokens[tokenIndexAt(document, offset)].span;
         }
@@ -165,10 +168,11 @@ export fun languageDefinitions(file: LanguageFile, offset: Int, files: List<Stri
         }
     }
     if (hits.length == 0 && document != null) {
-        OperationDeclaration? target = aliasAt(document, offset)?.aliasOf;
+        OperationDeclaration? alias = aliasAt(document, offset);
+        OperationDeclaration? target = alias?.aliasOf ?? alias;
         if (target != null) {
             String path = target.source.path;
-            hits.add(ProjectHit(path, SourceText.fromCodes(target.source.text, target.source.codes, path), TextSpan(target.at, target.name.length)));
+            hits.add(ProjectHit(path, SourceText.fromCodes(target.source.text, target.source.codes, path), TextSpan(target.at, target.definitionLength())));
         }
     }
     return hits;

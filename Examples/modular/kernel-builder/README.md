@@ -1,0 +1,33 @@
+# A verified local operation
+
+Run `frog run example.score` to print `42`. Change `40` to `50` to take
+the other branch and print `50`. `frog lower example.score` shows the
+generated function and its single argument. `frog doc score.fgram --declarations`
+shows which rule depends on the extension without running it.
+
+The project grants `score.kernel` permission to run `extend` in the
+restricted VM. Its answer defines `score.bonus(value: Expression): Expression`.
+The compiler replays the steps through the public
+[Builder](../kernels/froglet.kernel/BUILDER.md) and verifies all paths before
+installing any operations. The resulting function runs in the user's program.
+Its `Int` argument is evaluated once, even when several steps use `input`.
+
+Use `name=builder1 Int …` or `name=builder1 Bool …` with single spaces.
+The result type is checked on every reachable return. Each definition takes
+one `Int`. A line may contain up to 64 steps:
+
+| Steps | Meaning |
+|---|---|
+| `input`, `int:-5`, `true`, `false` | Push the input, a signed 32-bit decimal literal or a Boolean. |
+| `add`, `less` | Consume two integers in push order. |
+| `Int:x`, `Bool:y`, `load:x`, `store:y` | Declare a zero-initialized local, read it or write it. |
+| `mark:L`, `jump:L`, `branch:L` | Mark a label, jump, or jump if the top Boolean is false. |
+| `try`, `catch`, `end`, `throw` | Protect a region and pass an integer to its handler. |
+| `return` | Return exactly one value. |
+
+Local and label names identify Builder handles. Only the Builder generates
+Froglet text. Calls, imports, raw bytecode and arbitrary source are unavailable.
+The extension's existing limits apply to all definitions and aliases together,
+including the 16-line limit. A bad definition rejects the entire answer.
+The extension VM's instruction budget applies to `extend`. A loop in the
+generated function runs under the same conditions as a loop in user code.

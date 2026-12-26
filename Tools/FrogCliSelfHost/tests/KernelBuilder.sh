@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# KernelBuilder.sh <self-hosted frog> <scratch folder>
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+PYTHONPATH="$here" python3 -B - "$1" "$2" "$here" <<'PY'
+from pathlib import Path
+import json, os, shutil, subprocess, sys, tempfile
+from lsp_client import Program
+
+frog, work, here = (Path(arg).resolve() for arg in sys.argv[1:])
+example = here.parents[2] / "Examples/modular/kernel-builder"
+folder = Path(tempfile.mkdtemp(dir=work))
+shutil.copytree(example, folder, dirs_exist_ok=True)
+grammar, source, kernel, pad = "score.fgram", "example.score", "extend.flet", "project.pad"
+files = {p.name: p.read_text() for p in example.iterdir() if p.is_file()}
+
+def run(*args, fail=None):
+    p = subprocess.run([frog, *args], cwd=folder, capture_output=True, text=True, timeout=90,
+                       env=dict(os.environ, PWD=str(folder), FROG_CWD=str(folder), FROG_NO_CACHE="1"))
+    if fail:
+        assert p.returncode and fail in p.stderr and not p.stdout, (args, fail, p)
+    else:
+        assert not p.returncode, (args, p)
+    return p.stdout
+
+def body(answer):
+    return 'export fun extend(language: String, version: String): String {\n    return ' + json.dumps(answer) + ';\n}\n'
+
+def web(expected):
+    run("build", "--target", "web", source, "-o", "web")
+    js = list((folder / "web").glob("*.js"))
+    script, = [file for file in js if file.name != "froglet-vm.js"]
+    result = subprocess.check_output(["node", here.parents[1] / "FletSelfHost/tests/shortcuts_web.mjs", script],
+                                     text=True, timeout=20)
+    assert result.strip() == expected, (expected, result)
+
+run("doc", grammar, fail="FLET1750")
+assert json.loads(run("doc", grammar, "--json", "--declarations"))["kernel"]["executed"] is False
+run("check", "--no-fix", source)
+web("42")
+(folder / source).write_text("bonus 50\n")
+web("50")
+for answer, expected in [
+    ("bonus=inc\ninc=builder1 Int input int:-1 add return", "49"),
+    ("bonus=builder1 Int int:-2147483648 return", "-2147483648"),
+    ("bonus=builder1 Bool input int:51 less return", "true"),
+    ("bonus=builder1 Int Int:x input store:x load:x load:x add return", "100"),
+    ("bonus=builder1 Int try input throw catch int:2 add return end", "52"),
+    ("bonus=builder1 Int Int:x input store:x mark:L load:x int:52 less branch:done load:x int:1 add store:x jump:L mark:done load:x return", "52"),
+]:
+    (folder / kernel).write_text(body(answer))
+    web(expected)
+print("ok   Builder branches, forward alias, Bool, locals, handler and loop")
+
+bad = [
+    ("Int input", "BuilderFlow"), ("Int true return", "BuilderType"),
+    ("Int return", "BuilderStack"), ("Int input input return", "BuilderStack"),
+    ("Int mark:x jump:x", "BuilderFlow"), ("Int jump:x", "BuilderLabel"),
+    ("Int input return input return", "BuilderFlow"),
+    ("Int true branch:x input mark:x int:1 return", "BuilderJoin"),
+    ("Int input jump:x try mark:x return catch return end", "BuilderRegion"),
+    ("Int catch", "BuilderHandler"), ("Int load:x return", "BuilderLocal"),
+    ("Int int:2147483648 return", "BuilderLimit"), ("Int int:01 return", "BuilderArgument"),
+    ("Int int:-2147483649 return", "BuilderLimit"), ("Int int:-0 return", "BuilderArgument"),
+    ("Int " + "input " * 64 + "return", "BuilderLimit"),
+    ("Int input CallNative return", "BuilderStep"), ("Int call:foo return", "BuilderStep"),
+    ("Int input import return", "BuilderStep"), ("Int input return;", "BuilderStep"),
+    ("String input return", "BuilderLimit"),
+]
+for steps, why in bad:
+    (folder / kernel).write_text(body("bonus=builder1 Int input return\nunused=builder1 " + steps))
+    run("lower", source, fail=why)
+for answer, why in [
+    ("bonus=builder1 Int input return\nbonus=builder1 Int input return", "duplicate alias"),
+    ("core.bonus=builder1 Int input return", "two unqualified names"),
+    ("bonus=builder1 Int input return\nother=missing", "unknown local operation"),
+    ("bonus=builder2 Int input return", "two unqualified names"),
+]:
+    (folder / kernel).write_text(body(answer))
+    run("lower", source, fail=why)
+(folder / kernel).write_text(files[kernel])
+(folder / pad).write_text(files[pad].replace("lowering-code", "declarative"))
+run("lower", source, fail="FLET1750")
+print("ok   invalid graphs, unavailable calls, conflicts, grant and atomicity")
+
+project = Program(str(frog), str(work), "verified", files)
+try:
+    for name in (grammar, source):
+        mark = project.open(name)
+        notes = project.client.diagnostics(project.uri(name), mark, 10)
+        assert not notes, (name, notes)
+    for name, needle in ((grammar, "score.bonus"), (source, "bonus")):
+        hover = project.hover(name, needle, delta=len(needle)-2)
+        assert "score.bonus(" in hover and "Int -> Int" in hover, (name, hover)
+        hits = project.places("definition", name, needle, delta=len(needle)-2)
+        assert hits == [(kernel, 2, "extend")], (name, hits)
+    offered = project.ask("completion", grammar, "score.bonus", delta=6, context={"triggerKind":1})
+    assert "bonus" in [item["label"] for item in offered["items"]], offered
+    project.open(kernel)
+    mark = project.edit(kernel, body("bonus=builder1 Int input return\nextra=builder1 Int true return"))
+    for name in (grammar, source):
+        notes = project.client.diagnostics(project.uri(name), mark, 10)
+        assert len(notes) == 1 and "BuilderType" in notes[0]["message"], (name, notes)
+    assert not project.places("definition", grammar, "score.bonus", delta=8)
+    print("ok   Builder hover, definition, completion and invalidation on unsaved error")
+finally:
+    project.client.stop()
+PY

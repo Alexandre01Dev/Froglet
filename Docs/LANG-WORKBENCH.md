@@ -97,7 +97,9 @@ version passed to `extend` is independent. A language may also [read its own
 extension](../Examples/modular/kernel-self/README.md) with its declarative rules.
 `extend(language: String, version: String): String` returns one `alias=operation`
 or [up to 16 pairs separated by LF](../Examples/modular/kernel-many/README.md).
-The whole answer must resolve to existing operations in the language's own library.
+The same answer can define [verified operations](../Examples/modular/kernel-builder/README.md)
+using `name=builder1 Int input int:1 add return`. All targets must resolve within
+the language's own library, including verified definitions in this answer.
 See [the kernel contract](../Examples/modular/kernel-extension/README.md) for the limits.
 
 Use `frog doc calc.fgram --declarations` to inspect a grammar without loading

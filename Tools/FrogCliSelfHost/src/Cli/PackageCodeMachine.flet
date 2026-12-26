@@ -2,6 +2,7 @@
 // (Froglet/Extensions/FletFrogletLowering.cs): its run and its answer are bounded, and print goes nowhere.
 import Cli.PackageCodeProgram.{PackageProgram, compilePackageCode};
 import Cli.KernelCode.{kernelFuel};
+import Cli.KernelBuilder.{buildKernelOperations};
 import Cli.KernelLanguage.{KernelLanguage};
 import Extensions.PackageCode.{PackageCodeCall, PackageCodeAnswer, PackageCodeRunner};
 import Host.FileSystem.{combine, getFileName, getFullPath, fileExists};
@@ -90,6 +91,9 @@ export class MachineOfPackageCode extends PackageCodeRunner {
                 answer.problem = "${call.function} answered more than ${answerLimit} characters";
             } else {
                 answer.output = text;
+                if (call.isKernel && text.contains("=builder1 ")) {
+                    buildKernelOperations(answer, call.text, path, program.source);
+                }
             }
             return answer;
         }
