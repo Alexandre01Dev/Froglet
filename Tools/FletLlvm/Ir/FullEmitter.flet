@@ -3224,6 +3224,17 @@ class FullWriter {
             }
             Int op = this.module.ops[ip];
             Int a = this.module.operands[ip];
+            // Enter only after the original test: an empty loop touches neither list.
+            if (op == 3 && depth == 0 && rel >= 4 && ip + 12 < end && this.refs == null &&
+                    this.module.directMemoryState && iteration < 0 && view < 0 && !this.limitedBody && !this.projected &&
+                    this.tryIps.length == 0 && this.function >= 0 && facts != null && this.kindAt(ip) == 69) {
+                if (this.module.ops[ip - 1] == 32 && ip + 26 < end && this.module.ops[ip + 25] == 31) {
+                    this.reverseInts(ip - 4);
+                } else if (rel >= 14 && this.module.ops[ip - 1] == 4 && this.module.ops[ip + 2] == 9 &&
+                        this.module.ops[ip + 11] == 31) {
+                    this.copyInts(ip - 14);
+                }
+            }
             if (op == 3 && depth == 0 && rel >= 4 && this.entries[rel] == 1 && this.module.ops[ip - 1] == 4 &&
                     ip + 19 < end && iteration < 0 && view < 0 && facts != null) {
                 resume = this.bisect(ip, end);
@@ -3620,6 +3631,178 @@ class FullWriter {
         if (this.module.ops[ip] != 0) { return false; }
         Constant c = this.module.constants[this.module.operands[ip]];
         return c.kind == 3 && c.intValue == value;
+    }
+
+    /// Only virtual references to packed Int elements. There is no allocation,
+    /// count to transfer, or observer of the version that a store could change.
+    fun plainIntStore(refIp: Int, store: Int): Bool {
+        return this.unwatched(refIp) && (this.refSites.get(refIp - this.base) ?? -1) == store - this.base;
+    }
+
+    /// Check all operands, including the back edge and the identity of every
+    /// local. In a positive range only the descending comparison is dead.
+    fun intLoop(h: Int, code: List<Int>, args: List<Int>, range: Bool): Bool {
+        Module m = this.module;
+        if (this.checks() || meetsOthers(m) || m.externs.length > 0 ||
+                !this.runs(h + code.length) || this.flagAt(h + (if (range) 11 else 3)) != 0) { return false; }
+        for (name in m.nativeNames) {
+            if (name.startsWith("nativememory.")) { return false; }
+        }
+        Int dst = if (range) args[14] else args[4];
+        Int src = if (range) args[17] else dst;
+        if (!this.isPlainLocal(dst) || !this.isPlainLocal(src)) { return false; }
+        for (i in 0..code.length) {
+            Int p = h + i;
+            Int op = code[i];
+            if (m.ops[p] != op || m.operands[p] != args[i] || m.operands2[p] != 0 || m.given.containsKey(p) ||
+                    this.entries[p - this.base] != (if (i == 0 || (range && i == 11)) 1 else 0)) { return false; }
+            if (range && i >= 8 && i < 11) { continue; }
+            if (!this.runs(p)) { return false; }
+            if (op == 3 && (args[i] == dst || args[i] == src)) {
+                if (this.kindAt(p) != 69) { return false; }
+            } else if (op == 3 || op == 4 || op == 0 || op == 13 || op == 17 || op == 18 || op == 43) {
+                if (this.kindAt(p) != 2) { return false; }
+            }
+        }
+        return true;
+    }
+
+    /// The original branch has already recorded the locals it would leave at
+    /// the exit. It now has a second predecessor. Reload on both joins.
+    fun finishIntLoop(after: Int, retry: String) {
+        this.line("br label %${this.labelOf(after)}");
+        this.entries[after - this.base] += 1;
+        this.departures.remove(after);
+        this.departedWords.remove(after);
+        this.label(retry);
+        this.arrive(-1, false);
+    }
+
+    /// for (i in start..end) { dst[i] = src[i]; }
+    /// Preserve forward order even for overlapping storage. No access until
+    /// both complete spans fit; otherwise run the original body from here.
+    fun copyInts(h: Int) {
+        List<Int> a = this.module.operands;
+        Int after = h + 26;
+        // CheckRangeStep and its store dominate the only entrance; the back
+        // edge below never writes the step. Leave other strides alone.
+        if (h < this.base + 3 || !this.intLiteral(h - 3, 1) || this.module.ops[h - 2] != 49 ||
+                this.module.ops[h - 1] != 4 || a[h - 1] != a[h] || this.flagAt(h + 3) != 2 ||
+                !this.intLiteral(h + 1, 0) || !this.plainIntStore(h + 16, h + 20)) { return; }
+        for (p in h - 3..h) {
+            if (!this.runs(p) || this.kindAt(p) != 2 || this.module.given.containsKey(p) ||
+                    (p > h - 3 && this.entries[p - this.base] != 0)) { return; }
+        }
+        Int step = a[h];
+        Int idx = a[h + 4];
+        Int bound = a[h + 5];
+        Int item = a[h + 13];
+        Int dst = a[h + 14];
+        Int src = a[h + 17];
+        List<Int> code = [3, 0, 28, 32, 3, 3, 26, 31, 3, 3, 28, 32, 3, 4, 3, 3, 9, 3, 3, 43, 12, 3, 3, 17, 4, 31];
+        List<Int> args = [step, a[h + 1], 0, h + 8, idx, bound, 0, h + 11, idx, bound, 0, after,
+            idx, item, dst, item, 0, src, item, 0, 0, idx, step, 0, idx, h];
+        if (!this.intLoop(h, code, args, true) || bound != idx + 1 || step != idx + 2 || item != idx + 3) { return; }
+        for (k in [idx, bound, step, item]) {
+            if (!this.plainIntWord(k) || this.borrowedParam[k] || k == dst || k == src) { return; }
+        }
+        String x = this.loadLocal(idx, 2).bits;
+        String n = this.loadLocal(bound, 2).bits;
+        String d = this.cell(this.loadLocal(dst, 69));
+        String s = this.cell(this.loadLocal(src, 69));
+        String dn = this.op("load i64, ptr ${this.at(d, 8)}${memoryNote(5)}");
+        String sn = this.op("load i64, ptr ${this.at(s, 8)}${memoryNote(5)}");
+        // The range test proved x < n. With a unit stride, even the final increment fits.
+        String fits = this.both(this.op("icmp ule i64 ${n}, ${dn}"), this.op("icmp ule i64 ${n}, ${sn}"));
+        String ok = this.both(this.op("icmp sge i64 ${x}, 0"), fits);
+        String retry = this.freshLabel("copy_scalar");
+        String start = this.freshLabel("copy_ints");
+        String loop = this.freshLabel("copy_word");
+        String done = this.freshLabel("copy_done");
+        this.likely(ok, start, retry);
+        this.label(start);
+        String to = this.op("load ptr, ptr ${this.at(d, 24)}${memoryNote(6)}");
+        String from = this.op("load ptr, ptr ${this.at(s, 24)}${memoryNote(6)}");
+        this.line("br label %${loop}");
+        this.label(loop);
+        String next = this.fresh();
+        String i = this.op("phi i64 [ ${x}, %${start} ], [ ${next}, %${loop} ]");
+        this.line("${next} = add nuw nsw i64 ${i}, 1");
+        String word = this.op("load i64, ptr ${this.elementAt(from, i, 1)}${memoryNote(7)}");
+        this.line("store i64 ${word}, ptr ${this.elementAt(to, i, 1)}${memoryNote(7)}");
+        this.line("br i1 ${this.op("icmp eq i64 ${next}, ${n}")}, label %${done}, label %${loop}");
+        this.label(done);
+        this.setLocal(item, this.intEntry(i));
+        this.setLocal(idx, this.intEntry(n));
+        this.finishIntLoop(after, retry);
+    }
+
+    /// while (lo < hi) { Int saved = xs[lo]; xs[lo] = xs[hi];
+    ///     xs[hi] = saved; lo += 1; hi -= 1; }
+    /// On entry lo < hi. With 0 <= lo and hi < count both indices remain
+    /// valid and neither update can overflow, including the final crossing.
+    fun reverseInts(h: Int) {
+        List<Int> a = this.module.operands;
+        Int lo = a[h];
+        Int hi = a[h + 1];
+        Int xs = a[h + 4];
+        Int saved = a[h + 8];
+        Int after = h + 30;
+        List<Int> code = [3, 3, 26, 32, 3, 3, 43, 13, 4, 3, 3, 9, 3, 3, 43, 12, 3, 3, 9, 3, 12, 3, 0, 17, 4, 3, 0, 18, 4, 31];
+        List<Int> args = [lo, hi, 0, after, xs, lo, 0, a[h + 7], saved, xs, lo, 0, xs, hi, 0, 0,
+            xs, hi, 0, saved, 0, lo, a[h + 22], 0, lo, hi, a[h + 26], 0, hi, h];
+        if (!this.intLoop(h, code, args, false) || lo == hi || saved == lo || saved == hi ||
+                this.flagAt(h + 7) != 1 || this.module.constants[a[h + 7]].text != "Int" ||
+                !this.intLiteral(h + 22, 1) || !this.intLiteral(h + 26, 1) ||
+                !this.plainIntStore(h + 11, h + 15) || !this.plainIntStore(h + 18, h + 20)) { return; }
+        for (k in [lo, hi, saved]) {
+            if (!this.plainIntWord(k) || this.borrowedParam[k] || k == xs) { return; }
+        }
+        String x = this.loadLocal(lo, 2).bits;
+        String y = this.loadLocal(hi, 2).bits;
+        String cell = this.cell(this.loadLocal(xs, 69));
+        String count = this.op("load i64, ptr ${this.at(cell, 8)}${memoryNote(5)}");
+        String ok = this.both(this.op("icmp sge i64 ${x}, 0"), this.op("icmp ult i64 ${y}, ${count}"));
+        String retry = this.freshLabel("reverse_scalar");
+        String start = this.freshLabel("reverse_ints");
+        String loop = this.freshLabel("swap_words");
+        String done = this.freshLabel("reverse_done");
+        this.likely(ok, start, retry);
+        this.label(start);
+        String data = this.op("load ptr, ptr ${this.at(cell, 24)}${memoryNote(6)}");
+        // Save the ends in registers. The interior never touches them and
+        // cannot fail. Writing them last lets the next read reuse the value.
+        String low = this.elementAt(data, x, 1);
+        String high = this.elementAt(data, y, 1);
+        String head = this.op("load i64, ptr ${low}${memoryNote(7)}");
+        String tail = this.op("load i64, ptr ${high}${memoryNote(7)}");
+        String begin = this.op("add nuw nsw i64 ${x}, 1");
+        String end = this.op("sub nuw nsw i64 ${y}, 1");
+        this.line("br i1 ${this.op("icmp ult i64 ${begin}, ${end}")}, label %${loop}, label %${done}");
+        this.label(loop);
+        String left = this.fresh();
+        String right = this.fresh();
+        String i = this.op("phi i64 [ ${begin}, %${start} ], [ ${left}, %${loop} ]");
+        String j = this.op("phi i64 [ ${end}, %${start} ], [ ${right}, %${loop} ]");
+        String p = this.elementAt(data, i, 1);
+        String q = this.elementAt(data, j, 1);
+        String first = this.op("load i64, ptr ${p}${memoryNote(7)}");
+        String last = this.op("load i64, ptr ${q}${memoryNote(7)}");
+        this.line("store i64 ${last}, ptr ${p}${memoryNote(7)}");
+        this.line("store i64 ${first}, ptr ${q}${memoryNote(7)}");
+        this.line("${left} = add nuw nsw i64 ${i}, 1");
+        this.line("${right} = sub nuw nsw i64 ${j}, 1");
+        this.line("br i1 ${this.op("icmp ult i64 ${left}, ${right}")}, label %${loop}, label %${done}");
+        this.label(done);
+        String finalLo = this.op("phi i64 [ ${begin}, %${start} ], [ ${left}, %${loop} ]");
+        String finalHi = this.op("phi i64 [ ${end}, %${start} ], [ ${right}, %${loop} ]");
+        String finalSaved = this.op("phi i64 [ ${head}, %${start} ], [ ${first}, %${loop} ]");
+        this.line("store i64 ${head}, ptr ${high}${memoryNote(7)}");
+        this.line("store i64 ${tail}, ptr ${low}${memoryNote(7)}");
+        this.setLocal(lo, this.intEntry(finalLo));
+        this.setLocal(hi, this.intEntry(finalHi));
+        this.setLocal(saved, this.intEntry(finalSaved));
+        this.finishIntLoop(after, retry);
     }
 
     /// Match a loop by its two transitions. No assumption about which way the
