@@ -68,6 +68,24 @@ fun widenPair(x: Int, b: Bool): Int {
 }
 fun signedProduct(n: Int): Int { return (n % 79) * 11; }
 fun throughNull(n: Int?): Int { return ((n ?? 1) % 31) + 1; }
+fun scale(n: Int): Int { return (n % 97) * 157 + 83; }
+fun shifted(n: Int): Int { return 73 + (n % 67) * 103; }
+fun justFits(n: Int): Int { return (n % 1024819115206086201) * 9 + 7; }
+fun past(n: Int): Int { return (n % 1024819115206086201) * 9 + 8; }
+fun choose(n: Int, high: Bool): Int {
+    return (if (high) n else (n % 97) * 157) + 83;
+}
+fun offset(n: Int, extra: Int): Int { return (n % 97) * 157 + extra; }
+fun intercept(n: Int): Int {
+    Int answer = 0;
+    try { answer = past(n); } catch (e: Error) { print(e.code); answer = scale(n); }
+    return answer;
+}
+print(scale(96), shifted(66), justFits(1024819115206086200));
+print(choose(97, false), offset(2, 1));
+print(intercept(1024819115206086200));
+try { print(choose(9223372036854775807, true)); } catch (e: Error) { print(e.code); }
+try { print(offset(1, 9223372036854775807)); } catch (e: Error) { print(e.code); }
 print(fold(30, 1008), fold(62, 2017), nearly(4611686018427387903));
 print(signedProduct(-55), throughNull(null), throughNull(61), throughNull(-30));
 print(widenPair(32, false), widenPair(32, true), square(3037000499));
@@ -90,6 +108,12 @@ print(large(9223372036854775805));
 try { print(large(9223372036854775806)); } catch (e: Error) { print(e.code); }
 FLET
 cat > "$d/want" <<'EXPECTED'
+15155 6871 9223372036854775807
+83 315
+FLET2003
+8090
+FLET2003
+FLET2003
 1038:30240 1008:0 9223372036854775807
 -605 2 31 -29
 2 33 9223372030926249001
@@ -122,6 +146,9 @@ check() {
         grep -Eq 'urem i64 .*, 41$' "${ir[@]}"
         grep -Eq 'udiv i64 .*, 53$' "${ir[@]}"
         if [ "$1" = 0 ]; then
+            grep -Eq 'add nuw nsw i64 %t[0-9]+, 83$' "${ir[@]}"
+            grep -Eq 'add nuw nsw i64 73, %t[0-9]+$' "${ir[@]}"
+            grep -Eq 'sadd.with.overflow.i64\(i64 %t[0-9]+, i64 8\)' "${ir[@]}"
             grep -q 'add nuw nsw i64 %p0.0, %p1.0' "${ir[@]}"
             grep -q 'mul nuw nsw i64 %p0.0, %p1.0' "${ir[@]}"
             grep -q 'icmp uge i64 %p0.0, 13' "${ir[@]}"
@@ -144,6 +171,8 @@ done
 # The new caller widens the dividend of both operations in an unchanged unit.
 echo 'print(split(26));' >> "$d/residues.flet"
 echo '2:0' >> "$d/want"
+echo 'print(scale(-96), shifted(-66));' >> "$d/residues.flet"
+echo '-14989 -6725' >> "$d/want"
 echo 'try { print(pair(9223372036854775807, 1)); } catch (e: Error) { print(e.code); }' >> "$d/residues.flet"
 echo 'try { print(pair(4611686018427387904, 2)); } catch (e: Error) { print(e.code); }' >> "$d/residues.flet"
 printf 'FLET2003\nFLET2003\n' >> "$d/want"
@@ -158,7 +187,8 @@ fun narrow(n: Int) {
     Int16 d = n % 32768;
     UInt32 e = n % 4294967296;
     Int32 f = n % 2147483648;
-    print(a, b, c, d, e, f);
+    Byte g = n % 256;
+    print(a, b, c, d, e, f, g);
 }
 narrow(0);
 narrow(4294967295);
@@ -166,7 +196,7 @@ FLET
 for checked in 1 0; do
     FROG_CHECK_KINDS=$checked "$frog" build --native --release --keep-ir --chunks 128 "$d/narrow.flet" -o "$d/prog"
     "$d/prog" > "$d/got"
-    printf '0 0 0 0 0 0\n255 127 65535 32767 4294967295 2147483647\n' > "$d/want"
+    printf '0 0 0 0 0 0 0\n255 127 65535 32767 4294967295 2147483647 255\n' > "$d/want"
     diff -u "$d/want" "$d/got"
     calls=$(grep -h 'call void @fletllvm_check_width(' "$d"/.frog/cache/selfhost-rt/work_narrow-*/module.ll || true)
     if [ "$checked" = 1 ]; then test -n "$calls"; else test -z "$calls"; fi
@@ -179,6 +209,7 @@ fun high(n: Int) {
     try { Int16 d = n % 32769; print(d); } catch (e: Error) { print(e.code); }
     try { UInt32 e = n % 4294967297; print(e); } catch (err: Error) { print(err.code); }
     try { Int32 f = n % 2147483649; print(f); } catch (e: Error) { print(e.code); }
+    try { Byte g = n % 257; print(g); } catch (e: Error) { print(e.code); }
 }
 high(4294967296);
 high(2147483648);
@@ -189,7 +220,7 @@ high(128);
 try { narrow(-1); } catch (e: Error) { print(e.code); }
 FLET
 for n in 4294967296 2147483648 65536 32768 256 128; do
-    for limit in 256 128 65536 32768 4294967296 2147483648; do
+    for limit in 256 128 65536 32768 4294967296 2147483648 256; do
         value=$((n % (limit + 1)))
         if [ "$value" -eq "$limit" ]; then echo FLET2005; else echo "$value"; fi
     done

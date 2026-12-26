@@ -405,6 +405,10 @@ export class Kinds {
     var tries: Int;
     // What a condition says of a local: the instruction that pushed it, the local, its facts when true and when false.
     var conditionAt: Int;
+    // The last proven product in this straight-line evaluation. Keep its
+    // upper bound out of the lattice: loops must not grow a chain of bounds.
+    var productAt: Int = -1;
+    var productHigh: Int = 0;
     var conditionLocal: Int;
     /// Where on the operand stack the value that was duplicated for that test is, or -1.
     var conditionTwin: Int = 0;
@@ -1306,14 +1310,31 @@ export class Kinds {
     }
 
     // A comparison and subtraction can hide the range of a remainder from
-    // LLVM. Check the original bounds here, without evaluating the sum or
-    // product, even at Int.max. A later, wider incoming edge clears the flag.
-    fun fitsNatural(op: Int, x: Int, y: Int): Bool {
+    // LLVM. Compute the upper bound of a product only after proving it fits.
+    // A later, wider incoming edge clears the flag on the next visit.
+    fun fitsNatural(ip: Int, op: Int, x: Int, y: Int): Bool {
         if (x % 64 != 2 || y % 64 != 2 || !this.isNatural(x) || !this.isNatural(y)) { return false; }
         Int a = this.naturalHigh(x);
         Int b = this.naturalHigh(y);
-        if (op == 17) { return a <= 9223372036854775807 - b; }
-        return b == 0 || a <= 9223372036854775807 / b;
+        if (op == 19) {
+            if (b != 0 && a > 9223372036854775807 / b) { return false; }
+            this.productAt = ip;
+            this.productHigh = a * b;
+            return true;
+        }
+        // The product is either the top entry or just below a literal.
+        // No other instruction or incoming edge may intervene.
+        if (this.productAt >= 0 && this.blockAt[ip] < 0) {
+            if (this.productAt == ip - 1) { return a <= 9223372036854775807 - this.productHigh; }
+            if (this.productAt == ip - 2 && this.module.ops[ip - 1] == 0 && this.blockAt[ip - 1] < 0) {
+                return this.productHigh <= 9223372036854775807 - b;
+            }
+        }
+        // Leave ordinary unit increments to LLVM's induction analysis.
+        // Forcing a no-wrap add here changes loop scheduling even when the
+        // existing intrinsic folds to a single machine instruction.
+        if (x >= this.residues && this.isConstant(y) && b == 1) { return false; }
+        return a <= 9223372036854775807 - b;
     }
 
     /// LLVM already sees the bound of a remainder by a literal immediately
@@ -2557,6 +2578,7 @@ export class Kinds {
         this.head = b;
         this.tries = this.blockTries[b];
         this.conditionAt = -1;
+        this.productAt = -1;
         var ip = this.blockStart[b];
         this.noteStack(ip);
         if (this.tries >= 0) {
@@ -2789,7 +2811,7 @@ export class Kinds {
             this.escape(x);
             this.escape(y);
             if (op == 17 || op == 19) {
-                this.flags[ip] = if (this.fitsNatural(op, x, y)) 3 else 0;
+                this.flags[ip] = if (this.fitsNatural(ip, op, x, y)) 3 else 0;
             } else if (op >= 20) {
                 Bool left = this.isNatural(x);
                 Bool right = this.isNatural(y);
