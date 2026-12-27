@@ -178,13 +178,21 @@ class DirectPage {
     fun judge() {
         Map<String, Bool> stored = {};
         for (f in this.p.functions()) { for (x in f.code) { if (x.o == "StoreUpvalue" || x.o == "CreateUpvalueReference") { stored[this.flow.origin(f, x.a)] = true; } } }
+        // Each call whose result is read says it again beside the call: not worth it past a few.
+        Map<Int, Int> readCalls = {};
+        for (f in this.p.functions()) {
+            for (i in 0..f.code.length) {
+                PageOp x = f.code[i];
+                if (x.o == "CallFlet" && this.flow.before(f, i) != null && !(i + 1 < f.code.length && f.code[i + 1].o == "Pop")) { readCalls[x.a] = (readCalls.get(x.a) ?? 0) + 1; }
+            }
+        }
         for (f in this.p.funcs) {
             Body b = this.w.body(f.index);
             Atom? always = this.flow.always[f.index + 1];
             Bool unused = !this.flow.used.containsKey(f.index);
             Bool loose = this.loose.containsKey(f.index);
             if (always != null) { b.always = this.w.ofAtom(always); }
-            else if (!loose && !unused) { b.same = this.givesBack(f, stored); }
+            else if (!loose && !unused && (readCalls.get(f.index) ?? 0) <= 3) { b.same = this.givesBack(f, stored); }
             var void = false;
             if (always != null) { void = always.k == "Null"; }
             b.quiet = !this.names.contains(f.name) && f.index != this.p.app && (void || unused || b.same >= 0 || (always != null && !loose));

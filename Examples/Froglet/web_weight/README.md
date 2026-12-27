@@ -23,8 +23,9 @@ of the page writer. Each command takes a work folder and writes nowhere else.
 cd Examples/Froglet/web_weight
 node bench.mjs <frog> <work>                              # what a browser loads for each program: JavaScript, machine, CSS, HTML
 node bench.mjs <frog> <work> app=<folder>:<input> --page-compiler --against <weights.json of an earlier run>
-node check/check.mjs <frog> <work>                        # is anything lost? 55 programs, about ten seconds
+node check/check.mjs <frog> <work>                        # is anything lost? 68 programs, about ten seconds
 node check/check.mjs <frog> <work> --keep-all
+node check/check.mjs <frog> <work> --direct-js            # the same pages without the machine
 node speed.mjs before=<frog> after=<other frog> --work <work>     # the start, three loops, one click among 200 rows, by turns
 ```
 
@@ -39,9 +40,31 @@ do now as expected.
 notice (30; the other five change nothing that a program can see, and the file says why). `check/coverage.mjs` says
 which operations and library functions of the machine the programs run.
 
+`check/proofs.mjs` checks what `--direct-js` rests on: it makes one proof of the lab always succeed, writes the pages again and
+says which programs notice (35; three more change nothing that a program can show, and the file says why).
+`check/browser.mjs <browser> <built folder>...` clicks through a built counter in a real browser without a window.
+
 **The speed** is told in instructions carried out, which are the same whatever else the machine is doing, beside the
 processor's time and the clock's. The programs are in `speed/`; `--page <name>=<folder>` adds the start of a page that is
 already built.
+
+### `--direct-js`: the module as JavaScript, without the machine
+
+`frog build --target web --direct-js` (`Tools/FrogCliSelfHost/src/Cli/Direct`, Docs/froglet/web.md). All the JavaScript that a
+page loads, in bytes of gzip 9, on 27 December 2026:
+
+| page | as usual | `--direct-js` |
+|---|---|---|
+| a counter with a clock and a disabled button | 15,773 | 1,562 |
+| the site's counter | 16,918 | 4,481 |
+| the site's pond | 17,763 | 5,463 |
+| the site's list of tasks | 19,353 | 6,478 |
+| the site's comparison page | 42,293 | 26,924 |
+| the site's kit | 45,975 | 30,664 |
+| Tools/ProjectWindow | 53,878 | 35,085 |
+
+`speed.mjs`, instructions carried out against the usual form: hello 0.27, counter 0.36, numbers 0.12, texts 0.15, records 0.08,
+rows 0.12. In a browser the pages above hold 20 to 35 % less memory once they have settled.
 
 `lab/` holds the prototypes that said what each idea would gain before it is written in Froglet. They rewrite pages
 that are already built, and the check and the speed run on the result:

@@ -429,8 +429,10 @@ export function emit(P, R, { exported = [], texts = 20 } = {}) {
     const quiet = (l) => l.flatMap((x) => { for (const k of ["a", "b", "body", "handler"]) if (Array.isArray(x[k])) x[k] = quiet(x[k]); return x.s !== "ret" ? [x] : [...(x.e.c > 0 ? [{ s: "do", e: x.e.k === "seq" && x.e.a[1] === NIL ? x.e.a[0] : x.e }] : []), { s: "ret", e: NIL, top: true }]; });
     // One that always gives back one of its parameters.
     const written1 = new Set(flow ? [P.top, ...P.funcs].flatMap((f) => f.code.flatMap((x) => (x.o === "StoreUpvalue" || x.o === "CreateUpvalueReference" ? [flow.origin(f, x.a)] : []))) : []);
+    // Each call whose result is read says it again beside the call: not worth it past a few.
+    const readCalls = new Map(); for (const f of [P.top, ...P.funcs]) f.code.forEach((x, i) => { if (x.o === "CallFlet" && f.sets?.[i] && f.code[i + 1]?.o !== "Pop") readCalls.set(x.a, (readCalls.get(x.a) ?? 0) + 1); });
     if (flow && on("same")) for (const f of P.funcs) {
-        if (loose.has(f.index) || f.always || f.unused) continue;
+        if (loose.has(f.index) || f.always || f.unused || (readCalls.get(f.index) ?? 0) > 3) continue;
         const c = f.code, target = new Set(c.flatMap((x) => (JUMPS.has(x.o) ? [x.a] : []))), ends = c.flatMap((x, i) => (x.o === "Return" && f.sets[i] ? [i] : [])), p = c[ends[0] - 1]?.a;
         if (ends.length && p < f.params && ends.every((i) => c[i - 1]?.o === "LoadLocal" && c[i - 1].a === p && !target.has(i) && (f.rt === undefined || f.rt < 0 || !flow.canFail(f.sets[i].s.at(-1), types[f.rt]))) && !c.some((x) => (x.o === "StoreLocal" || x.o === "CreateLocalReference") && x.a === p) && !written1.has(`${f.index}:${p}`)) f.same = p;
     }
