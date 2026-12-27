@@ -1,0 +1,130 @@
+// from: 1f8c0195
+// covers: std.globals std.globals~d std.inspection std.panic-assert std.range std.cpu-count
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/index"]}>
+        <p>
+            Le module <code>std</code> déclare les fonctions que tout programme Froglet peut appeler sans import, et les types
+            intégrés que tout programme peut nommer. Un projet le reçoit par la ligne <code>include std</code> de son manifeste,
+            que <code>frog new</code> écrit ; un fichier seul lancé avec <code>frog run</code> le reçoit aussi.
+        </p>
+
+        <h2>Les fonctions globales</h2>
+        <p>
+            Les arguments se donnent par position : aucune de ces fonctions ne prend d’argument nommé. « Sûr en temps réel »
+            veut dire qu’un jeu peut appeler la fonction à chaque image ; « alloue » veut dire qu’elle peut créer une valeur sur le tas.
+        </p>
+        <table>
+            <thead><tr><th>Signature</th><th>Ce qu’elle fait</th><th>Temps réel</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"print(values?: Any...): Void"}</code></td><td>écrit les valeurs, séparées par des espaces, puis passe à la ligne</td><td>sûr, alloue</td></tr>
+                <tr><td><code>{"str(value: Any): String"}</code></td><td>la valeur telle que Froglet l’affiche</td><td>non sûr</td></tr>
+                <tr><td><code>{"String(value: Any): String"}</code></td><td>la même chose que <code>str</code></td><td>non sûr</td></tr>
+                <tr><td><code>{"typeOf(value: Any?): String"}</code></td><td>le nom du type de la valeur pendant l’exécution</td><td>sûr, sans allocation</td></tr>
+                <tr><td><code>{"len(value: Any): Int"}</code></td><td>la longueur d’une String ou d’une collection</td><td>sûr, sans allocation</td></tr>
+                <tr><td><code>{"Int(value: Number): Int"}</code></td><td>un nombre en Int, tronqué vers zéro (<Xref page="std/core">core</Xref>)</td><td>sûr, sans allocation</td></tr>
+                <tr><td><code>{"Float(value: Number): Float"}</code></td><td>un nombre en Float (<Xref page="std/core">core</Xref>)</td><td>sûr, sans allocation</td></tr>
+                <tr><td><code>{"range(start: Int, end: Int, step?: Int): List<Int>"}</code></td><td>une nouvelle liste des Int que parcourt un <code>for</code> sur un intervalle</td><td>non sûr</td></tr>
+                <tr><td><code>{"min(a: Any, b?: Number): Number"}</code>, <code>max</code></td><td>le plus petit ou le plus grand de deux nombres, ou d’une collection (<Xref page="std/core">core</Xref>)</td><td>sûr, sans allocation</td></tr>
+                <tr><td><code>{"clamp(value: Number, minimum: Number, maximum: Number): Number"}</code></td><td>la valeur gardée entre deux bornes (<Xref page="std/core">core</Xref>)</td><td>sûr, sans allocation</td></tr>
+                <tr><td><code>{"panic(message: String): Never"}</code></td><td>arrête avec <code>FLET2010</code></td><td>sûr</td></tr>
+                <tr><td><code>{"assert(condition: Bool, message?: String): Void"}</code></td><td>arrête avec <code>FLET2011</code> quand la condition est fausse</td><td>sûr</td></tr>
+                <tr><td><code>{"now(): Duration"}</code></td><td>le temps écoulé depuis un point de départ arbitraire, qui ne recule jamais (<Xref page="std/clock">clock</Xref>)</td><td>sûr, sans allocation</td></tr>
+                <tr><td><code>{"sleep(duration: Duration): Future<Void>"}</code></td><td>un Future qui s’achève après la durée (<Xref page="std/clock">clock</Xref>)</td><td>non sûr</td></tr>
+                <tr><td><code>{"toUtf8(text: String): List<UInt8>"}</code></td><td>les octets UTF-8 du texte (<Xref page="std/utf8">UTF-8</Xref>)</td><td>non sûr</td></tr>
+                <tr><td><code>{"fromUtf8(bytes: List<UInt8>): String"}</code></td><td>des octets UTF-8 décodés (<Xref page="std/utf8">UTF-8</Xref>)</td><td>non sûr</td></tr>
+                <tr><td><code>{"cpuCount(): Int"}</code></td><td>les cœurs logiques de la machine (<Xref page="std/workers">workers</Xref>)</td><td>sûr, sans allocation</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un programme natif et une page les ont toutes.
+        </p>
+
+        <h2>print</h2>
+        <p>
+            <code>print</code> écrit ses arguments comme <code>str</code> les montre, séparés par une espace, et termine la
+            ligne. Sans argument, elle écrit une ligne vide. Elle refuse une valeur dont le type peut être nul
+            (<code>FLET1216</code>) : placez-la dans une String, qui montre <code>null</code>.
+        </p>
+        <Example id="std/prelude/print"/>
+
+        <h2>str, String, typeOf et len</h2>
+        <p>
+            <code>str</code> et <code>String</code> donnent le même texte d’affichage : <code>1.50</code> est
+            montré <code>1.5</code>, une liste avec ses crochets. Un argument qui peut être nul est refusé (<code>FLET1216</code>). <code>typeOf</code> accepte null et répond le type de la valeur tel que le runtime la
+            tient : <code>Null</code>, <code>Bool</code>, <code>Int</code>, <code>Float</code>, <code>String</code>, <code>List</code>, <code>Map</code>, <code>Set</code>, <code>Deque</code>, <code>PriorityQueue</code>,
+            les autres collections par leur nom (<code>SortedSet</code>, <code>PersistentList</code>, <code>SlotMap</code>…), <code>Function</code>, <code>Error</code>, <code>Future</code>, le nom d’une classe, le
+            nom déclaré d’un record ou d’un enum (<code>Result</code> pour <code>Ok</code> et <code>Err</code>). Toute largeur
+            d’entier est <code>Int</code>, <code>Float32</code> est <code>Float</code>, une Duration ou un Angle
+            est un <code>Float</code>, et les arguments de type ne sont pas montrés.
+        </p>
+        <p>
+            <code>len(x)</code> vaut <code>x.length</code> pour une String (en unités de code UTF-16), une List, une Map, un
+            Set, une Deque ou une PriorityQueue. Tout autre type statique, ou un type qui peut être nul,
+            donne <code>FLET1216</code> ; une valeur d’une autre sorte rencontrée pendant l’exécution
+            donne <code>FLET3002</code>, ou <code>FLET2001</code> dans une page.
+        </p>
+        <Example id="std/prelude/str-typeof-len"/>
+
+        <h2>range</h2>
+        <p>
+            <code>range(start, end, step)</code> rend une nouvelle liste avec exactement les valeurs
+            que parcourt <code>for (i in start..end step step)</code> : le début compris, la fin non comprise, en descendant
+            quand le pas est négatif, vide quand les bornes se croisent. Un pas écrit
+            en dur <code>0</code> donne <code>FLET1221</code> à la compilation ; un pas nul calculé pendant l’exécution
+            donne <code>FLET2505</code> ; une borne qui n’est pas un Int donne <code>FLET1220</code> (ou <code>FLET2005</code> à l’exécution).
+            La fonction alloue : un callback en temps réel ne peut donc pas l’appeler
+            (<code>FLET5004</code>). Pour boucler, écrivez <code>for (i in a..b)</code>, qui ne construit aucune liste.
+        </p>
+        <Example id="std/prelude/range"/>
+
+        <h2>panic et assert</h2>
+        <p>
+            <code>panic(message)</code> lance <code>FLET2010</code> avec le message. Son type
+            est <code>Never</code> : on peut donc la mettre dans n’importe quelle branche d’une expression, sans
+            écrire de <code>return</code> après elle. <code>assert(condition, message)</code> lance <code>FLET2011</code> quand
+            la condition est fausse ; le message, <code>Assertion failed</code> par défaut, n’est évalué qu’à ce moment. La
+            condition doit être un Bool : aucune autre valeur ne compte pour vraie ou fausse. Aucun mode de construction ne retire un assert.
+        </p>
+        <p>
+            Les deux lancent une <code>Error</code> ordinaire : les blocs <code>defer</code> et <code>finally</code> s’exécutent,
+            et un <code>catch</code> voit son <code>code</code> et son <code>message</code>. Quand personne ne les attrape, elles
+            terminent le programme avec ce code et le statut de sortie 2
+            (<Xref page="reference/runtime/errors">erreurs à l’exécution</Xref>).
+        </p>
+        <Example id="std/prelude/panic-assert"/>
+        <Example id="std/prelude/panic-uncaught"/>
+        <Example id="std/prelude/assert-not-bool"/>
+        <Note>
+            Une <code>var frogs = 3</code> au niveau supérieur, sans type, contient une valeur dont le type n’est connu que
+            pendant l’exécution : <code>assert(frogs)</code> se compile alors et échoue à l’exécution, avec <code>FLET2005</code>.
+            Déclarez le type pour que la faute soit signalée avant que le programme ne tourne, comme ci-dessus.
+        </Note>
+
+        <h2>now et sleep</h2>
+        <p>
+            <code>now()</code> lit l’horloge et <code>sleep(d)</code> rend un Future qui s’achève une fois <code>d</code> passé :
+            une fonction async l’attend, et le reste du programme continue pendant ce temps. Les deux sont décrites
+            à la page <Xref page="std/clock">horloge et minuteries</Xref>.
+        </p>
+        <Example id="std/prelude/now-sleep"/>
+
+        <h2>Les noms que déclare le programme</h2>
+        <p>
+            Une fonction, une classe, un record ou une variable du programme qui porte le nom d’une globale passe avant elle.
+            La globale reste accessible par un nom donné au module : <code>include std as standard;</code> en haut d’un
+            fichier, puis <code>standard.min(…)</code>.
+        </p>
+        <Example id="std/prelude/shadowing"/>
+        <Example id="std/prelude/qualified"/>
+
+        <h2>Les types intégrés</h2>
+        <p>
+            <code>std</code> déclare aussi les types natifs sur lesquels le langage est bâti, avec leurs membres : les
+            collections (<code>List</code>, <code>Map</code>, <code>Set</code>, <code>Deque</code>, <code>PriorityQueue</code>, <code>PersistentList</code>, <code>PersistentMap</code>, <code>SortedSet</code>, <code>SortedMap</code>, <code>SlotMap</code> : <Xref page="std/collections">Collections</Xref>), <code>String</code> et le <code>toFixed</code> d’<code>Int</code> et de <code>Float</code> (<Xref page="std/core">core</Xref>), <code>Error</code> (ses champs <code>code</code> et <code>message</code>), <code>Future</code> (<code>cancel</code>, <code>detach</code>, <code>then</code> : <Xref page="std/clock">clock</Xref> et <Xref page="reference/concurrency/async">async</Xref>), <code>Worker</code> et <code>WorkerChannel</code> (<Xref page="std/workers">Workers</Xref>).
+        </p>
+        <Code text={"native fun print(values?: Any...): Void;\nnative fun range(start: Int, end: Int, step?: Int): List<Int>;\nnative type Error {\n    native property code: String;\n    native property message: String;\n}"}/>
+    </Page>;
+}

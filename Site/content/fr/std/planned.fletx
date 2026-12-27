@@ -1,0 +1,56 @@
+// from: 858cea66
+// covers: std.planned-modules types.math-value-types
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Planned, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/index"]}>
+        <p>
+            Cette page donne ce qui est annoncé pour la bibliothèque standard et n’est pas encore fait, et ce qu’on peut utiliser en attendant.
+        </p>
+
+        <h2>Pas encore fait</h2>
+        <Planned>
+            <p>
+                La spécification nomme quatre premiers espaces de noms, <code>Math</code>, <code>File</code>, <code>Json</code> et <code>Memory</code>, et deux types utilitaires natifs, <code>Buffer</code> et <code>Pool</code>, et dit qu’une
+                opération sur un fichier ou sur du JSON qui peut échouer répond toujours par un Result. Rien de tout cela n’est encore là.
+            </p>
+            <Code text={"var content = File.read(path)?;       // planned\nvar data = Json.parse(content)?;\n\nvar nearby = Buffer(capacity: 128);    // reused each frame instead of a new list\nvar bullets = Pool(capacity: 256, create: fun() { return createBullet(); });\nmatch bullets.acquire() {\n    Ok(bullet) => bullet.launch(player.position, player.direction)\n    Err(error) => print(error.message)  // PoolExhausted in a real-time callback\n}"}/>
+            <p>
+                Ce qu’il y a à leur place : <Xref page="std/math">std.math</Xref> ; <Xref page="std/json">std.json</Xref>, dont <code>parse</code> échoue
+                au lieu de répondre par un Result ; <Xref page="std/memory">std.memory</Xref>, la première partie de l’espace de noms <code>Memory</code>, dont la forme plus large (<code>Memory.stats()</code>, <code>Memory.snapshot(name)</code>) y est décrite ; et <Xref page="std/fs">std.fs</Xref>, dont
+                les fonctions échouent par une erreur au lieu de répondre par un Result.
+            </p>
+        </Planned>
+        <Planned>
+            <p>
+                Des types de valeurs pour les mathématiques : <code>Vec2</code>, <code>Vec3</code>, <code>Vec4</code>, <code>Quaternion</code>, <code>Color</code>, <code>Rect</code> et <code>Matrix4</code>, intégrés au langage
+                au lieu d’être des classes écrites en Froglet, avec les opérateurs ordinaires.
+                Les fonctions sur les nombres sont déjà là : <code>sin</code>, <code>cos</code> et d’autres
+                dans <Xref page="std/math">std.math</Xref>, et <code>clamp</code>, <code>min</code> et <code>max</code> sans
+                aucun import (<Xref page="std/core">core</Xref>).
+            </p>
+            <Code text={"var velocity: Vec2 = Vec2(120, 0);     // planned\nvar next = position + velocity * dt;"}/>
+            <p>
+                D’ici là, un programme déclare les siens : <code>{"record Vec2 { x: Float, y: Float }"}</code> est un record
+                ordinaire, et c’est ce qu’une bibliothèque C prend comme struct à travers <code>extern</code>.
+            </p>
+        </Planned>
+        <Planned>
+            <p>
+                Un client réseau et TLS : <code>std.net</code>, <code>std.tls</code> et un client <code>fetch</code>,
+                derrière la permission <code>net</code>. Le côté serveur est là : <Xref page="std/http">std.http</Xref>.
+            </p>
+        </Planned>
+
+        <h2>Ce qu’il y a</h2>
+        <h3>std.math</h3>
+        <p>
+            Racines, puissances, sinus, arrondis, <code>PI</code> et <code>E</code> : <Xref page="std/math">std.math</Xref>.
+        </p>
+        <h3>std.cli</h3>
+        <p>
+            Ce qui est tapé après la commande ou dans le terminal, et la sortie d’erreur : <Xref page="std/cli">std.cli</Xref>.
+        </p>
+    </Page>;
+}

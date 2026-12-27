@@ -1,0 +1,196 @@
+// from: 0a53e1ad
+// covers: ffi.c-abi-classes ffi.c-abi-exports-naming ffi.c-abi-not-yet ffi.c-abi-records-enums-handles
+// covers: ffi.c-abi-result ffi.c-abi-runtime-lifecycle ffi.c-abi-status-errors ffi.c-abi-strings
+// covers: ffi.c-abi-type-mapping ffi.symbol-annotation perf-memory.c-abi-memory-api web.c-abi-dom-pages
+include std.dom;
+import site.{Page, Code, Note, Warning, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["ffi/c-library"]}>
+        <p>
+            Cette page est le contrat, en version 2 de l’ABI, de toute bibliothèque construite par <code>frog build --lib</code>.
+        </p>
+
+        <h2>Ce qui est exporté, les noms et @symbol</h2>
+        <p>
+            Une bibliothèque exporte chaque <code>export fun</code>, chaque classe et chaque interface exportées (leurs
+            constructeurs, méthodes, membres statiques et champs publics), ainsi que chaque record et chaque enum exportés
+            (déclarés dans l’en-tête même s’ils ne servent pas). Les fonctions non exportées sont compilées au besoin et restent cachées.
+        </p>
+        <p>
+            Chaque nom exporté commence par le nom de la bibliothèque (<code>scoring_score</code>, <code>scoring_Jump</code>, <code>scoring_Medal_Gold</code>). La casse de Froglet est gardée. Un paramètre dont le
+            nom heurte un mot-clé du C ou un paramètre de l’enveloppe (<code>runtime</code>, <code>result</code>) reçoit
+            un <code>_</code> à la fin. Les fonctions, constructeurs et méthodes surchargés reçoivent des suffixes lisibles, tirés
+            des types de leurs paramètres (<code>geo_area_circle</code>, <code>geo_area_float_float</code>). Le commentaire
+            de l’en-tête montre la signature Froglet de chaque surcharge.
+        </p>
+        <p>
+            On ne voit de l’extérieur que les fonctions exportées, les fonctions <code>_retain</code> et <code>_release</code> des
+            poignées, et les fonctions du cycle de vie du runtime. Tout le reste reste caché dans la bibliothèque. Sous macOS
+            et Linux, deux bibliothèques Froglet liées au même processus ne se heurtent donc jamais.
+        </p>
+        <p>
+            Pour choisir vous-même le nom du symbole C d’une <code>export fun</code>, d’un constructeur ou d’une méthode, ajoutez l’annotation <code>@symbol("name")</code> :
+        </p>
+        <Code text={"@symbol(\"geo_area_of_circle\")\nexport fun area(radius: Float): Float { return radius * radius * 3.0; }"}/>
+        <p>
+            Le nom est pris tel quel, sans préfixe ajouté. Ce doit être
+            un identificateur C d’au plus 128 caractères, qui n’est pas un mot-clé du C, ne commence pas par <code>__</code>, <code>flet</code> ni <code>froglet</code>, et ne heurte aucun autre symbole exporté, fonction de poignée
+            ou conversion vers une classe de base. Toute infraction fait échouer la construction avec <Diag code="FLETC1516"/> : placer <code>@symbol</code> sur un champ ou une fonction privée, lui
+            passer autre chose qu’un seul argument de texte, ou le répéter, en sont aussi.
+        </p>
+
+        <h2>La correspondance des types</h2>
+        <table>
+            <thead>
+                <tr><th>Type Froglet</th><th>Paramètre C</th><th>Résultat C (dernier paramètre)</th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>Int</code></td><td><code>int64_t</code></td><td><code>int64_t *result</code></td></tr>
+                <tr><td><code>Float</code></td><td><code>double</code></td><td><code>double *result</code></td></tr>
+                <tr><td><code>Bool</code></td><td><code>bool</code></td><td><code>bool *result</code></td></tr>
+                <tr><td><code>Int8</code> … <code>Int64</code>, <code>UInt8</code> … <code>UInt64</code></td><td><code>int8_t</code> … <code>uint64_t</code></td><td>le même, par pointeur</td></tr>
+                <tr><td><code>Float32</code>, <code>Float64</code></td><td><code>float</code>, <code>double</code></td><td>le même, par pointeur</td></tr>
+                <tr><td><code>String</code></td><td><code>const char *name, size_t name_length</code></td><td><code>{"<lib>_string *result"}</code></td></tr>
+                <tr><td><code>record</code> de valeurs simples (y compris des records de ce genre imbriqués)</td><td><code>{"<lib>_Point"}</code> par valeur</td><td><code>{"<lib>_Point *result"}</code></td></tr>
+                <tr><td><code>enum</code> sans données</td><td><code>{"<lib>_Color"}</code> (<code>int32_t</code>)</td><td><code>{"<lib>_Color *result"}</code></td></tr>
+                <tr><td>classe, liste, map, autre record ou enum</td><td><code>{"<lib>_Counter *"}</code></td><td><code>{"<lib>_Counter **result"}</code></td></tr>
+                <tr><td><code>{"Result<T, E>"}</code> (en retour seulement)</td><td>aucun</td><td>le résultat de <code>T</code> ; <code>Err</code> rend <code>{"<LIB>_ERR"}</code></td></tr>
+                <tr><td><code>Int?</code>, <code>Float?</code>, <code>Bool?</code></td><td>un pointeur, <code>NULL</code> pour null</td><td><code>bool *has_result</code>, puis le résultat</td></tr>
+                <tr><td><code>String?</code>, une classe ou une liste qui peut être nulle</td><td><code>NULL</code> pour null</td><td><code>NULL</code> pour null</td></tr>
+                <tr><td>une fonction, comme <code>{"fun(Int): Int"}</code> (en paramètre seulement)</td><td><code>{"const <lib>_function *"}</code></td><td>aucun</td></tr>
+                <tr><td><code>Void</code></td><td>aucun</td><td>pas de paramètre de résultat</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Chaque fonction prend d’abord <code>{"<lib>_runtime *runtime"}</code> et en dernier le pointeur du résultat. Si
+            vous passez <code>NULL</code> pour ce pointeur, le résultat est ignoré (un texte ou une poignée rendus sont libérés
+            aussitôt). La case du résultat est mise à zéro avant que quoi que ce soit puisse échouer : un appel raté ne laisse
+            donc jamais de déchets à libérer.
+        </p>
+
+        <h2>Les codes d’état et les erreurs</h2>
+        <p>
+            Chaque fonction rend un <code>{"<lib>_status"}</code> (<code>int32_t</code>) :
+        </p>
+        <table>
+            <thead>
+                <tr><th>État</th><th>Valeur</th><th>Sens</th><th><code>{"<lib>_error_code()"}</code></th></tr>
+            </thead>
+            <tbody>
+                <tr><td><code>{"<LIB>_OK"}</code></td><td>0</td><td>l’appel a réussi</td><td><code>""</code></td></tr>
+                <tr><td><code>{"<LIB>_ERR"}</code></td><td>1</td><td>la fonction a rendu <code>Result.Err(e)</code></td><td>le code de <code>e</code> si c’est une <code>Error</code>, sinon <code>""</code></td></tr>
+                <tr><td><code>{"<LIB>_FAILED"}</code></td><td>2</td><td><code>throw</code> ou erreur pendant l’exécution</td><td>le code de l’erreur, comme <code>FLET2002</code>, ou celui que vous avez lancé</td></tr>
+                <tr><td><code>{"<LIB>_MISUSE"}</code></td><td>3</td><td>l’appelant n’a pas respecté le contrat de l’ABI</td><td><Diag code="FLETC1517"/></td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>{"<lib>_error_message(runtime)"}</code> rend un texte UTF-8 terminé par un NUL, valable jusqu’à l’appel
+            suivant sur ce runtime. <code>{"<LIB>_MISUSE"}</code> attrape, sans comportement indéfini, toute infraction au
+            contrat qu’il est possible de détecter : un runtime <code>NULL</code>, étranger ou détruit ; une
+            poignée <code>NULL</code>, étrangère, relâchée ou d’un runtime détruit ; de l’UTF-8 non valide
+            (ou <code>NULL</code> avec une longueur non nulle) ; une valeur d’enum hors limites ; ou la création d’un second
+            runtime alors qu’un premier vit encore. Les pointeurs que l’appelant a déjà libérés et les tampons trop petits
+            restent sous sa responsabilité.
+        </p>
+
+        <h2>Les textes</h2>
+        <p>
+            Un texte reçu est une tranche d’octets UTF-8 (<code>const char *</code> + <code>size_t</code>) : il n’a pas besoin
+            de finir par un NUL et peut contenir des octets NUL. Le décodeur est strict. Il refuse les encodages trop longs,
+            les substituts, les points de code au-delà de <code>U+10FFFF</code> et les séquences tronquées, avec <code>{"<LIB>_MISUSE"}</code>.
+        </p>
+        <p>
+            Un texte rendu arrive dans <code>{"typedef struct { char *utf8; size_t length; } <lib>_string;"}</code>.
+            Il finit aussi par un NUL, par commodité (les substituts isolés deviennent U+FFFD). Libérez-le toujours
+            avec <code>{"<lib>_string_free(&s)"}</code>, jamais avec votre propre <code>free()</code> : sous Windows, la
+            bibliothèque peut utiliser un autre tas. <code>string_free</code> ne fait rien d’un <code>NULL</code> ni d’un texte vide.
+        </p>
+
+        <h2>Records, enums et poignées</h2>
+        <ul>
+            <li><strong>Records de valeurs simples :</strong> un record dont les champs sont des valeurs simples (ou d’autres
+            records de ce genre) devient une struct C ordinaire, avec les noms de champs de Froglet et la disposition
+            standard du C (celle de <code>#[repr(C)]</code> en Rust et de <code>ctypes.Structure</code> en Python). Un record
+            qui a un champ <code>String</code>, liste, classe ou qui peut être nul devient une poignée opaque.</li>
+            <li><strong>Enums :</strong> un enum sans données devient <code>{"typedef int32_t <lib>_Medal;"}</code>, avec des
+            constantes numérotées à partir de 0 (<code>{"<lib>_Medal_Gold = 0"}</code>). Une valeur hors limites
+            rend <code>{"<LIB>_MISUSE"}</code>. Un enum avec des données devient une poignée opaque.</li>
+            <li><strong>Poignées opaques :</strong> chaque type de poignée est un pointeur vers une struct incomplète, dont la
+            propriété est suivie par un compteur de références. <code>{"<lib>_T_retain(h)"}</code> augmente le compteur et
+            rend <code>h</code> ; <code>{"<lib>_T_release(h)"}</code> le diminue et libère à zéro. Une poignée rendue donne
+            une référence à l’appelant. Une poignée passée est prêtée le temps de l’appel et garde les règles de référence de
+            Froglet. Détruire le runtime libère toutes les valeurs Froglet. Les poignées qui restent ne sont plus que des
+            coquilles, que seul <code>_release</code> libère (les utiliser rend <code>{"<LIB>_MISUSE"}</code>).</li>
+        </ul>
+
+        <h2>Classes et interfaces</h2>
+        <p>
+            Une classe ou une interface exportée devient un type de poignée <code>{"<lib>_<Class>"}</code>, avec des fonctions
+            pour chaque membre :
+        </p>
+        <ul>
+            <li><code>init(...)</code> (ou le constructeur par défaut) devient <code>{"<lib>_<Class>_new"}</code> ; un
+            constructeur nommé <code>init polar(...)</code> devient <code>{"<lib>_<Class>_polar"}</code>. Les classes
+            abstraites et les interfaces n’ont pas de constructeur.</li>
+            <li>Les méthodes d’instance prennent <code>self</code> après <code>runtime</code> (<code>{"<lib>_<Class>_<m>(runtime, self, ...)"}</code>) ; une <code>static fun</code> n’a pas de <code>self</code>.</li>
+            <li>Une <code>var x</code> publique reçoit <code>_get_x</code> et <code>_set_x</code> (les fonctions d’écriture font
+            respecter les contrats du champ). Un champ <code>readonly</code> ou <code>const</code> n’a que la lecture. Une <code>static var</code> n’a pas de <code>self</code>. Les champs privés sont absents.</li>
+            <li>Les constructeurs et les méthodes surchargés portent les types en suffixe (<code>geo_Point_new_float_float</code>, <code>geo_Point_new_point</code>).</li>
+            <li><strong>Héritage :</strong> la poignée d’une sous-classe est acceptée partout où l’on attend sa classe de base
+            ou une interface qu’elle implémente. L’en-tête fournit des conversions sans coût,
+            comme <code>{"static inline geo_Point *geo_Point3_as_Point(geo_Point3 *)"}</code> (le compteur de références ne
+            change pas). Les membres hérités s’appellent avec les fonctions de la classe de base. Passer une classe de base
+            là où il faut une sous-classe rend <code>{"<LIB>_MISUSE"}</code>.</li>
+        </ul>
+        <p>
+            En interne, chaque membre de classe passe par une fonction de liaison en Froglet, générée et nommée <code>__flet_c_N</code> (le préfixe <code>__flet_c_</code> est réservé). Les membres de classe qui ne peuvent pas traverser
+            l’ABI, les structs exportées et les variables globales exportées sont laissés de côté avec
+            un avertissement <Diag code="FLETC1518"/>, sans faire échouer la construction
+            (<Xref page="reference/diagnostics/native">Messages du natif</Xref>).
+        </p>
+
+        <h2>Les retours de type Result</h2>
+        <p>
+            Une fonction exportée qui rend un <code>{"Result<T, E>"}</code> écrit <code>T</code> dans le pointeur du résultat pour un <code>Ok</code>. Pour un <code>Err(e)</code>, elle rend <code>{"<LIB>_ERR"}</code> et le runtime garde le code de <code>e</code> et <code>str(e)</code>. Les paramètres de type <code>Result</code> sont refusés (<Diag code="FLETC1515"/>).
+        </p>
+        <Code text={"int64_t value = 0;\nswitch (parse_number(runtime, \"\", 0, &value)) {\ncase PARSE_OK:  printf(\"%lld\\n\", (long long)value); break;\ncase PARSE_ERR: printf(\"refused: %s\\n\", parse_error_message(runtime)); break;\ndefault:        printf(\"failed: %s\\n\", parse_error_code(runtime)); break;\n}"}/>
+
+        <h2>Le cycle de vie du runtime et l’API de la mémoire</h2>
+        <Code text={"scoring_status scoring_runtime_create(scoring_runtime **runtime);\nscoring_status scoring_runtime_create_with(scoring_runtime **runtime, const FrogletWorldConfig *config);\nvoid scoring_runtime_destroy(scoring_runtime *runtime);\nconst char *scoring_error_code(const scoring_runtime *runtime);\nconst char *scoring_error_message(const scoring_runtime *runtime);\nint32_t scoring_abi_version(void);  /* SCORING_ABI_VERSION == 2 */"}/>
+        <ul>
+            <li><code>create</code> exécute les initialisations du niveau supérieur. En cas d’échec, <code>*runtime</code> est
+            quand même rempli (sauf si la mémoire manque) : il garde l’erreur et refuse les appels. Lisez l’erreur, puis
+            appelez <code>destroy</code>.</li>
+            <li><strong>Un seul runtime à la fois par bibliothèque :</strong> un second <code>create</code> avant <code>destroy</code> rend <code>{"<LIB>_MISUSE"}</code> ; après <code>destroy</code>, un nouveau <code>create</code> réexécute le code du niveau supérieur.</li>
+            <li><strong>N’importe quel thread peut appeler :</strong> un appel entre à la fois, et les autres attendent.</li>
+            <li>Deux parties d’un programme qui ne se connaissent pas appellent <code>{"<lib>_runtime_shared"}</code> au lieu
+            de <code>create</code> : chacune reçoit son propre runtime sur la même bibliothèque.</li>
+            <li>Par défaut, les cycles sont ramassés après chaque appel.</li>
+            <li>La bibliothèque a les droits du programme qui la charge : un code auquel vous ne vous fiez pas n’y a pas sa place.</li>
+        </ul>
+        <p>
+            Chaque bibliothèque exporte aussi ses commandes de la mémoire :
+        </p>
+        <Code text={"scoring_status scoring_memory_stats(const scoring_runtime *rt, FrogletMemoryStats *stats); /* size first */\nscoring_status scoring_memory_configure(scoring_runtime *rt, const FrogletWorldConfig *config);\nuint64_t scoring_memory_collect(scoring_runtime *rt, uint64_t budget_ns); /* 0 = all; returns waiting */\nuint64_t scoring_memory_trim(scoring_runtime *rt, uint64_t max_bytes);\nscoring_status scoring_memory_on_pressure(scoring_runtime *rt,\n    void (*handler)(void *context, uint64_t bytes, uint64_t quota), void *context);"}/>
+        <p>
+            <code>FrogletWorldConfig</code> et <code>FrogletMemoryStats</code> portent leur version dans leur premier champ, <code>size</code>. <code>gc_budget_ns</code> limite le ramassage après un appel, et <code>gc_idle_only</code> le reporte jusqu’à un appel de <code>memory_collect</code>.
+        </p>
+
+        <h2>Listes, maps, records et enums</h2>
+        <p>
+            Une liste, une map, un set, un record ou un enum tenu par une poignée se lit et se fabrique depuis le C, un
+            élément à la fois, avec des fonctions comme <code>{"<lib>_List_Int_count"}</code> et <code>_get</code> pour une
+            liste, ou <code>_get_name</code> pour un record et <code>_variant</code> pour un enum. L’en-tête donne la liste de ce qu’offre chaque type de votre bibliothèque.
+        </p>
+
+        <h2>Pas encore dans l’ABI C</h2>
+        <Planned>
+            <ul>
+                <li>Une fonction que Froglet rend, ou qu’une liste ou un record contient ; les variables globales exportées
+                (<Diag code="FLETC1518"/>) ; des fonctions propres à une sous-classe pour ses membres hérités ; et les enums
+                avec données sous forme d’unions étiquetées en C.</li>
+            </ul>
+        </Planned>
+    </Page>;
+}

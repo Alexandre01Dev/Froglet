@@ -1,0 +1,69 @@
+// from: 5b786a14
+// covers: ffi.handles
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["ffi/ownership", "reference/items/extern"]}>
+        <p>
+            Une valeur <code>Pointer</code> brute se perd facilement, se libère deux fois ou finit dans la mauvaise fonction C.
+            Dans un bloc <code>extern</code>, une déclaration <code>handle</code> remplace un pointeur C dont vous êtes
+            propriétaire par une classe <code>Disposable</code> typée. Elle connaît sa fonction de libération et se garde de
+            tout usage après la fermeture.
+        </p>
+
+        <h2>Déclarer une poignée et s’en servir</h2>
+        <p>
+            Écrivez <code>handle Name close releaseFn</code> dans un bloc <code>extern "lib" {"{ … }"}</code>. Cela déclare
+            une classe <code>Disposable</code> nommée <code>Name</code> (exportée si le membre ou le bloc l’est), qui tient un
+            pointeur de cette bibliothèque :
+        </p>
+        <Example id="ffi/handles/managed-block"/>
+        <ul>
+            <li><strong>Poignée vide :</strong> <code>Name()</code> crée une poignée qui ne tient aucun pointeur (utile avant
+            un appel à paramètre de sortie, comme <code>sqlite3_open_v2</code>).</li>
+            <li><strong>Paramètres :</strong> passer une poignée prête son pointeur à C ; <code>Name?</code> accepte <code>null</code> et passe <code>NULL</code>. Passer une poignée vide ou déjà libérée à un paramètre qui n’est pas
+            ref lance <Diag code="FLET3107"/> avant que la fonction C ne s’exécute.</li>
+            <li><strong>Résultats :</strong> une fonction qui rend <code>Name</code> crée un nouveau propriétaire
+            (<Diag code="FLET3105"/> si C rend <code>NULL</code>) ; rendre <code>Name?</code> donne <code>null</code> pour <code>NULL</code>.</li>
+            <li><strong>Libération :</strong> <code>dispose()</code> appelle une fois la fonction de libération (sa valeur de
+            retour est perdue) et oublie le pointeur. Un second <code>dispose()</code> ne fait rien : <code>using</code> marche
+            donc même après un <code>dispose()</code> explicite. Si la fonction de libération est aussi déclarée comme une <code>fun</code> du bloc qui prend la poignée, l’appeler libère la poignée tout comme <code>dispose()</code>.</li>
+        </ul>
+
+        <h2>Les poignées en paramètre de sortie</h2>
+        <p>
+            Beaucoup de bibliothèques C rendent une poignée par un double pointeur (<code>sqlite3 **ppDb</code>). Déclarez le
+            paramètre <code>ref database: Connection</code> dans le bloc extern :
+        </p>
+        <Code text={"extern \"sqlite3\" {\n    handle Connection close sqlite3_close_v2\n    fun sqlite3_open_v2(path: String, ref database: Connection, flags: Int32, vfs: String?): Int32\n}\n\nConnection db = Connection();\nInt32 rc = sqlite3_open_v2(\":memory:\", db, 6, null);\n// db now owns whatever pointer sqlite3_open_v2 wrote, even on failure\ndb.dispose();"}/>
+        <p>
+            Au moment de l’appel, vous passez la variable de la poignée telle quelle (<code>db</code>, sans le mot-clé <code>ref</code>) : Froglet passe en <code>T **</code> l’adresse de la case où la poignée garde son pointeur, et la poignée devient propriétaire de ce que C y écrit. Le pointeur qu’elle tenait avant est
+            écrasé : passez donc toujours une poignée vide (<code>Connection()</code>).
+        </p>
+
+        <h2>Sûreté des types et vérifications à la compilation</h2>
+        <p>
+            Des poignées de noms différents, ou de bibliothèques différentes, sont des types distincts qu’on ne peut pas
+            mélanger. Le compilateur refuse ceci avec <Diag code="FLET1860"/> :
+        </p>
+        <ul>
+            <li>se servir d’une poignée déclarée dans le bloc extern d’une autre bibliothèque ;</li>
+            <li>déclarer <code>ref h: H?</code> (écrivez <code>ref h: H</code> avec un <code>H()</code> vide) ;</li>
+            <li>écrire <code>{"List<H>"}</code> ou mettre une poignée dans l’argument d’un type générique ;</li>
+            <li>ajouter une clause <code>free</code> à une poignée rendue (la fonction <code>close</code> de la poignée la
+            libère déjà) ;</li>
+            <li>déclarer deux poignées de même nom, ou donner à une poignée le nom d’un type intégré.</li>
+        </ul>
+        <p>
+            Mettre une poignée dans un record qui traverse <code>extern</code> est refusé avec <Diag code="FLET1852"/>.
+        </p>
+
+        <Warning>
+            Chaque poignée rendue crée un nouveau propriétaire, qui appellera <code>close</code> quand il sera libéré. Ne
+            déclarez jamais comme rendant une poignée une fonction qui rend un pointeur prêté (comme <code>memset</code>, qui
+            rend son premier argument, ou <code>sqlite3_db_handle</code>, qui rend la connexion d’une requête) : deux poignées
+            tenant le même pointeur le libéreraient deux fois. Déclarez plutôt ces retours en <code>Pointer</code>.
+        </Warning>
+    </Page>;
+}

@@ -1,0 +1,54 @@
+// from: 28fd721c
+// covers: ffi.library-naming-resolution ffi.opt-in ffi.windows-mingw
+include std.dom;
+import site.{Page, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["ffi/extern-blocks"]}>
+        <p>
+            Le code natif s’exécute hors de ce que Froglet garantit sur la mémoire et les permissions. Appeler une
+            bibliothèque native se demande donc toujours explicitement. Cette page explique ces autorisations, comment le nom
+            écrit dans <code>extern "name"</code> devient un fichier sur chaque système, et ce qu’il faut à une bibliothèque
+            C++. Pour la syntaxe du manifeste des paquets (blocs <code>native</code>, téléchargements, compilation des
+            sources et crates Cargo), voyez <Xref page="tools/packages/native">Les paquets avec des bibliothèques natives</Xref>.
+        </p>
+
+        <h2>L’autorisation : projet et paquet</h2>
+        <p>
+            Une bibliothèque native est autorisée par le projet, et par le paquet qui l’apporte :
+        </p>
+        <ul>
+            <li><strong>Le manifeste du projet :</strong> un projet qui a un <code>project.pad</code> doit autoriser chaque
+            bibliothèque par une ligne <code>native</code> (comme <code>native m</code> ou <code>native sqlite3</code>) ;
+            une bibliothèque absente de la liste donne <Diag code="FLET1851"/>. Un programme sans manifeste n’a pas besoin
+            de cette ligne.</li>
+            <li><strong>Un paquet :</strong> un paquet donne la liste de ses bibliothèques natives dans son
+            propre <code>project.pad</code> et déclare <code>capabilities ffi</code>. Un projet qui utilise ce paquet doit accorder <code>ffi</code> dans <code>frog.lock</code>, sinon la compilation échoue avec <Diag code="FLET1736"/>.</li>
+        </ul>
+
+        <h2>Comment un nom de bibliothèque trouve son fichier</h2>
+        <p>
+            Une bibliothèque n’est chargée qu’au premier appel d’une de ses fonctions, et n’est jamais déchargée. Si la
+            bibliothèque ou le symbole reste introuvable, l’appel lance <Diag code="FLET3102"/>, dont le message donne les
+            fichiers essayés, ou <Diag code="FLET3103"/>. Le nom écrit dans <code>extern "name"</code> est l’un de
+            ceux-ci :
+        </p>
+        <ul>
+            <li><strong>Un fichier :</strong> quand le nom contient <code>/</code> ou <code>\</code>, ou finit par <code>.dylib</code>, <code>.so</code>, <code>.so.N</code> ou <code>.dll</code>, c’est le chemin
+            d’un fichier, à partir du dossier de la source qui le déclare.</li>
+            <li><strong>La bibliothèque C :</strong> les noms <code>"c"</code> et <code>"m"</code> désignent celle du système : <code>libSystem.B.dylib</code> sous macOS, <code>libc.so.6</code> et <code>libm.so.6</code> sous Linux, et <code>ucrtbase.dll</code> sous Windows.</li>
+            <li><strong>Tout autre nom :</strong> pour <code>NAME</code>, le programme regarde à côté de la source qui le
+            déclare, puis là où le système cherche. Il
+            essaie <code>libNAME.dylib</code>, <code>NAME.dylib</code> et <code>libNAME.so</code> sous macOS, <code>libNAME.so</code> et <code>NAME.so</code> sous Linux,
+            et <code>NAME.dll</code> et <code>libNAME.dll</code> sous Windows.</li>
+        </ul>
+
+        <h2>Les bibliothèques C++</h2>
+        <p>
+            Les fonctions C++ doivent traverser par une frontière <code>extern "C"</code>, et chaque fonction de cette
+            frontière doit être <code>noexcept</code> : dérouler une exception C++ à travers les cadres de Froglet est un
+            comportement indéfini. Attrapez les exceptions dans la fonction, et rendez un code d’erreur.
+            La page <Xref page="ffi/what-can-go-wrong">Ce qui peut mal tourner</Xref> montre comment.
+        </p>
+    </Page>;
+}

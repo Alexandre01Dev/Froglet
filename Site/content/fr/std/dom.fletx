@@ -1,0 +1,220 @@
+// from: 9752bdab
+// covers: security.dom-checks std.dom std.dom.node-remove ui.host.froglet-dom-selectors-bind web.dom web.froglet-page.selectors web.std-dom-api web.std-dom-bind-list web.std-dom-not-yet
+// covers: std.dom.history
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Planned, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/index"]}>
+        <p>
+            <code>std.dom</code> est le script d’une page, en Froglet : il trouve les éléments d’une page HTML ordinaire, change
+            leur texte, leurs classes et leurs attributs, clone ses templates et écoute ses événements, sous les noms du web.
+            La page garde sa structure dans son HTML et son apparence dans son CSS ; le script ne fabrique jamais de balises
+            dans des textes. La commande <code>frog build --target web</code> construit la page. Comment une page désigne son
+            script, et quand celui-ci s’exécute, est expliqué dans <Xref page="web/page-logic">la logique d’une page</Xref> ;
+            une visite guidée de l’API, en programmes courts, se trouve dans <Xref page="notes/dom">Le DOM</Xref>, parmi les Field Notes.
+        </p>
+        <Code text={"include std.dom;"}/>
+        <p>
+            Le module n’a besoin d’aucune permission : le script d’une page ne peut toucher qu’à sa propre page, et chaque
+            écriture passe par les vérifications décrites plus bas. Un script exporte <code>start()</code>, qui s’exécute une
+            fois la page chargée ; tout le reste se passe dans les écouteurs, les minuteries et les écouteurs de messages
+            qu’il enregistre.
+        </p>
+
+        <p>
+            Un programme natif n’a pas de page. <code>frog check</code> l’accepte, et <code>frog run</code> l’exécute jusqu’à
+            son premier appel à la page, qui donne <code>FLET3301</code> :
+        </p>
+        <Example id="std/dom/no-page"/>
+
+        <h2>Les noms et les fonctions globales</h2>
+        <table>
+            <thead><tr><th>Nom</th><th>Ce que c’est</th></tr></thead>
+            <tbody>
+                <tr><td><code>document: Document</code></td><td>la page</td></tr>
+                <tr><td><code>window: Window</code></td><td>la fenêtre : sa taille et ses événements</td></tr>
+                <tr><td><code>history: History</code></td><td>les adresses par lesquelles cet onglet est passé : <code>pushState(state: String, url: String)</code>, <code>replaceState(state, url)</code>, <code>back()</code>, <code>length</code>, <code>state</code> (<code>String?</code>)</td></tr>
+                <tr><td><code>location: Location</code></td><td>l’adresse de la page : <code>pathname</code>, <code>search</code>, <code>href</code>, et <code>hash</code>, que l’on peut aussi écrire</td></tr>
+                <tr><td><code>console: Console</code></td><td><code>log(value)</code> et <code>error(value)</code>, la valeur étant montrée comme <code>str</code> la montre</td></tr>
+                <tr><td><code>{"setTimeout(callback: fun(), ms: Int): Int"}</code></td><td>appelle une fois après <em>ms</em> ; rend l’identifiant de la minuterie</td></tr>
+                <tr><td><code>{"setInterval(callback: fun(), ms: Int): Int"}</code></td><td>appelle toutes les <em>ms</em> ; rend l’identifiant de la minuterie</td></tr>
+                <tr><td><code>clearTimeout(id: Int)</code>, <code>clearInterval(id: Int)</code></td><td>arrête une minuterie</td></tr>
+                <tr><td><code>send(channel: String, payload: String)</code></td><td>un message au JavaScript de la page (<Xref page="web/page-logic">comment</Xref>)</td></tr>
+                <tr><td><code>{"onMessage(listener: fun(channel: String, payload: String))"}</code></td><td>n’entend rien dans une page de navigateur : le JavaScript de la page appelle à la place une fonction exportée (<Xref page="web/page-logic">comment</Xref>)</td></tr>
+                <tr><td><code>bind(element, value)</code></td><td>remplit un élément à partir d’une valeur (voir plus bas)</td></tr>
+                <tr><td><code>list(parent, items, key, render)</code></td><td>garde les enfants d’un élément au pas d’une liste (voir plus bas)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Le contenu d’un message est du texte ; <Xref page="std/json">std.json</Xref> lit le JSON qu’il porte souvent.
+        </p>
+        <p>
+            L’élément racine de la page porte <code>data-platform</code> et <code>data-form-factor</code>, qu’un script lit
+            avec <code>{"document.documentElement.getAttribute(\"data-platform\")"}</code>. Leurs valeurs sont
+            dans <Xref page="web/build">Construire pour le web</Xref>, et le module qui répond à la même question hors d’une
+            page est <Xref page="std/permissions">std.platform</Xref>.
+        </p>
+
+        <h2>Document</h2>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il rend</th></tr></thead>
+            <tbody>
+                <tr><td><code>getElementById(id: String)</code></td><td><code>Element?</code></td></tr>
+                <tr><td><code>querySelector(selectors: String)</code></td><td><code>Element?</code>, le premier qui correspond</td></tr>
+                <tr><td><code>querySelectorAll(selectors: String)</code></td><td><code>{"List<Element>"}</code>, dans l’ordre du document</td></tr>
+                <tr><td><code>createElement(tagName: String)</code></td><td><code>Element</code></td></tr>
+                <tr><td><code>createTextNode(data: String)</code></td><td><code>Text</code></td></tr>
+                <tr><td><code>createDocumentFragment()</code></td><td><code>DocumentFragment</code></td></tr>
+                <tr><td><code>body</code>, <code>documentElement</code></td><td><code>Element</code></td></tr>
+                <tr><td><code>title</code></td><td><code>String</code>, lue et écrite : le titre de la fenêtre</td></tr>
+                <tr><td><code>activeElement</code></td><td><code>Element?</code>, l’élément qui a le focus</td></tr>
+                <tr><td><code>addEventListener(type, listener)</code>, <code>removeEventListener(type, listener)</code></td><td>(voir plus bas)</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Element</h2>
+        <table>
+            <thead><tr><th>Membres</th><th>Type</th></tr></thead>
+            <tbody>
+                <tr><td><code>textContent</code>, <code>id</code>, <code>className</code>, <code>value</code></td><td><code>String</code>, lue et écrite</td></tr>
+                <tr><td><code>tagName</code></td><td><code>String</code>, en lecture seule</td></tr>
+                <tr><td><code>checked</code>, <code>disabled</code>, <code>hidden</code></td><td><code>Bool</code>, lu et écrit</td></tr>
+                <tr><td><code>scrollTop</code>, <code>scrollLeft</code></td><td><code>Int</code>, lu et écrit</td></tr>
+                <tr><td><code>clientWidth</code>, <code>clientHeight</code>, <code>offsetLeft</code>, <code>offsetTop</code>, <code>offsetWidth</code>, <code>offsetHeight</code>, <code>childElementCount</code></td><td><code>Int</code>, en lecture seule</td></tr>
+                <tr><td><code>getAttribute(name)</code></td><td><code>String?</code></td></tr>
+                <tr><td><code>setAttribute(name, value)</code>, <code>removeAttribute(name)</code></td><td></td></tr>
+                <tr><td><code>hasAttribute(name)</code>, <code>toggleAttribute(name, force?)</code>, <code>matches(selectors)</code></td><td><code>Bool</code></td></tr>
+                <tr><td><code>classList</code>, <code>style</code>, <code>dataset</code></td><td><code>DOMTokenList</code>, <code>CSSStyleDeclaration</code>, <code>DOMStringMap</code></td></tr>
+                <tr><td><code>append(node or String)</code>, <code>prepend(node or String)</code></td><td>une String devient un nœud de texte, jamais lue comme des balises</td></tr>
+                <tr><td><code>appendChild(node)</code>, <code>insertBefore(node, child?)</code></td><td><code>Node</code>, le nœud posé</td></tr>
+                <tr><td><code>remove()</code>, <code>replaceChildren()</code>, <code>replaceWith(node)</code>, <code>before(node)</code>, <code>after(node)</code></td><td></td></tr>
+                <tr><td><code>querySelector</code>, <code>closest</code>, <code>parentElement</code>, <code>firstElementChild</code>, <code>lastElementChild</code>, <code>nextElementSibling</code>, <code>previousElementSibling</code></td><td><code>Element?</code></td></tr>
+                <tr><td><code>querySelectorAll</code>, <code>children</code></td><td><code>{"List<Element>"}</code></td></tr>
+                <tr><td><code>cloneNode(deep: Bool)</code></td><td><code>Element</code></td></tr>
+                <tr><td><code>content</code></td><td><code>DocumentFragment</code>, celui d’un template</td></tr>
+                <tr><td><code>focus()</code>, <code>blur()</code>, <code>scrollIntoView()</code></td><td></td></tr>
+                <tr><td><code>addEventListener</code>, <code>removeEventListener</code></td><td>(voir plus bas)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>getBoundingClientRect(): DOMRect</code> donne la boîte de bordure d’un élément telle qu’elle est dessinée,
+            transformations comprises, en pixels CSS de la fenêtre d’affichage : <code>left</code> (et <code>x</code>), <code>top</code> (et <code>y</code>), <code>width</code>, <code>height</code>, <code>right</code>, <code>bottom</code>, chacun un <code>Int</code> arrondi (0 quand l’élément n’est pas mis en page). Le DOMRect
+            garde la boîte reçue, même si l’élément bouge ensuite.
+        </p>
+
+        <h2>Les autres types</h2>
+        <table>
+            <thead><tr><th>Type</th><th>Membres</th></tr></thead>
+            <tbody>
+                <tr><td><code>Text</code></td><td><code>data</code> et <code>textContent</code> (lus et écrits), <code>remove()</code>, <code>parentElement</code></td></tr>
+                <tr><td><code>DocumentFragment</code></td><td><code>append</code>, <code>prepend</code>, <code>replaceChildren()</code>, <code>querySelector</code>, <code>querySelectorAll</code>, <code>children</code>, <code>firstElementChild</code>, <code>lastElementChild</code>, <code>childElementCount</code>, <code>textContent</code> (en lecture seule), <code>cloneNode(deep)</code></td></tr>
+                <tr><td><code>DOMTokenList</code></td><td><code>add(token)</code>, <code>remove(token)</code> ; <code>toggle(token, force?)</code>, <code>contains(token)</code>, <code>replace(token, newToken)</code> répondent par un <code>Bool</code></td></tr>
+                <tr><td><code>DOMStringMap</code></td><td><code>get(name): String?</code>, <code>set(name, value)</code>, <code>delete(name)</code>, <code>has(name): Bool</code></td></tr>
+                <tr><td><code>CSSStyleDeclaration</code></td><td><code>setProperty(property, value)</code> ; <code>removeProperty(property)</code> et <code>getPropertyValue(property)</code> répondent l’ancienne valeur ou la valeur actuelle</td></tr>
+                <tr><td><code>Event</code></td><td><code>type</code>, <code>key</code>, <code>code</code> (String) ; <code>target</code>, <code>currentTarget</code> (<code>Element?</code>) ; <code>shiftKey</code>, <code>ctrlKey</code>, <code>altKey</code>, <code>metaKey</code>, <code>repeat</code> (Bool) ; <code>clientX</code>, <code>clientY</code>, <code>button</code>, <code>deltaX</code>, <code>deltaY</code>, <code>detail</code> (Int) ; <code>data</code>, <code>state</code> (<code>String?</code>) ; <code>oldURL</code>, <code>newURL</code> (String) ; <code>preventDefault()</code>, <code>stopPropagation()</code></td></tr>
+                <tr><td><code>Window</code></td><td><code>innerWidth</code>, <code>innerHeight</code>, <code>addEventListener</code>, <code>removeEventListener</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Element, Text et DocumentFragment sont des Node : <code>appendChild</code>, <code>insertBefore</code>, <code>replaceWith</code>, <code>before</code> et <code>after</code> prennent n’importe lequel. Le <code>content</code> d’un template est un DocumentFragment, et son <code>cloneNode(true)</code> aussi : l’ajouter
+            déplace ses enfants. <code>dataset.set("rowId", "7")</code> écrit <code>data-row-id="7"</code> ; un nom avec un
+            trait d’union devant une lettre minuscule est refusé avec <code>FLET3305</code>, comme le web le refuse.
+        </p>
+        <p>
+            <code>remove()</code> existe pour tout Node : un programme peut donc en retirer un de son parent sans savoir si
+            c’est un Element ou un Text.
+        </p>
+
+        <h2>Les événements</h2>
+        <p>
+            Un écouteur est une fonction prise comme valeur, <code>{"fun(e: Event) { … }"}</code>. <code>removeEventListener</code> retire
+            ce qu’<code>addEventListener</code> a ajouté avec la même valeur de fonction : un écouteur que l’on compte retirer
+            se garde donc dans une <code>const</code>. Une erreur dans un écouteur est écrite dans la console et la page
+            continue, comme un navigateur signale l’exception d’un écouteur.
+        </p>
+        <p>
+            <code>window</code> entend <code>popstate</code>, avec le <code>state</code> de l’adresse atteinte, quand le
+            visiteur recule ou avance et quand le script écrit <code>location.hash</code>. Si seule la partie de l’adresse
+            après <code>#</code> a changé, <code>hashchange</code> suit,
+            avec <code>oldURL</code> et <code>newURL</code>. <code>pushState</code> et <code>replaceState</code> changent
+            l’adresse et n’appellent aucun écouteur. Écrivez <code>history</code> et <code>location</code> tout seuls : ce ne
+            sont pas des membres de <code>window</code> ici (<code>FLET1213</code>).
+        </p>
+        <Code text={"window.addEventListener(\"popstate\", fun(e: Event) { show(location.pathname) })\n\nfun open(page: String) {\n    history.pushState(\"\", page)\n    show(page)\n}"}/>
+        <p>
+            Voici la logique d’une page qui se sert de presque toute l’API : un template cloné à chaque clic, une classe
+            ajoutée ou retirée, une entrée de dataset, une touche qui vide la liste et une minuterie. Elle est vérifiée
+            avec <code>frog check</code> ; elle s’exécute dans une page.
+        </p>
+        <Code text={"include std.dom;\n\nrecord Counter { label: String, count: Int, done: Bool }\n\nvar count = 0\n\nfun render() {\n    var root = document.querySelector(\"#counter\")\n    if (root != null) {\n        bind(root, Counter(label: \"Clicks\", count: count, done: count >= 3))\n    }\n}\n\nexport fun start() {\n    var button = document.getElementById(\"add\")\n    var list = document.querySelector(\"ul.items\")\n    var template = document.getElementById(\"item\")\n    if (button == null || list == null || template == null) {\n        console.error(\"the page lacks its elements\")\n        return\n    }\n    button.addEventListener(\"click\", fun(e: Event) {\n        count += 1\n        var item = template.content.cloneNode(true)\n        var li = item.firstElementChild\n        if (li != null) {\n            li.textContent = \"click \${count} at (\${e.clientX}, \${e.clientY})\"\n            li.dataset.set(\"index\", \"\${count}\")\n            li.classList.toggle(\"even\", count % 2 == 0)\n        }\n        list.append(item)\n        render()\n    })\n    document.addEventListener(\"keydown\", fun(e: Event) {\n        if (e.key == \"Escape\") {\n            list.replaceChildren()\n            e.preventDefault()\n        }\n    })\n    setInterval(fun() { console.log(\"items: \${list.childElementCount}\") }, 1000)\n    render()\n}"}/>
+        <p>
+            Les recherches répondent <code>Element?</code>, et le programme les teste avant de s’en servir. Un membre d’une
+            valeur qui peut être nulle (<code>{"document.getElementById(\"x\").textContent"}</code>) est accepté, comme le
+            JavaScript l’accepte, et échoue pendant l’exécution avec <code>FLET3304</code> quand la valeur est null. Passer un
+            élément qui peut être nul là où un Element est attendu donne <code>FLET1216</code> à la compilation.
+        </p>
+
+        <h2>Remplir à partir des données : bind et list</h2>
+        <p>
+            Le HTML de la page dit où va une valeur, avec des attributs ; le script donne la valeur.
+        </p>
+        <Code text={"<template id=\"row\">\n  <li><span data-text=\"name\"></span> <a data-attr-href=\"link\" data-show=\"link\">site</a>\n      <em data-class-late=\"late\" data-text=\"due.day\"></em></li>\n</template>\n<ul id=\"rows\"></ul>"}/>
+        <Code text={"include std.dom;\n\nrecord Due { day: String }\nrecord Row { id: Int, name: String, link: String?, late: Bool, due: Due }\n\nfun draw(rows: List<Row>) {\n    const template = document.getElementById(\"row\")\n    const parent = document.getElementById(\"rows\")\n    if (template == null || parent == null) {\n        return\n    }\n    list(parent, rows, fun(r: Row): String { return str(r.id); }, fun(r: Row): Element {\n        const copy = template.content.cloneNode(true)\n        const li = copy.firstElementChild ?? document.createElement(\"li\")\n        bind(li, r)\n        return li\n    })\n}\n\nexport fun start() {\n    List<Row> rows = [Row(id: 1, name: \"Pond\", link: null, late: false, due: Due(day: \"Mon\"))]\n    draw(rows)\n}"}/>
+        <p>
+            <code>bind(element, value)</code> remplit l’élément et ceux qui sont sous lui à partir d’un record déclaré dans le
+            même fichier, ou d’un <code>Json</code>. Chaque attribut de liaison nomme un membre, ou un chemin à points à
+            travers des records et des objets (<code>due.day</code>) ; un membre absent vaut null.
+        </p>
+        <table>
+            <thead><tr><th>Attribut</th><th>Effet</th></tr></thead>
+            <tbody>
+                <tr><td><code>data-text="path"</code></td><td><code>textContent</code> reçoit la valeur écrite en texte</td></tr>
+                <tr><td><code>data-show="path"</code></td><td><code>hidden</code> est retiré quand la valeur est là, posé quand elle est null, absente ou false</td></tr>
+                <tr><td><code>{"data-attr-<name>=\"path\""}</code></td><td>l’attribut reçoit la valeur en texte (<code>""</code> pour true), et il est retiré quand elle est null, absente ou false</td></tr>
+                <tr><td><code>{"data-class-<name>=\"path\""}</code></td><td>la classe est mise quand la valeur est là et n’est pas false, enlevée sinon</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>En texte, une String reste elle-même, un nombre donne son texte JSON (le NaN et les infinis d’un Float valent null), un Bool <code>true</code> ou <code>false</code>, null <code>""</code>, et une liste, un record ou une map un JSON compact, les membres d’un record dans leur ordre de déclaration.</li>
+            <li>L’élément est rempli d’abord, puis ses éléments enfants, en profondeur d’abord, et les attributs de chaque élément par ordre de nom.</li>
+            <li>bind s’arrête à un élément qui porte <code>data-key</code> (un élément d’une liste, rempli par son propre render) et n’entre pas dans le contenu d’un template.</li>
+            <li>Seul ce qui diffère est écrit. Chaque écriture passe par les vérifications ci-dessous : <code>data-attr-href</code> à qui l’on donne une URL <code>javascript:</code> échoue donc avec <code>FLET3305</code> ; les écritures faites avant l’échec restent.</li>
+        </ul>
+        <p>
+            <code>list(parent, items, key, render)</code> garde les enfants de <em>parent</em> au pas
+            d’<em>items</em>, une liste d’un record du fichier, de <code>Json</code>, de <code>String</code> ou d’<code>Int</code>. <code>key(item)</code> nomme chaque élément (deux éléments de même clé échouent avec <code>FLET3305</code>) ; <code>render(item)</code> fabrique son élément, que <code>list</code> marque d’un <code>data-key</code>. Une clé
+            nouvelle est fabriquée et mise à sa place, l’élément d’une clé disparue est retiré, une clé gardée conserve son
+            élément sauf si le <code>str</code> de la donnée a changé, et les éléments ne sont déplacés que s’il le faut (la
+            plus longue suite déjà dans l’ordre reste). Les autres enfants du parent ne sont pas touchés.
+        </p>
+        <p>
+            Le compilateur écrit à chaque appel du code pour le type de la valeur : ce type doit donc y être connu. Il faut un
+            record du même fichier ou <code>Json</code> pour <code>bind</code>, et aussi des <code>String</code> ou des <code>Int</code> pour <code>list</code> ; tout le reste donne <code>FLET3306</code> à la compilation. Avec <code>include std.dom as dom;</code>, ce sont <code>dom.bind</code> et <code>dom.list</code>, mais les noms globaux
+            (dont <code>document</code>) ne sont pas encore atteints sous un alias : un script de page inclut std.dom sans alias.
+        </p>
+
+        <h2>Les sélecteurs</h2>
+        <p>
+            Le navigateur accepte tous les sélecteurs qu’il connaît, et échoue sur les autres.
+        </p>
+
+        <h2>Les vérifications</h2>
+        <p>
+            Certaines écritures laisseraient un texte venu de l’extérieur s’exécuter comme un programme dans la page. Elles sont refusées, avec <code>FLET3305</code> :
+        </p>
+        <ul>
+            <li>un attribut nommé <code>on…</code> ou <code>srcdoc</code>, ou un nom qui ne correspond pas à <code>{"[A-Za-z_:][-A-Za-z0-9_:.]*"}</code> ;</li>
+            <li>dans un attribut d’URL (<code>href</code>, <code>src</code>, <code>srcset</code>, <code>action</code>, <code>formaction</code>, <code>poster</code>, <code>data</code>, <code>xlink:href</code>…), une URL <code>javascript:</code> ou <code>vbscript:</code>, ou une URL <code>data:</code> autre que celle d’une image matricielle, lue comme la lit un analyseur d’URL (sans les espaces ni les caractères de contrôle, quelle que soit la casse, pour chaque candidat d’un <code>srcset</code>) ;</li>
+            <li>dans un style, une URL de script, <code>expression(</code>, <code>-moz-binding</code> ou <code>behavior:</code>, ou un nom de propriété qui n’est ni un identificateur CSS ni une propriété personnalisée ;</li>
+            <li>créer, ou mettre dans la page, un <code>script</code>, <code>iframe</code>, <code>frame</code>, <code>frameset</code>, <code>object</code>, <code>embed</code>, <code>applet</code>, <code>portal</code>, <code>fencedframe</code>, <code>base</code>, <code>meta</code>, <code>link</code>, <code>noscript</code>, <code>style</code> ou <code>title</code>, ou un <code>set</code>, <code>animate</code>, <code>animateMotion</code>, <code>animateTransform</code>, <code>discard</code>, <code>handler</code> ou <code>listener</code> de SVG ;</li>
+            <li>donner des enfants ou du texte à un <code>script</code>, <code>style</code>, <code>iframe</code>, <code>frame</code>, <code>frameset</code>, <code>object</code>, <code>embed</code>, <code>applet</code>, <code>noscript</code> ou <code>title</code> (le titre de la fenêtre est <code>document.title</code>).</li>
+        </ul>
+        <p>
+            Plus de 4 096 minuteries à la fois donnent <code>FLET3306</code>. Ce qui retient encore un programme en cours
+            d’exécution est à la page <Xref page="security/sandboxes">Bacs à sable</Xref> ; tous les codes de la famille sont
+            dans <Xref page="reference/diagnostics/runtime">les messages de l’exécution</Xref>.
+        </p>
+
+    </Page>;
+}

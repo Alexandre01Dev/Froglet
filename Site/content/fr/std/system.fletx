@@ -1,0 +1,86 @@
+// from: f667ec33
+// covers: std.system std.system.module std.system.later
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/index"]}>
+        <p>
+            <code>std.system</code> lit la machine sur laquelle tourne un programme : ses processus, la mémoire que chacun
+            occupe, leurs compteurs, la machine elle-même. Il ne les change jamais : aucune fonction ne lance un processus, ne
+            l’arrête ni ne lui envoie de signal, et la seule chose qu’il écrit, ce sont les réglages du programme lui-même.
+        </p>
+        <p>
+            Il ne répond qu’à une sorte de programme : un programme qu’ouvre LilyFrame, avec une permission
+            à lui. <code>frog</code> ne construit pas encore un tel programme. Dans tout autre programme, <code>available()</code> vaut
+            false et tous les autres appels échouent avec <code>FLET3006</code>.
+        </p>
+        <Code text={"include std.system as system;"}/>
+
+        <h2>Qui répond</h2>
+        <p>
+            C’est LilyFrame qui répond, à un programme qui a reçu la permission ; la façon de la donner est
+            expliquée dans <Xref page="security/grants">les permissions à l’exécution</Xref>. Un programme lancé
+            par <code>frog run</code> et une page n’ont personne à qui demander : testez donc <code>available()</code> d’abord.
+        </p>
+        <Example id="std/system/unavailable"/>
+        <p>
+            Le module représente la permission <code>system</code> : une application la demande
+            avec <code>{"capability system \"why\""}</code> (<code>FLET4202</code> sans cette ligne), un paquet dont le code
+            atteint le module la déclare et la reçoit dans <code>frog.lock</code> (<code>FLET1736</code>). Le code du niveau
+            supérieur du fichier s’exécute avant que <code>system</code> soit accordée : appelez le module depuis <code>start</code> ou
+            depuis un écouteur.
+        </p>
+
+        <h2>Les fonctions</h2>
+        <p>
+            Tout chiffre que le système n’a pas donné vaut <code>null</code>, jamais un zéro plausible.
+        </p>
+        <table>
+            <thead><tr><th>Fonction</th><th>Ce qu’elle rend</th></tr></thead>
+            <tbody>
+                <tr><td><code>available(): Bool</code></td><td>si ce programme a le droit de lire la machine</td></tr>
+                <tr><td><code>pid(): Int</code></td><td>l’identifiant de processus de ce programme</td></tr>
+                <tr><td><code>{"processes(): List<Process>"}</code></td><td>tous les processus que montre le système</td></tr>
+                <tr><td><code>{"environments(pids: List<Int>): List<Variable>"}</code></td><td>de chaque environnement, seulement <code>UNBOUND_ELECTRON_HEAP_STATS</code> et <code>FROGLIGHT_STATS</code></td></tr>
+                <tr><td><code>{"footprints(pids: List<Int>): List<Footprint>"}</code></td><td>ce que chacun occupe, par catégorie ; un processus disparu est laissé de côté</td></tr>
+                <tr><td><code>{"memory(pids: List<Int>, gpu: List<Int>): List<Memory>"}</code></td><td>chaque empreinte mémoire, avec la mémoire du GPU pour les pids de <em>gpu</em></td></tr>
+                <tr><td><code>{"counters(pids: List<Int>): List<Counters>"}</code></td><td>temps de processeur, threads, lectures et écritures sur le disque, temps de GPU</td></tr>
+                <tr><td><code>{"bridges(pids: List<Int>): List<Bridge>"}</code></td><td>la bibliothèque de pont JavaScript que chacun a en mémoire (Linux seulement)</td></tr>
+                <tr><td><code>machine(): Machine</code></td><td>le processeur, ses cœurs, la mémoire, les cartes d’affichage</td></tr>
+                <tr><td><code>{"stats(folder: String): Map<String, Json>"}</code></td><td>les fichiers <code>{"<pid>-<n>.json"}</code> et <code>{"<pid>-window.json"}</code> d’un dossier de statistiques qu’une réponse d’<code>environments</code> a nommé ; aucun lien n’est suivi</td></tr>
+                <tr><td><code>running(pid: Int): Bool</code></td><td>si le processus tourne</td></tr>
+                <tr><td><code>clock(): Clock</code></td><td>l’heure, en ms depuis 1970, et le décalage local avec UTC en minutes</td></tr>
+                <tr><td><code>setting(name: String): String</code></td><td>le texte que le programme a gardé sous ce nom, vide s’il n’y en a pas</td></tr>
+                <tr><td><code>keep(name: String, text: String)</code></td><td>garde le texte pour la prochaine exécution du programme</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Le nom d’un réglage fait de 1 à 32 caractères parmi <code>a-z</code>, <code>0-9</code> et <code>-</code>, et n’est pas
+            un nom de périphérique de Windows (<code>con</code>, <code>nul</code>, <code>com1</code>…). Un réglage contient 64 Kio, et
+            un programme en a 64. Un appel prend au plus 4 096 pids, et une réponse fait au plus 16 Mio.
+        </p>
+
+        <h2>Sans attendre</h2>
+        <p>
+            La liste des processus peut prendre plus de temps à lire qu’une page n’en a pour dessiner sa première image. Trois
+            fonctions demandent et continuent. Leur <code>done</code> est appelé à un tour suivant, avec la réponse, ou avec
+            null et la raison :
+        </p>
+        <Code text={"processesLater(done: fun(List<Process>?, String): Void)\nmemoryLater(pids: List<Int>, gpu: List<Int>, done: fun(List<Memory>?, String): Void)\nmachineLater(done: fun(Machine?, String): Void)"}/>
+        <p>
+            Les réponses arrivent comme des messages : écrivez une fois <code>onMessage(system.settle)</code>,
+            avec <Xref page="std/dom">std.dom</Xref>. <code>pending()</code> dit s’il en reste une
+            à attendre. <code>later(verb, argument, done)</code> est la forme générale, dont la réponse est un texte.
+        </p>
+
+        <h2>Les records</h2>
+        <Code text={"record Process {\n    pid: Int, ppid: Int, started: Int?, cpuNs: Int?, rss: Int?, privateBytes: Int?, threads: Int?,\n    name: String, executable: String, command: String, privateWorkingSet: Int?\n}\nrecord Variable { pid: Int, name: String, value: String }\nrecord Category { category: String, dirty: Int, clean: Int, regions: Int }\nrecord Footprint { pid: Int, name: String, categories: List<Category> }\nrecord Memory { pid: Int, footprint: Int, gpu: Int?, resident: Int? }\nrecord Counters { pid: Int, cpuNs: Int?, threads: Int?, diskRead: Int?, diskWritten: Int?, gpuNs: Int? }\nrecord Bridge { pid: Int, path: String }\nrecord Machine { cpu: String?, cores: Int?, memory: Int?, gpus: List<String> }\nrecord Clock { epochMs: Int, offsetMinutes: Int }"}/>
+        <p>
+            <code>started</code> est en ms depuis 1970. <code>privateBytes</code> porte ce nom
+            parce que <code>private</code> est un mot-clé ; sous Windows, c’est la mémoire engagée. <code>privateWorkingSet</code> et <code>Memory.resident</code> sont les pages privées en RAM en ce moment (la colonne Mémoire du Gestionnaire des tâches), données
+            sous Windows seulement. Les réponses voyagent en JSON et se lisent avec <Xref page="std/json">json.decode</Xref>.
+        </p>
+        <Code text={"include std.system as system;\n\nexport fun start() {\n    if (!system.available()) {\n        return\n    }\n    var me = system.pid()\n    for (p in system.processes()) {\n        if (p.pid == me) {\n            print(\"\${p.name}: \${p.threads} threads, \${p.rss} bytes resident\")\n        }\n    }\n    var machine = system.machine()\n    print(\"\${machine.cores} cores, GPUs: \${machine.gpus}\")\n    system.keep(\"last-run\", \"\${system.clock().epochMs}\")\n}"}/>
+    </Page>;
+}

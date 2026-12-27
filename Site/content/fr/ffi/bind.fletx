@@ -1,0 +1,82 @@
+// from: 2405dfe7
+// covers: ffi.frog-bind ffi.frog-bind~f
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["ffi/extern-blocks", "ffi/handles", "ffi/ownership"]}>
+        <Note>
+            Pas encore dans <code>frog</code>.
+        </Note>
+        <p>
+            Écrire à la main un bloc <code>extern</code> pour un gros en-tête C ou C++ est long, et on s’y trompe
+            facilement. <code>frog bind</code> lit les en-têtes C ou C++ hors ligne avec <code>clang</code> et génère le squelette
+            d’un paquet Froglet, à relire : un bloc <code>extern</code> brut, un fichier de règles qui note chaque choix de
+            propriété et de type, un début de façade et un fichier de vérification de l’ABI C. La référence complète de la
+            commande est dans <Xref page="tools/frog/bind">frog bind</Xref>. Cette page explique la marche à suivre, comment
+            la guider avec <code>bind.rules</code>, et ce qu’elle vous laisse à faire.
+        </p>
+
+        <h2>Comment travaille frog bind</h2>
+        <p>
+            <code>frog bind</code> lance <code>clang</code> (son export de l’AST en JSON et la sortie de son préprocesseur
+            avec <code>-E -dD</code>) sur les en-têtes que vous nommez, puis écrit le dossier d’un paquet :
+        </p>
+        <ul>
+            <li><strong><code>lib_raw.flet</code> :</strong> un bloc <code>extern "lib" {"{ … }"}</code> avec chaque
+            fonction, poignée, constante et record de valeurs simples qui a été lié. Il est régénéré à chaque fois.</li>
+            <li><strong><code>lib.flet</code> :</strong> un début de façade Froglet au-dessus de la couche brute. Il est écrit
+            une seule fois, puis il est à vous.</li>
+            <li><strong><code>bind.rules</code> :</strong> en haut, vos réglages et vos choix explicites. Sous une ligne de
+            séparation, chaque choix que <code>frog bind</code> a fait de lui-même, avec la raison en commentaire.</li>
+            <li><strong><code>abi_check.c</code> :</strong> des assertions statiques en C qui comparent chaque type, constante
+            et signature de fonction liés aux en-têtes d’origine.</li>
+            <li><strong><code>shim/shim.c</code> ou <code>shim/shim.cpp</code> :</strong> des enveloppes exportées,
+            générées quand vous liez des bibliothèques faites d’en-têtes seuls, des fonctions <code>static inline</code>,
+            des macros ou des classes C++.</li>
+        </ul>
+        <p>
+            Un en-tête qui se trouve dans les chemins d’inclusion du compilateur peut être nommé entre chevrons
+            (<code>{"header <sqlite3.h>"}</code>). Le paquet ne fige alors aucun dossier propre à une machine. Seul
+            l’auteur du paquet a besoin de <code>clang</code> : ceux qui utilisent le paquet publié, non.
+        </p>
+
+        <h2>Guider la propriété avec bind.rules</h2>
+        <p>
+            Un en-tête C ne distingue pas un pointeur dont on devient propriétaire d’un pointeur prêté, ni un paramètre de
+            sortie d’un tableau. <code>frog bind</code> fait des choix prudents et note chacun d’eux sous la ligne de
+            séparation de <code>bind.rules</code>. Pour changer un choix, copiez la ligne commentée au-dessus de la
+            séparation, modifiez-la, puis relancez <code>{"frog bind --out <folder>"}</code> :
+        </p>
+        <Code text={"lang c\nlib sqlite3\nheader <sqlite3.h>\nhandle sqlite3 Connection close sqlite3_close_v2\nhandle sqlite3_stmt Prepared close sqlite3_finalize\nparam sqlite3_bind_text arg5 Pointer\nfree sqlite3_expanded_sql sqlite3_free"}/>
+        <p>
+            En intégration continue, lancez <code>{"frog bind --check --out <folder>"}</code>. La commande régénère tout en
+            mémoire et échoue si un fichier enregistré n’est plus à jour, ou si <code>abi_check.c</code> ou l’enveloppe ne se
+            compile plus avec les en-têtes.
+        </p>
+
+        <h2>Les bibliothèques C++ et Rust</h2>
+        <p>
+            Avec <code>--lang c++</code>, <code>frog bind</code> enveloppe les bibliothèques C++ à base de classes ou faites
+            d’en-têtes seuls dans une couche <code>extern "C"</code> protégée. Les classes C++ deviennent des poignées, avec
+            une fonction qui les détruit. <code>std::string</code>, <code>std::string_view</code>, <code>std::vector</code> et <code>std::span</code> deviennent un pointeur et une longueur.
+            Les exceptions C++ sont attrapées et se lisent avec <code>{"<lib>_take_error"}</code>. Les modèles de classes et
+            de fonctions sont liés par des règles <code>instantiate</code>.
+        </p>
+        <p>
+            Rust n’a pas besoin de liaison : un programme importe tel quel un fichier <code>.rs</code>, un dossier Cargo ou
+            une crate. La page <Xref page="ffi/rust">Rust</Xref> montre comment.
+        </p>
+
+        <h2>Ce qui reste à votre charge</h2>
+        <p>
+            Une partie du C n’a pas encore de liaison. Écrivez une règle, ou une petite enveloppe en C, pour :
+        </p>
+        <ul>
+            <li>les callbacks en C : une règle <code>param … Pointer?</code> passe <code>NULL</code> à leur place ;</li>
+            <li>les tableaux de records donnés par un pointeur et un nombre, et les structs données par pointeur ;</li>
+            <li>les records dont des champs ne sont pas des nombres : <code>const char *</code>, un autre record, un tableau
+            de taille fixe, <code>void *</code>.</li>
+        </ul>
+    </Page>;
+}

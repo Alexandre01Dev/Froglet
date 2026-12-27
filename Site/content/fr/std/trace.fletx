@@ -1,0 +1,74 @@
+// from: d0155f24
+// covers: std.trace tracing.blackbox.page-trace-api tracing.std-trace tracing.trace
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/index"]}>
+        <p>
+            <code>std.trace</code> permet à un programme de nommer des instants et des phases, de noter des nombres et des
+            images, et de demander un rapport. Dans une page, ils sont dans le profileur du navigateur. Dans une application
+            LilyFrame, ils vont à sa boîte noire : les 30 dernières secondes de chaque thread, écrites en rapport pour une
+            image lente, un plantage ou à la demande
+            (<a href="https://lilyframe.dev/">lilyframe.dev</a>). Le module n’a besoin d’aucune
+            permission. <code>frog trace</code> a <Xref page="tools/frog/trace">une page à part</Xref>.
+        </p>
+        <p>
+            Dans tout autre programme natif, les appels n’enregistrent rien : <code>measure</code> exécute son corps,
+            et <code>report</code> répond false. Vous pouvez les laisser.
+        </p>
+        <Code text={"include std.trace as trace;"}/>
+
+        <h2>Les fonctions</h2>
+        <table>
+            <thead><tr><th>Signature</th><th>Ce qu’elle note</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"mark(name: String, detail: String = \"\")"}</code></td><td>un instant nommé, avec un détail facultatif</td></tr>
+                <tr><td><code>{"measure(name: String, body: fun(): Void)"}</code></td><td>une phase nommée autour du corps, qu’elle exécute</td></tr>
+                <tr><td><code>{"report(reason: String): Bool"}</code></td><td>demande un rapport tout de suite ; true quand il y en a un en cours d’écriture</td></tr>
+                <tr><td><code>{"plot(name: String, value: Int | Float)"}</code></td><td>un nombre à cet instant, sous un nom</td></tr>
+                <tr><td><code>{"frame(name: String = \"\")"}</code></td><td>la fin d’une image : l’image principale, ou une série d’images de ce nom</td></tr>
+            </tbody>
+        </table>
+        <Example id="std/trace/mark-measure"/>
+        <p>
+            <code>report</code> a répondu false : une page n’a pas de boîte noire.
+        </p>
+
+        <h2>measure</h2>
+        <p>
+            Le corps est une fonction prise comme valeur, <code>{"fun() { … }"}</code>, donnée entre les parenthèses : un bloc
+            écrit après l’appel construirait des enfants (des balises), et non un bloc à exécuter plus tard. La phase finit à
+            toutes les sorties du corps : sa fin, un <code>return</code> anticipé, une erreur, attrapée ou non. Seule la partie
+            synchrone du corps est mesurée : un <code>await</code> à l’intérieur met fin à ce qui est mesuré.
+        </p>
+        <Example id="std/trace/measure-failure"/>
+
+        <h2>plot et frame</h2>
+        <p>
+            <code>plot</code> écrit un nombre sous un nom, et <code>frame</code> dit qu’une image est finie.
+        </p>
+        <Example id="std/trace/plot-frame"/>
+
+        <h2>Dans le profileur du navigateur</h2>
+        <table>
+            <thead><tr><th>Appel</th><th>Ce que reçoit le navigateur</th></tr></thead>
+            <tbody>
+                <tr><td><code>mark</code></td><td>un <code>performance.mark</code> de ce nom, avec le détail</td></tr>
+                <tr><td><code>measure</code></td><td>un <code>performance.mark</code> au début de la phase, et un <code>performance.measure</code> à sa fin</td></tr>
+                <tr><td><code>plot</code></td><td>un <code>performance.mark</code> de ce nom, dont le détail est le nombre</td></tr>
+                <tr><td><code>frame</code></td><td>un <code>performance.mark</code> avec le nom donné, ou <code>frame</code></td></tr>
+                <tr><td><code>report</code></td><td>rien : elle répond false</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Allumer et éteindre la boîte noire</h2>
+        <p>
+            Le réglage <code>blackbox</code> de <code>project.pad</code> allume ou éteint la boîte noire du moteur pour le
+            projet. Son <code>hitch</code> dit combien de temps une image peut prendre avant qu’un rapport soit écrit : un
+            nombre de millisecondes, de 1 à 600000. Sans ce réglage, elle est allumée, avec le seuil du moteur. Les autres
+            réglages sont dans <Xref page="tools/manifest/directives">les directives du manifeste</Xref>.
+        </p>
+        <Code text={"blackbox { enabled = true, hitch = 50 }     // a frame slower than 50 ms writes a report\nblackbox { enabled = false }"}/>
+    </Page>;
+}

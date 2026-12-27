@@ -1,0 +1,83 @@
+// from: d2dbe1d9
+// covers: std.sync std.sync~b std.sync~d
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/clock"]}>
+        <p>
+            <code>std.sync</code> coordonne des fonctions async qui partagent un seul thread : un <code>Semaphore</code> limite
+            le nombre de celles qui exécutent un passage à la fois, un <code>Channel</code> passe des valeurs de l’une à
+            l’autre, dans l’ordre. Rien ici ne bloque un thread ni ne prend de verrou : une tâche qui doit attendre se suspend
+            sur un Future, et celui qui libère ce qu’elle attend achève ce Future. Les tâches en attente sont servies dans
+            l’ordre d’arrivée. Le côté langage (<code>async</code>, <code>await</code>, <code>for await</code>) est
+            dans <Xref page="reference/concurrency/sync">la référence</Xref> ; pour les threads, voyez les <Xref page="std/workers">workers</Xref>.
+        </p>
+        <Code text={"import std.sync.{ Semaphore, Permit, Channel, Received }"}/>
+        <p>
+            Ses propres échecs portent les codes <code>SyncError</code> et <code>ChannelClosed</code>.
+        </p>
+
+        <h2>Semaphore et Permit</h2>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>Semaphore(permits: Int)</code></td><td>un compteur de jetons ; moins de 0 donne <code>SyncError</code></td></tr>
+                <tr><td><code>{"acquire(): Future<Permit>"}</code></td><td>un jeton tout de suite s’il y en a un de libre, sinon dès qu’un détenteur en rend un</td></tr>
+                <tr><td><code>tryAcquire(): Permit?</code></td><td>un jeton s’il y en a un de libre à cet instant, sinon null ; n’attend jamais</td></tr>
+                <tr><td><code>release()</code></td><td>donne un jeton à celui qui attend depuis le plus longtemps, ou le libère</td></tr>
+                <tr><td><code>permits(): Int</code>, <code>waiting(): Int</code></td><td>combien sont libres ; combien de tâches attendent</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un <code>Permit</code> est <code>Disposable</code> : <code>release()</code> le rend,
+            et <code>dispose()</code> fait de même. <code>using</code> le rend donc à toutes les sorties du bloc, exception
+            ou <code>await</code> compris. Rendre deux fois un jeton ne le rend qu’une fois. Une déclaration <code>using</code> prend
+            aussitôt après elle le bloc qu’elle protège.
+        </p>
+        <Example id="std/sync/semaphore"/>
+        <Example id="std/sync/try-acquire"/>
+
+        <h2>Channel</h2>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>Channel()</code>, <code>Channel(capacity: n)</code></td><td>sans limite, ou contenant au plus n valeurs ; une capacité négative donne <code>SyncError</code></td></tr>
+                <tr><td><code>{"send(value): Future<Void>"}</code></td><td>met la valeur : tout de suite tant qu’il y a de la place (ou directement à un récepteur qui attend), sinon dès qu’un récepteur en fait</td></tr>
+                <tr><td><code>trySend(value): Bool</code></td><td>la met seulement si cela ne demande aucune attente</td></tr>
+                <tr><td><code>receive()</code></td><td>la valeur suivante, en attendant tant qu’il est vide ; <code>ChannelClosed</code> une fois fermé et vide</td></tr>
+                <tr><td><code>{"next(): Future<Received>"}</code></td><td>le pas suivant : une valeur, ou la fin ; ce que lit <code>for await</code></td></tr>
+                <tr><td><code>close()</code></td><td>termine le canal (voir plus bas)</td></tr>
+                <tr><td><code>size(): Int</code>, <code>isClosed(): Bool</code></td><td>combien de valeurs sont en tampon ; s’il est fermé</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un canal de taille limitée donne la contre-pression : un producteur plus rapide que son consommateur attend dans <code>send</code> au lieu de remplir la mémoire. <code>for await (value in channel)</code> lit jusqu’à ce que le
+            canal soit fermé et vide ; il n’est permis que dans une fonction (<code>FLET1962</code> au niveau supérieur).
+        </p>
+        <Example id="std/sync/channel"/>
+        <Example id="std/sync/for-await-top"/>
+        <p>
+            <code>close()</code> réveille les récepteurs en attente avec la fin, fait échouer les expéditeurs en attente
+            avec <code>ChannelClosed</code>, et laisse lire les valeurs en tampon. Ensuite, <code>send</code> échoue, <code>trySend</code> répond false, et <code>receive</code> vide ce qui reste, puis échoue.
+            Fermer deux fois ne fait rien.
+        </p>
+        <Example id="std/sync/channel-close"/>
+        <Example id="std/sync/try-send"/>
+        <Example id="std/sync/bad-capacity"/>
+
+        <h2>Received</h2>
+        <p>
+            <code>{"record Received { value: Any?, done: Bool }"}</code> est un pas d’une source asynchrone : une valeur
+            avec <code>done</code> à false, ou la fin avec <code>done</code> à true. Tout ce dont <code>next()</code> rend un Future d’un Received peut être lu par <code>for await</code> : un Channel,
+            un <Xref page="std/streams">Stream</Xref>, un WorkerChannel. Importez <code>Received</code> à côté de ce que vous
+            lisez.
+        </p>
+        <Note>
+            Un Channel transporte des <code>Any</code> : les classes ne peuvent pas encore être génériques, le type des
+            valeurs est donc vérifié là où elles servent, pas là où elles sont envoyées. <code>{"Channel<T>"}</code> suivra les
+            classes génériques. <code>receive</code> n’a pas de type de retour, pour qu’une valeur de tout type, null compris,
+            revienne telle qu’elle a été envoyée.
+        </Note>
+    </Page>;
+}

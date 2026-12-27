@@ -1,0 +1,113 @@
+// from: 380125dc
+// covers: std.actors std.actors~b std.actors~d
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/sync"]}>
+        <p>
+            <code>std.actors</code> apporte, sous forme de bibliothèque, des acteurs et leur supervision à la manière
+            d’Erlang/OTP. Un acteur est une boucle async sur sa propre boîte aux lettres, un <Xref page="std/sync">Channel</Xref> de
+            taille limitée, avec un état privé que rien d’autre ne touche. La seule façon d’entrer est un message, traité un à
+            la fois, dans l’ordre d’envoi. Ses messages sont d’un type du programme, le plus souvent un enum que sa fonction de
+            traitement parcourt en entier : un message que l’acteur ne comprend pas est donc une erreur de compilation.
+            Un <code>Supervisor</code> relance un acteur qui échoue. Le modèle est expliqué dans <Xref page="reference/concurrency/actors">la référence</Xref>, et les Field Notes ont d’autres programmes, à la page
+            sur les <Xref page="notes/actors">acteurs</Xref>.
+        </p>
+        <Code text={"import std.actors.{ ActorRef, Reply, Supervisor, Strategy, SupervisorEvent, spawn, send, call, answer }"}/>
+        <p>
+            Les classes ne prennent pas encore de paramètres de type. Les poignées typées sont donc des records génériques, et
+            les opérations des fonctions de module : <code>send(room, RoomMsg.Join("ana"))</code> est vérifié face
+            à <code>{"ActorRef<RoomMsg>"}</code>. Les superviseurs imbriqués, un quota de relances par acteur, les liens, les
+            moniteurs et les acteurs sur d’autres machines ne sont pas faits.
+        </p>
+
+        <h2>Les types</h2>
+        <table>
+            <thead><tr><th>Type</th><th>Ce que c’est</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"record ActorRef<M> { id: Int, name: String, cell: ActorCell }"}</code></td><td>une poignée sur un acteur qui prend des messages de type M ; valable à travers les relances ; deux poignées sur le même acteur sont égales</td></tr>
+                <tr><td><code>{"record Reply<T>"}</code></td><td>là où un acteur répond à un appel ; le message qui demande le porte</td></tr>
+                <tr><td><code>{"enum Strategy { OneForOne, OneForAll }"}</code></td><td>relancer seulement l’acteur qui a échoué, ou tous les acteurs du superviseur</td></tr>
+                <tr><td><code>{"enum SupervisorEvent"}</code></td><td><code>Started(name)</code>, <code>Restarted(name, error)</code>, <code>Stopped(name)</code>, <code>GaveUp(error)</code></td></tr>
+                <tr><td><code>Supervisor</code></td><td>une classe (voir plus bas)</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Les fonctions</h2>
+        <table>
+            <thead><tr><th>Signature</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"spawn<S, M>(name: String, initial: S, handle: fun(S, M): Future<S>, capacity: Int = 64, supervisor: Supervisor? = null): ActorRef<M>"}</code></td><td>démarre un acteur ; <em>handle</em> rend l’état suivant</td></tr>
+                <tr><td><code>{"send<M>(actor: ActorRef<M>, message: M)"}</code></td><td>met un message dans la boîte aux lettres, et attend tant qu’elle est pleine</td></tr>
+                <tr><td><code>{"trySend<M>(actor: ActorRef<M>, message: M): Bool"}</code></td><td>la même chose s’il y a de la place tout de suite ; false si la boîte est pleine ou l’acteur terminé</td></tr>
+                <tr><td><code>{"call<M, T>(actor: ActorRef<M>, ask: fun(Reply<T>): M, timeout: Duration = 5s): T"}</code></td><td>envoie le message que <em>ask</em> construit autour d’un Reply, et attend la réponse</td></tr>
+                <tr><td><code>{"answer<T>(reply: Reply<T>, value: T): Bool"}</code></td><td>répond à un appel ; false s’il a déjà reçu sa réponse ou si l’appelant a abandonné</td></tr>
+                <tr><td><code>{"stop<M>(actor: ActorRef<M>): Future<Void>"}</code></td><td>l’arrête une fois les messages en attente traités ; il n’est pas relancé</td></tr>
+                <tr><td><code>{"exited<M>(actor: ActorRef<M>): Future<Void>"}</code></td><td>s’achève quand l’acteur se termine, échoue avec l’erreur qui l’a terminé</td></tr>
+                <tr><td><code>{"isRunning<M>(actor): Bool"}</code>, <code>{"restartCount<M>(actor): Int"}</code></td><td>s’il prend des messages ; combien de fois il a été relancé</td></tr>
+                <tr><td><code>{"lookup<M>(name: String): ActorRef<M>?"}</code></td><td>l’acteur en marche enregistré sous ce nom, ou null</td></tr>
+                <tr><td><code>{"registered(): List<String>"}</code></td><td>les noms enregistrés, dans l’ordre d’enregistrement</td></tr>
+            </tbody>
+        </table>
+
+        <h2>Démarrer, envoyer, appeler</h2>
+        <p>
+            La fonction de traitement est déclarée <code>async fun</code> : elle peut ainsi attendre (un appel à un autre
+            acteur, une pause), et son acteur l’attend avant de passer au message suivant. L’état de départ devrait être une
+            valeur que rien ne change (un nombre, un record, un enum, une PersistentMap), puisqu’une relance repart de lui. La
+            boîte aux lettres contient <em>capacity</em> messages (au moins 1, sinon <code>ActorError</code>) : un expéditeur
+            plus rapide que l’acteur attend dans <code>send</code>, c’est la contre-pression. Le type T d’un appel vient du type
+            attendu ou d’un argument de type explicite.
+        </p>
+        <Example id="std/actors/counter"/>
+        <p>
+            Le type du message est vérifié là où le message est envoyé :
+        </p>
+        <Example id="std/actors/wrong-message"/>
+        <p>
+            <code>call</code> échoue avec <code>CallTimeout</code> quand aucune réponse n’arrive à temps (le délai court avant
+            que le message n’attende une place), avec l’erreur de l’acteur lui-même quand son traitement échoue sur ce
+            message, et avec <code>ActorStopped</code> une fois l’acteur terminé. Une réponse qui arrive trop tard est perdue.
+        </p>
+        <Example id="std/actors/timeout"/>
+        <p>
+            Après <code>stop</code>, l’acteur refuse les nouveaux messages avec <code>ActorStopped</code>.
+        </p>
+        <Example id="std/actors/stopped"/>
+
+        <h2>Le registre</h2>
+        <p>
+            Un nom non vide enregistre l’acteur jusqu’à sa fin ; <code>""</code> le laisse anonyme. Un nom déjà en marche donne <code>ActorNameTaken</code>. <code>lookup</code> fait confiance à l’appelant pour le type du message, comme
+            le <code>whereis</code> d’Erlang.
+        </p>
+        <Example id="std/actors/registry"/>
+
+        <h2>Supervisor</h2>
+        <table>
+            <thead><tr><th>Membre</th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>Supervisor(name: String, strategy: Strategy, maxRestarts: Int = 3, period: Duration = 5s)</code></td><td>un superviseur ; un nombre de relances négatif ou une période qui ne dépasse pas 0s donne <code>ActorError</code></td></tr>
+                <tr><td><code>onEvent(listener)</code></td><td>appelle l’écouteur avec chaque <code>SupervisorEvent</code>, au moment où il arrive</td></tr>
+                <tr><td><code>{"childNames(): List<String>"}</code>, <code>restarts(): Int</code>, <code>isRunning(): Bool</code></td><td>ses acteurs, le nombre de ses relances jusqu’ici, s’il est en marche</td></tr>
+                <tr><td><code>{"exited(): Future<Void>"}</code>, <code>stop()</code></td><td>s’achève quand il se termine (échoue s’il a abandonné) ; l’arrête avec ses acteurs</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Une relance redémarre l’acteur depuis son état de départ, avec la même fonction de traitement, le même nom et la
+            même poignée, et les messages encore dans sa boîte aux lettres ; le message qui a échoué est perdu. Au-delà
+            de <em>maxRestarts</em> relances en <em>period</em>, le superviseur abandonne : il arrête ses acteurs et échoue
+            avec <code>SupervisorGaveUp</code>. Démarrer un acteur sous un superviseur arrêté donne <code>SupervisorStopped</code>.
+        </p>
+        <Example id="std/actors/supervisor"/>
+        <Example id="std/actors/gave-up"/>
+
+        <h2>Où arrivent les erreurs</h2>
+        <p>
+            Une erreur dans un acteur arrive toujours quelque part : chez son superviseur, chez l’auteur de l’appel qui a
+            échoué, chez celui qui attend <code>exited(actor)</code> ; et pour un acteur que personne ne surveille ni
+            n’attend, dans l’exécution elle-même, qui se termine avec <code>FLET2032</code>.
+        </p>
+        <Example id="std/actors/unsupervised"/>
+    </Page>;
+}

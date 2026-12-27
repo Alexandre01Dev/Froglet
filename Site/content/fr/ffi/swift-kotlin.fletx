@@ -1,0 +1,47 @@
+// from: 2a94dbc6
+// covers: examples.froglet-foreign-glue ffi.jni-host-bridge-init ffi.kotlin-swift ffi.kotlin-swift-extern
+// covers: ffi.kotlin-swift-toolchain-verification
+include std.dom;
+import site.{Page, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/extern", "platforms/expect-actual"]}>
+        <p>
+            Un programme pour Android peut nommer des méthodes statiques de Kotlin ou de Java, et un programme pour iOS ou
+            macOS des fonctions statiques de Swift. Vous les déclarez avec <code>extern</code>, comme une fonction C.
+        </p>
+        <Note>
+            Les appeler n’est pas encore dans <code>frog</code>. <code>frog check</code> vérifie les déclarations et les appels,
+            et aucune construction ne joint les deux langages.
+        </Note>
+
+        <h2>Les déclarations</h2>
+        <p>
+            Le texte après <code>extern</code> est <code>kotlin:</code> suivi du nom complet de la classe, ou <code>swift:</code> suivi
+            du nom du type. Après <code>as</code> vient le nom de la méthode. Chaque système a son fichier
+            (<Xref page="platforms/expect-actual">un fichier par plateforme</Xref>) :
+        </p>
+        <Code text={"// greeter.flet\nexport abstract fun greet(name: String): String\nexport abstract fun isQuiet(hour: Int32): Bool\n\n// greeter.android.flet\nexport extern \"kotlin:dev.froglet.greeting.Greeter\" fun greet(name: String): String as \"greet\"\nexport extern \"kotlin:dev.froglet.greeting.Greeter\" fun isQuiet(hour: Int32): Bool as \"isQuiet\"\n\n// greeter.ios.flet\nexport extern \"swift:Greeter\" fun greet(name: String): String as \"greet\"\nexport extern \"swift:Greeter\" fun isQuiet(hour: Int32): Bool as \"isQuiet\""}/>
+        <p>
+            Le reste du programme importe <code>greeter</code>. Vérifiez-le une fois pour chaque système :
+        </p>
+        <Code text={"$ frog check main.flet --target ios\nOK main.flet (2 functions, 15 instructions)\n$ frog check main.flet --target android\nOK main.flet (2 functions, 15 instructions)"}/>
+        <ul>
+            <li>Une déclaration <code>kotlin:</code> appartient au programme d’<code>android</code>, et une
+            déclaration <code>swift:</code> à celui de <code>macos</code> ou d’<code>ios</code>. Ailleurs, c’est <Diag code="FLET1859"/>. Quand elles partagent un fichier,
+            mettez <code>@platform(android)</code> ou <code>@platform(apple)</code> devant chacune.</li>
+            <li>Elles n’ont pas besoin d’une ligne <code>native</code> dans <code>project.pad</code>.</li>
+            <li>En Kotlin, la méthode doit être statique pour la JVM : marquez-la <code>@JvmStatic</code> dans un <code>object</code> ou
+            un <code>companion object</code>. En Java, c’est une méthode <code>static</code>.</li>
+            <li>En Swift, c’est une <code>static func</code> qui n’est ni <code>async</code> ni <code>@MainActor</code>. Les noms des
+            paramètres Froglet sont ses étiquettes, comme dans <code>Greeter.greet(name:)</code>.</li>
+        </ul>
+
+        <h2>Les types</h2>
+        <p>
+            <code>Bool</code>, <code>Int32</code>, <code>Int</code> (ou <code>Int64</code>), <code>Float32</code>, <code>Float</code> (ou <code>Float64</code>) et <code>String</code> peuvent
+            traverser, par valeur. Une fonction peut aussi ne rien rendre, avec <code>Void</code>. Tout autre type,
+            une <code>String?</code>, un paramètre <code>ref</code> ou une clause <code>free</code> est refusé avec <Diag code="FLET1858"/>.
+        </p>
+    </Page>;
+}
