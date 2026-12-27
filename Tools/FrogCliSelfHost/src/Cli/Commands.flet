@@ -45,7 +45,7 @@ import Cli.Weight.Page.{linkedSheets};
 import Cli.Weight.Report.{WeightReport, sizeFrom};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
 import Diagnostics.FixTable.{splitOn};
-import Cli.PageWriter.{writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, partsOfModule, templatesHtml, templatesOfModule};
+import Cli.PageWriter.{directPrintModule, writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, partsOfModule, templatesHtml, templatesOfModule};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, CompilationUnitSyntax, ParameterSyntax, FileSelectionHeader};
 import Syntax.SyntaxToken.{SyntaxToken};
@@ -1270,19 +1270,26 @@ fun cmdBuild(args: CliArguments): Int {
         // A program that includes an HTML page is built into that page (Cli/WebEmitter.flet); its module runs on
         // froglet-vm.js, the runtime of a screen's page too.
         String? page = findIncludedPage(target.entryPath);
-        String? webFailure = emitWebBuild(mod, res.host, baseName, outDir, page, args.hasFlag("keep-all"));
+        String? direct = null;
+        if (page == null && args.hasFlag("direct-js") && !args.hasFlag("keep-all") && !args.hasFlag("no-optimize")) {
+            const settings = if (proj == null) Map<String, String>() else proj.weight;
+            if ((settings.get("optimize") ?? "on") != "off") { direct = directPrintModule(mod, res.host); }
+        }
+        String? webFailure = emitWebBuild(mod, res.host, baseName, outDir, page, args.hasFlag("keep-all"), direct);
         if (webFailure != null) {
             cli.eprint("error: web build failed: ${webFailure as String}.");
             return 1;
         }
         if (!args.hasFlag("quiet")) {
-            print("Built web bundle: ${combine(outDir, "${baseName}.js")} (runtime: froglet-vm.js)");
+            const how = if (direct == null) "runtime: froglet-vm.js" else "direct JavaScript";
+            print("Built web bundle: ${combine(outDir, "${baseName}.js")} (${how})");
             if (page != null) {
                 print("Built page: ${combine(outDir, getFileName(page as String))}");
             }
         }
         const pageName = if (page == null) "index.html" else getFileName(page);
-        List<String> built = ["${baseName}.js", "froglet-vm.js", pageName];
+        List<String> built = ["${baseName}.js", pageName];
+        if (direct == null) { built.add("froglet-vm.js"); }
         for (sheet in mossSheetsOf(mod)) { built.add(sheet); }
         // What the page links from its own folder was copied beside it (Cli/WebEmitter.flet).
         for (sheet in linkedSheets(combine(outDir, pageName))) { built.add(sheet); }

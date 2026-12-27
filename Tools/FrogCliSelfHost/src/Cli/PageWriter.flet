@@ -527,6 +527,45 @@ export fun pageHtml(name: String, templates: Map<String, String>, styleSheet: St
     return out.join("\n") + "\n";
 }
 
+/// A straight-line program made entirely of print calls on literal strings.
+/// Recognise the actual instructions, not source text. Refuse the whole module
+/// on the first unknown effect. The normal runtime shortens long displayed
+/// values and provides callable functions, so neither is eligible here.
+export fun directPrintModule(mod: BytecodeModule, host: FletHost): String? {
+    if (mod.functions.length != 0 || mod.instructions.length < 4) { return null; }
+    const last = mod.instructions.length - 1;
+    if (lastName(str(mod.instructions[last].opCode)) != "Halt") { return null; }
+    List<String> lines = [];
+    List<String> values = [];
+    var result = false;
+    for (i in 0..last) {
+        const ins = mod.instructions[i];
+        const op = lastName(str(ins.opCode));
+        if (result) {
+            if (op != "Pop") { return null; }
+            result = false;
+        } else if (op == "LoadConstant") {
+            if (ins.operand < 0 || ins.operand >= mod.constants.length) { return null; }
+            const value = mod.constants[ins.operand];
+            if (lastName(str(value.kind)) != "String" || utf8Bytes(value.stringValue).length > 16370) { return null; }
+            values.add(value.stringValue);
+        } else if (op == "CallNative") {
+            if (values.length == 0 || ins.operand2 != values.length) { return null; }
+            const native = host.getFunction(ins.operand);
+            if (native.qualifiedName != "std.print") { return null; }
+            lines.add("console.log(" + jsonText(values.join(" ")) + ");");
+            values.clear();
+            result = true;
+        } else {
+            return null;
+        }
+    }
+    if (result || values.length > 0 || lines.length == 0) { return null; }
+    // Like the page runtime's call for an unknown name, this returns undefined.
+    lines.add("export const call=(name,...args)=>undefined;");
+    return lines.join("\n") + "\n";
+}
+
 /// Writes <name>.js, the module, which imports the runtime and hands it the module, into outDir, and adds what it
 /// uses of the runtime to `usage`: what a page of a screen and a page of a program both load. The runtime is written
 /// once per build, after every module, by writePageRuntime. `call` is exported, so a function of the module can be

@@ -139,12 +139,14 @@ fun emitPage(pagePath: String, moduleFile: String, outDir: String, templates: St
 /// Writes the program's page (or index.html), <name>.js and froglet-vm.js into outDir; keepAll: every function and the
 /// whole runtime (--keep-all). Answers null, or what went
 /// wrong.
-export fun emitWebBuild(mod: BytecodeModule, host: FletHost, name: String, outDir: String, pagePath: String? = null, keepAll: Bool = false): String? {
+export fun emitWebBuild(mod: BytecodeModule, host: FletHost, name: String, outDir: String, pagePath: String? = null, keepAll: Bool = false, direct: String? = null): String? {
     createFolder(outDir);
-    PageUsage usage = PageUsage(keepAll);
-    String? failure = writePageModule(mod, host, name, outDir, false, usage) ?? writePageRuntime(outDir, usage);
-    if (failure != null) {
-        return failure;
+    if (direct != null) {
+        if (!writeAllText(combine(outDir, "${name}.js"), direct)) { return "cannot write ${name}.js"; }
+    } else {
+        PageUsage usage = PageUsage(keepAll);
+        String? failure = writePageModule(mod, host, name, outDir, false, usage) ?? writePageRuntime(outDir, usage);
+        if (failure != null) { return failure; }
     }
     String moduleFile = "${name}.js";
     const found = templatesOfModule(mod);
