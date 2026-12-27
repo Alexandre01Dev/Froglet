@@ -1,0 +1,86 @@
+// from: 3901ac43
+// covers: editors.vscode editors.vscode-lsp-out-of-box editors.vscode.code-actions
+// covers: editors.vscode.commands editors.vscode.debugging editors.vscode.extension
+// covers: editors.vscode.formatting editors.vscode.grammars editors.vscode.icons
+// covers: editors.vscode.language-configuration editors.vscode.language-packages editors.vscode.lsp-client
+// covers: editors.vscode.moss editors.vscode.project-pad-fallback editors.vscode.readonly-contracts
+// covers: editors.vscode.run editors.vscode.server-resolution editors.vscode.settings
+// covers: editors.vscode.snippets editors.vscode.workspace-trust
+include std.dom;
+import site.{Page, Code, Note, Warning, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/editors/overview"]}>
+        <p>
+            L’extension pour VS Code, <em>Froglet Language</em>, lance <code>frog lsp</code> et <code>frog debug</code> pour
+            vous, et ajoute la coloration, 47 snippets, une commande Run et une indentation automatique. Elle demande VS
+            Code 1.90 ou plus récent.
+        </p>
+        <Note>
+            La première version installable de Froglet sera disponible sur GitHub. L’extension n’est pas non plus sur le
+            Marketplace de VS Code.
+        </Note>
+
+        <h2>Le serveur de langage</h2>
+        <p>
+            Donnez à l’extension le chemin complet de <code>frog</code> dans vos réglages utilisateur. Elle lance
+            alors <code>frog lsp --stdio</code> :
+        </p>
+        <Code text={"{\n    \"froglet.lsp.path\": \"/path/to/frog\"\n}"}/>
+        <p>
+            Sans ce réglage, l’extension lit la variable d’environnement <code>FROGLET_LSP</code>. Son panneau de
+            sortie, <em>Froglet Language Server</em>, dit quel programme elle a lancé et pourquoi. La
+            commande <em>Froglet: Restart Language Server</em> le relance après un changement.
+        </p>
+
+        <h2>Les réglages</h2>
+        <table>
+            <thead><tr><th>Réglage</th><th>Par défaut</th><th>Ce qu’il fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>froglet.lsp.enabled</code></td><td><code>true</code></td><td>lance le serveur de langage</td></tr>
+                <tr><td><code>froglet.lsp.path</code></td><td><code>""</code></td><td>le chemin de <code>frog</code></td></tr>
+                <tr><td><code>froglet.lsp.warnings</code></td><td><code>true</code></td><td>affiche les avertissements avec les erreurs</td></tr>
+                <tr><td><code>froglet.lsp.check</code></td><td><code>"change"</code></td><td>vérifie un fichier pendant la frappe, ou à l’enregistrement avec <code>"save"</code></td></tr>
+                <tr><td><code>froglet.lsp.logLevel</code></td><td><code>"information"</code></td><td>la quantité de détails du panneau de sortie</td></tr>
+                <tr><td><code>froglet.cli.path</code></td><td><code>""</code></td><td>le <code>frog</code> que Run lance ; sinon celui du <code>PATH</code></td></tr>
+                <tr><td><code>froglet.debug.adapterPath</code></td><td><code>""</code></td><td>le <code>frog</code> qui débogue ; sinon <code>FROGLET_DAP</code>, puis celui du <code>PATH</code></td></tr>
+                <tr><td><code>froglet.runner.defaultMode</code></td><td><code>"vm"</code></td><td>le premier choix de Run : <code>"vm"</code>, <code>"il"</code>, <code>"native"</code> ou <code>"web"</code></td></tr>
+            </tbody>
+        </table>
+
+        <h2>Écrire</h2>
+        <ul>
+            <li>Snippets :
+                tapez <code>class</code>, <code>struct</code>, <code>interface</code>, <code>fun</code>, <code>init</code>, <code>forrange</code> ou <code>trycatch</code>, puis
+                Tab.</li>
+            <li><em>Format Document</em> corrige l’indentation d’après les accolades et les crochets. Il ne touche pas au
+                reste de vos espaces.</li>
+            <li>Une correction rapide écrit l’<code>import</code> dont un nom a besoin (<Diag code="FLET1204"/>), ou le type
+                d’une variable quand sa valeur le donne.</li>
+            <li>Un fichier <code>.fleti</code> produit par un paquet ou par une construction s’ouvre en lecture seule, avec
+                un cadenas dans la barre d’état.</li>
+            <li>Pour modifier un fichier <code>.moss</code> comme du CSS ordinaire, changez son langage dans la barre
+                d’état.</li>
+        </ul>
+
+        <h2>Exécuter et déboguer</h2>
+        <p>
+            <em>Froglet: Run Froglet File or Project...</em>, ou le bouton de lecture au-dessus d’un fichier, enregistre le
+            fichier et l’exécute dans un terminal. Choisissez <em>Native</em> : le programme est compilé et exécuté comme
+            avec <Xref page="tools/frog/run">frog run</Xref>. <em>Native (C, dev build)</em> compile plus vite, pour un
+            programme un peu plus lent. <em>Web</em> construit la page.
+        </p>
+        <p>
+            Appuyez sur <code>F5</code> dans un fichier <code>.flet</code> ou dans <code>project.pad</code> pour le
+            déboguer ; aucun <code>launch.json</code> n’est nécessaire. La page <Xref page="tools/editors/debugger">Le
+            débogueur</Xref> décrit les points d’arrêt, le pas à pas et les variables.
+        </p>
+
+        <h2>La confiance accordée au dossier</h2>
+        <Warning>
+            Dans un dossier auquel vous n’avez pas accordé votre confiance, l’extension ignore les chemins que donnent les
+            réglages de ce dossier, et Run et Debug sont désactivés. Dans un dossier de confiance, un programme choisi par
+            le dossier n’est lancé qu’après votre accord, demandé une fois.
+        </Warning>
+    </Page>;
+}

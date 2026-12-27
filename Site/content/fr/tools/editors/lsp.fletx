@@ -1,0 +1,114 @@
+// from: d56156e8
+// covers: editors.feature.engine-aware editors.feature.handoff03-editor-work editors.lsp-language-registry
+// covers: editors.moss.language editors.other-clients lsp.analyzer.declarative
+// covers: lsp.analyzer.froglet lsp.analyzer.manifest lsp.analyzer.moss
+// covers: lsp.bundled-interfaces lsp.capabilities lsp.completion-types
+// covers: lsp.contract-access lsp.custom.contract-access lsp.custom.introspect-analysis
+// covers: lsp.custom.introspect-document lsp.custom.languages lsp.diagnostics-pipeline
+// covers: lsp.document-sync lsp.fletx.planned-quick-fixes lsp.goto-natives
+// covers: lsp.limits lsp.login-shell-path lsp.manifest-analyzer
+// covers: lsp.native-navigation lsp.platforms lsp.publication
+// covers: lsp.registry-loading lsp.server lsp.server~d
+// covers: lsp.shared-language-server-plan lsp.workspace-index lsp.frog-lsp lsp.dew
+include std.dom;
+import site.{Page, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/editors/overview"]}>
+        <p>
+            <code>frog lsp</code> est le serveur de langage de Froglet. Un éditeur qui parle le Language Server Protocol le
+            lance, lui envoie les fichiers que vous modifiez, et reçoit en retour les erreurs, la complétion et la
+            navigation. Il vérifie avec le même compilateur que <Xref page="tools/frog/check">frog check</Xref>. Il n’écrit
+            jamais un fichier et n’exécute jamais votre code.
+        </p>
+
+        <h2>Syntaxe</h2>
+        <Code text={"frog lsp [--stdio] [--verbose]"}/>
+        <p>
+            Il communique par l’entrée et la sortie standard ; <code>--stdio</code> le précise aux éditeurs qui réclament
+            l’option. Il se termine avec 0 quand l’éditeur a envoyé <code>shutdown</code> puis <code>exit</code>, et
+            avec 1 dans les autres cas.
+        </p>
+
+        <h2>Une session</h2>
+        <p>
+            Voici un fichier avec une fonction <code>greet</code> et un nom qui n’existe pas. <code>{">>"}</code> marque ce
+            que l’éditeur envoie, <code>{"<<"}</code> ce que le serveur répond. Les chemins sont raccourcis.
+        </p>
+        <Code text={">> textDocument/didOpen {\"textDocument\":{\"uri\":\"file:///…/main.flet\",\"languageId\":\"froglet\",\"version\":1,\"text\":\"fun greet(name: String): String {\\n    return \\\"Hello, \${name}!\\\"\\n}\\n\\nprint(greet(\\\"Froglet\\\"))\\nprint(unknownName)\\n\"}}\n<< textDocument/publishDiagnostics {\"uri\":\"file:///…/main.flet\",\"version\":1,\"diagnostics\":[{\"range\":{\"start\":{\"line\":5,\"character\":6},\"end\":{\"line\":5,\"character\":17}},\"severity\":1,\"code\":\"FLET1202\",\"source\":\"froglet\",\"message\":\"Undefined name 'unknownName'.\"}]}\n\n>> textDocument/hover {\"textDocument\":{\"uri\":\"file:///…/main.flet\"},\"position\":{\"line\":4,\"character\":8}}\n<< {\"contents\":{\"kind\":\"markdown\",\"value\":\"```froglet\\nfun greet(name: String): String\\n```\"},\"range\":{\"start\":{\"line\":4,\"character\":6},\"end\":{\"line\":4,\"character\":11}}}"}/>
+
+        <h2>Ce qu’il répond</h2>
+        <table>
+            <thead><tr><th>Requête</th><th>Ce que vous obtenez</th></tr></thead>
+            <tbody>
+                <tr><td><code>publishDiagnostics</code></td><td>les erreurs et les avertissements de <code>frog check --no-fix</code>, pendant la frappe ou à l’enregistrement</td></tr>
+                <tr><td><code>completion</code></td><td>les mots-clés, les noms à portée et les types intégrés ; après un point, les membres d’un String, d’une List ou d’un autre type intégré, et d’une classe du même fichier. S’ouvre sur <code>.</code> et <code>:</code></td></tr>
+                <tr><td><code>hover</code></td><td>la signature d’une fonction ou d’un membre</td></tr>
+                <tr><td><code>signatureHelp</code></td><td>les paramètres de la fonction que vous appelez, à la frappe de <code>(</code> et <code>,</code></td></tr>
+                <tr><td><code>definition</code>, <code>typeDefinition</code></td><td>l’endroit où un nom, ou le type d’une variable, est déclaré, dans n’importe quel fichier du projet</td></tr>
+                <tr><td><code>references</code>, <code>rename</code></td><td>toutes les utilisations d’un nom dans le projet ; <code>prepareRename</code> refuse ce qui ne peut pas être renommé</td></tr>
+                <tr><td><code>documentHighlight</code></td><td>les autres utilisations, dans le fichier, du nom sous le curseur</td></tr>
+                <tr><td><code>documentSymbol</code>, <code>foldingRange</code></td><td>le plan d’un fichier, et les blocs qui se replient</td></tr>
+                <tr><td><code>semanticTokens/full</code></td><td>les couleurs des noms, selon ce qu’ils sont</td></tr>
+                <tr><td><code>codeAction</code></td><td>la correction d’une erreur qui en a une, par exemple <code>var</code> à la place de <code>let</code></td></tr>
+            </tbody>
+        </table>
+        <Note>
+            Après avoir renommé quelque chose que d’autres fichiers importent, relisez leurs lignes <code>import</code> : le
+            serveur renomme les utilisations et la déclaration, pas les noms entre les accolades d’un import.
+        </Note>
+        <p>
+            Il sert les fichiers <code>.flet</code>, <code>.fletx</code> et <code>.fleti</code>. Une feuille de
+            style <code>.moss</code> reçoit ses erreurs pendant la frappe ; un
+            fichier <code>.css</code> ou <code>.html</code> les reçoit dès qu’un fichier Froglet ouvert l’inclut. Une
+            faute dans un fichier de shader (<code>.dew</code>) y est affichée tant qu’un fichier Froglet qui l’importe
+            est ouvert. Dans une grammaire (un fichier <code>.fgram</code>), le survol, les définitions et les
+            utilisations fonctionnent. Le serveur ne vérifie pas <code>project.pad</code> :
+            c’est <code>frog check</code> qui le fait. Il n’a ni mise en forme, ni recherche de symboles dans tout le
+            projet, ni indications insérées dans le code, ni code lens.
+        </p>
+
+        <h2>Les réglages</h2>
+        <p>
+            Le serveur lit la section <code>froglet</code> des réglages de l’éditeur, ou le même objet
+            dans <code>initializationOptions</code> :
+        </p>
+        <Code text={"{ \"lsp\": { \"warnings\": true, \"check\": \"change\" } }"}/>
+        <table>
+            <thead><tr><th>Réglage</th><th>Ce qu’il fait</th><th>Par défaut</th></tr></thead>
+            <tbody>
+                <tr><td><code>warnings</code></td><td>affiche les avertissements avec les erreurs</td><td><code>true</code></td></tr>
+                <tr><td><code>check</code></td><td>quand un fichier est vérifié : <code>"change"</code>, pendant la frappe, ou <code>"save"</code></td><td><code>"change"</code></td></tr>
+            </tbody>
+        </table>
+
+        <h2>Brancher un autre éditeur</h2>
+        <p>
+            Tout éditeur qui a un client LSP peut lancer <code>frog lsp --stdio</code>. La racine d’un projet est le dossier
+            le plus proche qui contient un <code>project.pad</code>, sinon le dossier du fichier. Dans
+            le <code>languages.toml</code> de Helix, par exemple :
+        </p>
+        <Code text={"[language-server.froglet]\ncommand = \"frog\"\nargs = [\"lsp\", \"--stdio\"]\n\n[[language]]\nname = \"froglet\"\nscope = \"source.froglet\"\nfile-types = [\"flet\", \"fletx\", \"fleti\"]\nroots = [\"project.pad\"]\nlanguage-servers = [\"froglet\"]"}/>
+
+        <h2>Pour l’auteur d’un plugin</h2>
+        <ul>
+            <li>Les positions se comptent en unités UTF-16. Les changements sont incrémentaux : n’envoyez que le texte qui a
+                changé.</li>
+            <li>Une modification non enregistrée compte : un fichier qui l’importe est vérifié par rapport à elle, à sa
+                prochaine vérification.</li>
+            <li>Quand un fichier change sur le disque, <code>workspace/didChangeWatchedFiles</code> fait revérifier les
+                fichiers ouverts.</li>
+            <li>Un message qui a une correction sûre la porte dans <code>data</code>, sous la
+                forme <code>{"{ \"write\": \"var y = 3\", \"certain\": true }"}</code>. Renvoyez le message
+                avec <code>codeAction</code> pour obtenir la modification.</li>
+            <li><code>froglet/contractAccess</code>, avec <code>{"{ uris }"}</code>, dit quels fichiers votre plugin
+                doit ouvrir en lecture seule. Pour chacun, il
+                donne <code>readOnly</code>, <code>owner</code> (<code>user</code>, <code>generated</code>, <code>package</code> ou <code>bundled</code>) et
+                une <code>reason</code> à afficher.</li>
+        </ul>
+        <p>
+            La page <Xref page="security/untrusted-folders">Ouvrir du code que vous n’avez pas écrit</Xref> décrit ce qui
+            se passe quand vous ouvrez un dossier venu d’ailleurs.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,64 @@
+// from: 3dcfda42
+// covers: editors.jetbrains editors.jetbrains.csharp-binding-navigation editors.jetbrains.debugging
+// covers: editors.jetbrains.editing-basics editors.jetbrains.file-types editors.jetbrains.formatting
+// covers: editors.jetbrains.generate editors.jetbrains.highlighting editors.jetbrains.intentions
+// covers: editors.jetbrains.live-templates editors.jetbrains.lsp-client editors.jetbrains.moss
+// covers: editors.jetbrains.plugin editors.jetbrains.project-pad editors.jetbrains.readme-stale-features
+// covers: editors.jetbrains.readonly-interfaces editors.jetbrains.run
+include std.dom;
+import site.{Page, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/editors/overview"]}>
+        <p>
+            Le plugin pour JetBrains, <em>Froglet Language</em>, lance <code>frog lsp</code> et ajoute la coloration, la
+            mise en forme, un menu Generate et une commande Run. Il est fait pour Rider 2025.3. Il s’appuie sur la prise
+            en charge des serveurs de langage que JetBrains réserve à ses IDE payants. Les éditions Community et
+            Android Studio ne peuvent donc pas le charger.
+        </p>
+        <Note>
+            La première version installable de Froglet sera disponible sur GitHub.
+        </Note>
+
+        <h2>Le serveur de langage</h2>
+        <p>
+            Le plugin n’a pas de page de réglages. Donnez-lui le chemin de <code>frog</code> dans <em>Help</em>, <em>Edit
+            Custom VM Options</em>, puis redémarrez l’IDE :
+        </p>
+        <Code text={"-Dfroglet.lsp.path=/path/to/frog"}/>
+        <p>
+            Sans cette ligne, il lit la variable d’environnement <code>FROGLET_LSP</code>. Il
+            lance <code>frog lsp --stdio</code> une seule fois pour tout le projet, quand vous ouvrez un fichier Froglet.
+            S’il ne trouve aucun serveur, il ne le dit que dans <code>idea.log</code>.
+        </p>
+
+        <h2>Écrire</h2>
+        <ul>
+            <li>Fichiers
+                : <code>.flet</code> et <code>.fletx</code>, <code>.fleti</code>, <code>project.pad</code> et <code>.moss</code>. Les
+                couleurs se règlent dans <em>Settings</em>, <em>Editor</em>, <em>Color
+                Scheme</em>, <em>Froglet</em>.</li>
+            <li><em>Reformat Code</em> indente de quatre espaces et met les espaces autour des opérateurs.</li>
+            <li><em>Generate</em>, dans une classe, écrit à partir de ses champs un constructeur, <code>toString</code>,
+                ou <code>equals</code> avec <code>hashCode</code>. Hors d’une classe, il écrit une classe, une interface ou
+                une fonction.</li>
+            <li><code>Alt+Enter</code> écrit le type d’une variable quand sa valeur le donne, et crée la classe ou
+                l’interface que nomme un <code>extends</code> ou un <code>implements</code>.</li>
+            <li>Tous les fichiers <code>.fleti</code> s’ouvrent en lecture seule, les vôtres aussi. Pour l’instant,
+                modifiez les vôtres dans un autre éditeur.</li>
+        </ul>
+
+        <h2>Exécuter</h2>
+        <p>
+            <em>Run Froglet File...</em>, dans le menu Run et dans le menu de l’éditeur, ouvre une fenêtre qui demande
+            comment exécuter le fichier. Choisissez <em>Native (C, release)</em> : le programme est compilé et exécuté
+            comme avec <Xref page="tools/frog/run">frog run</Xref>. <em>Native (C, dev build)</em> compile plus vite, pour
+            un programme un peu plus lent, et <em>Web build</em> construit la page. Le plugin cherche <code>frog</code> dans
+            le <code>PATH</code>, puis dans <code>~/.frog/bin</code>.
+        </p>
+        <p>
+            Le plugin ne débogue pas. <Xref page="tools/editors/debugger">Le débogueur</Xref> fonctionne dans VS Code, et
+            dans tout éditeur qui parle le Debug Adapter Protocol.
+        </p>
+    </Page>;
+}

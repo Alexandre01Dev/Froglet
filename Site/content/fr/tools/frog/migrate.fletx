@@ -1,0 +1,51 @@
+// from: c84dc535
+// covers: toolchain-cli.migrate toolchain-cli.frog-migrate toolchain-cli.migrate.editions
+include std.dom;
+import site.{Page, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/overview"]}>
+        <p>
+            <code>frog migrate</code> fait passer un projet à une autre <Xref page="reference/editions">édition</Xref> du
+            langage. Il existe une seule édition, 2026 : la commande n’a donc encore rien à changer.
+        </p>
+        <Code text={"frog migrate\nnothing to migrate: the project is in edition 2026."}/>
+
+        <h2>Syntaxe</h2>
+        <Code text={"frog migrate [folder] [--to <edition>] [--check]\nfrog migrate --list"}/>
+        <table>
+            <thead><tr><th>Option</th><th>Ce qu’elle fait</th><th>Par défaut</th></tr></thead>
+            <tbody>
+                <tr><td><code>folder</code></td><td>le projet à faire passer, ou un dossier qu’il contient</td><td>le dossier courant</td></tr>
+                <tr><td><code>--to edition</code></td><td>l’édition visée</td><td>la plus récente</td></tr>
+                <tr><td><code>--check</code></td><td>affiche ce qui changerait, n’écrit rien, et sort avec 1 quand il y a quelque chose à faire passer</td><td></td></tr>
+                <tr><td><code>--list</code></td><td>liste les éditions et ce que chacune a changé</td><td></td></tr>
+            </tbody>
+        </table>
+        <Code text={"frog migrate --list\nEditions, oldest first:\n  2026  current\nA project that states no edition is in edition 2026; a file outside any project in the current one.\nChanges: none yet; no form of the language has changed."}/>
+
+        <h2>Comment elle fait passer un projet</h2>
+        <ol>
+            <li>Le projet doit compiler dans sa propre édition.</li>
+            <li>frog le compile dans la nouvelle. Chaque ligne que la nouvelle édition refuse est réécrite, quand le nouveau
+                texte fait exactement la même chose.</li>
+            <li>Si un endroit demande que vous décidiez, frog ne change rien et vous montre cet endroit.</li>
+            <li><code>project.pad</code> indique alors la nouvelle édition, et le projet est recompilé. Si quoi que ce soit
+                échoue, chaque fichier est remis tel qu’il était.</li>
+        </ol>
+        <p>
+            Seule cette commande change l’édition d’un projet : <code>frog fix</code> et <code>frog check</code> ne le font
+            jamais.
+        </p>
+
+        <h2>Les codes de sortie</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Quand</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td>le projet est passé à la nouvelle édition, ou il n’y avait rien à faire</td></tr>
+                <tr><td>1</td><td>avec <code>--check</code>, il y a quelque chose à faire passer ; le projet ne compile pas, ou un endroit a besoin de vous ; il n’y a pas de projet ici</td></tr>
+                <tr><td>2</td><td>l’édition n’existe pas</td></tr>
+            </tbody>
+        </table>
+    </Page>;
+}

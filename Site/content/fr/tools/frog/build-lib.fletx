@@ -1,0 +1,95 @@
+// from: 14826a17
+// covers: toolchain-cli.build-lib toolchain-cli.frog-build-lib toolchain-cli.build-lib.llvm
+// covers: toolchain-cli.build-lib-compact
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/build"]}>
+        <p>
+            <code>frog build --lib</code> compile les fonctions exportées d’un module en une bibliothèque C, que le C,
+            le C++, Rust, Go, Python ou Swift peuvent appeler. Cette page est la référence de la commande. Ce qui
+            franchit la frontière, et comment l’appeler, est aux pages <Xref page="ffi/c-library">Faire une bibliothèque C avec Froglet</Xref> et <Xref page="ffi/c-abi">L’ABI C d’une bibliothèque Froglet</Xref>.
+        </p>
+
+        <h2>Syntaxe</h2>
+        <Code text={"frog build --lib [file.flet] [--static | --shared] [-o | --output <folder>] [--name <name>]\n                 [--cc <compiler>] [--dev] [--for <language,…>]"}/>
+
+        <h2>Ce qu’elle fabrique</h2>
+        <p>
+            Le module donné, ou sans fichier le fichier de démarrage du projet ou <code>main.flet</code>, est compilé avec
+            son runtime en :
+        </p>
+        <table>
+            <thead><tr><th>Fichier</th><th>Ce que c’est</th></tr></thead>
+            <tbody>
+                <tr><td><code>name.h</code></td><td>l’en-tête : une fonction C par fonction exportée, et les types qu’elles utilisent</td></tr>
+                <tr><td><code>libname.a</code> (Windows : <code>name_static.lib</code>)</td><td>la bibliothèque statique</td></tr>
+                <tr><td><code>libname.dylib</code>, <code>libname.so</code>, <code>name.dll</code></td><td>la bibliothèque partagée de macOS, Linux, Windows</td></tr>
+                <tr><td><code>name.api.json</code></td><td>ce que la bibliothèque exporte, pour les outils</td></tr>
+                <tr><td><code>src/</code></td><td>de quoi construire la bibliothèque ailleurs : le code LLVM du module, les enveloppes C et les sources C du runtime</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Il ne reste à lier que la libc et la libm. Seules les fonctions exportées sont visibles, chacune préfixée du nom
+            de la bibliothèque (<code>scoring_score</code>).
+        </p>
+        <Example id="tools/frog/build-lib/scoring"/>
+        <Code text={"frog build --lib scoring.flet --shared\n  …/build/scoring.h\n  1 function exported: scoring_score\nBuilt C library in …/build"}/>
+        <p>
+            Un programme C crée ensuite un runtime, appelle la fonction et obtient le même nombre :
+        </p>
+        <Code text={"#include \"scoring.h\"\n#include <stdio.h>\n\nint main(void) {\n    scoring_runtime *rt = NULL;\n    int64_t points = 0;\n    if (scoring_runtime_create(&rt) == SCORING_OK && scoring_score(rt, 7, 2, &points) == SCORING_OK)\n        printf(\"%lld\\n\", (long long)points);\n    scoring_runtime_destroy(rt);\n    return 0;\n}"}/>
+        <Code text={"clang -std=c11 -I build main.c build/libscoring.dylib -Wl,-rpath,build -o scores\n./scores\n64"}/>
+
+        <h2>Les options</h2>
+        <table>
+            <thead><tr><th>Option</th><th>Ce qu’elle fait</th><th>Par défaut</th></tr></thead>
+            <tbody>
+                <tr><td><code>file.flet</code></td><td>le module à construire</td><td>le fichier de démarrage du projet, ou <code>main.flet</code></td></tr>
+                <tr><td><code>--static</code>, <code>--shared</code></td><td>seulement ce genre de bibliothèque</td><td>les deux</td></tr>
+                <tr><td><code>-o</code>, <code>--output folder</code></td><td>où vont les fichiers</td><td><code>build/</code> à côté du module</td></tr>
+                <tr><td><code>--name name</code></td><td>le préfixe de tous les symboles et le nom des fichiers : lettres, chiffres et <code>_</code></td><td>le nom du projet ou du fichier, sous forme d’identifiant C</td></tr>
+                <tr><td><code>--cc compiler</code></td><td>le clang à utiliser ; en nommer un qui n’existe pas est une erreur</td><td><code>FROGLET_CC</code>, <code>CC</code>, puis clang</td></tr>
+                <tr><td><code>--for language</code></td><td>écrit aussi un paquet tel que ce langage attend une bibliothèque : <code>cpp</code>, <code>csharp</code>, <code>dart</code>, <code>go</code>, <code>java</code>, <code>javascript</code>, <code>lua</code>, <code>nim</code>, <code>php</code>, <code>python</code>, <code>ruby</code>, <code>rust</code>, <code>swift</code>, <code>zig</code>, <code>all</code>, ou plusieurs séparés par des virgules</td><td>la bibliothèque C seule</td></tr>
+                <tr><td><code>--dev</code></td><td>construit plus vite (<code>-O1</code>) ; la bibliothèque est un peu plus lente</td><td><code>-O2</code></td></tr>
+            </tbody>
+        </table>
+        <Code text={"frog build --lib scoring.flet --name My-Lib\nerror: 'scoring.flet' cannot be built as a C library\n  [FLETC1516] 'My-Lib' cannot name a C library: use letters, digits and '_', not starting with a digit, and not a C keyword or the runtime's own prefix (flet, froglet)."}/>
+
+        <h2>Comment elle construit</h2>
+        <ul>
+            <li>clang est lancé avec <code>-std=c11 -O2 -fvisibility=hidden</code>, et avec <code>-fPIC</code> sauf sous
+                Windows.</li>
+            <li>macOS : le nom d’installation est <code>@rpath/…</code> et les symboles locaux sont retirés
+                (<code>-Wl,-x</code>), comme tout ce qu’aucune fonction exportée n’atteint
+                (<code>-Wl,-dead_strip</code>). Linux : un soname, et <code>-s</code>.</li>
+            <li>Sans clang, la commande dit comment l’installer et sort avec 1.</li>
+        </ul>
+
+        <h2>Une bibliothèque plus petite</h2>
+        <Code text={"FROG_LIB_OPT=z frog build --lib scoring.flet --shared"}/>
+        <p>
+            Avec la variable <code>FROG_LIB_OPT=z</code>, clang compile pour la taille. La bibliothèque partagée d’un module
+            à une fonction passe de 120 à 103 kilo-octets (macOS, Apple M2, 24 décembre 2026), avec le même en-tête et les
+            mêmes fonctions. Elle peut être plus lente : mesurez-la avec votre propre code.
+        </p>
+
+        <h2>Les types et les refus</h2>
+        <p>
+            Un Int est un <code>int64_t</code>, un Float un <code>double</code>, un Bool un <code>bool</code>, un String
+            un pointeur UTF-8 et une longueur, un record de valeurs scalaires un struct, tout le reste une poignée
+            opaque ; chaque fonction rend un statut. Une signature qui ne peut pas passer est refusée avant le lancement
+            du compilateur C, avec <code>FLETC1515</code> ou <code>FLETC1516</code> et le code de sortie 1. Un export
+            laissé de côté (un membre de classe qui ne peut pas passer, un struct exporté) est un
+            avertissement, <code>FLETC1518</code>, listé avant la construction et dans l’en-tête. Les codes sont listés
+            avec <Xref page="reference/diagnostics/native">les messages FLETC</Xref>.
+        </p>
+        <Code text={"frog build --lib game.flet\nerror: 'game.flet' cannot be built as a C library\n  [FLETC1515] The exported function 'apply' (line 1): parameter 'g' is 'fun(Int): Int', which has no C mapping: scalars, String, records, enums, classes, lists and maps cross the C ABI; Any, function values and other types do not yet."}/>
+
+        <Note>
+            La page <Xref page="ffi/c-library">Faire une bibliothèque C avec Froglet</Xref> continue avec les chaînes, les records et les
+            erreurs.
+        </Note>
+    </Page>;
+}

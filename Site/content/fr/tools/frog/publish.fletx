@@ -1,0 +1,104 @@
+// from: ee5bc03e
+// covers: packages.publish-pipeline toolchain-cli.publish toolchain-cli.yank toolchain-cli.frog-doc-key-yank
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/packages"]}>
+        <p>
+            Trois commandes servent à qui publie une bibliothèque : <code>frog publish</code> envoie une version à un
+            registre, <code>frog key</code> gère la clé qui la signe, et <code>frog yank</code> retire une version que plus
+            personne ne devrait choisir. <code>frog doc --json</code> affiche la référence de ce que la bibliothèque exporte.
+        </p>
+        <Note>
+            <code>publish</code>, <code>key</code> et <code>yank</code> ne sont pas encore
+            dans <code>frog</code>. <code>frog doc --json</code>, si.
+        </Note>
+        <p>
+            La page <Xref page="notes/publish">Publier un paquet</Xref> prend les étapes dans l’ordre
+            ; <Xref page="tools/frogpkg/publishing">Publier</Xref> montre le côté du registre frogpkg.
+        </p>
+
+        <h2>Syntaxe</h2>
+        <Code text={"frog publish [--dry-run] [--token <token>] [--no-sign] [--key <file>] [--registry <address>]\nfrog key generate | show | register [--label <text>] [--key <file>]\nfrog yank <package>@<version> [--undo] [--token <token>] [--registry <address>]\nfrog doc --json"}/>
+
+        <h2>frog publish</h2>
+        <p>
+            La commande se lance dans le dossier d’une bibliothèque, celui qu’écrit <code>frog new name --kind lib</code>.
+            Avant d’envoyer quoi que ce soit, frog :
+        </p>
+        <ul>
+            <li>compile <code>name.flet</code> comme ses utilisateurs le compileront : tenu aux <code>capabilities</code> du
+                manifeste, si bien qu’un code qui va plus loin échoue avec <code>FLET1736</code> ;</li>
+            <li>fabrique la <Xref page="tools/packages/docs">documentation</Xref> du paquet ;</li>
+            <li>applique <Xref page="tools/frogpkg/publishing#what-every-registry-checks">les règles de tous les
+                registres</Xref> : une <code>license</code>, par exemple, et un <code>upstream</code> pour un code venu
+                d’ailleurs ;</li>
+            <li>lance les exemples de <code>README.md</code> et de <code>docs/</code>, et refuse celui qui ne compile
+                pas, échoue, ou affiche autre chose que son
+                bloc <code>output</code> (<Xref page="tools/frogpkg/runnable">exemples à lancer</Xref>) ;</li>
+            <li>prépare l’archive : les mêmes octets pour les mêmes fichiers ;</li>
+            <li>l’envoie avec le jeton et, quand une clé de signature existe, une signature Ed25519.</li>
+        </ul>
+        <p>
+            Une version publiée ne change jamais. Pour publier un correctif, augmentez <code>version</code> dans le
+            manifeste.
+        </p>
+        <table>
+            <thead><tr><th>Option</th><th>Ce qu’elle fait</th><th>Par défaut</th></tr></thead>
+            <tbody>
+                <tr><td><code>--dry-run</code></td><td>vérifie et prépare l’archive, liste ses fichiers, n’envoie rien</td><td></td></tr>
+                <tr><td><code>--token token</code></td><td>le jeton de publication d’un registre HTTP</td><td><code>FROG_TOKEN</code></td></tr>
+                <tr><td><code>--no-sign</code></td><td>publie sans signature, même quand une clé existe</td><td>signé quand une clé existe</td></tr>
+                <tr><td><code>--key file</code></td><td>la clé de signature ; un fichier qui n’existe pas est une erreur</td><td><code>FROG_SIGNING_KEY</code>, sinon <code>~/.frog/keys/default.ed25519</code></td></tr>
+                <tr><td><code>--registry address</code></td><td>où publier</td><td>voir <Xref page="tools/frog/registry">frog registry</Xref></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un registre dans un dossier accepte toute publication. Un registre HTTP demande un jeton, et peut refuser une
+            publication non signée d’un propriétaire qui a enregistré une clé.
+        </p>
+
+        <h2>frog key</h2>
+        <table>
+            <thead><tr><th>Action</th><th>Ce qu’elle fait</th></tr></thead>
+            <tbody>
+                <tr><td><code>generate</code></td><td>crée une clé Ed25519, lisible par son seul propriétaire, et affiche la clé publique et son identifiant ; une clé existante n’est jamais écrasée</td></tr>
+                <tr><td><code>show</code></td><td>affiche la clé publique et son identifiant</td></tr>
+                <tr><td><code>register [--label text]</code></td><td>envoie la clé publique à un registre HTTP, avec un jeton qui a la portée <code>keys</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            L’identifiant est <code>ed25519:</code> suivi de 40 chiffres hexadécimaux. Une fois une clé enregistrée, le
+            registre refuse les publications non signées du propriétaire. La
+            page <Xref page="tools/frogpkg/signing">Signatures et clés</Xref> explique ce que prouve une signature.
+        </p>
+        <Warning>
+            La clé privée ne quitte jamais la machine et n’est jamais affichée. Sauvegardez-la : une clé perdue oblige à en
+            enregistrer une nouvelle, et tout projet qui avait retenu l’ancienne doit accepter le changement.
+        </Warning>
+
+        <h2>frog yank</h2>
+        <p>
+            Une version publiée ne peut pas être supprimée. Retirée, elle n’est plus choisie par une plage,
+            par <code>frog add</code> ou comme version la plus récente ; un projet dont le <code>frog.lock</code> la
+            contient l’installe toujours. <code>--undo</code> la rétablit. Le retrait demande une version exacte, un
+            registre HTTP et un jeton à portée <code>yank</code> qui appartient à un propriétaire du paquet :
+        </p>
+        <Code text={"frog yank json@1.0.0\nfrog yank json@1.0.0 --undo"}/>
+        <p>
+            La page <Xref page="tools/frogpkg/rules">Noms, réservations, sosies, retraits et délai</Xref> donne les détails.
+        </p>
+
+        <h2>frog doc --json</h2>
+        <p>
+            Dans le dossier d’une bibliothèque, la commande affiche ce que la bibliothèque exporte, avec la signature et la
+            ligne de chaque symbole. Rien n’est compilé ni exécuté. Pour la bibliothèque
+            qu’écrit <code>frog new text --kind lib</code> :
+        </p>
+        <Code text={"$ frog doc --json\n{\n  \"\$schema\": \"frog-docs-model/1\",\n  \"format_version\": 1,\n  \"package\": {\n    \"name\": \"text\",\n    \"version\": \"0.1.0\",\n    \"summary\": \"A Froglet library\",\n    \"license\": \"MIT\"\n  },\n  …\n  \"items\": [\n    {\n      \"id\": \"froglet:text.greet\",\n      \"name\": \"greet\",\n      \"kind\": \"function\",\n      \"signature\": \"fun greet(name: String): String\",\n      \"source\": {\n        \"path\": \"text.flet\",\n        \"line\": 5\n      },\n      …"}/>
+        <p>
+            La page <Xref page="tools/packages/docs">Documenter un paquet</Xref> décrit les pages qui l’accompagnent.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,146 @@
+// from: 57847765
+// covers: toolchain-cli.add toolchain-cli.install toolchain-cli.install-native-flags toolchain-cli.list
+// covers: toolchain-cli.remove toolchain-cli.search toolchain-cli.update toolchain-cli.frog-packages
+// covers: toolchain-cli.package-commands packages.frog-add-partial toolchain-cli.packages.today
+include std.dom;
+import site.{Page, Code, Note, Planned, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/overview"]}>
+        <p>
+            Six commandes gèrent les paquets d’un projet
+            : <code>install</code>, <code>list</code>, <code>add</code>, <code>remove</code>, <code>update</code> et <code>search</code>. Elles
+            travaillent sur <code>project.pad</code>, qui dit ce dont le projet a besoin, et
+            sur <code>frog.lock</code>, qui dit ce qu’il a reçu. La
+            page <Xref page="tools/packages/overview">Paquets</Xref> explique le modèle
+            ; <Xref page="book/21-frog-and-frogpkg">le chapitre</Xref> le montre pas à pas.
+        </p>
+        <Note>
+            Cette page parle des paquets écrits en Froglet. <code>frog install</code> les prend dans des dossiers de votre
+            machine. Les commandes <code>add</code>, <code>remove</code>, <code>update</code> et <code>search</code>, ainsi
+            que les paquets d’un registre ou de Git, ne sont pas encore dans <code>frog</code>. Pour un paquet Rust, Python,
+            Java ou .NET, lisez <Xref page="ffi/foreign-files#packages-of-other-languages">Les paquets des autres
+            langages</Xref>.
+        </Note>
+
+        <h2>Syntaxe</h2>
+        <Code text={"frog install [--frozen] [--allow-capability <c>]…   (alias i)\nfrog list                                          (alias ls)\n\nfrog add <package>[@range]…                        prévue\nfrog remove <package>…                             prévue (alias rm)\nfrog update [package[@version]…]                   prévue (alias up)\nfrog search <text>                                 prévue"}/>
+
+        <h2>frog install</h2>
+        <p>
+            Écrivez le paquet dans le manifeste, avec le chemin de son dossier :
+        </p>
+        <Code text={"project app {\n    version = \"0.1.0\"\n    include std\n    dependencies {\n        text { path = \"../text\" }\n    }\n}"}/>
+        <p>
+            Installez ensuite. frog vérifie le paquet, écrit <code>frog.lock</code> et dit ce qui a changé, avec
+            un <code>+</code> pour un paquet ajouté et un <code>-</code> pour un paquet retiré.
+        </p>
+        <Code text={"frog install\nInstalled\n  + text 0.1.0\n  1 package"}/>
+        <Code text={"frog install\nAlready up to date\n  1 package, all up to date"}/>
+        <p>
+            <code>frog run</code>, <code>check</code>, <code>test</code> et <code>build</code> installent d’abord quand il le
+            faut, et acceptent aussi <code>--allow-capability</code>.
+        </p>
+        <p>
+            <code>--frozen</code>, pour une machine qui vérifie votre travail, échoue plutôt que de
+            changer <code>frog.lock</code> :
+        </p>
+        <Code text={"frog install --frozen\nerror: Failed\n  frog.lock is out of date with project.pad or with what the packages declare, and --frozen forbids changing it.\n  → Run 'frog install' without --frozen to review the change, then commit the new lock."}/>
+        <p>
+            Un paquet n’exécute rien quand on l’installe : il n’y a pas de script d’installation.
+        </p>
+
+        <h2>Les permissions</h2>
+        <p>
+            Chaque paquet déclare les <Term id="capability">permissions</Term> (<code>capability</code>) dont son code a
+            besoin, et <code>frog.lock</code> note ce que chaque paquet a reçu. Le compilateur refuse le code d’un paquet qui
+            va plus loin. Un paquet qui demande du nouveau est refusé tant que vous ne l’avez pas accepté :
+        </p>
+        <Code text={"frog install\nerror: New capabilities need your approval\n  A package would reach more than frog.lock grants it:\n    • text 0.1.0 (not granted anything in frog.lock yet) wants net (network access: servers, sockets, HTTP)\n  frog never grants a capability silently: a version that suddenly wants more is how a taken-over package\n  starts. Only 'frog add' grants without asking, and it prints what it grants.\n  → If you trust it, run the same command again with --allow-capability net."}/>
+        <Code text={"frog install --allow-capability net\nInstalled\n  + text 0.1.0\n  1 package\n  granted: text 0.1.0 may use net (network access: servers, sockets, HTTP)"}/>
+        <p>
+            <code>--allow-capability</code> peut être répétée, ou recevoir une liste (<code>net,fs</code>). Les noms
+            : <code>net</code>, <code>fs</code>, <code>process</code>, <code>env</code>, <code>ffi</code>, <code>system</code>, <code>camera</code>, <code>microphone</code>, <code>location</code>, <code>location-background</code>, <code>photos</code>, <code>photos-add</code>, <code>notifications</code>, <code>push</code>, <code>bluetooth</code>, <code>contacts</code>, <code>background-audio</code>, <code>background-tasks</code>, <code>local-network</code>. Un
+            autre nom est une erreur, qui les liste. La page <Xref page="security/supply-chain">Chaîne
+            d’approvisionnement</Xref> explique pourquoi.
+        </p>
+        <p>
+            Les lignes <code>forbid</code> du manifeste refusent un paquet avant que rien ne soit écrit, que ce soit vous ou
+            un autre paquet qui l’ait demandé. Aucune option ne les lève :
+        </p>
+        <Code text={"frog install --allow-capability net\nerror: Failed\n  Package 'text' needs the 'net' capability (network access: servers, sockets, HTTP), which this project forbids (line 4 of project.pad ('forbid net')).\n    How it comes in: your project → text 0.1.0\n  → Only editing line 4 of project.pad lifts the ban; no option does."}/>
+
+        <h2>frog list</h2>
+        <p>
+            Affiche l’arbre que <code>frog.lock</code> fige, chaque paquet avec sa version et, entre crochets, les
+            permissions qu’il a reçues :
+        </p>
+        <Code text={"frog list\napp 0.1.0\n├── text 0.1.0 [net]\n└── util 0.1.0\n2 direct dependencies"}/>
+        <p>
+            Quand le verrou ne correspond plus au manifeste, frog liste ce que dit le manifeste, avec
+            l’avertissement <code>frog.lock is out of date: run frog install.</code>
+        </p>
+
+        <h2>Les commandes à venir</h2>
+        <p>
+            Chacune modifie <code>project.pad</code>, garde ses commentaires, puis installe. Si l’installation échoue, le
+            manifeste est remis tel qu’il était.
+        </p>
+        <ul>
+            <li><code>frog add json</code> prend la version la plus récente et écrit sa plage, <code>^1.4.0</code>. Elle
+                accorde les permissions que déclare le paquet, et les affiche.</li>
+            <li><code>frog remove json</code> retire un paquet, avec ce dont plus rien n’a besoin.</li>
+            <li><code>frog update</code> fait passer tous les paquets, ou ceux que vous nommez, à la version la plus récente
+                que permettent les plages.</li>
+            <li><code>frog search text</code> cherche un mot dans les noms, les mots-clés et les descriptions d’un
+                registre.</li>
+        </ul>
+        <table>
+            <thead><tr><th>Écrit après frog add</th><th>Sens</th></tr></thead>
+            <tbody>
+                <tr><td><code>json</code></td><td>la version la plus récente. Une préversion, une version retirée et une version de moins de 24 heures sont écartées</td></tr>
+                <tr><td><code>json@~1.2</code>, <code>{"text@\">=0.3 <0.5\""}</code></td><td>cette plage</td></tr>
+                <tr><td><code>json@1.4.0</code></td><td>exactement cette version, même si elle a moins de 24 heures</td></tr>
+                <tr><td><code>git+https://host/user/repo@v1.2.0</code></td><td>un paquet venu de Git, à un tag ou à un commit complet (<Xref page="tools/packages/git">Sources Git</Xref>)</td></tr>
+                <tr><td><code>github:user/repo@v1.2.0</code></td><td>la même chose sur GitHub</td></tr>
+                <tr><td><code>../mylib</code></td><td>un dossier de votre machine</td></tr>
+            </tbody>
+        </table>
+        <p>
+            La bibliothèque standard vient avec frog et ne s’ajoute jamais
+            (<Xref page="tools/packages/bundled">paquets fournis</Xref>).
+        </p>
+
+        <h2>Les fichiers</h2>
+        <table>
+            <thead><tr><th>Fichier</th><th>Ce que c’est</th></tr></thead>
+            <tbody>
+                <tr><td><code>project.pad</code></td><td>ce dont le projet a besoin ; c’est vous qui l’écrivez</td></tr>
+                <tr><td><code>frog.lock</code></td><td>ce qui a été installé, avec les permissions accordées ; à commiter</td></tr>
+                <tr><td><code>.frog/</code></td><td>ce que frog garde pour lui ; à ne pas commiter</td></tr>
+            </tbody>
+        </table>
+        <p>
+            La page sur <Xref page="tools/packages/lock">le fichier de verrou</Xref> donne le format
+            de <code>frog.lock</code>, et <Xref page="tools/frog/files">Fichiers et dossiers</Xref> tous les fichiers dont
+            frog se sert. Un projet qui a des dépendances et pas de verrou donne <Diag code="FLET1730"/> dans un éditeur.
+        </p>
+
+        <h2>Les codes de sortie</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Quand</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td>fait, ou rien à faire</td></tr>
+                <tr><td>1</td><td>pas de projet ici, un manifeste non valide, une permission refusée ou interdite, <code>--frozen</code> avec un verrou qui n’est plus à jour</td></tr>
+                <tr><td>2</td><td>une permission inconnue après <code>--allow-capability</code></td></tr>
+                <tr><td>64</td><td>une option inconnue</td></tr>
+            </tbody>
+        </table>
+
+        <Planned>
+            <code>frog add --partial</code> : ajouter un paquet dont les plateformes ne couvrent pas toutes celles du projet
+            sera refusé sans <code>--partial</code>, et il faudra alors garder ses utilisations plateforme par plateforme
+            (<Xref page="platforms/support">ce qui marche sur chaque plateforme</Xref>).
+        </Planned>
+    </Page>;
+}

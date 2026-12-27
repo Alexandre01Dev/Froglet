@@ -1,0 +1,117 @@
+// from: 70f4724c
+// covers: debugger.adapter debugger.breakpoints debugger.capabilities debugger.dap
+// covers: debugger.evaluate debugger.exceptions debugger.launch-configuration debugger.launch-targets
+// covers: debugger.limits debugger.output-and-exit debugger.requests debugger.stepping
+// covers: debugger.variables docs-tooling.guide.debugging docs-tooling.guide.debugging-dap
+// covers: editors.feature.debugging debugger.froglet.use
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/editors/overview", "tools/frog/debug"]}>
+        <p>
+            Le débogueur arrête un programme où vous le demandez, l’exécute instruction par instruction et montre ses
+            variables. Tous les éditeurs utilisent le même, <code>frog debug</code>, à travers le Debug Adapter Protocol
+            (DAP). Pour brancher un autre éditeur, lisez <Xref page="tools/frog/debug">frog debug</Xref> : la page donne
+            les messages et les codes de sortie.
+        </p>
+
+        <h2>Dans votre éditeur</h2>
+        <ul>
+            <li><strong>VS Code :</strong> l’<Xref page="tools/editors/vscode">extension</Xref> offre tout cela. Appuyez
+                sur <code>F5</code> dans un fichier <code>.flet</code> ou dans <code>project.pad</code> :
+                aucun <code>launch.json</code> n’est nécessaire. <code>Ctrl+F5</code> exécute le programme sans
+                l’arrêter.</li>
+            <li><strong>Neovim :</strong> <code>nvim-dap</code> lance <code>frog debug</code>. La configuration est
+                à la page <Xref page="tools/editors/neovim">Neovim</Xref>.</li>
+            <li><strong>Les IDE de JetBrains :</strong> le <Xref page="tools/editors/jetbrains">plugin</Xref> n’a pas de
+                débogueur.</li>
+        </ul>
+
+        <h2>La configuration de lancement</h2>
+        <p>
+            Dans VS Code, <code>launch.json</code> peut partir de deux
+            modèles, <em>Froglet: Debug the current file</em> et <em>Froglet: Debug a project</em> :
+        </p>
+        <Code text={"{\n  \"type\": \"froglet\",\n  \"request\": \"launch\",\n  \"name\": \"Debug Froglet project\",\n  \"program\": \"\${workspaceFolder}/project.pad\",\n  \"stopOnEntry\": false,\n  \"maxInstructions\": 0\n}"}/>
+        <ul>
+            <li><code>program</code> est un fichier <code>.flet</code>, un <code>project.pad</code>, ou le dossier qui
+                contient <code>project.pad</code> ou <code>main.flet</code>. Un chemin relatif part
+                de <code>cwd</code>.</li>
+            <li><code>args</code> est la liste des arguments du programme.</li>
+            <li><code>stopOnEntry</code> arrête le programme avant la première instruction.</li>
+            <li><code>maxInstructions</code> arrête le programme après ce nombre d’instructions ; 0 veut dire aucune
+                limite.</li>
+        </ul>
+        <p>
+            Pour un projet, le fichier de démarrage du manifeste s’exécute, puis sa fonction <code>startup</code> s’il en
+            a une. Quand le programme ne compile pas, les erreurs sont dans la Debug Console et le lancement
+            échoue : <code>'main.flet' did not compile (1 error(s)): see the debug console.</code>
+        </p>
+
+        <h2>Les points d’arrêt</h2>
+        <p>
+            Cliquez dans la marge d’un fichier <code>.flet</code>. Sur une ligne vide ou un commentaire, le point d’arrêt
+            descend à l’instruction suivante. Sur la première ligne d’une boucle, il arrête le programme à chaque tour.
+        </p>
+        <ul>
+            <li><strong>Avec une condition :</strong> une expression, par exemple <code>i == 3</code>.</li>
+            <li><strong>Avec un nombre de passages :</strong> la troisième fois (<code>3</code>), à partir de la
+                troisième (<code>{">= 3"}</code>), ou une fois sur deux (<code>% 2</code>).</li>
+            <li><strong>Un point de journal</strong> affiche un message, avec des valeurs entre accolades
+                comme <code>{"{total}"}</code>, et n’arrête rien.</li>
+        </ul>
+        <p>
+            Dans ce programme, un point d’arrêt sur <code>total += scores[i]</code> avec la
+            condition <code>i == 2</code> arrête une fois, quand <code>total</code> vaut <code>30</code>. Surveillez
+            alors <code>scores[-1]</code> : vous lisez <code>50</code>.
+        </p>
+        <Example id="tools/editors/debugger/loop-watch"/>
+
+        <h2>Pas à pas, pile et variables</h2>
+        <p>
+            Chaque pas s’arrête au début d’une instruction. <em>Step Over</em> passe à la suivante, <em>Step Into</em> entre
+            dans la fonction appelée, <em>Step Out</em> sort de la fonction en cours, <em>Continue</em> va jusqu’au prochain
+            point d’arrêt, et <em>Pause</em> arrête tout de suite, même dans une boucle sans fin.
+        </p>
+        <p>
+            Le panneau Call Stack liste les fonctions, avec le fichier et la ligne de chacune ; le code en haut d’un
+            fichier s’appelle <code>(module)</code>. Le panneau Variables montre les variables locales de la fonction
+            (<code>this</code> et les variables capturées comprises), puis les globales. Chaque valeur a son type, et les
+            objets, les records, les listes et les dictionnaires se déplient. Le débogueur n’appelle
+            jamais <code>toString</code> pour montrer un objet : il montre ses champs.
+        </p>
+
+        <h2>Surveillance, survol et Debug Console</h2>
+        <p>
+            Tous trois lisent une expression dans la fonction où le programme est arrêté : noms, littéraux, champs, indices
+            (les négatifs et les clés d’un dictionnaire aussi), <code>length</code>, arithmétique,
+            comparaisons, <code>{"&&"}</code>, <code>||</code>, <code>!</code>, <code>??</code>, <code>?.</code> et textes
+            qui contiennent des valeurs.
+        </p>
+        <p>
+            Ils refusent ce qui pourrait changer le programme : un appel, une affectation, <code>throw</code>, une nouvelle
+            liste ou un nouveau dictionnaire. Voici la réponse à <code>hop(1)</code> :
+        </p>
+        <Code text={"Calls are not allowed in an expression the debugger evaluates: they could change the program."}/>
+
+        <h2>Les erreurs pendant l’exécution</h2>
+        <p>
+            Le programme s’arrête là où est levée une erreur que rien n’attrape, et ses variables restent lisibles.
+            L’option <em>All errors</em>, désactivée par défaut, arrête aussi sur les erreurs qu’un <code>catch</code> va
+            traiter. Après une erreur que rien n’attrape, <em>Continue</em> termine le programme avec le code de sortie 2.
+        </p>
+
+        <h2>Les limites</h2>
+        <ul>
+            <li>Le programme s’exécute dans <Xref page="backends/vm#what-it-refuses">FletVm</Xref>, plus lente
+                que <code>frog run</code> et à qui il manque quelques éléments, comme les workers et <code>std.http</code>.
+                Un programme qui en a besoin est refusé au lancement.</li>
+            <li>Les <Xref page="security/grants">permissions</Xref> de <code>project.pad</code> ne sont pas appliquées
+                ici : le programme peut ouvrir tous les fichiers que vous pouvez ouvrir. Ne déboguez pas un programme en
+                qui vous n’avez pas confiance.</li>
+            <li>Vous ne pouvez ni changer une variable pendant que le programme est arrêté, ni revenir en arrière.</li>
+            <li>Le débogueur lance lui-même le programme : il ne peut pas se joindre à un programme déjà lancé.</li>
+        </ul>
+    </Page>;
+}

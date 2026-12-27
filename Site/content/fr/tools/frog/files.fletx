@@ -1,0 +1,76 @@
+// from: 08e1bd16
+// covers: toolchain-cli.files-and-folders toolchain-cli.user-config toolchain-cli.files.today
+include std.dom;
+import site.{Page, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/overview"]}>
+        <p>
+            Voici les fichiers et les dossiers que frog lit ou écrit : ceux du projet, puis ceux de l’utilisateur, communs à
+            tous les projets. <code>~</code> est le dossier de l’utilisateur (<code>USERPROFILE</code> sous
+            Windows, <code>HOME</code> ailleurs).
+        </p>
+
+        <h2>Ceux du projet</h2>
+        <table>
+            <thead><tr><th>Chemin</th><th>Ce qu’il contient</th><th>À commiter</th></tr></thead>
+            <tbody>
+                <tr><td><code>project.pad</code></td><td>le manifeste : ce qu’est le projet et ce qu’il lui faut</td><td>oui</td></tr>
+                <tr><td><code>frog.lock</code></td><td>les paquets qu’il a reçus, avec les permissions accordées à chacun</td><td>oui</td></tr>
+                <tr><td><code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>.mcp.json</code>, <code>.claude/settings.json</code></td><td>ce que lisent les agents IA (<code>frog new</code>)</td><td>oui</td></tr>
+                <tr><td><code>.agents/skills/froglet/</code>, <code>.claude/skills/froglet/</code></td><td>la fiche (skill) pour les agents IA (<code>frog ai skills</code>)</td><td>oui</td></tr>
+                <tr><td><code>.froglet/languages/id/</code></td><td>les langages de l’atelier propres au projet (<code>frog new language</code>)</td><td>oui</td></tr>
+                <tr><td><code>.frog/</code></td><td>ce que <code>frog install</code> garde pour lui</td><td>non</td></tr>
+                <tr><td><code>build/</code></td><td>ce qu’écrit <code>frog build</code> : le programme, la bibliothèque et son en-tête, et <code>build/web/</code> pour une page</td><td>non</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un projet est le dossier qui contient <code>project.pad</code>. Une commande lancée dans un sous-dossier le
+            trouve en remontant. Vous pouvez effacer <code>.frog/</code> et <code>build/</code> quand vous voulez
+            : <code>frog install</code> et <code>frog build</code> les
+            refont. <Xref page="tools/manifest/project-pad">project.pad</Xref> et <Xref page="tools/packages/lock">le
+            fichier de verrou</Xref> ont chacun leur page.
+        </p>
+
+        <h2>Le dossier de l’utilisateur : ~/.frog</h2>
+        <table>
+            <thead><tr><th>Chemin</th><th>Ce qu’il contient</th><th>Lu par</th></tr></thead>
+            <tbody>
+                <tr><td><code>ai/</code></td><td>les règles, les exemples et les membres de la bibliothèque, en texte</td><td><code>frog brief</code>, <code>example</code>, <code>doc</code>, <code>ai skills</code></td></tr>
+                <tr><td><code>cache/</code></td><td>ce que frog a compilé, pour ne recompiler que ce qui a changé. Vous pouvez l’effacer</td><td><code>frog check</code>, <code>run</code>, <code>test</code>, <code>build</code></td></tr>
+            </tbody>
+        </table>
+
+        <h3>Pour les paquets</h3>
+        <Note>Pas encore dans <code>frog</code>, comme les commandes qui s’en servent.</Note>
+        <table>
+            <thead><tr><th>Chemin</th><th>Ce qu’il contient</th><th>Écrit par</th></tr></thead>
+            <tbody>
+                <tr><td><code>config</code></td><td>les réglages de l’utilisateur (voir plus bas)</td><td>vous, ou <code>frog setup</code></td></tr>
+                <tr><td><code>cache/sha256.zip</code></td><td>les archives de paquets, nommées par leur SHA-256 et revérifiées à la lecture</td><td>toute commande qui installe</td></tr>
+                <tr><td><code>registry/</code></td><td>le registre-dossier par défaut : <code>packages/name/index.json</code>, <code>packages/name/version.zip</code>, et <code>tokens.json</code> dès qu’un jeton existe</td><td><code>frog publish</code>, <code>frog registry token</code></td></tr>
+                <tr><td><code>keys/default.ed25519</code></td><td>la clé de signature, lisible par son seul propriétaire</td><td><code>frog key generate</code></td></tr>
+                <tr><td><code>credentials.json</code></td><td>les jetons des registres auxquels vous vous êtes connecté, lisibles par vous seul</td><td><code>frog login</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            <code>config</code> est un fichier texte fait de lignes <code>key = value</code>. Les lignes vides et celles qui
+            commencent par <code>#</code> sont ignorées. Il a une seule clé :
+        </p>
+        <Code text={"# ~/.frog/config\nregistry = https://your-registry/"}/>
+        <p>
+            <code>registry</code> est le quatrième endroit où frog cherche un registre,
+            après <code>--registry</code>, <code>FROG_REGISTRY</code> et le manifeste
+            (<Xref page="tools/frog/registry">frog registry</Xref>).
+        </p>
+
+        <h2>Ailleurs</h2>
+        <p>
+            Les rapports de boîte noire sont dans le dossier que nomme <code>FROG_TRACE_DIR</code>, sinon dans un
+            dossier <code>FrogEngine/traces</code> du système (<Xref page="tools/frog/trace">frog trace</Xref>).
+        </p>
+        <p>
+            La page <Xref page="tools/frog/env">Variables d’environnement</Xref> donne les autres variables que lit frog.
+        </p>
+    </Page>;
+}

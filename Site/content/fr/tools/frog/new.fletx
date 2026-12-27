@@ -1,0 +1,156 @@
+// from: bafe6374
+// covers: toolchain-cli.new toolchain-cli.init toolchain-cli.new-templates toolchain-cli.frog-new-templates
+// covers: toolchain-cli.new-language tools.frog-new-language toolchain-cli.frog-new-wizard toolchain-cli.project-creator
+// covers: toolchain-cli.new.today toolchain-cli.new.starters
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/overview"]}>
+        <p>
+            Trois commandes font des projets : <code>frog new</code> en crée un dans un nouveau
+            dossier, <code>frog init</code> en fait un d’un dossier existant, et <code>frog new language</code> ajoute
+            les fichiers d’un petit langage à vous. La page <Xref page="book/01-hello">Dire bonjour</Xref> suit la
+            première pas à pas.
+        </p>
+
+        <h2>frog new</h2>
+        <Code text={"frog new hello\ncd hello\nfrog run\nHello from hello!"}/>
+        <p>
+            Avec un nom seul, <code>frog new</code> crée le dossier et y écrit un petit projet : le
+            manifeste <code>project.pad</code>, un <code>main.flet</code> et quatre fichiers que lisent les agents de code IA
+            (<Xref page="tools/for-ai-agents">Pour les agents IA</Xref>).
+        </p>
+        <table>
+            <thead><tr><th>Option</th><th>Sens</th></tr></thead>
+            <tbody>
+                <tr><td><code>--ui</code></td><td>ajoute un écran, <code>ui/app.fletx</code>, et ses styles, <code>ui/app.moss</code></td></tr>
+                <tr><td><code>--no-agent-files</code></td><td>n’écrit pas les fichiers pour les agents</td></tr>
+            </tbody>
+        </table>
+        <Warning>
+            Ne lancez <code>frog new hello</code> que là où il n’y a pas encore de <code>hello/project.pad</code>. La
+            commande remplace celui qu’elle trouve, sans demander : sa version, ses permissions, ses dépendances et ses
+            commentaires sont perdus. <code>main.flet</code> est gardé.
+        </Warning>
+
+        <h2>Choisir la sorte de projet</h2>
+        <Code text={"frog new <name> --kind app|lib|game|site|pack|language [options…]"}/>
+        <p>
+            Avec <code>--kind</code>, ou une option du second tableau ci-dessous autre que <code>--ui</code>, le projet est
+            un modèle complet : un module, son test, un <code>README.md</code> et un <code>.gitignore</code> qui ignore le
+            dossier <code>.frog/</code> des paquets installés. Il n’a pas de fichiers pour les agents : c’est la
+            commande <code>frog ai skills</code> qui les écrit. frog affiche ce qu’il a écrit et ce qu’il faut taper
+            ensuite :
+        </p>
+        <Code text={"frog new hello --kind app\nProject 'hello' created in ~/hello (template app)\n  project.pad           the manifest: name, version, settings\n  main.flet             the entry point, started by frog run\n  greeting.flet         a reusable function\n  greeting_test.flet    its test, run by frog test\n  README.md             how to use the project\n  .gitignore            ignores .frog/ (installed packages)\n…"}/>
+        <p>
+            Ses trois fichiers Froglet (<code>main.flet</code> en premier) :
+        </p>
+        <Example id="tools/frog/new/app-template"/>
+        <p>
+            Ensuite, <code>frog test</code> dans le dossier trouve <code>greeting_test.flet</code>. Le fichier de test
+            définit son propre <code>expect</code> : un test échoue en levant une erreur
+            (<Xref page="tools/frog/test">frog test</Xref>).
+        </p>
+        <table>
+            <thead><tr><th>Sorte</th><th>Ce que c’est</th><th>Fichiers</th></tr></thead>
+            <tbody>
+                <tr><td><code>app</code></td><td>un programme, un module réutilisable et son test</td><td><code>main.flet</code>, <code>greeting.flet</code>, <code>greeting_test.flet</code></td></tr>
+                <tr><td><code>lib</code> (ou <code>--lib</code>)</td><td>une bibliothèque à publier, avec un essai et un test</td><td><code>name.flet</code> (exporte <code>greet</code>), <code>main.flet</code>, <code>name_test.flet</code></td></tr>
+                <tr><td><code>game</code></td><td>une boucle de jeu dans le terminal, avec ses règles à part et testées : une grenouille traverse une mare</td><td><code>main.flet</code>, <code>game.flet</code>, <code>game_test.flet</code></td></tr>
+                <tr><td><code>site</code></td><td>un site web servi par <Xref page="std/http">std.http</Xref>, que les programmes natifs n’ont pas encore : <code>frog run</code> le refuse</td><td><code>main.flet</code>, <code>pages.flet</code>, <code>pages_test.flet</code></td></tr>
+                <tr><td><code>pack</code></td><td>pas de code : des paquets réunis sous un seul nom (<Xref page="tools/packages/packs">Packs</Xref>)</td><td><code>project.pad</code></td></tr>
+                <tr><td><code>language</code></td><td>un paquet de langage, voir plus bas</td><td><code>.froglet/languages/name/</code></td></tr>
+            </tbody>
+        </table>
+        <table>
+            <thead><tr><th>Option</th><th>Sens</th></tr></thead>
+            <tbody>
+                <tr><td><code>--targets native,web</code></td><td>où le programme s’exécute, écrit dans le manifeste</td></tr>
+                <tr><td><code>--platforms desktop,mobile</code></td><td>les plateformes sur lesquelles il est livré</td></tr>
+                <tr><td><code>--forbid net,process</code></td><td>ce que ni lui ni ses dépendances n’ont le droit d’utiliser</td></tr>
+                <tr><td><code>--license id</code></td><td>la licence, <code>MIT</code> sauf avis contraire ; <code>none</code> n’écrit aucune ligne</td></tr>
+                <tr><td><code>--description "…"</code></td><td>une phrase</td></tr>
+                <tr><td><code>--ui</code></td><td>un écran et ses styles, dans <code>ui/</code></td></tr>
+                <tr><td><code>--extension .ext</code></td><td>l’extension de fichier d’un paquet de langage</td></tr>
+                <tr><td><code>--json</code></td><td>affiche en JSON ce qui a été fait</td></tr>
+                <tr><td><code>--from-json</code></td><td>lit les réponses en JSON sur l’entrée standard : <code>{"{ \"name\": \"ada.lily\", \"kind\": \"game\", \"forbid\": [\"net\"] }"}</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Le manifeste qu’il écrit est un bloc project (<Xref page="tools/manifest/project-pad">project.pad</Xref>) :
+        </p>
+        <Code text={"// project.pad: the manifest of 'hello'. Edit it by hand or with frog config;\n// either way your comments stay.\nproject hello {\n    version = \"0.1.0\"\n    froglet = \"0.1\"\n    description = \"A Froglet program\"\n    license = \"MIT\"\n    startup = \"main.flet\"\n    include std\n    features { flint.results = [declarative] }  // A Result that nothing reads is an error (FLINT1006); delete this line to allow it.\n}"}/>
+        <p>
+            <Xref page="tools/frog/config">frog config</Xref> change ces réglages par la suite.
+        </p>
+
+        <h2>Partir d’un exemple</h2>
+        <Code text={"frog new --template\nfrog new tasks --template todo-form"}/>
+        <p>
+            La première ligne liste quinze petits projets, par sujet : plusieurs fichiers et leurs tests, les fichiers
+            et le JSON, un serveur et son client, une bibliothèque C, des écrans. La seconde en copie un dans le
+            dossier <code>tasks</code>. Son <code>README.md</code> donne la commande qui l’exécute, et ce qu’il faut
+            changer en premier. Les projets sont dans <code>~/.frog/ai</code>, avec les textes que
+            lit <Xref page="tools/frog/lookup">frog doc</Xref>.
+        </p>
+        <Note>
+            Les trois qui sont sous <code>plugins</code> ont besoin de <code>std.plugins</code>, qui n’est pas encore
+            dans <code>frog</code>.
+        </Note>
+
+        <h2>Le nom</h2>
+        <p>
+            <code>frog new ada.weather --kind app</code> fait le paquet <code>ada.weather</code> dans le
+            dossier <code>weather</code> (<Xref page="tools/packages/names">Noms des paquets</Xref>). Avec le nom seul,
+            le dossier s’appelle <code>ada.weather</code>. Un seul mot nomme le dossier, et le projet d’après lui : les
+            lettres sont ramenées à l’ASCII et mises en minuscules, tout autre caractère
+            devient <code>_</code>. <code>frog new "My lib-2" --lib</code> écrit la
+            bibliothèque <code>my_lib_2</code>, dont le module est <code>my_lib_2.flet</code>, dans le
+            dossier <code>My lib-2</code>.
+        </p>
+
+        <h2>Quand il refuse</h2>
+        <p>Avec une sorte ou une option, <code>frog new</code> n’écrit rien dans un dossier qui n’est pas vide :</p>
+        <Code text={"frog new hello --kind app\nerror: Failed\n  The folder '~/hello' already exists and is not empty.\n  → It already holds a Froglet project: cd hello && frog run"}/>
+
+        <h2>frog init</h2>
+        <Code text={"frog init [folder] [--template app|lib|game|web] [--lib]"}/>
+        <p>
+            Fait un projet du dossier courant, ou du dossier nommé (créé quand il n’existe pas). Un dossier qui a déjà un
+            manifeste est refusé, avec le code de sortie 1.
+        </p>
+        <ul>
+            <li>Seul, <code>frog init</code> écrit dans le dossier courant ce que <code>frog new hello</code> écrit dans un
+                nouveau. Un <code>main.flet</code> déjà là est gardé.</li>
+            <li>Avec un dossier ou un modèle, un dossier vide reçoit le modèle entier, et un dossier qui contient déjà des
+                fichiers <code>.flet</code> ne gagne qu’un manifeste et un <code>.gitignore</code> (ou une
+                ligne <code>.frog/</code> ajoutée à celui qu’il a). Le manifeste nomme <code>main.flet</code> comme fichier
+                de démarrage quand il y en a un.</li>
+        </ul>
+        <Code text={"frog init loose                # un dossier qui ne contient que tool.flet\nProject 'loose' created in ~/loose (template app)\n  project.pad           the manifest: name, version, dependencies\n  .gitignore            ignores .frog/ (installed packages)\n\nNext\n  cd loose                  enter the project\n  frog run tool.flet        run it\n…\n\nfrog init loose\nerror: Failed\n  There is already a Froglet project in '~/loose'.\n…"}/>
+
+        <h2>frog new language</h2>
+        <Code text={"frog new language <id> [--extension .ext]"}/>
+        <p>
+            Écrit un paquet de langage dans le dossier courant, sous <code>.froglet/languages/id/</code> : un
+            manifeste, <code>language.json</code>, qui dit quels fichiers il réclame et quel analyseur les lit (le
+            déclaratif, avec des règles vides), et un corpus, <code>corpus/example.ext</code> avec
+            son <code>corpus/expect.json</code> (l’exemple et les messages qu’il doit donner). L’extension
+            est <code>.id</code>, sauf si <code>--extension</code> en donne une autre.
+        </p>
+        <Code text={"frog new language toy\nLanguage 'toy' created in ~/pond/.froglet/languages/toy\n  language.json             the manifest: which files, which analyzer\n  corpus/example.toy        an example file\n  corpus/expect.json        what the example is and its diagnostics\n…"}/>
+        <p>
+            Un langage qui existe déjà est refusé (<code>Edit its language.json, or pick another id.</code>, code de
+            sortie 1). Le <Xref page="tools/editors/lsp">serveur de langage</Xref> ne lit pas encore ces fichiers. Un
+            langage dont les fichiers deviennent du Froglet a aussi une grammaire <code>.fgram</code> : voyez la
+            page <Xref page="workbench/index">L’atelier de langages</Xref> et <Xref page="tools/frog/lower">frog
+            lower</Xref>.
+        </p>
+        <Note>
+            Codes de sortie : 0 quand le projet est écrit, 1 quand il est refusé (le dossier n’est pas vide, le manifeste
+            est déjà là), 64 pour une option avec une mauvaise valeur, 2 pour <code>frog new</code> sans nom.
+        </Note>
+    </Page>;
+}

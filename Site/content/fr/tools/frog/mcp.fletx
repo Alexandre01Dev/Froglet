@@ -1,0 +1,101 @@
+// from: cdc1fd8d
+// covers: toolchain-cli.mcp toolchain-cli.ai-skills toolchain-cli.frog-mcp-ai tools.frog-mcp-server
+// covers: toolchain-cli.mcp.today
+include std.dom;
+import site.{Page, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/check"]}>
+        <p>
+            Deux commandes servent les agents IA. <code>frog mcp</code> est un serveur Model Context Protocol (MCP) : un
+            agent comme Claude Code le lance et appelle ses outils pour vérifier, réparer et expliquer du code
+            Froglet. <code>frog ai skills</code> écrit les fichiers qui disent à un agent comment écrire du Froglet dans ce
+            projet. La page à donner à l’agent lui-même est <Xref page="tools/for-ai-agents">Pour les agents IA</Xref>.
+        </p>
+
+        <h2>Syntaxe</h2>
+        <Code text={"frog mcp [folder]\nfrog ai skills [folder] [--user]\nfrog ai list\nfrog ai show <package>[/<skill>]\nfrog ai enable <package>[/<skill>]\nfrog ai export [--to <formats>] [--check]\nfrog ai disable <package>[/<skill>]"}/>
+
+        <h2>frog mcp</h2>
+        <p>
+            Le serveur parle JSON-RPC 2.0 sur son entrée et sa sortie standard, un message par ligne. Il répond
+            à <code>initialize</code>, <code>ping</code>, <code>tools/list</code> et <code>tools/call</code>. Les chemins
+            relatifs partent du dossier où il a été lancé. Vous ne le lancez pas à la main : c’est l’agent qui le fait,
+            d’après <code>.mcp.json</code>.
+        </p>
+        <Code text={"{\n  \"mcpServers\": {\n    \"froglet\": { \"type\": \"stdio\", \"command\": \"frog\", \"args\": [\"mcp\"] }\n  }\n}"}/>
+
+        <h3>Les outils</h3>
+        <table>
+            <thead><tr><th>Outil</th><th>Arguments</th><th>Ce qu’il rend</th></tr></thead>
+            <tbody>
+                <tr><td><code>frog_check</code></td><td><code>path</code> : un fichier <code>.flet</code> ou <code>.fletx</code>, ou un dossier ; par défaut le dossier du serveur</td><td>chaque message : code, gravité, texte, fichier, ligne et colonne</td></tr>
+                <tr><td><code>frog_fix</code></td><td><code>path</code> ; <code>apply</code>, false par défaut ; <code>bytecode</code>, pour réparer en vue de <code>frog build --bytecode</code></td><td>les corrections dont <Xref page="tools/frog/fix">frog fix</Xref> est sûr, celles à contrôler et les erreurs qui restent ; les fichiers ne sont écrits qu’avec <code>apply: true</code></td></tr>
+                <tr><td><code>frog_explain</code></td><td><code>code</code></td><td>l’explication d’un code de message</td></tr>
+                <tr><td><code>frog_example</code></td><td><code>query</code> : un mot, ou l’id d’un exemple</td><td>le texte de <Xref page="tools/frog/lookup">frog example</Xref></td></tr>
+                <tr><td><code>frog_doc</code></td><td><code>name</code> : un type, un paquet ou un membre ; <code>all</code>, pour la page entière</td><td>le texte de <code>frog doc</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Les lignes et les colonnes commencent à 1. Aucun outil n’exécute de
+            programme. <code>frog_check</code> et <code>frog_fix</code> répondent à la fois en texte et
+            dans <code>structuredContent</code> :
+        </p>
+        <Code text={">> {\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"frog_check\",\"arguments\":{\"path\":\"main.flet\"}}}\n<< {\"ok\":false,\"summary\":\"2 error(s), 0 warning(s) in 1 file(s).\",\"path\":\"…/main.flet\",\n    \"filesChecked\":1,\"errorCount\":2,\"warningCount\":0,\n    \"diagnostics\":[{\"code\":\"FLET1216\",\"severity\":\"error\",\n                    \"message\":\"Argument for parameter 'width' expects 'Int', but received 'String'.\",\n                    \"file\":\"…/main.flet\",\"line\":4,\"column\":12},\n                   {\"code\":\"FLET1202\",\"severity\":\"error\",\"message\":\"Undefined name 'depth'.\",\n                    \"file\":\"…/main.flet\",\"line\":5,\"column\":7}],\"truncated\":false}"}/>
+
+        <h2>frog ai skills</h2>
+        <p>
+            Écrit les fichiers pour les agents du projet dans lequel se trouve le dossier. Sans dossier, la commande prend
+            le dossier courant.
+        </p>
+        <table>
+            <thead><tr><th>Fichier</th><th>Ce qu’il contient</th></tr></thead>
+            <tbody>
+                <tr><td><code>.agents/skills/froglet/SKILL.md</code>, <code>.claude/skills/froglet/SKILL.md</code></td><td>la fiche (skill) : ce qu’est Froglet, comment démarrer un projet, les commandes et les outils MCP</td></tr>
+                <tr><td><code>AGENTS.md</code></td><td>ce qu’un agent lit en premier dans ce projet</td></tr>
+                <tr><td><code>CLAUDE.md</code></td><td>une ligne, <code>@AGENTS.md</code></td></tr>
+                <tr><td><code>.claude/settings.json</code></td><td>le hook qui lance <code>frog fix --hook</code> après chaque modification</td></tr>
+                <tr><td><code>.mcp.json</code></td><td>enregistre <code>frog mcp</code></td></tr>
+            </tbody>
+        </table>
+        <Code text={"frog ai skills\nAgent files of 'pond' in …/pond:\n  wrote .agents/skills/froglet/SKILL.md\n  wrote .claude/skills/froglet/SKILL.md\n  wrote AGENTS.md\n  wrote CLAUDE.md\n  wrote .claude/settings.json\n  wrote .mcp.json (froglet)"}/>
+        <ul>
+            <li>Relancez-la quand vous voulez. Une fiche que personne n’a changée est mise à jour. Une fiche que vous avez
+                modifiée est gardée, et frog le dit.</li>
+            <li>Un <code>AGENTS.md</code> déjà présent est gardé. Les autres serveurs de <code>.mcp.json</code> aussi :
+                quand frog ne peut pas ajouter le sien, il affiche la ligne à ajouter.</li>
+            <li><code>--user</code> écrit à la place la fiche dans <code>~/.claude/skills/froglet</code>, pour tous les
+                dossiers, et rien d’autre.</li>
+        </ul>
+
+        <h2>Les fiches qu’apportent les paquets</h2>
+        <p>
+            Un paquet peut apporter ses propres fiches : du texte qui aide un agent à bien se servir du paquet. Elles sont
+            désactivées tant que le projet ne les a pas acceptées, et <code>frog.lock</code> note l’empreinte de chaque
+            texte accepté. Ces commandes demandent un <code>frog.lock</code> : lancez d’abord <code>frog install</code>.
+        </p>
+        <ul>
+            <li><code>frog ai list</code> montre les fiches des paquets installés, et celles qui sont activées.</li>
+            <li><code>frog ai export</code> écrit celles qui sont activées pour vos agents. <code>--to</code> prend une
+                ou plusieurs valeurs
+                parmi <code>agents</code>, <code>claude</code>, <code>agents-md</code>, <code>cursor</code> et <code>copilot</code>, séparées
+                par des virgules ; <code>--check</code> n’écrit rien et échoue quand un fichier n’est plus à jour.</li>
+            <li><code>frog ai disable</code> désactive une fiche.</li>
+        </ul>
+        <ul>
+            <li><code>frog ai show</code> affiche une fiche, avec l’empreinte de son texte. Lisez-la avant de
+                l’accepter.</li>
+            <li><code>frog ai enable</code> l’accepte. Sans terminal, donnez-lui l’empreinte qui a été montrée,
+                avec <code>--accept sha256:…</code>. Ce <code>frog</code> ne joint aucun registre par HTTP : il demande
+                donc <code>--offline</code>. Voyez les <Xref page="tools/packages/ai-skills">fiches pour
+                l’IA</Xref>.</li>
+        </ul>
+
+        <h2>Les codes de sortie</h2>
+        <p>
+            <code>frog mcp</code> sort avec 0 quand son entrée se ferme ; l’échec d’un outil est un résultat
+            marqué <code>isError</code>, pas un code de sortie. <code>frog ai</code> sort avec 0 quand le travail est fait,
+            1 quand il a échoué, 64 pour une ligne de commande fausse.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,148 @@
+// from: bb8b9aa9
+// covers: packages.http-client registry.api.errors registry.api.publish registry.api.v1 registry.api.v2
+// covers: registry.api.v2.users-keys registry.api.v2.yank registry.discovery registry.index-format
+include std.dom;
+import site.{Page, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frogpkg/overview"]}>
+        <p>
+            Un registre HTTP répond au protocole v1 : quatre routes, que donnent frogpkg
+            comme <code>frog registry serve</code>. frogpkg ajoute la v2 sous <code>/api/v2</code>, pour les détails d’un
+            paquet, le retrait et les clés, ainsi qu’un document de découverte. Cette page donne toutes les routes, le
+            format de l’index et les erreurs.
+        </p>
+        <Note>
+            <code>frog</code> ne parle pas encore à un registre.
+        </Note>
+
+        <h2>Le protocole v1</h2>
+        <table>
+            <thead><tr><th>Route</th><th>Répond</th></tr></thead>
+            <tbody>
+                <tr><td><code>GET /v1/packages/name</code></td><td>l’index du paquet</td></tr>
+                <tr><td><code>GET /v1/packages/name/version.zip</code></td><td>l’archive, ou une redirection vers elle</td></tr>
+                <tr><td><code>GET /v1/search?q=text</code></td><td>les paquets qui correspondent</td></tr>
+                <tr><td><code>PUT /v1/packages</code></td><td>publie l’archive envoyée comme corps de la requête</td></tr>
+            </tbody>
+        </table>
+
+        <h3>L’index</h3>
+        <Code text={"GET /v1/packages/pond\n{\n  \"name\": \"pond\",\n  \"versions\": [\n    {\n      \"version\": \"0.1.0\",\n      \"integrity\": \"sha256:db93db42991eb5a93408241c3ae2e1ad5909689cb52dd51cadae56d4fddc0e9e\",\n      \"dependencies\": {},\n      \"froglet\": \"0.1\",\n      \"description\": \"Counting frogs in ponds\",\n      \"license\": \"MIT\",\n      \"size\": 2629,\n      \"publishedAt\": \"2026-12-06T07:07:33.3651614+00:00\",\n      \"yanked\": false,\n      \"publisher\": \"bob\",\n      \"signature\": {\n        \"algorithm\": \"ed25519\",\n        \"keyId\": \"ed25519:cb3774797fb68962ac24fdf4862b0356507183c3\",\n        \"publicKey\": \"…\",\n        \"value\": \"…\"\n      }\n    }\n  ],\n  \"owners\": [\n    \"bob\"\n  ],\n  \"latest\": { … }\n}"}/>
+        <table>
+            <thead><tr><th>Champ d’une version</th><th>Ce qu’il contient</th></tr></thead>
+            <tbody>
+                <tr><td><code>version</code></td><td>une version sémantique ; la liste est triée à partir de la plus ancienne</td></tr>
+                <tr><td><code>integrity</code></td><td><code>sha256:</code> suivi des 64 chiffres hexadécimaux, en minuscules, de l’archive exacte</td></tr>
+                <tr><td><code>dependencies</code></td><td>le nom et la plage de chaque dépendance</td></tr>
+                <tr><td><code>froglet</code></td><td>la version du langage qu’il faut au paquet</td></tr>
+                <tr><td><code>description</code>, <code>license</code>, <code>keywords</code></td><td>tirés du manifeste</td></tr>
+                <tr><td><code>nativePlatforms</code></td><td>les plateformes que couvrent ses bibliothèques natives</td></tr>
+                <tr><td><code>size</code></td><td>le nombre d’octets de l’archive</td></tr>
+                <tr><td><code>publishedAt</code></td><td>apposé par le registre, jamais lu dans l’archive : le <Xref page="security/supply-chain">délai d’attente</Xref> se fie à l’horloge du registre</td></tr>
+                <tr><td><code>yanked</code></td><td>si les plages la sautent (<Xref page="tools/frogpkg/rules">retrait</Xref>)</td></tr>
+                <tr><td><code>capabilities</code></td><td>ce que son code atteint</td></tr>
+                <tr><td><code>publisher</code></td><td>le compte qui l’a publiée</td></tr>
+                <tr><td><code>upstream</code></td><td><code>[{"{url, version}"}]</code>, d’où vient un code remis en paquet</td></tr>
+                <tr><td><code>signature</code></td><td><code>{"{algorithm, keyId, publicKey, value}"}</code> (<Xref page="tools/frogpkg/signing">signatures</Xref>)</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Les champs après <code>yanked</code> sont facultatifs.</li>
+            <li><code>owners</code> est facultatif. <code>latest</code> est une copie de la version la plus haute qui n’est
+                ni retirée ni une préversion, sinon de la version la plus haute.</li>
+            <li>frog lit un index sans lui faire confiance : une liste mal formée, une version qui n’est pas sémantique, une
+                empreinte fausse, un nom invalide ou une permission inconnue donnent une erreur, jamais un plantage.</li>
+            <li>frogpkg répond avec un <code>ETag</code>, 304 sur <code>If-None-Match</code>, un cache de 60 secondes (et
+                300 de plus pendant qu’il revalide) et <code>Access-Control-Allow-Origin: *</code>. Un nœud garde un index
+                5 secondes : un retrait atteint donc tous les nœuds en 5 secondes au plus.</li>
+        </ul>
+        <Code text={"GET /v1/packages/nosuch\n404 {\"error\": \"Package 'nosuch' does not exist in this registry.\"}"}/>
+
+        <h3>Les archives et la recherche</h3>
+        <Code text={"GET /v1/packages/words/9.9.9.zip\n404 {\"error\": \"words 9.9.9 does not exist in this registry.\"}"}/>
+        <Code text={"GET /v1/search?q=wor\n[\n  {\n    \"name\": \"words\",\n    \"version\": \"0.2.1\",\n    \"description\": \"A Froglet library\",\n    \"versionCount\": 3\n  }\n]"}/>
+        <p>
+            La recherche de frogpkg répond <code>name</code>, <code>version</code> (la
+            dernière), <code>description</code>, <code>keywords</code> et <code>downloads</code>, avec au plus 50 résultats
+            pour une requête coupée à 200 caractères, comparée littéralement et classée : nom exact, préfixe, partie du nom,
+            mot-clé, description, puis téléchargements. Celle du petit serveur ajoute <code>versionCount</code>. Une archive
+            peut être redirigée vers un CDN (<Xref page="tools/frogpkg/operating">exploiter frogpkg</Xref>).
+        </p>
+
+        <h3>La publication</h3>
+        <p>
+            Le corps est fait des octets de l’archive, avec <code>Authorization: Bearer token</code> et, quand elle est
+            signée, <code>Frog-Signature: keyid=…, pub=…, sig=…</code>. frogpkg la reçoit aussi sur <code>PUT
+            /api/v2/packages</code>. Il vérifie, dans cet ordre, et répond par le premier refus :
+        </p>
+        <ol>
+            <li>10 tentatives par minute par adresse et par nœud, comptées avant la lecture du jeton : 429
+                avec <code>Retry-After</code> ;</li>
+            <li>le jeton : 401, "Missing or invalid publish token." ;</li>
+            <li>120 publications par heure et par compte, tous nœuds confondus : 429 ;</li>
+            <li>la taille : 413, "Archive too large.", au-delà de 50 MiB, annoncés ou reçus au fil de l’envoi ;</li>
+            <li>la portée <code>publish</code> : 403 ;</li>
+            <li>l’archive et son manifeste, avec les mêmes règles que frog : 400 avec le message et son conseil
+                (<Xref page="tools/frogpkg/publishing">publier</Xref>) ;</li>
+            <li>la liste de paquets du jeton : 403 ;</li>
+            <li>le paquet de documentation : 400 avec son code <code>FD</code> ;</li>
+            <li>pour un nouveau nom, les réservations et les sosies ; pour un nom existant, ses propriétaires : 403 ;</li>
+            <li>la sorte du paquet, qui doit être une bibliothèque Froglet ;</li>
+            <li>la signature (<Xref page="tools/frogpkg/signing">signatures</Xref>) ;</li>
+            <li>puis l’archive est rangée sous son SHA-256 et la version enregistrée en une seule transaction : 201 avec la
+                version publiée, ou 409 quand la version existe déjà, quel que soit celui qui a gagné la course.</li>
+        </ol>
+        <p>
+            Le registre appose lui-même le publieur et la date, garde le README (un <code>README*</code> à la racine, de
+            512 KiB au plus) pour la page, et met en file les tâches de documentation et de miroir.
+        </p>
+
+        <h2>Le protocole v2</h2>
+        <table>
+            <thead><tr><th>Route</th><th>Répond</th></tr></thead>
+            <tbody>
+                <tr><td><code>GET /api/v2</code></td><td>une description des routes en JSON</td></tr>
+                <tr><td><code>GET /api/v2/packages/name</code></td><td><code>{"{name, kind, latest, description, owners, downloads, docs, versions}"}</code> ; chaque version avec <code>version</code>, <code>publishedAt</code>, <code>publisher</code>, <code>yanked</code>, <code>integrity</code>, <code>signer</code>, <code>capabilities</code>, <code>docs</code> (<code>pending</code>, <code>ready</code> ou <code>failed</code>) et <code>downloads</code></td></tr>
+                <tr><td><code>GET /api/v2/packages/name/dependents</code></td><td>jusqu’à 200 <code>{"{package, version, range}"}</code></td></tr>
+                <tr><td><code>GET /api/v2/packages/name/version/runnable</code></td><td>l’ensemble que charge un exemple à lancer (<Xref page="tools/frogpkg/runnable">exemples à lancer</Xref>)</td></tr>
+                <tr><td><code>GET /api/v2/search?q=</code></td><td>comme en v1</td></tr>
+                <tr><td><code>POST /api/v2/packages/name/version/yank</code>, <code>…/unyank</code></td><td><code>{"{name, version, yanked}"}</code></td></tr>
+                <tr><td><code>GET /api/v2/users/name</code></td><td><code>{"{name, verified, keys, packages}"}</code>, chaque clé avec <code>keyId</code>, <code>publicKey</code>, <code>label</code>, <code>revoked</code></td></tr>
+                <tr><td><code>POST /api/v2/me/keys</code></td><td>enregistre <code>{"{\"publicKey\": …, \"label\": …}"}</code> : 201 <code>{"{keyId}"}</code></td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Le retrait demande un jeton à portée <code>yank</code>, un propriétaire, et le paquet dans la liste du
+                jeton : sinon 403, "This token may not yank (its scopes do not include 'yank')." ou "Only the
+                owners of 'x' may do this.". Les écritures par l’API sont limitées à 60 par minute par adresse et par nœud.
+                Un retrait est inscrit au journal d’audit, vide le cache d’index du nœud et rafraîchit le
+                miroir. <code>frog yank</code> appelle cette route.</li>
+            <li>Enregistrer une clé demande la portée <code>keys</code> : 400 "That is not an Ed25519 public key (32
+                bytes of base64; `frog key show` prints it).", 409 "This key is already registered.", sur tout le
+                registre. <code>frog key register</code> appelle cette route. Une clé ne se révoque que sur le site.</li>
+            <li>Une route <code>/api</code> ou <code>/v1</code> inconnue répond
+                404 <code>{"{\"error\": \"Unknown route.\"}"}</code> ; c’est ce que le petit serveur répond à toute
+                route v2.</li>
+        </ul>
+
+        <h2>La découverte</h2>
+        <Code text={"GET /.well-known/frogpkg.json\n{\n  \"name\": \"frogpkg\",\n  \"protocols\": [\"v1\", \"v2\"],\n  \"v1\": \"/v1/\",\n  \"v2\": \"/api/v2/\",\n  \"features\": [\"signatures-ed25519\", \"yank\", \"scoped-tokens\", \"docs\", \"llms.txt\", \"static-mirror\"],\n  \"signatureHeader\": \"Frog-Signature\",\n  \"cooldownHours\": 24,\n  \"archiveBase\": null,\n  \"kinds\": [\"froglet-library\", \"lilyframe-plugin\", \"native-c\", \"native-rust\", \"native-csharp\"]\n}"}/>
+        <p>
+            Les <code>kinds</code> sont annoncés, mais toute publication est enregistrée comme une bibliothèque Froglet.
+        </p>
+
+        <h2>Les erreurs</h2>
+        <ul>
+            <li>Les routes du protocole répondent à une erreur en JSON, <code>{"{\"error\": \"message\"}"}</code>, rédigé
+                pour une personne. Un 401 ajoute <code>WWW-Authenticate: Bearer realm="frogpkg"</code>.</li>
+            <li>Une requête trop grosse répond "Request too large.", une requête mal formée "Bad request.", un formulaire
+                mal formé 400 "Malformed form.". Les pages du site répondent par une page HTML à la place.</li>
+        </ul>
+        <Code text={"PUT /v1/packages (a damaged archive)\n400 {\"error\": \"The package archive is corrupt.\"}"}/>
+
+        <Note>
+            Les jetons et leurs portées sont à la page <Xref page="tools/frogpkg/publishing">Publier</Xref>.
+        </Note>
+    </Page>;
+}

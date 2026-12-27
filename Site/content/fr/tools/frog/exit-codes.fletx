@@ -1,0 +1,76 @@
+// from: 404e3326
+// covers: toolchain-cli.exit-codes toolchain-cli.exit-codes.today
+include std.dom;
+import site.{Page, Example, Code, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/run"]}>
+        <p>
+            Toute commande frog se termine par un <Term id="exit-code">code de sortie</Term>, pour qu’un script ou une tâche
+            d’intégration continue sache comment elle s’est passée.
+        </p>
+
+        <h2>Les codes</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Sens</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td>la commande a fait ce qu’on lui demandait, ou n’a rien trouvé à faire</td></tr>
+                <tr><td>1</td><td>elle n’a pas pu : le code ne compile pas, un test a échoué, un paquet a été refusé, un fichier manque</td></tr>
+                <tr><td>2</td><td>le programme que <code>frog run</code> a lancé s’est arrêté sur une erreur. Une commande rend aussi 2 quand il lui manque un nom, comme <code>frog new</code></td></tr>
+                <tr><td>64</td><td>une commande ou une option inconnue</td></tr>
+                <tr><td>celui du programme</td><td>l’Int que rend la fonction d’entrée : <Xref page="tools/frog/run">frog run</Xref> le transmet</td></tr>
+            </tbody>
+        </table>
+
+        <h2>0, 1 et 2</h2>
+        <p>
+            Un programme qui va jusqu’au bout :
+        </p>
+        <Example id="tools/frog/exit-codes/success"/>
+        <p>
+            Un programme qui ne compile pas ne démarre pas : seules les erreurs sont affichées, et le code est 1.
+            Ici <Diag code="FLET1215"/> :
+        </p>
+        <Example id="tools/frog/exit-codes/compile-error"/>
+        <p>
+            Un programme qui échoue pendant l’exécution garde ce qu’il avait affiché jusque-là, et le code est 2. L’erreur
+            va sur la sortie d’erreur. Ici <Diag code="FLET2501"/> :
+        </p>
+        <Example id="tools/frog/exit-codes/runtime-error"/>
+
+        <h2>64</h2>
+        <Code text={"$ frog run --frob\nfrog: unknown option '--frob'.\nHelp: frog help\n$ echo $?\n64"}/>
+        <p>
+            Une option qu’une autre commande est seule à avoir n’est pas refusée, elle ne fait rien
+            : <code>--filter</code> appartient à <code>frog test</code>, et <code>frog run --filter x</code> exécute le
+            programme.
+        </p>
+
+        <h2>Commande par commande</h2>
+        <table>
+            <thead><tr><th>Commande</th><th>0</th><th>1</th><th>Autre</th></tr></thead>
+            <tbody>
+                <tr><td><code>run</code></td><td>le programme s’est terminé</td><td>il ne compile pas, rien à exécuter, ou paquets refusés</td><td>2 : le programme s’est arrêté sur une erreur ; sinon le code du programme</td></tr>
+                <tr><td><code>build</code></td><td>fichiers écrits</td><td>il ne compile pas, ou il manque quelque chose pour construire</td><td></td></tr>
+                <tr><td><code>check</code></td><td>il compile, avec ou sans avertissements</td><td>il reste une erreur, ou rien à vérifier</td><td></td></tr>
+                <tr><td><code>fix</code></td><td>tous les fichiers compilent à la fin</td><td>il reste des erreurs, ou un fichier a été refusé</td><td>2 : aucun fichier</td></tr>
+                <tr><td><code>test</code></td><td>tous les tests sont passés</td><td>un test a échoué, un fichier de test ne compile pas, ou aucun test n’a été lancé</td><td>2 : <code>--max-seconds</code> sans nombre</td></tr>
+                <tr><td><code>new</code>, <code>init</code></td><td>projet écrit</td><td>un projet est déjà là (<code>init</code>)</td><td>2 : pas de nom (<code>new</code>)</td></tr>
+                <tr><td><code>migrate</code></td><td>déplacé, ou rien à déplacer</td><td>le projet n’a pas pu être déplacé</td><td>2 : une édition qui n’existe pas</td></tr>
+                <tr><td><code>install</code>, <code>list</code></td><td>fait, ou à jour</td><td>pas de projet, ou un paquet refusé</td><td></td></tr>
+                <tr><td><code>config</code></td><td>lu, ou modifié</td><td>un réglage inconnu</td><td>64 : une action inconnue</td></tr>
+                <tr><td><code>audit</code></td><td>la liste est affichée</td><td><code>--strict</code> a trouvé quelque chose que <code>audit.lock</code> ne liste pas</td><td></td></tr>
+                <tr><td><code>explain</code></td><td>expliqué, ou listé</td><td>un code que frog ne donne pas</td><td>64 : pas un code</td></tr>
+                <tr><td><code>doc</code>, <code>example</code></td><td>trouvé</td><td>rien de ce nom</td><td></td></tr>
+                <tr><td><code>trace</code></td><td>affiché, ou listé</td><td>aucun rapport</td><td></td></tr>
+                <tr><td><code>doctor</code></td><td>rien ne manque</td><td>il manque quelque chose pour construire</td><td></td></tr>
+                <tr><td><code>examples check</code></td><td>chaque exemple affiche ce qu’il doit</td><td>l’un d’eux non</td><td></td></tr>
+                <tr><td><code>ai</code>, <code>bundled</code></td><td>fait</td><td>un fichier n’a pas pu être écrit</td><td>64 : une action inconnue</td></tr>
+                <tr><td><code>fmt</code></td><td></td><td>toujours : il n’y a pas encore de mise en forme</td><td></td></tr>
+            </tbody>
+        </table>
+        <p>
+            La page de chaque commande donne tous ses cas.
+        </p>
+    </Page>;
+}

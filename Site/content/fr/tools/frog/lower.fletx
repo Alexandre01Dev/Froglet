@@ -1,0 +1,103 @@
+// from: 4e7ce252
+// covers: toolchain-cli.lower toolchain-cli.lower.today
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/run"]}>
+        <p>
+            <code>frog lower</code> affiche le Froglet typé que devient un fichier d’un langage de l’atelier. Un tel
+            langage est déclaré sous forme de données, dans un fichier <code>.fgram</code>, et un
+            fichier <code>.flet</code> inclut ses fichiers comme des modules ; <code>frog lower</code> montre le module
+            que le compilateur lit réellement, exactement tel qu’il le compile. La
+            page <Xref page="workbench/index">L’atelier de langages</Xref> explique comment on fait un tel langage, et
+            la page <Xref page="workbench/lowering">Traduire vers Froglet</Xref> comment ses fichiers deviennent du
+            Froglet.
+        </p>
+
+        <h2>Syntaxe</h2>
+        <Code text={"frog lower <file> [--map]\nfrog lower [file.flet]"}/>
+
+        <h2>Traduire un fichier</h2>
+        <p>
+            Le langage de dialogues livré avec frog transforme un script de scènes et de choix en une classe. Un programme
+            inclut un dialogue et le joue :
+        </p>
+        <Example id="tools/frog/lower/tavern"/>
+        <p>
+            La classe <code>Tavern</code> et l’enum <code>TavernScene</code> qu’utilise <code>main.flet</code> ne sont
+            écrits nulle part : c’est ce que devient <code>tavern.dlg</code>.
+        </p>
+        <Code text={"$ frog lower tavern.dlg\n// Generated from tavern by the dialogue language. Do not edit.\ninclude \"../runtime/dialogue.flet\" as __dlg;\n\nexport enum TavernScene { intro, bar, outside }\n\n// The dialogue, built from the header's parameters: the holes read them.\nexport class Tavern {\n    __dlg.Dialogue dialogue;\n\n    init(name: String, gold: Int) {\n        var __d = __dlg.Dialogue(\"tavern\");\n        __d.scene(str(TavernScene.intro), [\n            __dlg.say(\"Barkeep\", __wb_String(\"Welcome, \" + str(name) + \". You have \" + str(gold) + \" gold.\")),\n            __dlg.choice(__wb_String(\"Order a drink\"), str(TavernScene.bar), __wb_Bool(gold >= 5)),\n            __dlg.choice(__wb_String(\"Step outside\"), str(TavernScene.outside), true)\n        ]);\n        …\n        this.dialogue = __d;\n    }\n\n    // Plays the dialogue from a scene and prints it; picks[n] is the option taken at the n-th choice.\n    fun run(start: TavernScene, picks: List<Int>): Int {\n        return this.dialogue.run(str(start), picks);\n    }\n}\nfun __wb_Bool(value: Bool): Bool { return value; }\nfun __wb_String(value: String): String { return value; }"}/>
+        <p>
+            Les trous du script, <code>{"{name}"}</code> et <code>{"{gold >= 5}"}</code>, sont des expressions Froglet
+            recopiées telles quelles, et vérifiées avec le reste du module.
+        </p>
+
+        <h2>--map</h2>
+        <p>
+            <code>--map</code> affiche à la place la table de correspondance avec la source, en JSON : quelle portion du
+            module vient de quelle portion de la source.
+        </p>
+        <Code text={"$ frog lower tavern.dlg --map\n{\n  \"source\": \"…/tavern.dlg\",\n  \"generated\": \"…/dialogue/.lowered/tavern.dlg.128d2ffd.flet\",\n  \"segments\": [\n    {\n      \"generatedStart\": 0,\n      \"generatedLength\": 18,\n      \"sourceStart\": 51,\n      \"sourceLength\": 415,\n      \"verbatim\": false\n    },\n    …\n    {\n      \"generatedStart\": 136,\n      \"generatedLength\": 5,\n      \"sourceStart\": 139,\n      \"sourceLength\": 5,\n      \"verbatim\": true\n    },\n    …\n  ]\n}"}/>
+        <table>
+            <thead><tr><th>Champ</th><th>Ce que c’est</th></tr></thead>
+            <tbody>
+                <tr><td><code>source</code></td><td>le fichier donné, en chemin complet</td></tr>
+                <tr><td><code>generated</code></td><td>le nom que le compilateur donne au module, d’après la source et une empreinte de son texte. Aucun fichier de ce nom n’est écrit</td></tr>
+                <tr><td><code>generatedStart</code>, <code>generatedLength</code></td><td>une portion du module produit, en caractères</td></tr>
+                <tr><td><code>sourceStart</code>, <code>sourceLength</code></td><td>la portion de la source dont elle vient</td></tr>
+                <tr><td><code>verbatim</code></td><td><code>true</code> quand le texte a été recopié tel quel (un trou, un nom) : une position à l’intérieur se retrouve alors caractère pour caractère</td></tr>
+            </tbody>
+        </table>
+        <p>
+            La table de la taverne a 152 segments, dont 18 recopiés tels quels. Le compilateur se sert de la même table, pour
+            qu’une erreur dans un trou soit signalée dans la source. Avec <code>{"{gold >= \"five\"}"}</code> dans le
+            script :
+        </p>
+        <Code text={"$ frog check main.flet\nerror FLET1224: Operator '>=' requires numeric operands, but found 'Int' and 'String'.\n  --> tavern.dlg:7:39\n  |\n7 |     choice \"Order a drink\" -> bar if {gold >= \"five\"}\n  |                                       ^^^^^^^^^^^^^^"}/>
+
+        <h2>Où les langages sont trouvés</h2>
+        <p>
+            Un fichier est traduit par le langage qui réclame son extension, cherché dans cet ordre :
+        </p>
+        <ol>
+            <li>le <code>.froglet/languages/id/</code> du projet :
+                un <code>language.json</code> avec <code>"analyzer": "workbench"</code>, et son
+                fichier <code>.fgram</code> ;</li>
+            <li>le dossier <code>languages/</code> de chaque paquet installé ;</li>
+            <li>les dossiers listés dans <code>FROGLET_LANGUAGES</code>, séparés comme le système sépare
+                son <code>PATH</code> ;</li>
+            <li>les langages livrés avec frog : <code>dialogue</code>.</li>
+        </ol>
+        <p>
+            <code>frog new language id</code> écrit la première sorte (<Xref page="tools/frog/new">frog new</Xref>).
+        </p>
+
+        <h2>Un fichier Froglet</h2>
+        <p>
+            Avec un fichier <code>.flet</code>, <code>frog lower</code> affiche ce qu’en fait le compilateur : ses
+            constantes et son bytecode. Sans nom, la commande prend le fichier que lance <code>frog run</code>.
+            Pour <code>print(1 + 2)</code>, voici, entre autres, les lignes des constantes et des instructions :
+        </p>
+        <Code text={"constants 2\nconst int 1\nconst int 2\ninstructions 6\ni LoadConstant 0 0 6 1 0\ni LoadConstant 1 0 10 1 0\ni Add 0 0 6 5 0\ni CallNative 0 1 0 12 0\ni Pop 0 0 0 12 0\ni Halt 0 0 13 0 0"}/>
+
+        <h2>Les erreurs</h2>
+        <Code text={"$ frog lower a.zzz\nerror: No workbench language claims '.zzz' files (claimed: .dlg)\nhelp: A language lives in .froglet/languages/<id>/ (language.json with \"analyzer\": \"workbench\" and its .fgram file),\nin a package's languages/ folder, or in a folder of FROGLET_LANGUAGES."}/>
+        <ul>
+            <li>Un langage dont la déclaration est refusée affiche ses problèmes, les
+                codes <code>FLW</code> des <Xref page="reference/diagnostics/workbench">messages FLW</Xref>.</li>
+            <li>Une source que le langage ne sait pas traduire affiche ses messages, avec leur place dans la source.</li>
+        </ul>
+
+        <h2>Les codes de sortie</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Quand</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td>le module ou sa table a été affiché</td></tr>
+                <tr><td>1</td><td>aucun langage ne réclame le fichier, le langage ou le fichier a des erreurs, ou le fichier n’existe pas</td></tr>
+                <tr><td>64</td><td>une option inconnue</td></tr>
+            </tbody>
+        </table>
+    </Page>;
+}

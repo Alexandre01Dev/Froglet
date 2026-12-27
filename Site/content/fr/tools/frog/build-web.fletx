@@ -1,0 +1,101 @@
+// from: f9a4020a
+// covers: toolchain-cli.build-web toolchain-cli.fletx.frog-build
+include std.dom;
+import site.{Page, Example, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/build"]}>
+        <p>
+            <code>frog build --target web</code> transforme un programme en fichiers qu’un navigateur ouvre : du HTML, du
+            JavaScript, et du CSS quand il y a un fichier <code>.moss</code>. La page ne demande ni extension de navigateur,
+            ni programme sur le serveur. La page <Xref page="web/build">Construire pour le web</Xref> dit ce qu’est chaque
+            fichier et ce qu’une page sait faire ; celle-ci décrit la commande.
+        </p>
+
+        <h2>Syntaxe</h2>
+        <Code text={"frog build --target web [file | folder] [-o <folder>] [--keep-all] [--no-optimize]\n           [--report <file>] [--budget <size>] [--trust <pages>] [--join-sheets] [--direct-js]"}/>
+        <p>
+            Donnez-lui un écran (<code>.fletx</code>), un programme (<code>.flet</code>) ou le dossier d’un site. La partie
+            sur le web dit <Xref page="web/index#what-to-give-to-the-command">ce que fabrique chacun</Xref>.
+        </p>
+        <table>
+            <thead><tr><th>Option</th><th>Ce qu’elle fait</th><th>Par défaut</th></tr></thead>
+            <tbody>
+                <tr><td><code>-o folder</code>, <code>--output folder</code></td><td>où vont les fichiers</td><td><code>build/web</code>, dans le dossier de ce que vous construisez</td></tr>
+                <tr><td><code>--keep-all</code></td><td>garde toutes les fonctions exportées, pour que le JavaScript de la page les appelle</td><td>frog garde ce que le programme appelle lui-même</td></tr>
+                <tr><td><code>--no-optimize</code></td><td>laisse les fichiers tels qu’ils sont écrits, sans rapport de poids ni contrôle du budget</td><td>les fichiers sont allégés quand le résultat est sûrement le même</td></tr>
+                <tr><td><code>--report file</code></td><td>écrit le rapport complet de ce qui a été allégé et de ce qui a été gardé</td><td>un résumé est affiché</td></tr>
+                <tr><td><code>--budget size</code></td><td>fait échouer la construction quand une page pèse plus que cela à l’ouverture, par exemple <code>900KB</code> ou <code>"1.5 MB"</code></td><td>aucun budget</td></tr>
+                <tr><td><code>--trust pages</code></td><td>des pages et des feuilles de style, séparées par des virgules, dont vous affirmez qu’aucun script d’une autre page ne les lit</td><td></td></tr>
+                <tr><td><code>--join-sheets</code></td><td>réunit les feuilles de style d’une page, quand leur ordre et leurs adresses restent justes</td><td></td></tr>
+                <tr><td><code>--direct-js</code></td><td>un essai, décrit plus bas</td><td></td></tr>
+            </tbody>
+        </table>
+
+        <h2>Le poids des pages</h2>
+        <p>
+            Une fois les fichiers écrits, frog les allège et affiche ce que pèse chaque page, avant compression. Une page
+            qui dépasse son budget termine la construction avec le code de sortie 1 :
+        </p>
+        <Code text={"$ frog build --target web site --budget 1KB\n…\nWeight of the pages as they open (files as written, before compression):\n  index.html: 25 KB -> 25 KB, 3 file(s)\n…\nerror: index.html opens with 25 KB, over the budget of 1024 bytes."}/>
+
+        <h2>Un programme qui ne fait qu’afficher</h2>
+        <p>
+            Avec <code>--direct-js</code>, un programme fait uniquement d’appels à <code>print</code> avec des textes écrits
+            tels quels devient du JavaScript ordinaire, sans machine virtuelle. C’est un essai. Pour tout autre programme,
+            l’option ne change rien.
+        </p>
+        <Code text={"$ frog build --target web hello.flet -o web-hello --direct-js\nBuilt web bundle: …/web-hello/hello.js (direct JavaScript)\nWeight of the pages as they open (files as written, before compression):\n  index.html: 214 bytes, 2 file(s)"}/>
+
+        <h2>Une fonction pour JavaScript</h2>
+        <p>
+            Dans ce programme, <code>main.flet</code> appelle une fonction de <code>scoring.flet</code>. Une page peut
+            appeler la même fonction depuis son propre JavaScript.
+        </p>
+        <Example id="tools/frog/build-web/scoring"/>
+        <Code text={"$ frog build --target web --keep-all scoring.flet\nBuilt web bundle: …/build/web/scoring.js (runtime: froglet-vm.js)\n…"}/>
+        <p>
+            <code>scoring.js</code> exporte une fonction, <code>call</code>. Elle prend le nom d’une fonction Froglet, puis
+            ses arguments :
+        </p>
+        <Code text={"import { call } from \"./scoring.js\";\n\nconsole.log(call(\"score\", 7, 2));   // 64"}/>
+        <p>
+            La page <Xref page="web/page-logic#talk-with-the-javascript-of-the-page">Froglet dans une page HTML</Xref> donne les
+            types qui peuvent passer.
+        </p>
+
+        <h2>Un site</h2>
+        <p>
+            Dans le dossier d’un site, une page HTML nomme son programme avec une balise :
+        </p>
+        <Code text={"<!-- site/index.html -->\n<p id=\"count\">0</p>\n<script type=\"application/froglet\" src=\"logic.flet\"></script>"}/>
+        <p>
+            La construction refait le site dans un autre dossier. La balise nomme alors le JavaScript du programme, et tous
+            les fichiers sauf les sources sont copiés :
+        </p>
+        <Code text={"$ frog build --target web site\nBuilt the screens for the web: …/site/build/web\n  index.html, with the modules of its Froglet scripts and their style sheets\n  1 other file(s) copied as they are\n…"}/>
+        <Code text={"<!-- site/build/web/index.html -->\n<p id=\"count\">0</p>\n<script type=\"module\" src=\"logic.js\"></script>"}/>
+        <ul>
+            <li>La balise nomme un fichier <code>.flet</code> ou <code>.fletx</code> placé à côté de la page ou plus bas,
+                sinon la construction s’arrête avec <Diag code="FLETJS011"/>.</li>
+            <li>Avec <code>-o</code>, choisissez un dossier hors du site. La construction suivante copie tout ce qu’elle
+                trouve dans le site, y compris ce qu’une construction précédente y a écrit.</li>
+            <li>Un module <code>name.web.flet</code> remplace <code>name.flet</code> dans une construction web
+                (<Xref page="platforms/expect-actual">un fichier par plateforme</Xref>).</li>
+        </ul>
+        <p>
+            La page <Xref page="web/page-logic">Froglet dans une page HTML</Xref> explique la balise, et ce qu’un programme peut
+            faire de la page qui l’entoure.
+        </p>
+
+        <h2>Les codes de sortie</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Quand</th></tr></thead>
+            <tbody>
+                <tr><td>0</td><td>les fichiers sont écrits</td></tr>
+                <tr><td>1</td><td>un fichier n’existe pas, un programme ne compile pas, une balise nomme un fichier qu’elle ne peut pas nommer, ou une page dépasse son budget</td></tr>
+                <tr><td>64</td><td>une option inconnue</td></tr>
+            </tbody>
+        </table>
+    </Page>;
+}
