@@ -3,8 +3,8 @@
  *
  * Everything runs on the program's own thread. `listen` binds at once, so that whoever connects while the program still
  * runs its first statements waits in the system's queue. When those are over, and what they left running with them, `main`
- * calls fletllvm_http_serve: one loop that polls every socket, none of which ever blocks, and between two polls answers
- * one request, its handler and all that handler left running included. A program that makes no HttpServer never gets here.
+ * calls fletllvm_http_serve: one loop that polls every socket, none of which ever blocks, and between two polls answers the
+ * requests that are whole, one after the other, each handler and all that it left running included. A program that makes no HttpServer never gets here.
  *
  * What a client sends is counted before it is kept: a head, its fields, a body and the time each may take have the bounds
  * of HttpServerLimits.Default. A request whose end could be read in two ways is refused. */
@@ -46,6 +46,8 @@ typedef struct pollfd FletLlvmHttpPoll;
 #define FLETLLVM_HTTP_WRITE_TIME 30000u
 #define FLETLLVM_HTTP_REFUSAL_TIME 5000u
 #define FLETLLVM_HTTP_LINGER_TIME 2000u
+/* Nanoseconds: what the handlers of one turn of the loop may take, but for the one that passes it. */
+#define FLETLLVM_HTTP_TURN 5000000u
 
 #define FLETLLVM_HTTP_INVALID "FLET3002"
 #define FLETLLVM_HTTP_REFUSED "FLET3006"
@@ -1870,7 +1872,6 @@ static void fletllvm_http_handle_first(FletLlvmModule *mod) {
     froglet_release(&handler);
     printf("%.*s %.*s -> %d (%.1f ms)\n", (int)request->method.length, (const char *)request->method.at, (int)request->target.length,
         (const char *)request->target.at, answer.status, (double)(fletllvm_http_nanoseconds() - started) / 1e6);
-    fflush(stdout);
     bool late = fletllvm_http_now() - connection->arrived >= FLETLLVM_HTTP_HANDLER_TIME;
     if (late)
         answer = fletllvm_http_says(503, "The server did not answer in time.\n");
@@ -2101,8 +2102,16 @@ static void fletllvm_http_serve(FletLlvmModule *mod, FrogletStatus *status) {
             froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory serving requests.");
             break;
         }
-        if (fletllvm_http_first != NULL && !fletllvm_http_told)
+        /* Those that were whole at this turn, but not for so long that the sockets of the others wait for them. */
+        const FletLlvmHttpConnection *last = fletllvm_http_last;
+        uint64_t enough = fletllvm_http_first != NULL ? fletllvm_http_nanoseconds() + FLETLLVM_HTTP_TURN : 0;
+        for (bool more = true; more && fletllvm_http_first != NULL && !fletllvm_http_told;) {
+            more = fletllvm_http_first != last;
             fletllvm_http_handle_first(mod);
+            more = more && fletllvm_http_nanoseconds() < enough;
+        }
+        /* What was printed meanwhile: whoever reads it sees it before the server waits. */
+        fflush(stdout);
     }
     free(polls);
     while (fletllvm_http_connections != NULL) {
