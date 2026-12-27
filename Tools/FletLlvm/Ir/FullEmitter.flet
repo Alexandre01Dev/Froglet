@@ -833,6 +833,8 @@ class FullWriter {
     var called: Map<Int, Bool> = {};
     var calledDirect: Map<Int, Bool> = {};
     var readsMemoryState: Bool = false;
+    var rememberedCalls = 0;
+    var bodyEnd = 0;
     var limitedBody: Bool = false;
     var projected: Bool = false;
     var temp: Int = 0;
@@ -2571,6 +2573,8 @@ class FullWriter {
     }
 
     fun writeBody(fnName: String, funcId: Int, start: Int, end: Int, localCount: Int, paramCount: Int, capturedLocals: List<Int>) {
+        this.rememberedCalls = 0;
+        this.bodyEnd = end;
         this.projected = false;
         Facts? facts = this.facts;
         if (funcId >= 0 && facts != null && !(facts as Facts).reached[funcId]) {
@@ -2715,6 +2719,12 @@ class FullWriter {
             this.label("unlimited");
         }
         this.emitEntryBlock(cells, paramCount);
+        for (i in 0..this.rememberedCalls) {
+            for (field in ["key", "value", "prior", "previous"]) {
+                this.line("%saved${i}.${field} = alloca i64");
+                this.line("store i64 0, ptr %saved${i}.${field}");
+            }
+        }
         if (this.asksStatus && facts != null) {
             this.cleanStatus();
         }
@@ -4919,6 +4929,86 @@ class FullWriter {
         return true;
     }
 
+    /// Only a closed numeric leaf with a loop bounded by the argument. Its
+    /// successful path cannot allocate, consult the world or leave an effect.
+    /// Inspect both bodies only when they are compiled together.
+    fun repeatedCalculation(id: Int): Bool {
+        Module m = this.module;
+        if (this.refs != null || !m.directMemoryState || this.checks() || this.unchecked ||
+            this.rememberedCalls >= 4 || this.bodyEnd - this.base > 512 || m.functions.length > 256 ||
+            m.ops[this.current] != 33 || this.entryAt(0).kind != 2 || m.externs.length != 0 ||
+            this.tryIps.length != 0 || meetsOthers(m) || m.given.containsKey(this.current)) { return false; }
+        Function f = m.functions[id];
+        if (f.parameters.length != 1 || f.parameters[0].isReference || f.captures.length != 0 ||
+            f.capturedLocals.length != 0 || f.captureCount != 0 || f.capturedLocalCount != 0 ||
+            f.cellTypeSlots.length != 0 || f.returnTypeName != "Int") { return false; }
+        var repeats = false;
+        for (p in this.current + 1..this.bodyEnd) {
+            if (m.ops[p] == 31 && m.operands[p] <= this.current && this.runs(p)) { repeats = true; break; }
+        }
+        if (!repeats) { return false; }
+        Int start = f.entryPoint;
+        Int end = regionEnd(m, start);
+        if (end - start < 16 || end - start > 256) { return false; }
+        var bounded = false;
+        for (p in start..end) {
+            if (!this.runs(p)) { continue; }
+            if (m.given.containsKey(p)) { return false; }
+            Int op = m.ops[p];
+            Int a = m.operands[p];
+            if (op == 0) {
+                if (m.constants[a].kind > 4) { return false; }
+            } else if (op == 3 || op == 4 || op == 15 || (op >= 17 && op <= 30)) {
+                Int kind = this.kindAt(p);
+                if (kind < 1 || kind > 3 || (op == 4 && a == 0)) { return false; }
+            } else if (op == 13) {
+                if (this.flagAt(p) != 1 || !["Int", "Bool", "Float", "Angle", "Duration"].contains(m.constants[a].text)) { return false; }
+            } else if (op == 31 || op == 32) {
+                if (a < start || a >= end) { return false; }
+                if (op == 31 && p - a >= 10 && m.ops[a] == 3 && m.ops[a + 1] == 3 &&
+                        m.operands[a + 1] == 0 && m.ops[a + 2] == 26 && m.ops[a + 3] == 32 &&
+                        m.operands[a + 3] == p + 1) { bounded = true; }
+            } else if (op != 56 && op != 57 && op != 16) {
+                return false;
+            }
+        }
+        return bounded;
+    }
+
+    /// Two successful results per call site for this invocation only. The
+    /// argument has already been evaluated. Never publish a failed call.
+    fun reuseCalculation(call: String, arg: String): String {
+        String ptr = "%saved${this.rememberedCalls}";
+        this.rememberedCalls += 1;
+        String first = this.op("load i64, ptr ${ptr}.key");
+        String second = this.op("load i64, ptr ${ptr}.prior");
+        String same = this.op("icmp eq i64 ${first}, ${arg}");
+        String earlier = this.op("icmp eq i64 ${second}, ${arg}");
+        String found = this.op("or i1 ${same}, ${earlier}");
+        String large = this.op("icmp sge i64 ${arg}, 64");
+        String hit = this.op("and i1 ${large}, ${found}");
+        String fast = this.freshLabel("reuse");
+        String slow = this.freshLabel("calculate");
+        String done = this.freshLabel("computed");
+        String newest = this.op("load i64, ptr ${ptr}.value");
+        this.line("br i1 ${hit}, label %${fast}, label %${slow}");
+        this.label(fast);
+        String previous = this.op("load i64, ptr ${ptr}.previous");
+        String known = this.op("select i1 ${same}, i64 ${newest}, i64 ${previous}");
+        this.line("br label %${done}");
+        this.label(slow);
+        String result = this.op(call);
+        this.checkStatus(false);
+        String ok = this.block;
+        this.line("store i64 ${first}, ptr ${ptr}.prior");
+        this.line("store i64 ${newest}, ptr ${ptr}.previous");
+        this.line("store i64 ${arg}, ptr ${ptr}.key");
+        this.line("store i64 ${result}, ptr ${ptr}.value");
+        this.line("br label %${done}");
+        this.label(done);
+        return this.op("phi i64 [ ${known}, %${fast} ], [ ${result}, %${ok} ]");
+    }
+
     /// Calls the direct entry of function `id` with the `count` entries at the top, each passed by its words, as its fact
     /// has them (wordTypes), and borrowed for the call; its result takes their place.
     fun emitDirectCall(id: Int, count: Int, kind: Int) {
@@ -4936,6 +5026,11 @@ class FullWriter {
         List<String> types = if (fact == 60) noTexts() else this.wordTypes(fact);
         String type = resultType(types);
         String call = "call ${type} @${this.directSymbol(id)}(ptr %mod, ${if (runsFor) "ptr null, " else ""}ptr %status${args}${this.moreOf(types)})";
+        if (id != this.function && count == 1 && fact == 2 && !runsFor && shape[0] == 2 && this.repeatedCalculation(id)) {
+            String value = this.reuseCalculation(call, this.entryAt(0).bits);
+            this.finish(1, this.given(value, fact, kind));
+            return;
+        }
         if (reader) {
             String empty = this.op("icmp eq i64 ${this.entryAt(0).tag}, 0");
             String value = this.recursiveChoice(empty, this.nullBase, call);
