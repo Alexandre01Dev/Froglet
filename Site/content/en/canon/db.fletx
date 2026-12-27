@@ -46,7 +46,7 @@ export fun App(): Node {
 
         <h2>All or nothing</h2>
         <p>
-            Lily gives three flies to Mint, twice. He has five, and the table refuses a number under zero:
+            Lily gives three flies to Mint, twice. She has five, and the table refuses a number under zero:
         </p>
         <Example id="canon/db/transaction"/>
         <p>

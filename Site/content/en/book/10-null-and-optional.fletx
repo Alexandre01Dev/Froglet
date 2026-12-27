@@ -5,7 +5,7 @@ import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
 export fun App(): Node {
     return <Page needs={["book/08-classes", "book/09-enums-and-match"]}>
         <Lead>
-            Lily's friends call him Springs. Moss has no nickname, because nobody has found one yet. The program needs a way to
+            Lily's friends call her Springs. Moss has no nickname, because nobody has found one yet. The program needs a way to
             say that there is nothing there, and you would like to be told when you forget that it can happen. In Froglet, one
             question mark does both.
         </Lead>

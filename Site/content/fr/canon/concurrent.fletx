@@ -1,4 +1,4 @@
-// from: eb8cf360
+// from: e649d2a0
 // covers: canon.concurrent
 include std.dom;
 import site.{Page, Example, Note, Xref};

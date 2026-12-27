@@ -1,11 +1,11 @@
-// from: 5c1762ce
+// from: 61c52fca
 include std.dom;
 import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/17-errors"]}>
         <Lead>
-            Lily dit qu’il a sauté 215 cm. Dans un concours, on ne le croit pas sur parole : un juge mesure le saut, puis
+            Lily dit qu’elle a sauté 215 cm. Dans un concours, on ne le croit pas sur parole : un juge mesure le saut, puis
             mesure le suivant de la même façon. Un test est un juge pour votre programme. Vous l’écrivez une fois, et il
             mesure de nouveau chaque fois que vous le demandez.
         </Lead>

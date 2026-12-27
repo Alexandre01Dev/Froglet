@@ -1,4 +1,4 @@
-// from: b84babae
+// from: fb33c6bc
 // covers: canon.path
 include std.dom;
 import site.{Page, Example, Note, Xref, Diag};
@@ -6,7 +6,7 @@ import site.{Page, Example, Note, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["canon/index"]}>
         <p>
-            Lily a une image, <code>pond/photos/lily.png</code>, et il en fait un JPEG qui doit porter le même
+            Lily a une image, <code>pond/photos/lily.png</code>, et elle en fait un JPEG qui doit porter le même
             nom. <code>canon.path</code> coupe un chemin de fichier en morceaux, et sait aussi faire un chemin avec des
             morceaux.
         </p>

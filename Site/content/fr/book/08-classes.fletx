@@ -1,4 +1,4 @@
-// from: bda67be1
+// from: b4c93bd0
 include std.dom;
 import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
 
@@ -6,7 +6,7 @@ export fun App(): Node {
     return <Page needs={["book/07-structs"]}>
         <Lead>
             Lily saute, et le compte de ses sauts augmente. Le tableau des scores l’affiche, le juge le lit, et tous les deux
-            doivent voir le même nombre. Il n’y a qu’un Lily, qui change, et tout le monde regarde la même
+            doivent voir le même nombre. Il n’y a qu’une Lily, qui change, et tout le monde regarde la même
             grenouille. Dans un programme, c’est un objet. Une classe dit ce qu’il sait et ce qu’il sait faire.
         </Lead>
 

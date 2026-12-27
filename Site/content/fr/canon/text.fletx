@@ -1,4 +1,4 @@
-// from: 7fe78160
+// from: a654e305
 // covers: canon.text
 include std.dom;
 import site.{Page, Example, Note, Xref, Diag};

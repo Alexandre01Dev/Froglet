@@ -1,11 +1,11 @@
-// from: 73329809
+// from: 8dc148b2
 include std.dom;
 import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/19-modules-and-projects"]}>
         <Lead>
-            Lily prépare un voyage de nuit. Il n’a pas de sac, Moss en a un bon : il le lui emprunte. Les programmes empruntent
+            Lily prépare un voyage de nuit. Elle n’a pas de sac, Moss en a un bon : elle le lui emprunte. Les programmes empruntent
             aussi. Quand quelqu’un a déjà écrit ce qu’il vous faut, vous le dites dans votre projet, et frog l’apporte.
         </Lead>
 
@@ -41,13 +41,13 @@ export fun App(): Node {
 
         <h2>Vous utilisez ce que vous avez inscrit</h2>
         <p>
-            La lampe de Moss a besoin d’une pile, qui est à Mint. Lily a emprunté la lampe, et il voudrait maintenant regarder
+            La lampe de Moss a besoin d’une pile, qui est à Mint. Lily a emprunté la lampe, et elle voudrait maintenant regarder
             aussi la pile.
         </p>
         <Example id="book/21-frog-and-frogpkg/battery"/>
         <p>
             La pile est bien là, puisque la lampe en a besoin. Mais c’est Moss qui l’a demandée. S’il change sa lampe pour une
-            autre sans pile, le programme de Lily casse, et rien dans son projet ne dit pourquoi. frog veut donc qu’il
+            autre sans pile, le programme de Lily casse, et rien dans son projet ne dit pourquoi. frog veut donc qu’elle
             l’inscrive. Dans le <code>project.pad</code> du voyage, celui qui est à côté de <code>main.flet</code>, ajoutez la
             pile :
         </p>

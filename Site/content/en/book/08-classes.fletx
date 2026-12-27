@@ -49,7 +49,7 @@ export fun App(): Node {
 
         <h2>Two names for one frog</h2>
         <p>
-            Lily wins the race, so the program also calls him the champion. That does not make a second frog.
+            Lily wins the race, so the program also calls her the champion. That does not make a second frog.
         </p>
         <Example id="book/08-classes/two-names"/>
         <p>

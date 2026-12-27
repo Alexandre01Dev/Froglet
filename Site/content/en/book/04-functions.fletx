@@ -5,7 +5,7 @@ import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
 export fun App(): Node {
     return <Page needs={["book/03-values"]}>
         <Lead>
-            When Lily says “the short way”, every frog of the pond knows which three jumps he means. Nobody explains them
+            When Lily says “the short way”, every frog of the pond knows which three jumps she means. Nobody explains them
             again. A function does this in a program: it gives a name to a few lines, and then the name is enough.
         </Lead>
 

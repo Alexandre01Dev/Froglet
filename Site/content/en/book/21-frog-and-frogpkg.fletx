@@ -5,7 +5,7 @@ import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xre
 export fun App(): Node {
     return <Page needs={["book/19-modules-and-projects"]}>
         <Lead>
-            Lily is getting ready for a night trip. He has no bag, and Moss has a good one, so he borrows it. Programs borrow
+            Lily is getting ready for a night trip. She has no bag, and Moss has a good one, so she borrows it. Programs borrow
             too. When somebody has already written what you need, you say so in your project, and frog brings it.
         </Lead>
 
@@ -40,13 +40,13 @@ export fun App(): Node {
 
         <h2>You may use what you named</h2>
         <p>
-            Moss's lamp needs a battery, which belongs to Mint. Lily borrowed the lamp, and now he wants to look at the
+            Moss's lamp needs a battery, which belongs to Mint. Lily borrowed the lamp, and now she wants to look at the
             battery too.
         </p>
         <Example id="book/21-frog-and-frogpkg/battery"/>
         <p>
             The battery is there, because the lamp needs it. But it is Moss who asked for it. If he changes his lamp for one
-            without a battery, Lily's program breaks, and nothing in his project says why. So frog wants him to name it. In
+            without a battery, Lily's program breaks, and nothing in her project says why. So frog wants her to name it. In
             the <code>project.pad</code> of the trip, the one beside <code>main.flet</code>, add the battery:
         </p>
         <Code text={"dependencies {\n    moss.lamp { path = \"lamp\" }\n    lily.battery { path = \"battery\" }\n}"}/>

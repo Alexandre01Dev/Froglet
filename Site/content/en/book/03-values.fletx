@@ -11,7 +11,7 @@ export fun App(): Node {
 
         <h2>var can change, const cannot</h2>
         <p>
-            Lily keeps his name all day, so it is a <code>const</code>. His jumps go up, so they are a <code>var</code>.
+            Lily keeps her name all day, so it is a <code>const</code>. Her jumps go up, so they are a <code>var</code>.
         </p>
         <Example id="book/03-values/change"/>
         <p>
@@ -133,7 +133,7 @@ export fun App(): Node {
         <p>
             Lily won a fly, and it is lost at the end. The second <code>var</code> made another <code>prize</code>, which
             hides the first one until the brace. Take that <code>var</code> away, and the line changes the
-            first <code>prize</code>: Lily keeps his fly.
+            first <code>prize</code>: Lily keeps her fly.
         </p>
 
         <h2>For later</h2>

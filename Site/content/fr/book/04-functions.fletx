@@ -1,11 +1,11 @@
-// from: 86fe7c21
+// from: a96afa56
 include std.dom;
 import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
 
 export fun App(): Node {
     return <Page needs={["book/03-values"]}>
         <Lead>
-            Quand Lily dit « par le raccourci », toute la mare sait de quels trois sauts il parle. Personne ne les réexplique.
+            Quand Lily dit « par le raccourci », toute la mare sait de quels trois sauts elle parle. Personne ne les réexplique.
             Dans un programme, c’est ce que fait une fonction : elle donne un nom à quelques lignes, et ensuite le nom suffit.
         </Lead>
 

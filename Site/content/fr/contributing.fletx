@@ -1,11 +1,11 @@
-// from: c3ba6d96
+// from: 9264c6bd
 include std.dom;
 import site.{Page, Example, Code, Xref};
 
 export fun App(): Node {
     return <Page>
         <p>
-            Froglet ne s’installe pas encore. Il sera publié sur GitHub. Cette page dit comment construire frog et ce site à partir de
+            La première version installable de Froglet sera sur GitHub. Cette page dit comment construire frog et ce site à partir de
             leurs sources, et ce qu’il faut mettre dans un changement.
         </p>
         <p>

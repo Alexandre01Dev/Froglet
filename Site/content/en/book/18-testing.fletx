@@ -5,7 +5,7 @@ import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xre
 export fun App(): Node {
     return <Page needs={["book/17-errors"]}>
         <Lead>
-            Lily says that he jumped 215 cm. At a contest nobody takes his word for it: a judge measures the jump, and
+            Lily says that she jumped 215 cm. At a contest nobody takes her word for it: a judge measures the jump, and
             measures the next one in the same way. A test is a judge for your program. You write it once, and it measures
             again each time you ask.
         </Lead>

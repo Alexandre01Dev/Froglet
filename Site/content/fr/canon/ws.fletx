@@ -1,4 +1,4 @@
-// from: b42d28a9
+// from: aec3345b
 // covers: canon.ws
 include std.dom;
 import site.{Page, Example, Code, Xref};

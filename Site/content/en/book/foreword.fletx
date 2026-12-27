@@ -33,7 +33,7 @@ export fun App(): Node {
             enough to hand to an AI. Both readers use the same language and the same tools.
         </p>
         <p>
-            This book is the long way through that language. It assumes you can already program in some language,
+            Learn is the long way through that language. It assumes you can already program in some language,
             and it tries never to hide a rule or a limit: where a feature works in a native program and not yet in a page,
             or where the compiler behaves differently from what the specification says, the page tells you.
         </p>

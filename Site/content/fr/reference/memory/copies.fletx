@@ -1,4 +1,4 @@
-// from: a7ce2592
+// from: 4362f6e0
 // covers: language.copies.clone language.copies.deep-clone language.copies.clone-parameter language.copies.readonly
 include std.dom;
 import site.{Page, Example, Note, Warning, Xref, Diag};
@@ -42,7 +42,7 @@ export fun App(): Node {
         </p>
         <p>
             Quand deux champs contiennent la même liste, chacun a la sienne après <code>deepClone()</code>. Si Lily
-            est son propre ami, la copie ne finirait jamais, et le programme s’arrête après 1 000 niveaux.
+            est sa propre amie, la copie ne finirait jamais, et le programme s’arrête après 1 000 niveaux.
         </p>
         <Example id="reference/memory/copies/cycle"/>
         <p>

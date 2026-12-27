@@ -64,7 +64,7 @@ export fun App(): Node {
         </p>
         <Example id="book/12-lambdas/counter"/>
         <p>
-            <code>makeCounter</code> has finished long ago, and Lily's <code>count</code> is still there, because his lambda
+            <code>makeCounter</code> has finished long ago, and Lily's <code>count</code> is still there, because her lambda
             holds it. Mint's lambda holds another one. Nothing else in the program can reach either of them. A function that
             keeps variables this way is called a <Term id="closure">closure</Term>. Call <code>mint()</code> a few times before
             the last line: Lily's number stays the same.

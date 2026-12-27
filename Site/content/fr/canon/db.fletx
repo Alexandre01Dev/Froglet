@@ -1,4 +1,4 @@
-// from: e2f1cc04
+// from: bbeec736
 // covers: canon.db
 include std.dom;
 import site.{Page, Example, Code, Warning, Xref};
@@ -49,7 +49,7 @@ export fun App(): Node {
 
         <h2>Tout ou rien</h2>
         <p>
-            Lily donne trois mouches à Mint, deux fois. Il en a cinq, et la table refuse un nombre au-dessous de zéro :
+            Lily donne trois mouches à Mint, deux fois. Elle en a cinq, et la table refuse un nombre au-dessous de zéro :
         </p>
         <Example id="canon/db/transaction"/>
         <p>

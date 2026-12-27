@@ -1,4 +1,4 @@
-// from: b5890ccd
+// from: a09d7e51
 include std.dom;
 import site.{Page, Lead, Example, Margin, Note, Recap, Exercise, Diag, Xref, Term};
 
@@ -32,7 +32,7 @@ export fun App(): Node {
         </p>
         <Example id="book/12-lambdas/train"/>
         <p>
-            Donnez-lui un troisième exercice, <code>{"(jump: Int) -> jump - 1"}</code>, pour un jour où Lily est fatigué.
+            Donnez-lui un troisième exercice, <code>{"(jump: Int) -> jump - 1"}</code>, pour un jour où Lily est fatiguée.
         </p>
         <p>
             À la dernière ligne, <code>filter</code> appelle la lambda une fois pour chaque saut, et garde ceux pour lesquels

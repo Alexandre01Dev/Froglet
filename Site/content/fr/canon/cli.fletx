@@ -1,4 +1,4 @@
-// from: b0ff8d58
+// from: a1507f47
 // covers: canon.cli
 include std.dom;
 import site.{Page, Example, Code, Note, Xref, Diag};

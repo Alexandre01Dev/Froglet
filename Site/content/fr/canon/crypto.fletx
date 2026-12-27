@@ -1,4 +1,4 @@
-// from: 248c5568
+// from: c2237d5c
 // covers: canon.crypto
 include std.dom;
 import site.{Page, Example, Warning, Xref};

@@ -1,4 +1,4 @@
-// from: 6a82760e
+// from: 8458ae72
 // covers: ffi.foreign-files
 include std.dom;
 import site.{Page, Example, Code, Note, Diag, Xref};
@@ -49,7 +49,7 @@ export fun App(): Node {
         </Pair>
         <Code text={"$ frog build --lib --for python wheel.flet\n$ PYTHONPATH=build/python python3 main.py\nOne turn: 1.88 m"}/>
         <Note>
-            Une page web ne peut pas lancer les programmes de cette page. Il leur faut Froglet sur votre machine, et les outils de l’autre langage. Froglet ne s’installe pas encore. Il sera publié sur GitHub.
+            Une page web ne peut pas lancer les programmes de cette page. Il leur faut Froglet sur votre machine, et les outils de l’autre langage. La première version installable de Froglet sera sur GitHub.
         </Note>
 
         <h2>Tous les langages</h2>
@@ -164,7 +164,7 @@ export fun App(): Node {
                 nom de la fonction C le
                 dit : <code>on</code>, <code>set</code>, <code>add</code> ou <code>register</code>, par exemple.</li>
             <li>Un <code>struct</code> connu seulement par son pointeur devient une classe. Si l’en-tête désigne la fonction qui libère le résultat avec <code>__attribute__((malloc(world_free, 1)))</code>, frog peut l’appeler après la dernière utilisation. Sinon, utilisez <code>using</code> comme pour le sac de mots ci-dessous ou appelez <code>dispose()</code>. Une utilisation après libération déclenche <Diag code="FLET3107"/>.</li>
-            <li>Froglet copie un <code>char *</code> dans une chaîne. Il peut libérer l’original quand l’en-tête l’attribue à l’appelant, quand le corps renvoie une allocation qui lui appartient ou quand une fonction de libération correspond au résultat. Le texte d’un littéral reste à la bibliothèque.</li>
+            <li>Froglet copie un <code>char *</code> dans une chaîne. Il peut libérer l’original quand l’en-tête l’attribue à l’appelant, quand la fonction renvoie une nouvelle allocation qui appartient à l’appelant ou quand une fonction de libération correspond au résultat. Le texte d’un littéral reste à la bibliothèque.</li>
         </ul>
         <p>
             Les fonctions avec <code>...</code>, les unions et les macros à paramètres sont laissées de côté. Une

@@ -1,4 +1,4 @@
-// from: ff5a9bac
+// from: ebc09f72
 include std.dom;
 import site.{Page, Lead, Example, Nodes, Margin, Recap, Exercise, Diag, Xref, Term};
 
@@ -44,7 +44,7 @@ export fun App(): Node {
 
         <h2>Sept mouches pour deux</h2>
         <p>
-            Lily et Mint se partagent sept mouches. Chacun en a trois, et il en reste une.
+            Lily et Mint se partagent sept mouches. Chacune en a trois, et il en reste une.
         </p>
         <Example id="book/03-values/share"/>
         <p>

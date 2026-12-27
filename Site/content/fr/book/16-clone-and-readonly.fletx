@@ -1,4 +1,4 @@
-// from: 72366be8
+// from: a1d2f3df
 include std.dom;
 import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref};
 
@@ -24,11 +24,11 @@ export fun App(): Node {
         <h2>Faire une copie</h2>
         <p>
             Vous connaissez <code>clone()</code> pour une liste. Un dictionnaire et un objet fait à partir d’une classe
-            en ont un aussi. Ici, Lily se retrouve avec un jumeau.
+            en ont un aussi. Ici, Lily se retrouve avec une jumelle.
         </p>
         <Example id="book/16-clone-and-readonly/clone"/>
         <p>
-            Le jumeau change de nom et saute moins loin, et Lily reste comme il était. Le programme n’annonce qu’une
+            La jumelle change de nom et saute moins loin, et Lily reste comme elle était. Le programme n’annonce qu’une
             naissance : le nouvel objet reçoit les mêmes champs, et son <code>init</code> ne s’exécute pas.
             Enlevez <code>.clone()</code>, et les deux noms mènent à la même grenouille.
         </p>
@@ -49,7 +49,7 @@ export fun App(): Node {
             mare. <code>far</code> a des mares à elle.
         </p>
         <Margin kind="careful">
-            Si la meilleure amie de Lily est Mint, et que le meilleur ami de Mint est Lily, <code>deepClone()</code> tourne
+            Si la meilleure amie de Lily est Mint, et que la meilleure amie de Mint est Lily, <code>deepClone()</code> tourne
             en rond. Il abandonne après 1000 niveaux, et le programme s’arrête avec <Diag code="FLET2013"/>.
         </Margin>
 

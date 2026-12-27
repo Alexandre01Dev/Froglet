@@ -1,11 +1,11 @@
-// from: 534d86a0
+// from: d496e0ca
 // covers:
 include std.dom;
 import site.{Page, BookContents, Margin, Xref};
 
 export fun App(): Node {
     return <Page>
-        <p>Ce livre vous accompagne du premier programme en Froglet jusqu’à l’appel de fonctions C. Ses vingt-sept chapitres se répartissent en huit parties. Lisez-les dans l’ordre pour réutiliser à chaque étape ce que vous avez appris. Chaque chapitre indique les prérequis et se termine par un bilan et un exercice.</p>
+        <p>Apprendre vous accompagne du premier programme en Froglet jusqu’à l’appel de fonctions C. Ses vingt-sept chapitres se répartissent en huit parties. Lisez-les dans l’ordre pour réutiliser à chaque étape ce que vous avez appris. Chaque chapitre indique les prérequis et se termine par un bilan et un exercice.</p>
         <Margin kind="new">Vous n’avez jamais programmé ? Commencez vous aussi au chapitre 1. Les notes en marge expliquent les mots que les programmeurs emploient au quotidien.</Margin>
         <p>Sous chaque programme, vous trouverez ce qu’il affiche. Quand le programme contient une erreur volontaire, vous verrez le message du compilateur.</p>
         <p>Pour retrouver une règle précise, consultez la <Xref page="reference/index">référence</Xref>. Les <Xref page="notes/index">fiches pratiques</Xref> proposent de courts programmes à copier. Avant le chapitre 1, vous pouvez lire l’<Xref page="book/foreword">avant-propos</Xref> et découvrir <Xref page="book/introduction">à qui s’adresse Froglet</Xref>.</p>

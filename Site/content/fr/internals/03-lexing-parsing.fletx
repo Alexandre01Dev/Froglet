@@ -1,4 +1,4 @@
-// from: cfc47140
+// from: f992b0dc
 include std.dom;
 import site.{Page, Example, Code, Xref, Diag};
 

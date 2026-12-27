@@ -114,7 +114,7 @@ export fun App(): Node {
         </p>
         <Example id="book/22-async/basket"/>
         <p>
-            Lily brings three at once, for the first goes straight to Moss and two fit in the basket. With the fourth he has to
+            Lily brings three at once, for the first goes straight to Moss and two fit in the basket. With the fourth she has to
             wait for room. <code>for await</code> takes one fish after another, and ends once the basket
             is closed and empty. Give it a <code>capacity</code> of 1, and see where Lily waits.
         </p>

@@ -1,4 +1,4 @@
-// from: 08e69408
+// from: 79a3b054
 // covers: lang.modules.use-features language.extension-packages manifest.feature-and-use manifest.feature-lines
 // covers: manifest.features mods.annotation-handler-categories mods.core-ecs-package mods.executable-plugins
 // covers: mods.extension-pattern-model mods.json-language-extension-packages mods.package-source-resolution-froglet-lock

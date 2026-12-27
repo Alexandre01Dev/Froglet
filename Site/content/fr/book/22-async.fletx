@@ -1,4 +1,4 @@
-// from: a079d400
+// from: 591ce0dd
 include std.dom;
 import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
 
@@ -120,7 +120,7 @@ export fun App(): Node {
         <Example id="book/22-async/basket"/>
         <p>
             Lily en apporte trois d’un coup : le premier va tout droit à Moss, et deux tiennent dans le panier. Avec le
-            quatrième, il doit attendre qu’il y ait de la place. <code>for await</code> prend un poisson après l’autre, et
+            quatrième, elle doit attendre qu’il y ait de la place. <code>for await</code> prend un poisson après l’autre, et
             s’arrête quand le panier est fermé et vide. Donnez-lui une <code>capacity</code> de 1, et voyez où Lily attend.
         </p>
         <p>

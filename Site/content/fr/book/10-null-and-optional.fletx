@@ -1,4 +1,4 @@
-// from: e26dcda9
+// from: f6375516
 include std.dom;
 import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
 

@@ -1,4 +1,4 @@
-// from: 95370be4
+// from: d1a1c7d4
 // covers: canon.net
 include std.dom;
 import site.{Page, Example, Code, Note, Xref};

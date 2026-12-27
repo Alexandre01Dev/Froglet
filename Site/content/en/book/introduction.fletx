@@ -12,7 +12,7 @@ export fun App(): Node {
             in <code>.flet</code>, are read as UTF-8, and are compiled before anything runs.
         </p>
 
-        <h2>Who this book is for</h2>
+        <h2>Who Learn is for</h2>
         <p>
             You already program, in any language. Learn does not explain what a variable or a loop is; it explains
             what Froglet's variables and loops are, how they differ from the ones you know, and what the compiler
@@ -21,7 +21,7 @@ export fun App(): Node {
             come from Rust, Python, JavaScript, C#, C++ or Kotlin, look for the notes that name your language.
         </p>
         <p>
-            Froglet is designed for two audiences, and both are this book's readers:
+            Froglet is designed for two audiences, and both are readers of Learn:
         </p>
         <ul>
             <li>
@@ -131,7 +131,7 @@ export fun App(): Node {
             every tool the server offers.
         </p>
         <Note>
-            The language is the same for both audiences. Nothing in this book is a simplified dialect: the views of
+            The language is the same for both audiences. Nothing in Learn is a simplified dialect: the views of
             the editors show the same programs the compiler checks.
         </Note>
 

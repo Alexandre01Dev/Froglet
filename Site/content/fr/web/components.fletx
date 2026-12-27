@@ -1,4 +1,4 @@
-// from: f233c288
+// from: 4e34ebf0
 include std.dom;
 import site.{Page, Example, Code, Diag, Term, Xref};
 
@@ -61,7 +61,7 @@ export fun App(): Node {
 
         <h2>Un argument qui change</h2>
         <p>
-            Faites sauter les deux grenouilles, puis appuyez sur <strong>More rain</strong>. Lily est revenu à 0.
+            Faites sauter les deux grenouilles, puis appuyez sur <strong>More rain</strong>. Lily est revenue à 0.
         </p>
         <Example id="web/components/kept"/>
         <p>

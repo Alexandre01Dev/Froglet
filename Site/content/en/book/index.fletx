@@ -5,7 +5,7 @@ import site.{Page, BookContents, Margin, Xref};
 export fun App(): Node {
     return <Page>
         <p>
-            This book teaches Froglet from your first program to calling C. It has twenty-seven chapters in eight
+            Learn takes you from your first program to calling C. It has twenty-seven chapters in eight
             parts; read them in order, since each one builds on the ones before it, and each one says which chapters
             it needs. A chapter ends with what you now know and one exercise.
         </p>
