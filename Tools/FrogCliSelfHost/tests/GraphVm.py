@@ -5,14 +5,17 @@ checks behavior, including repeated execution in a single VM. It cannot certify
 the interpreter's allocation behavior or separate its cells from guest cells.
 """
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import statistics
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -23,6 +26,72 @@ from GraphWarnings import KEEP, DROP, CAPTURE
 
 def fixtures(root, count):
     examples = ROOT / "Docs/benchmarks/graphs"
+    source = root / "slices.flet"
+    source.write_text("""\
+record Pair { x: Int, y: Int }
+fun probe(xs: List<Int>, lo: Any, hi: Any, by: Any) {
+    try { print(xs[lo:hi:by]); }
+    catch (e: Error) { print(e.code); }
+}
+fun lengthOfPart(xs: List<Int>, lo: Any, hi: Any): Int {
+    List<Int> part = xs[lo:hi];
+    return part.length;
+}
+fun view(xs: List<Int>, lo: Any, hi: Any) {
+    try { print(lengthOfPart(xs, lo, hi)); }
+    catch (e: Error) { print(e.code); }
+}
+fun oneType(xs: List<Int>, lo: Any): Int {
+    List<Int> part = xs[lo:];
+    return part.length;
+}
+fun chosen(xs: List<Int>, reverse: Bool): Int {
+    List<Int> part = xs[0:3:if (reverse) -1 else 1];
+    return part.length;
+}
+fun conditional(xs: List<Int>, condition: Bool, value: Any): Int {
+    Any start = if (condition) value else 1;
+    List<Int> part = xs[start:3];
+    return part.length;
+}
+fun change(xs: List<Int>) {
+    List<Int> alias = xs;
+    List<Int> part = xs[1:3];
+    alias[1] = 27;
+    print(part[0], xs[1]);
+}
+var xs = [1, 2, 3];
+var hi = 9223372036854775807;
+var lo = -hi - 1;
+print(xs[::hi]);
+print(xs[::-hi]);
+print(xs[::lo]);
+probe(xs, lo, hi, 1);
+probe(xs, hi, lo, -1);
+probe(xs, hi, lo, 1);
+probe(xs, 1.5, 3, 0);
+probe(xs, 0, "2", 1);
+probe(xs, 0, 3, false);
+probe(xs, 0, 3, 0);
+view(xs, hi, 3);
+view(xs, lo, hi);
+view(xs, 1.5, 3);
+view(xs, 0, "2");
+view(xs, true, 3);
+var pairs = [Pair(x: 1, y: 4), Pair(x: 8, y: 9)];
+var copy = pairs[::-1];
+print(copy[0].x, copy[1].y);
+try { print(oneType(xs, false)); }
+catch (e: Error) { print(e.code); }
+print(chosen(xs, true), chosen(xs, false));
+print(conditional(xs, false, "bad"), conditional(xs, true, -1));
+try { print(conditional(xs, true, "bad")); }
+catch (e: Error) { print(e.code); }
+change(xs);
+""")
+    yield source, (b"[1]\n[3]\n[3]\n[1, 2, 3]\n[3, 2, 1]\n[]\n" +
+                   b"FLET2501\n" * 3 + b"FLET2506\n0\n3\n" + b"FLET2501\n" * 3 +
+                   b"8 4\nFLET2501\n0 3\n2 1\nFLET2501\n2 27\n"), False
     for name, text in (("saved", KEEP), ("private", DROP), ("capture", CAPTURE)):
         file = root / (name + ".flet")
         file.write_text(text)
@@ -93,7 +162,23 @@ def bytecode_sizes(data):
                 bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
 
 
-def check(frog, vm, root, env, count, repeats=2):
+@contextmanager
+def workspace(scratch, fixed):
+    # Both the VM and FLBC include source paths. Keep them reproducible for
+    # comparisons using the same scratch folder. Never reuse an existing tree.
+    if not fixed:
+        with tempfile.TemporaryDirectory(dir=scratch, prefix="graph-vm.") as folder:
+            yield Path(folder).resolve()
+        return
+    root = scratch.resolve() / "graph-vm.fixed"
+    root.mkdir(mode=0o700)
+    try:
+        yield root
+    finally:
+        shutil.rmtree(root)
+
+
+def check(frog, vm, root, env, count, repeats=2, counter=None):
     report = {}
     for source, expected, strict in fixtures(root, count):
         def run(*cmd, settings=env):
@@ -106,7 +191,17 @@ def check(frog, vm, root, env, count, repeats=2):
         row = dict(native={}, typed={})
         for mode in modes:
             exe = root / ("app.exe" if os.name == "nt" else "app")
-            run(frog, "build", "--native", "--release", "--clang", "--gc", mode, source, "-o", exe)
+            inspect = source.name == "slices.flet"
+            options = ["--keep-ir", "--chunks", "128"] if inspect else []
+            run(frog, "build", "--native", "--release", "--clang", "--gc", mode, *options, source, "-o", exe)
+            if inspect:
+                ir_file, = root.glob(".frog/cache/selfhost-rt/work_slices-*/module.ll")
+                ir = ir_file.read_text()
+                # Declarations alone do not prove that the optimized code ran.
+                bodies = re.findall(r"^define [^\n]+\{.*?^}", ir, flags=re.M | re.S)
+                guarded = [body for body in bodies if "call void @fletllvm_slice_view(" in body
+                           and "call void @fletllvm_fail_slice_bound(" in body]
+                assert len(guarded) >= 3, (mode, [body.splitlines()[0] for body in guarded])
             row["native"][mode] = exe.stat().st_size
             p = run(exe)
             assert (p.stdout, p.stderr) == (expected, b""), (source, mode, p)
@@ -125,15 +220,23 @@ def check(frog, vm, root, env, count, repeats=2):
             p = subprocess.run([vm], env=settings, cwd=guest, capture_output=True, timeout=300, check=True)
             wall = time.perf_counter_ns() - start
             assert (p.stdout, p.stderr) == (expected, b""), (source, typed, p)
-            timed = subprocess.run([vm], env=dict(settings, FLETVM_REPEAT=str(repeats)), cwd=guest,
+            timed = subprocess.run([counter, vm] if counter else [vm],
+                                   env=dict(settings, FLETVM_REPEAT=str(repeats)), cwd=guest,
                                    capture_output=True, timeout=300, check=True)
             times = re.findall(rb"^#fletvm-time ([^\r\n]+)\r?\n", timed.stdout, flags=re.M)
             outputs = re.split(rb"^#fletvm-time [^\r\n]+\r?\n", timed.stdout, flags=re.M)
-            assert outputs == [expected] * repeats + [b""] and not timed.stderr, (source, typed, timed)
+            assert outputs == [expected] * repeats + [b""], (source, typed, timed)
             ms = list(map(float, times))
             assert len(ms) == repeats and all(0 <= v < float("inf") for v in ms)
             row["typed"][typed] = dict(process_ns=wall, first_ms=ms[0], warm_ms=ms[1:],
                                         warm_median_ms=statistics.median(ms[1:]))
+            if counter:
+                counters = re.fullmatch(rb"vm-counts (\d+) (\d+) (\d+) (\d+)\n", timed.stderr)
+                assert counters, (source, typed, timed.stderr)
+                keys = ("instructions", "cycles", "cpu_ns", "peak_bytes")
+                row["typed"][typed]["repeated_process"] = dict(zip(keys, map(int, counters.groups())))
+            else:
+                assert not timed.stderr, (source, typed, timed.stderr)
         assert bytecode_sizes(portable.read_bytes()) == row["bytecode"]
         report[source.name] = row
         print(f"ok   {source.name}: {len(expected.splitlines())} outputs, native {','.join(modes)}, "
@@ -147,21 +250,27 @@ def main():
     parser.add_argument("scratch", type=Path)
     parser.add_argument("count", type=int, nargs="?", default=7)
     parser.add_argument("--repeat", type=int, default=2)
-    parser.add_argument("--metrics", type=Path)
+    parser.add_argument("--metrics", type=Path, help="write JSON; use the same scratch path across versions")
     args = parser.parse_args()
     if args.repeat < 2:
         parser.error("at least two executions required")
     frog = args.frog.resolve()
-    with tempfile.TemporaryDirectory(dir=args.scratch, prefix="graph-vm.") as folder:
-        root = Path(folder).resolve()
+    with workspace(args.scratch, args.metrics is not None) as root:
         env = {k: v for k, v in os.environ.items() if not k.startswith(("FLETVM_", "FROGLET_", "FROG_", "GRAPH_"))}
         env.update(HOME=str(root), USERPROFILE=str(root), FROG_REPO_ROOT=str(ROOT), NO_COLOR="1",
                    FLETVM_TIER="off", FLETVM_JIT="off", FROG_JOBS="4", FROG_FLETOBJ="0")
         test = ROOT / "Tools/FletVm/tests/StandaloneMemory.sh"
-        subprocess.run(["bash", test, frog, root], check=True, env=env, cwd=root, timeout=300)
+        options = ["--fixed-work"] if args.metrics else []
+        subprocess.run(["bash", test, frog, root, *options], check=True, env=env, cwd=root, timeout=300)
         work, = root.glob("standalone-memory.*")
         vm = work / ("vm.exe" if os.name == "nt" else "vm")
-        cases = check(frog, vm, root, env, args.count, args.repeat)
+        counter = None
+        if args.metrics and sys.platform == "darwin":
+            counter = root / "vm-counts"
+            subprocess.run([env.get("CLANG", "clang"), "-std=c11", "-O2",
+                            Path(__file__).with_name("GraphVmCounts.c").resolve(), "-o", counter],
+                           check=True, cwd=root, env=env, timeout=60)
+        cases = check(frog, vm, root, env, args.count, args.repeat, counter)
         if args.metrics:
             result = dict(frog_sha256=hashlib.sha256(frog.read_bytes()).hexdigest(),
                           vm_bytes=vm.stat().st_size, vm_sha256=hashlib.sha256(vm.read_bytes()).hexdigest(),

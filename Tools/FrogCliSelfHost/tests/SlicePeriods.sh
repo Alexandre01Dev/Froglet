@@ -29,6 +29,16 @@ fun lengths(xs: List<Int>, n: Int): Int {
     }
     return total;
 }
+fun dynamic(xs: List<Int>, n: Int, stop: Any): Int {
+    var total = 0;
+    var i = 0;
+    while (i < n) {
+        var part = xs[i % 3:stop];
+        total += part.length;
+        i += 1;
+    }
+    return total;
+}
 fun alias(xs: List<Int>, ys: List<Int>, n: Int): Int {
     var total = 0;
     var i = 0;
@@ -141,6 +151,9 @@ var copies = escape(pair, 5);
 copies[0][0] = 90;
 print(copies[2][0]);
 print(pair[0]);
+print(dynamic(data, 6, 3));
+try { print(dynamic(data, 6, false)); }
+catch (e: Error) { print(e.code); }
 FLET
 }
 
@@ -182,6 +195,8 @@ FLET2501
 45
 1
 1
+12
+FLET2501
 END
 }
 case "$1" in
@@ -199,6 +214,17 @@ done
 cache="$work/.frog/cache/selfhost-rt"
 if [[ $(uname -s) = Darwin || $(uname -s) = Linux ]]; then
     test "$(grep -hc '^slice_period_' "$cache"/work_periods-*/module.ll)" = 2
+    # One period adds 2*(2+1+4+3+2). Only exercise the huge bound on
+    # the single-unit path that emits the skip; bound a missing skip.
+    program > "$work/huge.flet"
+    echo 'print(lengths([2, 4, -3, 5], 1000000000000000));' >> "$work/huge.flet"
+    "$frog" build --native --clang --no-cache --keep-ir --chunks 128 -o "$work/huge" "$work/huge.flet"
+    python3 -B - "$work/huge" <<'PY'
+import subprocess, sys
+p = subprocess.run([sys.argv[1]], capture_output=True, timeout=10, check=True)
+if p.stderr or p.stdout.splitlines()[-1:] != [b'4800000000000001']:
+    raise SystemExit((p.stdout, p.stderr))
+PY
 fi
 cp "$work/periods.flet" "$work/workers.flet"
 echo 'cpuCount();' >> "$work/workers.flet"

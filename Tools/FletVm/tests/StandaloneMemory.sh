@@ -2,7 +2,12 @@
 # StandaloneMemory.sh <native frog> <scratch folder>
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-work=$(mktemp -d "$2/standalone-memory.XXXXXX")
+if [ "${3:-}" = --fixed-work ]; then
+    work="$2/standalone-memory.fixed"
+    mkdir "$work"
+else
+    work=$(mktemp -d "$2/standalone-memory.XXXXXX")
+fi
 export HOME="$work" USERPROFILE="$work" FLETVM_TIER=off FLETVM_JIT=off
 unset FLETVM_FS FLETVM_REPEAT FLETVM_OPSTATS FLETVM_JIT_EXPORT
 unset FROGLET_GC_THRESHOLD FROG_RUNTIME_GC_THRESHOLD FROGLET_MEMORY_QUOTA

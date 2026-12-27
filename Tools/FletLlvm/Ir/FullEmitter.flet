@@ -10888,6 +10888,16 @@ class FullWriter {
         if (c.kind >= 32) {
             this.mustHold(this.op("icmp ne i64 ${c.tag}, 0"), "call void @fletllvm_fail_slice(ptr %status)");
         }
+        // A view has the same dynamic bounds contract as a copied slice.
+        // Only null (omitted) and Int have valid payloads here.
+        for (bound in [start, end]) {
+            if (bound.tag != "0" && bound.tag != "2") {
+                String tag = this.op("and i64 ${bound.tag}, 255");
+                String omitted = this.op("icmp eq i64 ${tag}, 0");
+                String integer = this.op("icmp eq i64 ${tag}, 2");
+                this.mustHold(this.op("or i1 ${omitted}, ${integer}"), "call void @fletllvm_fail_slice_bound(ptr %status)");
+            }
+        }
         String cell = "%o${ip - this.base}";
         this.framePlaces.add("${cell} = alloca [6 x i64]");
         this.line("call void @fletllvm_slice_view(ptr ${cell}, i64 ${c.bits}, i64 ${this.elementSize(c.type)}, i64 ${start.bits}, i64 ${start.tag}, i64 ${end.bits}, i64 ${end.tag})");
@@ -11701,6 +11711,7 @@ fun emitRuntimeDecls(out: List<String>) {
     out.add("declare void @fletllvm_fail_key_plain(i64, i64, ptr)");
     out.add("declare void @fletllvm_fail_step(ptr)");
     out.add("declare void @fletllvm_fail_slice(ptr)");
+    out.add("declare void @fletllvm_fail_slice_bound(ptr)");
     out.add("declare void @fletllvm_fail_clamp(ptr, i64, i64)");
     out.add("declare void @fletllvm_fail_clamp_real(ptr, double, double)");
     out.add("declare void @fletllvm_unreached(ptr)");
@@ -13435,7 +13446,7 @@ export class FullUnits {
     fun key(i: Int): String {
         if (this.needsGraphModule(i)) { return this.unitIr(i); }
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 58 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 60 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");

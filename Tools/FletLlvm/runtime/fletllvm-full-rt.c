@@ -4252,6 +4252,10 @@ FROGLET_SMALL void fletllvm_fail_slice(FrogletStatus *status) {
     fletllvm_fail_kind(status, &fletllvm_no_value, "does not support slicing.");
 }
 
+FROGLET_SMALL void fletllvm_fail_slice_bound(FrogletStatus *status) {
+    froglet_fail(status, FROGLET_LIST_INDEX, "List slice bounds must be Int values.");
+}
+
 FROGLET_SMALL void fletllvm_fail_clamp(FrogletStatus *status, int64_t low, int64_t high) {
     fletllvm_fail_saying(status, "FLET3002", "clamp requires minimum <= maximum, neither of them NaN, but received %lld and %lld.", (long long)low, (long long)high);
 }
@@ -4709,35 +4713,28 @@ void fletllvm_slice_list(const FrogletValue *container, const FrogletValue *star
         return;
     }
     FrogletList *src = froglet_as_list(*container);
-    int64_t step = step_val->kind == FROGLET_NULL ? 1 : froglet_as_i64(*step_val);
-    if (step == 0) {
-        froglet_fail(status, "FLET2506", "A List slice step cannot be zero.");
+    bool has_start, has_end, has_step;
+    int64_t from, to, step, s, taken;
+    /* Check every dynamic bound before the step, as in the VM. Round the
+     * distance down before adding one; even INT64_MIN is a legal step. */
+    if (!froglet_slice_part(*start, &has_start, &from, status) ||
+            !froglet_slice_part(*end, &has_end, &to, status) ||
+            !froglet_slice_part(*step_val, &has_step, &step, status) ||
+            !froglet_slice_bounds(src->count, has_start, from, has_end, to, has_step, step, &s, &taken, status))
         return;
-    }
-    int64_t s = start->kind == FROGLET_NULL ? (step > 0 ? 0 : src->count - 1) : froglet_as_i64(*start);
-    int64_t e = end->kind == FROGLET_NULL ? (step > 0 ? src->count : -1) : froglet_as_i64(*end);
-    /* A bound written negative counts from the end: xs[-3:] is the last three. */
-    if (start->kind != FROGLET_NULL && s < 0)
-        s += src->count;
-    if (end->kind != FROGLET_NULL && e < 0)
-        e += src->count;
-    if (step > 0) {
-        if (s < 0) s = 0;
-        if (e > src->count) e = src->count;
-    } else {
-        if (s >= src->count) s = src->count - 1;
-        if (e < -1) e = -1;
-    }
-    /* A new list held as the source is: how many it takes is known. What came as another language's tuple or bytes gives a list,
-     * which that language can add to. */
-    int64_t taken = step > 0 ? (e > s ? (e - s + step - 1) / step : 0) : (s > e ? (s - e - step - 1) / -step : 0);
-    FrogletValue v = froglet_list_new(src->definition->element_size == sizeof(FrogletValue) && src->definition != &fletllvm_plain_list_def
-        ? &fletllvm_any_list_def : src->definition, taken, status);
+    if (!has_step)
+        step = 1;
+    /* A foreign tuple or bytes becomes a list of values. An inline record
+     * can have exactly the size of a value without holding any references. */
+    const FrogletListDef *def = src->definition;
+    if (def->holds_references == 1 && def->element_size == sizeof(FrogletValue) && def != &fletllvm_plain_list_def)
+        def = &fletllvm_any_list_def;
+    FrogletValue v = froglet_list_new(def, taken, status);
     if (froglet_failed(status))
         return;
     FrogletList *dst = froglet_as_list(v);
     size_t size = src->definition->element_size;
-    if (step == 1) {
+    if (step == 1 && taken > 0) {
         memcpy(dst->items, (const char *)src->items + (size_t)s * size, (size_t)taken * size);
     } else {
         for (int64_t i = 0; i < taken; i++)
