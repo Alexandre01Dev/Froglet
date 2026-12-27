@@ -15,8 +15,26 @@ The format is the `.fletbc` of `feat/caps-fletmod` (version 1.0); FletVm reads e
 Natives and members: `print`, `str`, `typeOf`, `len`, `Int`, `Float`, `String`, `toUtf8`, `fromUtf8`, `range`, `min`, `max`, `clamp`, `panic`,
 `assert`; String (12 members incl. `utf8Length`), Int/Float (`toFixed`), List (12 incl. `sort`, `resize`, `truncate`), Map (6),
 Set (5), Deque (8), PriorityQueue (5), SlotMap (8), PersistentList (6), PersistentMap (5), SortedSet (10), SortedMap (11),
-Future (3), Error (3). Only host-bound facilities (`std.Worker`, `std.sleep`, `std.now`) are refused with FLETVM02 when the module is loaded, before any
+Future (3), Error (3), `std.now`, `std.sleep`, `std.math` and `std.memory`.
+Unsupported host functions such as `std.Worker` are refused with FLETVM02 when the module is loaded, before any
 instruction runs. Refusals are the machine's: no `catch` and no `on runtime.error` handler of the program sees them.
+
+### Memory in a native standalone VM
+
+`main.flet` supplies `StandaloneMemory` to both the normal and timed
+drivers. All four `std.memory` calls refer to this process's Froglet world.
+The interpreter, bytecode, guest objects and their backing arrays all count.
+The native collector can reclaim several cells for one guest object.
+
+An embedded runner starts without a memory provider. In this case `collect()`
+and `collectFor(us)` return `0`, `bytes()` returns `-1` and `underPressure()`
+returns `false`. A file grant never grants memory access. Supply a separate
+`StandardFletModule` with its own `memoryHost` only if the VM owns that
+memory domain. See [Memory](../../Docs/froglet/memory.md).
+
+Run `bash tests/MemoryHost.sh <native-frog> <scratch>` to check isolated
+hosts and `bash tests/StandaloneMemory.sh <native-frog> <scratch>` to test
+the native runner and its four calls against a real cyclic program.
 
 ## Parity
 

@@ -1,0 +1,84 @@
+// Exercise the bytecode boundary, including malformed calls that the
+// source-level wrappers would never generate.
+import Bytecode.BytecodeModule.{BytecodeModule, FletSourceText};
+import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult};
+import Runtime.Values.{FletRuntimeError};
+import StandardLibrary.StandardFletModule.{StandardFletModule, FletMemoryHost};
+
+class Counters : FletMemoryHost {
+    var freed: Int = 0;
+    var budget: Int = 0;
+    var calls: Int = 0;
+    var pressure: Bool = true;
+    fun collect(): Int {
+        this.calls += 1;
+        this.freed += 3;
+        return this.freed;
+    }
+    fun collectFor(microseconds: Int): Int {
+        this.calls += 1;
+        this.budget = microseconds;
+        return 2;
+    }
+    fun bytes(): Int { this.calls += 1; return 12345; }
+    fun underPressure(): Bool {
+        this.calls += 1;
+        Bool flag = this.pressure;
+        this.pressure = false;
+        return flag;
+    }
+}
+
+fun machine(host: FletMemoryHost?): FletVirtualMachine {
+    var standard = StandardFletModule();
+    standard.memoryHost = host;
+    List<Int> ops = [35,2,0,35,2,35,2,35,2,58];
+    List<Int> operands = [0,0,0,1,1,2,2,3,3,0];
+    List<Int> counts = [0,0,0,1,0,0,0,0,0,0];
+    List<Int> zeros = [0,0,0,0,0,0,0,0,0,0];
+    List<Int> starts = [0,1,2,3,4,5,6,7,8,9];
+    var code = BytecodeModule([FletSourceText("0123456789","memory.flet")], [500],
+        ops, operands, counts, zeros, starts, zeros, ["freed","left","bytes","pressure"],
+        [], [], [], [], [], [], ["nativememory.collect","nativememory.collectFor",
+        "nativememory.bytes","nativememory.underPressure"], [false,false,false,false]);
+    return FletVirtualMachine(code, standard);
+}
+
+fun exercise() {
+    var first = Counters();
+    var second = Counters();
+    var a = machine(first);
+    var b = machine(second);
+    var shared = machine(null);
+    assert((a.executeWithBudget(0).error as FletRuntimeError).code == "FLET5001");
+    assert(first.calls == 0);
+    assert(a.execute().isSuccess);
+    assert(a.globals[0] == 3 && a.globals[1] == 2 && a.globals[2] == 12345 && a.globals[3] == true);
+    assert(first.budget == 500 && first.calls == 4);
+    assert(shared.execute().isSuccess);
+    assert(shared.globals[0] == 0 && shared.globals[1] == 0 && shared.globals[2] == -1 && shared.globals[3] == false);
+    assert(first.calls == 4 && second.calls == 0);
+    assert(a.execute().isSuccess && a.globals[0] == 6 && a.globals[3] == false);
+    assert(b.execute().isSuccess && b.globals[0] == 3 && b.globals[3] == true);
+    for (us in [-1,0,1,9223372036854775807]) {
+        a.stackPointer = 0;
+        a.push(us);
+        assert(a.executeNativeCall(1,1) == null && first.budget == us);
+    }
+    for (vm in [a,shared]) {
+        for (index in 0..4) {
+            vm.stackPointer = 0;
+            vm.push("bad");
+            Int count = if (index == 1) 0 else 1;
+            assert((vm.executeNativeCall(index,count) as FletRuntimeError).code == "FLET3002");
+        }
+        vm.stackPointer = 0;
+        vm.push(false);
+        assert((vm.executeNativeCall(1,1) as FletRuntimeError).code == "FLET3002");
+        assert(vm.nativeFailure == null);
+    }
+    assert(first.calls == 12 && second.calls == 4);
+    assert(StandardFletModule().resolveFunction("nativememory.free") == -2);
+}
+exercise();
+print("ok   VM memory capabilities, budgets, types, isolation and repeated runs");

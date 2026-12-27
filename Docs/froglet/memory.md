@@ -102,11 +102,30 @@ A Froglet program reads its own through `std.memory`:
 
 ```haxe
 include std.memory as memory;
-memory.collect();          // the cycles it no longer reaches, now; returns the cells freed (0 on the VM)
+memory.collect();          // collect unreachable cycles now; returns the cells freed
 memory.collectFor(500);    // for about 500 µs; returns the candidates still waiting
-memory.bytes();            // the world's bytes (natively), .NET's managed heap (VM), -1 (web)
+memory.bytes();            // bytes held in the measured domain, or -1 if unavailable
 memory.underPressure();    // true once after each crossing of the pressure mark
 ```
+
+Dropping a nullable reference with `x = null` leaves any other references
+to the same object valid. `collect()` cannot destroy a reachable value.
+Use `using` or an explicit `dispose()` to release a resource whose type
+supports that operation. Reclaimed storage can remain in the allocator.
+
+| Execution environment | `collect()` / `collectFor(us)` | `bytes()` | `underPressure()` |
+|---|---|---|---|
+| Native program | Freed cells / candidates still waiting | World bytes | Reads and clears the pending pressure event |
+| Native standalone FletVm | Same operations on the interpreter's own world | Includes the interpreter and the program | Same event for that world |
+| Embedded FletVm with the default host, including the debugger and example checker | `0` / `0` | `-1` | `false` |
+| Web | `0` / `0` | `-1` | `false` |
+| .NET VM | `0` / `0` | Managed heap | `false` |
+
+The standalone VM can use more than one cell to represent a guest object.
+Even the loader can leave candidates. Compare memory on the same backend;
+a count of freed cells is not a count of instances in the source program.
+An embedder can supply `FletMemoryHost` for a dedicated memory domain.
+The default host never forwards guest collection requests to a shared world.
 
 `std.memory` is the first part of the `Memory` namespace FROGLET_SPEC.md §2.7 plans; its final shape is a question
 for the user (QUESTIONS-froglet-memory.md).
