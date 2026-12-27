@@ -370,7 +370,17 @@ dozen counters, cheap enough for every frame. The cycles a call leaves are colle
 library that keeps much lets them wait until they are worth the walk, and never holds more for that than a quarter of
 itself and 1 MiB ([memory.md](memory.md), "The collector"), so call `scoring_memory_collect(runtime, 0)` once the
 library rests. A world configured with `gc_budget_ns` collects for at most that long and leaves the rest to the next return or to
-`scoring_memory_collect`, and one with `gc_idle_only` only when the host calls `scoring_memory_collect` (an idle moment).
+`scoring_memory_collect`. `gc_idle_only` skips this end-of-call collection. The candidate threshold can
+still trigger collection during a call. Trimming, pressure handling and destruction can also do work.
+
+The self-hosted compiler accepts `frog build --lib --gc auto` (the default) and `--gc reference`.
+The former can replace a closed graph in a straight-line integer function with its scalar values.
+It checks the argument tag and the active memory domain on each call. If allocation may fail under
+a quota or failure injection, it creates the original cells in order and keeps their links in the
+compiler's field model. Each cell has one owner on both success and failure. With no limits,
+allocations and peak bytes can decrease, including when pooling is disabled. `reference` retains
+the original graph operations. Neither option certifies the whole library. `--gc static` is
+unavailable for libraries.
 
 ## Revision 1: threads, null, elements, functions, other languages
 

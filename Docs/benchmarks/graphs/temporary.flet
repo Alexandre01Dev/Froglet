@@ -1,0 +1,21 @@
+// Each split creates two independent children. Only the score escapes.
+record Branch { low: Branch?, high: Branch? }
+
+fun expand(level: Int): Branch {
+    if (level == 0) { return Branch(low: null, high: null); }
+    Branch a = expand(level - 1);
+    Branch b = expand(level - 1);
+    return Branch(low: a, high: b);
+}
+
+fun score(branch: Branch?): Int {
+    if (branch == null) { return 2; }
+    return 3 + score(branch.low) + score(branch.high);
+}
+
+fun evaluate(level: Int): Int {
+    Branch tree = expand(level);
+    return score(tree);
+}
+
+print(evaluate(12));

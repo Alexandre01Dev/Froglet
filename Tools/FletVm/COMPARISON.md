@@ -36,6 +36,13 @@ Run `bash tests/MemoryHost.sh <native-frog> <scratch>` to check isolated
 hosts and `bash tests/StandaloneMemory.sh <native-frog> <scratch>` to test
 the native runner and its four calls against a real cyclic program.
 
+`python3 -B ../FrogCliSelfHost/tests/GraphVm.py <native-frog> <scratch> 129`
+checks graph results against independent expected values in the native executable
+and in FletVm with `FLETVM_TYPED` set to 0, 1 and 2. It also executes the same
+bytecode twice in one machine and loads modules translated from two `.fgram`
+languages. Native graph elimination happens after the bytecode stage. Matching
+results do not establish that FletVm eliminates the same allocations or cycles.
+
 ## Parity
 
 `FletVmParityTests` runs 99 Froglet corpus programs plus async/Future and `List.sort`/stdlib parity checks on both tiers against the C# reference VM (200 test cases total), comparing stdout and error codes/messages:

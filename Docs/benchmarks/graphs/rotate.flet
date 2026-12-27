@@ -1,0 +1,31 @@
+// Replace a node of a ring, then rotate the three roots. Only the integer
+// fields change from one loop header to the next.
+class Vertex {
+    var value: Int = 0;
+    var next: Vertex? = null;
+}
+
+fun rotate(turns: Int): Int {
+    var a = Vertex();
+    var b = Vertex();
+    var c = Vertex();
+    a.value = 10;
+    b.value = 20;
+    c.value = 30;
+    a.next = b;
+    b.next = c;
+    c.next = a;
+    for (i in 0..turns) {
+        var fresh = Vertex();
+        fresh.value = i;
+        fresh.next = c;
+        a.next = fresh;
+        var old = a;
+        a = fresh;
+        b = c;
+        c = old;
+    }
+    return a.value * 10000 + (a.next as Vertex).value * 100 + (b.next as Vertex).value;
+}
+
+print(rotate(0), rotate(1), rotate(2), rotate(100000));
