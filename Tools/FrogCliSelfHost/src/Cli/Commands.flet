@@ -1,5 +1,6 @@
 // Pure Froglet `frog` CLI command implementations.
 import Host.Files.{readAllText, readAllBytes, writeAllText, writeAllBytes, createFolder, listDir, environmentVariable, FileText};
+import std.memory as memory;
 import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, getFileName, getFileNameWithoutExtension, getExtension, combine, currentDirectory};
 import Host.Numbers.{tryParseInt};
 import Text.SourceText.{SourceText};
@@ -1168,6 +1169,9 @@ fun cmdBuild(args: CliArguments): Int {
     }
     List<UInt8> bcBytes = [];
     if (keepBytecode) {
+        if (mod.instructions.length >= 100000) {
+            memory.collect();
+        }
         bcBytes = writeBytecode(mod, res.host);
     }
     if (args.hasFlag("verbose")) {
