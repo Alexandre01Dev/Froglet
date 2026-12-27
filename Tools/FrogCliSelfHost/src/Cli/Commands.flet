@@ -47,7 +47,7 @@ import Cli.Weight.Page.{linkedSheets};
 import Cli.Weight.Report.{WeightReport, sizeFrom};
 import Cli.WebEmitter.{emitWebBuild, findIncludedPage, FrogletScript, frogletScripts, sitePageHtml};
 import Diagnostics.FixTable.{splitOn};
-import Cli.PageWriter.{directPrintModule, writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, partsOfModule, templatesHtml, templatesOfModule};
+import Cli.PageWriter.{directPrintModule, writeScreenPage, writePageModule, writePageRuntime, screenCss, mossSheetsOf, partsOfModule, templatesHtml, templatesOfModule, warnOfMissing};
 import Syntax.SyntaxTree.{SyntaxTree};
 import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDeclarationSyntax, CompilationUnitSyntax, ParameterSyntax, FileSelectionHeader};
 import Syntax.SyntaxToken.{SyntaxToken};
@@ -337,10 +337,10 @@ fun diagnosticFormat(args: CliArguments): String {
 
 /// The module of a page without its machine (--direct-js), or null: without the option, or where a step does not know all of
 /// it, and the build then says why. The page has bytecode and froglet-vm.js in that case.
-fun directOf(args: CliArguments, manifest: ProjectManifest?, res: FrontendResult, file: String, showsScreen: Bool): String? {
+fun directOf(args: CliArguments, manifest: ProjectManifest?, res: FrontendResult, file: String, showsScreen: Bool, asked: PageUsage): String? {
     const settings = if (manifest == null) Map<String, String>() else manifest.weight;
     if (!args.hasFlag("direct-js") || args.hasFlag("keep-all") || args.hasFlag("no-optimize") || (settings.get("optimize") ?? "on") == "off") { return null; }
-    DirectModule written = directModuleOf(res.module as BytecodeModule, res.host, showsScreen);
+    DirectModule written = directModuleOf(res.module as BytecodeModule, res.host, showsScreen, asked);
     if (written.text == null && !args.hasFlag("quiet")) { print("${getFileName(file)} keeps froglet-vm.js: ${written.reason}."); }
     return written.text;
 }
@@ -988,6 +988,7 @@ fun buildScreens(args: CliArguments, input: String, manifest: ProjectManifest? =
     // One runtime for the whole build: the union of what its screens use, written once after every module.
     PageUsage usage = PageUsage(args.hasFlag("keep-all"));
     var onMachine = 0; // the modules that need it
+    PageUsage alone = PageUsage(false); // what the others use
     for (index in 0..screens) {
         String file = files[index];
         FrontendResult res = results[index];
@@ -1003,9 +1004,9 @@ fun buildScreens(args: CliArguments, input: String, manifest: ProjectManifest? =
         if (!hasApp) {
             // A component built alone: its module, which a page of its own can load, as the C# frog writes it.
             createFolder(pageDir);
-            String? alone = directOf(args, manifest, res, file, false);
-            if (alone == null) { onMachine += 1; }
-            String? moduleFailure = writePageModule(built, res.host, name, pageDir, false, usage, runtime, alone);
+            String? direct = directOf(args, manifest, res, file, false, alone);
+            if (direct == null) { onMachine += 1; }
+            String? moduleFailure = writePageModule(built, res.host, name, pageDir, false, usage, runtime, direct);
             if (moduleFailure != null) {
                 cli.eprint("error: ${getFileName(file)}: ${moduleFailure as String}.");
                 return 1;
@@ -1023,7 +1024,7 @@ fun buildScreens(args: CliArguments, input: String, manifest: ProjectManifest? =
             }
             sheet = name + ".css";
         }
-        String? direct = directOf(args, manifest, res, file, true);
+        String? direct = directOf(args, manifest, res, file, true, alone);
         if (direct == null) { onMachine += 1; }
         String? failure = writeScreenPage(built, res.host, name, pageDir, sheet, usage, runtime, direct);
         if (failure != null) {
@@ -1041,7 +1042,7 @@ fun buildScreens(args: CliArguments, input: String, manifest: ProjectManifest? =
         String moduleDir = if (place == "") outDir else combine(outDir, place);
         createFolder(moduleDir);
         BytecodeModule built = results[index].module as BytecodeModule;
-        String? direct = directOf(args, manifest, results[index], file, true);
+        String? direct = directOf(args, manifest, results[index], file, true, alone);
         if (direct == null) { onMachine += 1; }
         String? moduleFailure = writePageModule(built, results[index].host, getFileNameWithoutExtension(file), moduleDir, true, usage, runtimeFrom(place), direct);
         if (moduleFailure != null) {
@@ -1101,12 +1102,12 @@ fun buildScreens(args: CliArguments, input: String, manifest: ProjectManifest? =
         return 0;
     }
     if (onMachine > 0) {
-        String? runtimeFailure = writePageRuntime(outDir, usage);
+        String? runtimeFailure = writePageRuntime(outDir, usage, alone);
         if (runtimeFailure != null) {
             cli.eprint("error: ${runtimeFailure as String}.");
             return 1;
         }
-    }
+    } else { warnOfMissing(alone); }
     if (!args.hasFlag("quiet")) {
         print("${if (files.length > 0) "Built the screens" else "Copied the site"} for the web: ${outDir}");
         for (line in written) { print("  ${line}"); }
@@ -1287,7 +1288,9 @@ fun cmdBuild(args: CliArguments): Int {
             const settings = if (proj == null) Map<String, String>() else proj.weight;
             if ((settings.get("optimize") ?? "on") != "off") { direct = directPrintModule(mod, res.host); }
         }
-        if (direct == null) { direct = directOf(args, proj, res, target.entryPath, false); }
+        PageUsage asked = PageUsage(false);
+        if (direct == null) { direct = directOf(args, proj, res, target.entryPath, false, asked); }
+        if (direct != null) { warnOfMissing(asked); }
         String? webFailure = emitWebBuild(mod, res.host, baseName, outDir, page, args.hasFlag("keep-all"), direct);
         if (webFailure != null) {
             cli.eprint("error: web build failed: ${webFailure as String}.");

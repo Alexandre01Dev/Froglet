@@ -350,13 +350,20 @@ export class Writer {
         return e;
     }
 
-    fun floatOf(e: Ex, t: String?): Ex {
+    /// What a Float or an Int says as a number; `d`: its place under the top of the stack.
+    fun floatOf(e: Ex, t: String?, d: Int): Ex {
         if (e.isLit("float")) {
             Ex n = other(e.o);
             if (!e.o.contains(".") && !e.o.contains("e") && !e.o.contains("I")) { n.what = "int"; }
             return n;
         }
-        return if (base(t) == "Float") suffix(2, e, ".f") else e;
+        return if (base(t) == "Float") suffix(2, e, ".f") else this.number(e, d);
+    }
+
+    /// An Int as a number to calculate with: one that may be big may be a BigInt.
+    fun number(e: Ex, d: Int): Ex {
+        if (e.isLit("big")) { return other(e.t.substring(0, e.t.length - 1)); }
+        return if (e.isLit("int") || this.flow.sizeOf(this.setAt(d)) < 2) e else call("Number", [e], e.c);
     }
 
     // ---- Checks and tests
@@ -383,7 +390,7 @@ export class Writer {
         if (want == "Float" && e.isLit("int")) { return this.floatText(e.t); }
         if (want == "Float" && have == "Int") {
             this.used["$F"] = true;
-            return code(19, 0, ["new $F(", ")"], [e], [2]);
+            return code(19, 0, ["new $F(", ")"], [this.number(e, 0)], [2]);
         }
         if (have == want + "?") { return this.say("_kn", [e, litText(want)]); }
         this.asked[want] = true;
@@ -508,7 +515,7 @@ export class Writer {
         if (isNumeric(tl) && isNumeric(tr) && o != "/" && o != "%" && (tl == "Float" || l.k == "lit") && (tr == "Float" || r.k == "lit")) {
             this.used["$F"] = true;
             Int p = if (o == "*") 13 else 12;
-            return code(19, 0, ["new $F(", o, ")"], [this.floatOf(l, tl), this.floatOf(r, tr)], [p, p + 1]);
+            return code(19, 0, ["new $F(", o, ")"], [this.floatOf(l, tl, 1), this.floatOf(r, tr, 0)], [p, p + 1]);
         }
         return this.say("$xa", [litText(o), l, r]);
     }
@@ -517,7 +524,7 @@ export class Writer {
         if (t == "Int") { return this.run("$n", [e], e.c); }
         if (t != "Float") { return this.say("_ne", [e]); }
         this.used["$F"] = true;
-        return code(19, 0, ["new $F(-", ")"], [this.floatOf(e, t)], [15]);
+        return code(19, 0, ["new $F(-", ")"], [this.floatOf(e, t, 0)], [15]);
     }
 
     /// Whether `===` answers as the machine does for a value of a type.
@@ -544,7 +551,7 @@ export class Writer {
 
     fun order(o: String, l: Ex, r: Ex, tl: String?, tr: String?): Ex {
         if ((tl == "Int" && tr == "Int") || (tl == "String" && tr == "String")) { return two(o, l, r); }
-        if (isNumeric(tl) && isNumeric(tr)) { return two(o, this.floatOf(l, tl), this.floatOf(r, tr)); }
+        if (isNumeric(tl) && isNumeric(tr)) { return two(o, this.floatOf(l, tl, 1), this.floatOf(r, tr, 0)); }
         return two(o, this.say("$cmp", [l, r]), litInt(0));
     }
 
@@ -849,7 +856,7 @@ export class Writer {
         for (k in 0..args.length) {
             Ex a = args[k];
             Bool text = ts[k] == "String" || a.k == "lit";
-            Ex s = if (ts[k] == "String") this.cutText(a, args.length - 1 - k) else if (a.k == "lit") litText(a.t) else a;
+            Ex s = if (ts[k] == "String") this.cutText(a, args.length - 1 - k) else if (a.k == "lit") litText(if (a.what == "big") a.t.substring(0, a.t.length - 1) else a.t) else a;
             all = if (all == null) (if (text) s else plus(litText(""), s)) else plus(plus(all, litText(" ")), s);
         }
         Ex e = call("console.log", [if (all == null) nil() else all]);
@@ -861,7 +868,7 @@ export class Writer {
             String? t = ts[0];
             if (t == "String") { return this.cutText(args[0], 0); }
             if (t == "Int" || t == "Bool") { return plus(litText(""), args[0]); }
-            return if (t == "Float") this.run("$fs", [this.floatOf(args[0], t)], args[0].c) else this.run("$Sh", args, larger(2, args[0].c));
+            return if (t == "Float") this.run("$fs", [this.floatOf(args[0], t, 0)], args[0].c) else this.run("$Sh", args, larger(2, args[0].c));
         }
         if (id == "std.dom.document") { return code(20, 0, ["document"], [], []); }
         if (id == "std.print") { return this.print(args, ts, dropped); }
@@ -1085,7 +1092,7 @@ export class Writer {
     fun error(c: Ex, m: Ex): Ex { return this.run("$er", [c, m], 2); }
 
     fun newMap(l: List<Ex>): Ex {
-        if (l.length == 0) { return code(19, 1, ["new Map"], [], []); }
+        if (l.length == 0) { return code(17, 1, ["new Map"], [], []); } // looser than a member
         var plain = true;
         for (i in 0..l.length) { if (i % 2 == 0 && !(l[i].k == "lit" && ["null", "bool", "int", "string"].contains(l[i].what))) { plain = false; } }
         return this.run(if (plain) "_ms" else "_mm", l, 1);

@@ -26,7 +26,10 @@ export function inline(P, written, { X, exported, errors }) {
         };
         for (const F of written) { F.simple = simple(F); F.simpleEnd = F.body[0]?.s; F.weight = F.simple ? weigh(F.simple) : 0; F.many = F.calls; F.n = F.simple ? count(F) : null; }
         const changed = new Set();
+        // What a function was made of may name one that has just gone into it: it is looked at again before anyone copies it.
+        const change = (G) => { some++; changed.add(G); if (G.simple) { G.simple = simple(G); G.simpleEnd = G.body[0]?.s; if (G.simple) { G.weight = weigh(G.simple); G.n = count(G); } } };
         for (const G of every) {
+            if (G.gone) continue; // its statements are another's by now
             // Expressions: from the inside out. Taking a function in never changes how often G sets a variable: counted once.
             let sets = null;
             const go = (o, k) => {
@@ -45,9 +48,9 @@ export function inline(P, written, { X, exported, errors }) {
                     if (a.k === "lit" || (a.k === "var" && !a.v.shared && !a.v.global && !a.v.fresh && steadyIn(G, a.v, (sets ??= count(G))))) { swap(box, "x", v, a); continue; }
                     if (reads[p] !== 1 || put(box, "x", v, a) !== "done") return;
                 }
-                o[k] = F.simpleEnd === "do" ? { k: "seq", a: [box.x, NIL], c: 3 } : box.x; F.calls--; some++; changed.add(G);
+                o[k] = F.simpleEnd === "do" ? { k: "seq", a: [box.x, NIL], c: 3 } : box.x; F.calls--;
                 // What the copy calls is called once more.
-                const more = (x) => { if (x.k === "call" && x.to) x.to.calls++; if (x.k === "lit" && x.v && typeof x.v === "object" && x.v.function !== undefined) P.funcs[x.v.function].asValue++; for (const [q, i] of under(x)) more(q[i]); }; more(F.simple);
+                const more = (x) => { if (x.k === "call" && x.to) x.to.calls++; if (x.k === "lit" && x.v && typeof x.v === "object" && x.v.function !== undefined) P.funcs[x.v.function].asValue++; for (const [q, i] of under(x)) more(q[i]); }; more(F.simple); change(G);
             };
             const all = (l) => { for (const x of l) { for (const [o, k] of heads(x)) go(o, k); lists(x).forEach(all); } };
             all(G.body);
@@ -68,7 +71,7 @@ export function inline(P, written, { X, exported, errors }) {
                     const moved = (y) => { if (y.k === "fn") y.F.parent = G; }; each(body, (o, k) => moved(o[k])); each([{ s: "do", e: value }], (o, k) => moved(o[k]));
                     const last = to ? { s: x.s, e: { ...to, e: value } } : { s: x.s, e: value, ...(x.s === "ret" && G.void ? { top: true } : {}) };
                     l.splice(i, 1, ...args, ...body, ...(x.s === "do" && !to && value.c < 3 ? [] : [last]));
-                    F.calls = 0; F.gone = true; some++; changed.add(G); i--;
+                    F.calls = 0; F.gone = true; change(G); i--;
                 }
             };
             splice(G.body, G === P.top ? false : false);

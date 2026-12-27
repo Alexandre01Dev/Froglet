@@ -166,7 +166,9 @@ const take = async (step) => {
     else if (step.dump) out.push("dump:", ...dump());
     else if (step.exports) out.push(`it gives: ${Object.keys(module ?? {}).sort().join(" ")}`);
     else if (step.call) {
-        const tell = (name, make) => { try { const v = make(), more = []; out.push(`${name}: ${told(v, more)}`); return more; } catch (error) { out.push(`${name}: ${error?.code ?? error?.name ?? error}`); return []; } };
+        // An error of the machine, one that the program threw, as itself or as an object of its class.
+        const which = (error) => error?.code ?? (error?.v?.e === 1 ? error.v.c : error?.v?.c?.n) ?? error?.t?.split(":")[0] ?? error?.name ?? error;
+        const tell = (name, make) => { try { const v = make(), more = []; out.push(`${name}: ${told(v, more)}`); return more; } catch (error) { out.push(`${name}: ${which(error)}`); return []; } };
         for (const f of tell(step.call, () => module.call(step.call, ...(step.with ?? [])))) for (let k = 0; k < 2; k++) tell(`${step.call} gave`, () => f(...Array(f.length).fill(3)));
     }
     await advance(0); // what the step changed is shown by a timer of 0 ms

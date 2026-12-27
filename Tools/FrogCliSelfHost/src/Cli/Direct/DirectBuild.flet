@@ -13,7 +13,8 @@ export class DirectModule {
     var reason: String = "";        // why there is none
 }
 
-export fun directModuleOf(mod: BytecodeModule, host: FletHost, showsScreen: Bool): DirectModule {
+/// `asked` gets the functions of the library that the module calls, for the build to say those a page does not have.
+export fun directModuleOf(mod: BytecodeModule, host: FletHost, showsScreen: Bool, asked: PageUsage): DirectModule {
     DirectModule out = DirectModule();
     List<PageExport> exports = [];
     if (!showsScreen) {
@@ -23,7 +24,7 @@ export fun directModuleOf(mod: BytecodeModule, host: FletHost, showsScreen: Bool
         }
     }
     // Nothing is written yet: whatever a step meets that it does not know leaves the page as it would be without the option.
-    try { out.text = writeDirectPage(moduleJson(mod, host, showsScreen, PageUsage(false)), pageRuntimeScript(), templatesOfModule(mod), exports); }
-    catch (error: Error) { out.reason = if (error.code == "DIRECT") error.message else error.code + ": " + error.message; }
+    try { out.text = writeDirectPage(moduleJson(mod, host, showsScreen, asked), pageRuntimeScript(), templatesOfModule(mod), exports); }
+    catch (error: Error) { out.reason = if (error.code == "DIRECT") error.message else "a step of its JavaScript failed (${error.code} ${error.message})"; }
     return out;
 }

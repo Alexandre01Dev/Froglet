@@ -86,7 +86,9 @@ export function emit(P, R, { exported = [], texts = 20 } = {}) {
     const globals = []; const global = (i) => (globals[i] ??= { global: true, slot: i, shared: true, of: null });
     const plainEnum = (t) => ENUM.has(t) && M.enums[ENUM.get(t)][2].every((n) => n === 0);
     const kept = (t) => { t = base(t); if (["String", "Bool", "Null", "Element", "Text", "Document", "Window", "DocumentFragment", "Event"].includes(t) || t.startsWith("fun(") || plainEnum(t)) return true; const c = below(t); return c.length > 0 && c.every((i) => !M.classes[i][4] && M.classes[i][3].equals === undefined); };
-    const float = (e, t) => (e.k === "lit" && e.F !== undefined ? { k: "lit", t: String(e.F), v: e.F, c: 0 } : base(t) === "Float" ? js(18, 2, [e, 18], ".f") : e);
+    // An Int as a number to calculate with: one that may be big may be a BigInt. `d`: its place under the top of the stack.
+    const number = (e, d) => (e.k === "lit" ? (typeof e.v === "bigint" ? { k: "lit", t: String(e.v), v: Number(e.v), c: 0 } : e) : flow && flow.sizeOf(setAt(d)) < 2 ? e : call("Number", [e], e.c));
+    const float = (e, t, d) => (e.k === "lit" && e.F !== undefined ? { k: "lit", t: String(e.F), v: e.F, c: 0 } : base(t) === "Float" ? js(18, 2, [e, 18], ".f") : number(e, d));
     const maybeStruct = (t) => { if (!structs) return false; if (t === null || t === undefined) return true; const b = base(t), c = below(b); return b === "Any" || c.some((i) => M.classes[i][4]); };
     // A key that is itself in the Map: a Float, a record or an object is looked up by what it holds.
     const plainKey = (t) => ["String", "Int", "Bool", "Null"].includes(base(t ?? ""));
@@ -173,7 +175,7 @@ export function emit(P, R, { exported = [], texts = 20 } = {}) {
         check(e, want, have) {
             if (want === "Any" || fits(have, want)) return e;
             if (want === "Float" && e.k === "lit" && typeof e.v === "number") { used.add("$F"); return { k: "lit", t: `new $F(${e.t})`, v: { F: String(e.v) }, F: e.v, c: 0, p: 19 }; }
-            if (want === "Float" && have === "Int") { used.add("$F"); return js(19, 0, "new $F(", [e, 2], ")"); }
+            if (want === "Float" && have === "Int") { used.add("$F"); return js(19, 0, "new $F(", [number(e, 0), 2], ")"); }
             if (have === want + "?") return fc("_kn", [e, lit(want)]);
             asked.add(want);
             const one = { String: "_kS", Int: "_kI", Bool: "_kB", Float: "_kF" }[want];
@@ -209,10 +211,10 @@ export function emit(P, R, { exported = [], texts = 20 } = {}) {
                 }
             }
             if (tl === "Int" && tr === "Int") { if (l.k === "lit" && r.k === "lit" && typeof l.v === "number" && typeof r.v === "number" && "+-*".includes(o)) { const v = o === "+" ? l.v + r.v : o === "-" ? l.v - r.v : l.v * r.v; if (Number.isSafeInteger(v)) return lit(v); } return fc({ "+": "$a", "-": "$s", "*": "$m", "/": "$d", "%": "$r" }[o], [l, r], "+-*".includes(o) ? 0 : 3); }
-            if (NUMBER.has(tl) && NUMBER.has(tr) && o !== "/" && o !== "%" && (tl === "Float" || l.k === "lit") && (tr === "Float" || r.k === "lit")) { used.add("$F"); const p = o === "*" ? 13 : 12; return js(19, 0, "new $F(", [float(l, tl), p], o, [float(r, tr), p + 1], ")"); }
+            if (NUMBER.has(tl) && NUMBER.has(tr) && o !== "/" && o !== "%" && (tl === "Float" || l.k === "lit") && (tr === "Float" || r.k === "lit")) { used.add("$F"); const p = o === "*" ? 13 : 12; return js(19, 0, "new $F(", [float(l, tl, 1), p], o, [float(r, tr, 0), p + 1], ")"); }
             return fc("$xa", [lit(o), l, r]);
         },
-        negate: (e, t) => (t === "Int" ? fc("$n", [e], e.c) : t === "Float" ? (used.add("$F"), js(19, 0, "new $F(-", [float(e, t), 15], ")")) : fc("_ne", [e])),
+        negate: (e, t) => (t === "Int" ? fc("$n", [e], e.c) : t === "Float" ? (used.add("$F"), js(19, 0, "new $F(-", [float(e, t, 0), 15], ")")) : fc("_ne", [e])),
         equal(l, r, tl, tr) {
             if (l === NIL || (l.k === "lit" && l.v === null)) [l, r] = [r, l];
             if (r.k === "lit" && r.v === null) return bin("==", l, NIL);
@@ -221,7 +223,7 @@ export function emit(P, R, { exported = [], texts = 20 } = {}) {
         },
         order(o, l, r, tl, tr) {
             if ((tl === "Int" && tr === "Int") || (tl === "String" && tr === "String")) return bin(o, l, r);
-            if (NUMBER.has(tl) && NUMBER.has(tr)) return bin(o, float(l, tl), float(r, tr));
+            if (NUMBER.has(tl) && NUMBER.has(tr)) return bin(o, float(l, tl, 1), float(r, tr, 0));
             return bin(o, fc("$cmp", [l, r]), lit(0));
         },
         callFunction(i, args, ts, dropped) { funcUsed.add(i); const F = P.funcs[i], e = call(name(`f${i}`), args); e.to = F;
@@ -286,7 +288,7 @@ export function emit(P, R, { exported = [], texts = 20 } = {}) {
             return fc(anyOf(n, 0, true), [e]);
         },
         native(id, args, ts, dropped) {
-            if (id === "std.str" && args.length === 1) { const t = ts[0]; if (t === "String") return cutText(args[0]); if (t === "Int" || t === "Bool") return { ...bin("+", lit(""), args[0]), text: true }; if (t === "Float") return fc("$fs", [float(args[0], t)], args[0].c); return fc("$Sh", args, Math.max(2, args[0].c)); }
+            if (id === "std.str" && args.length === 1) { const t = ts[0]; if (t === "String") return cutText(args[0]); if (t === "Int" || t === "Bool") return { ...bin("+", lit(""), args[0]), text: true }; if (t === "Float") return fc("$fs", [float(args[0], t, 0)], args[0].c); return fc("$Sh", args, Math.max(2, args[0].c)); }
             if (id === "std.dom.document") return { k: "js", p: 20, c: 0, t: ["document"] };
             if (id === "std.print" && args.length > 1 && ts.every((t) => ["String", "Int", "Bool"].includes(t))) {
                 const e = call("console.log", [args.reduce((l, a, k) => { const s = ts[k] === "String" ? cutText(a, args.length - 1 - k) : a.k === "lit" ? lit(String(a.v)) : a; return l === null ? (ts[k] === "String" || a.k === "lit" ? s : { ...bin("+", lit(""), s), text: true }) : { ...bin("+", { ...bin("+", l, lit(" ")), text: true }, s), text: true }; }, null)]);
@@ -376,7 +378,7 @@ export function emit(P, R, { exported = [], texts = 20 } = {}) {
         future: () => (used.add("$W"), call("new $W", [])),
         object(i) { classUsed.add(i); used.add("$O"); return call("new $O", [{ k: "lit", t: name(`c${i}`), c: 0 }]); },
         error: (c, m) => fc("$er", [c, m], 2),
-        map(l) { if (!l.length) return { k: "js", p: 19, c: 1, t: ["new Map"] }; const plain = l.every((e, i) => i % 2 || (e.k === "lit" && (typeof e.v !== "object" || e.v === null))); return fc(plain ? "_ms" : "_mm", l, 1); },
+        map(l) { if (!l.length) return { k: "js", p: 17, c: 1, t: ["new Map"] }; const plain = l.every((e, i) => i % 2 || (e.k === "lit" && (typeof e.v !== "object" || e.v === null))); return fc(plain ? "_ms" : "_mm", l, 1); },
         index(c, i, tc, ti) { const b = base(tc), here = X.at[0].code[X.at[1]];
             if (here.sure && here.o === "GetIndex" && on("sure")) { if (/^List(<|$)/.test(b)) return here.last ? js(18, 2, [c, 18], ".at(-1)") : js(18, 2, [c, 18], "[", [i, 1], "]"); if (/^Map(<|$)/.test(b) && plainKey(ti)) return js(18, 2, [c, 18], ".get(", [i, 2], ")"); } return fc(/^List(<|$)/.test(b) ? "_lg" : /^Map(<|$)/.test(b) ? (plainKey(ti) ? (base(ti) === "String" ? "_mt" : "_mi") : "$my") : b === "String" ? "_gs" : "_gi", [c, i]); },
         setIndex(c, i, v, tc, ti, of, kept) { const b = base(tc);
@@ -437,7 +439,9 @@ export function emit(P, R, { exported = [], texts = 20 } = {}) {
         if (ends.length && p < f.params && ends.every((i) => c[i - 1]?.o === "LoadLocal" && c[i - 1].a === p && !target.has(i) && (f.rt === undefined || f.rt < 0 || !flow.canFail(f.sets[i].s.at(-1), types[f.rt]))) && !c.some((x) => (x.o === "StoreLocal" || x.o === "CreateLocalReference") && x.a === p) && !written1.has(`${f.index}:${p}`)) f.same = p;
     }
     // One whose result is always the same, or that nobody reads: its calls stand beside that value.
-    for (const f of P.funcs) { if (!flow) f.always = f.void ? { v: null } : null; f.quiet = on("quiet") && !exported.includes(f.name) && f.index !== M.app && (f.void || f.unused || f.same !== undefined || (!!f.always && !loose.has(f.index))); if (exported.includes(f.name) || !f.quiet) f.void = false; }
+    // A function that something not followed may get, as JavaScript does from one of the module's, says null like any other.
+    const given = new Set(flow ? flow.givenAway() : []);
+    for (const f of P.funcs) { if (!flow) f.always = f.void ? { v: null } : null; f.quiet = on("quiet") && !exported.includes(f.name) && f.index !== M.app && !given.has(f.index) && (f.void || f.unused || f.same !== undefined || (!!f.always && !loose.has(f.index))); if (exported.includes(f.name) || !f.quiet) f.void = false; }
     // ---- The functions something reaches, from the top.
     prepare(P.top);
     for (const i of [M.app, M.start, ...(M.errors ?? []), ...exported.map((n) => P.funcs.findIndex((f) => f.name === n))]) if (i >= 0) funcUsed.add(i);
@@ -564,7 +568,7 @@ export function emit(P, R, { exported = [], texts = 20 } = {}) {
     const leaves = (l) => l.some((x) => x.s === "ret" || lists(x).some(leaves)), inside = leaves(P.top.body), topText = inside ? `(()=>{${tidy(block(P.top.body, null))}})();` : block(P.top.body, null);
 
     // ---- The runtime by use, and everything's name.
-    const classText = [...classUsed].map((i) => { const c = M.classes[i], ms = Object.entries(c[3]).filter(([n]) => dynamic.has(n) || ["equals", "hashCode", "toString"].includes(n)); const fields = c[2].map((d) => (d[2] === 1 ? "[]" : d[2] === 2 ? "new Map" : d[2] > 2 ? (used.add("$qz"), `$qz(${d[2] - 3})`) : d[1] === null || typeof d[1] !== "object" ? (typeof d[1] === "string" ? quote(d[1]) : String(d[1])) : d[1].F !== undefined ? (used.add("$F"), `new $F(${Number(d[1].F)})`) : d[1].I !== undefined ? `${d[1].I}n` : (used.add("$Y"), `new $Y(${d[1].L},${quote(d[1].U)})`))); return [`c${i}`, `{n:${quote(c[0])},a:${JSON.stringify(c[1])}${anyMember ? `,fn:${JSON.stringify(c[2].map((d) => d[0]))}` : ",fn:[]"},s:${c[4]},m:{__proto__:null${ms.length ? "," : ""}${ms.map(([n, f]) => `${/^[A-Za-z_$][\w$]*$/.test(n) ? n : quote(n)}:${name(`f${f}`)}`).join(",")}},f:()=>[${fields.join(",")}]}`]; });
+    const classText = [...classUsed].map((i) => { const c = M.classes[i], ms = Object.entries(c[3]).filter(([n]) => dynamic.has(n) || ["equals", "hashCode", "toString"].includes(n)); const fields = c[2].map((d) => (d[2] === 1 ? "[]" : d[2] === 2 ? "new Map" : d[2] > 2 ? (used.add("$qz"), `$qz(${d[2] - 3})`) : d[1] === null || typeof d[1] !== "object" ? (typeof d[1] === "string" ? quote(d[1]) : String(d[1])) : d[1].F !== undefined ? (used.add("$F"), `new $F(${Number(d[1].F)})`) : d[1].I !== undefined ? `${d[1].I}n` : (used.add("$Y"), `new $Y(${d[1].L},${quote(d[1].U)})`))); return [`c${i}`, `{n:${quote(c[0])},a:${JSON.stringify(c[1])}${anyMember || c[0] === "Error" || c[1].includes("Error") ? `,fn:${JSON.stringify(c[2].map((d) => d[0]))}` : ",fn:[]"},s:${c[4]},m:{__proto__:null${ms.length ? "," : ""}${ms.map(([n, f]) => `${/^[A-Za-z_$][\w$]*$/.test(n) ? n : quote(n)}:${name(`f${f}`)}`).join(",")}},f:()=>[${fields.join(",")}]}`]; });
     used.add("_fail"); if (!M.classes.some((c) => c[1].includes("Error") || c[0] === "Error")) own.set("_fail", { name: "_fail", text: 'x=>{console.error("froglet: "+$msg($te(x)));throw x}', kind: "const" });
     if (plainErrors) own.set("_fail", { name: "_fail", text: 'x=>{let m=x&&x.message||x,c=x&&x.code;console.error("froglet: "+(x&&x.t||(x instanceof RangeError&&/call stack/.test(m)?"FLET2027: The page ran out of room for calls: a function calls itself too deep.":typeof c=="string"?(String(x.message).startsWith(c+": ")?"":c+": ")+x.message:"FLET3000: "+m)));throw x}', kind: "const" });
     // Those that runtime.error asked for are told of the error that ends the program, until one fails itself.

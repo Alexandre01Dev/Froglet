@@ -8,7 +8,7 @@
 // cannot be followed (a native that keeps it, a member of an unknown value) may be changed there: from then on its inside is
 // not known. So `List<Int> a` whose alias takes a String is a list of Int and String here, whatever its type says.
 import { JUMPS } from "./ir.mjs";
-import { bare, COLLECTIONS, DOM, MEMBERS, nullable, passes, setAbove } from "./types.mjs";
+import { bare, COLLECTIONS, DOM, MEMBERS, nullable, optionalOf, setAbove, unknownTo } from "./types.mjs";
 
 const all = (P) => [P.top, ...P.funcs];
 const ends = new Set(["Return", "Throw", "Halt"]);
@@ -120,6 +120,7 @@ export function flow(P, { exported = [], templates = new Map() } = {}) {
         if (byType.has(t)) return byType.get(t);
         let v = TOP;
         if (nullable(t) && t !== "Any?") { const x = ofType(t.slice(0, -1)); v = x.top ? TOP : join(x, NULL); }
+        else if (optionalOf(t)) { const x = ofType(optionalOf(t)); v = x.top ? TOP : join(x, NULL); }
         else if (t === "Bool") v = BOOL; else if (t === "Int" || t === "String" || t === "Float") v = one(t);
         else if (t === "Void" || t === "Null") v = NULL;
         else if (/^List(<|$)/.test(t)) v = one("L*"); else if (/^Map(<|$)/.test(t)) v = one("M*"); else if (t.startsWith("fun(") || t === "Function") v = one("F*"); else if (/^Future(<|$)/.test(t)) v = one("W");
@@ -158,17 +159,47 @@ export function flow(P, { exported = [], templates = new Map() } = {}) {
     // The two types of a Result<T, E>.
     const two = (t) => { let d = 0; for (let i = 7; i < t.length; i++) { const c = t[i]; if (c === "<" || c === "(") d++; else if (c === ">" || c === ")") d--; else if (c === "," && d === 0) return [t.slice(7, i), t.slice(i + 1, -1).trim()]; } return ["Any?", "Any?"]; };
     const isResult = (a, b) => a.k === "N" && M.enums[a.x][0] === "Result" && /^Result(<|$)/.test(b);
+    /** Whether a value passes the test of a type, as the machine's `$is` tells it, in the same order: 2 as it is, 1 where it depends on
+     *  the value or where the check gives another one (an Int that becomes a Float), 0 never. */
+    const known = unknownTo(M), kind = (t, name) => t === name || t.startsWith(name + "<");
+    const passing = (a, t) => {
+        const nothing = a.k === "Null", yes = (is, some = false) => (is ? 2 : some ? 1 : 0);
+        if (t.startsWith("fun(") || (t[0] === "(" && !t.endsWith("?")) || (t === "Function" && !known.names.has(t))) return yes(a.k === "F" || a.k === "F*");
+        if (t.endsWith("?")) return nothing ? 2 : passing(a, t.slice(0, -1));
+        if (optionalOf(t)) return nothing ? 2 : passing(a, optionalOf(t));
+        if (t === "Any") return nothing ? 1 : 2; // null passes a check of Any, and is none of `is Any`
+        if (t === "Null" || t === "Void") return yes(nothing);
+        if (a.k === "R") return yes(t.startsWith(M.records[a.x][3] + "\x1e"));
+        if (a.k === "O") return yes(M.classes[a.x][0] === t || M.classes[a.x][1].includes(t));
+        if (a.k === "Q" || a.k === "Q*") return yes(kind(t, nameOf(a)));
+        if (a.k === "W") return yes(kind(t, "Future"));
+        if (a.k === "Y") return yes(false, t === "Length" || t === "LengthUnit");
+        if (a.k === "N") return yes(!isResult(a, t) && M.enums[a.x][0] === t, isResult(a, t));
+        if (a.k === "H") { const x = bareHost(a.x); return yes(x === t || (t === "Node" && ["Element", "Text", "Document", "DocumentFragment"].includes(x) && !CLASS.has("Node")) || (!HOST.has(t) && known(t)), HOST.has(x) && HOST.has(t) && (x === "Json") === (t === "Json")); }
+        if (known(t)) return 2;
+        if (a.k === "Int") return yes(t === "Int" || t === "Int64", /^(U?Int|Float)/.test(t) || t === "Byte" || t === "Number");
+        if (a.k === "Float") return yes(["Float", "Float64", "Number", "Duration", "Angle"].includes(t), t === "Float32");
+        if (a.k === "String" || a.k === "S") return yes(t === "String", t === "Style" || t === "__ui.Style");
+        if (a.k === "Bool" || a.k === "Error") return yes(a.k === t);
+        if (a.k === "L" || a.k === "L*") return yes(kind(t, "List") || kind(t, "ReadList"));
+        if (a.k === "M" || a.k === "M*") return yes(kind(t, "Map") || kind(t, "ReadMap"));
+        return nothing ? 0 : 1;
+    };
+    /** What of `v` passes the test of `t`, the values as they are. */
+    const those = (v, t) => {
+        if (v === undefined || t === "Any?") return v;
+        if (v.top) return /^Float|^Number$/.test(t) ? join(ofType(t), INT) : ofType(t);
+        const b = optionalOf(bare(t)) || bare(t), out = make(v.ids.filter((i) => passing(atoms[i], t) > 0));
+        return v.ids.some((i) => atoms[i].k === "H" && atoms[i].x === "Node") && HOST.has(b) && b !== "Node" ? join(only(out, (a) => a.k !== "H"), one("H", b)) : out;
+    };
     /** What of `v` passes the check of `t`: an Int becomes a Float there. */
     const narrow = (v, t) => {
         if (v === undefined || t === "Any?") return v;
         if (v.top) return ofType(t);
-        const b = bare(t);
-        let out = make(v.ids.filter((i) => (atoms[i].k === "Null" ? nullable(t) || t === "Void" || t === "Null" : passes(nameOf(atoms[i]), b) || isResult(atoms[i], b) || (atoms[i].k === "R" && b[0] === "\x1f" && b.startsWith(M.records[atoms[i].x][3] + "\x1e")) || (atoms[i].k === "H" && b === "Node") || (atoms[i].k === "H" && atoms[i].x === "Node" && HOST.has(b)))));
-        if (/^Float/.test(b) && has(v, "Int")) out = join(only(out, (a) => a.k !== "Int"), FLOAT);
-        if (v.ids.some((i) => atoms[i].k === "H" && atoms[i].x === "Node") && HOST.has(b) && b !== "Node") out = join(only(out, (a) => a.k !== "H"), one("H", b));
-        return out;
+        const out = those(v, t);
+        return /^Float/.test(t) && has(v, "Int") ? join(only(out, (a) => a.k !== "Int"), FLOAT) : out;
     };
-    const canFail = (v, t) => v && (v.top ? t !== "Any?" : v.ids.some((i) => { const a = atoms[i]; if (a.k === "Null") return !(nullable(t) || t === "Void" || t === "Null"); if (/^Float/.test(t) && a.k === "Int") return true; if (isResult(a, bare(t))) return two(bare(t)).some((u, k) => canFail(facts.get(`n${a.x}.${k}.0`), u)); if (a.k === "R" && t[0] === "\x1f") return !t.startsWith(M.records[a.x][3] + "\x1e"); return !passes(nameOf(a), bare(t)); }));
+    const canFail = (v, t) => v && (v.top ? t !== "Any?" : v.ids.some((i) => { const a = atoms[i]; return isResult(a, bare(t)) ? two(bare(t)).some((u, k) => canFail(facts.get(`n${a.x}.${k}.0`), u)) : passing(a, t) < 2; }));
 
     // ---- Where captured variables live, and what fields start with.
     const origin = (f, up) => { for (let g = f, u = up; g?.parent; ) { const [kind, slot] = g.caps[u]; if (kind === 0) return `${g.parent.index}:${slot}`; if (kind !== 1) return `g${slot}`; g = g.parent; u = slot; } return null; };
@@ -345,7 +376,8 @@ export function flow(P, { exported = [], templates = new Map() } = {}) {
                 case "CreateIndexReference": { const k = s.pop(), r = s.pop(); push({ ref: true, on: r, get: () => valueIn(r), set: (v) => storeIn(r, k, v) }); break; }
                 case "LoadReference": { const r = s.pop(); push(r?.ref ? ofRef(r) : TOP); break; }
                 case "StoreReference": case "StoreReferenceDiscard": { const v = flat(s.pop()), r = s.pop(); if (r?.ref) toRef(r, v); else escape(v); if (x.o === "StoreReference") push(v); break; }
-                case "CheckType": case "CastType": push(narrow(s.pop(), K[x.a])); break;
+                case "CheckType": push(narrow(s.pop(), K[x.a])); break;
+                case "CastType": push(those(s.pop(), K[x.a])); break;
                 case "TypeIs": case "IsEnumVariant": pop(); push(BOOL); break;
                 case "Not": { const t = truth(s.pop()); push(flag(t === undefined ? t : !t)); break; }
                 case "ToBoolean": push(flag(truth(s.pop()))); break;
@@ -412,7 +444,7 @@ export function flow(P, { exported = [], templates = new Map() } = {}) {
             if (target.has(i) || target.has(i - 1)) return st;
             const q = c[i - 1]; let from, f2;
             if ((q?.o === "Equal" || q?.o === "NotEqual") && c[i - 2]?.o === "LoadConstant" && K[c[i - 2].a] === null && !target.has(i - 2)) { from = c[i - 3]; f2 = (v) => (!v || v.top || v.ref ? v : only(v, (a) => (a.k === "Null") === ((q.o === "Equal") === holds))); }
-            else if (q?.o === "TypeIs" && holds) { from = c[i - 2]; f2 = (v) => (!v || v.ref ? v : narrow(v, K[q.a])); }
+            else if (q?.o === "TypeIs" && holds) { from = c[i - 2]; f2 = (v) => (!v || v.ref ? v : those(v, K[q.a])); }
             if (!from) return st;
             const out = { l: st.l, s: st.s, t: st.t };
             if (from.o === "LoadLocal" && !cell.has(from.a)) { out.l = st.l.slice(); out.l[from.a] = f2(st.l[from.a]); }
@@ -445,7 +477,7 @@ export function flow(P, { exported = [], templates = new Map() } = {}) {
         f.void = same !== null && same.v === null; f.always = same; f.unused = !used.has(f.index);
         f.code.forEach((x, i) => { if (x.o === "JumpIfFalse" && f.sets[i]) x.known = truth(f.sets[i].s[f.sets[i].s.length - 1]); });
     }
-    P.flow = { gone, origin, least: (site) => least.get(site) ?? 0,
+    P.flow = { gone, givenAway: () => [...gone].filter((i) => atoms[i].k === "F").map((i) => atoms[i].x), origin, least: (site) => least.get(site) ?? 0,
         /** Whether a place other than `but` may hold one of these values. */ held: (v, but) => [...facts].some(([p, w]) => p !== but && (w.top ? v.ids.some((i) => gone.has(i)) : w.ids.some((i) => v.ids.includes(i)))),
         /** Whether these are elements that hold no script or the like and are none, or texts. */ own: (v) => !!v && !v.top && !v.ref && v.ids.length > 0 && v.ids.every((i) => atoms[i].k === "H" && (atoms[i].x.includes("!") || atoms[i].x === "Text")),
         /** Whether nothing is ever put in the collections a value may be. */ empty: (v) => !!v && !v.top && !v.ref && v.ids.length > 0 && v.ids.every((i) => { const a = atoms[i], e = a.k === "L" ? facts.get(`L${a.x}`) : a.k === "M" ? facts.get(`K${a.x}`) : TOP; return !gone.has(i) && (!e || (!e.top && !e.ids.length)); }),

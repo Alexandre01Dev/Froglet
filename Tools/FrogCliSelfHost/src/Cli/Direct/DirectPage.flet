@@ -186,6 +186,9 @@ class DirectPage {
                 if (x.o == "CallFlet" && this.flow.before(f, i) != null && !(i + 1 < f.code.length && f.code[i + 1].o == "Pop")) { readCalls[x.a] = (readCalls.get(x.a) ?? 0) + 1; }
             }
         }
+        // A function that something not followed may get, as JavaScript does from one of the module's, says null like any other.
+        Map<Int, Bool> given = {};
+        for (i in this.flow.gone) { if (this.flow.atoms[i].k == "F") { given[this.flow.atoms[i].n] = true; } }
         for (f in this.p.funcs) {
             Body b = this.w.body(f.index);
             Atom? always = this.flow.always[f.index + 1];
@@ -195,7 +198,7 @@ class DirectPage {
             else if (!loose && !unused && (readCalls.get(f.index) ?? 0) <= 3) { b.same = this.givesBack(f, stored); }
             var void = false;
             if (always != null) { void = always.k == "Null"; }
-            b.quiet = !this.names.contains(f.name) && f.index != this.p.app && (void || unused || b.same >= 0 || (always != null && !loose));
+            b.quiet = !this.names.contains(f.name) && f.index != this.p.app && !given.containsKey(f.index) && (void || unused || b.same >= 0 || (always != null && !loose));
             b.void = void && b.quiet;
         }
     }
@@ -337,7 +340,8 @@ class DirectPage {
             fields.add(this.startOf(d));
             names.add(d.name);
         }
-        return "{n:" + jsQuote(c.name) + ",a:" + quotedList(c.above) + ",fn:" + (if (this.w.anyMember) quotedList(names) else "[]") + ",s:" + (if (c.isStruct) "1" else "0") + ",m:{" + methods.join(",") + "},f:()=>[" + fields.join(",") + "]}";
+        Bool named = this.w.anyMember || c.name == "Error" || c.above.contains("Error"); // an error is told by its code and its message
+        return "{n:" + jsQuote(c.name) + ",a:" + quotedList(c.above) + ",fn:" + (if (named) quotedList(names) else "[]") + ",s:" + (if (c.isStruct) "1" else "0") + ",m:{" + methods.join(",") + "},f:()=>[" + fields.join(",") + "]}";
     }
 
     fun startOf(d: PageField): String {

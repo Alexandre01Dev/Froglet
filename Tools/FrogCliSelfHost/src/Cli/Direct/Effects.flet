@@ -369,16 +369,27 @@ export class Effects {
         // The loop is what stands from the place its last turn jumps back to, up to that jump: the code comes from structured source.
         var end = c.length;
         var head = i + 1;
-        if (count >= 0) {
+        var last = count;
+        while (last >= 0) {
             var k = c.length - 1;
-            while (k > count) {
-                if (c[k].o == "Jump" && c[k].a > i && c[k].a <= count) {
-                    head = c[k].a;
+            while (k > last) {
+                if (c[k].o == "Jump" && c[k].a > i && c[k].a <= last) {
+                    if (last == count) { head = c[k].a; }
                     end = k + 1;
                     break;
                 }
                 k -= 1;
             }
+            // One that goes by several at a time is followed by another for those left, which asks with the same version.
+            var more = -1;
+            for (j in end..c.length) {
+                if (c[j].o == "Store" + kept.substring(4) && c[j].a == whose) { break; }
+                if (c[j].o.startsWith("GetIteration") && c[j - 1].o == kept && c[j - 1].a == whose) {
+                    more = j;
+                    break;
+                }
+            }
+            last = more;
         }
         if (places == null) { this.unknown = true; return; }
         List<String> known = places;

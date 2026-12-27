@@ -90,6 +90,7 @@ export class Inline {
             this.changed = List<Body>();
             for (f in written) { this.look(f); }
             for (g in this.every) {
+                if (g.gone) { continue; } // its statements are another's by now
                 InlineRun run = InlineRun(this, g);
                 run.expressions(g.body);
                 run.statements(g.body, false);
@@ -141,9 +142,14 @@ export class Inline {
         return if (bad[0]) null else f.body[0].x[0];
     }
 
+    /// What `g` was made of may name a function that has just gone into it: it is looked at again before anyone copies it.
     fun note(g: Body) {
         this.some = true;
         if (!this.changed.contains(g)) { this.changed.add(g); }
+        if (g.simple == null) { return; }
+        Int many = g.many;
+        this.look(g);
+        g.many = many;
     }
 
     /// Without the functions that nobody calls any more.
@@ -214,9 +220,9 @@ class InlineRun {
         }
         all[at] = if (f.body[0].s == "do") Ex("seq", 3, [box[0], nil()]) else box[0];
         f.calls -= 1;
-        this.all.note(this.g);
         // What the copy calls is called once more.
         eachIn(simple, fun(x: Ex): Void { this.all.mark(x); });
+        this.changes();
     }
 
     /// A variable that is set once, or a parameter that never is: the same wherever it is read.
@@ -275,8 +281,13 @@ class InlineRun {
         splice(list, i, 1, out);
         f.calls = 0;
         f.gone = true;
-        this.all.note(g);
+        this.changes();
         return true;
+    }
+
+    fun changes() {
+        this.all.note(this.g);
+        this.known = false; // another count may have come after its own
     }
 }
 

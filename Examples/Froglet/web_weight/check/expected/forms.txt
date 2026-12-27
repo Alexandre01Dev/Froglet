@@ -1,0 +1,20 @@
+false false
+FLET2005 Expected a value of type 'String', found 'Null'.
+a number a number a text other
+2 2.5
+top 9223372036854775807 9223372036854775807
+1 9223372036854775807 last
+9.223372036854776E+18 9.223372036854776E+18 9.223372036854776E+18 false true
+3 5 0
+8 140 12.5
+21 1496 103.5
+1 1
+2
+one is 1
+two is 2
+one is 3
+two is 4
+hopper: a function
+hopper gave: null
+hopper gave: null
+it gives: call hopper

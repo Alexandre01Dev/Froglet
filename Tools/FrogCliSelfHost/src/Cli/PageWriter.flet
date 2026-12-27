@@ -568,9 +568,16 @@ export fun directPrintModule(mod: BytecodeModule, host: FletHost): String? {
         }
     }
     if (result || values.length > 0 || lines.length == 0) { return null; }
+    // The page says what it is on, as the page runtime does (froglet-lib.js, $pf).
+    String whole = pageRuntimeScript();
+    Int form = whole.indexOf("const $pf=");
+    if (form < 0) { return null; }
+    List<String> out = [whole.substring(form, whole.substring(form).indexOf("\n"))];
+    out.add("if(typeof document!=\"undefined\"){const r=document.documentElement;r.setAttribute(\"data-platform\",\"web\");r.setAttribute(\"data-form-factor\",$pf())}");
+    for (line in lines) { out.add(line); }
     // Like the page runtime's call for an unknown name, this returns undefined.
-    lines.add("export const call=(name,...args)=>undefined;");
-    return lines.join("\n") + "\n";
+    out.add("export const call=(name,...args)=>undefined;");
+    return out.join("\n") + "\n";
 }
 
 /// Writes <name>.js, the module, which imports the runtime and hands it the module, into outDir, and adds what it
@@ -598,12 +605,9 @@ export fun writePageModule(mod: BytecodeModule, host: FletHost, name: String, ou
     return null;
 }
 
-/// Writes froglet-vm.js into outDir: the runtime cut to what the build's modules use (Cli/PageShake.flet), together
-/// with what the froglet-vm.js already there was cut for, so that the pages of an earlier build into the same folder
-/// still find what they call. The whole runtime with --keep-all. Answers null, or what went wrong.
-export fun writePageRuntime(outDir: String, usage: PageUsage): String? {
+/// Says which functions of the library that a build calls no page has.
+export fun warnOfMissing(usage: PageUsage) {
     String whole = pageRuntimeScript();
-    String target = combine(outDir, "froglet-vm.js");
     List<String> missing = [];
     for (name in usage.natives) {
         if (!name.startsWith("std.dom.") && !whole.contains("\"" + name + "\":")) { missing.add(name); }
@@ -612,6 +616,19 @@ export fun writePageRuntime(outDir: String, usage: PageUsage): String? {
     if (missing.length > 0) {
         cli.eprint("warning: a page has no ${missing.join(", ")}: the program stops with FLET3301 if it gets to a call of it.");
     }
+}
+
+/// Writes froglet-vm.js into outDir: the runtime cut to what the build's modules use (Cli/PageShake.flet), together
+/// with what the froglet-vm.js already there was cut for, so that the pages of an earlier build into the same folder
+/// still find what they call. The whole runtime with --keep-all. `direct`: what the build's modules without it use, for
+/// the same warning. Answers null, or what went wrong.
+export fun writePageRuntime(outDir: String, usage: PageUsage, direct: PageUsage? = null): String? {
+    String whole = pageRuntimeScript();
+    String target = combine(outDir, "froglet-vm.js");
+    PageUsage both = PageUsage(false);
+    for (name in usage.natives) { both.natives[name] = true; }
+    if (direct != null) { for (name in direct.natives) { both.natives[name] = true; } }
+    warnOfMissing(both);
     if (!usage.all) {
         FileText? existing = readAllText(target);
         if (existing != null) { addExistingUsage((existing as FileText).text, whole, usage); }

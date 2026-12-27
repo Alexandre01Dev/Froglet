@@ -105,7 +105,13 @@ export function effects(P) {
         const c = f.code, v = f.sets[i].s.at(-1), places = sites(v), kept = c[i + 1], count = c.findIndex((y, j) => j > i && y.o === "GetIterationCount" && c[j - 1].o === kept?.o.replace("Store", "Load") && c[j - 1].a === kept?.a);
         // The loop is what stands from the place its last turn jumps back to, up to that jump: the code comes from structured source.
         let end = c.length, head = i + 1;
-        if (count >= 0) for (let k = c.length - 1; k > count; k--) if (c[k].o === "Jump" && c[k].a > i && c[k].a <= count) { head = c[k].a; end = k + 1; break; }
+        const asks = (y, j) => y.o.startsWith("GetIteration") && c[j - 1].o === kept.o.replace("Store", "Load") && c[j - 1].a === kept.a;
+        for (let last = count; last >= 0; ) {
+            for (let k = c.length - 1; k > last; k--) if (c[k].o === "Jump" && c[k].a > i && c[k].a <= last) { if (last === count) head = c[k].a; end = k + 1; break; }
+            // One that goes by several at a time is followed by another for those left, which asks with the same version.
+            const more = c.findIndex((y, j) => j >= end && ((y.o === kept.o && y.a === kept.a) || asks(y, j)));
+            last = more >= 0 && asks(c[more], more) ? more : -1;
+        }
         if (places && count >= 0 && new Set(places.map((p) => p[0])).size === 1) {
             const e = reach(f, head, end); let safe = !hits(e, places);
             if (!safe && !e.any && !e.change.has(ALL)) { const t = taken(f, i); safe = t !== null && c.slice(i, end).every((y, k) => !(["CallObjectMethod", "CallNativeMethod", "SetIndex", "StoreReference", "StoreReferenceDiscard"].includes(y.o) && direct(f, i + k, places, t.g))); }

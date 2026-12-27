@@ -28,6 +28,11 @@ const FAMILY = [/^List(<|$)/, /^Map(<|$)/, /^\(?fun\(|^Function$/, /^Future(<|$)
 /** `fun(): Int?` is a function that may give null; a function or null is written `(fun(): Int)?`. */
 export const nullable = (t) => t.endsWith("?") && !t.startsWith("fun(");
 export const bare = (t) => (nullable(t ?? "") ? t.slice(0, -1) : t ?? "");
+/** What an `Optional<T>` is: the T, for one that is there; "" for another type. */
+export const optionalOf = (t) => (t.startsWith("Optional<") ? t.slice(9, -1) : "");
+const KNOWN = /^(Any|Null|Void|Function|U?Int(8|16|32|64)?|Byte|Float(32|64)?|Number|Duration|Angle|String|Bool|Json|Error|Element|Node|Text|DocumentFragment|Event|Document|(__ui\.)?Style|Length|LengthUnit|Worker|WorkerChannel|(ReadList|List|ReadMap|Map|Future|Result|Set|Deque|PriorityQueue|PersistentList|PersistentMap|SortedSet|SortedMap|SlotMap)(<.*)?)$/s;
+/** Whether the machine's `$is` knows nothing of a type's name: any value passes there. `names`: those of the module. */
+export const unknownTo = (M) => { const names = new Set([...M.classes.flatMap((c) => [c[0], ...c[1]]), ...M.enums.map((e) => e[0])]); return Object.assign((t) => !names.has(t) && t[0] !== "\x1f" && !KNOWN.test(t), { names }); };
 let ABOVE = new Map(); // class -> what it extends and implements
 export const setAbove = (M) => { ABOVE = new Map(M.classes.map((c) => [c[0], new Set(c[1])])); };
 export const passes = (have, want) => {

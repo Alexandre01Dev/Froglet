@@ -250,6 +250,13 @@ export fun readPageModule(json: String): PageModule {
     Map<Int, Int> ends = {};
     for (i in 0..sorted.length) { ends[sorted[i]] = if (i + 1 < sorted.length) sorted[i + 1] else n; }
     for (f in out.funcs) { f.code = cut(ops, code, entries[f.index], ends[entries[f.index]]); }
+    for (f in out.functions()) {
+        for (x in f.code) {
+            if (["GetObjectField", "SetObjectField", "InitializeObjectField", "CreateObjectFieldReference"].contains(x.o) && x.a >= out.classes[x.b].fields.length) {
+                throw Error("DIRECT", "a field that the class ${out.classes[x.b].name} does not have");
+            }
+        }
+    }
     return out;
 }
 

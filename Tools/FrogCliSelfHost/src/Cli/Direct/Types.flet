@@ -1,7 +1,7 @@
 // What the names of types say, for a page written without its machine (Values.flet): which value passes the check of which type,
 // as the machine's `$is` tells it (web/froglet-vm.js), and what the members and the page's calls give.
 import Host.Chars.{stringFromUtf8};
-import Cli.Direct.PageIr.{PageModule, PageClass};
+import Cli.Direct.PageIr.{PageModule, PageClass, PageEnum};
 
 const COLLECTIONS: List<String> = ["Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap", "SortedSet", "SortedMap", "SlotMap"];
 
@@ -10,6 +10,9 @@ export fun collectionNames(): List<String> { return COLLECTIONS; }
 /// `fun(): Int?` is a function that may give null; a function or null is written `(fun(): Int)?`.
 export fun isNullable(t: String): Bool { return t.endsWith("?") && !t.startsWith("fun("); }
 export fun bareType(t: String): String { return if (isNullable(t)) t.substring(0, t.length - 1) else t; }
+
+/// What an `Optional<T>` is: the T, for one that is there; "" for another type.
+export fun optionalOf(t: String): String { return if (t.startsWith("Optional<")) t.substring(9, t.length - 10) else ""; }
 
 /// Whether a type is `name` or `name<...>`.
 export fun namesType(t: String, name: String): Bool { return t == name || t.startsWith(name + "<"); }
@@ -62,6 +65,8 @@ const otherTypes: Map<String, String> = tableOf(OTHERS, "");
 /// The type of what a call of the page or of the library gives, "" where it is not known.
 export fun nativeType(id: String): String { return nativeTypes.get(id) ?? otherTypes.get(id) ?? ""; }
 
+const KNOWN: List<String> = ["Any", "Null", "Void", "Function", "Int", "Int64", "Int8", "Int16", "Int32", "UInt8", "Byte", "UInt16", "UInt32", "UInt64", "Float", "Float64", "Float32",
+    "Number", "Duration", "Angle", "String", "Bool", "Json", "Error", "Element", "Node", "Text", "DocumentFragment", "Event", "Document", "Style", "__ui.Style", "Length", "LengthUnit", "Worker", "WorkerChannel"];
 const NODES: List<String> = ["Element", "Text", "Document", "DocumentFragment"];
 
 export class TypeRules {
@@ -71,9 +76,15 @@ export class TypeRules {
     var stop: String;
     var belows: Map<String, List<Int>> = {};
     var hasNode: Bool = false;
+    var names: Map<String, Bool> = {};      // the module's classes, what they extend and implement, and its enums
 
     init(p: PageModule) {
         this.p = p;
+        for (c in p.classes) {
+            this.names[c.name] = true;
+            for (n in c.above) { this.names[n] = true; }
+        }
+        for (e in p.enums) { this.names[e.name] = true; }
         this.mark = stringFromUtf8([31], 0, 1);
         this.stop = stringFromUtf8([30], 0, 1);
         for (c in p.classes) { if (c.name == "Node") { this.hasNode = true; } }
@@ -110,6 +121,14 @@ export class TypeRules {
         if (want == "Node" && NODES.contains(have) && !this.hasNode) { return true; }
         for (c in this.p.classes) { if (c.name == have && c.above.contains(want)) { return true; } }
         return false;
+    }
+
+    /// Whether the machine's `$is` knows nothing of a type's name: any value passes there.
+    fun isUnknown(t: String): Bool {
+        if (this.names.containsKey(t) || t.startsWith(this.mark) || KNOWN.contains(t)) { return false; }
+        for (k in ["List", "ReadList", "Map", "ReadMap", "Future", "Result"]) { if (namesType(t, k)) { return false; } }
+        for (k in COLLECTIONS) { if (namesType(t, k)) { return false; } }
+        return true;
     }
 
     /// The two types of a Result<T, E>.
