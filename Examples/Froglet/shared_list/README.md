@@ -14,7 +14,7 @@ a moment later. The list survives a restart of the server.
 | `desktop/desktop.fletx` | the page in a window of the computer |
 
 The server needs a frog of 24 December 2026 or later (commit d6852faeb): `std.http` stops at once in the native programs
-of an older one.
+of an older one. It was tried with the frog of 5117872db.
 
 ```bash
 frog test tests
@@ -33,6 +33,9 @@ frog build --target web src -o out
 frog build --native --release src/main.flet -o shared-list
 ./shared-list                                      # http://localhost:8830/  (#Mint or #Moss: open it as somebody else)
 ```
+
+The program looks for `out` and `data` in the folder of the project where it was built, even when it is started from another
+one. Moved to a machine without that folder, it stops: `FLET3005: Folder cannot be listed.`
 
 **Apart.** The page is a folder of files on any host. It calls the server by its address, and the server lets that page
 alone read its answers.
@@ -59,10 +62,13 @@ frog build --lib desktop/desktop.fletx --shared --name desktop -o app/.lily/frog
 froglight --site app --page desktop.html --app --grant froglet-native
 ```
 
-Three things are missing there, seen with frog 0.1.2 and the FrogLight of 10 December 2026, and the page is written so that it
-needs none of them. In a page's library, what follows an `await` never runs, so the calls take functions (`show`, `refuse`).
-FrogLight sends no `submit` for a form, so the button has the listener. It sends no `change` for a checkbox, so the box has
-`onClick`.
+Three things are missing there, and the page is written so that it needs none of them.
+
+- In a page's library, what follows an `await` never runs (frog of 5117872db), so the calls take functions (`show`, `refuse`).
+  The library runs the futures that are ready once, when it starts (`froglet_futures_settle` in
+  `Tools/FletLlvm/runtime/fletllvm-lib.c`), and not after an event, in `fletllvm_lib_run`.
+- FrogLight (10 December 2026) sends no `submit` for a form, so the button has the listener.
+- It sends no `change` for a checkbox, so the box has `onClick`.
 
 ## Settings of the server
 
@@ -115,6 +121,39 @@ node measure/page.mjs http://localhost:8830/          # the server runs already,
 
 `BROWSER` names a Chromium browser. It starts without a window, with a profile of its own. `PASSES`, `SECONDS` and `CLICKS`
 change the numbers above.
+
+### What it gave
+
+MacBook with an M1 Pro, macOS 27, 27 December 2026, frog of 5117872db, the list in memory. The machine was in use: the load
+average was 8 to 10 for the server and 6 to 7 for the page, and both programs ran under `nice`. The median of five passes, then the smallest
+and the largest.
+
+| The server | |
+|---|---|
+| Size of the program | 410,280 bytes; it links `libSystem` alone |
+| First answer | 9.8 ms (7.6 to 15.2) |
+| Memory at rest | 3.2 MB (1.1 to 3.2) |
+| Memory under load | 3.5 MB (2.7 to 3.9) |
+
+| Requests | Connections | A second | Median, ms | 95th percentile, ms |
+|---|---|---|---|---|
+| `GET /` | 10 | 23,174 (13,771 to 31,325) | 0.28 (0.26 to 0.41) | 0.90 (0.56 to 1.82) |
+| `GET /` | 100 | 24,136 (14,232 to 34,271) | 3.47 (2.73 to 4.88) | 6.48 (4.05 to 15.8) |
+| the whole list | 10 | 21,480 (17,201 to 27,005) | 0.35 (0.33 to 0.42) | 0.82 (0.57 to 1.13) |
+| the whole list | 100 | 19,685 (9,725 to 25,640) | 4.38 (3.54 to 6.91) | 8.18 (5.14 to 28.1) |
+| a check | 10 | 23,089 (7,074 to 27,854) | 0.38 (0.32 to 0.63) | 0.71 (0.51 to 4.41) |
+| a check | 100 | 20,633 (8,187 to 26,198) | 4.47 (3.62 to 8.89) | 6.90 (5.14 to 28.3) |
+
+No answer was wrong. The client used half a core.
+
+| The page | |
+|---|---|
+| Size | 85,733 bytes; 26,721 with gzip at level 9; 86,614 sent, headers included |
+| The list is shown | 62 ms (54 to 133) |
+| A click, until the other person sees it: median | 109 ms (93 to 149) |
+| A click, until the other person sees it: 95th percentile | 204 ms (191 to 214) |
+
+The server sends the page as it is written: a body of `std.http` is a text, so it cannot be a compressed file.
 
 ## What the compiler could write
 
