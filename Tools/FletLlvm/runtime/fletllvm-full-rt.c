@@ -414,6 +414,9 @@ FROGLET_SMALL static char *fletllvm_home_folder(void) {
 #if defined(FLETLLVM_NO_MAIN)
     snprintf(file, sizeof file, "%s", fletllvm_own_folder());
     return file[0] == '\0' ? NULL : froglet_grants_folder(file, NULL);
+#elif defined(__wasm__)
+    /* It has no file there: its host gives it the folders it may see, from the one it starts in. */
+    return froglet_grants_folder(".", NULL);
 #else
 #if defined(_WIN32)
     wchar_t wide[2048];
