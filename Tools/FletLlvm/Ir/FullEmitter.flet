@@ -9198,7 +9198,7 @@ fun canBeInt(fact: Int): Bool {
 }
 
 export fun typeOfParameter(module: Module, id: Int, index: Int): String? {
-    return module.functions[id].parameterType(index);
+    return module.functions[id].llvmParameterType(index);
 }
 
 /// What a value is that both facts `a` and `b` are true of.
