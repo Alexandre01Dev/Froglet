@@ -676,15 +676,15 @@ export class PlatformChecks {
             if (found == null) { continue; }
             ModuleExports actual = found as ModuleExports;
             for (i in 0..actual.names.length) {
-                String? shape = wanted.shapeOf(actual.names[i].text);
+                String? shape = wanted.shapeOf(actual.keys[i]);
                 // A file may export more than the contract, never less nor differently.
                 if (shape == null || (shape as String) == actual.shapes[i]) { continue; }
                 this.reportIn(own, "FLET4120", "'${actual.names[i].text}' is '${actual.shapes[i]}' here and '${shape as String}' in ${getFileName(contract)}: every file of a " +
                     "module exports the same declarations.", actual.names[i].span(), 0, false);
             }
             List<String> absent = [];
-            for (export_ in wanted.names) {
-                if (actual.shapeOf(export_.text) == null) { absent.add(export_.text); }
+            for (i in 0..wanted.keys.length) {
+                if (actual.shapeOf(wanted.keys[i]) == null) { absent.add(wanted.keys[i]); }
             }
             if (absent.length > 0) {
                 sortOrdinal(absent);
@@ -867,6 +867,7 @@ fun isPermissionName(name: String): Bool {
 
 /// The exports of one file with their shapes (ExportsOf, ShapeOf).
 class ModuleExports {
+    var keys: List<String> = [];
     var names: List<SyntaxToken> = [];
     var shapes: List<String> = [];
 
@@ -875,7 +876,7 @@ class ModuleExports {
 
     fun shapeOf(name: String): String? {
         for (i in 0..this.names.length) {
-            if (this.names[i].text == name) { return this.shapes[i]; }
+            if (this.keys[i] == name) { return this.shapes[i]; }
         }
         return null;
     }
@@ -891,11 +892,15 @@ fun exportsOf(source: SourceText, parse: fun(SourceText): SyntaxTree): ModuleExp
             if (name == null) { continue; }
             // Of a group, the base (or the first declaration) stands for the export.
             var isBase = false;
-            if (exported.declaration is FunctionDeclarationSyntax function) { isBase = function.abstractKeyword != null; }
+            String key = (name as SyntaxToken).text;
+            if (exported.declaration is FunctionDeclarationSyntax function) {
+                isBase = function.abstractKeyword != null;
+                key = "${key}(${parameterTypesOf(function, source)})";
+            }
             String shape = shapeText(exported, source);
             var known = false;
             for (i in 0..found.names.length) {
-                if (found.names[i].text != (name as SyntaxToken).text) { continue; }
+                if (found.keys[i] != key) { continue; }
                 known = true;
                 if (isBase) {
                     found.names[i] = name as SyntaxToken;
@@ -903,6 +908,7 @@ fun exportsOf(source: SourceText, parse: fun(SourceText): SyntaxTree): ModuleExp
                 }
             }
             if (!known) {
+                found.keys.add(key);
                 found.names.add(name as SyntaxToken);
                 found.shapes.add(shape);
             }

@@ -211,7 +211,7 @@ export class BuildCache {
     fun keyPath(): String { return combine(this.slot, "key"); }
     fun indexPath(): String { return combine(this.slot, "index"); }
     fun recordPath(): String { return combine(this.slot, "record"); }
-    fun artifactPath(): String { return combine(this.slot, this.artifactName); }
+    fun artifactPath(): String { return combine(combine(this.slot, "bin"), this.artifactName); }
 
     /// What the last build kept here read (Host/InputLog.inputLogIndex), or "".
     fun index(): String {
@@ -261,6 +261,8 @@ export class BuildCache {
             return false;
         }
         createFolder(this.slot);
+        String bin = combine(this.slot, "bin");
+        if (!fs.exists(bin) && !createFolder(bin)) { return false; }
         return writeAllText(this.keyPath(), "");
     }
 
@@ -340,7 +342,7 @@ export fun openBuildCache(cacheDir: String, args: CliArguments, mode: String, en
     cache.key = lines.join("\n");
     cache.keepCycleNote = mode == "native" || mode == "run";
     String name = "${getFileNameWithoutExtension(entryPath)}-${mode}-${slotNumber(entryPath + "\n" + mode)}";
-    cache.slot = combine(combine(cacheDir, "builds"), name);
+    cache.slot = combine(combine(cacheDir, "builds"), "v2-" + name);
     cache.enabled = true;
     return cache;
 }
