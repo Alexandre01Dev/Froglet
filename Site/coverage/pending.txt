@@ -1,8 +1,1 @@
 # Pages not written yet. The site is complete when this list is empty (Site/coverage/README.md).
-install
-compare/index
-benchmarks
-enterprise
-security/reporting
-perf/benchmarks
-changelog/index

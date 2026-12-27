@@ -26,8 +26,9 @@ import Cli.PageShake.{PageUsage};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Diagnostics.Hints.{withHints, spellTokenKinds};
 import Diagnostics.MossHints.{withMossHints};
-import Cli.LspEditing.{completionJson, signatureHelpJson};
-import Cli.LspNavigation.{LspWorkspace, ParsedFile, hoverAt};
+import Cli.LspEditing.{CompletionAsked, completionJson, signatureHelpJson};
+import Cli.LspNavigation.{LspWorkspace, ParsedFile, LibraryEntry};
+import Cli.LspNames.{hoverAnswer};
 
 FletHost? hostOfPage = null;
 
@@ -182,7 +183,7 @@ fun pageCompile(path: String): String {
         lines = linesJson(mod);
         Map<String, String> found = templatesOfModule(mod);
         for (id in found) { templates.add(jsonText(id) + ":" + jsonText(found[id])); }
-        css = screenCss(mod, getDirectoryName(path) ?? "/") ?? "";
+        css = screenCss(mod) ?? "";
     }
     return "{\"module\":" + module + ",\"screen\":" + (if (screen) "true" else "false") + ",\"templates\":{" + templates.join(",") +
         "},\"css\":" + jsonText(css) + ",\"lines\":" + lines + ",\"diagnostics\":[" + diagnostics.join(",") + "],\"times\":[" + times.join(",") + "]}";
@@ -197,6 +198,18 @@ fun pageAsk(what: String, path: String, offset: Int): String {
     LspWorkspace workspace = library ?? LspWorkspace();
     if (library == null) {
         workspace.loadLibrary(pageHost());
+        // Iterator adapters are compiled directly. They are not native host methods.
+        List<LibraryEntry>? methods = workspace.membersByType.get("List");
+        if (methods != null) {
+            for (name in ["map", "filter", "take", "skip", "enumerate", "zip"]) {
+                if (workspace.member("List", name) != null) { continue; }
+                String arg = if (name == "enumerate") "" else (if (name == "take" || name == "skip") "count: Int" else (if (name == "zip") "other" else (if (name == "filter") "predicate" else "transform")));
+                String result = if (name == "zip" || name == "enumerate") "Map" else "List";
+                LibraryEntry item = LibraryEntry(name, "List", "List." + name + "(" + arg + "): " + result, result);
+                if (arg != "") { item.parameters.add(arg); }
+                methods.add(item);
+            }
+        }
         library = workspace;
     }
     ParsedFile? file = workspace.parseFile(path);
@@ -204,12 +217,12 @@ fun pageAsk(what: String, path: String, offset: Int): String {
         return "null";
     }
     if (what == "hover") {
-        return hoverAt(file as ParsedFile, offset, workspace) ?? "null";
+        return hoverAnswer(file as ParsedFile, offset, workspace) ?? "null";
     }
     if (what == "signature") {
         return signatureHelpJson(file as ParsedFile, offset, workspace) ?? "null";
     }
-    return completionJson(file as ParsedFile, offset, workspace);
+    return completionJson(file as ParsedFile, offset, workspace, CompletionAsked());
 }
 
 // The top-level code of a program is all that a page runs, and what it does not reach is left out of the module

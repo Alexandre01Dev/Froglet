@@ -1,3 +1,4 @@
+// Keep named hooks used by web/site.css alongside the atomic classes emitted by MOSS.
 // A block of code, as Ribbit shows it: its files as tabs, its numbers, its colours, and what it prints. The words are cut by
 // Ribbit's own tokenizer (frogengine.ribbit.lang), so a page and the editor have the same colours.
 //
@@ -123,7 +124,7 @@ fun Say(id: String, name: String? = null): Node { return <span data-words={id} d
 fun Pane(file: BlockFile, shown: Bool, label: String?): Node {
     const code = document.createElement("code");
     colour(code, file.text, file.name);
-    return <div class={s.blocPane} hidden={if (shown) null else ""}>
+    return <div class={s.blocPane} data-ui="blocPane" hidden={if (shown) null else ""}>
         <div class={s.blocNumbers} aria-hidden="true">{numbers(file.text)}</div>
         <div class={s.blocScroll}><pre class={s.blocCode} data-file={file.name} tabindex="0" aria-label={label}>{code}</pre></div>
     </div>;
@@ -136,22 +137,22 @@ fun isPlain(name: String): Bool { return name.endsWith(".sh") || name.endsWith("
 export fun drawBlock(data: String): Element {
     const block: Block = json.decode<Block>(data);
     if (block.id == "" && isPlain(block.files[0].name)) {
-        return <figure class={s.bloc} data-drawn=""><pre class={s.blocPlain} data-file="" tabindex="0">{block.files[0].text}</pre></figure>;
+        return <figure class={s.bloc} data-ui="bloc" data-drawn=""><pre class={s.blocPlain} data-file="" tabindex="0">{block.files[0].text}</pre></figure>;
     }
     const lives = block.way != "";
     const output = block.expected != "" || block.ends != "";
-    return <figure class={s.bloc} data-drawn="" data-example={if (block.id != "") block.id else null} data-way={if (lives) block.way else null}
+    return <figure class={s.bloc} data-ui="bloc" data-drawn="" data-example={if (block.id != "") block.id else null} data-way={if (lives) block.way else null}
         data-stdin={if (block.stdin != "") block.stdin else null} data-check={if (block.check != "") block.check else null} data-answer={if (block.answer != "") block.answer else null}>
         {if (block.id != "") <div class={s.blocBar}>
-            <div class={s.blocTabs} role={if (block.files.length > 1) "tablist" else null}>
-                {for (file in block.files) key(file.name) <button class={s.blocTab(shown: file.name == block.files[0].name)} type="button" role={if (block.files.length > 1) "tab" else null} data-do="show"
+            <div class={s.blocTabs} data-ui="blocTabs" role={if (block.files.length > 1) "tablist" else null}>
+                {for (file in block.files) key(file.name) <button class={s.blocTab(shown: file.name == block.files[0].name)} data-ui="blocTab" type="button" role={if (block.files.length > 1) "tab" else null} data-do="show"
                     aria-selected={if (block.files.length == 1) null else if (file.name == block.files[0].name) "true" else "false"}>{file.name}</button>}
             </div>
             {if (lives) <div class={s.blocTools}>
-                <button class={s.blocTool} type="button" data-do="reset" hidden=""><Say id="code.reset"/></button>
-                <button class={s.blocTool} type="button" data-do="ribbit"><Say id="code.ribbit"/></button>
-                <button class={s.blocTool(main: true)} type="button" data-do="repair" hidden=""><Say id="code.repair"/></button>
-                <button class={s.blocTool(main: true)} type="button" data-do="run"><Say id="code.run"/></button>
+                <button class={s.blocTool} data-ui="blocTool" type="button" data-do="reset" hidden=""><Say id="code.reset"/></button>
+                <button class={s.blocTool} data-ui="blocTool" type="button" data-do="ribbit"><Say id="code.ribbit"/></button>
+                <button class={s.blocTool(main: true)} data-ui={"blocTool " + "blocTool-main "} type="button" data-do="repair" hidden=""><Say id="code.repair"/></button>
+                <button class={s.blocTool(main: true)} data-ui={"blocTool " + "blocTool-main "} type="button" data-do="run"><Say id="code.run"/></button>
             </div>}
         </div>}
         {for (file in block.files) key(file.name) <Pane file={file} shown={file.name == block.files[0].name} label={if (block.id != "") file.name else null}/>}

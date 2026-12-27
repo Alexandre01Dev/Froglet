@@ -1,6 +1,6 @@
 // Tadpole en petit : le meme programme en code et en noeuds. Chaque geste sur un noeud reecrit le code, chaque ligne de code redessine les noeuds.
-import { phrase } from './mots.js'
-import { lisse } from './marche.js'
+import { phrase } from './words.js'
+import { lisse } from './walk.js'
 import { menu, palette, fermeMenu } from './menu.js'
 const NS = 'http://www.w3.org/2000/svg', { sin, cos, max, min, abs, exp, hypot, atan2, PI } = Math
 const el = (n, p, a = {}) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); p?.append(e); return e }

@@ -1,6 +1,7 @@
 // The files of a compilation in a page: a map of paths to texts, filled by the page before it compiles (addFile).
 // It takes the place of Tools/FrogCliSelfHost/src/Host/Files.flet, with the same functions and the same answers: a file
 // that is not there is null, and nothing here reads a disk, an environment or a clock.
+import Host.InputLog.{Observation, changed, current};
 import Host.Chars.{codeUnitsOf};
 
 /// The text of a file: the String and its UTF-16 code units.
@@ -17,12 +18,14 @@ Map<String, FileText> files = {};
 
 /// Gives the file `path` the text `text` (a new file, or the new text of one).
 export fun addFile(path: String, text: String): Void {
+    changed();
     files[path] = FileText(text, codeUnitsOf(text));
 }
 
 /// Takes the file `path` away.
 export fun removeFile(path: String): Void {
     if (files.containsKey(path)) {
+        changed();
         files.remove(path);
     }
 }
@@ -81,4 +84,35 @@ export fun listDir(path: String): List<String>? {
 
 export fun environmentVariable(name: String): String? {
     return null;
+}
+
+export fun readTextAlone(path: String): String? {
+    FileText? file = files.get(path);
+    return if (file == null) null else (file as FileText).text;
+}
+
+export fun readInstalledBytes(path: String): List<UInt8>? {
+    return readAllBytes(path);
+}
+
+export fun filesNamed(folder: String, endings: List<String>): List<String> {
+    List<String> found = [];
+    String prefix = if (folder.endsWith("/")) folder else folder + "/";
+    for (path in files) {
+        if (!path.startsWith(prefix)) { continue; }
+        String name = path.substring(prefix.length);
+        if (name.contains("/")) { continue; }
+        for (ending in endings) {
+            if (name.toLower().endsWith(ending)) {
+                found.add(name);
+                break;
+            }
+        }
+    }
+    found.sort();
+    return found;
+}
+
+export fun observesTheSame(before: Observation): Bool {
+    return current(before);
 }

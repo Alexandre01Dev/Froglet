@@ -87,6 +87,8 @@ const typeTest = (v, t) => { // v is a variable or used once
   if (t === "Int") return `$I(${v})`;
   if (/^List(<|$)/.test(t)) return `Array.isArray(${v})`;
   if (/^Map(<|$)/.test(t)) return `(${v} instanceof Map)`;
+  // A runtime error can be a built-in value or a user-defined subclass.
+  if (t === "Error") return `$is(${v},"Error")`;
   if (CLASSES.has(t)) return `_ic(${v},${constant(t).t})`;
   if (ENUMS.has(t)) return `_ie(${v},E[${ENUMS.get(t)}])`;
   return `$is(${v},${quote(t)})`;
@@ -424,15 +426,24 @@ const WORDS = {
 
 // ---- The module
 const machines = [], fresh = new Set();
-const seen = new Map(); for (const f of M.funcs) seen.set(f[0], (seen.get(f[0]) ?? 0) + 1);
-for (const w in WORDS) if (seen.get(w) !== 1) throw new Error(`translate.mjs: ${seen.get(w) ?? 0} functions are called ${w}, one expected`);
+// Foreign readers also define local helpers named combineBits, with a different signature.
+const seen = new Map();
+for (const [name, , arity] of M.funcs) {
+  if (Object.hasOwn(WORDS, name) && WORDS[name][0] === arity) seen.set(name, (seen.get(name) ?? 0) + 1);
+}
+for (const w in WORDS) if (seen.get(w) !== 1) throw new Error(`translate.mjs: ${seen.get(w) ?? 0} functions match ${w}/${WORDS[w][0]}, one expected`);
 // Functions that wait (async) have no translation. The command line has one, the loop of `frog check --watch`, which a page
 // refuses before it is reached (cli/overlay.mjs): with --no-async they are left out, and calling one says so.
 const waits = (entry) => { for (let i = entry; i < endOf.get(entry); i++) if (/Future/.test(opAt(i))) return true; return false; }, leftOut = [];
 const functions = M.funcs.map((f, x) => {
-  const [name, entry, params, locals, cells, caps, floats, returnsFloat] = f;
+  const [name, entry, params, locals, cells, caps, parameterTypes, resultType] = f;
+  // Older page modules list float slots. New modules store a type number per
+  // parameter (and -1 for an untyped slot). A type number is not a local index.
+  const isFloat = t => M.types[t] === "Float" || M.types[t] === "Float?";
+  const floats = M.types ? parameterTypes.flatMap((t, i) => isFloat(t) ? [i] : []) : parameterTypes;
+  const returnsFloat = M.types ? isFloat(resultType) : resultType;
   if (flags.includes("--no-async") && waits(entry)) { leftOut.push(name); return `function f${x}(){throw new Error(${quote(name + " waits, and a page has no such function")})}`; }
-  if (WORDS[name]) { if (WORDS[name][0] !== params) throw new Error(`translate.mjs: ${name} has ${params} parameters`); return `const f${x}=${WORDS[name][1]};`; }
+  if (Object.hasOwn(WORDS, name) && WORDS[name][0] === params) { return `const f${x}=${WORDS[name][1]};`; }
   const text = translate({ name, entry, end: endOf.get(entry), params, locals, cells, floats, returnsFloat, header: (v) => `function f${x}(${[...(caps.length ? ["cs"] : []), ...v].join(",")})` });
   return named ? `/* ${name} */${text}` : text;
 });

@@ -1,0 +1,18 @@
+// from: 4cf33a60
+// covers: history.changelog
+include std.dom;
+import site.{Page, Xref, Lead};
+
+export fun App(): Node {
+    return <Page>
+        <Lead>Avant de changer de compilateur, vérifiez comment votre projet désigne les éléments de ses pages. Ce résumé reprend les changements consignés dans les notes de version.</Lead>
+        <h2>Dans les sources, en attente de publication</h2>
+        <p>Le nom d’une classe CSS générée dépend de ses déclarations. Donnez à la partie testée un attribut stable <code>data-part</code> et sélectionnez-la par cet attribut. Le nom généré d’une animation dépend lui aussi de ses images clés. Testez le mouvement de l’élément sans comparer le nom produit.</p>
+        <h2>0.1.2</h2>
+        <p>La fenêtre de projet permet de créer un projet, de le configurer et d’installer des paquets avec <code>--gui</code>. Voir <Xref page="tools/frog/new">la création d’un projet</Xref>.</p>
+        <h2>0.1.1</h2>
+        <p><code>frog new --ui</code> crée une page et sa feuille de style. Cette version inclut le module MOSS pour <Xref page="web/moss">les styles de la page</Xref>.</p>
+        <h2>0.1.0</h2>
+        <p>Première version recensée. Pour connaître l’édition utilisée par un projet existant, consultez <Xref page="book/appendix-e-versions">les versions et les éditions</Xref>.</p>
+    </Page>;
+}

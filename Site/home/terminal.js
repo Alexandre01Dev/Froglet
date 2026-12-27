@@ -1,5 +1,5 @@
 // Un terminal pour le vrai frog, compile pour le web : la, il lit et ecrit dans un petit dossier garde en memoire.
-import { phrase } from './mots.js'
+import { phrase } from './words.js'
 const div = (c, p, t = '') => { const e = document.createElement('div'); e.className = c; e.textContent = t; p?.append(e); return e }
 export function terminal(boite, { module, fichiers, dossier = 'pond', humeur = () => {}, fini = () => {}, debut = () => {} }) {
   const sortie = div('t-sortie', boite), ligne = document.createElement('form'); ligne.className = 't-ligne'; ligne.innerHTML = `<label><span>${dossier} $</span><input spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="${phrase('terminalCommand')}"></label><button type="button" class="geste doux" hidden>${phrase('terminalStop')}</button>`; boite.append(ligne); const stopB = ligne.querySelector('button'); stopB.onclick = () => M?.stop?.(); const champ = ligne.querySelector('input'), disque = { ...fichiers }, passe = []; let ici = '', k = 0, occupe = false, attend = false, M = null

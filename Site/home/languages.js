@@ -1,7 +1,7 @@
 // The other languages, both ways: a file of theirs, a library of theirs, and the Froglet program they meet. Every step is on the screen, in
 // the order one does it: the command, the import, the run. Their file is in a light card, Froglet in the dark window, and a cord goes from the jack of the language to one, then to the other.
 import { volet as pane, teinte as ink, ech as safe } from './code.js'
-import { phrase } from './mots.js'
+import { phrase } from './words.js'
 import { patch } from './patch.js'
 import { LANGUAGES, FLET } from './interop.js'
 import { charm, wink } from './charms.js'

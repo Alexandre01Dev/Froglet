@@ -1,5 +1,5 @@
 // Un tour de magie : un seul fichier entre dans le chapeau, il en ressort un programme, une page ou une bibliotheque.
-import { pantin, el, met, mel, borne, doux } from './pantin.js'
+import { pantin, el, met, mel, borne, doux } from './puppet.js'
 const { sin: S, cos: C, PI, abs, max, min, exp, random: alea } = Math, SOL = 800, HX = 210, HY = 560
 const mono = (x, y, t, c = '#E8E8E6', s = 25) => `<text x="${x}" y="${y}" font-family='"JB Mono",monospace' font-size="${s}" fill="${c}" style="font-variant-ligatures:none">${t}</text>`
 const OBJETS = {

@@ -2,13 +2,14 @@
 //
 //   node --stack-size=4000 tests/cli.mjs <folder with frog-worker.js> [--dir <folder of files>] [--at /pond] [--home <file.json>] -- <command> [-- <command>]...
 //
+// Use --args to pass a literal -- through to a program.
 // Each command is written as in a terminal, without the word frog. A command may be followed by lines to type: <<line.
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 const words = process.argv.slice(2), dist = words.shift(), options = { at: "/pond" };
 while (words[0] !== "--") { options[words.shift().slice(2)] = words.shift(); }
-const commands = []; for (const w of words) if (w === "--") commands.push([]); else commands[commands.length - 1].push(w);
+const commands = []; for (const w of words) if (w === "--") commands.push([]); else commands[commands.length - 1].push(w === "--args" ? "--" : w);
 const files = {};
 const walk = (at) => { for (const e of readdirSync(path.join(options.dir, at), { withFileTypes: true })) if (e.isDirectory()) walk(path.join(at, e.name)); else files[options.at + "/" + path.join(at, e.name)] = readFileSync(path.join(options.dir, at, e.name), "utf8"); };
 if (options.dir) walk("");

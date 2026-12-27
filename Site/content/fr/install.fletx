@@ -1,0 +1,16 @@
+// from: 26d7090f
+// covers: installers.npm installers.github-release
+include std.dom;
+import site.{Page, Code, Xref, Install, Lead};
+
+export fun App(): Node {
+    return <Page>
+        <Lead>Pour essayer Froglet tout de suite, ouvrez <Xref page="web/playground">l’éditeur en ligne</Xref>. Modifiez le message et lancez le programme dans le navigateur.</Lead>
+        <h2>Obtenir la ligne de commande</h2>
+        <Install/>
+        <p>La distribution prévue comprend les versions sur GitHub et un paquet npm par système pris en charge. Consultez <Xref page="tools/installers">les systèmes et les prérequis</Xref> ou <Xref page="tools/for-ai-agents">les fichiers que le générateur crée pour un assistant</Xref>.</p>
+        <h2>Si vous avez déjà frog</h2>
+        <Code text={"frog doctor\nfrog new pond"}/>
+        <p>Lisez les vérifications propres à votre système. Ouvrez ensuite le dossier créé et suivez <Xref page="book/01-hello">la première leçon</Xref>. Pour contrôler le projet sans le lancer, utilisez <Xref page="tools/frog/check">frog check</Xref> dans ce dossier.</p>
+    </Page>;
+}

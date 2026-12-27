@@ -1,6 +1,6 @@
 // Les livres qui demandent le vrai frog : des fichiers, des arguments, des essais, un effet graphique. Il tourne dans la page.
-import { FROGLET } from './mots.js'
-import { bassin } from './bassin.js'
+import { FROGLET } from './words.js'
+import { bassin } from './shader-pool.js'
 let M = null, encours = false, apres = null, eau = null
 const charge = async () => { const m = await import(FROGLET + 'frog-cli.js'); await m.charge(); return M = m }
 export const range = () => { eau?.stop(); eau = null; apres = null }

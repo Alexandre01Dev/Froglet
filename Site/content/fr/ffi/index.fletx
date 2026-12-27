@@ -1,0 +1,42 @@
+// from: 8400ca1d
+// covers: ffi.not-yet ffi.ways
+include std.dom;
+import site.{Page, Code, Xref, Note, Lead};
+
+export fun App(): Node {
+    return <Page>
+        <Lead>Appelez une fonction dans un fichier voisin, lisez un champ JSON ou préparez un paquet Froglet pour un autre langage.</Lead>
+        <h2>Quel fichier frog doit-il lire ?</h2>
+        <p>Pour utiliser un en-tête C dans un seul import, précisez le langage en fin de ligne. Les autres imports gardent leurs propres règles.</p>
+        <Code text={"import physics.{step} using interop.c;"}/>
+        <p>Placez <code>using interop.c;</code> avant les imports pour l’appliquer au fichier entier. Pour un fichier TypeScript voisin, utilisez <code>using interop.typescript;</code>. Froglet compile lui-même le code TypeScript pris en charge.</p>
+        <table><thead><tr><th>Langage</th><th>using</th><th>Pour importer</th><th>Créer une bibliothèque</th></tr></thead><tbody>
+            <tr><td>C, C++</td><td><code>interop.c</code></td><td>En-tête C, compilateur C ou C++</td><td><code>--lib / --for cpp</code></td></tr>
+            <tr><td><Xref page="ffi/rust">Rust</Xref></td><td><code>interop.rust</code></td><td>Rust</td><td><code>--for rust</code></td></tr>
+            <tr><td><Xref page="ffi/python">Python</Xref></td><td><code>interop.python</code></td><td>Python 3.9+</td><td><code>--for python</code></td></tr>
+            <tr><td><Xref page="ffi/java">Java</Xref></td><td><code>interop.java</code></td><td>JDK 8+</td><td><code>--for java</code></td></tr>
+            <tr><td><Xref page="ffi/dotnet">C#</Xref></td><td><code>interop.csharp</code></td><td>.NET SDK 10</td><td><code>--for csharp</code></td></tr>
+            <tr><td>TypeScript</td><td><code>interop.typescript</code></td><td>Inclus dans frog</td><td><code>--for javascript</code></td></tr>
+        </tbody></table>
+        <p>Pour un fichier de données, laissez le compilateur vérifier les noms des champs. Pour un message qui arrive en cours d’exécution, utilisez <Xref page="notes/json">std.json</Xref>. CSV, TOML et YAML ont aussi leurs modules d’import.</p>
+        <Code text={"include \"settings.json\" using interop.json as settings;"}/>
+        <h2>Appeler une bibliothèque</h2>
+        <ul>
+            <li><Xref page="ffi/foreign-files">Un fichier à côté du programme</Xref></li>
+            <li><Xref page="ffi/foreign-packages">Installer une bibliothèque et fixer sa version</Xref></li>
+            <li><Xref page="ffi/extern-blocks">Déclarer une fonction d’une bibliothèque native</Xref></li>
+            <li><Xref page="ffi/types">Trouver le type Froglet d’un paramètre</Xref></li>
+            <li><Xref page="ffi/strings-buffers">Transmettre une chaîne ou un tampon</Xref></li>
+            <li><Xref page="ffi/ownership">Vérifier qui libère la mémoire</Xref></li>
+            <li><Xref page="ffi/handles">Fermer une ressource</Xref></li>
+            <li><Xref page="ffi/callbacks">Passer une fonction au C</Xref></li>
+            <li><Xref page="ffi/native-libraries">Localiser une bibliothèque native</Xref></li>
+            <li><Xref page="ffi/bind">Générer les déclarations depuis un en-tête</Xref></li>
+            <li><Xref page="ffi/swift-kotlin">Utiliser Swift ou Kotlin sur téléphone</Xref></li>
+            <li><Xref page="ffi/what-can-go-wrong">Comprendre un échec</Xref></li>
+        </ul>
+        <h2>Appeler Froglet depuis un autre langage</h2>
+        <p>Créez <Xref page="ffi/packages-for">un paquet</Xref> avec <code>frog build --lib --for python</code> pour Python 3.10 ou plus récent. En C, commencez par <Xref page="ffi/c-library">la bibliothèque et son en-tête</Xref>. Vérifiez <Xref page="ffi/c-abi">la convention d’appel C</Xref> avant d’<Xref page="ffi/embedding">intégrer le moteur</Xref>.</p>
+        <Note>La <Xref page="reference/items/extern">déclaration extern</Xref> écrite à la main ne décrit ni les fonctions à nombre variable d’arguments ni les paramètres de rappel. L’import direct de l’en-tête accepte certains rappels. Vérifiez la signature de la fonction avant de choisir l’interface.</Note>
+    </Page>;
+}

@@ -1,0 +1,26 @@
+// from: 4b1eb582
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/async"]}>
+        <p>Deux fonctions globales permettent de travailler avec le temps. La fonction <code>now()</code> lit une horloge monotone. La fonction <code>sleep(duration)</code> renvoie un Future qui se termine une fois la durée écoulée. Les durées s’écrivent avec un nombre et une unité. Pour obtenir le même affichage sur toutes les machines, les exemples espacent les réveils d’au moins 100 ms.</p>
+        <h2>Durées</h2>
+        <Example id="notes/time/durations"/>
+        <p>Les unités <code>ms</code>, <code>s</code> et <code>min</code> produisent une valeur de type Duration. Le stockage et l’affichage par <code>print</code> se font en secondes. Vous pouvez additionner ou comparer deux durées, multiplier une durée par un nombre ou multiplier un nombre par une unité pour obtenir une durée.</p>
+        <Example id="notes/time/duration-divide-oops"/>
+        <p>Diviser une durée par une autre provoque le diagnostic <Diag code="FLET1247"/>. Le compilateur distingue les dimensions et ne produit aucun nombre sans unité pour cette division.</p>
+        <h2>Des boucles qui attendent</h2>
+        <Example id="notes/time/two-tickers"/>
+        <p>Chaque boucle attend entre deux affichages. Les deux boucles partagent le même fil d’exécution. Leurs lignes s’affichent dans l’ordre des échéances, à 200, 400, 500, 600, 800 et 1 000 ms.</p>
+        <h2>Limiter le temps d’attente</h2>
+        <Example id="notes/time/timeout"/>
+        <p>La fonction <code>withTimeout</code> crée un Future avec <code>Future.from</code>. La première des deux opérations à se terminer, la tâche ou la minuterie, fixe le résultat. Si la tâche finit avant l’échéance, la fonction annule la minuterie pour éviter une attente inutile.</p>
+        <h2>Relancer une minuterie</h2>
+        <Example id="notes/time/debounce"/>
+        <p>Chaque frappe annule la minuterie en cours et en lance une nouvelle. La recherche démarre après 300 ms sans nouvelle frappe. Quand vous annulez un <code>sleep</code>, il ne se termine jamais et son rappel ne s’exécute pas.</p>
+        <p>La page <Xref page="std/clock">Horloges et minuteries</Xref> précise l’ordre des réveils à échéance égale et les attentes qu’un programme doit terminer avant de quitter.</p>
+        <p>Pour approfondir, consultez <Xref page="book/22-async">async et await</Xref>, <Xref page="reference/types/units">Unités et nouveaux types</Xref> et la fiche <Xref page="notes/measuring-time">Mesurer le temps</Xref>.</p>
+    </Page>;
+}

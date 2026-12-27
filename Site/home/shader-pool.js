@@ -1,5 +1,5 @@
 // Montre ce que `frog dew` ecrit : deux programmes de la carte graphique, un rectangle, et le temps qui passe.
-import { phrase } from './mots.js'
+import { phrase } from './words.js'
 export function bassin(boite, haut = 280) {
   const toile = document.createElement('canvas'), gl = toile.getContext('webgl2', { alpha: false, antialias: false }); if (!gl) return null
   toile.className = 'bassin'; toile.style.height = haut + 'px'; toile.setAttribute('role', 'img'); toile.setAttribute('aria-label', phrase('pond')); boite.append(toile)

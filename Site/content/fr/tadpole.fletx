@@ -1,4 +1,4 @@
-// from: 5a71fb49
+// from: c238c4aa
 // covers:
 include std.dom;
 import site.{Note, Xref, href};
@@ -85,6 +85,7 @@ export fun App(): Node {
                  data-has-read="Ce que l’agent a lu"
                  data-whole-inn="Toute l’auberge"
                  data-bytes="[n] octets"
+                 data-agent-link="Voir comment une IA peut essayer un changement"
                  data-small="L’auberge est si petite que tout relire irait presque aussi vite. Voyez [le compilateur de Froglet]."
                  data-lake-map="Les fichiers du compilateur, dossier par dossier"
                  data-lake-pick="Choisir un fichier"

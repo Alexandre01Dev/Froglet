@@ -1,5 +1,5 @@
 // Le vrai compilateur Froglet, ecrit en Froglet : il se charge seulement quand on touche au code, et tourne dans la page.
-import { phrase, maison, FROGLET } from './mots.js'
+import { phrase, maison, FROGLET } from './words.js'
 let M = null, pret = null
 export const charge = () => pret ??= import(FROGLET + 'froglet-page.js').then(async m => { await m.charge(); return M = m }).catch(e => { pret = null; throw e })
 export const la = () => !!M

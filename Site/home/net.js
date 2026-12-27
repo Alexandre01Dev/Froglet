@@ -1,5 +1,5 @@
 // La chasse aux vieux mots : ils s'envolent du code, la grenouille les attrape au filet et les range dans un bocal.
-import { pantin, el, met, mel, borne, doux } from './pantin.js'
+import { pantin, el, met, mel, borne, doux } from './puppet.js'
 const { sin: S, cos: C, PI, abs, max, min, exp, hypot, random: alea } = Math, SOL = 800
 export function filet(svg) {
   const sol = el('g', svg), dansBocal = el('g', svg), verre = el('g', svg), qui = el('g', svg), air = el('g', svg)

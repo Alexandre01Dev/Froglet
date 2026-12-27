@@ -4,3 +4,7 @@
 export fun runsOnWindows(): Bool {
     return false;
 }
+
+export fun hostSystem(): String {
+    return "web";
+}

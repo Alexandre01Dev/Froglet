@@ -1,0 +1,14 @@
+// covers:
+include std.dom;
+import site.{Page, Xref, Lead};
+
+export fun App(): Node {
+    return <Page>
+        <Lead>A slow build, a slow first screen and a slow loop need different measurements. Pick the one you can reproduce.</Lead>
+        <h2>How soon can I start work?</h2>
+        <p>Measure <Xref page="perf/compile-times">compilation</Xref> once with an empty cache and once after a small edit. For a <Xref page="web/build">web build</Xref>, also record the compressed files needed before the first interaction.</p>
+        <h2>How fast is the program?</h2>
+        <p>Start with <Xref page="perf/profiling">a profile of your own program</Xref>. For comparisons, the <Xref page="perf/benchmarks">measurement log</Xref> separates page updates, data formats and parallel work. The <Xref page="perf/tier-benchmarks">FletVm tests</Xref> measure the bytecode engine. They cannot tell you how a native executable built today compares with C or Rust.</p>
+        <p>Record the machine, compiler, revision, input and number of runs. Keep the slowest run as well as the median. Compare the output before comparing the times.</p>
+    </Page>;
+}

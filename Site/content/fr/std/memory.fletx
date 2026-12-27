@@ -1,0 +1,31 @@
+// from: 5edc220e
+// covers: perf-memory.memory std.memory perf-memory.memory-namespace
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Planned, Xref};
+
+export fun App(): Node {
+    return <Page needs={["std/index"]}>
+        <p>Le module <code>std.memory</code> permet de libérer les cycles, de limiter le temps de collecte en fin d’image, de connaître le nombre d’octets occupés et de détecter le passage d’un seuil de pression. Aucune autorisation particulière n’est nécessaire. Le guide <Xref page="perf/memory">La mémoire en pratique</Xref> explique la gestion de la mémoire dans Froglet et comment interpréter ces mesures.</p>
+        <Code text={"include std.memory as memory;"}/>
+        <h2>Fonctions</h2>
+        <table>
+            <thead><tr><th>Signature</th><th>Dans un programme natif</th><th>Dans une page</th></tr></thead>
+            <tbody>
+                <tr><td><code>collect(): Int</code></td><td>Lance le collecteur de cycles et renvoie le nombre de cellules libérées.</td><td>0</td></tr>
+                <tr><td><code>collectFor(microseconds: Int): Int</code></td><td>Travaille par tranches pendant la durée approximative demandée et renvoie le nombre de candidats en attente.</td><td>0</td></tr>
+                <tr><td><code>bytes(): Int</code></td><td>Renvoie le nombre d’octets actuellement occupés.</td><td>-1</td></tr>
+                <tr><td><code>underPressure(): Bool</code></td><td>Renvoie true une fois après chaque franchissement du seuil de pression du quota.</td><td>false</td></tr>
+            </tbody>
+        </table>
+        <p>Dans une page, le navigateur gère la mémoire sans transmettre ces mesures. Cela explique les zéros et la valeur -1, qui signifie « mesure indisponible ».</p>
+        <Example id="std/memory/cycles"/>
+        <p>Le programme a libéré 200 cellules. Chaque pièce et sa cave se référencent mutuellement. Leurs compteurs ne tombent jamais à zéro et seul le collecteur de cycles peut les libérer. Dans une page, <code>collect()</code> renvoie 0.</p>
+        <Example id="std/memory/frame"/>
+        <h2>Évolutions prévues</h2>
+        <Planned>
+            La spécification prévoit d’étendre l’espace de noms <code>Memory</code>. La fonction <code>Memory.stats()</code> donnerait les octets occupés, les octets alloués pendant l’image en cours, les compteurs de collecte et la durée de la dernière pause. Chaque mesure indisponible vaudrait null. Elle prévoit aussi <code>Memory.snapshot(name)</code> et <code>Memory.collect()</code>, qui renverrait un Result. Le cas d’erreur reste à préciser. Le module <code>std.memory</code> constitue la première partie de cet ensemble.
+        </Planned>
+        <Code text={"var stats = Memory.stats()            // planned\nprint(stats.allocatedThisFrame)\nMemory.snapshot(\"before-level\")\nvar result = Memory.collect()"}/>
+        <p>Voir également les <Xref page="std/planned">modules prévus</Xref>.</p>
+    </Page>;
+}

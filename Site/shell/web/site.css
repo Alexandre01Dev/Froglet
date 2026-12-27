@@ -7,8 +7,8 @@
 body { overflow-wrap: break-word; }
 h1, h2, h3 { text-wrap: balance; }
 p, li { text-wrap: pretty; }
-.moss-letter > p:not(.moss-letterEnd, .moss-letterDate) { margin: 0 0 1.05em; }
-.moss-letter > .moss-letterHeart:not(.moss-letterEnd) { margin: 1.35em 0; }
+[data-ui~="letter"] > p:not([data-ui~="letterEnd"], [data-ui~="letterDate"]) { margin: 0 0 1.05em; }
+[data-ui~="letter"] > [data-ui~="letterHeart"]:not([data-ui~="letterEnd"]) { margin: 1.35em 0; }
 a { text-decoration-thickness: 1px; }
 :focus-visible { outline: 2px solid var(--lf-wayDone); outline-offset: 3px; border-radius: 5px; }
 .skip { position: absolute; left: -999px; }
@@ -16,28 +16,28 @@ a { text-decoration-thickness: 1px; }
 [id] { scroll-margin-top: 84px; }
 
 /* The bar lets the page show a little through it. */
-.moss-topbar { background: color-mix(in srgb, var(--lf-paper) 94%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
-.moss-brand { background: url("drawings/mot.svg") left center / contain no-repeat; }
+[data-ui~="topbar"] { background: color-mix(in srgb, var(--lf-paper) 94%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+[data-ui~="brand"] { background: url("drawings/mot.svg") left center / contain no-repeat; }
 summary[class] { list-style: none; }
 summary[class]::-webkit-details-marker { display: none; }
-[data-menu][open] > .moss-menuButton { background: var(--lf-soft); color: var(--lf-ink); }
-.moss-menuButton svg { display: block; }
+[data-menu][open] > [data-ui~="menuButton"] { background: var(--lf-soft); color: var(--lf-ink); }
+[data-ui~="menuButton"] svg { display: block; }
 
 /* Lists that are menus. */
-:is(.moss-railList, .moss-onPage, .moss-tocList) > li { display: block; margin: 0; }
-.moss-recapBody > ul { list-style: none; padding: 0; }
-.moss-recapBody > ul > li { position: relative; margin-top: 9px; padding-left: 27px; }
-.moss-recapBody > ul > li::before { content: ""; position: absolute; left: 2px; top: .55em; width: 12px; height: 12px; border-radius: 50%; background: var(--lf-frog); }
-.moss-turnNext { --lf-link: var(--lf-aheadInk); }
+:is([data-ui~="railList"], [data-ui~="onPage"], [data-ui~="tocList"]) > li { display: block; margin: 0; }
+[data-ui~="recapBody"] > ul { list-style: none; padding: 0; }
+[data-ui~="recapBody"] > ul > li { position: relative; margin-top: 9px; padding-left: 27px; }
+[data-ui~="recapBody"] > ul > li::before { content: ""; position: absolute; left: 2px; top: .55em; width: 12px; height: 12px; border-radius: 50%; background: var(--lf-frog); }
+[data-ui~="turnNext"] { --lf-link: var(--lf-aheadInk); }
 
 /* In any code a reader sees the signs they type: "<=" and "=>" stay two, where a font for code joins them. The one of the site
    has no joined sign (tools/plain-font.mjs): this is for one of the reader's own. */
 code, kbd, samp, pre, textarea, .choices { font-variant-ligatures: none !important; }
 
 /* A piece of code in a sentence, on what is not the page. */
-:is(.moss-note, .moss-callout, .moss-tryIt) > :first-child, .moss-noteBody > :first-child { margin-top: 0; }
-:is(.moss-note, .moss-callout, .moss-tryIt) :is(code, kbd) { background: color-mix(in srgb, var(--lf-ink) 8%, transparent); }
-:is(.moss-note-tone-careful, .moss-callout-tone-warning, .moss-callout-tone-upcoming) :is(a, strong) { color: var(--lf-sunTitle); }
+:is([data-ui~="note"], [data-ui~="callout"], [data-ui~="tryIt"]) > :first-child, [data-ui~="noteBody"] > :first-child { margin-top: 0; }
+:is([data-ui~="note"], [data-ui~="callout"], [data-ui~="tryIt"]) :is(code, kbd) { background: color-mix(in srgb, var(--lf-ink) 8%, transparent); }
+:is([data-ui~="note-tone-careful"], [data-ui~="callout-tone-warning"], [data-ui~="callout-tone-upcoming"]) :is(a, strong) { color: var(--lf-sunTitle); }
 p code, li code { overflow-wrap: anywhere; }
 
 /* The tables have round corners, and slide sideways when they are wider than the page. */
@@ -50,50 +50,50 @@ tbody tr:last-child > * { border-bottom: 0; }
 main details > summary { font-weight: 700; color: var(--lf-ink); }
 
 /* The frog of today writes the dark colour of a ::before ahead of its light one, which wins: said again here. */
-.moss-railStep::before { background: var(--lf-way); }
-.moss-railStep::after { background: var(--lf-way); border-color: var(--lf-paper); }
-.moss-railStep-done::before, .moss-railStep-done::after { background: var(--lf-wayDone); }
+[data-ui~="railStep"]::before { background: var(--lf-way); }
+[data-ui~="railStep"]::after { background: var(--lf-way); border-color: var(--lf-paper); }
+[data-ui~="railStep-done"]::before, [data-ui~="railStep-done"]::after { background: var(--lf-wayDone); }
 
 /* The rail: its own way of scrolling, and on a narrow screen a sheet that web/site.js opens over the page. */
-.moss-rail, .moss-onPageBox { scrollbar-width: none; }
-.moss-railSummary { display: flex; align-items: center; gap: 8px; }
-.moss-railGroup > .moss-railSummary::after { content: ""; flex: none; width: 6px; height: 6px; margin-left: auto; margin-right: 6px; border: solid currentColor; border-width: 0 2px 2px 0; border-radius: 1px; opacity: .55; transform: rotate(-45deg); transition: transform .15s; }
-.moss-railGroup[open] > .moss-railSummary::after { transform: rotate(45deg); }
-.moss-railStep-current .moss-railSummary { padding-left: 24px; }
-.moss-railAge { background: center bottom / contain no-repeat; }
-.moss-railAge[data-age="1"] { background-image: url("drawings/age-1.svg"); }
-.moss-railAge[data-age="2"] { background-image: url("drawings/age-2.svg"); }
-.moss-railAge[data-age="3"] { background-image: url("drawings/age-3.svg"); }
-.moss-railAge[data-age="4"] { background-image: url("drawings/age-4.svg"); }
-.moss-railAge[data-age="5"] { background-image: url("drawings/age-5.svg"); }
-.moss-railAge[data-age="6"] { background-image: url("drawings/age-6.svg"); }
-.moss-railAge[data-age="7"] { background-image: url("drawings/age-7.svg"); }
-.moss-railAge[data-age="8"] { background-image: url("drawings/age-8.svg"); }
+[data-ui~="rail"], [data-ui~="onPageBox"] { scrollbar-width: none; }
+[data-ui~="railSummary"] { display: flex; align-items: center; gap: 8px; }
+[data-ui~="railGroup"] > [data-ui~="railSummary"]::after { content: ""; flex: none; width: 6px; height: 6px; margin-left: auto; margin-right: 6px; border: solid currentColor; border-width: 0 2px 2px 0; border-radius: 1px; opacity: .55; transform: rotate(-45deg); transition: transform .15s; }
+[data-ui~="railGroup"][open] > [data-ui~="railSummary"]::after { transform: rotate(45deg); }
+[data-ui~="railStep-current"] [data-ui~="railSummary"] { padding-left: 24px; }
+[data-ui~="railAge"] { background: center bottom / contain no-repeat; }
+[data-ui~="railAge"][data-age="1"] { background-image: url("drawings/age-1.svg"); }
+[data-ui~="railAge"][data-age="2"] { background-image: url("drawings/age-2.svg"); }
+[data-ui~="railAge"][data-age="3"] { background-image: url("drawings/age-3.svg"); }
+[data-ui~="railAge"][data-age="4"] { background-image: url("drawings/age-4.svg"); }
+[data-ui~="railAge"][data-age="5"] { background-image: url("drawings/age-5.svg"); }
+[data-ui~="railAge"][data-age="6"] { background-image: url("drawings/age-6.svg"); }
+[data-ui~="railAge"][data-age="7"] { background-image: url("drawings/age-7.svg"); }
+[data-ui~="railAge"][data-age="8"] { background-image: url("drawings/age-8.svg"); }
 @media (max-width: 1039.98px) {
     html[data-rail] { overflow: hidden; }
-    html[data-rail] .moss-rail { display: block; position: fixed; inset: 58px 0 0; z-index: 9; padding: 22px 22px 60px; overflow-y: auto; background: var(--lf-paper); }
-    html:not([data-js]) .moss-rail { display: block; padding-top: 14px; }
-    .moss-railLink { padding-block: 9px; font-size: 16px; }
-    .moss-railSummary { padding-block: 9px; font-size: 16.5px; }
+    html[data-rail] [data-ui~="rail"] { display: block; position: fixed; inset: 58px 0 0; z-index: 9; padding: 22px 22px 60px; overflow-y: auto; background: var(--lf-paper); }
+    html:not([data-js]) [data-ui~="rail"] { display: block; padding-top: 14px; }
+    [data-ui~="railLink"] { padding-block: 9px; font-size: 16px; }
+    [data-ui~="railSummary"] { padding-block: 9px; font-size: 16.5px; }
 }
 
 /* On this page: the section that is read. */
-.moss-onPageLink[aria-current] { color: var(--lf-ink); border-color: var(--lf-frog); }
+[data-ui~="onPageLink"][aria-current] { color: var(--lf-ink); border-color: var(--lf-frog); }
 
 /* The exercise, with the frog that waits for the answer. */
 @media (min-width: 760px) {
-    .moss-tryIt { min-height: 118px; padding-right: 172px; }
-    .moss-tryIt::after { content: ""; position: absolute; right: 18px; bottom: 0; width: 138px; height: 150px; background: url("drawings/code.svg") center bottom / contain no-repeat; }
+    [data-ui~="tryIt"] { min-height: 118px; padding-right: 172px; }
+    [data-ui~="tryIt"]::after { content: ""; position: absolute; right: 18px; bottom: 0; width: 138px; height: 150px; background: url("drawings/code.svg") center bottom / contain no-repeat; }
 }
 
 /* A narrow bar keeps the name of the file: "Open in Ribbit" gives its place to the buttons of the moment, and on a phone to
    those of the nodes. */
-.moss-blocTab { flex: none; }
-.moss-stage .moss-bloc:has(:is([data-do="reset"], [data-do="repair"]):not([hidden])) [data-do="ribbit"] { display: none; }
-@media (max-width: 519.98px) { .moss-bloc:has(.views, :is([data-do="reset"], [data-do="repair"]):not([hidden])) [data-do="ribbit"] { display: none; } }
+[data-ui~="blocTab"] { flex: none; }
+[data-ui~="stage"] [data-ui~="bloc"]:has(:is([data-do="reset"], [data-do="repair"]):not([hidden])) [data-do="ribbit"] { display: none; }
+@media (max-width: 519.98px) { [data-ui~="bloc"]:has(.views, :is([data-do="reset"], [data-do="repair"]):not([hidden])) [data-do="ribbit"] { display: none; } }
 
 /* An example as nodes, and the frog that dances what it prints. */
-.moss-stagePlace svg { display: block; width: 100%; height: 100%; overflow: visible; }
+[data-ui~="stagePlace"] svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .views { display: inline-flex; flex: none; margin-left: 6px; padding: 3px; border-radius: 9px; background: #17171A; }
 .views button { padding: 6px 10px; border: 0; border-radius: 7px; background: none; color: #9D9DA3; font: 700 13px/1 var(--lf-textFont); cursor: pointer; }
 .views button[aria-pressed="true"] { background: #26262A; color: #E8E8E6; cursor: default; }
@@ -120,11 +120,11 @@ main details > summary { font-weight: 700; color: var(--lf-ink); }
 .menu button[aria-selected="true"] { color: #0F7669; }
 
 /* An exercise: the frog stands on the block. */
-.moss-exerciseAsk { align-self: center; }
-.moss-exerciseAsk > :first-child { margin-top: 0; }
-.moss-exerciseCode { grid-column: 1 / -1; }
-.moss-exerciseCode .moss-bloc { margin-top: 0; }
-.moss-exerciseFrog svg { position: absolute; left: 0; right: 0; bottom: -9px; width: 100%; height: 108%; overflow: visible; }
+[data-ui~="exerciseAsk"] { align-self: center; }
+[data-ui~="exerciseAsk"] > :first-child { margin-top: 0; }
+[data-ui~="exerciseCode"] { grid-column: 1 / -1; }
+[data-ui~="exerciseCode"] [data-ui~="bloc"] { margin-top: 0; }
+[data-ui~="exerciseFrog"] svg { position: absolute; left: 0; right: 0; bottom: -9px; width: 100%; height: 108%; overflow: visible; }
 [data-exercise-says][data-right] { color: var(--lf-link); }
 html:not([data-js]) [data-exercise-says] { display: none; }
 
@@ -142,31 +142,56 @@ html[data-light] :is([data-theme-turn], .theme-choice) { display: none; }
 [data-planned] { cursor: default; opacity: 0.6; }
 
 /* ---- The code: Ribbit's colours, and what a reader who changes it sees. */
-.moss-bloc .k { color: #B9A3F2; }
-.moss-bloc .t { color: #7DB7EA; }
-.moss-bloc .f { color: #F0C27B; }
-.moss-bloc .s { color: #8FD3A6; }
-.moss-bloc .e { color: #F07A70; }
-.moss-bloc .n { color: #F2A97A; }
-.moss-bloc .c { color: #96969E; }
-.moss-bloc .o { color: #C8C8C6; }
-.moss-bloc .p { color: #9D9DA3; }
-.moss-bloc .r { color: #E7A8CB; }
-.moss-bloc .g { color: #F07A70; }
-.moss-bloc .a { color: #F0C27B; }
-.moss-bloc .h { color: #6FCF97; }
-.moss-bloc :is(pre, code, textarea) { tab-size: 4; }
-.moss-bloc code { padding: 0; border-radius: 0; background: none; color: inherit; font: inherit; overflow-wrap: normal; }
-.moss-bloc [hidden] { display: none; }
-.moss-bloc ::selection { background: #2C5240; }
-.moss-bloc :focus-visible { outline-color: #6FCF97; outline-offset: -2px; }
-.moss-blocTabs { scrollbar-width: none; }
-.moss-blocPane textarea { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 14px 18px 14px 54px; border: 0; outline: 0; resize: none; overflow: hidden; background: none; color: transparent; caret-color: #6FCF97; font: inherit; white-space: pre; }
+[data-ui~="bloc"] .k { color: #B9A3F2; }
+[data-ui~="bloc"] .t { color: #7DB7EA; }
+[data-ui~="bloc"] .f { color: #F0C27B; }
+[data-ui~="bloc"] .s { color: #8FD3A6; }
+[data-ui~="bloc"] .e { color: #F07A70; }
+[data-ui~="bloc"] .n { color: #F2A97A; }
+[data-ui~="bloc"] .c { color: #96969E; }
+[data-ui~="bloc"] .o { color: #C8C8C6; }
+[data-ui~="bloc"] .p { color: #9D9DA3; }
+[data-ui~="bloc"] .r { color: #E7A8CB; }
+[data-ui~="bloc"] .g { color: #F07A70; }
+[data-ui~="bloc"] .a { color: #F0C27B; }
+[data-ui~="bloc"] .h { color: #6FCF97; }
+[data-ui~="bloc"] :is(pre, code, textarea) { tab-size: 4; }
+[data-ui~="bloc"] code { padding: 0; border-radius: 0; background: none; color: inherit; font: inherit; overflow-wrap: normal; }
+[data-ui~="bloc"] [hidden] { display: none; }
+[data-ui~="bloc"] ::selection { background: #2C5240; }
+[data-ui~="bloc"] :focus-visible { outline-color: #6FCF97; outline-offset: -2px; }
+[data-ui~="blocTabs"] { scrollbar-width: none; }
+/* The input and the painted source are siblings. Match the font and
+   line boxes explicitly, including on narrow screens and RTL pages. */
+[data-ui~="blocPane"] :is(pre[data-file], textarea) {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 14px 18px 14px 54px;
+    font: 14px/1.7 "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-kerning: none;
+    letter-spacing: normal;
+    word-spacing: normal;
+    text-align: left;
+    direction: ltr;
+    white-space: pre;
+    overflow-wrap: normal;
+    tab-size: 4;
+}
+[data-ui~="blocPane"] textarea { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; outline: 0; resize: none; overflow: hidden; background: none; color: transparent; caret-color: #6FCF97; }
 /* The field is under the colours: what is selected keeps them, on its own ground. */
-.moss-blocPane pre[aria-hidden] { position: relative; z-index: 1; pointer-events: none; }
-.moss-blocPane textarea::selection { background: #2F5C47; color: transparent; }
-.moss-blocPane:has(textarea:focus) { box-shadow: inset 0 0 0 1px #37604A; }
-/* What can be written at the caret (home/choix.js) */
+[data-ui~="blocPane"] pre[aria-hidden] { position: relative; z-index: 1; pointer-events: none; }
+[data-ui~="blocPane"] textarea::selection { background: #2F5C47; color: transparent; }
+/* Draw above the opaque line-number gutter, outside the scrolling code. */
+[data-ui~="blocPane"]:has(textarea:focus)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow: inset 0 0 0 1px #508A69;
+}
+/* What can be written at the caret (home/completion.js) */
 .choices { position: absolute; z-index: 60; width: max-content; min-width: 250px; max-width: min(520px, calc(100vw - 16px)); padding: 5px; border-radius: 11px; background: #232327; color: #E9E9E6; box-shadow: 0 0 0 1px #3A3A40, 0 14px 34px rgb(0 0 0 / .38); font: 13px/1.5 "JetBrains Mono", ui-monospace, monospace; }
 .choices[hidden], .choices [hidden] { display: none; }
 .choices ul { margin: 0; padding: 0; max-height: 220px; overflow-y: auto; list-style: none; scrollbar-width: thin; scrollbar-color: #4A4A52 transparent; }
@@ -185,7 +210,7 @@ html[data-light] :is([data-theme-turn], .theme-choice) { display: none; }
 .wrong-says a { color: #F9C6BF; }
 .block-note { margin: 7px 0 2px; padding: 0 11px; color: #9D9DA3; font-size: 14px; line-height: 1.5; }
 .block-screen { margin: 7px 0 0; padding: 18px; border-radius: 10px; background: #fff; color: #15261D; color-scheme: light; overflow: auto; }
-[aria-busy="true"] .moss-blocTool-main { opacity: .6; cursor: progress; }
+[aria-busy="true"] [data-ui~="blocTool-main"] { opacity: .6; cursor: progress; }
 
 /* ---- The search. The page behind its window is darker; the panel scrolls inside the window; on a phone the window leaves the
    room that the keyboard takes. */
@@ -212,7 +237,7 @@ tr:target { background: color-mix(in srgb, var(--lf-frog) 22%, transparent); }
 
 /* ---- Other languages. Code is written from left to right in every one, and a title in English stays in its order in an Arabic
    menu. */
-pre, code, kbd, .moss-bloc { direction: ltr; }
+pre, code, kbd, [data-ui~="bloc"] { direction: ltr; }
 code, kbd { unicode-bidi: isolate; }
 [dir="rtl"] :is(nav, footer) a { unicode-bidi: isolate; }
 [dir="rtl"] :is([data-note], footer > span) { unicode-bidi: plaintext; }
@@ -229,37 +254,37 @@ div[lang] { font-family: var(--lf-textFont); }
 [data-noscript] { display: none; }
 html:not([data-js]) [data-noscript] { display: block; }
 html:not([data-js]) :is([data-search], .theme-choice, [data-do], [data-theme-turn], [data-rail-open]) { display: none; }
-html:not([data-js]) .moss-blocPane[hidden] { display: block; margin-top: 7px; }
+html:not([data-js]) [data-ui~="blocPane"][hidden] { display: block; margin-top: 7px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
 /* The drawings of the dark theme. */
-@media (prefers-color-scheme: dark) { :root:not([data-theme]) .moss-brand { background-image: url("drawings/mot-sombre.svg"); } }
-:root[data-theme="dark"] .moss-brand { background-image: url("drawings/mot-sombre.svg"); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) [data-ui~="brand"] { background-image: url("drawings/mot-sombre.svg"); } }
+:root[data-theme="dark"] [data-ui~="brand"] { background-image: url("drawings/mot-sombre.svg"); }
 
 /* A button of the bar holds its words and its mark on one line; a page of the course has its number beside its title. */
-.moss-menuButton { display: flex; align-items: center; }
-.moss-railLink:has(> .moss-railNumber) { display: flex; }
-.moss-railNumber { flex: none; }
+[data-ui~="menuButton"] { display: flex; align-items: center; }
+[data-ui~="railLink"]:has(> [data-ui~="railNumber"]) { display: flex; }
+[data-ui~="railNumber"] { flex: none; }
 
 /* The bar of a phone: from 340 px up, all of it is in the window. The word beside the name stays, without the number; the light
    and the dark are turned from the menu; a long word is cut before anything leaves the window. */
-.moss-menuList > [data-theme-turn] { display: none; }
+[data-ui~="menuList"] > [data-theme-turn] { display: none; }
 @media (max-width: 759.98px) {
-    .moss-topbarInner { padding-inline: 14px 8px; }
-    .moss-topbarInner > [data-theme-turn] { display: none; }
-    .moss-topbarInner > .moss-experimental { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-    .moss-topbar .moss-menuButton { padding-inline: 8px; }
-    .moss-menuList > [data-theme-turn] { display: flex; align-items: center; gap: 9px; border: 0; border-top: 1px solid var(--lf-rule); border-radius: 0 0 10px 10px; background: none; font-family: inherit; line-height: inherit; text-align: start; cursor: pointer; }
-    .moss-menuList > [data-theme-turn]:hover { background: var(--lf-soft); }
+    [data-ui~="topbarInner"] { padding-inline: 14px 8px; }
+    [data-ui~="topbarInner"] > [data-theme-turn] { display: none; }
+    [data-ui~="topbarInner"] > [data-ui~="experimental"] { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    [data-ui~="topbar"] [data-ui~="menuButton"] { padding-inline: 8px; }
+    [data-ui~="menuList"] > [data-theme-turn] { display: flex; align-items: center; gap: 9px; border: 0; border-top: 1px solid var(--lf-rule); border-radius: 0 0 10px 10px; background: none; font-family: inherit; line-height: inherit; text-align: start; cursor: pointer; }
+    [data-ui~="menuList"] > [data-theme-turn]:hover { background: var(--lf-soft); }
 }
 @media (max-width: 419.98px) { [data-version] > b { display: none; } }
 @media (max-width: 359.98px) {
-    .moss-topbarInner { gap: 3px; }
-    .moss-menuButton > .moss-languageMark { display: none; }
+    [data-ui~="topbarInner"] { gap: 3px; }
+    [data-ui~="menuButton"] > [data-ui~="languageMark"] { display: none; }
 }
 /* On a tablet or in a small window the bar has more words than a phone's, and less room than a wide one. */
 @media (min-width: 760px) and (max-width: 1279.98px) {
-    .moss-topbarInner { gap: 14px; }
-    .moss-experimental { margin-left: 0; }
-    .moss-search { min-width: 150px; }
+    [data-ui~="topbarInner"] { gap: 14px; }
+    [data-ui~="experimental"] { margin-left: 0; }
+    [data-ui~="search"] { min-width: 150px; }
 }
