@@ -8,7 +8,7 @@ mkdir -p "$at/Cli/Direct" "$at/Host"
 cp "$root"/Tools/FrogCliSelfHost/src/Cli/Direct/*.flet "$at/Cli/Direct/"; rm "$at/Cli/Direct/DirectBuild.flet"
 cp "$root/Tools/FrogCliSelfHost/src/Cli/Json.flet" "$at/Cli/"; cp "$root"/Tools/FletSelfHost/Host/{Chars,UnicodeTables}.flet "$at/Host/"
 { sed '/^\/\//d' "$root/Froglet.Js/Web/froglet-lib.js"; sed '/^\/\//d' "$root/Tools/FrogCliSelfHost/web/froglet-vm.js"; } > "$at/runtime.js"
-printf 'project refusals {\n    include std\n    capability fs "reads the runtime"\n}\n' > "$at/project.pad"
+printf 'project refusals {\n    include std\n    capability fs "."\n}\n' > "$at/project.pad"
 cat > "$at/main.flet" <<'FLET'
 import Cli.Direct.DirectPage.{writeDirectPage, PageExport};
 include std.fs as fs;
