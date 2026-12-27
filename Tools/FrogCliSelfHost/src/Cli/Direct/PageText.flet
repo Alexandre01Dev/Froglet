@@ -1,0 +1,341 @@
+// The text of a page's functions, from their short forms (the port of the second half of `emit`, Examples/Froglet/web_weight/lab/js.mjs).
+import Cli.Direct.JsTree.{jsQuote};
+import Cli.Direct.PageIr.{PageFunction};
+import Cli.Direct.Code.{Ex, St, Var, Label, Body, two, headsOf, listsOf};
+import Cli.Direct.Shorten.{freeOf, bodyOf, varOf};
+
+const LETTERS: String = "abcdefghijklmnopqrstuvwxyz";
+
+fun letter(i: Int): String {
+    if (i < 26) { return LETTERS.substring(i, 1); }
+    return LETTERS.substring((i / 26 - 1) % 26, 1) + "0123456789".substring((i - 26) / 26 / 26 % 10, 1) + (if (i >= 26 * 27) "x" else "") + LETTERS.substring(i % 26, 1);
+}
+
+fun precedence(o: String): Int {
+    if (o == "+" || o == "-") { return 12; }
+    if (o == "??" || o == "||") { return 4; }
+    if (o == "&&") { return 5; }
+    return if (o.startsWith("=") || o.startsWith("!")) 9 else 10;
+}
+
+// ---- Names: a variable of a closure is any letter its own function and those in it do not use.
+
+export class Naming {
+    var f: Body;
+    var taken: Map<String, Bool> = {};
+    var i: Int = 0;
+
+    init(f: Body) {
+        this.f = f;
+        for (v in freeOf(f)) { if (v.name != "") { this.taken[v.name] = true; } }
+        for (p in 0..f.f.params) { if (!f.skip.containsKey(p)) { f.local(p).name = this.next(); } }
+        for (v in f.declare) { this.name(v); }
+        this.list(f.body);
+    }
+
+    fun next(): String {
+        while (true) {
+            String n = letter(this.i);
+            this.i += 1;
+            if (!this.taken.containsKey(n) && !["do", "if", "in", "of", "as", "is"].contains(n)) { return n; }
+        }
+        return "";
+    }
+
+    fun name(v: Var?) { if (v != null) { if (v.name == "") { v.name = this.next(); } } }
+
+    fun list(l: List<St>) {
+        for (x in l) {
+            Var? v = x.v;
+            if (x.s == "let" || x.s == "try" || x.s == "of") { this.name(v); }
+            if (x.s == "fresh" && v != null) { if (v.of == this.f) { this.name(v); } }
+            for (e in x.x) { this.walk(e); }
+            for (y in listsOf(x)) { this.list(y); }
+        }
+    }
+
+    fun walk(e: Ex) {
+        if (e.k == "var" || e.k == "set") { if (varOf(e).of == this.f) { this.name(e.v); } }
+        if (e.k == "fn") {
+            for (v in freeOf(bodyOf(e))) { if (v.of == this.f) { this.name(v); } }
+            return;
+        }
+        for (x in e.a) { this.walk(x); }
+    }
+}
+
+// ---- Text
+
+/// A variable that is a new one for each turn of a loop, and that closures keep.
+export fun isCell(v: Var): Bool { return v.fresh && v.boxed; }
+
+fun tidy(t: String): String { return if (t.endsWith(";")) t.substring(0, t.length - 1) else t; }
+/// An expression that is a statement.
+fun alone(t: String): String { return if (t.startsWith("{") || t.startsWith("function") || t.startsWith("class")) "(" + t + ")" else t; }
+
+/// Without the `!!` that a test does itself.
+fun bare(e: Ex): Ex { return if (e.k == "un" && e.o == "!" && e.a[0].k == "un" && e.a[0].o == "!") e.a[0].a[0] else e; }
+
+/// Whether an exit or a next turn of loop `l` stands inside another loop.
+fun needsLabel(list: List<St>, l: Label?, outer: Bool): Bool {
+    for (x in list) {
+        if ((x.s == "exit" || x.s == "next") && x.l == l && !outer) { return true; }
+        for (y in listsOf(x)) { if (needsLabel(y, l, outer && x.s != "loop" && x.s != "of")) { return true; } }
+    }
+    return false;
+}
+
+/// Whether the text of a statement ends with an `if` that would take an `else` written after it.
+fun isOpen(x: St): Bool {
+    if (x.s == "if") { return x.b.length == 0 || (x.b.length == 1 && isOpen(x.b[0])); }
+    return (x.s == "loop" || x.s == "of") && x.a.length == 1 && isOpen(x.a[0]);
+}
+
+fun mentions(x: St, all: List<St>): Bool {
+    for (e in x.x) { if (mentionsIn(e, all)) { return true; } }
+    for (l in listsOf(x)) { for (y in l) { if (mentions(y, all)) { return true; } } }
+    return false;
+}
+fun declares(all: List<St>, v: Var?): Bool {
+    for (x in all) { if (x.v == v) { return true; } }
+    return false;
+}
+fun mentionsIn(e: Ex, all: List<St>): Bool {
+    if ((e.k == "var" || e.k == "set") && declares(all, e.v)) { return true; }
+    if (e.k == "fn") { for (v in freeOf(bodyOf(e))) { if (declares(all, v)) { return true; } } }
+    for (x in e.a) { if (mentionsIn(x, all)) { return true; } }
+    return false;
+}
+
+export class PageText {
+    var shared: Map<String, String>;        // a constant's text -> the name of the one that all its uses read
+    var used: Map<String, Bool>;            // the runtime's helpers that a text names
+    var p: Int = 20;                        // how tight what `show` wrote last binds
+
+    init(shared: Map<String, String>, used: Map<String, Bool>) {
+        this.shared = shared;
+        this.used = used;
+    }
+
+    fun put(e: Ex, least: Int): String {
+        String t = this.show(e);
+        return if (this.p < least) "(" + t + ")" else t;
+    }
+
+    fun several(a: List<Ex>, from: Int): String {
+        List<String> out = [];
+        for (i in from..a.length) { out.add(this.put(a[i], 2)); }
+        return out.join(",");
+    }
+
+    fun give(t: String, p: Int): String {
+        this.p = p;
+        return t;
+    }
+
+    fun show(e: Ex): String {
+        if (e.k == "lit") { return this.give(this.shared.get(e.t) ?? e.t, if (e.t.startsWith("-")) 15 else e.p); }
+        if (e.k == "var") { return this.give(this.varText(varOf(e)), 20); }
+        if (e.k == "set") { return this.setText(e); }
+        if (e.k == "un") { return this.give(e.o + this.put(e.a[0], 15), 15); }
+        if (e.k == "bin") { return this.binary(e); }
+        if (e.k == "cond") {
+            String q = this.put(bare(e.a[0]), 4);
+            String a = this.put(e.a[1], 2);
+            return this.give(q + "?" + a + ":" + this.put(e.a[2], 2), 3);
+        }
+        if (e.k == "call") { return this.callText(e); }
+        if (e.k == "js") {
+            List<String> out = [e.parts[0]];
+            for (i in 0..e.a.length) {
+                out.add(this.put(e.a[i], e.least[i]));
+                out.add(e.parts[i + 1]);
+            }
+            return this.give(out.join(""), e.p);
+        }
+        if (e.k == "arr") { return this.give("[" + this.several(e.a, 0) + "]", 20); }
+        if (e.k == "seq") { return this.give(this.several(e.a, 0), 1); }
+        if (e.k == "fn") {
+            Body f = bodyOf(e);
+            List<String> boxed = [];
+            for (v in freeOf(f)) { if (isCell(v)) { boxed.add(v.name); } }
+            String t = this.arrow(f);
+            if (boxed.length == 0) { return this.give(t, 2); }
+            String names = boxed.join(",");
+            return this.give("(" + (if (boxed.length > 1) "(" + names + ")" else names) + "=>" + t + ")(" + names + ")", 18);
+        }
+        throw Error("DIRECT", "no text for " + e.k);
+    }
+
+    fun varText(v: Var): String { return if (isCell(v)) v.name + ".v" else v.name; }
+
+    fun setText(e: Ex): String {
+        Ex by = e.a[0];
+        String v = this.varText(varOf(e));
+        if (by.k == "bin" && (by.o == "+" || by.o == "-") && by.a[0].k == "var" && by.a[0].v == e.v) {
+            if (by.a[1].isLit("int") && by.a[1].t == "1" && !by.text) { return this.give(by.o + by.o + v, 15); }
+            return this.give(v + by.o + "=" + this.put(by.a[1], 2), 2);
+        }
+        return this.give(v + "=" + this.put(by, 2), 2);
+    }
+
+    fun binary(e: Ex): String {
+        Int p = precedence(e.o);
+        Bool either = e.o == "||" || e.o == "&&";
+        String l = this.side(e, e.a[0], p);
+        String r = this.side(e, e.a[1], if (either) p else p + 1);
+        return this.give(l + e.o + (if (e.o == "+" && r.startsWith("+")) " " else "") + r, p);
+    }
+
+    /// `??` never stands beside `||` or `&&` without brackets.
+    fun side(e: Ex, x: Ex, least: Int): String {
+        Bool mixed = x.k == "bin" && ((e.o == "??" && (x.o == "||" || x.o == "&&")) || ((e.o == "||" || e.o == "&&") && x.o == "??"));
+        return if (mixed) "(" + this.show(x) + ")" else this.put(x, least);
+    }
+
+    fun callText(e: Ex): String {
+        if (e.o == "") {
+            String f = this.put(e.a[0], 18);
+            return this.give(f + "(" + this.several(e.a, 1) + ")", 18);
+        }
+        Body? to = e.to;
+        List<Ex> args = e.a;
+        if (to != null) {
+            args = List<Ex>();
+            for (k in 0..e.a.length) { if (!to.skip.containsKey(k)) { args.add(e.a[k]); } }
+        }
+        return this.give(e.o + "(" + this.several(args, 0) + ")", 18);
+    }
+
+    // ---- Functions and statements
+
+    fun arrow(f: Body): String {
+        List<String> ps = [];
+        List<String> boxed = [];
+        for (p in 0..f.f.params) {
+            if (!f.skip.containsKey(p)) { ps.add(f.local(p).name); }
+            if (isCell(f.local(p))) { boxed.add(f.local(p).name + "={v:" + f.local(p).name + "};"); }
+        }
+        String head = if (ps.length == 1) ps[0] else "(" + ps.join(",") + ")";
+        if (boxed.length == 0 && f.body.length == 1 && f.declare.length == 0 && ((f.body[0].s == "ret" && !f.body[0].top) || (f.body[0].s == "do" && f.f.made == 0))) {
+            String t = this.put(f.body[0].x[0], 2);
+            return head + "=>" + (if (t.startsWith("{")) "(" + t + ")" else t);
+        }
+        List<String> declared = [];
+        for (v in f.declare) { declared.add(if (isCell(v)) v.name + "={v:null}" else v.name); }
+        return head + "=>{" + boxed.join("") + (if (declared.length > 0) "let " + declared.join(",") + ";" else "") + tidy(this.block(f.body, null)) + "}";
+    }
+
+    /// A list of statements. `loop`: the innermost loop around it, whose exits need no label.
+    fun block(l: List<St>, loop: Label?): String {
+        List<String> out = [];
+        var i = 0;
+        while (i < l.length) {
+            St x = l[i];
+            if (x.s != "let" && x.s != "do") {
+                out.add(this.one(x, loop));
+                i += 1;
+                continue;
+            }
+            List<St> run = [];
+            while (i < l.length && l[i].s == x.s) {
+                run.add(l[i]);
+                i += 1;
+            }
+            Bool loops = i < l.length && l[i].s == "loop";
+            List<String> parts = [];
+            for (y in run) {
+                String t = this.put(y.x[0], 2);
+                if (x.s == "do") { parts.add(if (loops) t else alone(t)); }
+                else { parts.add(varOfLet(y).name + "=" + (if (isCell(varOfLet(y))) "{v:" + t + "}" else t)); }
+            }
+            String text = if (x.s == "let") "let " + parts.join(",") else parts.join(if (loops) "," else ";");
+            if (!loops) {
+                out.add(text + ";");
+                continue;
+            }
+            var keep = false;
+            if (x.s == "let") { for (k in i + 1..l.length) { if (mentions(l[k], run)) { keep = true; } } }
+            out.add(this.loopText(l[i], text, keep));
+            i += 1;
+        }
+        return out.join("");
+    }
+
+    fun loopText(x: St, first: String, keep: Bool): String {
+        String label = if (needsLabel(x.a, x.l, true)) this.labelText(x) + ":" else "";
+        String q = if (x.test) this.put(bare(x.x[0]), 1) else "";
+        List<String> steps = [];
+        for (i in (if (x.test) 1 else 0)..x.x.length) { steps.add(this.put(x.x[i], 2)); }
+        String body = this.block(x.a, x.l);
+        String around = if (x.a.length == 0) "{}" else if (x.a.length == 1 && x.a[0].s != "let") body else "{" + tidy(body) + "}";
+        return (if (keep) first + ";" else "") + label + "for(" + (if (keep) "" else first) + ";" + q + ";" + steps.join(",") + ")" + around;
+    }
+
+    fun labelText(x: St): String {
+        Label? l = x.l;
+        return if (l == null) "L" else "L" + str(l.id);
+    }
+
+    /// One statement, or several in braces.
+    fun arm(l: List<St>, loop: Label?): String {
+        var plain = l.length > 0;
+        for (x in l) { if (x.s != "do") { plain = false; } }
+        if (plain) {
+            List<String> out = [];
+            for (x in l) { out.add(this.put(x.x[0], 2)); }
+            return alone(out.join(",")) + ";";
+        }
+        String t = this.block(l, loop);
+        return if (l.length == 1 && l[0].s != "let") t else "{" + tidy(t) + "}";
+    }
+
+    fun ifText(x: St, loop: Label?): String {
+        Ex q = bare(x.x[0]);
+        if (x.b.length == 0 && x.a.length == 1 && x.a[0].s == "do") {
+            Ex does = x.a[0].x[0];
+            return alone(this.put(if (q.k == "un" && q.o == "!") two("||", bare(q.a[0]), does) else two("&&", q, does), 2)) + ";";
+        }
+        String a = this.arm(x.a, loop);
+        String b = if (x.b.length > 0) this.arm(x.b, loop) else "";
+        if (x.b.length > 0 && x.a.length == 1 && isOpen(x.a[0])) { a = "{" + tidy(a) + "}"; }
+        return "if(" + this.put(q, 1) + ")" + a + (if (b == "") "" else "else" + (if (b.startsWith("{")) "" else " ") + b);
+    }
+
+    fun one(x: St, loop: Label?): String {
+        if (x.s == "if") { return this.ifText(x, loop); }
+        if (x.s == "loop") { return this.loopText(x, "", false); }
+        if (x.s == "of") {
+            String label = if (needsLabel(x.a, x.l, true)) this.labelText(x) + ":" else "";
+            String body = this.block(x.a, x.l);
+            return label + "for(let " + varOfLet(x).name + " of " + this.put(x.x[0], 2) + ")" + (if (x.a.length == 1 && x.a[0].s != "let") body else "{" + tidy(body) + "}");
+        }
+        if (x.s == "block") { return this.labelText(x) + ":{" + tidy(this.block(x.a, loop)) + "}"; }
+        if (x.s == "leave") { return "break " + this.labelText(x) + ";"; }
+        if (x.s == "exit") { return if (x.l == loop) "break;" else "break " + this.labelText(x) + ";"; }
+        if (x.s == "next") { return if (x.l == loop) "continue;" else "continue " + this.labelText(x) + ";"; }
+        if (x.s == "ret") {
+            if (x.top) { return "return;"; }
+            String t = this.put(x.x[0], 1);
+            return "return" + (if (startsAsName(t)) " " else "") + t + ";";
+        }
+        if (x.s == "throw") { return "throw " + this.put(x.x[0], 1) + ";"; }
+        if (x.s == "rethrow") { return "throw E;"; }
+        if (x.s == "try") {
+            Bool any = x.type == "Any" || x.type == "Any?";
+            this.used["$te"] = true;
+            if (!any) { this.used["_ca"] = true; }
+            return "try{" + tidy(this.block(x.a, loop)) + "}catch(E){" + (if (any) "" else "if(!_ca($te(E)," + jsQuote(x.type) + "))throw E;") + "let " + varOfLet(x).name + "=$te(E);" + tidy(this.block(x.b, loop)) + "}";
+        }
+        if (x.s == "fresh") { return varOfLet(x).name + "={v:" + varOfLet(x).name + ".v};"; }
+        throw Error("DIRECT", "no text for " + x.s);
+    }
+}
+
+fun varOfLet(x: St): Var {
+    Var? v = x.v;
+    if (v == null) { throw Error("DIRECT", "a statement without its variable"); }
+    return v;
+}
+
+fun startsAsName(t: String): Bool { return t != "" && "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_$".contains(t.substring(0, 1)); }

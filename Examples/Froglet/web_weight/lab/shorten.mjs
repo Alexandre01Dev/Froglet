@@ -107,7 +107,7 @@ function short(e) {
     for (const [o, i] of under(e)) o[i] = short(o[i]);
     // (x ?? null) ?? y   ->   x ?? y;   (x ?? null) == null   ->   x == null
     if (e.k === "bin" && (e.o === "??" || ((e.o === "==" || e.o === "!=") && isNull(e.r))) && e.l.k === "bin" && e.l.o === "??" && isNull(e.l.r)) return short({ ...e, l: e.l.l });
-    if (e.k === "bin" && ["<", "<=", ">", ">="].includes(e.o) && e.l.k === "lit" && e.r.k === "lit" && typeof e.l.v === "number" && typeof e.r.v === "number") return lit({ "<": e.l.v < e.r.v, "<=": e.l.v <= e.r.v, ">": e.l.v > e.r.v, ">=": e.l.v >= e.r.v }[e.o]);
+    if (e.k === "bin" && ["<", "<=", ">", ">="].includes(e.o) && e.l.k === "lit" && e.r.k === "lit" && Number.isInteger(e.l.v) && Number.isInteger(e.r.v)) return lit({ "<": e.l.v < e.r.v, "<=": e.l.v <= e.r.v, ">": e.l.v > e.r.v, ">=": e.l.v >= e.r.v }[e.o]);
     if (e.k === "cond") {
         if (e.q.k === "un" && e.q.o === "!") return short({ ...e, q: e.q.e, a: e.b, b: e.a });
         if (e.q.k === "lit") return e.q.v ? e.a : e.b;

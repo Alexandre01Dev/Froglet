@@ -1,0 +1,1068 @@
+// The statements of Nest.flet in their short forms: blocks without labels, `for` with its test and its step, conditions as
+// expressions, a value used once put where it is used, and where each variable is declared. The port of
+// Examples/Froglet/web_weight/lab/shorten.mjs.
+import Cli.Direct.PageIr.{PageFunction};
+import Cli.Direct.Code.{Ex, St, Var, Label, Step, Body, read, setTo, nil, litInt, litBool, litText, two, code, suffix, isTest, not, holds, maybe, most, likeEx, likeSt, doing, splice, addStatements, addExpressions, headsOf, listsOf};
+
+const EXIT: List<String> = ["ret", "throw", "rethrow", "leave", "next", "exit"];
+
+// ---- What a list of statements has
+
+export fun usesLabel(list: List<St>, kind: String, l: Label?): Bool {
+    for (x in list) {
+        if (x.s == kind && x.l == l) { return true; }
+        for (y in listsOf(x)) { if (usesLabel(y, kind, l)) { return true; } }
+    }
+    return false;
+}
+
+/// Whether nothing goes on after a list.
+fun endsList(list: List<St>): Bool {
+    if (list.length == 0) { return false; }
+    St x = list.last;
+    if (EXIT.contains(x.s)) { return true; }
+    if (x.s == "if" || x.s == "try") { return endsList(x.a) && endsList(x.b); }
+    return x.s == "loop" && !x.test && !usesLabel(x.a, "exit", x.l);
+}
+
+fun jump(kind: String, l: Label?): St {
+    St s = St(kind, []);
+    s.l = l;
+    return s;
+}
+
+/// The same statements, those that leave `l` turned into another jump.
+fun turned(list: List<St>, l: Label?, kind: String, to: Label?): List<St> {
+    List<St> out = [];
+    for (x in list) {
+        if (x.s == "leave" && x.l == l) { out.add(jump(kind, to)); }
+        else if (listsOf(x).length > 0) { out.add(likeSt(x, turned(x.a, l, kind, to), turned(x.b, l, kind, to))); }
+        else { out.add(x); }
+    }
+    return out;
+}
+
+fun joined(a: List<St>, b: List<St>): List<St> {
+    List<St> out = a[:];
+    addStatements(out, b);
+    return out;
+}
+
+fun butLast(a: List<St>): List<St> { return a[0:a.length - 1]; }
+
+fun choice(q: Ex, a: List<St>, b: List<St>): St {
+    St s = St("if", [q]);
+    s.a = a;
+    s.b = b;
+    return s;
+}
+
+fun reaches(tail: List<Label?>, l: Label?): Bool {
+    for (x in tail) { if (x == l) { return true; } }
+    return false;
+}
+
+/// Without needless jumps. `tail`: the labels that the end of this list reaches by itself; `loop`: the loop whose next turn it does.
+fun unnest(list: List<St>, tail: List<Label?>, loop: Label?): List<St> {
+    List<St> out = [];
+    List<Label?> none = [];
+    for (i in 0..list.length) {
+        St x = list[i];
+        Bool last = i == list.length - 1;
+        List<Label?> t = if (last) tail else none;
+        Label? n = if (last) loop else null;
+        if (last && ((x.s == "leave" && reaches(tail, x.l)) || (x.s == "next" && loop == x.l))) { break; }
+        if (EXIT.contains(x.s)) {
+            out.add(x);
+            break;
+        }
+        if (x.s == "block") {
+            List<Label?> more = t[:];
+            more.add(x.l);
+            List<St> body = unnest(x.a, more, n);
+            if (!usesLabel(body, "leave", x.l)) { addStatements(out, body); }
+            // A loop whose exits are this block's end: they leave the loop.
+            else if (body.last.s == "loop" && !usesLabel(butLast(body), "leave", x.l)) {
+                St end = body.last;
+                addStatements(out, butLast(body));
+                out.add(likeSt(end, turned(end.a, x.l, "exit", end.l), end.b));
+            }
+            else { out.add(likeSt(x, body, x.b)); }
+        }
+        else if (x.s == "loop") {
+            List<St>? after = unnestLoop(x, out);
+            if (after != null) { // nothing else led past the loop
+                addStatements(out, unnest(after, tail, loop));
+                break;
+            }
+        }
+        else if (x.s == "if") {
+            List<St> a = unnest(x.a, t, n);
+            List<St> b = unnest(x.b, t, n);
+            List<St> nothing = [];
+            if (!last && (endsList(a) || endsList(b))) { // what follows belongs to the arm that goes on
+                if (endsList(a) && endsList(b)) {
+                    out.add(likeSt(x, a, b));
+                    break;
+                }
+                List<St> rest = list[i + 1:];
+                if (endsList(a)) {
+                    out.add(likeSt(x, a, nothing));
+                    addStatements(out, unnest(joined(x.b, rest), tail, loop));
+                } else {
+                    out.add(choice(not(x.x[0]), b, nothing));
+                    addStatements(out, unnest(joined(x.a, rest), tail, loop));
+                }
+                break;
+            }
+            if (last && endsList(a) && b.length > 0) {
+                out.add(likeSt(x, a, nothing));
+                addStatements(out, b);
+                break;
+            }
+            if (last && endsList(b) && a.length > 0) {
+                out.add(choice(not(x.x[0]), b, nothing));
+                addStatements(out, a);
+                break;
+            }
+            out.add(likeSt(x, a, b));
+        }
+        else if (x.s == "of") { out.add(likeSt(x, unnest(x.a, none, x.l), x.b)); }
+        else if (x.s == "try") { out.add(likeSt(x, unnest(x.a, t, n), unnest(x.b, t, n))); }
+        else { out.add(x); }
+    }
+    return out;
+}
+
+/// A loop, added to `out`; and what it does once, which is found inside it, because only the loop leads there: it comes after it.
+fun unnestLoop(x: St, out: List<St>): List<St>? {
+    List<St> raw = x.a;
+    List<St>? after = null;
+    List<Label?> none = [];
+    var at = -1;
+    for (i in 0..raw.length) { if (at < 0 && raw[i].s == "block") { at = i; } }
+    if (at >= 0) {
+        List<St> rest = raw[at + 1:];
+        if (rest.length > 0 && endsList(raw[at].a) && endsList(rest) && !usesLabel(rest, "next", x.l) && !usesLabel(raw, "exit", x.l)) {
+            after = rest;
+            raw = joined(raw[0:at], turned(raw[at].a, raw[at].l, "exit", x.l));
+        }
+    }
+    List<St> body = unnest(raw, none, x.l);
+    if (after == null && !x.test && !usesLabel(body, "exit", x.l)) {
+        var k = 0;
+        while (k < body.length && body[k].s == "do") { k += 1; }
+        if (k < body.length && body[k].s == "if" && body[k].b.length == 0 && endsList(body[k].a) && !usesLabel(body[k].a, "next", x.l)) {
+            St y = body[k];
+            after = y.a;
+            body = body[:];
+            body[k] = likeSt(y, [jump("exit", x.l)], y.b);
+        }
+    }
+    out.add(likeSt(x, body, x.b));
+    return after;
+}
+
+/// The end of the top code needs no exit.
+fun withoutExit(list: List<St>): List<St> {
+    if (list.length == 0) { return list; }
+    St x = list.last;
+    if (x.top) { list.pop(); }
+    else if (x.s == "if" || x.s == "try") {
+        withoutExit(x.a);
+        withoutExit(x.b);
+    }
+    return list;
+}
+
+fun settled(f: Body) {
+    List<Label?> none = [];
+    f.body = withoutExit(unnest(f.body, none, null));
+}
+
+// ---- Variables
+
+var census = 0;
+
+fun met(v: Var?): Var {
+    if (v == null) { throw Error("DIRECT", "a variable without a name"); }
+    if (v.census != census) {
+        v.census = census;
+        v.reads = 0;
+        v.sets = 0;
+        v.renewed = false;
+    }
+    return v;
+}
+
+fun countEx(e: Ex) {
+    if (e.k == "var") { met(e.v).reads += 1; }
+    else if (e.k == "set") { met(e.v).sets += 1; }
+    else if (e.k == "fn") {
+        countList(bodyOf(e).body);
+        return;
+    }
+    for (x in e.a) { countEx(x); }
+}
+
+fun countList(list: List<St>) {
+    for (x in list) {
+        for (i in 0..headsOf(x)) { countEx(x.x[i]); }
+        if (x.s == "fresh") { met(x.v).renewed = true; }
+        if ((x.s == "try" || x.s == "of") && x.v != null) { met(x.v).sets += 1; }
+        for (l in listsOf(x)) { countList(l); }
+    }
+}
+
+/// Counts, over a function and the closures in it, how often each variable is read and set: `v.reads` and `v.sets`, of those
+/// that `counted` knows, until the next count.
+export fun count(f: Body) {
+    census += 1;
+    countList(f.body);
+}
+export fun counted(v: Var): Bool { return v.census == census; }
+fun setsOf(v: Var): Int { return if (counted(v)) v.sets else 0; }
+
+export fun bodyOf(e: Ex): Body {
+    Body? f = e.fn;
+    if (f == null) { throw Error("DIRECT", "a closure without a body"); }
+    return f;
+}
+export fun varOf(e: Ex): Var {
+    Var? v = e.v;
+    if (v == null) { throw Error("DIRECT", "an expression without a variable"); }
+    return v;
+}
+
+fun readsVar(e: Ex, v: Var): Bool {
+    if (e.k == "var") { return e.v == v; }
+    if (e.k == "fn") { return v.shared; }
+    for (x in e.a) { if (readsVar(x, v)) { return true; } }
+    return false;
+}
+
+fun setsAny(e: Ex, all: List<Var>): Bool {
+    if (e.k == "set" && all.contains(varOf(e))) { return true; }
+    for (x in e.a) { if (setsAny(x, all)) { return true; } }
+    return false;
+}
+
+fun varsOf(e: Ex, into: List<Var>): List<Var> {
+    if (e.k == "var" && !into.contains(varOf(e))) { into.add(varOf(e)); }
+    for (x in e.a) { varsOf(x, into); }
+    return into;
+}
+
+/// Whether `e` may be computed after all of `x` instead of before.
+fun commute(e: Ex, x: Ex): Bool {
+    if (e.c == 0) { return true; }
+    if (x.k == "var") { return !setsAny(e, [varOf(x)]) && !(varOf(x).shared && e.c == 3); }
+    if (x.k == "lit" || x.k == "fn") { return true; }
+    if (x.k == "set" && (readsVar(e, varOf(x)) || (varOf(x).shared && e.c >= 2))) { return false; }
+    if ((x.k == "call" || x.k == "js") && ((e.c == 3 && x.c >= 2) || (e.c == 2 && x.c == 3))) { return false; }
+    for (y in x.a) { if (!commute(e, y)) { return false; } }
+    return true;
+}
+
+fun raise(x: Ex) {
+    Int c = most(x.a);
+    if (c > x.c) { x.c = c; }
+}
+
+export const DONE: Int = 2;
+const PASS: Int = 1;
+const NO: Int = 0;
+
+/// Puts `e` where `v` is read in an expression, when everything computed before that place may come first.
+export fun put(all: List<Ex>, at: Int, v: Var, e: Ex): Int {
+    Ex x = all[at];
+    if (x.k == "var" && x.v == v) {
+        all[at] = e;
+        return DONE;
+    }
+    if (x.k == "fn" || x.k == "var" || x.k == "lit") { return if (readsVar(x, v) || !commute(e, x)) NO else PASS; }
+    for (i in 0..x.a.length) {
+        if (maybe(x, i) && e.c == 3) {
+            if (readsVar(x.a[i], v) || !commute(e, x.a[i])) { return NO; }
+            continue;
+        }
+        Int r = put(x.a, i, v, e);
+        if (r == DONE) { raise(x); }
+        if (r != PASS) { return r; }
+    }
+    if (x.k == "set") { return if (readsVar(e, varOf(x)) || (varOf(x).shared && e.c >= 2)) NO else PASS; }
+    if (x.k == "call" || x.k == "js") { return if ((e.c == 3 && x.c >= 2) || (e.c == 2 && x.c == 3)) NO else PASS; }
+    return PASS;
+}
+
+// ---- Expressions
+
+fun same(a: Ex, b: Ex): Bool { return a == b || (a.k == b.k && ((a.k == "var" && a.v == b.v) || (a.k == "lit" && a.t == b.t))); }
+fun isNumber(e: Ex): Bool { return e.k == "lit" && e.what == "int"; }
+export fun intOf(e: Ex): Int {
+    var out = 0;
+    Bool below = e.t.startsWith("-");
+    for (i in (if (below) 1 else 0)..e.t.length) { out = out * 10 + "0123456789".indexOf(e.t.substring(i, 1)); }
+    return if (below) -out else out;
+}
+
+fun orElse(e: Ex): Bool { return e.k == "bin" && e.o == "??" && e.a[1].isNothing(); }
+
+/// One expression in its short form, its parts first.
+fun short(given: Ex): Ex {
+    Ex e = given;
+    if (e.k == "fn") { return e; }
+    for (i in 0..e.a.length) { e.a[i] = short(e.a[i]); }
+    if (e.k == "bin") {
+        // (x ?? null) ?? y   ->   x ?? y;   (x ?? null) == null   ->   x == null
+        if ((e.o == "??" || ((e.o == "==" || e.o == "!=") && e.a[1].isNothing())) && orElse(e.a[0])) { return short(likeEx(e, [e.a[0].a[0], e.a[1]])); }
+        if (["<", "<=", ">", ">="].contains(e.o) && isNumber(e.a[0]) && isNumber(e.a[1])) {
+            Int l = intOf(e.a[0]);
+            Int r = intOf(e.a[1]);
+            return litBool(if (e.o == "<") l < r else if (e.o == "<=") l <= r else if (e.o == ">") l > r else l >= r);
+        }
+    }
+    if (e.k == "cond") {
+        Ex? one = shortChoice(e);
+        if (one != null) { return one; }
+    }
+    // What a part does before it gives its value is done before the whole, when nothing of the whole comes first.
+    if (e.k != "seq" && e.a.length > 0 && e.a[0].k == "seq") {
+        List<Ex> s = e.a[0].a;
+        e.a[0] = s.last;
+        List<Ex> all = s[0:s.length - 1];
+        all.add(short(e));
+        return Ex("seq", 3, all);
+    }
+    if (e.k == "seq") { return shortSequence(e); }
+    if (e.k == "un" && e.o == "!" && isTest(e.a[0])) {
+        Ex n = not(e.a[0]);
+        if (n.k != "un") { return n; }
+        if (e.a[0].k == "un" && e.a[0].o == "!" && isTest(e.a[0].a[0])) { return e.a[0].a[0]; }
+    }
+    // (() => x)()   ->   x
+    if (e.k == "call" && e.o == "" && e.a.length == 1 && e.a[0].k == "fn") {
+        Body f = bodyOf(e.a[0]);
+        if (f.f.params == 0 && f.body.length == 1 && f.body[0].s == "ret" && f.temps.length == 0) { return f.body[0].x[0]; }
+    }
+    if (e.k == "bin" && e.o == "+" && e.text) {
+        Ex l = e.a[0];
+        Ex r = e.a[1];
+        // a + (b + c)   ->   a + b + c, of texts
+        if (r.k == "bin" && r.o == "+" && r.text) { return short(likeEx(e, [short(likeEx(r, [l, r.a[0]])), r.a[1]])); }
+        // Texts next to each other.
+        if (r.isLit("string")) {
+            if (l.isLit("string")) { return litText(l.o + r.o); }
+            if (l.k == "bin" && l.text && l.a[1].isLit("string")) { return likeEx(e, [l.a[0], litText(l.a[1].o + r.o)]); }
+        }
+    }
+    return e;
+}
+
+fun shortSequence(given: Ex): Ex {
+    Ex e = given;
+    Int end = e.a.length - 1;
+    var idle = false;
+    var nested = false;
+    for (i in 0..end + 1) {
+        if (e.a[i].c < 3 && i < end) { idle = true; }
+    }
+    if (idle) {
+        List<Ex> a = [];
+        for (i in 0..end + 1) { if (e.a[i].c == 3 || i == end) { a.add(e.a[i]); } }
+        if (a.length == 1) { return a[0]; }
+        e = likeEx(e, a);
+    }
+    for (x in e.a) { if (x.k == "seq") { nested = true; } }
+    if (nested) {
+        List<Ex> a = [];
+        for (x in e.a) { if (x.k == "seq") { addExpressions(a, x.a); } else { a.add(x); } }
+        e = likeEx(e, a);
+    }
+    // (v = x, v)   ->   v = x
+    Int at = e.a.length - 1;
+    if (at > 0 && e.a[at].k == "var" && e.a[at - 1].k == "set" && e.a[at - 1].v == e.a[at].v) {
+        List<Ex> a = e.a[0:at];
+        return if (a.length == 1) a[0] else likeEx(e, a);
+    }
+    return e;
+}
+
+fun shortChoice(e: Ex): Ex? {
+    Ex q = e.a[0];
+    Ex a = e.a[1];
+    Ex b = e.a[2];
+    if (q.k == "un" && q.o == "!") { return short(likeEx(e, [q.a[0], b, a])); }
+    if (q.k == "lit") { return if (holds(q)) a else b; }
+    if (isTest(q)) {
+        Bool yes = a.isLit("bool");
+        Bool no = b.isLit("bool");
+        if (yes && no && a.t != b.t) { return if (a.t == "true") q else not(q); }
+        if (yes && a.t == "true" && isTest(b)) { return two("||", q, b); }
+        if (no && b.t == "false" && isTest(a)) { return two("&&", q, a); }
+        if (yes && a.t == "false" && isTest(b)) { return two("&&", not(q), b); }
+        if (no && b.t == "true" && isTest(a)) { return two("||", not(q), a); }
+    }
+    // x == null ? y : x   ->   x ?? y
+    if (q.k == "bin" && (q.o == "==" || q.o == "!=") && q.a[1].isNothing()) {
+        Ex none = if (q.o == "==") a else b;
+        Ex some = if (q.o == "==") b else a;
+        if (q.a[0].k == "var" && same(q.a[0], some)) { return two("??", some, none); }
+        if (q.a[0].k == "set" && some.k == "var" && some.v == q.a[0].v) { return two("??", q.a[0], none); }
+    }
+    if (q.k == "bin" && (q.o == "!=" || q.o == "!==")) { return likeEx(e, [not(q), b, a]); }
+    if (same(a, b)) { return if (q.c < 3) a else Ex("seq", 3, [q, a]); }
+    return null;
+}
+
+// ---- Lists
+
+/// Whether a statement has a variable, itself or in a closure.
+fun mentions(x: St, v: Var): Bool {
+    if (x.s == "fresh" && x.v == v) { return true; }
+    for (e in x.x) { if (mentionsIn(e, v)) { return true; } }
+    for (l in listsOf(x)) { for (y in l) { if (mentions(y, v)) { return true; } } }
+    return false;
+}
+fun mentionsIn(e: Ex, v: Var): Bool {
+    if ((e.k == "var" || e.k == "set") && e.v == v) { return true; }
+    if (e.k == "fn") { for (y in bodyOf(e).body) { if (mentions(y, v)) { return true; } } }
+    for (x in e.a) { if (mentionsIn(x, v)) { return true; } }
+    return false;
+}
+
+/// Whether the one place that reads a variable calls it.
+fun isCalled(list: List<St>, v: Var): Bool {
+    for (x in list) {
+        for (i in 0..headsOf(x)) { if (isCalledIn(x.x[i], v)) { return true; } }
+        for (l in listsOf(x)) { if (isCalled(l, v)) { return true; } }
+    }
+    return false;
+}
+fun isCalledIn(e: Ex, v: Var): Bool {
+    if (e.k == "call" && e.o == "" && e.a[0].k == "var" && e.a[0].v == v) { return true; }
+    if (e.k == "fn") { return isCalled(bodyOf(e).body, v); }
+    for (x in e.a) { if (isCalledIn(x, v)) { return true; } }
+    return false;
+}
+
+/// A function that only gives a value.
+fun givesOne(f: Body): Bool { return f.f.params == 0 && f.body.length == 1 && f.body[0].s == "ret" && f.temps.length == 0; }
+
+fun isSet(x: St): Bool { return x.s == "do" && x.x[0].k == "set"; }
+
+/// One pass over the lists of a function.
+class Fold {
+    var f: Body;
+    var changed: Bool = false;
+
+    init(f: Body) {
+        this.f = f;
+        this.list(f.body, true);
+    }
+
+    fun list(list: List<St>, whole: Bool) {
+        var i = 0;
+        var rounds = 0;
+        while (i < list.length) {
+            rounds += 1;
+            if (rounds > 99999) { throw Error("DIRECT", "a list that never settles"); }
+            St x = list[i];
+            for (l in listsOf(x)) { this.list(l, false); }
+            for (k in 0..headsOf(x)) {
+                Ex e = short(x.x[k]);
+                if (e != x.x[k]) {
+                    x.x[k] = e;
+                    this.changed = true;
+                }
+            }
+            Int next = this.one(list, i, whole);
+            if (next <= i) { this.changed = true; }
+            i = next;
+        }
+    }
+
+    /// Shortens the statement at `i`: gives the place to look at next, `i + 1` when nothing more can be done there.
+    fun one(list: List<St>, i: Int, whole: Bool): Int {
+        St x = list[i];
+        if (x.s == "do" && x.x[0].k == "seq") {
+            List<St> out = [];
+            for (e in x.x[0].a) { if (e.c == 3) { out.add(doing(e)); } }
+            splice(list, i, 1, out);
+            return i;
+        }
+        if (isSet(x)) {
+            Int next = this.setting(list, i, whole);
+            if (next <= i) { return next; }
+        }
+        if ((x.s == "do" || x.s == "ret" || x.s == "throw" || x.s == "if") && !x.top) {
+            List<Ex> at = if (isSet(x)) x.x[0].a else x.x;
+            if (at[0].k == "seq") {
+                List<Ex> s = at[0].a;
+                at[0] = s.last;
+                List<St> out = [];
+                for (k in 0..s.length - 1) { if (s[k].c == 3) { out.add(doing(s[k])); } }
+                splice(list, i, 0, out);
+                return i;
+            }
+        }
+        if (x.s == "do" && x.x[0].c < 3) {
+            list.removeAt(i);
+            return i;
+        }
+        if (isSet(x) && i + 1 < list.length && list[i + 1].s == "ret" && list[i + 1].x[0].k == "var" && list[i + 1].x[0].v == x.x[0].v) {
+            list[i + 1].x[0] = x.x[0];
+            list.removeAt(i);
+            return i;
+        }
+        if (x.s == "if") {
+            Int next = this.arms(list, i);
+            if (next <= i) { return next; }
+        }
+        if (x.s == "loop" && !x.test && x.a.length > 0) {
+            St y = x.a[0];
+            if (y.s == "if" && y.b.length == 0 && y.a.length == 1 && y.a[0].s == "exit" && y.a[0].l == x.l) {
+                x.x.add(short(not(y.x[0]))); // it had none, and no step yet
+                x.test = true;
+                x.a.removeAt(0);
+                this.changed = true;
+            }
+        }
+        return if (x.s == "block") this.block(list, i) else i + 1;
+    }
+
+    fun setting(list: List<St>, i: Int, whole: Bool): Int {
+        St x = list[i];
+        Ex sets = x.x[0];
+        Ex e = sets.a[0];
+        Var v = varOf(sets);
+        Body f = this.f;
+        // l = [a]; l.push(b)   ->   l = [a, b]
+        if (e.k == "arr" && i + 1 < list.length && list[i + 1].s == "do") {
+            Ex p = list[i + 1].x[0];
+            if (p.k == "js" && p.a.length == 2 && p.parts[0] == "" && p.parts[1] == ".push(" && p.a[0].k == "var" && p.a[0].v == v && !readsVar(p.a[1], v)) {
+                e.a.add(p.a[1]);
+                Int c = most(e.a);
+                e.c = if (c > 1) c else 1;
+                v.reads -= 1;
+                list.removeAt(i + 1);
+                return i;
+            }
+        }
+        Bool single = whole && v.shared && v.of == f && !v.param && !v.fresh && v.stands == null && counted(v) && v.sets == 1;
+        // A constant that closures read, set once and before any of them is made.
+        if (single) {
+            var first = true;
+            for (k in 0..i) { if (mentions(list[k], v)) { first = false; } }
+            if (first && ((e.k == "lit" && (e.t.length < 8 || v.reads == 1)) || (e.k == "fn" && v.reads == 1 && givesOne(bodyOf(e)) && isCalled(f.body, v)))) {
+                v.stands = e;
+                list.removeAt(i);
+                v.sets -= 1;
+                return i;
+            }
+        }
+        // b = a, where neither is set again: a stands for both, in the closures too
+        if (single && e.k == "var") {
+            Var a = varOf(e);
+            if (!a.fresh && a.of == f && setsOf(a) == (if (a.param) 0 else 1)) {
+                a.shared = true;
+                v.stands = e;
+                met(a).reads += v.reads - 1;
+                list.removeAt(i);
+                return i;
+            }
+        }
+        Bool mine = v.of == f && !v.param && !v.shared;
+        if (mine && counted(v) && v.reads == 0) {
+            if (e.c < 3) { list.removeAt(i); } else { x.x[0] = e; }
+            v.sets -= 1;
+            return i;
+        }
+        if (e.k == "var" && e.v == v) {
+            list.removeAt(i);
+            v.sets -= 1;
+            v.reads -= 1;
+            return i;
+        }
+        if (mine && v.sets == 1 && v.reads == 1 && !v.fresh && this.used(list, i, v, e)) {
+            list.removeAt(i);
+            v.sets -= 1;
+            v.reads -= 1;
+            return i;
+        }
+        // A constant, or another variable that never changes, instead of this one.
+        if (mine && v.sets == 1 && !v.fresh) {
+            var stands = e.k == "lit" && (e.t.length < 8 || v.reads == 1);
+            if (e.k == "var") {
+                Var a = varOf(e);
+                stands = !a.shared && a.of == f && setsOf(a) + (if (a.param) 1 else 0) == 1;
+                if (stands) { met(a).reads += v.reads - 1; }
+            }
+            if (stands) {
+                v.stands = e;
+                list.removeAt(i);
+                v.sets -= 1;
+                return i;
+            }
+        }
+        return i + 1;
+    }
+
+    /// Whether the value of a variable that is read once was put where it is read.
+    fun used(list: List<St>, i: Int, v: Var, e: Ex): Bool {
+        for (j in i + 1..list.length) {
+            St y = list[j];
+            if (headsOf(y) == 0 || y.s == "loop") { return false; }
+            Int r = put(y.x, 0, v, e);
+            if (r == DONE) { return true; }
+            if (r == NO || y.s != "do") { return false; }
+        }
+        return false;
+    }
+
+    fun arms(list: List<St>, i: Int): Int {
+        St x = list[i];
+        Ex q = x.x[0];
+        List<St> a = x.a;
+        List<St> b = x.b;
+        if (q.k == "lit") {
+            splice(list, i, 1, if (holds(q)) a else b);
+            return i;
+        }
+        if (a.length == 0 && b.length == 0) {
+            list[i] = doing(q);
+            return i;
+        }
+        if (a.length == 0) {
+            x.x[0] = not(q);
+            x.a = b;
+            x.b = a;
+            return i;
+        }
+        Bool one = a.length == 1;
+        if (one && b.length == 1 && isSet(a[0]) && isSet(b[0]) && a[0].x[0].v == b[0].x[0].v) {
+            Var v = varOf(a[0].x[0]);
+            v.sets -= 1;
+            list[i] = doing(setTo(v, this.either(q, a[0].x[0].a[0], b[0].x[0].a[0])));
+            return i;
+        }
+        // v = a; if (q) v = b;   ->   v = q ? b : a
+        if (one && b.length == 0 && isSet(a[0]) && i > 0 && isSet(list[i - 1]) && list[i - 1].x[0].v == a[0].x[0].v) {
+            Ex p = list[i - 1].x[0];
+            Var v = varOf(p);
+            List<Var> none = [];
+            if (p.a[0].c <= 1 && !readsVar(q, v) && !readsVar(a[0].x[0].a[0], v) && !setsAny(q, varsOf(p.a[0], none)) && !v.shared) {
+                v.sets -= 1;
+                splice(list, i - 1, 2, [doing(setTo(v, this.either(q, a[0].x[0].a[0], p.a[0])))]);
+                return i - 1;
+            }
+        }
+        List<St> next = if (b.length > 0) b else if (i + 1 < list.length) [list[i + 1]] else b;
+        if (one && a[0].s == "ret" && next.length == 1 && next[0].s == "ret") {
+            splice(list, i, if (b.length > 0) 1 else 2, [St("ret", [this.either(q, a[0].x[0], next[0].x[0])])]);
+            return i;
+        }
+        // if (q) { if (r) A }   ->   if (q && r) A
+        if (one && b.length == 0 && a[0].s == "if" && a[0].b.length == 0) {
+            x.x[0] = two("&&", q, a[0].x[0]);
+            x.a = a[0].a;
+            return i;
+        }
+        return i + 1;
+    }
+
+    fun either(q: Ex, a: Ex, b: Ex): Ex {
+        List<Ex> all = [q, a, b];
+        return Ex("cond", most(all), all);
+    }
+
+    /// What a block's end skips, as an arm.
+    fun block(list: List<St>, i: Int): Int {
+        St x = list[i];
+        var at = -1;
+        for (k in 0..x.a.length) {
+            St y = x.a[k];
+            if (at < 0 && y.s == "if" && y.b.length == 0 && y.a.length > 0 && y.a.last.s == "leave" && y.a.last.l == x.l) { at = k; }
+        }
+        Bool arm = at >= 0 && at < x.a.length - 1;
+        if (arm) {
+            St y = x.a[at];
+            y.b = x.a[at + 1:];
+            x.a.truncate(at + 1);
+            y.a.pop();
+            this.changed = true;
+        }
+        List<Label?> tail = [x.l];
+        List<St> body = unnest(x.a, tail, null);
+        if (!usesLabel(body, "leave", x.l)) {
+            splice(list, i, 1, body);
+            return i;
+        }
+        if (arm) { x.a = body; }
+        return i + 1;
+    }
+}
+
+/// Variables that stand for another expression, replaced where they are read.
+fun replaceAll(list: List<St>) {
+    for (x in list) {
+        for (i in 0..headsOf(x)) { replaceIn(x.x, i); }
+        for (l in listsOf(x)) { replaceAll(l); }
+    }
+}
+fun replaceIn(all: List<Ex>, i: Int) {
+    var n = 0;
+    while (all[i].k == "var") {
+        Ex? stands = varOf(all[i]).stands;
+        if (stands == null) { break; }
+        n += 1;
+        if (n > 99) { throw Error("DIRECT", "variables that stand for each other"); }
+        all[i] = stands;
+    }
+    Ex e = all[i];
+    if (e.k == "fn") {
+        replaceAll(bodyOf(e).body);
+        return;
+    }
+    for (k in 0..e.a.length) { replaceIn(e.a, k); }
+}
+
+/// The steps of a loop: what every turn ends with.
+fun steps(list: List<St>) {
+    List<Label?> none = [];
+    for (x in list) {
+        for (l in listsOf(x)) { steps(l); }
+        if (x.s != "loop" || x.x.length > 1 || !x.test) { continue; }
+        if (x.a.length > 0 && isSet(x.a.last) && readsVar(x.x[0], varOf(x.a.last.x[0])) && !usesLabel(x.a, "next", x.l)) {
+            x.x.add(x.a.last.x[0]);
+            x.a.pop();
+        }
+        // The rest of a turn in a block, then the step: `leave` that block is `continue`.
+        if (x.x.length > 1 && x.a.length > 0 && x.a.last.s == "block") {
+            St b = x.a.last;
+            x.a = joined(butLast(x.a), unnest(turned(b.a, b.l, "next", x.l), none, x.l));
+        }
+    }
+}
+
+/// The short forms, again and again until nothing changes.
+export fun refold(f: Body) {
+    for (turn in 0..40) {
+        count(f);
+        Bool changed = Fold(f).changed;
+        replaceAll(f.body);
+        settled(f);
+        if (!changed) { break; }
+    }
+}
+
+/// The body of a function in its short form.
+export fun shorten(f: Body, used: Map<String, Bool>) {
+    settled(f);
+    refold(f);
+    steps(f.body);
+    OfLoops(f, used);
+    for (turn in 0..10) {
+        count(f);
+        if (!Fold(f).changed) { break; }
+        replaceAll(f.body);
+    }
+}
+
+// ---- for (x of list)
+
+const COUNTS: List<String> = ["$ic", "_ic", "_lc", "_zl", "_zm"];
+const ITEMS: List<String> = ["$ii", "_ii", "_li", "_zi", "_zk"];
+const VERSIONS: List<String> = ["$iv", "_iv", "_lv", "_zv"];
+
+/// `v = v + 1`, as the machine adds ($a) or as small numbers do.
+fun isByOne(e: Ex): Bool {
+    Ex by = e.a[0];
+    return ((by.k == "call" && by.o == "$a") || (by.k == "bin" && by.o == "+")) && by.a[0].k == "var" && by.a[0].v == e.v && by.a[1].isLit("int") && by.a[1].t == "1";
+}
+
+/// What the loop does itself (the version, the count, the item, the turn) goes into one helper.
+class OfLoops {
+    var f: Body;
+    var used: Map<String, Bool>;            // the helpers that something names
+    // The item is the first thing the turn reads.
+    var found: List<Ex>? = null;
+    var foundAt: Int = 0;
+    var over: Bool = false;
+
+    init(f: Body, used: Map<String, Bool>) {
+        this.f = f;
+        this.used = used;
+        this.list(f.body);
+    }
+
+    fun seek(all: List<Ex>, i: Int, c: Var, at: Var, version: Var) {
+        if (this.over) { return; }
+        Ex e = all[i];
+        if (e.k == "call" && ITEMS.contains(e.o)) {
+            this.over = true;
+            if (e.a[0].v == c && e.a[0].k == "var" && e.a[1].k == "var" && e.a[1].v == at && e.a[2].k == "var" && e.a[2].v == version) {
+                this.found = all;
+                this.foundAt = i;
+            }
+            return;
+        }
+        if (e.k == "var" || e.k == "lit" || e.k == "fn") { return; }
+        for (k in 0..e.a.length) { this.seek(e.a, k, c, at, version); }
+        if (!this.over && e.c >= 2) { this.over = true; }
+    }
+
+    fun list(list: List<St>) {
+        for (x in list) { for (l in listsOf(x)) { this.list(l); } }
+        var i = 0;
+        while (i < list.length) { i = this.one(list, i) + 1; }
+    }
+
+    fun one(list: List<St>, i: Int): Int {
+        St x = list[i];
+        if (x.s != "loop" || !x.test || x.x.length != 2) { return i; }
+        Ex q = x.x[0];
+        if (q.k != "bin" || q.o != "<" || q.a[0].k != "var" || q.a[1].k != "call" || !COUNTS.contains(q.a[1].o)) { return i; }
+        Var at = varOf(q.a[0]);
+        Ex c = q.a[1].a[0];
+        Ex ver = q.a[1].a[1];
+        Ex step = x.x[1];
+        List<St> body = x.a;
+        if (c.k != "var" || ver.k != "var" || step.k != "set" || step.v != at || !isByOne(step)) { return i; }
+        Var version = varOf(ver);
+        this.found = null;
+        this.over = false;
+        for (k in 0..body.length) {
+            St y = body[k];
+            if (y.s == "fresh" && k == 0) { continue; }
+            if (headsOf(y) > 0) { this.seek(y.x, 0, varOf(c), at, version); }
+            if (this.over || y.s != "do") { break; }
+        }
+        List<Ex>? found = this.found;
+        if (found == null) { return i; }
+        // Set just before: at = 0 and ver = the version of c.
+        var iv = -1;
+        var i0 = -1;
+        var k = i - 1;
+        while (k >= 0 && isSet(list[k])) {
+            Ex e = list[k].x[0];
+            Ex value = e.a[0];
+            if (iv < 0 && e.v == version && value.k == "call" && VERSIONS.contains(value.o) && value.a[0].k == "var" && value.a[0].v == c.v) { iv = k; }
+            if (i0 < 0 && e.v == at && value.isLit("int") && value.t == "0") { i0 = k; }
+            k -= 1;
+        }
+        if (iv < 0 || i0 < 0 || at.shared || version.shared) { return i; }
+        count(this.f);
+        if (at.reads != 3 || at.sets != 2 || version.reads != 2 || version.sets != 1) { return i; }
+        // `x = item` alone is the loop's own variable; otherwise a new one.
+        Bool renewed = body[0].s == "fresh";
+        St first = if (renewed) body[1] else body[0];
+        Var? own = null;
+        if (isSet(first) && found == first.x[0].a) {
+            Var v = varOf(first.x[0]);
+            if ((!v.shared || v.fresh) && (!renewed || body[0].v == v) && !v.param && v.of == this.f && v.sets == 1) { own = v; }
+        }
+        Var v = if (own == null) this.f.temp() else own;
+        if (own == null) { found[this.foundAt] = read(v); }
+        else {
+            splice(body, 0, if (renewed) 2 else 1, []);
+            v.fresh = false;
+        }
+        v.turn = true;
+        String counts = q.a[1].o;
+        St loop = St("of", [if (counts == "_zl") c else if (counts == "_zm") suffix(2, c, ".keys()") else this.helper(if (counts == "$ic") "_it" else if (counts == "_ic") "_ia" else "_il", c)]);
+        loop.l = x.l;
+        loop.a = body;
+        loop.v = v;
+        list[i] = loop;
+        list.removeAt(if (iv > i0) iv else i0);
+        list.removeAt(if (iv > i0) i0 else iv);
+        return i - 2;
+    }
+
+    fun helper(name: String, c: Ex): Ex {
+        this.used[name] = true;
+        Ex e = Ex("call", 3, [c]);
+        e.o = name;
+        return e;
+    }
+}
+
+// ---- Counters
+
+/// A counter that starts at a small number and goes up by one: `i++`, which no list, no range can bring past 2^53.
+export fun counters(f: Body) {
+    count(f);
+    List<Var> starts = [];
+    startsOf(f.body, starts);
+    up(f.body, starts);
+}
+
+fun startsOf(list: List<St>, out: List<Var>) {
+    for (x in list) {
+        if (isSet(x) && x.x[0].a[0].isLit("int")) {
+            Int n = intOf(x.x[0].a[0]);
+            if (n < 2147483648 && n > -2147483648) { out.add(varOf(x.x[0])); }
+        }
+        for (l in listsOf(x)) { startsOf(l, out); }
+    }
+}
+
+fun up(list: List<St>, starts: List<Var>) {
+    for (x in list) {
+        if (x.s == "loop" && x.test && x.x[0].k == "bin" && x.x[0].o == "<") {
+            for (i in 1..x.x.length) {
+                Ex e = x.x[i];
+                if (e.k != "set" || e.a[0].k != "call" || !isByOne(e)) { continue; }
+                Var v = varOf(e);
+                if (!v.shared && !v.global() && starts.contains(v) && v.sets == 2) { x.x[i] = code(16, 3, ["", "++"], [read(v)], [18]); }
+            }
+        }
+        for (l in listsOf(x)) { up(l, starts); }
+    }
+}
+
+// ---- Declarations
+
+/// The variables a function reads or sets that are not its own.
+export fun freeOf(f: Body): List<Var> {
+    List<Var>? known = f.freed;
+    if (known != null) { return known; }
+    List<Var> out = [];
+    freeList(f, f.body, out);
+    f.freed = out;
+    return out;
+}
+fun freeVar(f: Body, v: Var, out: List<Var>) { if (v.of != f && !out.contains(v)) { out.add(v); } }
+fun freeEx(f: Body, e: Ex, out: List<Var>) {
+    if (e.k == "var" || e.k == "set") { freeVar(f, varOf(e), out); }
+    if (e.k == "fn") {
+        for (v in freeOf(bodyOf(e))) { freeVar(f, v, out); }
+        return;
+    }
+    for (x in e.a) { freeEx(f, x, out); }
+}
+fun freeList(f: Body, list: List<St>, out: List<Var>) {
+    for (x in list) {
+        for (e in x.x) { freeEx(f, e, out); }
+        Var? v = x.v;
+        if ((x.s == "let" || x.s == "fresh") && v != null) { freeVar(f, v, out); }
+        for (l in listsOf(x)) { freeList(f, l, out); }
+    }
+}
+
+fun has(x: St, v: Var): Bool {
+    if (x.s == "fresh" && x.v == v) { return true; }
+    for (i in 0..headsOf(x)) { if (hasIn(x.x[i], v)) { return true; } }
+    for (l in listsOf(x)) { for (y in l) { if (has(y, v)) { return true; } } }
+    return false;
+}
+fun hasIn(e: Ex, v: Var): Bool {
+    if ((e.k == "var" || e.k == "set") && e.v == v) { return true; }
+    if (e.k == "fn" && freeOf(bodyOf(e)).contains(v)) { return true; }
+    for (x in e.a) { if (hasIn(x, v)) { return true; } }
+    return false;
+}
+
+/// Says where each variable is declared: a `let` in place of its first assignment, or at the top of its function.
+export fun declare(f: Body) { Declare(f); }
+
+class Declare {
+    var f: Body;
+    var all: List<Var> = [];
+    var path: List<Step> = [];
+    var ids: Int = 0;
+
+    init(f: Body) {
+        this.f = f;
+        this.list(f.body, false);
+        f.declare = List<Var>();
+        List<Step> done = [];
+        List<St> lets = [];
+        for (v in this.all) { if (!v.caught && !v.turn) { this.declareVar(v, done, lets); } } // the catch or the `for (... of ...)` declares those
+        for (k in 0..done.length) {
+            for (i in 0..done[k].list.length) {
+                if (done[k].list[i] != lets[k]) { continue; }
+                St let_ = St("let", [lets[k].x[0].a[0]]);
+                let_.v = lets[k].x[0].v;
+                done[k].list[i] = let_;
+                break;
+            }
+        }
+    }
+
+    fun note(v: Var) {
+        if (v.of != this.f || v.param) { return; }
+        if (!this.all.contains(v)) {
+            this.all.add(v);
+            v.places = List<Step>();
+            for (p in this.path) {
+                Step s = Step(p.list, p.id, p.loops);
+                s.i = p.i;
+                v.places.add(s);
+            }
+            return;
+        }
+        var k = 0;
+        while (k < v.places.length && k < this.path.length && v.places[k].id == this.path[k].id) {
+            k += 1;
+            if (v.places[k - 1].i != this.path[k - 1].i) { break; }
+        }
+        v.places.truncate(k);
+    }
+
+    fun expression(e: Ex) {
+        if (e.k == "var" || e.k == "set") { this.note(varOf(e)); }
+        if (e.k == "fn") {
+            for (v in freeOf(bodyOf(e))) { this.note(v); }
+            return;
+        }
+        for (x in e.a) { this.expression(x); }
+    }
+
+    fun list(list: List<St>, loops: Bool) {
+        this.ids += 1;
+        Step step = Step(list, this.ids, loops);
+        this.path.add(step);
+        for (i in 0..list.length) {
+            St x = list[i];
+            step.i = i;
+            for (k in 0..headsOf(x)) { this.expression(x.x[k]); }
+            Var? v = x.v;
+            if (x.s == "fresh" && v != null) { this.note(v); }
+            for (l in listsOf(x)) { this.list(l, loops || x.s == "loop" || x.s == "of"); }
+        }
+        this.path.pop();
+    }
+
+    fun atTop(v: Var) {
+        v.boxed = v.fresh;
+        this.f.declare.add(v);
+    }
+
+    fun declareVar(v: Var, done: List<Step>, lets: List<St>) {
+        if (v.places.length == 0) { this.atTop(v); return; }
+        Step p = v.places.last;
+        // The first statement of that list that has the variable.
+        var i = 0;
+        while (!has(p.list[i], v)) { i += 1; }
+        St x = p.list[i];
+        St? next = if (i + 1 < p.list.length) p.list[i + 1] else null;
+        Bool renewed = if (next == null) false else next.s == "fresh" && next.v == v;
+        if (isSet(x) && x.x[0].v == v && !readsVar(x.x[0].a[0], v) && (!v.shared || (!p.loops && !v.fresh) || (v.fresh && renewed))) {
+            done.add(p);
+            lets.add(x);
+            if (renewed) { p.list.removeAt(i + 1); }
+            return;
+        }
+        if (v.fresh && x.s == "fresh" && x.v == v && next != null) {
+            if (isSet(next) && next.x[0].v == v) {
+                p.list.removeAt(i);
+                done.add(p);
+                lets.add(next);
+                return;
+            }
+        }
+        this.atTop(v);
+    }
+}

@@ -1,0 +1,777 @@
+// JavaScript as a tree, for a page written without its machine (`--direct-js`, Cli/Direct/DirectPage.flet): the text of
+// the page's runtime and the text the writer makes are read into it, cut to what the page reaches, put in their short
+// forms and written again. It reads what those two texts hold (expressions, arrow functions, classes, templates,
+// patterns, the statements), and refuses the rest with an Error: the page is then written the normal way.
+//
+// A node is a kind, a text and its children, in the order they are written; a child that may be left out is a node
+// `none`. The children by kind:
+//   name, num, str, re, big, word(true false null this super)    text: as written; `value`: what a str holds
+//   tpl       parts: the texts, a: the expressions between them
+//   arr       items (none: a hole), spread   rest
+//   obj       prop (text: the key as written; flag: `{x}` alone) [value], pair (`[key]: value`) [key, value], spread,
+//             get, set, meth (text: the key) [func]
+//   arrow     [params..., body] (flag: async)
+//   func      text: its name, async, star; [params..., block]
+//   class     text: its name; [super or none, members...]: field (text: the key, flag: static) [value or none],
+//             meth, get, set (text: the key, flag: static) [func]
+//   seq, cond, assign (text: = += ...), bin (every operator of two sides), un, pre, post, await, yield (flag: yield*)
+//   new, call (flag: ?.) [callee, arguments...]   dot (text: the name, flag: ?.) [object]   at (flag: ?.) [object, index]
+//   chain     [expression]: where a `?.` stops
+//   program, block   statements     expr [expression]     let (text: let or const) decl [pattern, value or none]
+//   if [test, then, else or none]   for [start, test, step, body]   of, in [left, right, body]   while, do
+//   break, next (text: the label)   label (text) [statement]   empty   return, throw [value or none]
+//   switch    [value, case [test or none, statements...]...]
+//   try       [block, pattern or none, block or none, block or none]
+//   export    [declaration]
+import Host.Chars.{codeUnitsOf};
+
+export class Js {
+    var kind: String = "";
+    var text: String = "";
+    var value: String = "";
+    var flag: Bool = false;
+    var async: Bool = false;
+    var star: Bool = false;
+    var a: List<Js> = [];
+    var parts: List<String> = [];
+
+    init(kind: String, text: String, a: List<Js>) {
+        this.kind = kind;
+        this.text = text;
+        this.a = a;
+    }
+}
+
+export fun js(kind: String, a: List<Js>): Js { return Js(kind, "", a); }
+export fun jsWord(kind: String, text: String): Js { return Js(kind, text, []); }
+export fun jsNone(): Js { return Js("none", "", []); }
+export fun jsBool(value: Bool): Js { return Js("word", if (value) "true" else "false", []); }
+
+/// The digits a \u escape has.
+const HEX: String = "0123456789abcdef";
+
+/// A text as JavaScript writes it, as JSON.stringify does, and the two line separators as escapes.
+export fun jsQuote(text: String): String {
+    List<Int> units = codeUnitsOf(text);
+    List<String> out = ["\""];
+    var from = 0;
+    for (i in 0..units.length) {
+        Int c = units[i];
+        var by = "";
+        if (c == 34) { by = "\\\""; }
+        else if (c == 92) { by = "\\\\"; }
+        else if (c == 10) { by = "\\n"; }
+        else if (c == 13) { by = "\\r"; }
+        else if (c == 9) { by = "\\t"; }
+        else if (c == 8) { by = "\\b"; }
+        else if (c == 12) { by = "\\f"; }
+        else if (c < 32 || c == 8232 || c == 8233 || (c >= 55296 && c < 57344 && !paired(units, i))) {
+            by = "\\u" + HEX.substring(c / 4096, 1) + HEX.substring(c / 256 % 16, 1) + HEX.substring(c / 16 % 16, 1) + HEX.substring(c % 16, 1);
+        }
+        if (by != "") {
+            if (i > from) { out.add(text.substring(from, i - from)); }
+            out.add(by);
+            from = i + 1;
+        }
+    }
+    if (from < units.length) { out.add(text.substring(from, units.length - from)); }
+    out.add("\"");
+    return out.join("");
+}
+
+fun paired(units: List<Int>, i: Int): Bool {
+    if (units[i] < 56320) { return i + 1 < units.length && units[i + 1] >= 56320 && units[i + 1] < 57344; }
+    return i > 0 && units[i - 1] >= 55296 && units[i - 1] < 56320;
+}
+
+export fun jsString(value: String): Js {
+    Js node = Js("str", jsQuote(value), []);
+    node.value = value;
+    return node;
+}
+
+/// A copy, its children too.
+export fun jsCopy(n: Js): Js {
+    List<Js> a = [];
+    for (c in n.a) { a.add(jsCopy(c)); }
+    Js out = Js(n.kind, n.text, a);
+    out.value = n.value;
+    out.flag = n.flag;
+    out.async = n.async;
+    out.star = n.star;
+    out.parts = n.parts;
+    return out;
+}
+
+// ---- Reading
+
+fun isWordUnit(c: Int): Bool {
+    return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95 || c == 36 || c > 127;
+}
+
+/// The words after which a `/` starts a regular expression.
+const BEFORE_VALUE: List<String> = ["return", "typeof", "case", "in", "of", "instanceof", "new", "delete", "void", "throw", "yield", "await", "else", "do"];
+const SIGNS: List<String> = [">>>=", "...", "===", "!==", "**=", "<<=", ">>=", ">>>", "&&=", "||=", "??=", "=>", "==", "!=", "<=", ">=", "&&", "||", "??", "?.", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<", ">>", "**"];
+const ASSIGNS: List<String> = ["=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "&&=", "||=", "??=", "**=", "<<=", ">>=", ">>>="];
+
+/// How tight an operator of two sides binds; 0 for what is none.
+export fun jsBinds(o: String): Int {
+    if (o == "||" || o == "??") { return 4; }
+    if (o == "&&") { return 5; }
+    if (o == "|") { return 6; }
+    if (o == "^") { return 7; }
+    if (o == "&") { return 8; }
+    if (o == "==" || o == "!=" || o == "===" || o == "!==") { return 9; }
+    if (o == "<" || o == ">" || o == "<=" || o == ">=" || o == "instanceof" || o == "in") { return 10; }
+    if (o == "<<" || o == ">>" || o == ">>>") { return 11; }
+    if (o == "+" || o == "-") { return 12; }
+    if (o == "*" || o == "/" || o == "%") { return 13; }
+    if (o == "**") { return 14; }
+    return 0;
+}
+
+/// Reads a text. The kinds of its tokens: word, num, str, tpl, re, sign, end.
+export class JsReader {
+    var source: String;
+    var units: List<Int>;
+    var kinds: List<String> = [];
+    var texts: List<String> = [];
+    var lines: List<Bool> = [];     // whether a line ends before the token
+    var at: Int = 0;
+    var noIn: Bool = false;
+
+    init(source: String) {
+        this.source = source;
+        this.units = codeUnitsOf(source);
+        this.cut();
+    }
+
+    fun fail(why: String) {
+        String near = if (this.at < this.texts.length) this.texts[this.at] else "";
+        throw Error("DIRECT", "JavaScript: ${why} near `${near}`");
+    }
+
+    /// Where the template that starts at `from` ends: after its closing `.
+    fun templateEnd(from: Int): Int {
+        List<Int> c = this.units;
+        var i = from + 1;
+        while (i < c.length && c[i] != 96) {
+            if (c[i] == 92) { i += 2; continue; }
+            if (c[i] == 36 && i + 1 < c.length && c[i + 1] == 123) { i = this.holeEnd(i + 2) + 1; continue; }
+            i += 1;
+        }
+        return i + 1;
+    }
+
+    /// The brace that closes a template's hole whose expression starts at `from`.
+    fun holeEnd(from: Int): Int {
+        List<Int> c = this.units;
+        var i = from;
+        var depth = 0;
+        while (i < c.length) {
+            Int ch = c[i];
+            if (ch == 34 || ch == 39) { i = this.stringEnd(i); continue; }
+            if (ch == 96) { i = this.templateEnd(i); continue; }
+            if (ch == 123) { depth += 1; }
+            if (ch == 125) {
+                if (depth == 0) { return i; }
+                depth -= 1;
+            }
+            i += 1;
+        }
+        return i;
+    }
+
+    fun stringEnd(from: Int): Int {
+        List<Int> c = this.units;
+        var i = from + 1;
+        while (i < c.length && c[i] != c[from]) { i += if (c[i] == 92) 2 else 1; }
+        return i + 1;
+    }
+
+    fun put(kind: String, from: Int, to: Int, line: Bool) {
+        this.kinds.add(kind);
+        this.texts.add(this.source.substring(from, to - from));
+        this.lines.add(line);
+    }
+
+    fun cut() {
+        List<Int> c = this.units;
+        Int n = c.length;
+        var i = 0;
+        var line = false;
+        while (i < n) {
+            Int ch = c[i];
+            if (ch == 10) { line = true; i += 1; continue; }
+            if (ch == 32 || ch == 9 || ch == 13) { i += 1; continue; }
+            if (ch == 47 && i + 1 < n && c[i + 1] == 47) {
+                while (i < n && c[i] != 10) { i += 1; }
+                continue;
+            }
+            var end = i + 1;
+            var kind = "sign";
+            if (ch == 34 || ch == 39) { end = this.stringEnd(i); kind = "str"; }
+            else if (ch == 96) { end = this.templateEnd(i); kind = "tpl"; }
+            else if ((ch >= 48 && ch <= 57) || (ch == 46 && i + 1 < n && c[i + 1] >= 48 && c[i + 1] <= 57)) {
+                Bool hex = ch == 48 && i + 1 < n && (c[i + 1] == 120 || c[i + 1] == 88);
+                while (end < n && (isWordUnit(c[end]) || c[end] == 46 || (!hex && (c[end] == 43 || c[end] == 45) && (c[end - 1] == 101 || c[end - 1] == 69)))) { end += 1; }
+                kind = "num";
+            } else if (isWordUnit(ch)) {
+                while (end < n && isWordUnit(c[end])) { end += 1; }
+                kind = "word";
+            } else if (ch == 47 && this.valueNext()) {
+                var set = false;
+                while (end < n && (c[end] != 47 || set)) {
+                    if (c[end] == 92) { end += 1; }
+                    else if (c[end] == 91) { set = true; }
+                    else if (c[end] == 93) { set = false; }
+                    end += 1;
+                }
+                end += 1;
+                while (end < n && c[end] >= 97 && c[end] <= 122) { end += 1; }
+                kind = "re";
+            } else {
+                String four = this.source.substring(i, if (n - i < 4) n - i else 4);
+                for (s in SIGNS) {
+                    if (four.startsWith(s) && !(s == "?." && i + 2 < n && c[i + 2] >= 48 && c[i + 2] <= 57)) { end = i + s.length; break; }
+                }
+            }
+            if (end > n) { throw Error("DIRECT", "JavaScript: something is not closed"); }
+            this.put(kind, i, end, line);
+            line = false;
+            i = end;
+        }
+        this.kinds.add("end");
+        this.texts.add("");
+        this.lines.add(true);
+    }
+
+    /// Whether a `/` read now starts a regular expression.
+    fun valueNext(): Bool {
+        if (this.kinds.length == 0) { return true; }
+        String kind = this.kinds.last;
+        String text = this.texts.last;
+        if (kind == "word") { return BEFORE_VALUE.contains(text); }
+        return kind == "sign" && text != ")" && text != "]" && text != "}";
+    }
+
+    fun kind(): String { return this.kinds[this.at]; }
+    fun seesSign(sign: String): Bool { return this.texts[this.at] == sign && this.kinds[this.at] == "sign"; }
+    fun isWord(word: String): Bool { return this.texts[this.at] == word && this.kinds[this.at] == "word"; }
+    fun next(): String { this.at += 1; return this.texts[this.at - 1]; }
+    fun take(sign: String): Bool {
+        if (!this.seesSign(sign)) { return false; }
+        this.at += 1;
+        return true;
+    }
+    fun wantSign(sign: String) { if (!this.take(sign)) { this.fail("`${sign}` expected"); } }
+    fun endStatement() { if (!this.take(";") && !this.seesSign("}") && this.kind() != "end" && !this.lines[this.at]) { this.fail("the end of a statement expected"); } }
+
+    fun program(): Js {
+        List<Js> out = [];
+        while (this.kind() != "end") { out.add(this.statement()); }
+        return js("program", out);
+    }
+
+    fun block(): Js {
+        this.wantSign("{");
+        List<Js> out = [];
+        while (!this.take("}")) { out.add(this.statement()); }
+        return js("block", out);
+    }
+
+    fun declaration(): Js {
+        Js out = Js("let", this.next(), []);
+        while (true) {
+            Js name = this.unary();
+            Js value = if (this.take("=")) this.assignment() else jsNone();
+            out.a.add(js("decl", [name, value]));
+            if (!this.take(",")) { return out; }
+        }
+    }
+
+    /// {a, b as c, d as "e f"}: for each, the name outside and, in it, the one of the module.
+    fun exported(): Js {
+        Js out = js("names", []);
+        this.at += 1;
+        while (!this.take("}")) {
+            Js own = jsWord("name", this.texts[this.at]);
+            this.at += 1;
+            String outside = own.text;
+            if (this.texts[this.at] == "as") {
+                outside = this.texts[this.at + 1];
+                this.at += 2;
+            }
+            out.a.add(Js("as", outside, [own]));
+            this.take(",");
+        }
+        this.endStatement();
+        return out;
+    }
+
+    fun statement(): Js {
+        if (this.seesSign("{")) { return this.block(); }
+        if (this.take(";")) { return js("empty", []); }
+        if (this.kind() == "word") {
+            String word = this.texts[this.at];
+            Int here = this.at;
+            if (this.kinds[here + 1] == "sign" && this.texts[here + 1] == ":") {
+                this.at += 2;
+                return Js("label", word, [this.statement()]);
+            }
+            if (word == "let" || word == "const") { Js out = this.declaration(); this.endStatement(); return out; }
+            if (word == "class") { return this.classOf(); }
+            if (word == "function" || (word == "async" && this.texts[here + 1] == "function")) { return this.function(); }
+            if (word == "export") {
+                this.at += 1;
+                return js("export", [if (this.seesSign("{")) this.exported() else this.statement()]);
+            }
+            if (word == "return" || word == "throw") {
+                this.at += 1;
+                Js value = if (this.seesSign(";") || this.seesSign("}") || this.kind() == "end" || this.lines[this.at]) jsNone() else this.expression();
+                this.endStatement();
+                return js(word, [value]);
+            }
+            if (word == "break" || word == "continue") {
+                this.at += 1;
+                String label = if (this.kind() == "word" && !this.lines[this.at]) this.next() else "";
+                this.endStatement();
+                return Js(if (word == "break") "break" else "next", label, []);
+            }
+            if (word == "if") {
+                this.at += 1;
+                this.wantSign("(");
+                Js test = this.expression();
+                this.wantSign(")");
+                Js then = this.statement();
+                Js other = jsNone();
+                if (this.isWord("else")) { this.at += 1; other = this.statement(); }
+                return js("if", [test, then, other]);
+            }
+            if (word == "while") {
+                this.at += 1;
+                this.wantSign("(");
+                Js test = this.expression();
+                this.wantSign(")");
+                return js("while", [test, this.statement()]);
+            }
+            if (word == "do") {
+                this.at += 1;
+                Js body = this.statement();
+                this.next();
+                this.wantSign("(");
+                Js test = this.expression();
+                this.wantSign(")");
+                this.take(";");
+                return js("do", [body, test]);
+            }
+            if (word == "for") { return this.loop(); }
+            if (word == "switch") { return this.choice(); }
+            if (word == "try") {
+                this.at += 1;
+                Js body = this.block();
+                Js name = jsNone();
+                Js handler = jsNone();
+                Js last = jsNone();
+                if (this.isWord("catch")) {
+                    this.at += 1;
+                    if (this.take("(")) { name = this.unary(); this.wantSign(")"); }
+                    handler = this.block();
+                }
+                if (this.isWord("finally")) { this.at += 1; last = this.block(); }
+                return js("try", [body, name, handler, last]);
+            }
+        }
+        Js value = this.expression();
+        this.endStatement();
+        return js("expr", [value]);
+    }
+
+    fun loop(): Js {
+        this.at += 1;
+        this.wantSign("(");
+        Js start = jsNone();
+        if (!this.seesSign(";")) {
+            this.noIn = true;
+            start = if (this.isWord("let") || this.isWord("const")) this.declaration() else this.expression();
+            this.noIn = false;
+            if (this.isWord("of") || this.isWord("in")) {
+                String kind = this.next();
+                Js right = if (kind == "of") this.assignment() else this.expression();
+                this.wantSign(")");
+                return js(kind, [start, right, this.statement()]);
+            }
+        }
+        this.wantSign(";");
+        Js test = if (this.seesSign(";")) jsNone() else this.expression();
+        this.wantSign(";");
+        Js step = if (this.seesSign(")")) jsNone() else this.expression();
+        this.wantSign(")");
+        return js("for", [start, test, step, this.statement()]);
+    }
+
+    fun choice(): Js {
+        this.at += 1;
+        this.wantSign("(");
+        List<Js> out = [this.expression()];
+        this.wantSign(")");
+        this.wantSign("{");
+        while (!this.take("}")) {
+            Js test = jsNone();
+            if (this.next() == "case") { test = this.expression(); }
+            this.wantSign(":");
+            List<Js> inside = [test];
+            while (!this.seesSign("}") && !this.isWord("case") && !this.isWord("default")) { inside.add(this.statement()); }
+            out.add(js("case", inside));
+        }
+        return js("switch", out);
+    }
+
+    fun parameters(): List<Js> {
+        this.wantSign("(");
+        List<Js> out = [];
+        while (!this.take(")")) {
+            out.add(if (this.take("...")) js("spread", [this.unary()]) else this.assignment());
+            this.take(",");
+        }
+        return out;
+    }
+
+    fun function(): Js {
+        Js out = Js("func", "", []);
+        if (this.isWord("async")) { this.at += 1; out.async = true; }
+        this.at += 1;
+        if (this.take("*")) { out.star = true; }
+        if (this.kind() == "word") { out.text = this.next(); }
+        out.a = this.parameters();
+        out.a.add(this.block());
+        return out;
+    }
+
+    fun classOf(): Js {
+        this.at += 1;
+        Js out = Js("class", "", []);
+        if (this.kind() == "word" && !this.isWord("extends")) { out.text = this.next(); }
+        if (this.isWord("extends")) { this.at += 1; out.a.add(this.postfix()); } else { out.a.add(jsNone()); }
+        this.wantSign("{");
+        while (!this.take("}")) {
+            if (this.take(";")) { continue; }
+            var fixed = false;
+            if (this.isWord("static") && this.texts[this.at + 1] != "(") { this.at += 1; fixed = true; }
+            Js member = this.member();
+            if (member.kind == "none") {
+                String key = this.next();
+                member = Js("field", key, [if (this.take("=")) this.assignment() else jsNone()]);
+                this.endStatement();
+            }
+            member.flag = fixed;
+            out.a.add(member);
+        }
+        return out;
+    }
+
+    /// `name(...){...}`, `get name(){...}`, `set name(x){...}`; none for anything else.
+    fun member(): Js {
+        var kind = "meth";
+        Int here = this.at;
+        if ((this.isWord("get") || this.isWord("set")) && (this.kinds[here + 1] == "word" || this.kinds[here + 1] == "str")) { kind = this.next(); }
+        if (!((this.kind() == "word" || this.kind() == "str") && this.texts[this.at + 1] == "(" && this.kinds[this.at + 1] == "sign")) {
+            this.at = here;
+            return jsNone();
+        }
+        String key = this.next();
+        Js body = Js("func", "", []);
+        body.a = this.parameters();
+        body.a.add(this.block());
+        return Js(kind, key, [body]);
+    }
+
+    fun expression(): Js {
+        Js first = this.assignment();
+        if (!this.seesSign(",")) { return first; }
+        List<Js> out = [first];
+        while (this.take(",")) { out.add(this.assignment()); }
+        return js("seq", out);
+    }
+
+    /// Whether the parenthesis here opens the parameters of an arrow function.
+    fun arrowNext(): Bool {
+        var depth = 0;
+        var i = this.at;
+        while (i < this.kinds.length) {
+            if (this.kinds[i] == "sign") {
+                String t = this.texts[i];
+                if (t == "(" || t == "[" || t == "{") { depth += 1; }
+                if (t == ")" || t == "]" || t == "}") {
+                    depth -= 1;
+                    if (depth == 0) { return this.texts[i + 1] == "=>"; }
+                }
+            }
+            i += 1;
+        }
+        return false;
+    }
+
+    fun arrow(params: List<Js>, async: Bool): Js {
+        this.wantSign("=>");
+        List<Js> a = params;
+        Bool before = this.noIn;
+        if (this.seesSign("{")) { this.noIn = false; a.add(this.block()); this.noIn = before; } else { a.add(this.assignment()); }
+        Js out = js("arrow", a);
+        out.async = async;
+        return out;
+    }
+
+    fun assignment(): Js {
+        if (this.kind() == "word") {
+            if (this.texts[this.at + 1] == "=>" && this.kinds[this.at + 1] == "sign") {
+                Js name = jsWord("name", this.next());
+                return this.arrow([name], false);
+            }
+            if (this.isWord("async") && this.texts[this.at + 1] == "(") {
+                this.at += 1;
+                if (this.arrowNext()) { return this.arrow(this.parameters(), true); }
+                this.at -= 1;
+            }
+            if (this.isWord("yield")) {
+                this.at += 1;
+                Js out = js("yield", []);
+                out.flag = this.take("*");
+                out.a.add(if (this.seesSign(")") || this.seesSign("]") || this.seesSign("}") || this.seesSign(",") || this.seesSign(";")) jsNone() else this.assignment());
+                return out;
+            }
+        } else if (this.seesSign("(") && this.arrowNext()) { return this.arrow(this.parameters(), false); }
+        Js left = this.binary(this.unary(), 1);
+        if (this.take("?")) {
+            Bool before = this.noIn;
+            this.noIn = false;
+            Js yes = this.assignment();
+            this.noIn = before;
+            this.wantSign(":");
+            return js("cond", [left, yes, this.assignment()]);
+        }
+        if (this.kind() == "sign" && ASSIGNS.contains(this.texts[this.at])) {
+            String o = this.next();
+            return Js("assign", o, [left, this.assignment()]);
+        }
+        return left;
+    }
+
+    /// What follows a left side, as long as its operators bind at least as tight as `least`.
+    fun binary(first: Js, least: Int): Js {
+        var left = first;
+        while (true) {
+            String o = this.texts[this.at];
+            if (this.kind() != "sign" && !(this.kind() == "word" && (o == "instanceof" || (o == "in" && !this.noIn)))) { return left; }
+            Int p = jsBinds(o);
+            if (p == 0 || p < least) { return left; }
+            this.at += 1;
+            Js right = this.binary(this.unary(), if (o == "**") p else p + 1);
+            left = Js("bin", o, [left, right]);
+        }
+    }
+
+    fun unary(): Js {
+        String t = this.texts[this.at];
+        if (this.kind() == "sign") {
+            if (t == "!" || t == "-" || t == "+" || t == "~") { this.at += 1; return Js("un", t, [this.unary()]); }
+            if (t == "++" || t == "--") { this.at += 1; return Js("pre", t, [this.unary()]); }
+        } else if (this.kind() == "word") {
+            if (t == "typeof" || t == "delete" || t == "void") { this.at += 1; return Js("un", t, [this.unary()]); }
+            if (t == "await") { this.at += 1; return js("await", [this.unary()]); }
+        }
+        Js value = this.postfix();
+        if ((this.seesSign("++") || this.seesSign("--")) && !this.lines[this.at]) { return Js("post", this.next(), [value]); }
+        return value;
+    }
+
+    fun arguments(first: Js): List<Js> {
+        this.wantSign("(");
+        Bool before = this.noIn;
+        this.noIn = false;
+        List<Js> out = [first];
+        while (!this.take(")")) {
+            out.add(if (this.take("...")) js("spread", [this.assignment()]) else this.assignment());
+            if (!this.seesSign(")")) { this.wantSign(","); }
+        }
+        this.noIn = before;
+        return out;
+    }
+
+    fun postfix(): Js {
+        var value = jsNone();
+        if (this.isWord("new")) {
+            this.at += 1;
+            var callee = this.primary();
+            while (this.seesSign(".") || this.seesSign("[")) { callee = this.step(callee); }
+            value = js("new", if (this.seesSign("(")) this.arguments(callee) else [callee]);
+        } else { value = this.primary(); }
+        var chained = false;
+        while (true) {
+            if (this.take("?.")) {
+                chained = true;
+                if (this.seesSign("(")) { value = js("call", this.arguments(value)); }
+                else if (this.seesSign("[")) { value = this.step(value); }
+                else { value = Js("dot", this.next(), [value]); }
+                value.flag = true;
+            } else if (this.seesSign("(")) { value = js("call", this.arguments(value)); }
+            else if (this.seesSign(".") || this.seesSign("[")) { value = this.step(value); }
+            else { break; }
+        }
+        return if (chained) js("chain", [value]) else value;
+    }
+
+    fun step(object: Js): Js {
+        if (this.take(".")) { return Js("dot", this.next(), [object]); }
+        this.wantSign("[");
+        Bool before = this.noIn;
+        this.noIn = false;
+        Js index = this.expression();
+        this.noIn = before;
+        this.wantSign("]");
+        return js("at", [object, index]);
+    }
+
+    fun primary(): Js {
+        String kind = this.kind();
+        String t = this.texts[this.at];
+        if (kind == "word") {
+            if (t == "function" || (t == "async" && this.texts[this.at + 1] == "function")) { return this.function(); }
+            if (t == "class") { return this.classOf(); }
+            this.at += 1;
+            return jsWord(if (t == "true" || t == "false" || t == "null" || t == "this" || t == "super") "word" else "name", t);
+        }
+        if (kind == "num") { this.at += 1; return jsWord(if (t.endsWith("n") && !t.startsWith("0x")) "big" else "num", t); }
+        if (kind == "re") { this.at += 1; return jsWord("re", t); }
+        if (kind == "str") {
+            this.at += 1;
+            Js out = jsWord("str", t);
+            out.value = jsValue(t);
+            return out;
+        }
+        if (kind == "tpl") { this.at += 1; return this.template(t); }
+        if (this.take("(")) {
+            Bool before = this.noIn;
+            this.noIn = false;
+            Js inside = this.expression();
+            this.noIn = before;
+            this.wantSign(")");
+            return inside;
+        }
+        if (this.take("[")) {
+            Js out = js("arr", []);
+            while (!this.take("]")) {
+                if (this.take(",")) { out.a.add(jsNone()); continue; }
+                out.a.add(if (this.take("...")) js("spread", [this.assignment()]) else this.assignment());
+                if (!this.seesSign("]")) { this.wantSign(","); }
+            }
+            return out;
+        }
+        if (this.take("{")) { return this.object(); }
+        this.fail("an expression expected");
+        return jsNone();
+    }
+
+    fun object(): Js {
+        Js out = js("obj", []);
+        while (!this.take("}")) {
+            if (this.take("...")) { out.a.add(js("spread", [this.assignment()])); }
+            else if (this.take("[")) {
+                Js key = this.assignment();
+                this.wantSign("]");
+                this.wantSign(":");
+                out.a.add(js("pair", [key, this.assignment()]));
+            } else {
+                Js member = this.member();
+                if (member.kind == "none") {
+                    String key = this.next();
+                    member = Js("prop", key, []);
+                    if (this.take(":")) { member.a.add(this.assignment()); }
+                    else {
+                        member.flag = true;
+                        Js name = jsWord("name", key);
+                        member.a.add(if (this.take("=")) Js("assign", "=", [name, this.assignment()]) else name);
+                    }
+                }
+                out.a.add(member);
+            }
+            if (!this.seesSign("}")) { this.wantSign(","); }
+        }
+        return out;
+    }
+
+    fun template(t: String): Js {
+        Js out = js("tpl", []);
+        JsReader inner = JsReader(t);
+        // Its own units: the holes are found again, each one read on its own.
+        List<Int> c = inner.units;
+        var from = 1;
+        var i = 1;
+        while (i < c.length - 1) {
+            if (c[i] == 92) { i += 2; continue; }
+            if (c[i] == 36 && c[i + 1] == 123) {
+                out.parts.add(t.substring(from, i - from));
+                Int close = inner.holeEnd(i + 2);
+                JsReader hole = JsReader(t.substring(i + 2, close - i - 2));
+                out.a.add(hole.expression());
+                i = close + 1;
+                from = i;
+                continue;
+            }
+            i += 1;
+        }
+        out.parts.add(t.substring(from, c.length - 1 - from));
+        return out;
+    }
+}
+
+/// What a quoted text of JavaScript holds.
+export fun jsValue(written: String): String {
+    String t = written.substring(1, written.length - 2);
+    if (!t.contains("\\")) { return t; }
+    List<String> out = [];
+    var i = 0;
+    while (i < t.length) {
+        String c = t.substring(i, 1);
+        if (c != "\\") { out.add(c); i += 1; continue; }
+        String e = t.substring(i + 1, 1);
+        i += 2;
+        Int plain = "nrtbfv0".indexOf(e);
+        if (plain >= 0) { out.add(["\n", "\r", "\t", unit(8), unit(12), unit(11), unit(0)][plain]); }
+        else if (e == "x") { out.add(unit(hexOf(t.substring(i, 2)))); i += 2; }
+        else if (e == "u") {
+            if (t.substring(i, 1) == "{") { throw Error("DIRECT", "JavaScript: an escape that is not read: ${written}"); }
+            out.add(unit(hexOf(t.substring(i, 4))));
+            i += 4;
+        }
+        else if (e != "\n") { out.add(e); }
+    }
+    return out.join("");
+}
+
+fun hexOf(digits: String): Int {
+    var value = 0;
+    for (i in 0..digits.length) { value = value * 16 + HEX.indexOf(digits.substring(i, 1).toLower()); }
+    return value;
+}
+
+/// One character by its number, below U+0800 but for the surrogates, which no text of the page's runtime holds alone.
+fun unit(code: Int): String {
+    if (code >= 55296 && code < 57344) { throw Error("DIRECT", "JavaScript: half a character"); }
+    List<UInt8> bytes = [];
+    if (code < 128) { bytes.add(code); }
+    else if (code < 2048) { bytes.add(192 + code / 64); bytes.add(128 + code % 64); }
+    else { bytes.add(224 + code / 4096); bytes.add(128 + code / 64 % 64); bytes.add(128 + code % 64); }
+    return fromUtf8(bytes);
+}
+
+export fun jsRead(text: String): Js {
+    return JsReader(text).program();
+}
+
+export fun jsReadExpression(text: String): Js {
+    JsReader reader = JsReader(text);
+    Js out = reader.expression();
+    if (reader.kind() != "end") { reader.fail("more than an expression"); }
+    return out;
+}

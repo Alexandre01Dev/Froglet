@@ -1,0 +1,644 @@
+// What each function of a page may change, itself and through what it calls, and the checks that this makes needless (the port of
+// Examples/Froglet/web_weight/lab/effects.mjs, which it must answer the same as).
+//
+// It writes on the instructions:
+//   safe    a loop (GetIterationVersion, and the count, item and value it leads to) whose collection nothing can change while it
+//           runs: FLET2504 cannot happen there
+//   sure    a read of a Map's key that is there (it was asked for, or set, and nothing removed it since), of a List's place that
+//           is there, a removeAt of a place that indexOf gave
+// and answers whether a change of a collection must be counted, because some loop may ask (`versioned`).
+//
+// A collection is known by the place of the program that makes it, as in Values.flet. What is given to code that cannot be
+// followed is taken as changed by any call of such code.
+import Cli.Direct.PageIr.{PageModule, PageFunction, PageOp, PageConstant, PageClass};
+import Cli.Direct.Values.{Flow, Values, Atom, Known};
+
+const LIST: List<String> = ["add", "insert", "addAll", "removeAt", "remove", "clear", "pop", "truncate", "resize", "sort", "reverse"];
+const MAP: List<String> = ["set", "remove", "clear"];
+const SHRINK: List<String> = ["removeAt", "remove", "clear", "pop", "truncate", "resize"];
+const CALLS: List<String> = ["any", "all", "count", "find", "filter", "where", "map", "forEach", "sort", "sorted"];
+
+// The page's calls that run no code of the program before they come back.
+const QUIET: List<String> = ["std.str", "std.print", "std.len", "std.Int", "std.Float", "std.min", "std.max", "std.clamp", "std.now", "std.typeOf", "std.toUtf8", "std.fromUtf8", "std.range",
+    "std.assert", "std.panic", "std.dom.document", "std.dom.window", "std.dom.setTimeout", "std.dom.setInterval", "std.dom.clearTimeout", "std.dom.clearInterval", "std.dom.send"];
+const QUIET_DOCUMENT: List<String> = ["getElementById", "querySelector", "querySelectorAll", "createElement", "createTextNode", "createDocumentFragment", "body", "documentElement", "title", "title=",
+    "activeElement", "addEventListener", "removeEventListener"];
+const QUIET_ELEMENT: List<String> = ["textContent", "id", "id=", "className", "className=", "tagName", "getAttribute", "setAttribute", "removeAttribute", "hasAttribute", "toggleAttribute", "classList",
+    "style", "querySelector", "querySelectorAll", "closest", "matches", "parentElement", "children", "firstElementChild", "lastElementChild", "nextElementSibling", "previousElementSibling",
+    "childElementCount", "cloneNode", "content", "value", "value=", "checked", "checked=", "disabled", "hidden", "clientWidth", "clientHeight", "getBoundingClientRect", "addEventListener",
+    "removeEventListener"];
+const QUIET_TEXT: List<String> = ["data", "data=", "textContent", "textContent=", "parentElement"];
+const QUIET_FRAGMENT: List<String> = ["textContent", "querySelector", "querySelectorAll", "children", "firstElementChild", "lastElementChild", "childElementCount", "cloneNode"];
+// Those that may move the focus or take what has it out of the page: the browser then tells the listeners of these events at once.
+const MOVES: List<String> = ["$Element.textContent=", "$Element.append", "$Element.appendChild", "$Element.prepend", "$Element.remove", "$Element.replaceChildren", "$Element.insertBefore",
+    "$Element.replaceWith", "$Element.before", "$Element.after", "$Element.focus", "$Element.blur", "$Element.disabled=", "$Element.hidden=", "$Text.remove", "$Node.remove",
+    "$DocumentFragment.append", "$DocumentFragment.prepend", "$DocumentFragment.replaceChildren"];
+// The events that come later, on their own.
+const LATE: List<String> = ["click", "dblclick", "input", "submit", "scroll", "wheel", "contextmenu", "resize", "hashchange", "popstate", "message", "load", "copy", "cut", "paste"];
+const LATE_STARTS: List<String> = ["mouse", "pointer", "key", "touch", "drag", "animation", "transition"];
+const KEYED: List<String> = ["contains", "indexOf", "remove", "containsKey", "get", "set"];
+
+fun isWord(t: String): Bool {
+    for (i in 0..t.length) { if (!"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_".contains(t.substring(i, 1))) { return false; } }
+    return t != "";
+}
+
+fun rest(id: String, prefix: String): String { return if (id.startsWith(prefix)) id.substring(prefix.length) else ""; }
+
+fun isQuiet(id: String): Bool {
+    if (QUIET.contains(id) || id.startsWith("std.json.") || id.startsWith("nativemath.")) { return true; }
+    for (all in ["std.dom.$DOMRect.", "std.dom.$DOMTokenList.", "std.dom.$CSSStyleDeclaration.", "std.dom.$Event."]) { if (id.startsWith(all)) { return true; } }
+    if (QUIET_DOCUMENT.contains(rest(id, "std.dom.$Document.")) || QUIET_TEXT.contains(rest(id, "std.dom.$Text.")) || QUIET_FRAGMENT.contains(rest(id, "std.dom.$DocumentFragment."))) { return true; }
+    if (isWord(rest(id, "std.dom.$Window.")) || isWord(rest(id, "std.dom.$Location."))) { return true; }
+    String of = rest(id, "std.dom.$Element.");
+    return QUIET_ELEMENT.contains(of) || (of.startsWith("offset") && isWord(of.substring(6)));
+}
+
+fun isLate(name: String): Bool {
+    if (LATE.contains(name)) { return true; }
+    for (start in LATE_STARTS) { if (name.startsWith(start) && (name == start || isWord(name.substring(start.length)))) { return true; } }
+    return false;
+}
+
+const ANYWHERE: String = "*";
+
+/// What a stretch of instructions does: the collections it may change, those it may take something out of, the variables it sets,
+/// the functions it calls, and whether it runs code that cannot be followed (`any`).
+class Stretch {
+    var change: Map<String, Bool> = {};
+    var shrink: Map<String, Bool> = {};
+    var store: Map<String, Bool> = {};
+    var calls: Map<Int, Bool> = {};
+    var any: Bool = false;
+
+    /// With all that `g` does; whether that adds something.
+    fun take(g: Stretch): Bool {
+        var more = false;
+        for (p in g.change) { if (!this.change.containsKey(p)) { this.change[p] = true; more = true; } }
+        for (p in g.shrink) { if (!this.shrink.containsKey(p)) { this.shrink[p] = true; more = true; } }
+        for (p in g.store) { if (!this.store.containsKey(p)) { this.store[p] = true; more = true; } }
+        if (g.any && !this.any) { this.any = true; more = true; }
+        return more;
+    }
+
+    /// Whether one of the places may be changed, or lose something.
+    fun hits(places: List<String>, loses: Bool): Bool {
+        Map<String, Bool> all = if (loses) this.shrink else this.change;
+        if (this.any || all.containsKey(ANYWHERE)) { return true; }
+        for (p in places) { if (all.containsKey(p)) { return true; } }
+        return false;
+    }
+}
+
+/// What holds at an instruction whatever way led to it. "k": the Map `a` has the key `b`; "i": `b` is a place of the List `a`, or
+/// -1; "n": `a` is not below 0.
+class Fact {
+    var kind: String;
+    var a: String;
+    var b: String;
+    var places: List<String> = [];
+
+    init(kind: String, a: String, b: String) {
+        this.kind = kind;
+        this.a = a;
+        this.b = b;
+    }
+}
+
+fun isMethodCall(x: PageOp): Bool { return x.o == "CallObjectMethod" || x.o == "CallNativeMethod"; }
+fun loadOf(store: String): String { return store.replace("Store", "Load"); }
+
+fun allAre(all: List<Atom>?, kind: String): Bool {
+    if (all == null) { return false; }
+    for (a in all) { if (a.k != kind) { return false; } }
+    return true;
+}
+
+export class Effects {
+    var p: PageModule;
+    var flow: Flow;
+    var hooks: Bool = false;                    // some class says how it shows, what it is equal to or its key
+    var heard: List<Values?> = [];              // the listeners that may hear of the focus
+    var blur: Bool = false;
+    var own: List<Stretch> = [];                // by function, the top code first
+    var versionedPlaces: Map<String, Bool> = {};
+    var unknown: Bool = false;                  // some loop goes through a collection that is not known
+    var stores: Map<String, Int> = {};
+
+    init(flow: Flow) {
+        this.flow = flow;
+        this.p = flow.p;
+        for (n in ["toString", "equals", "hashCode"]) { if (flow.methodsOf(n).length > 0) { this.hooks = true; } }
+        for (f in this.p.functions()) { this.hear(f); }
+        for (f in this.p.functions()) { this.own.add(this.stretch(f, 0, f.code.length)); }
+        var again = true;
+        while (again) {
+            again = false;
+            for (i in 0..this.own.length) {
+                for (c in this.own[i].calls) { if (c + 1 != i && this.own[i].take(this.own[c + 1])) { again = true; } }
+            }
+        }
+        for (f in this.p.functions()) { for (i in 0..f.code.length) { if (f.code[i].o == "GetIterationVersion") { this.loop(f, i); } } }
+        for (f in this.p.functions()) { for (i in 0..f.code.length) { this.sorts(f, i); } }
+        for (f in this.p.functions()) { for (x in f.code) { this.countStore(f, x); } }
+        for (f in this.p.functions()) { this.present(f); }
+        Stretch whole = Stretch();
+        for (e in this.own) { whole.take(e); }
+        for (f in this.p.functions()) { for (i in 0..f.code.length) { this.inList(f, i, whole); } }
+    }
+
+    fun under(f: PageFunction, i: Int, d: Int): Values? {
+        Known? here = this.flow.before(f, i);
+        return if (here == null) null else here.under(d);
+    }
+
+    /// The collections a value may be: their places, or null when they are not all known.
+    fun sites(v: Values?): List<String>? {
+        List<Atom>? all = this.flow.atomsOf(v);
+        if (all == null) { return null; }
+        List<String> out = [];
+        for (a in all) {
+            if (a.k == "Null") { continue; }
+            if ((a.k != "L" && a.k != "M") || this.flow.gone.containsKey(a.i)) { return null; }
+            out.add(a.k + a.x);
+        }
+        return out;
+    }
+
+    /// Whether a change of what a value may be must be counted.
+    fun versioned(v: Values?): Bool {
+        List<String>? l = this.sites(v);
+        if (l == null) { return this.unknown || this.versionedPlaces.length > 0; }
+        for (p in l) { if (this.versionedPlaces.containsKey(p)) { return true; } }
+        return false;
+    }
+
+    // ---- What an instruction does itself
+
+    fun hear(f: PageFunction) {
+        for (i in 0..f.code.length) {
+            PageOp x = f.code[i];
+            if (x.o != "CallNative" || !this.p.natives[x.a].endsWith(".addEventListener") || this.flow.before(f, i) == null) { continue; }
+            List<String>? events = this.flow.textsOf(this.under(f, i, 1));
+            var late = events != null;
+            if (events != null) { for (e in events) { if (!isLate(e)) { late = false; } } }
+            if (late) { continue; }
+            this.blur = true;
+            this.heard.add(this.under(f, i, 0));
+        }
+    }
+
+    fun stretch(f: PageFunction, from: Int, to: Int): Stretch {
+        Stretch e = Stretch();
+        for (i in from..to) { this.act(f, i, e); }
+        return e;
+    }
+
+    /// The same, with what the calls do.
+    fun reach(f: PageFunction, from: Int, to: Int): Stretch {
+        Stretch e = this.stretch(f, from, to);
+        for (c in e.calls) { e.take(this.own[c + 1]); }
+        return e;
+    }
+
+    /// Whether showing or comparing a value runs no code of the program.
+    fun plain(v: Values?): Bool {
+        if (!this.hooks) { return true; }
+        List<Atom>? all = this.flow.atomsOf(v);
+        if (all == null) { return false; }
+        for (a in all) { if (["O", "R", "N", "L", "M", "Q", "L*", "M*", "Q*"].contains(a.k)) { return false; } }
+        return true;
+    }
+
+    fun callsOf(e: Stretch, v: Values?) {
+        List<Atom>? all = this.flow.atomsOf(v);
+        if (all == null) { e.any = true; return; }
+        for (a in all) { if (a.k == "F") { e.calls[a.n] = true; } else if (a.k == "F*") { e.any = true; } }
+    }
+
+    fun change(e: Stretch, v: Values?, loses: Bool) {
+        List<String>? l = this.sites(v);
+        List<String> places = [ANYWHERE];
+        if (l != null) { places = l; }
+        for (p in places) {
+            e.change[p] = true;
+            if (loses) { e.shrink[p] = true; }
+        }
+    }
+
+    fun act(f: PageFunction, i: Int, e: Stretch) {
+        PageOp x = f.code[i];
+        if (this.flow.before(f, i) == null) { return; }
+        String o = x.o;
+        if (o == "StoreGlobal" || o == "CreateGlobalReference") { e.store["g${x.a}"] = true; }
+        else if (o == "StoreUpvalue" || o == "CreateUpvalueReference") { e.store[this.flow.origin(f, x.a)] = true; }
+        else if (o == "CreateLocalReference" || (o == "StoreLocal" && f.cells.contains(x.a))) { e.store["${f.index}:${x.a}"] = true; }
+        else if (o == "StoreReference" || o == "StoreReferenceDiscard") {
+            Values? r = this.under(f, i, 1);
+            if (r == null || r.refers == "") {
+                e.change[ANYWHERE] = true;
+                e.any = true;
+            } else if (r.refers == "index") { this.change(e, r.whose, false); }
+        }
+        else if (o == "SetIndex") {
+            this.change(e, this.under(f, i, 2), false);
+            if (!this.plain(this.under(f, i, 1))) { e.any = true; }
+        }
+        else if (o == "AppendChildren") { this.change(e, this.under(f, i, 1), false); }
+        else if (o == "CallFlet") { e.calls[x.a] = true; }
+        else if (o == "CallValue") { this.callsOf(e, this.under(f, i, x.b)); }
+        else if (o == "Equal" || o == "NotEqual") { if (!this.plain(this.under(f, i, 0)) && !this.plain(this.under(f, i, 1))) { e.any = true; } }
+        else if (x.calls()) { this.actOfMember(f, i, e); }
+        else if (o == "GetNativeProperty") { // a method without arguments
+            List<Atom>? all = this.flow.atomsOf(this.under(f, i, 0));
+            var objects = all == null;
+            if (all != null) { for (a in all) { if (a.k == "O") { objects = true; } } }
+            if (objects) { for (m in this.flow.methodsOf(this.p.textOf(x.a))) { e.calls[m[1]] = true; } }
+        }
+        else if (o == "GetIndex") { if (!this.plain(this.under(f, i, 0))) { e.any = true; } }
+        else if (o == "CallNative") { this.actOfNative(f, i, e); }
+    }
+
+    fun actOfMember(f: PageFunction, i: Int, e: Stretch) {
+        PageOp x = f.code[i];
+        String n = this.p.textOf(x.a);
+        Values? r = this.under(f, i, x.b);
+        List<Atom>? all = this.flow.atomsOf(r);
+        if (all == null) {
+            for (m in this.flow.methodsOf(n)) { e.calls[m[1]] = true; }
+            if (LIST.contains(n) || MAP.contains(n)) { this.change(e, null, true); }
+            e.any = true;
+            return;
+        }
+        for (a in all) {
+            if (a.k == "O") {
+                Int? m = this.p.classes[a.n].methods.get(n);
+                if (m != null) { e.calls[m] = true; } else { e.any = true; }
+            }
+            else if (a.k == "L" || a.k == "M") {
+                if (if (a.k == "L") LIST.contains(n) else MAP.contains(n)) { this.change(e, r, SHRINK.contains(n)); }
+                if (CALLS.contains(n)) { for (d in 0..x.b) { this.callsOf(e, this.under(f, i, d)); } }
+                if (!this.plain(this.under(f, i, 0)) && KEYED.contains(n)) { e.any = true; }
+            }
+            else if (a.k == "L*" || a.k == "M*") {
+                this.change(e, null, true);
+                e.any = true;
+            }
+            else if (!["Null", "String", "S", "Int", "Float", "Bool", "Error"].contains(a.k)) { e.any = true; }
+        }
+    }
+
+    fun actOfNative(f: PageFunction, i: Int, e: Stretch) {
+        PageOp x = f.code[i];
+        String id = this.p.natives[x.a];
+        if (id == "std.str" || id == "std.print") { for (d in 0..x.b) { if (!this.plain(this.under(f, i, d))) { e.any = true; } } }
+        else if (MOVES.contains(rest(id, "std.dom."))) { if (this.blur) { for (v in this.heard) { this.callsOf(e, v); } } }
+        else if (!isQuiet(id)) { e.any = true; }
+    }
+
+    // ---- Loops
+
+    /// Whether what a store puts in a variable is a list just made.
+    fun storesFresh(f: PageFunction, i: Int): Bool {
+        List<PageOp> c = f.code;
+        var k = i - 1;
+        if (k > 0 && c[k].o == "LoadLocal" && c[k - 1].o == "StoreLocal" && c[k].a == c[k - 1].a && !f.cells.contains(c[k].a)) {
+            var loads = 0;
+            for (x in c) { if (x.o == "LoadLocal" && x.a == c[k].a) { loads += 1; } }
+            if (loads == 1) { k -= 2; }
+        }
+        if (k >= 0 && c[k].o == "CheckType") { k -= 1; }
+        return k >= 0 && c[k].o == "CreateList";
+    }
+
+    /// A list taken out of its variable, which gets a new one: `batch = queue; queue = []; for (x in batch)`. Whoever reads the
+    /// variable from then on reads the new one, when nothing else ever held the old one. Gives the variable, or -1.
+    fun taken(f: PageFunction, i: Int): Int {
+        List<PageOp> c = f.code;
+        if (i < 1 || c[i - 1].o != "LoadLocal") { return -1; }
+        Int kept = c[i - 1].a;
+        var b = kept;
+        var k = i - 2;
+        if (k > 0 && c[k].o == "StoreLocal" && c[k].a == b && c[k - 1].o == "LoadLocal") {
+            b = c[k - 1].a;
+            k -= 2;
+        }
+        var stored = -1;
+        var found = false;
+        while (k >= 0 && !found) {
+            PageOp x = c[k];
+            if (["LoadConstant", "CreateList", "CheckType", "LoadLocal"].contains(x.o)) { k -= 1; }
+            else if (x.o == "StoreGlobal" && stored < 0) {
+                stored = x.a;
+                k -= 1;
+            }
+            else if (x.o == "StoreLocal" && x.a != b && x.a != kept) { k -= 1; }
+            else if (x.o == "StoreLocal" && x.a == b && k > 0 && c[k - 1].o == "LoadGlobal" && c[k - 1].a == stored) { found = true; }
+            else { return -1; }
+        }
+        if (!found || stored < 0 || f.cells.contains(b) || f.cells.contains(kept)) { return -1; }
+        for (g in this.p.functions()) {
+            for (j in 0..g.code.length) {
+                PageOp x = g.code[j];
+                if (x.a == stored && (x.o == "CreateGlobalReference" || (x.o == "StoreGlobal" && !this.storesFresh(g, j)))) { return -1; }
+            }
+        }
+        Values? held = this.flow.facts.get("g${stored}");
+        if (held == null || held.top) { return -1; }
+        return if (this.flow.held(held, "g${stored}")) -1 else stored; // or something else holds one of them
+    }
+
+    /// Whether the loop's own code changes one of the places by another way than the variable `g`.
+    fun direct(f: PageFunction, i: Int, places: List<String>, g: Int): Bool {
+        Stretch e = Stretch();
+        this.act(f, i, e);
+        if (!e.hits(places, false)) { return false; }
+        for (back in 1..6) { if (i - back >= 0 && f.code[i - back].o == "LoadGlobal" && f.code[i - back].a == g) { return false; } }
+        return true;
+    }
+
+    fun loop(f: PageFunction, i: Int) {
+        Known? here = this.flow.before(f, i);
+        if (here == null) { return; }
+        List<PageOp> c = f.code;
+        List<String>? places = this.sites(here.under(0));
+        var count = -1;
+        String kept = if (i + 1 < c.length) loadOf(c[i + 1].o) else "";
+        Int whose = if (i + 1 < c.length) c[i + 1].a else -1;
+        for (j in i + 1..c.length) { if (count < 0 && c[j].o == "GetIterationCount" && c[j - 1].o == kept && c[j - 1].a == whose) { count = j; } }
+        // The loop is what stands from the place its last turn jumps back to, up to that jump: the code comes from structured source.
+        var end = c.length;
+        var head = i + 1;
+        if (count >= 0) {
+            var k = c.length - 1;
+            while (k > count) {
+                if (c[k].o == "Jump" && c[k].a > i && c[k].a <= count) {
+                    head = c[k].a;
+                    end = k + 1;
+                    break;
+                }
+                k -= 1;
+            }
+        }
+        if (places == null) { this.unknown = true; return; }
+        List<String> known = places;
+        var alike = known.length > 0;
+        for (p in known) { if (p.substring(0, 1) != known[0].substring(0, 1)) { alike = false; } }
+        if (count >= 0 && alike && this.isSafe(f, i, head, end, known)) {
+            c[i].safe = true;
+            for (k in i..end) { if (c[k].o.startsWith("GetIteration") && k > 0 && c[k - 1].o == kept && c[k - 1].a == whose) { c[k].safe = true; } }
+            return;
+        }
+        for (p in known) { this.versionedPlaces[p] = true; }
+    }
+
+    fun isSafe(f: PageFunction, i: Int, head: Int, end: Int, places: List<String>): Bool {
+        Stretch e = this.reach(f, head, end);
+        if (!e.hits(places, false)) { return true; }
+        if (e.any || e.change.containsKey(ANYWHERE)) { return false; }
+        Int g = this.taken(f, i);
+        if (g < 0) { return false; }
+        for (k in i..end) {
+            PageOp y = f.code[k];
+            if ((y.calls() || y.o == "SetIndex" || y.o == "StoreReference" || y.o == "StoreReferenceDiscard") && this.direct(f, k, places, g)) { return false; }
+        }
+        return true;
+    }
+
+    fun sorts(f: PageFunction, i: Int) {
+        PageOp x = f.code[i];
+        if (!x.calls() || x.b < 1 || !["sort", "sorted"].contains(this.p.textOf(x.a)) || this.flow.before(f, i) == null) { return; }
+        List<String>? l = this.sites(this.under(f, i, x.b));
+        if (l == null) { this.unknown = true; } else { for (p in l) { this.versionedPlaces[p] = true; } }
+    }
+
+    // ---- What is there
+
+    fun countStore(f: PageFunction, x: PageOp) {
+        String place = "";
+        if (x.o == "StoreLocal" || x.o == "CreateLocalReference") { place = "${f.index}:${x.a}"; }
+        else if (x.o == "StoreUpvalue" || x.o == "CreateUpvalueReference") { place = this.flow.origin(f, x.a); }
+        if (place != "") { this.stores[place] = (this.stores.get(place) ?? 0) + (if (x.o.startsWith("Create")) 9 else 1); }
+    }
+
+    /// A parameter that stays as it was given.
+    fun fixed(place: String): Bool {
+        Int at = place.indexOf(":");
+        if (at < 0 || this.stores.containsKey(place)) { return false; }
+        for (f in this.p.funcs) { if ("${f.index}" == place.substring(0, at)) { for (s in 0..f.params) { if ("${s}" == place.substring(at + 1)) { return true; } } } }
+        return false;
+    }
+
+    /// The variable an instruction reads, when only its own function changes it, or a variable of the module; "" for another one.
+    fun placeOf(f: PageFunction, k: Int): String {
+        if (k < 0) { return ""; }
+        PageOp x = f.code[k];
+        if (x.o == "LoadGlobal") { return "g${x.a}"; }
+        String place = "";
+        if (x.o == "LoadLocal") {
+            if (!f.cells.contains(x.a)) { return "l${x.a}"; }
+            place = "${f.index}:${x.a}";
+        }
+        else if (x.o == "LoadUpvalue") { place = this.flow.origin(f, x.a); }
+        return if (place.startsWith("g") || this.fixed(place)) place else "";
+    }
+
+    fun present(f: PageFunction) {
+        if (this.flow.before(f, 0) == null) { return; }
+        for (x in f.code) {
+            if (x.o == "GetIndex" || x.o == "CallNativeMethod") {
+                PresentRun(this, f);
+                return;
+            }
+        }
+    }
+
+    /// A place of a List that never gets shorter, below the length it is made with.
+    fun inList(f: PageFunction, i: Int, whole: Stretch) {
+        PageOp x = f.code[i];
+        if (x.o != "GetIndex" || x.sure || this.flow.before(f, i) == null) { return; }
+        Values? list = this.under(f, i, 1);
+        List<String>? l = this.sites(list);
+        List<Atom>? ns = this.flow.atomsOf(this.under(f, i, 0));
+        if (l == null || ns == null || whole.any || whole.shrink.containsKey(ANYWHERE) || !allAre(this.flow.atomsOf(list), "L")) { return; }
+        if (l.length == 0 || ns.length == 0) { return; }
+        var least = -1;
+        for (p in l) {
+            Int own = if (whole.shrink.containsKey(p)) 0 else this.flow.least.get(p.substring(1)) ?? 0;
+            if (least < 0 || own < least) { least = own; }
+        }
+        var sure = true;
+        for (a in ns) { if (!a.isConstantInt() || a.n < 0 || a.n >= least) { sure = false; } }
+        x.sure = sure;
+        // list[list.length - 1]
+        List<PageOp> c = f.code;
+        if (sure || least < 1 || i < 5) { return; }
+        String a = this.placeOf(f, i - 5);
+        if (a == "" || a != this.placeOf(f, i - 4)) { return; }
+        PageConstant one = if (c[i - 2].o == "LoadConstant") this.p.consts[c[i - 2].a] else PageConstant("null", "null");
+        if (c[i - 1].o == "Subtract" && one.kind == "int" && one.text == "1" && c[i - 3].o == "GetNativeProperty" && this.p.textOf(c[i - 3].a) == "length") {
+            x.sure = true;
+            x.last = true;
+        }
+    }
+}
+
+/// The facts of one function, to the fixed point.
+class PresentRun {
+    var all: Effects;
+    var f: PageFunction;
+    var target: Map<Int, Bool> = {};
+    var known: List<Map<String, Bool>?> = [];
+    var facts: Map<String, Fact> = {};
+    var work: List<Int> = [];
+
+    init(all: Effects, f: PageFunction) {
+        this.all = all;
+        this.f = f;
+        for (x in f.code) {
+            if (x.jumps()) { this.target[x.a] = true; }
+            this.known.add(null);
+        }
+        Map<String, Bool> none = {};
+        this.work.add(0);
+        this.meet(0, none);
+        while (this.work.length > 0) {
+            Int i = this.work.pop();
+            if (i < f.code.length && all.flow.before(f, i) != null) { this.turn(i); }
+        }
+    }
+
+    /// Whether no jump leads into the last `k` instructions up to `i`.
+    fun straight(i: Int, k: Int): Bool {
+        for (j in i - k + 1..i + 1) { if (this.target.containsKey(j)) { return false; } }
+        return true;
+    }
+
+    fun meet(i: Int, s: Map<String, Bool>): Bool {
+        if (i >= this.f.code.length) { return false; }
+        Map<String, Bool>? old = this.known[i];
+        if (old == null) {
+            this.known[i] = copied(s);
+            return true;
+        }
+        var less = false;
+        for (k in keysOf(old)) {
+            if (s.containsKey(k)) { continue; }
+            old.remove(k);
+            less = true;
+        }
+        return less;
+    }
+
+    fun name(kind: String, a: String, b: String, places: List<String>?): String {
+        if (a == "" || b == "" || places == null) { return ""; }
+        String key = kind + "|" + a + "|" + b;
+        Fact fact = this.facts.get(key) ?? Fact(kind, a, b);
+        for (p in places) { if (!fact.places.contains(p)) { fact.places.add(p); } }
+        this.facts[key] = fact;
+        return key;
+    }
+
+    fun member(i: Int): String { return if (i >= 0 && isMethodCall(this.f.code[i])) this.all.p.textOf(this.f.code[i].a) else ""; }
+    fun place(i: Int): String { return this.all.placeOf(this.f, i); }
+
+    fun turn(i: Int) {
+        List<PageOp> c = this.f.code;
+        PageOp x = c[i];
+        Map<String, Bool> before = {};
+        Map<String, Bool>? had = this.known[i];
+        if (had != null) { before = had; }
+        Map<String, Bool> out = copied(before);
+        this.undo(i, out);
+        var yes = "";
+        var no = "";
+        if (x.o == "JumpIfFalse") {
+            Bool not = i > 0 && c[i - 1].o == "Not";
+            Int j = if (not) i - 2 else i - 1;
+            if (this.straight(i, 3) && this.member(j) == "containsKey" && c[j].b == 1) {
+                String k = this.name("k", this.place(j - 2), this.place(j - 1), this.all.sites(this.all.under(this.f, j, 1)));
+                if (not) { no = k; } else { yes = k; }
+            }
+            if (this.straight(i, 3) && !not && j > 1 && c[j].o == "GreaterOrEqual" && c[j - 1].o == "LoadConstant" && this.isZero(c[j - 1].a)) {
+                String p = this.place(j - 2);
+                if (p != "") {
+                    yes = "n|" + p;
+                    if (!this.facts.containsKey(yes)) { this.facts[yes] = Fact("n", p, ""); }
+                }
+            }
+        }
+        this.made(i, out);
+        // What is read with it.
+        x.sure = this.straight(i, 2) && ((x.o == "GetIndex" && this.holds(before, "k", i)) || (this.member(i) == "removeAt" && this.holds(before, "i", i)));
+        if (x.ends()) { return; }
+        if (x.o == "EnterTry") {
+            Map<String, Bool> none = {};
+            if (this.meet(x.a, none)) { this.work.add(x.a); }
+        }
+        else if (x.jumps() && x.known != 1) { this.go(x.a, out, no); }
+        if (x.o != "Jump" && x.known != 0) { this.go(i + 1, out, yes); }
+    }
+
+    fun isZero(k: Int): Bool { return this.all.p.consts[k].kind == "int" && this.all.p.consts[k].text == "0"; }
+
+    fun go(to: Int, out: Map<String, Bool>, more: String) {
+        Map<String, Bool> s = copied(out);
+        if (more != "") { s[more] = true; }
+        if (this.meet(to, s)) { this.work.add(to); }
+    }
+
+    /// What the instruction may undo.
+    fun undo(i: Int, out: Map<String, Bool>) {
+        PageOp x = this.f.code[i];
+        Stretch e = this.all.reach(this.f, i, i + 1);
+        String lost = if (x.o == "StoreLocal" || x.o == "CreateLocalReference") "l${x.a}" else "?";
+        for (k in keysOf(out)) {
+            Fact fact = this.facts[k];
+            if (e.any || e.store.containsKey(fact.a) || e.store.containsKey(fact.b) || fact.a == lost || fact.b == lost || (fact.kind != "n" && e.hits(fact.places, fact.kind != "i"))) { out.remove(k); }
+        }
+    }
+
+    /// What the instruction makes sure.
+    fun made(i: Int, out: Map<String, Bool>) {
+        List<PageOp> c = this.f.code;
+        PageOp x = c[i];
+        Flow flow = this.all.flow;
+        if ((x.o == "StoreReferenceDiscard" || x.o == "StoreReference") && i > 1 && c[i - 2].o == "CreateIndexReference" && this.straight(i, 4)) {
+            Values? r = this.all.under(this.f, i, 1);
+            Values? list = if (r == null) null else r.whose;
+            String k = this.name("k", this.place(i - 4), this.place(i - 3), this.all.sites(list));
+            if (k != "" && allAre(flow.atomsOf(list), "M")) { out[k] = true; }
+        }
+        if (this.member(i) == "set" && x.b == 2 && this.straight(i, 3)) {
+            Values? map = this.all.under(this.f, i, 2);
+            String k = this.name("k", this.place(i - 3), this.place(i - 2), this.all.sites(map));
+            if (k != "" && allAre(flow.atomsOf(map), "M")) { out[k] = true; }
+        }
+        if (x.o == "StoreLocal" && !this.f.cells.contains(x.a) && this.member(i - 1) == "indexOf" && c[i - 1].b == 1 && this.straight(i, 3)) {
+            Values? list = this.all.under(this.f, i - 1, 1);
+            String p = this.place(i - 3);
+            if (p != "l${x.a}") {
+                String k = this.name("i", p, "l${x.a}", this.all.sites(list));
+                if (k != "" && allAre(flow.atomsOf(list), "L")) { out[k] = true; }
+            }
+        }
+    }
+
+    fun holds(before: Map<String, Bool>, kind: String, i: Int): Bool {
+        String a = this.place(i - 2);
+        String b = this.place(i - 1);
+        return a != "" && b != "" && before.containsKey(kind + "|" + a + "|" + b) && (kind != "i" || before.containsKey("n|" + b));
+    }
+}
+
+fun keysOf(m: Map<String, Bool>): List<String> {
+    List<String> out = [];
+    for (k in m) { out.add(k); }
+    return out;
+}
+
+fun copied(s: Map<String, Bool>): Map<String, Bool> {
+    Map<String, Bool> out = {};
+    for (k in s) { out[k] = true; }
+    return out;
+}

@@ -1,0 +1,814 @@
+// The instructions of one function as nested statements and expressions (the port of Examples/Froglet/web_weight/lab/tree.mjs).
+//
+// The operand stack disappears: what an instruction pushes is an expression, used where it is popped. The jumps nest again,
+// because they come from structured source: loops, blocks and ifs are found from the dominators of the blocks. What cannot be
+// told (a function whose jumps do not nest) is thrown as an error, and the page keeps its other form.
+import Cli.Direct.JsTree.{jsQuote};
+import Cli.Direct.PageIr.{PageFunction, PageOp, PageEnum, PageModule};
+import Cli.Direct.Values.{Flow, Values, Atom, Known};
+import Cli.Direct.Code.{Ex, St, Var, Label, Body, read, setTo, nil, litInt, litBool, litText, code, member, suffix, isTest, not, copyEx, most, addStatements};
+import Cli.Direct.Write.{Writer};
+
+const PUSH: List<String> = ["LoadGlobal", "LoadLocal", "LoadUpvalue", "CallFlet", "CallObjectMethod", "CallNativeMethod", "GetNativeProperty", "CallNative", "CallValue", "GetObjectField",
+    "GetRecordField", "GetEnumPayload", "GetIndex", "Equal", "NotEqual", "Less", "Not", "ToBoolean", "Add", "Subtract", "GetIterationCount", "GetIterationItem", "GetIterationValue"];
+
+/// Whether an expression reads a variable itself: what stands in a closure is computed later.
+export fun reads(e: Ex, v: Var): Bool {
+    if (e.k == "var") { return e.v == v; }
+    if (e.k == "ref") { return false; }
+    for (x in e.a) { if (reads(x, v)) { return true; } }
+    return false;
+}
+
+class Way {
+    var from: Int;
+    var stack: List<Ex>;
+
+    init(from: Int, stack: List<Ex>) {
+        this.from = from;
+        this.stack = stack;
+    }
+}
+
+class Block {
+    var s: Int;
+    var e: Int;
+    var next: List<Int> = [];
+    var pred: List<Int> = [];
+    var end: String = "";
+    var type: String = "";
+    var loops: Bool = false;
+    var merge: Bool = false;
+    var depth: Int;
+    var rank: Int;
+    var idom: Int;
+    var children: List<Int> = [];
+    var test: Ex? = null;
+    var out: List<St> = [];
+    var leave: Map<Int, List<St>> = {};
+    var vars: List<Ex> = [];            // what waits in front of it: a variable read, or a place kept
+    var given: List<Ex>? = null;
+    var ways: List<Way> = [];
+    var caught: Var? = null;
+
+    init(s: Int, e: Int) {
+        this.s = s;
+        this.e = e;
+        this.depth = -1;
+        this.rank = -1;
+        this.idom = -1;
+    }
+}
+
+/// What a jump may go to from where it stands.
+class Around {
+    var loops: Bool;
+    var l: Label;
+
+    init(loops: Bool, l: Label) {
+        this.loops = loops;
+        this.l = l;
+    }
+}
+
+/// Fills the statements of a function.
+export fun nest(body: Body, writer: Writer) { NestRun(body, writer); }
+
+class NestRun {
+    var body: Body;
+    var f: PageFunction;
+    var w: Writer;
+    var flow: Flow;
+    var p: PageModule;
+    var blocks: List<Block> = [];
+    var order: List<Int> = [];
+    var labels: Int = 0;
+    // The block being written.
+    var out: List<St> = [];
+    var stack: List<Ex> = [];
+    var here: Known? = null;
+
+    init(body: Body, w: Writer) {
+        this.body = body;
+        this.f = body.f;
+        this.w = w;
+        this.flow = w.flow;
+        this.p = w.p;
+        this.cut();
+        this.arrange();
+        for (i in 0..this.f.params) { body.local(i); }
+        this.write();
+        List<Around> none = [];
+        body.body = this.place(0, none);
+    }
+
+    // ---- Blocks
+
+    fun cut() {
+        List<PageOp> c = this.f.code;
+        Int n = c.length;
+        Map<Int, Bool> cuts = {};
+        cuts[0] = true;
+        for (i in 0..n) {
+            PageOp x = c[i];
+            if (x.jumps()) { cuts[x.a] = true; }
+            if (x.jumps() || x.ends() || x.o == "LeaveTry") { cuts[i + 1] = true; }
+        }
+        List<Int> starts = [];
+        for (k in cuts) { if (k < n) { starts.add(k); } }
+        starts.sort();
+        Map<Int, Int> at = {};
+        for (k in 0..starts.length) {
+            at[starts[k]] = k;
+            this.blocks.add(Block(starts[k], if (k + 1 < starts.length) starts[k + 1] else n));
+        }
+        for (b in this.blocks) {
+            PageOp x = c[b.e - 1];
+            Int fall = at.get(b.e) ?? -1;
+            Int to = if (x.jumps()) at.get(x.a) ?? -1 else -1;
+            b.end = x.o;
+            List<Int> next = [];
+            if (x.o == "Jump") { next.add(to); }
+            else if (x.o == "JumpIfFalse") {
+                if (x.known != 0) { next.add(fall); }
+                if (x.known != 1) { next.add(to); }
+            }
+            else if (x.o == "EnterTry") {
+                next.add(fall);
+                next.add(to);
+                b.type = this.p.textOf(x.b);
+            }
+            else if (!x.ends()) { next.add(fall); }
+            for (t in next) { if (t >= 0) { b.next.add(t); } }
+        }
+    }
+
+    /// What comes later in the program is visited first, so that the order found is the program's own.
+    fun visit(k: Int, seen: Map<Int, Bool>) {
+        seen[k] = true;
+        Block b = this.blocks[k];
+        for (j in 0..b.next.length) {
+            Block t = this.blocks[b.next[j]];
+            if (t.depth < 0) { t.depth = b.depth + (if (b.end == "EnterTry") (if (j == 0) 1 else 0) else if (b.end == "LeaveTry") -1 else 0); }
+        }
+        List<Int> next = b.next[:];
+        next.sort(fun(x: Int, y: Int): Int { return y - x; });
+        for (t in next) { if (!seen.containsKey(t)) { this.visit(t, seen); } }
+        this.order.add(k);
+    }
+
+    fun meet(x: Int, y: Int): Int {
+        var a = x;
+        var b = y;
+        while (a != b) {
+            while (this.blocks[a].rank > this.blocks[b].rank) { a = this.blocks[a].idom; }
+            while (this.blocks[b].rank > this.blocks[a].rank) { b = this.blocks[b].idom; }
+        }
+        return a;
+    }
+
+    fun isUnder(a: Int, block: Int): Bool { // a dominates the block
+        var b = block;
+        while (true) {
+            if (a == b) { return true; }
+            if (b == 0) { return false; }
+            b = this.blocks[b].idom;
+        }
+        return false;
+    }
+
+    fun arrange() {
+        List<Block> all = this.blocks;
+        Map<Int, Bool> seen = {};
+        all[0].depth = 0;
+        this.visit(0, seen);
+        List<Int> forward = [];
+        for (i in 0..this.order.length) { forward.add(this.order[this.order.length - 1 - i]); }
+        this.order = forward;
+        for (i in 0..this.order.length) { all[this.order[i]].rank = i; }
+        for (k in this.order) { for (t in all[k].next) { all[t].pred.add(k); } }
+        all[0].idom = 0;
+        var again = true;
+        while (again) {
+            again = false;
+            for (k in this.order) {
+                if (k == 0) { continue; }
+                var d = -1;
+                for (p in all[k].pred) { if (all[p].idom >= 0) { d = if (d < 0) p else this.meet(p, d); } }
+                if (all[k].idom != d) {
+                    all[k].idom = d;
+                    again = true;
+                }
+            }
+        }
+        for (k in this.order) {
+            for (t in all[k].next) {
+                if (all[t].rank > all[k].rank) { continue; }
+                if (!this.isUnder(t, k)) { throw Error("DIRECT", "jumps that do not nest"); }
+                all[t].loops = true;
+            }
+        }
+        for (k in this.order) {
+            if (k == 0) { continue; }
+            Block b = all[k];
+            var before = 0;
+            var leaves = false; // after a try: outside of it, so placed where the try stands
+            for (p in b.pred) {
+                if (all[p].rank >= b.rank) { continue; }
+                before += 1;
+                if (all[p].end == "LeaveTry" && all[p].depth > b.depth) { leaves = true; }
+            }
+            b.merge = before > 1 || leaves;
+            if (!b.merge) { continue; }
+            var d = b.idom;
+            while (all[d].depth > b.depth) { d = all[d].idom; }
+            all[d].children.add(k);
+        }
+    }
+
+    // ---- Variables
+
+    fun upvalue(i: Int): Var {
+        PageFunction g = this.f;
+        var u = i;
+        while (true) {
+            List<Int> cap = g.caps[u];
+            PageFunction? parent = g.parent;
+            if (cap[0] == 2 || parent == null) { return this.w.global(cap[1]); }
+            if (cap[0] == 0) { return this.w.body(parent.index).local(cap[1]); }
+            g = parent;
+            u = cap[1];
+        }
+        return this.w.global(0);
+    }
+
+    // ---- One block as statements, with the stack it is given and the stack it leaves
+
+    fun say(e: Ex) { this.out.add(St("do", [e])); }
+
+    fun keptAside(e: Ex): Ex {
+        Var t = this.body.temp();
+        this.say(setTo(t, e));
+        Ex r = read(t);
+        r.bool = isTest(e);
+        return r;
+    }
+
+    /// Something happens now: what waits on the stack and could see it is computed first.
+    fun before(v: Var?) {
+        List<Ex> s = this.stack;
+        var last = -1;
+        for (i in 0..s.length) {
+            Ex e = s[i];
+            if (e.k == "ref") { continue; }
+            Bool sees = if (v == null) e.c >= 2 else reads(e, v) || (v.shared && e.c >= 2) || e.c == 3;
+            if (sees) { last = i; }
+        }
+        for (i in 0..last + 1) {
+            Ex e = s[i];
+            if (e.k == "ref") { continue; }
+            var mine = e.c >= 2;
+            if (v != null) { if (reads(e, v)) { mine = true; } }
+            if (mine) { s[i] = this.keptAside(e); }
+        }
+    }
+
+    fun doit(e: Ex) {
+        this.before(if (e.k == "set" && e.a[0].c < 3) e.v else null);
+        this.say(e);
+    }
+
+    fun steady(e: Ex): Ex {
+        if (e.c <= 1 && (e.k == "lit" || e.k == "var")) { return e; }
+        this.before(null);
+        Var t = this.body.temp();
+        this.say(setTo(t, e));
+        return read(t);
+    }
+
+    fun popRef(): Ex { return this.stack.pop(); }
+    fun popValue(): Ex {
+        Ex e = this.stack.pop();
+        return if (e.k == "ref") this.w.reference(e) else e;
+    }
+    fun pushValue(e: Ex) { this.stack.add(e); }
+
+    fun args(k: Int): List<Ex> {
+        List<Ex> out = [];
+        Int from = this.stack.length - k;
+        for (i in from..this.stack.length) { out.add(this.stack[i]); }
+        this.stack.truncate(from);
+        for (i in 0..k) { if (out[i].k == "ref") { out[i] = this.w.reference(out[i]); } }
+        return out;
+    }
+
+    /// The type of the value `d` places under the top of the stack.
+    fun ty(d: Int): String? {
+        Known? st = this.here;
+        return if (st == null) null else this.flow.typeName(st.under(d));
+    }
+    fun setAt(d: Int): Values? {
+        Known? st = this.here;
+        return if (st == null) null else st.under(d);
+    }
+    fun types(k: Int): List<String?> {
+        List<String?> out = [];
+        for (i in 0..k) { out.add(this.ty(k - 1 - i)); }
+        return out;
+    }
+
+    /// What the instruction before left on the stack, when it can only be one value: that value.
+    fun settle(i: Int, start: Int) {
+        if (i == start || this.stack.length == 0 || !PUSH.contains(this.f.code[i - 1].o)) { return; }
+        Ex e = this.stack.last;
+        if (e.k == "ref" || e.k == "lit") { return; }
+        Atom? known = this.flow.constantOf(this.setAt(0));
+        if (known == null) { return; }
+        Atom one = known;
+        if (one.k == "S" && one.x.length > 1) { return; }
+        Ex value = this.w.ofAtom(one);
+        this.stack[this.stack.length - 1] = if (e.c == 3) Ex("seq", 3, [e, value]) else value;
+    }
+
+    fun truth(e: Ex, t: String?): Ex { return if (isTest(e) || t == "Bool") e else this.w.truth(e, t); }
+
+    fun refer(r: Ex): Ex {
+        if (r.o == "var") { return this.w.readOf(r.v); }
+        if (r.o == "field") { return this.w.getField(r.a[0], r.n, r.m, r.held); }
+        if (r.o == "index") { return this.w.index(r.a[0], r.a[1], r.types[0], r.types[1]); }
+        return suffix(2, r.a[0], "[" + jsQuote(r.t) + "]");
+    }
+
+    fun assign(r: Ex, e: Ex, v: Values?): Ex {
+        if (r.o == "var") { return this.w.setOf(r.v, e); }
+        if (r.o == "field") { return this.w.setField(r.a[0], r.n, r.m, e, r.held, v); }
+        if (r.o == "index") { return this.w.setIndex(r.a[0], r.a[1], e, r.types[0], r.types[1], r.held, false); }
+        return code(2, 3, ["", "[" + jsQuote(r.t) + "]=", ""], [r.a[0], e], [18, 2]);
+    }
+
+    fun placeOf(v: Var): Ex {
+        Ex r = Ex("ref", 0, []);
+        r.o = "var";
+        r.v = v;
+        return r;
+    }
+
+    fun dropsNext(i: Int): Bool { return i + 1 < this.f.code.length && this.f.code[i + 1].o == "Pop"; }
+
+    fun run(b: Block, stack: List<Ex>): List<St> {
+        this.out = List<St>();
+        this.stack = stack;
+        var i = b.s;
+        while (i < b.e) {
+            this.here = this.flow.before(this.f, i);
+            this.settle(i, b.s);
+            this.w.now = this.f;
+            this.w.place = i;
+            this.w.body_ = this.body;
+            if (this.step(b, i)) { i += 1; }
+            i += 1;
+        }
+        return this.out;
+    }
+
+    /// Writes one instruction. Whether it took the Pop after it too.
+    fun step(b: Block, i: Int): Bool {
+        PageOp x = this.f.code[i];
+        Writer w = this.w;
+        String o = x.o;
+        Int a = x.a;
+        if (o == "LoadConstant") { this.pushValue(w.constantAt(a)); }
+        else if (o == "LoadGlobal") { this.pushValue(read(w.global(a))); }
+        else if (o == "LoadLocal") { this.pushValue(read(this.body.local(a))); }
+        else if (o == "LoadUpvalue") { this.pushValue(read(this.upvalue(a))); }
+        else if (o == "StoreGlobal" || o == "StoreLocal" || o == "StoreUpvalue") {
+            Ex e = this.popValue();
+            this.doit(setTo(if (o == "StoreGlobal") w.global(a) else if (o == "StoreLocal") this.body.local(a) else this.upvalue(a), e));
+        }
+        else if (o == "CallFlet") {
+            List<Ex> v = this.args(x.b);
+            this.pushValue(w.callFunction(a, v, this.dropsNext(i)));
+        }
+        else if (x.calls()) {
+            List<Ex> v = this.args(x.b);
+            Ex r = this.popValue();
+            this.pushValue(w.method(r, this.p.textOf(a), v, this.ty(x.b), this.types(x.b), this.dropsNext(i)));
+        }
+        else if (o == "GetNativeProperty") { this.pushValue(w.property(this.popValue(), this.p.textOf(a), this.ty(0))); }
+        else if (o == "CallNative") {
+            List<Ex> v = this.args(x.b);
+            this.pushValue(w.native(this.p.natives[a], v, this.types(x.b), this.dropsNext(i)));
+        }
+        else if (o == "CallValue") {
+            List<Ex> v = this.args(x.b);
+            Ex g = this.popValue();
+            this.pushValue(w.callValue(g, v, this.ty(x.b), this.dropsNext(i)));
+        }
+        else if (o == "Pop") {
+            Ex e = this.popValue();
+            if (e.k != "ref" && e.c == 3) { this.doit(e); }
+        }
+        else if (o == "Jump" || o == "Halt" || o == "LeaveCatch") { return false; }
+        else if (o == "JumpIfFalse") { this.branch(b, x); }
+        else if (o == "Return") {
+            Ex e = this.popValue();
+            this.stack.clear();
+            this.out.add(St("ret", [w.result(this.f, e, this.ty(0))]));
+        }
+        else if (o == "MakeClosure") { this.pushValue(w.closure(a)); }
+        else if (o == "EnterTry" || o == "LeaveTry") { this.before(null); }
+        else if (o.contains("Reference")) { this.reference(x); }
+        else if (["Add", "Subtract", "Multiply", "Divide", "Remainder", "Negate", "Not", "ToBoolean", "Equal", "NotEqual", "Less", "LessOrEqual", "Greater", "GreaterOrEqual", "TypeIs", "CheckType", "CastType"].contains(o)) { this.operator(x); }
+        else if (o == "SetObjectField" || o == "InitializeObjectField" || o == "SetIndex") { return this.store(x, i + 1 < b.e && this.dropsNext(i)); }
+        else { this.other(x); }
+        return false;
+    }
+
+    fun branch(b: Block, x: PageOp) {
+        if (x.known >= 0) {
+            Ex e = this.popValue();
+            if (e.c == 3) { this.doit(e); }
+            return;
+        }
+        b.test = this.truth(this.popValue(), this.ty(0));
+        for (j in 0..this.stack.length) {
+            Ex e = this.stack[j];
+            if (e.k == "ref" || e.k == "lit" || (e.k == "var" && e.c <= 1)) { continue; }
+            this.stack[j] = this.keptAside(e);
+        }
+    }
+
+    fun operator(x: PageOp) {
+        Writer w = this.w;
+        String o = x.o;
+        if (o == "CheckType" || o == "CastType") {
+            Ex e = this.popValue();
+            String want = this.p.textOf(x.a);
+            this.pushValue(if (w.passes(this.ty(0), want)) e else if (o == "CheckType") w.check(e, want, this.ty(0)) else w.cast(e, want));
+        }
+        else if (o == "TypeIs") {
+            Ex e = w.isType(this.popValue(), this.p.textOf(x.a), this.ty(0));
+            e.bool = true;
+            this.pushValue(e);
+        }
+        else if (o == "Negate") { this.pushValue(w.negate(this.popValue(), this.ty(0))); }
+        else if (o == "Not") { this.pushValue(not(this.truth(this.popValue(), this.ty(0)))); }
+        else if (o == "ToBoolean") { this.pushValue(this.truth(this.popValue(), this.ty(0))); }
+        else {
+            Ex r = this.popValue();
+            Ex l = this.popValue();
+            if (o == "Equal" || o == "NotEqual") {
+                Ex e = w.equal(l, r, this.ty(1), this.ty(0));
+                this.pushValue(if (o == "Equal") e else not(e));
+            }
+            else if (o == "Less" || o == "LessOrEqual" || o == "Greater" || o == "GreaterOrEqual") {
+                this.pushValue(w.order(if (o == "Less") "<" else if (o == "LessOrEqual") "<=" else if (o == "Greater") ">" else ">=", l, r, this.ty(1), this.ty(0)));
+            }
+            else { this.pushValue(w.arithmetic(if (o == "Add") "+" else if (o == "Subtract") "-" else if (o == "Multiply") "*" else if (o == "Divide") "/" else "%", l, r, this.ty(1), this.ty(0))); }
+        }
+    }
+
+    fun reference(x: PageOp) {
+        String o = x.o;
+        if (o == "CreateLocalReference") { this.pushValue(this.placeOf(this.body.local(x.a))); }
+        else if (o == "CreateGlobalReference") { this.pushValue(this.placeOf(this.w.global(x.a))); }
+        else if (o == "CreateUpvalueReference") { this.pushValue(this.placeOf(this.upvalue(x.a))); }
+        else if (o == "CreateObjectFieldReference" || o == "CreateNativePropertyReference") {
+            Values? on_ = this.setAt(0);
+            Ex e = this.steady(this.popValue());
+            Ex r = Ex("ref", 0, [e]);
+            if (o == "CreateObjectFieldReference") {
+                r.o = "field";
+                r.n = x.a;
+                r.m = x.b;
+                r.held = on_;
+            } else {
+                r.o = "prop";
+                r.t = this.p.textOf(x.a);
+            }
+            this.pushValue(r);
+        }
+        else if (o == "CreateIndexReference") { this.indexReference(); }
+        else if (o == "LoadReference") {
+            Ex r = this.popRef();
+            this.pushValue(if (r.k == "ref") this.refer(r) else suffix(3, r, ".g()"));
+        }
+        else {
+            Ex e = this.popValue();
+            Ex r = this.popRef();
+            Bool discards = o == "StoreReferenceDiscard";
+            var v = e;
+            if (!discards) {
+                this.before(null);
+                v = this.steady(e);
+            }
+            Ex sets = if (r.k == "ref") this.assign(r, v, this.setAt(0)) else member(3, r, "s", [v]);
+            if (discards) { this.doit(sets); }
+            else {
+                this.say(sets);
+                this.pushValue(v);
+            }
+        }
+    }
+
+    fun indexReference() {
+        List<String?> types = [this.ty(1), this.ty(0)];
+        Values? on_ = this.setAt(1);
+        Ex j = this.popValue();
+        Ex c = this.popValue();
+        Ex list = c;
+        Ex key = j;
+        if (j.c <= 1 && (j.k == "lit" || j.k == "var")) { list = this.steady(c); }
+        else {
+            this.pushValue(c);
+            this.before(null);
+            Var t = this.body.temp();
+            if (this.stack.last.k != "var") {
+                this.say(setTo(t, this.popValue()));
+                list = read(t);
+            } else { list = this.popValue(); }
+            key = this.steady(j);
+        }
+        Ex r = Ex("ref", 0, [list, key]);
+        r.o = "index";
+        r.types = types;
+        r.held = on_;
+        this.pushValue(r);
+    }
+
+    fun store(x: PageOp, dropped: Bool): Bool {
+        Writer w = this.w;
+        Ex v = this.popValue();
+        Ex e = v;
+        if (x.o == "SetIndex") {
+            Ex j = this.popValue();
+            Ex c = this.popValue();
+            e = w.setIndex(c, j, v, this.ty(2), this.ty(1), this.setAt(2), !dropped);
+        } else { e = w.setField(this.popValue(), x.a, x.b, v, this.setAt(1), this.setAt(0)); }
+        if (dropped) { this.doit(e); } else { this.pushValue(e); }
+        return dropped;
+    }
+
+    fun other(x: PageOp) {
+        Writer w = this.w;
+        String o = x.o;
+        if (o == "CopyValue") { this.pushValue(w.copyOf(this.popValue(), this.ty(0))); }
+        else if (o == "Duplicate") {
+            Ex e = this.popRef();
+            Ex v = if (e.k == "ref") e else this.steady(e);
+            this.pushValue(v);
+            this.pushValue(v);
+        }
+        else if (o == "CreateObject") { this.pushValue(w.object(x.a)); }
+        else if (o == "CreateError") {
+            Ex m = this.popValue();
+            this.pushValue(w.error(if (x.a == 2) this.popValue() else litText("FLET4000"), m));
+        }
+        else if (o == "GetObjectField") { this.pushValue(w.getField(this.popValue(), x.a, x.b, this.setAt(0))); }
+        else if (o == "CreateList") {
+            List<Ex> v = this.args(x.a);
+            Int c = most(v);
+            this.pushValue(Ex("arr", if (c > 1) c else 1, v));
+        }
+        else if (o == "CreateMap") { this.pushValue(w.newMap(this.args(2 * x.a))); }
+        else if (o == "GetIndex") {
+            Ex j = this.popValue();
+            this.pushValue(w.index(this.popValue(), j, this.ty(1), this.ty(0)));
+        }
+        else if (o == "SliceList") { this.pushValue(w.run("$ls", this.args(4), 3)); }
+        else if (o == "GetIterationVersion") { this.pushValue(w.iterate("version", this.args(1), this.ty(0))); }
+        else if (o == "GetIterationCount") { this.pushValue(w.iterate("count", this.args(2), this.ty(1))); }
+        else if (o == "GetIterationItem") { this.pushValue(w.iterate("item", this.args(3), this.ty(2))); }
+        else if (o == "GetIterationValue") { this.pushValue(w.iterate("value", this.args(3), this.ty(2))); }
+        else if (o == "CheckRangeStep") {
+            Ex v = this.stack.last;
+            if (v.k == "lit" && !v.isLit("int")) { throw Error("DIRECT", "a step that is no Int"); }
+            if (v.k == "lit" && v.t != "0") { return; }
+            Ex step = this.steady(this.popValue());
+            this.pushValue(step);
+            this.doit(w.run("$rs", [step], 3));
+        }
+        else if (o == "Throw") {
+            if (x.a == 1) {
+                this.before(null);
+                this.out.add(St("rethrow", []));
+            } else {
+                Ex e = this.popValue();
+                this.before(null);
+                this.out.add(St("throw", [w.thrown(e, this.ty(0))]));
+            }
+        }
+        else if (o == "FreshLocalCell" || o == "FreshGlobalCell") {
+            Var v = if (o == "FreshLocalCell") this.body.local(x.a) else w.global(x.a);
+            this.before(v);
+            if (o == "FreshGlobalCell") { v.fresh = true; v.boxed = true; }
+            St s = St("fresh", []);
+            s.v = v;
+            this.out.add(s);
+        }
+        else if (o == "MakeEnum") { this.pushValue(w.variant(x.a, x.b, this.args(this.p.enums[x.a].counts[x.b]))); }
+        else if (o == "IsEnumVariant") {
+            Ex e = w.isVariant(this.popValue(), x.a, x.b, this.ty(0));
+            e.bool = true;
+            this.pushValue(e);
+        }
+        else if (o == "GetEnumPayload") { this.pushValue(w.payload(this.popValue(), x.a, this.ty(0))); }
+        else if (o == "MakeRecord") { this.pushValue(w.record(x.a, this.args(x.b))); }
+        else if (o == "CopyRecord") { this.pushValue(w.copyRecord(this.popValue(), x.a, this.setAt(0))); }
+        else if (o == "GetRecordField") { this.pushValue(w.field(this.popValue(), x.a, x.b, this.setAt(0))); }
+        else if (o == "UpdateRecordField") {
+            Ex v = this.popValue();
+            this.pushValue(w.update(this.popValue(), x.a, x.b, v, this.setAt(1)));
+        }
+        else if (o == "CreateCollection") { this.pushValue(w.collection(x.a, if (x.b == 1) this.popValue() else null)); }
+        else if (o == "CreateFuture") { this.pushValue(w.future()); }
+        else if (o == "CompleteFuture") {
+            Ex r = this.popValue();
+            this.doit(w.run("_cf", [this.popValue(), r], 3));
+        }
+        else if (o == "CompletedFuture") {
+            Ex v = this.popValue();
+            if (x.a > 1) { this.pushValue(w.run("_wk", [this.popValue(), v, litInt(x.a)], 3)); }
+            else { this.pushValue(w.run("_cd", if (x.a == 1) [v, litInt(x.a)] else [v], 3)); }
+        }
+        else if (o == "FutureThen") {
+            Ex g = this.popValue();
+            Ex f = this.popValue();
+            this.doit(w.run("_wa", [f, g, if (x.a != 0) this.popValue() else nil()], 3));
+        }
+        else if (o == "AppendChildren") {
+            Ex v = this.popValue();
+            this.doit(w.run("$kids", [this.popValue(), v], 3));
+        }
+        else { throw Error("DIRECT", "no other form of " + o); }
+    }
+
+    // ---- All blocks, in an order where what comes before is known; what is left on the stack goes on as it is when there is one
+    // way in, and waits in a variable where several ways meet.
+
+    fun bring(from: Int, t: Int, stack: List<Ex>, vars: List<Ex>) {
+        List<St> moves = [];
+        for (d in 0..stack.length) {
+            Ex e = stack[d];
+            Ex v = vars[d];
+            if (v.k == "ref" || (e.k == "var" && e.v == v.v)) { continue; }
+            for (j in d + 1..stack.length) { if (this.readsOf(stack[j], v.v)) { throw Error("DIRECT", "a stack whose places change among themselves"); } }
+            moves.add(St("do", [this.w.setOf(v.v, copyEx(e))]));
+        }
+        this.blocks[from].leave[t] = moves;
+    }
+
+    fun readsOf(e: Ex, v: Var?): Bool { return if (v == null) false else reads(e, v); }
+
+    fun copies(stack: List<Ex>): List<Ex> {
+        List<Ex> out = [];
+        for (e in stack) { out.add(copyEx(e)); }
+        return out;
+    }
+
+    fun write() {
+        List<Block> all = this.blocks;
+        all[0].given = List<Ex>();
+        for (k in this.order) {
+            Block b = all[k];
+            if (b.ways.length > 0) { this.gather(b, k); } // every way in but a loop's own is known now
+            List<Ex>? given = b.given;
+            List<Ex> stack = [];
+            if (given != null) { stack = given; }
+            b.out = this.run(b, stack);
+            for (j in 0..b.next.length) {
+                Int t = b.next[j];
+                Block to = all[t];
+                if (b.end == "EnterTry" && j == 1) {
+                    Var caught = this.body.temp();
+                    caught.caught = true;
+                    to.caught = caught;
+                    List<Ex> more = this.copies(stack);
+                    more.add(read(caught));
+                    to.given = more;
+                }
+                else if (to.pred.length == 1) { to.given = if (j == 0) stack else this.copies(stack); }
+                else if (to.rank <= b.rank) { this.bring(k, t, stack, to.vars); }
+                else { to.ways.add(Way(k, if (j == 0) stack else this.copies(stack))); }
+            }
+        }
+    }
+
+    fun gather(b: Block, k: Int) {
+        List<Ex> first = b.ways[0].stack;
+        List<Ex> vars = [];
+        for (d in 0..first.length) {
+            Ex e = first[d];
+            if (e.k == "ref") {
+                vars.add(e);
+                continue;
+            }
+            var one = e.k == "var" && e.c < 2;
+            for (way in b.ways) { if (way.stack[d].k != "var" || way.stack[d].v != e.v) { one = false; } }
+            vars.add(if (one && (this.isTemp(e.v) || !b.loops)) this.w.readOf(e.v) else read(this.body.temp()));
+        }
+        b.vars = vars;
+        List<Ex> given = [];
+        for (way in b.ways) { this.bring(way.from, k, way.stack, vars); }
+        for (v in vars) { given.add(if (v.k == "ref") v else this.w.readOf(v.v)); }
+        b.given = given;
+    }
+
+    fun isTemp(v: Var?): Bool { return if (v == null) false else v.temp; }
+
+    // ---- The nesting
+
+    fun around(first: Around, rest: List<Around>): List<Around> {
+        List<Around> out = [first];
+        for (x in rest) { out.add(x); }
+        return out;
+    }
+
+    fun place(k: Int, inside: List<Around>): List<St> {
+        Block b = this.blocks[k];
+        List<Int> kids = b.children[:];
+        // The last one is the outermost.
+        kids.sort(fun(x: Int, y: Int): Int { return this.blocks[y].rank - this.blocks[x].rank; });
+        if (!b.loops) { return this.within(k, kids, 0, inside); }
+        this.labels += 1;
+        St s = St("loop", []);
+        Label l = Label(this.labels, k);
+        s.l = l;
+        s.a = this.within(k, kids, 0, this.around(Around(true, l), inside));
+        return [s];
+    }
+
+    fun within(k: Int, kids: List<Int>, from: Int, ctx: List<Around>): List<St> {
+        if (from == kids.length) { return this.end(k, ctx); }
+        Int y = kids[from];
+        this.labels += 1;
+        St s = St("block", []);
+        Label l = Label(this.labels, y);
+        s.l = l;
+        s.a = this.within(k, kids, from + 1, this.around(Around(false, l), ctx));
+        List<St> out = [s];
+        addStatements(out, this.place(y, ctx));
+        return out;
+    }
+
+    fun go(from: Int, t: Int, ctx: List<Around>): List<St> {
+        List<St> out = [];
+        List<St>? moves = this.blocks[from].leave.get(t);
+        if (moves != null) { addStatements(out, moves); }
+        Bool back = this.blocks[t].rank <= this.blocks[from].rank;
+        if (!back && !this.blocks[t].merge) {
+            addStatements(out, this.place(t, ctx));
+            return out;
+        }
+        for (c in ctx) {
+            if (c.loops != back || c.l.to != t) { continue; }
+            St s = St(if (back) "next" else "leave", []);
+            s.l = c.l;
+            out.add(s);
+            return out;
+        }
+        throw Error("DIRECT", "no block ends there");
+    }
+
+    fun end(k: Int, ctx: List<Around>): List<St> {
+        Block b = this.blocks[k];
+        List<St> out = b.out[:];
+        if (b.end == "EnterTry") {
+            St s = St("try", []);
+            s.a = this.go(k, b.next[0], ctx);
+            s.v = this.blocks[b.next[1]].caught;
+            s.type = b.type;
+            s.b = this.go(k, b.next[1], ctx);
+            out.add(s);
+            return out;
+        }
+        if (b.next.length == 0) {
+            // The top code has no Return: its end is an exit too, or a loop around it would start again.
+            if (this.f.index < 0 && !(out.length > 0 && ["ret", "throw", "rethrow"].contains(out.last.s))) { out.add(this.ends()); }
+            return out;
+        }
+        if (b.next.length == 1) {
+            addStatements(out, this.go(k, b.next[0], ctx));
+            return out;
+        }
+        Ex? tested = b.test;
+        if (tested == null) { throw Error("DIRECT", "a branch without a test"); }
+        Ex test = tested;
+        if (b.next[0] == b.next[1]) {
+            out.add(St("do", [test]));
+            addStatements(out, this.go(k, b.next[0], ctx));
+            return out;
+        }
+        St s = St("if", [test]);
+        s.a = this.go(k, b.next[0], ctx);
+        s.b = this.go(k, b.next[1], ctx);
+        out.add(s);
+        return out;
+    }
+
+    fun ends(): St {
+        St s = St("ret", [nil()]);
+        s.top = true;
+        return s;
+    }
+}

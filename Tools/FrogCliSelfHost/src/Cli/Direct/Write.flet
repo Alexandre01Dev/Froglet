@@ -1,0 +1,1243 @@
+// What stands for each instruction of a page in JavaScript: the calls, the checks, the members, the page's own calls, each in
+// the shortest form that answers the same (the port of `X` in Examples/Froglet/web_weight/lab/js.mjs).
+//
+// What is kept, because a program can show it: the checks whose type is not known when the page is built, the errors with their
+// codes and their words, Ints past 2^53, Floats apart from Ints, the version of a collection while a loop goes through it.
+import Host.Chars.{codeUnitsOf};
+import Cli.Direct.JsTree.{jsQuote};
+import Cli.Direct.PageIr.{PageModule, PageFunction, PageOp, PageConstant, PageClass, PageField, PageRecord, PageEnum};
+import Cli.Direct.Types.{TypeRules, collectionNames, bareType, isNullable, namesType, arityOf};
+import Cli.Direct.Templates.{isRefusedElement};
+import Cli.Direct.Values.{Flow, Values, Atom, Known};
+import Cli.Direct.Effects.{Effects};
+import Cli.Direct.Pieces.{Pieces, Piece, Links, isIdentifier, isName, namesOf};
+import Cli.Direct.Helpers.{ownHelpers};
+import Cli.Direct.Code.{Ex, Var, Body, read, setTo, nil, other, litInt, litBool, litText, two, join, call, callValue, code, member, suffix, isTest, most, copyEx, addExpressions};
+import Cli.Direct.Shorten.{intOf};
+
+const PLAIN: List<String> = ["String", "Bool", "Null", "Element", "Text", "Document", "Window", "DocumentFragment", "Event"];
+const TRUTHS: List<String> = ["String", "Int", "Element", "Event", "Text", "Document", "Window"];
+const URLS: List<String> = ["href", "src", "srcset", "imagesrcset", "action", "poster", "data", "background", "cite", "ping", "codebase", "manifest", "longdesc", "lowsrc", "dynsrc", "archive", "classid",
+    "icon", "profile", "usemap"];
+const LETTERS_OF_ANY: List<String> = ["p", "q", "z", "w", "x", "y", "u", "v", "s", "t"];
+const LARGEST: Int = 9007199254740991;
+const SMALLEST: Int = 2147483648;
+
+/// Something of the module: its letters are chosen at the end.
+export fun nameOf(k: String): String { return "$$" + k; }
+
+fun larger(a: Int, b: Int): Int { return if (a > b) a else b; }
+fun base(t: String?): String { return if (t == null) "" else bareType(t); }
+/// Known, and never null.
+fun some(t: String?): Bool { return if (t == null) false else !isNullable(t) && t != "Null"; }
+fun isNumeric(t: String?): Bool { return if (t == null) false else t == "Int" || t == "Float"; }
+/// A key that is itself in the Map: a Float, a record or an object is looked up by what it holds.
+fun plainKey(t: String?): Bool { return ["String", "Int", "Bool", "Null"].contains(base(t)); }
+fun orNull(e: Ex): Ex { return two("??", e, nil()); } // a page call or a Map gives undefined where Froglet has null
+fun nothing(e: Ex): Ex { return Ex("seq", 3, [e, nil()]); } // it gives nothing: whoever reads its result reads null
+fun tested(e: Ex): Ex {
+    e.bool = true;
+    return e;
+}
+
+/// A number as JavaScript writes it, from the text of a Float's constant ("1.5", "1E+30", "-0").
+export fun jsNumber(text: String): String {
+    if (text.contains("nfinity") || text == "∞") { return "Infinity"; }
+    Bool below = text.startsWith("-");
+    String t = if (below) text.substring(1) else text;
+    var e = t.indexOf("E");
+    if (e < 0) { e = t.indexOf("e"); }
+    String mantissa = if (e < 0) t else t.substring(0, e);
+    var exponent = 0;
+    if (e >= 0) {
+        String x = t.substring(e + 1);
+        Bool minus = x.startsWith("-");
+        for (i in 0..x.length) {
+            Int d = "0123456789".indexOf(x.substring(i, 1));
+            if (d >= 0) { exponent = exponent * 10 + d; }
+        }
+        if (minus) { exponent = -exponent; }
+    }
+    Int point = mantissa.indexOf(".");
+    String digits = mantissa.replace(".", "");
+    var n = (if (point < 0) mantissa.length else point) + exponent;
+    while (digits.length > 1 && digits.startsWith("0")) {
+        digits = digits.substring(1);
+        n -= 1;
+    }
+    while (digits.length > 1 && digits.endsWith("0")) { digits = digits.substring(0, digits.length - 1); }
+    if (digits == "0") { return if (below) "-0" else "0"; }
+    Int k = digits.length;
+    String out = "";
+    if (k <= n && n <= 21) { out = digits + zeros(n - k); }
+    else if (0 < n && n <= 21) { out = digits.substring(0, n) + "." + digits.substring(n); }
+    else if (-6 < n && n <= 0) { out = "0." + zeros(-n) + digits; }
+    else { out = digits.substring(0, 1) + (if (k > 1) "." + digits.substring(1) else "") + (if (n > 0) "e+" + str(n - 1) else "e-" + str(1 - n)); }
+    return if (below) "-" + out else out;
+}
+fun zeros(n: Int): String {
+    String out = "";
+    for (i in 0..n) { out = out + "0"; }
+    return out;
+}
+
+/// `o=>$name(o)`, `(o,p)=>$name(o,p)`: the helper a member is, with how many arguments; "" for another text.
+export fun aliasOf(text: String): String {
+    Int at = text.indexOf("=>");
+    if (at < 0) { return ""; }
+    String body = text.substring(at + 2);
+    Int open = body.indexOf("(");
+    if (open < 1 || !body.startsWith("$") || !isIdentifier(body.substring(0, open))) { return ""; }
+    String args = body.substring(open);
+    return if (args == "(o)") body.substring(0, open) + " 0" else if (args == "(o,p)") body.substring(0, open) + " 1" else if (args == "(o,p,q)") body.substring(0, open) + " 2" else "";
+}
+fun aliasName(alias: String): String { return alias.substring(0, alias.length - 2); }
+
+/// An attribute's name that no page refuses.
+fun isSafe(name: String): Bool {
+    List<Int> c = codeUnitsOf(name);
+    if (c.length == 0 || c.length > 256) { return false; }
+    for (i in 0..c.length) {
+        Bool letter = (isName(c[i]) && c[i] != 36) || c[i] == 58;
+        if (i == 0 && c[i] >= 48 && c[i] <= 57) { return false; }
+        if (!letter && (i == 0 || (c[i] != 45 && c[i] != 46))) { return false; }
+    }
+    String low = name.toLower();
+    return !low.startsWith("on") && low != "srcdoc" && low != "formaction";
+}
+
+/// A style's property: --name, or name-of-one.
+fun isProperty(t: String): Bool {
+    if (t.length > 256) { return false; }
+    String rest = if (t.startsWith("--")) t.substring(2) else if (t.startsWith("-")) t.substring(1) else t;
+    List<Int> c = codeUnitsOf(rest);
+    for (x in c) { if (x != 45 && (!isName(x) || x == 36 || (x == 95 && !t.startsWith("--")))) { return false; } }
+    return c.length > 0 && (t.startsWith("--") || (c[0] != 45 && !(c[0] >= 48 && c[0] <= 57)));
+}
+
+/// The name of an element that a page may make.
+fun isElementName(t: String): Bool {
+    List<Int> c = codeUnitsOf(t);
+    for (x in c) { if (x != 45 && (!isName(x) || x == 36 || x == 95)) { return false; } }
+    return c.length > 0 && c[0] != 45 && !(c[0] >= 48 && c[0] <= 57) && !isRefusedElement(t);
+}
+
+/// `$mem` without its members of String, List, Map and numbers: those are asked first, name by name.
+fun restOf(text: String): String {
+    String t = text;
+    for (cut in [["if(typeof o==\"string\")switch(n){", "else if(Array.isArray(o))switch", "if(typeof o==\"string\");"],
+        ["else if(Array.isArray(o))switch(n){", "else if(o instanceof Map)", "else if(Array.isArray(o));"],
+        ["else if(o instanceof Map)switch($ko(a[0])?\"\":n){", "else if(o instanceof $F||", "else if(o instanceof Map);"],
+        ["else if(o instanceof $F||$I(o))switch(n){", "else if(o instanceof $R)", "else if(o instanceof $F||$I(o));"]]) {
+        Int i = t.indexOf(cut[0]);
+        Int j = if (i < 0) -1 else t.substring(i).indexOf(cut[1]);
+        if (j < 0) { throw Error("DIRECT", "$mem is not written as it was"); }
+        t = t.substring(0, i) + cut[2] + t.substring(i + j);
+    }
+    return t;
+}
+
+/// A text without its counts of a change ($V).
+fun uncounted(text: String): String {
+    String t = text;
+    Int first = t.indexOf("($V(");
+    if (first >= 0 && t.length > first + 14 && t.substring(first + 5, 2) == ")," && t.substring(first + 8, 7) == ".pop())") { t = t.substring(0, first) + t.substring(first + 7, 7) + t.substring(first + 15); }
+    var from = 0;
+    while (true) {
+        Int at = t.substring(from).indexOf("$V(");
+        if (at < 0) { return t; }
+        Int i = from + at;
+        Bool one = t.length > i + 5 && t.substring(i + 4, 1) == ")";
+        String next = if (one) t.substring(i + 5, 1) else "";
+        if (one && i > 0 && t.substring(i - 1, 1) == ";" && (next == ";" || next == "}")) {
+            t = t.substring(0, i - 1) + t.substring(i + 5);
+            from = i - 1;
+        } else if (next == ";") {
+            t = t.substring(0, i) + t.substring(i + 6);
+            from = i;
+        } else { from = i + 1; }
+    }
+    return t;
+}
+
+fun isWordChar(c: Int): Bool { return isName(c) && c != 36; }
+
+export class Writer {
+    var p: PageModule;
+    var flow: Flow;
+    var effects: Effects;
+    var pieces: Pieces;
+    var rules: TypeRules;
+    var own: Map<String, Piece>;
+    var used: Map<String, Bool> = {};
+    var globals: Map<Int, Var> = {};
+    var bodies: List<Body> = [];                // by function, the top code first
+    var exported: List<Int>;                    // what the page's JavaScript may call by name
+    var dynamic: Map<String, Bool> = {};        // the members asked for by their name when the page runs
+    var classUsed: Map<Int, Bool> = {};
+    var enumUsed: Map<Int, Bool> = {};
+    var recordUsed: Map<Int, Bool> = {};
+    var variants: Map<String, Bool> = {};
+    var funcUsed: Map<Int, Bool> = {};
+    var asked: Map<String, Bool> = {};          // the types that some check or test names
+    var anyMember: Bool = false;
+    var structs: Bool = false;
+    var plainErrors: Bool = false;
+    var plainTimers: Bool = false;
+    var urls: List<String> = [];                // what the attributes named in the program need checked
+    var css: Bool = false;
+    var value: Bool = false;
+    var typeNames: Map<String, Bool> = {};
+    var enumOf: Map<String, Int> = {};
+    var prepare: fun(Body): Void;               // writes a function's body (DirectPage.flet)
+    // Where the instruction being written stands.
+    var now: PageFunction;
+    var place: Int = 0;
+    var body_: Body;
+
+    init(p: PageModule, flow: Flow, effects: Effects, pieces: Pieces, exported: List<Int>, exports: Bool) {
+        this.p = p;
+        this.flow = flow;
+        this.effects = effects;
+        this.pieces = pieces;
+        this.rules = flow.rules;
+        this.exported = exported;
+        this.own = ownHelpers();
+        this.prepare = fun(f: Body): Void { };
+        this.now = p.top;
+        for (f in p.functions()) { this.bodies.add(Body(f)); }
+        this.body_ = this.bodies[0];
+        this.asked["Error"] = true;
+        for (c in p.classes) {
+            if (c.isStruct) { this.structs = true; }
+            this.typeNames[c.name] = true;
+            for (n in c.above) { this.typeNames[n] = true; }
+        }
+        for (i in 0..p.enums.length) {
+            this.typeNames[p.enums[i].name] = true;
+            this.enumOf[p.enums[i].name] = i;
+        }
+        this.plainTimers = this.timersArePlain();
+        this.plainErrors = !exports && this.errorsArePlain();
+    }
+
+    fun body(f: Int): Body { return this.bodies[f + 1]; }
+
+    fun global(i: Int): Var {
+        Var? known = this.globals.get(i);
+        if (known != null) { return known; }
+        Var v = Var(null);
+        v.slot = i;
+        v.shared = true;
+        this.globals[i] = v;
+        return v;
+    }
+
+    fun run(name: String, a: List<Ex>, c: Int): Ex {
+        this.used[name] = true;
+        return call(name, a, c);
+    }
+    fun say(name: String, a: List<Ex>): Ex { return this.run(name, a, 3); }
+    fun helper(name: String, text: String) { this.own[name] = Piece(name, text, "const"); }
+
+    fun readOf(v: Var?): Ex {
+        if (v == null) { throw Error("DIRECT", "a place without a variable"); }
+        return read(v);
+    }
+    fun setOf(v: Var?, e: Ex): Ex {
+        if (v == null) { throw Error("DIRECT", "a place without a variable"); }
+        return setTo(v, e);
+    }
+
+    // ---- What is known where the instruction stands
+
+    fun setAt(d: Int): Values? {
+        Known? here = this.flow.before(this.now, this.place);
+        return if (here == null) null else here.under(d);
+    }
+    fun op(): PageOp { return this.now.code[this.place]; }
+    fun passes(have: String?, want: String): Bool { return if (have == null) false else this.rules.passes(have, want); }
+    fun below(t: String): List<Int> { return this.rules.below(t); }
+
+    /// Whether the value on top of the stack, whose type is written `t`, passes the check of `want` as it is.
+    fun fits(t: String?, want: String): Bool {
+        if (this.passes(t, want)) { return true; }
+        Values? v = this.setAt(0);
+        return if (v == null) false else v.refers == "" && !this.flow.canFail(v, want);
+    }
+
+    fun allOf(v: Values?): List<Atom> {
+        List<Atom>? all = this.flow.atomsOf(v);
+        List<Atom> none = [];
+        return if (all == null) none else all;
+    }
+
+    /// Whether some try, some Future or some other code may look into an error.
+    fun errorsArePlain(): Bool {
+        if (this.p.errors.length > 0) { return false; }
+        List<String> natives = [];
+        for (f in this.p.functions()) {
+            for (i in 0..f.code.length) {
+                PageOp x = f.code[i];
+                if (["EnterTry", "CreateFuture", "FutureThen", "CompletedFuture", "CompleteFuture"].contains(x.o)) { return false; }
+                if (x.o == "CreateError" && !(i + 1 < f.code.length && f.code[i + 1].o == "Throw")) { return false; }
+                if (x.o == "Throw" && !(i > 0 && f.code[i - 1].o == "CreateError")) { return false; }
+                if (x.o == "CallNative") { natives.add("NATIVE:" + this.p.natives[x.a]); }
+            }
+        }
+        Map<String, Piece> none = {};
+        return !Links(this.pieces, natives, none).takes("$te");
+    }
+
+    /// Whether every timer has a function and a time that are known, and none is ever stopped: how many wait is all there is to
+    /// know of them.
+    fun timersArePlain(): Bool {
+        for (f in this.p.functions()) {
+            for (i in 0..f.code.length) {
+                PageOp x = f.code[i];
+                if (x.o != "CallNative") { continue; }
+                String id = this.p.natives[x.a];
+                if (!["std.dom.setTimeout", "std.dom.setInterval", "std.dom.clearTimeout", "std.dom.clearInterval"].contains(id)) { continue; }
+                Known? here = this.flow.before(f, i);
+                if (here == null) { continue; }
+                List<Atom> all = this.allOf(here.under(1));
+                Atom? delay = this.flow.constantOf(here.under(0));
+                if (!id.startsWith("std.dom.set") || all.length == 0 || delay == null) { return false; }
+                for (a in all) { if (a.k != "F" || this.p.funcs[a.n].params != 0) { return false; } }
+                if (!delay.isConstantInt() || delay.n < 0 || delay.n >= SMALLEST) { return false; }
+            }
+        }
+        return true;
+    }
+
+    /// The functions, and how many arguments they take at most.
+    fun areFunctions(v: Values?, params: Int): Bool {
+        List<Atom> all = this.allOf(v);
+        for (a in all) { if (a.k != "F" || this.p.funcs[a.n].params > params) { return false; } }
+        return all.length > 0;
+    }
+
+    // ---- Constants
+
+    fun ofAtom(a: Atom): Ex { return if (a.k == "Null") nil() else if (a.k == "Bool") litBool(a.x == "true") else if (a.k == "S") litText(a.x) else litInt(a.n); }
+
+    fun floatText(text: String): Ex {
+        this.used["$F"] = true;
+        Ex e = other("new $F(" + text + ")");
+        e.what = "float";
+        e.o = text;
+        e.p = 19;
+        return e;
+    }
+
+    fun constantAt(k: Int): Ex {
+        PageConstant c = this.p.consts[k];
+        if (c.kind == "null") { return nil(); }
+        if (c.kind == "bool") { return litBool(c.text == "true"); }
+        if (c.kind == "string") { return litText(c.text); }
+        if (c.kind == "float") { return this.floatText(jsNumber(c.text)); }
+        Ex e = other(c.text);
+        if (c.kind == "int") { e.what = "int"; }
+        else if (c.kind == "big") {
+            e.t = c.text + "n";
+            e.what = "big";
+        } else {
+            this.used["$Y"] = true;
+            e.t = "new $Y(" + jsNumber(c.text) + "," + jsQuote(c.unit) + ")";
+            e.what = "length";
+            e.p = 19;
+        }
+        return e;
+    }
+
+    fun floatOf(e: Ex, t: String?): Ex {
+        if (e.isLit("float")) {
+            Ex n = other(e.o);
+            if (!e.o.contains(".") && !e.o.contains("e") && !e.o.contains("I")) { n.what = "int"; }
+            return n;
+        }
+        return if (base(t) == "Float") suffix(2, e, ".f") else e;
+    }
+
+    // ---- Checks and tests
+
+    fun truth(e: Ex, t: String?): Ex {
+        String b = base(t);
+        if (TRUTHS.contains(b) || b.startsWith("fun(") || this.below(b).length > 0 || this.isRecordKey(b) || this.enumOf.containsKey(b)) {
+            Ex once = Ex("un", e.c, [e]);
+            once.o = "!";
+            Ex twice = Ex("un", e.c, [tested(once)]);
+            twice.o = "!";
+            return tested(twice);
+        }
+        return tested(this.run("$tb", [e], larger(2, e.c)));
+    }
+
+    fun isRecordKey(t: String): Bool {
+        for (r in this.p.records) { if (r.key == t) { return true; } }
+        return false;
+    }
+
+    fun check(e: Ex, want: String, have: String?): Ex {
+        if (want == "Any" || this.fits(have, want)) { return e; }
+        if (want == "Float" && e.isLit("int")) { return this.floatText(e.t); }
+        if (want == "Float" && have == "Int") {
+            this.used["$F"] = true;
+            return code(19, 0, ["new $F(", ")"], [e], [2]);
+        }
+        if (have == want + "?") { return this.say("_kn", [e, litText(want)]); }
+        this.asked[want] = true;
+        if (want == "String" || want == "Int" || want == "Bool" || want == "Float") { return this.say("_k" + want.substring(0, 1), [e]); }
+        if (want.startsWith("fun(")) { return this.say("_kf", [e, litText(want)]); }
+        return this.say(if (namesType(want, "List") && !want.endsWith("?")) "_kl" else "_ck", [e, litText(want)]);
+    }
+
+    fun cast(e: Ex, want: String): Ex {
+        this.asked[want] = true;
+        return this.say("_co", [e, litText(want)]);
+    }
+
+    fun isType(e: Ex, t: String, have: String?): Ex {
+        this.asked[t] = true;
+        if (t == "String") { return code(9, 0, ["typeof ", "==\"string\""], [e], [15]); }
+        if (t == "Bool") { return code(9, 0, ["typeof ", "==\"boolean\""], [e], [15]); }
+        if (t == "Int") { return this.run("$I", [e], e.c); }
+        if (have == t + "?") { return two("!=", e, nil()); }
+        if (namesType(t, "List")) { return call("Array.isArray", [e], e.c); }
+        return this.run("$is", [e, litText(t)], larger(e.c, 2));
+    }
+
+    /// What `$is` answers for one type, written for that type alone: a page has the tests of the types it asks for.
+    fun test(t: String): String {
+        if (t.startsWith("fun(") || (t.startsWith("(") && !t.endsWith("?")) || (t == "Function" && !this.typeNames.containsKey(t))) { return "typeof v==\"function\""; }
+        if (t.endsWith("?")) {
+            String inner = t.substring(0, t.length - 1);
+            if (inner.startsWith("(fun(") && inner.endsWith(")")) { inner = inner.substring(1, inner.length - 2); }
+            return "v===null||" + this.test(inner);
+        }
+        if (t == "Any") { return "v!==null"; }
+        if (t == "Null" || t == "Void") { return "v===null"; }
+        if (t.startsWith(this.rules.mark)) {
+            Int stop = t.indexOf(this.rules.stop);
+            String key = if (stop < 0) t.substring(0, t.length - 1) else t.substring(0, stop);
+            for (i in 0..this.p.records.length) { if (this.p.records[i].key == key) { return if (this.recordUsed.containsKey(i)) "v instanceof $R&&v.d===" + nameOf("r" + str(i)) else "false"; } }
+            return "false";
+        }
+        if (this.enumOf.containsKey(t) && !t.startsWith("Result")) {
+            Int i = this.enumOf[t];
+            return if (this.enumUsed.containsKey(i)) "v instanceof $N&&v.d===" + nameOf("e" + str(i)) else "false";
+        }
+        List<Int> mine = [];
+        for (i in this.below(t)) { if (this.classUsed.containsKey(i)) { mine.add(i); } }
+        String object = if (mine.length == 0) "" else if (mine.length == 1) "v instanceof $O&&v.c===" + nameOf("c" + str(mine[0])) else "v instanceof $O&&(v.c.n==" + jsQuote(t) + "||v.c.a.includes(" + jsQuote(t) + "))";
+        String known = "";
+        if (t == "Int" || t == "Int64") { known = "$I(v)"; }
+        else if (t == "Float" || t == "Float64" || t == "Number") { known = "$I(v)||v instanceof $F"; }
+        else if (t == "String") { known = "typeof v==\"string\""; }
+        else if (t == "Bool") { known = "typeof v==\"boolean\""; }
+        else if (t == "Error") { known = "v!==null&&v.e===1"; }
+        if (known != "") { return if (object == "") known else object + "||" + known; }
+        if (namesType(t, "List") || namesType(t, "ReadList")) { return "Array.isArray(v)"; }
+        if (namesType(t, "Map") || namesType(t, "ReadMap")) { return "v instanceof Map"; }
+        if (namesType(t, "Future")) { return "v instanceof $W"; }
+        for (k in collectionNames()) { if (namesType(t, k)) { return "v instanceof $Q&&v.q==\"" + k + "\""; } }
+        if (this.typeNames.containsKey(t)) { return if (object == "") "false" else object; }
+        String page = this.pageClass(t);
+        if (page != "") { return "v instanceof " + page; }
+        if (t == "Style" || t == "__ui.Style") { return "typeof v==\"string\""; }
+        return "_isAny(v," + jsQuote(t) + ")";
+    }
+
+    /// The browser's class for a type of the page, as DOMT says it.
+    fun pageClass(t: String): String {
+        String all = this.pieces.textOf("DOMT");
+        String key = t + ":()=>typeof ";
+        var from = 0;
+        while (true) {
+            Int at = all.substring(from).indexOf(key);
+            if (at < 0) { return ""; }
+            Int i = from + at;
+            String before = all.substring(0, i).trim();
+            String rest = all.substring(i + key.length);
+            Int end = rest.indexOf("!=\"undefined\"?");
+            if ((before.endsWith("{") || before.endsWith(",")) && end > 0 && isIdentifier(rest.substring(0, end)) && rest.substring(end + 14).startsWith(rest.substring(0, end) + ":null")) { return rest.substring(0, end); }
+            from = i + 1;
+        }
+        return "";
+    }
+
+    // ---- Values
+
+    fun maybeStruct(t: String?): Bool {
+        if (!this.structs) { return false; }
+        if (t == null) { return true; }
+        String b = bareType(t);
+        for (i in this.below(b)) { if (this.p.classes[i].isStruct) { return true; } }
+        return b == "Any";
+    }
+    fun copyOf(e: Ex, t: String?): Ex { return if (this.maybeStruct(t)) this.run("$sv", [e], larger(e.c, 2)) else e; }
+
+    fun arithmetic(o: String, left: Ex, right: Ex, tl: String?, tr: String?): Ex {
+        Ex l = left;
+        Ex r = right;
+        if (o == "+" && tl == "String" && tr == "String") {
+            if (r.k == "bin" && r.text && r.a[0].isLit("string") && r.a[0].o == "") { r = r.a[1]; } // "a" + ("" + n)
+            return if (l.isLit("string") && l.o == "" && r.k != "bin") plus(l, r) else join(l, r);
+        }
+        Bool numbers = l.isLit("int") && r.isLit("int");
+        if (tl == "Int" && tr == "Int") {
+            Int n = this.flow.sizeOf(this.setAt(1));
+            Int m = this.flow.sizeOf(this.setAt(0));
+            Int by = if (r.isLit("int")) intOf(r) else 0;
+            if (n < 2 && m < 2 && !(l.k == "lit" && r.k == "lit")) {
+                if (o == "+" || o == "-") { return if (by < 0) two(if (o == "+") "-" else "+", l, litInt(-by)) else two(o, l, r); }
+                if (by > 0 && (o == "%" || o == "/")) {
+                    Ex e = code(13, 0, ["", o, ""], [l, r], [13, 14]);
+                    if (o == "/") { e = call("Math.trunc", [e], 0); }
+                    return if (n == 0) e else code(12, 0, ["", "+0"], [e], [12]);
+                }
+            }
+            if (numbers && (o == "+" || o == "-" || o == "*")) {
+                Int a = intOf(l);
+                Bool fair = o != "*" || by == 0 || ((if (a < 0) -a else a) <= LARGEST / (if (by < 0) -by else by));
+                Int v = if (!fair) 0 else if (o == "+") a + by else if (o == "-") a - by else a * by;
+                if (fair && v <= LARGEST && v >= -LARGEST) { return litInt(v); }
+            }
+            return this.run(if (o == "+") "$a" else if (o == "-") "$s" else if (o == "*") "$m" else if (o == "/") "$d" else "$r", [l, r], if (o == "/" || o == "%") 3 else 0);
+        }
+        if (isNumeric(tl) && isNumeric(tr) && o != "/" && o != "%" && (tl == "Float" || l.k == "lit") && (tr == "Float" || r.k == "lit")) {
+            this.used["$F"] = true;
+            Int p = if (o == "*") 13 else 12;
+            return code(19, 0, ["new $F(", o, ")"], [this.floatOf(l, tl), this.floatOf(r, tr)], [p, p + 1]);
+        }
+        return this.say("$xa", [litText(o), l, r]);
+    }
+
+    fun negate(e: Ex, t: String?): Ex {
+        if (t == "Int") { return this.run("$n", [e], e.c); }
+        if (t != "Float") { return this.say("_ne", [e]); }
+        this.used["$F"] = true;
+        return code(19, 0, ["new $F(-", ")"], [this.floatOf(e, t)], [15]);
+    }
+
+    /// Whether `===` answers as the machine does for a value of a type.
+    fun comparesPlainly(type: String?): Bool {
+        String t = base(type);
+        if (PLAIN.contains(t) || t.startsWith("fun(")) { return true; }
+        if (this.enumOf.containsKey(t)) {
+            var plain = true;
+            for (n in this.p.enums[this.enumOf[t]].counts) { if (n != 0) { plain = false; } }
+            if (plain) { return true; }
+        }
+        List<Int> all = this.below(t);
+        for (i in all) { if (this.p.classes[i].isStruct || this.p.classes[i].methods.containsKey("equals")) { return false; } }
+        return all.length > 0;
+    }
+
+    fun equal(left: Ex, right: Ex, tl: String?, tr: String?): Ex {
+        Ex l = if (left.isNothing()) right else left;
+        Ex r = if (left.isNothing()) left else right;
+        if (r.isNothing()) { return two("==", l, nil()); }
+        if ((base(tl) == "Int" && base(tr) == "Int") || this.comparesPlainly(tl) || this.comparesPlainly(tr)) { return two("===", l, r); }
+        return tested(this.run("$xe", [l, r], larger(2, larger(l.c, r.c))));
+    }
+
+    fun order(o: String, l: Ex, r: Ex, tl: String?, tr: String?): Ex {
+        if ((tl == "Int" && tr == "Int") || (tl == "String" && tr == "String")) { return two(o, l, r); }
+        if (isNumeric(tl) && isNumeric(tr)) { return two(o, this.floatOf(l, tl), this.floatOf(r, tr)); }
+        return two(o, this.say("$cmp", [l, r]), litInt(0));
+    }
+
+    /// A text that shows is cut like every value that shows, at 16384 characters. `d`: its place under the top of the stack.
+    fun cutText(e: Ex, d: Int): Ex {
+        if (e.k == "lit" && e.o.length < 16371) { return e; }
+        List<String>? texts = this.flow.textsOf(this.setAt(d));
+        var short = texts != null;
+        if (texts != null) { for (t in texts) { if (t.length >= 16371) { short = false; } } }
+        return if (short) e else this.run("_ss", [e], e.c);
+    }
+
+    // ---- Calls of the program
+
+    fun callFunction(i: Int, args: List<Ex>, dropped: Bool): Ex {
+        this.funcUsed[i] = true;
+        Body f = this.body(i);
+        Ex e = call(nameOf("f" + str(i)), args);
+        e.to = f;
+        if (f.same >= 0 && !dropped) { return this.readAgain(e, f.same); }
+        Ex? always = f.always;
+        if (dropped) { return e; }
+        if (always != null && f.quiet) { return Ex("seq", 3, [e, copied(always)]); }
+        return if (f.void) nothing(e) else e;
+    }
+
+    /// It gives back what it was given: that is read again beside the call.
+    fun readAgain(e: Ex, same: Int): Ex {
+        Ex a = e.a[same];
+        List<Ex> out = [];
+        Ex last = a;
+        if (a.k == "seq" && same == 0) {
+            out = a.a[0:a.a.length - 1];
+            last = a.a.last;
+        }
+        Var? v = last.v;
+        if (last.k == "var" && v != null) {
+            if (v.temp && !v.shared) {
+                e.a[same] = copyEx(last);
+                out.add(e);
+                out.add(copyEx(last));
+                return Ex("seq", 3, out);
+            }
+        }
+        Var t = this.body_.temp();
+        if (same == 0) {
+            e.a[0] = read(t);
+            out.add(setTo(t, last));
+        } else { e.a[same] = setTo(t, last); }
+        out.add(e);
+        out.add(read(t));
+        return Ex("seq", 3, out);
+    }
+
+    fun closure(i: Int): Ex {
+        Body f = this.body(i);
+        // One that captures nothing is one value, however often it is asked for: a function of the module.
+        if (f.f.caps.length == 0) {
+            this.funcUsed[i] = true;
+            Ex e = other(nameOf("f" + str(i)));
+            e.what = "function";
+            e.n = i;
+            return e;
+        }
+        if (!f.done) { this.prepare(f); }
+        Ex e = Ex("fn", 1, []);
+        e.fn = f;
+        return e;
+    }
+
+    fun callValue(g: Ex, args: List<Ex>, t: String?, dropped: Bool): Ex {
+        if (g.isLit("function") && this.p.funcs[g.n].params == args.length) { return this.callFunction(g.n, args, dropped); }
+        // Every function it may be is known: called as they are, their number of arguments being right.
+        List<Atom> to = this.allOf(this.setAt(args.length));
+        var known = to.length > 0;
+        var quiet = 0;
+        for (a in to) {
+            if (a.k != "F") { known = false; }
+            else if (this.p.funcs[a.n].params != args.length) { known = false; }
+            else if (this.body(a.n).quiet) { quiet += 1; }
+        }
+        if (known) {
+            Ex e = callValue(g, args);
+            return if (dropped || quiet == 0) e else if (quiet == to.length) nothing(e) else orNull(e);
+        }
+        String type = if (t == null) "" else t;
+        Bool typed = base(t).startsWith("fun(") && some(t) && arityOf(type) == args.length;
+        Ex e = callValue(if (typed) g else this.say("$cv", [g, litInt(args.length)]), args);
+        return if (dropped || (typed && this.gives(type))) e else orNull(e);
+    }
+
+    /// Whether the result that a function's type says is never null.
+    fun gives(t: String): Bool {
+        var at = t.length - 1;
+        while (at >= 0 && t.substring(at, 1) != ")") {
+            if (t.substring(at, 1) == "(") { return false; }
+            at -= 1;
+        }
+        String rest = t.substring(at + 1).trim();
+        return rest.startsWith(":") && rest.substring(1).trim() != "" && !rest.endsWith("?") && !t.endsWith(": Any") && !t.endsWith(": Void");
+    }
+
+    // ---- Members
+
+    /// A member of a value whose kind is not known when the page is built: one function for each name, which asks only the kinds
+    /// of values that have such a member. The rest ($mem without its members of String, List, Map and numbers) stands behind it.
+    fun anyOf(n: String, argc: Int, prop: Bool): String {
+        String safe = "";
+        for (c in codeUnitsOf(n)) { safe = safe + (if (isWordChar(c)) letterOf(c) else "$" + str(c)); } // an overload is written name(Type)
+        String k = "_any_" + safe + "_" + str(argc) + (if (prop) "p" else "");
+        this.dynamic[n] = true;
+        if (this.own.containsKey(k)) { return k; }
+        this.anyMember = true;
+        List<String> ps = [];
+        for (i in 0..argc) { ps.add(if (i < 10) LETTERS_OF_ANY[i] else "p" + str(i)); }
+        List<String> tests = [];
+        List<String> texts = [];
+        this.branch(tests, texts, "typeof o==\"string\"", "String", n, ps);
+        this.branch(tests, texts, "Array.isArray(o)", "List", n, ps);
+        if (argc > 0 && ["containsKey", "get", "set", "remove"].contains(n)) {
+            tests.add("o instanceof Map&&$ko(p)");
+            texts.add("$mz(o,\"" + n + "\",p," + (if (argc > 1) "q" else "null") + ")");
+        }
+        this.branch(tests, texts, "o instanceof Map", "Map", n, ps);
+        this.branch(tests, texts, "o instanceof $F||$I(o)", "Number", n, ps);
+        if (!this.own.containsKey("_rest")) { this.helper("_rest", restOf(this.pieces.textOf("$mem"))); }
+        List<String> out = [if (argc > 0) "(o," + ps.join(",") + ")=>" else "o=>"];
+        for (i in 0..tests.length) { out.add(tests[i] + "?" + texts[i] + ":"); }
+        out.add("_rest(o,\"" + n + "\",[" + ps.join(",") + "]," + (if (prop) "true" else "false") + ")");
+        this.helper(k, out.join(""));
+        return k;
+    }
+
+    fun branch(tests: List<String>, texts: List<String>, test: String, kind: String, n: String, ps: List<String>) {
+        String text = this.pieces.member(kind, n, ps.length);
+        if (text == "") { return; }
+        String body = text.substring(text.indexOf("=>") + 2);
+        if (body.startsWith("{")) {
+            String h = kind + "_" + n + "_" + str(ps.length);
+            this.helper(h, text);
+            body = h + "(o" + (if (ps.length > 0) "," + ps.join(",") else "") + ")";
+        }
+        Int before = texts.indexOf(body);
+        if (before >= 0) { tests[before] = tests[before] + "||" + test; }
+        else {
+            tests.add(test);
+            texts.add(body);
+        }
+    }
+
+    /// A helper that only counts a change besides what it does, without that count: its name with a 0; "" when it has none.
+    fun alias0(text: String, n: Int): String {
+        String alias = aliasOf(text);
+        if (!alias.endsWith(" " + str(n))) { return ""; }
+        String name = aliasName(alias);
+        String t = this.pieces.textOf(name);
+        if (!t.contains("$V(")) { return ""; }
+        String bare = uncounted(t);
+        this.helper(name + "0", bare);
+        return if (bare.contains("$V(")) "" else name + "0";
+    }
+
+    fun does(e: Ex, dropped: Bool): Ex { return if (dropped) e else nothing(e); }
+
+    fun with(first: Ex, args: List<Ex>): List<Ex> {
+        List<Ex> out = [first];
+        addExpressions(out, args);
+        return out;
+    }
+
+    fun method(r: Ex, n: String, args: List<Ex>, t: String?, targs: List<String?>, dropped: Bool): Ex {
+        String b = base(t);
+        Bool is_ = some(t);
+        Values? whose = this.setAt(args.length);
+        Bool counted = this.effects.versioned(whose);
+        List<Int> classes = this.below(if (is_) b else "");
+        if (classes.length > 0) { return this.methodOfObject(r, n, args, classes, dropped); }
+        Bool list = is_ && namesType(b, "List");
+        Bool map = is_ && namesType(b, "Map");
+        String? key = if (targs.length > 0) targs[0] else null;
+        if ((list || map) && (n == "remove" || n == "clear") && r.c < 3 && most(args) < 3) { if (this.flow.neverHolds(whose)) { return if (n == "clear") nil() else litBool(false); } }
+        // Changes that no loop asks about.
+        if (!counted && list) {
+            if (n == "add" && args.length == 1) { return this.does(member(3, r, "push", args), dropped); }
+            if (n == "clear") { return this.does(code(2, 3, ["", ".length=0"], [r], [18]), dropped); }
+            if (n == "removeAt" && this.op().sure) {
+                Ex e = code(18, 3, ["", ".splice(", ",1)"], [r, args[0]], [18, 2]);
+                return if (dropped) e else suffix(3, e, "[0]");
+            }
+        }
+        if (!counted && map) {
+            if (n == "clear") { return this.does(member(3, r, "clear", []), dropped); }
+            if (plainKey(key) && args.length > 0 && n == "set" && args.length == 2) { return this.does(member(3, r, "set", args), dropped); }
+            if (plainKey(key) && args.length > 0 && n == "remove") { return tested(member(3, r, "delete", args)); }
+        }
+        Bool keyed = ["containsKey", "get", "set", "remove"].contains(n);
+        String kind = if (is_ && b == "String") "String" else if (list) "List" else if (map && (targs.length == 0 || plainKey(key) || !keyed)) "Map" else "";
+        if (map && kind == "") {
+            this.helper("_mz", "(o,n,p,q)=>$ko(p)?$mz(o,n,p,q):n==\"containsKey\"?$mh(o,p):n==\"set\"?$ms(o,p,q):n==\"remove\"?$mr(o,p):$mg(o,p,q)");
+            return this.say("_mz", [r, litText(n), args[0], if (args.length > 1) args[1] else nil()]);
+        }
+        if (kind == "Map" && args.length > 0 && plainKey(key)) {
+            if (n == "containsKey") { return tested(member(2, r, "has", [args[0]])); }
+            if (n == "get" && args.length == 1) { return orNull(member(2, r, "get", args)); }
+            if (n == "remove") {
+                this.helper("_mr", "(c,k)=>{let r=c.delete(k);r&&$V(c);return r}");
+                return tested(this.say("_mr", [r, args[0]]));
+            }
+            if (n == "set") {
+                Ex e = this.say("_mu", this.with(r, args));
+                return if (dropped) e else thenNull(e);
+            }
+        }
+        if (kind == "List" && (n == "contains" || n == "indexOf") && targs.length == 1 && plainKey(key) && plainKey(this.flow.insideOf(this.setAt(1)))) {
+            return if (n == "contains") tested(member(2, r, "includes", args)) else member(2, r, "indexOf", args);
+        }
+        if (kind != "") {
+            Ex? e = this.memberOfKind(kind, r, n, args, targs, counted);
+            if (e != null) { return e; }
+        }
+        if (b == "Element" || b == "Document" || b == "DocumentFragment" || b == "Text") {
+            String id = "std.dom.$" + b + "." + n;
+            if (this.pieces.holds("NATIVE:" + id)) {
+                List<String?> types = [t];
+                for (x in targs) { types.add(x); }
+                return this.native(id, this.with(r, args), types, dropped);
+            }
+        }
+        return this.say(this.anyOf(n, args.length, false), this.with(r, args));
+    }
+
+    fun methodOfObject(r: Ex, n: String, args: List<Ex>, classes: List<Int>, dropped: Bool): Ex {
+        List<Int> all = [];
+        for (i in classes) {
+            Int m = this.p.classes[i].methods.get(n) ?? -1;
+            if (!all.contains(m)) { all.add(m); }
+        }
+        if (all.length == 1 && all[0] >= 0) { return this.callFunction(all[0], this.with(r, args), dropped); }
+        this.dynamic[n] = true;
+        Ex e = this.say("_cm", this.with(r, this.with(litText(n), args)));
+        var gives = true;
+        for (i in all) { if (i >= 0) { if (this.body(i).void) { gives = false; } } }
+        return if (gives || dropped) e else orNull(e);
+    }
+
+    fun memberOfKind(kind: String, r: Ex, n: String, args: List<Ex>, targs: List<String?>, counted: Bool): Ex? {
+        if (kind == "String") {
+            var texts = true;
+            for (t in targs) { if (t != "String") { texts = false; } }
+            String direct = if (n == "contains") "includes" else if (["startsWith", "endsWith", "indexOf", "lastIndexOf", "split"].contains(n)) n else "";
+            if (texts && direct != "") { return member(if (n == "split") 1 else 0, r, direct, [args[0]]); }
+        }
+        String text = this.pieces.member(kind, n, args.length);
+        if (text == "") { return null; }
+        if (kind != "String" && !counted) {
+            String bare = this.alias0(text, args.length);
+            if (bare != "") { return this.say(bare, this.with(r, args)); }
+        }
+        String alias = aliasOf(text);
+        if (alias.endsWith(" " + str(args.length))) { return this.say(aliasName(alias), this.with(r, args)); }
+        String k = kind + "_" + n + "_" + str(args.length);
+        this.helper(k, text);
+        return this.say(k, this.with(r, args));
+    }
+
+    fun property(e: Ex, n: String, t: String?): Ex {
+        String b = base(t);
+        Bool is_ = some(t);
+        Bool list = is_ && namesType(b, "List");
+        Bool map = is_ && namesType(b, "Map");
+        Bool text = is_ && b == "String";
+        if (n == "length" && (text || list)) { return suffix(if (text) 0 else 2, e, ".length"); }
+        if (n == "length" && map) { return suffix(2, e, ".size"); }
+        if (text || list || map) {
+            String kind = if (text) "String" else if (list) "List" else "Map";
+            String body = this.pieces.member(kind, n, 0);
+            if (body != "") {
+                String alias = aliasOf(body);
+                if (alias.endsWith(" 0")) { return this.say(aliasName(alias), [e]); }
+                String k = kind + "_" + n + "_0";
+                this.helper(k, body);
+                return this.say(k, [e]);
+            }
+        }
+        if (is_ && t == "Error" && (n == "code" || n == "message") && this.below("Error").length == 0) { return suffix(2, e, if (n == "code") ".c" else ".m"); }
+        return this.say(this.anyOf(n, 0, true), [e]);
+    }
+
+    // ---- The page's calls
+
+    fun element(e: Ex, t: String?): Ex { return if (some(t)) e else this.say("$nn", [e]); }
+
+    fun print(args: List<Ex>, ts: List<String?>, dropped: Bool): Ex {
+        if (args.length == 1 && ts[0] == "String") {
+            Ex e = call("console.log", [this.cutText(args[0], 0)]);
+            return if (dropped) e else orNull(e);
+        }
+        var plain = args.length > 1;
+        for (t in ts) { if (t != "String" && t != "Int" && t != "Bool") { plain = false; } }
+        if (!plain) { return this.say("_pr", args); }
+        Ex? all = null;
+        for (k in 0..args.length) {
+            Ex a = args[k];
+            Bool text = ts[k] == "String" || a.k == "lit";
+            Ex s = if (ts[k] == "String") this.cutText(a, args.length - 1 - k) else if (a.k == "lit") litText(a.t) else a;
+            all = if (all == null) (if (text) s else plus(litText(""), s)) else plus(plus(all, litText(" ")), s);
+        }
+        Ex e = call("console.log", [if (all == null) nil() else all]);
+        return if (dropped) e else orNull(e);
+    }
+
+    fun native(id: String, args: List<Ex>, ts: List<String?>, dropped: Bool): Ex {
+        if (id == "std.str" && args.length == 1) {
+            String? t = ts[0];
+            if (t == "String") { return this.cutText(args[0], 0); }
+            if (t == "Int" || t == "Bool") { return plus(litText(""), args[0]); }
+            return if (t == "Float") this.run("$fs", [this.floatOf(args[0], t)], args[0].c) else this.run("$Sh", args, larger(2, args[0].c));
+        }
+        if (id == "std.dom.document") { return code(20, 0, ["document"], [], []); }
+        if (id == "std.print") { return this.print(args, ts, dropped); }
+        if (id == "std.dom.$Element.setAttribute" && base(ts[0]) == "Element" && base(ts[2]) == "String" && this.namesSafe(1)) {
+            this.attributes(1);
+            Ex e = this.say("_sa", [this.element(args[0], ts[0]), args[1], args[2]]);
+            return if (dropped) e else thenNull(e);
+        }
+        if (id == "std.dom.$CSSStyleDeclaration.setProperty" && ts[2] == "String" && this.areTexts(1, "property")) {
+            this.helper("_sp", "(s,p,v)=>{$fl_css(v);(s.getPropertyValue(p)!==v||s.getPropertyPriority(p)!==\"\")&&s.setProperty(p,v)}");
+            Ex e = this.say("_sp", args);
+            return if (dropped) e else thenNull(e);
+        }
+        if (id == "std.dom.$Document.createElement" && this.areTexts(0, "element")) { return member(2, args[0], "createElement", [args[1]]); }
+        Ex? page = this.page(id, args, ts, dropped);
+        if (page != null) { return page; }
+        String text = this.pieces.textOf("NATIVE:" + id);
+        if (text == "") {
+            this.helper("_no", "n=>$E(\"FLET3301\",`\${n} is not in the page written by this frog yet.`)");
+            return this.say("_no", [litText(id)]);
+        }
+        Int arrow = text.indexOf("=>");
+        String head = if (arrow < 0) "" else text.substring(0, arrow);
+        String body = if (arrow < 0) "" else text.substring(arrow + 2);
+        Bool one = arrow > 0 && body != "" && !body.startsWith("{") && ((head.startsWith("(") && head.indexOf(")") == head.length - 1) || (isIdentifier(head) && !head.contains("$")));
+        Bool gives = dropped || (one && givesValue(body));
+        if (one) {
+            Ex? e = this.inlined(if (head.startsWith("(")) head.substring(1, head.length - 2) else head, body, args, ts);
+            if (e != null) { return if (gives) e else orNull(e); }
+        }
+        String k = nameOf("n_" + id.replace(".", "_").replace("$", "_").replace("=", "_"));
+        this.helper(k, text);
+        Ex e = this.say(k, args);
+        return if (gives) e else orNull(e);
+    }
+
+    /// Whether the texts that an argument may be are all known, and all of a kind.
+    fun areTexts(d: Int, kind: String): Bool {
+        List<String>? all = this.flow.textsOf(this.setAt(d));
+        if (all == null) { return false; }
+        for (t in all) { if (!(if (kind == "property") isProperty(t) else if (kind == "element") isElementName(t) else isSafe(t))) { return false; } }
+        return true;
+    }
+    fun namesSafe(d: Int): Bool { return this.areTexts(d, "attribute"); }
+    fun textsAt(d: Int): List<String> {
+        List<String>? all = this.flow.textsOf(this.setAt(d));
+        List<String> none = [];
+        return if (all == null) none else all;
+    }
+
+    fun attributes(d: Int) {
+        for (x in this.textsAt(d)) {
+            String low = x.toLower();
+            var from = 0;
+            for (i in 0..low.length) { if (low.substring(i, 1) == ":") { from = i + 1; } }
+            if (URLS.contains(low.substring(from)) && !this.urls.contains(x)) { this.urls.add(x); }
+            if (low == "style") { this.css = true; }
+            if (x == "value") { this.value = true; }
+        }
+        List<String> tests = [];
+        for (x in this.urls) { tests.add("n==" + jsQuote(x)); }
+        this.helper("_sa", "(e,n,v)=>{" + (if (tests.length > 0) "(" + tests.join("||") + ")&&$fl_url(n,v);" else "") + (if (this.css) "n==\"style\"&&$fl_css(v);" else "") +
+            "e.getAttribute(n)!==v&&e.setAttribute(n,v);" + (if (this.value) "n==\"value\"&&\"value\"in e&&e.value!==v&&(e.value=v)" else "") + "}");
+    }
+
+    /// A call of the page whose helper is one expression that has each parameter once, in its place: written where it is called.
+    fun inlined(head: String, body: String, args: List<Ex>, ts: List<String?>): Ex? {
+        List<String> ps = [];
+        var name = "";
+        for (i in 0..head.length + 1) {
+            String c = if (i < head.length) head.substring(i, 1) else ",";
+            if (c == "=" || c == ".") { return null; }
+            if (c != ",") { name = name + c; }
+            else {
+                if (name != "") { ps.add(name); }
+                name = "";
+            }
+        }
+        if (ps.length < args.length || body.contains("`")) { return null; }
+        List<Int> c = codeUnitsOf(body);
+        List<String> parts = [];
+        List<Int> least = [];
+        var at = 0;
+        var k = 0;
+        var i = 0;
+        while (i < c.length) {
+            if (!isName(c[i]) || (c[i] >= 48 && c[i] <= 57)) { i += 1; continue; }
+            var from = i;
+            while (i < c.length && isName(c[i])) { i += 1; }
+            var to = i;
+            String word = body.substring(from, to - from);
+            if (!ps.contains(word) || (from > 0 && c[from - 1] == 46)) { continue; }
+            if (k >= args.length || ps[k] != word) { return null; }
+            if (from >= 4 && body.substring(from - 4, 4) == "$nn(" && to < c.length && c[to] == 41 && some(ts[k])) {
+                from -= 4;
+                to += 1;
+            }
+            Int before = if (from > 0) c[from - 1] else 40;
+            Int next = if (to < c.length) c[to] else 41;
+            parts.add(body.substring(at, from - at));
+            least.add(if (to < c.length && (next == 46 || next == 91 || next == 40)) 18 else if ((before == 40 || before == 44) && (next == 41 || next == 44)) 2 else 16);
+            at = to;
+            k += 1;
+        }
+        if (k != args.length) { return null; }
+        parts.add(body.substring(at));
+        for (x in parts) { for (n in namesOf(x)) { if (n.startsWith("$")) { this.used[n] = true; } } }
+        if (body.startsWith("(") && (body.endsWith("=v)") || body.endsWith("=t)"))) {
+            parts[0] = parts[0].substring(1);
+            parts[parts.length - 1] = parts.last.substring(0, parts.last.length - 1);
+            return this.quieter(code(2, 3, parts, args, least), body, args, ts);
+        }
+        var word = true;
+        for (x in c) { if (!isWordChar(x)) { word = false; } }
+        return this.quieter(code(if (isCallOf(body)) 18 else 2, if (word) 0 else 3, parts, args, least), body, args, ts);
+    }
+
+    /// Those that only read the page.
+    fun quieter(e: Ex, body: String, args: List<Ex>, ts: List<String?>): Ex {
+        if (!body.startsWith("$nn(") || ts.length == 0 || !some(ts[0])) { return e; }
+        Int end = body.indexOf(")");
+        if (!isIdentifier(body.substring(4, end - 4)) || !body.substring(end + 1).startsWith(".")) { return e; }
+        String what = body.substring(end + 2);
+        var reads = ["textContent", "id", "className", "tagName", "clientWidth", "value", "firstElementChild", "lastElementChild", "parentElement"].contains(what);
+        for (m in ["hasAttribute(", "getAttribute("]) { if (what.startsWith(m) && what.indexOf(")") == what.length - 1 && isIdentifier(what.substring(m.length, what.length - m.length - 1))) { reads = true; } }
+        if (reads) { e.c = larger(2, most(args)); }
+        return e;
+    }
+
+    /// A call of the page that needs less than its helper checks, because of what its arguments are; or null.
+    fun page(id: String, args: List<Ex>, ts: List<String?>, dropped: Bool): Ex? {
+        if (!id.startsWith("std.dom.")) { return null; }
+        String rest = id.substring(8);
+        Int n = args.length;
+        if (rest == "setTimeout" || rest == "setInterval") {
+            if (!this.plainTimers) { return null; }
+            return this.say("_tm", if (rest == "setInterval") [args[0], args[1], litInt(1)] else [args[0], args[1]]);
+        }
+        Int dot = rest.indexOf(".");
+        String whose = if (dot < 0) "" else rest.substring(0, dot);
+        String what = rest.substring(dot + 1);
+        if ((what == "querySelectorAll" || what == "children") && whose != "" && some(ts[0])) {
+            Ex all = if (what == "children") suffix(2, args[0], ".children") else member(2, args[0], "querySelectorAll", [args[1]]);
+            return Ex("arr", 3, [code(2, 2, ["...", ""], [all], [2])]);
+        }
+        if (!["", "$Element", "$DocumentFragment", "$Text"].contains(whose)) { return null; }
+        if (what == "addEventListener" && n == 3 && some(ts[0]) && this.areFunctions(this.setAt(0), 1)) { return this.does(this.say("_on", args), dropped); }
+        Bool first = n > 0 && some(ts[0]) && this.flow.own(this.setAt(n - 1));
+        Bool second = n > 1 && some(ts[1]) && this.flow.own(this.setAt(n - 2));
+        if (what == "toggleAttribute") {
+            if (n != 3 || !some(ts[0]) || base(ts[2]) != "Bool" || !this.namesSafe(1)) { return null; }
+            return if (this.textsAt(1).contains("checked")) this.say("_tg", args) else tested(member(3, args[0], "toggleAttribute", [args[1], args[2]]));
+        }
+        if (what == "data=" || what == "textContent=") {
+            if (!first || ts[1] != "String") { return null; }
+            if (ts[0] == "Text") { return code(2, 3, ["", ".data=", ""], args, [18, 2]); }
+            return if (dropped) this.say("_tx", args) else null;
+        }
+        if (what == "content") { return if (first) suffix(2, args[0], ".content") else null; }
+        if (what == "appendChild") { return if (second) member(3, if (first) args[0] else this.say("$fl_parent", [args[0]]), "appendChild", [args[1]]) else null; }
+        if (what == "append" || what == "prepend") {
+            if (!some(ts[0]) || n < 2 || !(second || ts[1] == "String")) { return null; }
+            return this.does(member(3, if (first) args[0] else this.say("$fl_parent", [args[0]]), what, [args[1]]), dropped);
+        }
+        if (what == "replaceWith" || what == "before") { return if (first && second) this.does(this.say(if (what == "before") "_bf" else "_rw", args), dropped) else null; }
+        return null;
+    }
+
+    // ---- Objects, records, enums
+
+    /// Whether every value there may be is an object that has the fields of class `b`.
+    fun hasFields(v: Values?, b: Int): Bool {
+        List<Atom> all = this.allOf(v);
+        for (a in all) { if (a.k != "O" || !this.below(this.p.classes[b].name).contains(a.n)) { return false; } }
+        return all.length > 0;
+    }
+
+    fun getField(r: Ex, i: Int, b: Int, v: Values?): Ex {
+        return if (this.hasFields(v, b)) suffix(2, r, ".f[" + str(i) + "]") else suffix(3, this.say("_of", [r, litText(this.p.classes[b].name)]), "[" + str(i) + "]");
+    }
+
+    fun setField(r: Ex, i: Int, b: Int, v: Ex, of: Values?, value: Values?): Ex {
+        PageField d = this.p.classes[b].fields[i];
+        String t = if (d.type < 0) "" else this.p.types[d.type];
+        Bool sure = this.hasFields(of, b);
+        Ex cls = litText(this.p.classes[b].name);
+        if (t == "" || (value != null && !this.flow.canFail(value, t))) { return if (sure) code(2, 3, ["", ".f[" + str(i) + "]=", ""], [r, v], [18, 2]) else this.say("_sf", [r, cls, litInt(i), v]); }
+        this.asked[t] = true;
+        if (sure) { return code(2, 3, ["", ".f[" + str(i) + "]=", ""], [r, this.say("_fk", [v, litText(t), litText(d.name)])], [18, 2]); }
+        return this.say("_st", [r, cls, litInt(i), v, litText(t), litText(d.name)]);
+    }
+
+    /// A place kept as a value: read by g(), set by s(x).
+    fun reference(r: Ex): Ex {
+        if (r.o == "index") {
+            this.helper("_xr", "(c,i)=>({g:()=>_gi(c,i),s:x=>_si(c,i,x)})");
+            return this.run("_xr", [r.a[0], r.a[1]], 1);
+        }
+        if (r.o == "prop") {
+            this.helper("_xp", "(o,n)=>({g:()=>o[n],s:x=>o[n]=x})");
+            return this.run("_xp", [r.a[0], litText(r.t)], 1);
+        }
+        Ex x = other("x");
+        if (r.o == "field") { return code(20, 1, ["{g:()=>", ",s:x=>", "}"], [this.getField(r.a[0], r.n, r.m, r.held), this.setField(copyEx(r.a[0]), r.n, r.m, x, r.held, null)], [2, 2]); }
+        Var? v = r.v;
+        if (v != null) { v.shared = true; }
+        return code(20, 1, ["{g:()=>", ",s:x=>", "}"], [this.readOf(v), this.setOf(v, x)], [2, 2]);
+    }
+
+    fun future(): Ex {
+        this.used["$W"] = true;
+        return call("new $W", []);
+    }
+
+    fun object(i: Int): Ex {
+        this.classUsed[i] = true;
+        this.used["$O"] = true;
+        return call("new $O", [other(nameOf("c" + str(i)))]);
+    }
+
+    fun error(c: Ex, m: Ex): Ex { return this.run("$er", [c, m], 2); }
+
+    fun newMap(l: List<Ex>): Ex {
+        if (l.length == 0) { return code(19, 1, ["new Map"], [], []); }
+        var plain = true;
+        for (i in 0..l.length) { if (i % 2 == 0 && !(l[i].k == "lit" && ["null", "bool", "int", "string"].contains(l[i].what))) { plain = false; } }
+        return this.run(if (plain) "_ms" else "_mm", l, 1);
+    }
+
+    fun index(c: Ex, i: Ex, tc: String?, ti: String?): Ex {
+        String b = base(tc);
+        PageOp here = this.op();
+        Bool list = namesType(b, "List");
+        Bool map = namesType(b, "Map");
+        if (here.sure && here.o == "GetIndex") {
+            if (list) { return if (here.last) suffix(2, c, ".at(-1)") else code(18, 2, ["", "[", "]"], [c, i], [18, 1]); }
+            if (map && plainKey(ti)) { return member(2, c, "get", [i]); }
+        }
+        return this.say(if (list) "_lg" else if (map) (if (!plainKey(ti)) "$my" else if (base(ti) == "String") "_mt" else "_mi") else if (b == "String") "_gs" else "_gi", [c, i]);
+    }
+
+    fun setIndex(c: Ex, i: Ex, v: Ex, tc: String?, ti: String?, of: Values?, keeps: Bool): Ex {
+        String b = base(tc);
+        Bool list = namesType(b, "List");
+        Bool map = namesType(b, "Map") && plainKey(ti);
+        if (!this.effects.versioned(of)) {
+            if (list) { return this.say("_l0", [c, i, v]); }
+            if (map && !keeps) { return member(3, c, "set", [i, v]); }
+        }
+        return this.say(if (list) "_ls" else if (map) "_mu" else "_si", [c, i, v]);
+    }
+
+    fun iterate(what: String, args: List<Ex>, t: String?): Ex {
+        String b = base(t);
+        Bool list = namesType(b, "List");
+        if (this.op().safe) { return this.run(if (what == "version") "_zv" else if (what == "count") (if (list) "_zl" else "_zm") else if (what == "item") (if (list) "_zi" else "_zk") else "_zw", args, if (what == "version") 1 else 2); }
+        Int c = if (what == "version") 2 else 3;
+        if (some(t) && list && what != "value") { return this.run(if (what == "version") "_lv" else if (what == "count") "_lc" else "_li", args, c); }
+        if (what == "value") { return this.run(if (namesType(b, "Map")) "$iw" else "_iw", args, c); }
+        Bool known = list || namesType(b, "Map") || namesType(b, "ReadList") || namesType(b, "ReadMap");
+        return this.run((if (known) "$i" else "_i") + (if (what == "version") "v" else if (what == "count") "c" else "i"), args, c);
+    }
+
+    fun result(f: PageFunction, e: Ex, t: String?): Ex {
+        if (f.rt < 0) { return e; }
+        String want = this.p.types[f.rt];
+        if (this.fits(t, want)) { return e; }
+        this.asked[want] = true;
+        return this.say("_rc", [e, litText(want), litText(f.name)]);
+    }
+
+    fun thrown(e: Ex, t: String?): Ex {
+        if (this.plainErrors && e.k == "call" && e.o == "$er") { return code(20, 1, ["{t:", "}"], [join(join(e.a[0], litText(": ")), e.a[1])], [2]); }
+        if (t != "Error") { return this.say("_th", [e]); }
+        this.used["$Thr"] = true;
+        return call("new $Thr", [e]);
+    }
+
+    fun variant(a: Int, k: Int, args: List<Ex>): Ex {
+        this.enumUsed[a] = true;
+        if (args.length == 0) {
+            this.variants[str(a) + "_" + str(k)] = true;
+            this.used["$ne"] = true;
+            Ex e = other(nameOf("v" + str(a) + "_" + str(k)));
+            e.what = "variant";
+            return e;
+        }
+        this.used["$N"] = true;
+        return code(19, 1, ["new $N(" + nameOf("e" + str(a)) + "," + str(k) + ",", ")"], [Ex("arr", larger(1, most(args)), args)], [2]);
+    }
+
+    fun isVariant(e: Ex, a: Int, k: Int, t: String?): Ex {
+        if (base(t) == this.p.enums[a].name && some(t)) { return two("==", suffix(0, e, ".k"), litInt(k)); }
+        this.enumUsed[a] = true;
+        return this.run("_ev", [e, other(nameOf("e" + str(a))), litInt(k)], e.c);
+    }
+
+    fun payload(e: Ex, i: Int, t: String?): Ex { return if (this.enumOf.containsKey(base(t)) && some(t)) suffix(0, e, ".v[" + str(i) + "]") else this.say("$np", [e, litInt(i)]); }
+
+    fun record(a: Int, args: List<Ex>): Ex {
+        this.recordUsed[a] = true;
+        this.used["$R"] = true;
+        return code(19, 1, ["new $R(" + nameOf("r" + str(a)) + ",", ")"], [Ex("arr", larger(1, most(args)), args)], [2]);
+    }
+
+    /// A record, checked to be one of definition `r` where it may be another.
+    fun mine(e: Ex, r: Int, v: Values?): Ex {
+        if (r < 0) { return e; }
+        List<Atom> all = this.allOf(v);
+        var known = all.length > 0;
+        for (a in all) { if (a.k != "R" || a.n != r) { known = false; } }
+        if (known) { return e; }
+        this.recordUsed[r] = true;
+        return this.say("_rv", [e, other(nameOf("r" + str(r)))]);
+    }
+
+    fun copyRecord(e: Ex, r: Int, of: Values?): Ex { return this.run("_cr", [this.mine(e, r, of)], larger(2, e.c)); }
+    fun field(e: Ex, i: Int, r: Int, of: Values?): Ex {
+        Ex whose = this.mine(e, r, of);
+        Ex v = suffix(0, whose, ".v[" + str(i) + "]");
+        return if (this.structs) this.run("$sv", [v], larger(2, whose.c)) else v;
+    }
+    fun update(r: Ex, i: Int, rec: Int, v: Ex, of: Values?): Ex { return this.run("$ru", [this.mine(r, rec, of), litInt(i), v], larger(2, larger(r.c, v.c))); }
+
+    fun collection(a: Int, from: Ex?): Ex { return this.say("_qz", if (from == null) [litInt(a - 17)] else [litInt(a - 17), from]); }
+}
+
+fun letterOf(c: Int): String {
+    const all = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_";
+    return all.substring(if (c >= 97) c - 97 else if (c == 95) 62 else if (c >= 65) c - 65 + 26 else c - 48 + 52, 1);
+}
+
+fun copied(e: Ex): Ex { return copyEx(e); }
+
+/// Texts joined, the first of which may be a number.
+fun plus(l: Ex, r: Ex): Ex {
+    Ex e = two("+", l, r);
+    e.text = true;
+    return e;
+}
+
+fun thenNull(e: Ex): Ex { return code(1, 3, ["", ",null"], [e], [2]); }
+
+/// Whether what a helper of the page gives is never undefined, or is null already where Froglet has null.
+fun givesValue(body: String): Bool {
+    if (body.contains("===") || body.contains("Math.round") || body.contains("??") || body.startsWith("$fl$") || body.startsWith("$fj$")) { return true; }
+    String t = body.trim();
+    if (t.startsWith("(")) { t = t.substring(1); }
+    if (t.startsWith("$nn(")) {
+        Int end = t.indexOf(")");
+        String rest = t.substring(end + 1);
+        if (isIdentifier(t.substring(4, end - 4)) && rest.startsWith(".") && isIdentifier(rest.substring(1)) && !rest.contains("$")) { return true; }
+    }
+    List<Int> c = codeUnitsOf(body);
+    for (i in 0..c.length) {
+        if (c[i] != 46) { continue; }
+        String rest = body.substring(i + 1);
+        for (w in ["get", "has", "closest", "matches", "query", "create", "contains", "clone"]) {
+            if (!rest.startsWith(w)) { continue; }
+            var k = i + 1 + w.length;
+            while (k < c.length && isWordChar(c[k])) { k += 1; }
+            if (k < c.length && c[k] == 40) { return true; }
+        }
+    }
+    return false;
+}
+
+/// Whether a text is a name, a member or a call, which nothing around can take apart.
+fun isCallOf(body: String): Bool {
+    List<Int> c = codeUnitsOf(body);
+    var i = 0;
+    while (i < c.length && (isName(c[i]) || c[i] == 46)) { i += 1; }
+    if (i == c.length || (i > 0 && c[i] == 40 && body.endsWith(")"))) { return true; }
+    if (!body.startsWith("$nn(")) { return false; }
+    i = body.indexOf(")") + 1;
+    if (!isIdentifier(body.substring(4, i - 5))) { return false; }
+    while (i < c.length && (isName(c[i]) || c[i] == 46)) { i += 1; }
+    return i == c.length;
+}

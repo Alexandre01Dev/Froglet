@@ -1,0 +1,354 @@
+// A page's module as the writer of `--direct-js` reads it: the text of Cli/PageWriter.flet's moduleJson, the same that
+// froglet-vm.js runs, with each function's instructions apart and its jumps as places of that function. So the direct
+// form starts from what the page would run, no more and no less.
+import Cli.Json.{JsonValue, parseJson};
+
+/// An instruction: its name, its two operands, and what the analysis found (Effects.flet).
+export class PageOp {
+    var o: String;
+    var a: Int;
+    var b: Int;
+    var known: Int;        // JumpIfFalse: 1 when the condition always holds, 0 when it never does
+    var safe: Bool = false;     // a loop whose collection nothing changes
+    var sure: Bool = false;     // a key or a place that is there
+    var last: Bool = false;     // the last place of a list
+
+    init(o: String, a: Int, b: Int) {
+        this.o = o; this.a = a; this.b = b;
+        this.known = -1;
+    }
+
+    fun jumps(): Bool { return this.o == "Jump" || this.o == "JumpIfFalse" || this.o == "EnterTry"; }
+    fun ends(): Bool { return this.o == "Return" || this.o == "Throw" || this.o == "Halt"; }
+    /// A call of a member by its name.
+    fun calls(): Bool { return this.o == "CallNativeMethod" || this.o == "CallObjectMethod"; }
+}
+
+/// A constant. kind: null, bool, int, big (an Int past 2^53), float, string, length.
+export class PageConstant {
+    var kind: String;
+    var text: String;
+    var unit: String = "";
+
+    init(kind: String, text: String) { this.kind = kind; this.text = text; }
+}
+
+export class PageFunction {
+    var name: String = "";
+    var index: Int;                    // -1: the top code
+    var params: Int = 0;
+    var locals: Int = 0;
+    var cells: List<Int> = [];              // the locals that closures capture
+    var caps: List<List<Int>> = [];         // what it captures: [0, local], [1, captured], [2, global] of where it is made
+    var pt: List<Int> = [];                 // the types of its parameters, -1 where any value is taken
+    var rt: Int;
+    var names: List<String> = [];           // its parameters' names, when an error says them
+    var code: List<PageOp> = [];
+    var parent: PageFunction? = null;       // the function that makes it, when one alone does
+    var made: Int = 0;                      // how many functions make it (0: it is no closure)
+
+    init() {
+        this.index = -1;
+        this.rt = -1;
+    }
+}
+
+export class PageField {
+    var name: String = "";
+    var value: PageConstant;
+    var empty: Int = 0;                     // 1 an empty List, 2 a Map, 3 and up the other collections
+    var type: Int;
+
+    init() {
+        this.value = PageConstant("null", "null");
+        this.type = -1;
+    }
+}
+
+export class PageClass {
+    var name: String = "";
+    var above: List<String> = [];           // what it extends and implements
+    var fields: List<PageField> = [];
+    var methods: Map<String, Int> = {};
+    var isStruct: Bool = false;
+}
+
+export class PageRecord {
+    var name: String = "";
+    var fields: List<String> = [];
+    var floats: List<Int> = [];
+    var key: String = "";
+}
+
+export class PageEnum {
+    var name: String = "";
+    var variants: List<String> = [];
+    var counts: List<Int> = [];
+}
+
+export class PageModule {
+    var top: PageFunction;
+    var funcs: List<PageFunction> = [];
+    var consts: List<PageConstant> = [];
+    var types: List<String> = [];
+    var natives: Map<Int, String> = {};
+    var records: List<PageRecord> = [];
+    var enums: List<PageEnum> = [];
+    var classes: List<PageClass> = [];
+    var globals: Int = 0;
+    var app: Int;
+    var start: Int;
+    var errors: List<Int> = [];
+
+    init() {
+        this.top = PageFunction();
+        this.app = -1;
+        this.start = -1;
+    }
+
+    /// The top code, then every function.
+    fun functions(): List<PageFunction> {
+        List<PageFunction> out = [this.top];
+        for (f in this.funcs) { out.add(f); }
+        return out;
+    }
+
+    /// The function of that index: -1 is the top code.
+    fun functionAt(index: Int): PageFunction { return if (index < 0) this.top else this.funcs[index]; }
+
+    /// The text of a constant that names something.
+    fun textOf(k: Int): String { return this.consts[k].text; }
+
+    fun functionNamed(name: String): Int {
+        for (f in this.funcs) { if (f.name == name) { return f.index; } }
+        return -1;
+    }
+}
+
+// ---- Reading
+
+fun part(value: JsonValue, key: String): JsonValue {
+    const found = value.get(key);
+    return if (found == null) JsonValue() else found;
+}
+
+fun number(value: JsonValue): Int {
+    if (value.kind != 2) { return -1; }
+    var out = 0;
+    Bool below = value.text.startsWith("-");
+    for (i in (if (below) 1 else 0)..value.text.length) { out = out * 10 + "0123456789".indexOf(value.text.substring(i, 1)); }
+    return if (below) -out else out;
+}
+
+fun numbers(value: JsonValue): List<Int> {
+    List<Int> out = [];
+    for (x in value.items) { out.add(number(x)); }
+    return out;
+}
+
+fun texts(value: JsonValue): List<String> {
+    List<String> out = [];
+    for (x in value.items) { out.add(x.text); }
+    return out;
+}
+
+fun constant(value: JsonValue): PageConstant {
+    if (value.kind == 1) { return PageConstant("bool", value.text); }
+    if (value.kind == 2) { return PageConstant("int", value.text); }
+    if (value.kind == 3) { return PageConstant("string", value.text); }
+    if (value.kind == 5) {
+        if (value.keys[0] == "F") { return PageConstant("float", value.items[0].text); }
+        if (value.keys[0] == "I") { return PageConstant("big", value.items[0].text); }
+        PageConstant length = PageConstant("length", value.items[0].text);
+        length.unit = value.items[1].text;
+        return length;
+    }
+    return PageConstant("null", "null");
+}
+
+/// Whether a text of JSON has an escape that the reader (Cli/Json.flet) gives as a space: \\b or \\f. frog writes neither.
+fun hasLostEscape(json: String): Bool {
+    if (!json.contains("\\b") && !json.contains("\\f")) { return false; }
+    String plain = json.replace("\\\\", "");
+    return plain.contains("\\b") || plain.contains("\\f");
+}
+
+export fun readPageModule(json: String): PageModule {
+    if (hasLostEscape(json)) { throw Error("DIRECT", "a text of the module cannot be read back"); }
+    const read = parseJson(json);
+    if (read == null) { throw Error("DIRECT", "the module is no JSON"); }
+    JsonValue m = read;
+    PageModule out = PageModule();
+    List<String> ops = texts(part(m, "ops"));
+    List<Int> code = numbers(part(m, "code"));
+    Int n = code.length / 3;
+    for (k in part(m, "consts").items) { out.consts.add(constant(k)); }
+    out.types = texts(part(m, "types"));
+    JsonValue natives = part(m, "natives");
+    for (i in 0..natives.keys.length) {
+        JsonValue key = JsonValue();
+        key.kind = 2;
+        key.text = natives.keys[i];
+        out.natives[number(key)] = natives.items[i].text;
+    }
+    for (r in part(m, "records").items) {
+        PageRecord record = PageRecord();
+        record.name = r.items[0].text;
+        record.fields = texts(r.items[1]);
+        record.floats = numbers(r.items[2]);
+        record.key = r.items[3].text;
+        out.records.add(record);
+    }
+    for (e in part(m, "enums").items) {
+        PageEnum enumeration = PageEnum();
+        enumeration.name = e.items[0].text;
+        enumeration.variants = texts(e.items[1]);
+        enumeration.counts = numbers(e.items[2]);
+        out.enums.add(enumeration);
+    }
+    for (c in part(m, "classes").items) {
+        PageClass cls = PageClass();
+        cls.name = c.items[0].text;
+        cls.above = texts(c.items[1]);
+        for (f in c.items[2].items) {
+            PageField field = PageField();
+            field.name = f.items[0].text;
+            field.value = constant(f.items[1]);
+            field.empty = number(f.items[2]);
+            if (f.items.length > 3) { field.type = number(f.items[3]); }
+            cls.fields.add(field);
+        }
+        for (i in 0..c.items[3].keys.length) { cls.methods[c.items[3].keys[i]] = number(c.items[3].items[i]); }
+        cls.isStruct = number(c.items[4]) == 1;
+        out.classes.add(cls);
+    }
+    out.globals = number(part(m, "globals"));
+    out.app = number(part(m, "app"));
+    out.start = number(part(m, "start"));
+    out.errors = numbers(part(m, "errors"));
+    List<Int> entries = [];
+    for (f in part(m, "funcs").items) {
+        PageFunction function = PageFunction();
+        function.name = f.items[0].text;
+        function.index = out.funcs.length;
+        entries.add(number(f.items[1]));
+        function.params = number(f.items[2]);
+        function.locals = number(f.items[3]);
+        function.cells = numbers(f.items[4]);
+        for (c in f.items[5].items) { function.caps.add(numbers(c)); }
+        function.pt = numbers(f.items[6]);
+        function.rt = number(f.items[7]);
+        if (f.items.length > 8) { function.names = texts(f.items[8]); }
+        out.funcs.add(function);
+    }
+    // Each function ends where the next one starts.
+    List<Int> sorted = entries[:];
+    sorted.sort();
+    out.top.name = "(top)";
+    out.top.locals = number(part(m, "topLocals"));
+    out.top.code = cut(ops, code, 0, if (sorted.length > 0) sorted[0] else n);
+    Map<Int, Int> ends = {};
+    for (i in 0..sorted.length) { ends[sorted[i]] = if (i + 1 < sorted.length) sorted[i + 1] else n; }
+    for (f in out.funcs) { f.code = cut(ops, code, entries[f.index], ends[entries[f.index]]); }
+    return out;
+}
+
+fun cut(ops: List<String>, code: List<Int>, from: Int, to: Int): List<PageOp> {
+    List<PageOp> out = [];
+    for (i in from..to) {
+        PageOp op = PageOp(ops[code[i * 3]], code[i * 3 + 1], code[i * 3 + 2]);
+        if (op.jumps()) { op.a -= from; }
+        out.add(op);
+    }
+    return out;
+}
+
+// ---- What no way leads to
+
+/// Keeps the instructions `keep` says; a jump to one that goes leads to the next one that stays.
+fun drop(f: PageFunction, keep: List<Bool>) {
+    List<Int> at = [];
+    var n = 0;
+    for (k in keep) { at.add(n); if (k) { n += 1; } }
+    at.add(n);
+    List<PageOp> out = [];
+    for (i in 0..f.code.length) {
+        if (!keep[i]) { continue; }
+        PageOp x = f.code[i];
+        if (x.jumps()) { x.a = at[x.a]; }
+        out.add(x);
+    }
+    f.code = out;
+}
+
+/// Without the instructions that no way leads to, the jumps to a jump and those to the next instruction.
+export fun withoutDead(p: PageModule) {
+    for (f in p.functions()) { while (deadOf(f)) { } }
+}
+
+fun deadOf(f: PageFunction): Bool {
+    List<PageOp> c = f.code;
+    Int n = c.length;
+    for (x in c) {
+        if (!x.jumps()) { continue; }
+        for (k in 0..9) {
+            if (x.a >= n || c[x.a].o != "Jump" || c[x.a].a == x.a) { break; }
+            x.a = c[x.a].a;
+        }
+    }
+    List<Bool> seen = [];
+    seen.resize(n, false);
+    List<Int> work = [0];
+    while (work.length > 0) {
+        var i = work.pop();
+        while (i < n && !seen[i]) {
+            seen[i] = true;
+            PageOp x = c[i];
+            if (x.o == "Jump") { i = x.a; continue; }
+            if (x.o == "JumpIfFalse" || x.o == "EnterTry") { work.add(x.a); }
+            if (x.ends()) { break; }
+            i += 1;
+        }
+    }
+    List<Int> next = [];
+    next.resize(n + 1, n);
+    var i = n - 1;
+    while (i >= 0) { next[i] = if (seen[i]) i else next[i + 1]; i -= 1; }
+    for (i in 0..n) { if (seen[i] && c[i].o == "Jump" && c[i].a > i && next[i + 1] == c[i].a) { seen[i] = false; } }
+    if (!seen.contains(false)) { return false; }
+    drop(f, seen);
+    return true;
+}
+
+/// CopyValue copies a struct: a program without one has nothing to copy. A new cell for a turn of a loop is needed in a loop.
+export fun withoutNeedless(p: PageModule) {
+    var structs = false;
+    for (c in p.classes) { if (c.isStruct) { structs = true; } }
+    for (f in p.functions()) {
+        List<Bool> looped = [];
+        looped.resize(f.code.length, false);
+        for (i in 0..f.code.length) {
+            PageOp x = f.code[i];
+            if (x.jumps() && x.a <= i) { for (k in x.a..i + 1) { looped[k] = true; } }
+        }
+        List<Bool> keep = [];
+        for (i in 0..f.code.length) {
+            String o = f.code[i].o;
+            keep.add(if (o == "CopyValue") structs else if (o == "FreshLocalCell" || o == "FreshGlobalCell") looped[i] else true);
+        }
+        if (keep.contains(false)) { drop(f, keep); }
+    }
+}
+
+/// Says of each closure which function makes it, when one alone does: its captured variables are that one's.
+export fun findMakers(p: PageModule) {
+    for (f in p.functions()) {
+        for (x in f.code) {
+            if (x.o != "MakeClosure") { continue; }
+            PageFunction g = p.funcs[x.a];
+            PageFunction? known = g.parent;
+            if (g.made == 0) { g.parent = f; g.made = 1; }
+            else if (known == null || known.index != f.index) { g.parent = null; g.made = 2; }
+        }
+    }
+}

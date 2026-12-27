@@ -1,0 +1,383 @@
+// The last look at a page's script, runtime and program together, as a tree (JsTree.flet): what nothing can reach goes
+// (jsReach), and what stays takes its short forms (jsSqueeze).
+//
+// jsReach starts from what runs at the start and follows the names. A kind of value (a Float, a record, a collection...) is
+// there when something that is reached makes one: until then `v instanceof $F` is false, and what only that value would
+// need is not reached. So a page without Floats has no Float code, wherever the runtime asks whether a value is one.
+import Cli.Direct.JsTree.{Js, js, jsBool, jsCopy, jsNone, jsString};
+
+fun isText(n: Js): Bool { return n.kind == "str"; }
+fun isLiteral(n: Js): Bool { return n.kind == "str" || n.kind == "num" || n.kind == "big" || (n.kind == "word" && (n.text == "true" || n.text == "false" || n.text == "null")); }
+fun isBool(n: Js, value: Bool): Bool { return n.kind == "word" && n.text == (if (value) "true" else "false"); }
+
+/// 1 for a value that is taken as true, 0 as false, -1 when it cannot be told.
+fun truthOf(n: Js): Int {
+    if (n.kind == "str") { return if (n.value == "") 0 else 1; }
+    if (n.kind == "num") { return if (n.text == "0" || n.text == "0.0") 0 else 1; }
+    if (n.kind == "big") { return if (n.text == "0n") 0 else 1; }
+    if (n.kind == "word") { return if (n.text == "true") 1 else if (n.text == "false" || n.text == "null") 0 else -1; }
+    return if (["arrow", "func", "arr", "obj", "class", "new"].contains(n.kind)) 1 else -1;
+}
+
+/// Whether computing it does nothing but give a value.
+fun isPure(n: Js): Bool {
+    if (["str", "num", "big", "re", "name", "arrow", "func"].contains(n.kind) || (n.kind == "word" && n.text != "super")) { return true; }
+    if (n.kind == "new") {
+        if (n.a[0].kind != "name" || !["Map", "Set", "WeakMap", "TextEncoder"].contains(n.a[0].text)) { return false; }
+        for (i in 1..n.a.length) { if (!isPure(n.a[i])) { return false; } }
+        return true;
+    }
+    if (!["arr", "obj", "prop", "pair", "un", "bin", "cond", "tpl"].contains(n.kind) || n.text == "delete") { return false; }
+    for (c in n.a) { if (!isPure(c)) { return false; } }
+    return true;
+}
+
+fun isTest(n: Js): Bool {
+    if (n.kind == "bin") {
+        if (["==", "!=", "===", "!==", "<", "<=", ">", ">=", "instanceof", "in"].contains(n.text)) { return true; }
+        return (n.text == "&&" || n.text == "||") && isTest(n.a[0]) && isTest(n.a[1]);
+    }
+    return (n.kind == "un" && n.text == "!") || isBool(n, true) || isBool(n, false);
+}
+
+/// Whether what follows a statement is never run.
+fun leaves(s: Js): Bool {
+    if (s.kind == "return" || s.kind == "throw" || s.kind == "break" || s.kind == "next") { return true; }
+    if (s.kind == "if") { return s.a[2].kind != "none" && leaves(s.a[1]) && leaves(s.a[2]); }
+    if (s.kind == "block") { for (x in s.a) { if (leaves(x)) { return true; } } }
+    return false;
+}
+
+fun declares(s: Js): Bool { return s.kind == "let" || s.kind == "class" || s.kind == "func"; }
+fun isNothing(s: Js): Bool { return s.kind == "none" || s.kind == "empty" || (s.kind == "block" && s.a.length == 0); }
+fun nothing(): Js { return js("empty", []); }
+
+/// The number of a literal, where two of them can be compared as they are written.
+fun sameKind(a: Js, b: Js): Bool {
+    return a.kind == b.kind && isLiteral(a) && isLiteral(b) && (a.kind != "word" || (a.text != "null") == (b.text != "null"));
+}
+fun sameValue(a: Js, b: Js): Bool { return if (a.kind == "str") a.value == b.value else a.text == b.text; }
+
+/// Whether a `break` in there would leave the switch around it.
+fun breaks(s: Js): Bool {
+    if (s.kind == "break") { return true; }
+    if (["arrow", "for", "of", "switch", "while"].contains(s.kind)) { return false; }
+    for (c in s.a) { if (breaks(c)) { return true; } }
+    return false;
+}
+
+/// The parts whose value is known, decided. `no`: the classes that nothing makes.
+fun fold(x: Js, no: Map<String, Bool>): Js {
+    for (i in 0..x.a.length) { x.a[i] = fold(x.a[i], no); }
+    String k = x.kind;
+    if (k == "bin") { return foldTwo(x, no); }
+    if (k == "un") {
+        if (x.text == "!") { Int t = truthOf(x.a[0]); if (t >= 0 && isPure(x.a[0])) { return jsBool(t == 0); } }
+        return x;
+    }
+    if (k == "cond") {
+        Int t = truthOf(x.a[0]);
+        if (t >= 0) { return x.a[2 - t]; }
+        return if (isBool(x.a[1], true) && isBool(x.a[2], false) && isTest(x.a[0])) x.a[0] else x;
+    }
+    if (k == "if") {
+        Int t = truthOf(x.a[0]);
+        if (t == 1) { return x.a[1]; }
+        if (t == 0) { return if (x.a[2].kind == "none") nothing() else x.a[2]; }
+        if (isNothing(x.a[2])) { x.a[2] = jsNone(); }
+        return if (x.a[2].kind == "none" && isNothing(x.a[1]) && isPure(x.a[0])) nothing() else x;
+    }
+    if (k == "switch") { return foldSwitch(x); }
+    if (k == "case") { x.a = withoutEmpty(x.a); return x; }
+    if (k == "block" || k == "program") {
+        List<Js> out = [];
+        var left = false;
+        for (s in withoutEmpty(x.a)) {
+            if (left && s.kind != "func") { continue; }
+            if (!left && leaves(s)) { left = true; }
+            var plain = s.kind == "block";
+            for (y in s.a) { if (declares(y)) { plain = false; } }
+            if (plain) { for (y in s.a) { out.add(y); } } else { out.add(s); }
+        }
+        x.a = out;
+    }
+    return x;
+}
+
+fun withoutEmpty(list: List<Js>): List<Js> {
+    List<Js> out = [];
+    for (s in list) { if (s.kind != "empty") { out.add(s); } }
+    return out;
+}
+
+fun foldTwo(x: Js, no: Map<String, Bool>): Js {
+    Js a = x.a[0];
+    Js b = x.a[1];
+    String o = x.text;
+    if (o == "&&" || o == "||") {
+        Int t = truthOf(a);
+        if (t >= 0) { return if ((t == 1) == (o == "&&")) b else a; }
+        if (isBool(b, o == "&&") && isTest(a)) { return a; }
+        return if (o == "&&" && isBool(b, false) && isPure(a)) b else x;
+    }
+    if (o == "instanceof" && b.kind == "name" && no.containsKey(b.text)) { return jsBool(false); }
+    if (sameKind(a, b)) {
+        if (o == "==" || o == "===") { return jsBool(sameValue(a, b)); }
+        if (o == "!=" || o == "!==") { return jsBool(!sameValue(a, b)); }
+    }
+    return if (o == "+" && isText(a) && isText(b)) jsString(a.value + b.value) else x;
+}
+
+/// A switch over a value that is known is the statements of its case.
+fun foldSwitch(x: Js): Js {
+    Js subject = x.a[0];
+    if (!isLiteral(subject)) { return x; }
+    var at = -1;
+    var other = -1;
+    for (i in 1..x.a.length) {
+        Js test = x.a[i].a[0];
+        if (at < 0 && sameKind(test, subject) && sameValue(test, subject)) { at = i; }
+        if (test.kind == "none" && other < 0) { other = i; }
+    }
+    if (at < 0) { at = other; }
+    if (at < 0) { return nothing(); }
+    List<Js> kept = [];
+    var stopped = false;
+    for (i in at..x.a.length) {
+        for (j in 1..x.a[i].a.length) {
+            Js s = x.a[i].a[j];
+            if (stopped) { continue; }
+            if (s.kind == "break") { stopped = true; continue; }
+            kept.add(s);
+            if (s.kind == "return" || s.kind == "throw" || s.kind == "next") { stopped = true; }
+        }
+    }
+    for (s in kept) { if (breaks(s)) { return x; } }
+    return js("block", kept);
+}
+
+// ---- What is reached
+
+/// Adds to `out` the names of `mine` that a tree reads.
+fun namesOf(n: Js, mine: Map<String, Bool>, out: Map<String, Bool>) {
+    if (n.kind == "name" && mine.containsKey(n.text)) { out[n.text] = true; }
+    for (c in n.a) { namesOf(c, mine, out); }
+}
+
+class Reaching {
+    var values: Map<String, Js> = {};       // a name of the top -> what it is made of (none: nothing)
+    var classes: Map<String, Bool> = {};
+    var mine: Map<String, Bool> = {};
+    var made: Map<String, Bool> = {};       // the classes that something makes
+    var no: Map<String, Bool> = {};
+    var trees: Map<String, Js> = {};        // what is reached, in its folded form
+    var again: Bool = true;
+
+    fun visit(tree: Js) {
+        Map<String, Bool> found = {};
+        namesOf(tree, this.mine, found);
+        for (n in found) {
+            if (this.trees.containsKey(n)) { continue; }
+            Js t = fold(jsCopy(this.values[n]), this.no);
+            this.trees[n] = t;
+            this.visit(t);
+        }
+    }
+
+    fun follow(x: Js) {
+        Js? of = if (x.kind == "new") x.a[0] else if (x.kind == "class") x.a[0] else null;
+        if (of != null && of.kind == "name" && this.classes.containsKey(of.text) && !this.made.containsKey(of.text)) {
+            this.made[of.text] = true;
+            this.again = true;
+        }
+        for (c in x.a) { this.follow(c); }
+    }
+}
+
+fun rename(x: Js, to: Map<String, String>) {
+    if (x.kind == "name") {
+        for (k in 0..99) {
+            String? other = to.get(x.text);
+            if (other == null) { return; }
+            x.text = other;
+        }
+        return;
+    }
+    for (c in x.a) { rename(c, to); }
+}
+
+/// The function a function only calls with what it was given, or "".
+fun standsFor(t: Js, mine: Map<String, Bool>): String {
+    if (t.kind != "arrow" || t.a.last.kind != "call" || t.a.last.flag) { return ""; }
+    Js c = t.a.last;
+    if (c.a[0].kind != "name" || !mine.containsKey(c.a[0].text) || c.a.length != t.a.length) { return ""; }
+    for (i in 0..t.a.length - 1) {
+        if (t.a[i].kind != "name" || c.a[i + 1].kind != "name" || t.a[i].text != c.a[i + 1].text) { return ""; }
+    }
+    return c.a[0].text;
+}
+
+/// The script without what nothing can reach.
+export fun jsReach(program: Js): Js {
+    Reaching r = Reaching();
+    List<Js> run = [];
+    List<String> order = [];
+    for (s in program.a) {
+        var named = s.kind == "let";
+        for (d in s.a) { if (named && d.a[0].kind != "name") { named = false; } }
+        if (s.kind == "class") { r.values[s.text] = s; r.classes[s.text] = true; order.add(s.text); }
+        else if (named) { for (d in s.a) { r.values[d.a[0].text] = d.a[1]; order.add(d.a[0].text); } }
+        else { run.add(s); }
+    }
+    for (n in order) { r.mine[n] = true; }
+    List<Js> start = [];
+    while (r.again) {
+        r.again = false;
+        r.no = Map<String, Bool>();
+        for (c in r.classes) { if (!r.made.containsKey(c)) { r.no[c] = true; } }
+        r.trees = Map<String, Js>();
+        start = List<Js>();
+        for (s in run) { start.add(fold(jsCopy(s), r.no)); }
+        for (s in start) { r.visit(s); }
+        for (s in start) { r.follow(s); }
+        for (n in r.trees) { r.follow(r.trees[n]); }
+    }
+    Map<String, String> alias = {};
+    for (n in r.trees) {
+        String other = standsFor(r.trees[n], r.mine);
+        if (other != "" && other != n) { alias[n] = other; }
+    }
+    if (alias.length > 0) {
+        for (s in start) { rename(s, alias); }
+        for (n in r.trees) { rename(r.trees[n], alias); }
+    }
+    // In the order they stood in: a class or a table comes before what uses it when it is made.
+    List<Js> body = [];
+    Js? last = null;
+    for (n in order) {
+        if (!r.trees.containsKey(n) || alias.containsKey(n)) { continue; }
+        if (r.classes.containsKey(n)) { body.add(r.trees[n]); last = null; continue; }
+        if (last == null) { Js fresh = Js("let", "let", []); body.add(fresh); last = fresh; }
+        (last as Js).a.add(js("decl", [Js("name", n, []), r.trees[n]]));
+    }
+    for (s in start) { body.add(s); }
+    return js("program", body);
+}
+
+/// The names that a program declares at its top.
+export fun jsDeclared(program: Js): List<String> {
+    List<String> out = [];
+    for (s in program.a) {
+        if (s.kind == "class") { out.add(s.text); }
+        if (s.kind == "let") { for (d in s.a) { if (d.a[0].kind == "name") { out.add(d.a[0].text); } } }
+    }
+    return out;
+}
+
+// ---- The short forms
+
+/// A statement that is one expression, or several; none otherwise.
+fun asExpression(s: Js): Js {
+    if (s.kind == "expr") { return s.a[0]; }
+    if (s.kind != "block" || s.a.length == 0) { return jsNone(); }
+    if (s.a.length == 1) { return asExpression(s.a[0]); }
+    List<Js> all = [];
+    for (x in s.a) {
+        if (x.kind != "expr") { return jsNone(); }
+        for (e in partsOf(x.a[0])) { all.add(e); }
+    }
+    return js("seq", all);
+}
+
+fun partsOf(e: Js): List<Js> {
+    if (e.kind == "seq") { return e.a; }
+    List<Js> one = [e];
+    return one;
+}
+
+/// What a statement that only returns gives; none otherwise.
+fun returned(s: Js): Js {
+    if (s.kind == "return") { return s.a[0]; }
+    return if (s.kind == "block" && s.a.length == 1) returned(s.a[0]) else jsNone();
+}
+
+fun joined(first: Js, then: Js): Js {
+    List<Js> all = [];
+    for (e in partsOf(first)) { all.add(e); }
+    for (e in partsOf(then)) { all.add(e); }
+    return js("seq", all);
+}
+
+/// `if(a)return b;` without an else: what it returns; none otherwise.
+fun earlyReturn(s: Js): Js { return if (s.kind == "if" && s.a[2].kind == "none") returned(s.a[1]) else jsNone(); }
+
+fun shortList(list: List<Js>, from: Int): List<Js> {
+    List<Js> out = [];
+    for (i in 0..list.length) {
+        Js s = list[i];
+        if (i < from) { out.add(s); continue; }
+        if (s.kind == "empty") { continue; }
+        Js? before = if (out.length > from) out.last else null;
+        if (before == null) { out.add(s); continue; }
+        if (s.kind == "let" && before.kind == "let" && before.text == s.text) {
+            for (d in s.a) { before.a.add(d); }
+            continue;
+        }
+        // if (a) return b; return c   ->   return a ? b : c
+        Js early = earlyReturn(before);
+        if (s.kind == "return" && s.a[0].kind != "none" && early.kind != "none") {
+            var value = js("cond", [before.a[0], early, s.a[0]]);
+            out.removeAt(out.length - 1);
+            while (out.length > from && earlyReturn(out.last).kind != "none") {
+                Js q = out.pop();
+                value = js("cond", [q.a[0], earlyReturn(q), value]);
+            }
+            out.add(js("return", [value]));
+            continue;
+        }
+        if (before.kind == "expr" && s.kind == "if") {
+            s.a[0] = joined(before.a[0], s.a[0]);
+            out[out.length - 1] = s;
+            continue;
+        }
+        if (before.kind == "expr" && s.kind == "return" && s.a[0].kind != "none") {
+            out[out.length - 1] = js("return", [joined(before.a[0], s.a[0])]);
+            continue;
+        }
+        out.add(s);
+    }
+    return out;
+}
+
+fun squeeze(x: Js): Js {
+    for (i in 0..x.a.length) { x.a[i] = squeeze(x.a[i]); }
+    if (x.kind == "let") { x.text = "let"; }
+    if (x.kind == "arrow" && x.a.last.kind == "block" && x.a.last.a.length == 1) {
+        Js value = returned(x.a.last.a[0]);
+        if (value.kind != "none") { x.a[x.a.length - 1] = value; }
+    }
+    if (x.kind == "if") {
+        Js then = asExpression(x.a[1]);
+        if (x.a[2].kind == "none") {
+            if (then.kind != "none") {
+                Js test = x.a[0];
+                Js e = if (test.kind == "un" && test.text == "!") Js("bin", "||", [test.a[0], then]) else Js("bin", "&&", [test, then]);
+                return js("expr", [e]);
+            }
+        } else {
+            Js other = asExpression(x.a[2]);
+            if (then.kind != "none" && other.kind != "none") {
+                Js test = x.a[0];
+                return js("expr", [js("cond", if (test.kind == "un" && test.text == "!") [test.a[0], other, then] else [test, then, other])]);
+            }
+            Js yes = returned(x.a[1]);
+            Js no = returned(x.a[2]);
+            if (yes.kind != "none" && no.kind != "none") { return js("return", [js("cond", [x.a[0], yes, no])]); }
+        }
+    }
+    if (x.kind == "block" || x.kind == "program") { x.a = shortList(x.a, 0); }
+    if (x.kind == "case") { x.a = shortList(x.a, 1); }
+    return x;
+}
+
+export fun jsSqueeze(program: Js): Js { return squeeze(squeeze(program)); }

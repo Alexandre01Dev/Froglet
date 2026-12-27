@@ -142,7 +142,7 @@ export function emit(P, R, { exported = [], texts = 20 } = {}) {
         return `_isAny(v,${quote(t)})`;
     };
     // A text that shows is cut like every value that shows, at 16384 characters.
-    const cutText = (e, d = 0) => (e.k === "lit" || (P.flow && P.flow.texts(setAt(d))?.every((t) => t.length < 16371)) ? e : fc("_ss", [e], e.c));
+    const cutText = (e, d = 0) => ((e.k === "lit" && String(e.v).length < 16371) || (P.flow && P.flow.texts(setAt(d))?.every((t) => t.length < 16371)) ? e : fc("_ss", [e], e.c));
     /** The value sets of the instruction being written: `d` places under the top of the stack. */
     const setAt = (d) => { const [f, i] = X.at ?? [], s = f?.sets?.[i]?.s; return s && s[s.length - 1 - d]; };
     // Whether the value on top of the stack, whose type is written `t`, passes the check of `want` as it is.
@@ -153,7 +153,7 @@ export function emit(P, R, { exported = [], texts = 20 } = {}) {
     // Nothing catches an error, no Future carries one, and each is thrown where it is made: nobody can look into one.
     const plainErrors = !!flow && on("errors") && !(P.exports ?? []).length && !(M.errors ?? []).length && [P.top, ...P.funcs].every((f) => f.code.every((x, i) => !["EnterTry", "CreateFuture", "FutureThen", "CompletedFuture", "CompleteFuture"].includes(x.o) && (x.o !== "CreateError" || f.code[i + 1]?.o === "Throw") && (x.o !== "Throw" || f.code[i - 1]?.o === "CreateError")))
         && !link(R, [...new Set([P.top, ...P.funcs].flatMap((f) => f.code.flatMap((x) => (x.o === "CallNative" ? ["NATIVE:" + M.natives[x.a]] : []))))]).some((p) => p.name === "$te");
-    const text2 = (l, r) => (l.k === "lit" && r.k === "lit" ? lit(l.v + r.v) : { ...bin("+", l, r), text: true });
+    const text2 = (l, r) => (l.k === "lit" && r.k === "lit" && typeof l.v === "string" && ["string", "number", "boolean"].includes(typeof r.v) ? lit(l.v + r.v) : { ...bin("+", l, r), text: true });
     // Every timer has a function and a time that are known, and none is ever stopped: how many wait is all there is to know of them.
     const plainTimers = !!flow && [P.top, ...P.funcs].every((f) => f.code.every((x, i) => {
         if (x.o !== "CallNative" || !/^std\.dom\.(set|clear)(Timeout|Interval)$/.test(M.natives[x.a]) || !f.sets[i]) return true;
@@ -199,7 +199,7 @@ export function emit(P, R, { exported = [], texts = 20 } = {}) {
             if (o === "+" && tl === "String" && tr === "String") {
                 if (r.k === "bin" && r.text && r.l.k === "lit" && r.l.v === "") r = r.r; // "a" + ("" + n)
                 if (l.k === "lit" && l.v === "" && r.k !== "bin") return r.str ? r : { ...bin("+", l, r), text: true };
-                return { ...bin("+", l, r), text: true };
+                return text2(l, r);
             }
             if (tl === "Int" && tr === "Int" && flow && on("small")) {
                 const a = flow.sizeOf(setAt(1)), b = flow.sizeOf(setAt(0)), by = r.k === "lit" ? r.v : 0;
@@ -345,7 +345,7 @@ export function emit(P, R, { exported = [], texts = 20 } = {}) {
                 return fc("_tm", [args[0], args[1], ...(id === "std.dom.setInterval" ? [lit(1)] : [])]);
             }
             if (what === "addEventListener" && n === 3 && some(ts[0]) && functions(2, 1)) return gives(fc("_on", args));
-            if (id.includes("$Document") || id.includes("$Window")) return null;
+            if (id.includes("$Document.") || id.includes("$Window.")) return null;
             switch (what) {
                 case "toggleAttribute": { const ns = textsAt(1); if (n !== 3 || !some(ts[0]) || base(ts[2]) !== "Bool" || !ns?.every(SAFE)) return null; return ns.includes("checked") ? fc("_tg", args) : { ...calls("toggleAttribute", [args[1], 2], ",", [args[2], 2]), bool: true }; }
                 case "data=": case "textContent=": if (!own1(0) || ts[1] !== "String") return null; return ts[0] === "Text" ? js(2, 3, [args[0], 18], ".data=", [args[1], 2]) : dropped ? fc("_tx", args) : null;

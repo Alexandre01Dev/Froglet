@@ -38,7 +38,7 @@ for (const [d, folder] of folders) {
     rmSync(out, { recursive: true, force: true }); mkdirSync(path.dirname(out), { recursive: true }); cpSync(folder, out, { recursive: true });
     if (existsSync(`${folder}.log`)) cpSync(`${folder}.log`, `${out}.log`);
     const file = readdirSync(folder).find((f) => f.endsWith(".js") && !f.startsWith("froglet-") && readFileSync(path.join(folder, f), "utf8").includes("= run("));
-    const steps = CASES.find((c) => c.name === d)?.steps, asked = [...(process.env.CALLS?.split(",") ?? []), ...(steps ? JSON.parse(readFileSync(steps, "utf8")).flatMap((s) => (s.call ? [s.call] : [])) : [])]; // what a page's own JavaScript calls by its name
+    const steps = CASES.find((c) => c.name === d)?.steps, asked = !process.env.CALLS ? [] : [...process.env.CALLS.split(","), ...(steps ? JSON.parse(readFileSync(steps, "utf8")).flatMap((s) => (s.call ? [s.call] : [])) : [])]; // what a page's own JavaScript calls by its name
     const before = size(readFileSync(path.join(folder, file), "utf8")), machine = size(readFileSync(path.join(folder, "froglet-vm.js"), "utf8"));
     try {
         const cpu = [process.cpuUsage()], step = () => cpu.push(process.cpuUsage()), took = (i) => ((cpu[i].user + cpu[i].system - cpu[i - 1].user - cpu[i - 1].system) / 1e6).toFixed(1);

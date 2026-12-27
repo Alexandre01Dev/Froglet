@@ -53,6 +53,7 @@ import Syntax.SyntaxNodes.{StatementSyntax, ExportDeclarationSyntax, FunctionDec
 import Syntax.SyntaxToken.{SyntaxToken};
 import Cli.PageBeside.{PagePlace, isApplicationFile, nativeEntry, pagePlaceOf};
 import Cli.PageShake.{PageUsage};
+import Cli.Direct.DirectBuild.{DirectModule, directModuleOf};
 import Cli.Bindings.Bindings.{bindingNames};
 import Cli.Bindings.Files.{BindingTarget};
 import Cli.Bindings.Programs.{writeProgramPackages};
@@ -332,6 +333,16 @@ fun diagnosticFormat(args: CliArguments): String {
         return "human";
     }
     return "human";
+}
+
+/// The module of a page without its machine (--direct-js), or null: without the option, or where a step does not know all of
+/// it, and the build then says why. The page has bytecode and froglet-vm.js in that case.
+fun directOf(args: CliArguments, manifest: ProjectManifest?, res: FrontendResult, file: String, showsScreen: Bool): String? {
+    const settings = if (manifest == null) Map<String, String>() else manifest.weight;
+    if (!args.hasFlag("direct-js") || args.hasFlag("keep-all") || args.hasFlag("no-optimize") || (settings.get("optimize") ?? "on") == "off") { return null; }
+    DirectModule written = directModuleOf(res.module as BytecodeModule, res.host, showsScreen);
+    if (written.text == null && !args.hasFlag("quiet")) { print("${getFileName(file)} keeps froglet-vm.js: ${written.reason}."); }
+    return written.text;
 }
 
 /// Makes the web build in `outDir` lighter, the same for who looks at it (Weight/Lighten.flet), and prints what was done and
@@ -976,6 +987,7 @@ fun buildScreens(args: CliArguments, input: String, manifest: ProjectManifest? =
     }
     // One runtime for the whole build: the union of what its screens use, written once after every module.
     PageUsage usage = PageUsage(args.hasFlag("keep-all"));
+    var onMachine = 0; // the modules that need it
     for (index in 0..screens) {
         String file = files[index];
         FrontendResult res = results[index];
@@ -991,7 +1003,9 @@ fun buildScreens(args: CliArguments, input: String, manifest: ProjectManifest? =
         if (!hasApp) {
             // A component built alone: its module, which a page of its own can load, as the C# frog writes it.
             createFolder(pageDir);
-            String? moduleFailure = writePageModule(built, res.host, name, pageDir, false, usage, runtime);
+            String? alone = directOf(args, manifest, res, file, false);
+            if (alone == null) { onMachine += 1; }
+            String? moduleFailure = writePageModule(built, res.host, name, pageDir, false, usage, runtime, alone);
             if (moduleFailure != null) {
                 cli.eprint("error: ${getFileName(file)}: ${moduleFailure as String}.");
                 return 1;
@@ -1009,13 +1023,15 @@ fun buildScreens(args: CliArguments, input: String, manifest: ProjectManifest? =
             }
             sheet = name + ".css";
         }
-        String? failure = writeScreenPage(built, res.host, name, pageDir, sheet, usage, runtime);
+        String? direct = directOf(args, manifest, res, file, true);
+        if (direct == null) { onMachine += 1; }
+        String? failure = writeScreenPage(built, res.host, name, pageDir, sheet, usage, runtime, direct);
         if (failure != null) {
             cli.eprint("error: ${getFileName(file)}: ${failure}.");
             return 1;
         }
         String shown = if (place == "") name else combine(place, name);
-        written.add("${shown}.html, ${shown}.js, froglet-vm.js, and ${shown}.css when it includes a .moss or .css file");
+        written.add("${shown}.html, ${shown}.js${if (direct == null) ", froglet-vm.js" else " (direct JavaScript)"}, and ${shown}.css when it includes a .moss or .css file");
     }
     // The logic of the site's pages: each its module, which runs its start once the page is loaded, and the style
     // sheets of the .moss files it includes, beside it.
@@ -1025,7 +1041,9 @@ fun buildScreens(args: CliArguments, input: String, manifest: ProjectManifest? =
         String moduleDir = if (place == "") outDir else combine(outDir, place);
         createFolder(moduleDir);
         BytecodeModule built = results[index].module as BytecodeModule;
-        String? moduleFailure = writePageModule(built, results[index].host, getFileNameWithoutExtension(file), moduleDir, true, usage, runtimeFrom(place));
+        String? direct = directOf(args, manifest, results[index], file, true);
+        if (direct == null) { onMachine += 1; }
+        String? moduleFailure = writePageModule(built, results[index].host, getFileNameWithoutExtension(file), moduleDir, true, usage, runtimeFrom(place), direct);
         if (moduleFailure != null) {
             cli.eprint("error: ${getFileName(file)}: ${moduleFailure as String}.");
             return 1;
@@ -1082,7 +1100,7 @@ fun buildScreens(args: CliArguments, input: String, manifest: ProjectManifest? =
         }
         return 0;
     }
-    if (files.length > 0) {
+    if (onMachine > 0) {
         String? runtimeFailure = writePageRuntime(outDir, usage);
         if (runtimeFailure != null) {
             cli.eprint("error: ${runtimeFailure as String}.");
@@ -1104,7 +1122,7 @@ fun buildScreens(args: CliArguments, input: String, manifest: ProjectManifest? =
         }
         for (sheet in mossSheetsOf(results[index].module as BytecodeModule)) { all.add(combine(places[index], sheet)); }
     }
-    if (files.length > 0) { all.add("froglet-vm.js"); }
+    if (onMachine > 0) { all.add("froglet-vm.js"); }
     return lightenBuild(args, outDir, all, manifest);
 }
 
@@ -1269,6 +1287,7 @@ fun cmdBuild(args: CliArguments): Int {
             const settings = if (proj == null) Map<String, String>() else proj.weight;
             if ((settings.get("optimize") ?? "on") != "off") { direct = directPrintModule(mod, res.host); }
         }
+        if (direct == null) { direct = directOf(args, proj, res, target.entryPath, false); }
         String? webFailure = emitWebBuild(mod, res.host, baseName, outDir, page, args.hasFlag("keep-all"), direct);
         if (webFailure != null) {
             cli.eprint("error: web build failed: ${webFailure as String}.");

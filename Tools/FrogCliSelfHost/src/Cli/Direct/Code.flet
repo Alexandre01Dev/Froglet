@@ -1,0 +1,363 @@
+// The code of a function as expressions and statements, between the instructions it comes from (Nest.flet) and the text it
+// becomes (DirectPage.flet).
+//
+// An expression is a kind and its parts, in the order JavaScript computes them (`a`). `c` says what may stand between where it
+// is made and where it is used:
+//   0 a constant   1 reads variables of its own function   2 reads what a call may change   3 does something, or may fail
+// The kinds:
+//   lit    a constant: `t` its text; `what` it is (null, bool, int, big, float, string, length, function, variant, other)
+//   var    reads `v`            set   gives `v` a value [value]
+//   un     `!` [value]          bin   `o` between [left, right]      cond   [test, then, else]
+//   call   a helper named `o` [arguments...], or, where `o` is empty, a function value [function, arguments...]
+//   js     a text with holes: parts[0] a[0] parts[1] a[1] ... parts[n]; `least`: how tight each hole must bind, `p` the whole
+//   arr    a list [items...]    seq    one after the other, the last is the value     fn   a closure: `fn`
+//   ref    a place kept on the stack: `o` is var, field, index or prop
+//
+// A statement is a kind, the expressions it computes itself (`x`), and the statements in it (`a`, and `b` for an else or a catch):
+//   do [value]   ret [value]   throw [value]   rethrow   if [test] a b   block a   loop [test if `test`, steps...] a   of [list] a
+//   leave, next, exit (a block's end, a loop's next turn, a loop's end: `l`)   try a, catch b (`v`, `type`)   fresh (`v`)   let (`v`) [value]
+import Cli.Direct.JsTree.{jsQuote};
+import Cli.Direct.PageIr.{PageFunction, PageOp};
+import Cli.Direct.Values.{Values};
+
+export class Var {
+    var of: Body?;                  // the function it belongs to; null: a variable of the module
+    var slot: Int;             // a local's or a global's number; -1: made on the way
+    var param: Bool = false;
+    var shared: Bool = false;       // closures have it too, or it is the module's
+    var fresh: Bool = false;        // a new one for each turn of a loop
+    var boxed: Bool = false;
+    var caught: Bool = false;
+    var temp: Bool = false;         // made on the way: `n` its number
+    var n: Int = 0;
+    var turn: Bool = false;         // the loop `for (... of ...)` declares it
+    var stands: Ex? = null;         // the expression to read in its place
+    var name: String = "";
+    var census: Int = 0;            // the last count that met it (Shorten.flet), and what that one found
+    var reads: Int = 0;
+    var sets: Int = 0;
+    var renewed: Bool = false;
+    var places: List<Step> = [];    // where it may be declared: the lists around all that has it
+    var starts: Ex? = null;         // a variable of the module: what it is declared as
+    var gone: Bool = false;
+
+    init(of: Body?) {
+        this.of = of;
+        this.slot = -1;
+    }
+
+    fun global(): Bool { return this.of == null; }
+}
+
+/// A statement in a list, on the way to a variable: the list, its number and the place in it.
+export class Step {
+    var list: List<St>;
+    var id: Int;
+    var i: Int = 0;
+    var loops: Bool;                // a loop is around it
+
+    init(list: List<St>, id: Int, loops: Bool) {
+        this.list = list;
+        this.id = id;
+        this.loops = loops;
+    }
+}
+
+export class Ex {
+    var k: String;
+    var c: Int = 0;
+    var a: List<Ex> = [];
+    var o: String = "";
+    var t: String = "";
+    var what: String = "";
+    var p: Int = 20;
+    var bool: Bool = false;
+    var text: Bool = false;         // a `+` that joins texts
+    var v: Var? = null;
+    var parts: List<String> = [];
+    var least: List<Int> = [];
+    var n: Int;                // lit: the function; ref: the place's number
+    var m: Int;                // ref: the class of a field
+    var fn: Body? = null;           // a closure
+    var to: Body? = null;           // call: the function of the program it calls
+    var types: List<String?> = [];  // ref: the types of the list and of the place
+    var held: Values? = null;         // ref: what the list or the object may be
+
+    init(k: String, c: Int, a: List<Ex>) {
+        this.k = k; this.c = c; this.a = a;
+        this.n = -1;
+        this.m = -1;
+    }
+
+    fun isLit(what: String): Bool { return this.k == "lit" && this.what == what; }
+    fun isNothing(): Bool { return this.k == "lit" && this.what == "null"; }
+}
+
+/// A block or a loop, told from another of the same number.
+export class Label {
+    var id: Int;
+    var to: Int;
+
+    init(id: Int, to: Int) { this.id = id; this.to = to; }
+}
+
+export class St {
+    var s: String;
+    var x: List<Ex> = [];
+    var a: List<St> = [];
+    var b: List<St> = [];
+    var l: Label? = null;           // the block or the loop it is, or that it leaves
+    var test: Bool = false;         // loop: x[0] is its test
+    var top: Bool = false;          // ret: gives nothing
+    var v: Var? = null;
+    var type: String = "";
+
+    init(s: String, x: List<Ex>) {
+        this.s = s; this.x = x;
+    }
+}
+
+/// A function of the program being written.
+export class Body {
+    var f: PageFunction;
+    var locals: Map<Int, Var> = {};
+    var fresh: Map<Int, Bool> = {};
+    var temps: List<Var> = [];
+    var body: List<St> = [];
+    var declare: List<Var> = [];        // what is declared at its top
+    var done: Bool = false;
+    var declared: Bool = false;
+    var quiet: Bool = false;            // it gives nothing
+    var void: Bool = false;             // it only ever gives null
+    var always: Ex? = null;             // the one value it gives
+    var same: Int;                 // the parameter it gives back
+    var skip: Map<Int, Bool> = {};      // the parameters that nobody reads
+    var calls: Int = 0;
+    var many: Int = 0;
+    var asValue: Int = 0;
+    var gone: Bool = false;
+    var weight: Int = 0;
+    var simple: Ex? = null;             // the one expression it is made of (Inline.flet)
+    var readsOf: List<Int> = [];        // how often it reads each parameter
+    var freed: List<Var>? = null;
+
+    init(f: PageFunction) {
+        this.f = f;
+        for (x in f.code) { if (x.o == "FreshLocalCell") { this.fresh[x.a] = true; } }
+        this.same = -1;
+    }
+
+    fun local(i: Int): Var {
+        Var? known = this.locals.get(i);
+        if (known != null) { return known; }
+        Var v = Var(this);
+        v.slot = i;
+        v.param = i < this.f.params;
+        v.shared = this.f.cells.contains(i);
+        v.fresh = this.fresh.containsKey(i);
+        this.locals[i] = v;
+        return v;
+    }
+
+    /// Its variables: the locals in their order, then those made on the way.
+    fun vars(): List<Var> {
+        List<Var> out = [];
+        for (i in 0..this.f.locals) {
+            Var? v = this.locals.get(i);
+            if (v != null) { out.add(v); }
+        }
+        for (v in this.temps) { out.add(v); }
+        return out;
+    }
+
+    fun hasShared(): Bool {
+        for (i in this.locals) { if (this.locals[i].shared) { return true; } }
+        return false;
+    }
+
+    fun temp(): Var {
+        Var v = Var(this);
+        v.temp = true;
+        v.n = this.temps.length;
+        this.temps.add(v);
+        return v;
+    }
+}
+
+// ---- Making expressions
+
+export fun most(a: List<Ex>): Int {
+    var c = 0;
+    for (x in a) { if (x.c > c) { c = x.c; } }
+    return c;
+}
+
+fun larger(a: Int, b: Int): Int { return if (a > b) a else b; }
+
+export fun other(text: String): Ex { Ex e = Ex("lit", 0, []); e.t = text; e.what = "other"; return e; }
+export fun nil(): Ex { Ex e = other("null"); e.what = "null"; return e; }
+export fun litInt(n: Int): Ex { Ex e = other(str(n)); e.what = "int"; return e; }
+export fun litBool(b: Bool): Ex { Ex e = other(if (b) "true" else "false"); e.what = "bool"; e.bool = true; return e; }
+export fun litText(s: String): Ex { Ex e = other(jsQuote(s)); e.what = "string"; e.o = s; return e; }
+
+export fun read(v: Var): Ex { Ex e = Ex("var", if (v.shared) 2 else 1, []); e.v = v; return e; }
+export fun setTo(v: Var, value: Ex): Ex { Ex e = Ex("set", 3, [value]); e.v = v; return e; }
+
+export fun two(o: String, left: Ex, right: Ex): Ex {
+    Ex e = Ex("bin", larger(left.c, right.c), [left, right]);
+    e.o = o;
+    return e;
+}
+
+/// Texts joined.
+export fun join(left: Ex, right: Ex): Ex {
+    if (left.isLit("string") && right.isLit("string")) { return litText(left.o + right.o); }
+    if (left.isLit("string") && (right.isLit("int") || right.isLit("bool"))) { return litText(left.o + right.t); }
+    Ex e = two("+", left, right);
+    e.text = true;
+    return e;
+}
+
+export fun call(helper: String, a: List<Ex>, c: Int = 3): Ex {
+    Ex e = Ex("call", larger(c, most(a)), a);
+    e.o = helper;
+    return e;
+}
+
+export fun callValue(f: Ex, args: List<Ex>): Ex {
+    List<Ex> a = [f];
+    for (x in args) { a.add(x); }
+    return Ex("call", 3, a);
+}
+
+/// A text with holes: `parts` has one more than `a`.
+export fun code(p: Int, c: Int, parts: List<String>, a: List<Ex>, least: List<Int>): Ex {
+    Ex e = Ex("js", larger(c, most(a)), a);
+    e.p = p;
+    e.parts = parts;
+    e.least = least;
+    return e;
+}
+
+/// `receiver.name(arguments)`, or `receiver.name` where the text ends otherwise: `before` a[0] `after`.
+export fun member(c: Int, receiver: Ex, name: String, args: List<Ex>): Ex {
+    List<String> parts = ["", "." + name + "("];
+    List<Ex> a = [receiver];
+    List<Int> least = [18];
+    for (x in args) { a.add(x); least.add(2); parts.add(","); }
+    if (args.length == 0) { parts[1] = "." + name + "()"; } else { parts[parts.length - 1] = ")"; }
+    return code(18, c, parts, a, least);
+}
+
+/// `receiver` followed by a text: `.length`, `.f[0]`.
+export fun suffix(c: Int, receiver: Ex, text: String): Ex { return code(18, c, ["", text], [receiver], [18]); }
+
+export fun after(first: List<Ex>, value: Ex): Ex {
+    List<Ex> a = first[:];
+    a.add(value);
+    return Ex("seq", 3, a);
+}
+
+export fun isTest(e: Ex): Bool {
+    if (e.bool || (e.k == "un" && e.o == "!") || e.isLit("bool")) { return true; }
+    if (e.k == "bin") {
+        if (["===", "!==", "<", "<=", ">", ">=", "=="].contains(e.o)) { return true; }
+        return (e.o == "&&" || e.o == "||") && isTest(e.a[0]) && isTest(e.a[1]);
+    }
+    return e.k == "cond" && isTest(e.a[1]) && isTest(e.a[2]);
+}
+
+export fun not(e: Ex): Ex {
+    if (e.k == "un" && e.o == "!" && e.a[0].bool) { return e.a[0]; }
+    if (e.k == "bin" && (e.o == "===" || e.o == "!==")) {
+        Ex out = two(if (e.o == "===") "!==" else "===", e.a[0], e.a[1]);
+        out.c = e.c;
+        return out;
+    }
+    if (e.k == "lit") { return litBool(!holds(e)); }
+    Ex out = Ex("un", e.c, [e]);
+    out.o = "!";
+    out.bool = true;
+    return out;
+}
+
+/// Whether a constant is taken as true.
+export fun holds(e: Ex): Bool {
+    if (e.what == "null") { return false; }
+    if (e.what == "bool") { return e.t == "true"; }
+    if (e.what == "int") { return e.t != "0"; }
+    if (e.what == "string") { return e.o != ""; }
+    return true;
+}
+
+/// Whether the part `i` of an expression may be left out when it is computed.
+export fun maybe(e: Ex, i: Int): Bool {
+    return i > 0 && (e.k == "cond" || (e.k == "bin" && (e.o == "&&" || e.o == "||" || e.o == "??")));
+}
+
+/// A copy, but for its closures and its constants; the variables of `turned` as those they lead to.
+export fun copyEx(e: Ex): Ex {
+    if (e.k == "lit" || e.k == "fn" || e.k == "ref") { return e; }
+    List<Ex> a = [];
+    for (x in e.a) { a.add(copyEx(x)); }
+    return likeEx(e, a);
+}
+
+/// The same expression with other parts.
+export fun likeEx(e: Ex, a: List<Ex>): Ex {
+    Ex out = Ex(e.k, e.c, a);
+    out.o = e.o;
+    out.t = e.t;
+    out.what = e.what;
+    out.p = e.p;
+    out.bool = e.bool;
+    out.text = e.text;
+    out.v = e.v;
+    out.parts = e.parts;
+    out.least = e.least;
+    out.n = e.n;
+    out.fn = e.fn;
+    out.to = e.to;
+    return out;
+}
+
+/// The same statement around other ones.
+export fun likeSt(x: St, a: List<St>, b: List<St>): St {
+    St out = St(x.s, x.x[:]);
+    out.a = a;
+    out.b = b;
+    out.l = x.l;
+    out.test = x.test;
+    out.top = x.top;
+    out.v = x.v;
+    out.type = x.type;
+    return out;
+}
+
+/// Puts all of `more` after what a list holds.
+export fun addStatements(to: List<St>, more: List<St>) { for (x in more) { to.add(x); } }
+export fun addExpressions(to: List<Ex>, more: List<Ex>) { for (x in more) { to.add(x); } }
+
+/// Takes `gone` statements out of a list at a place, and puts others there.
+export fun splice(list: List<St>, at: Int, gone: Int, by: List<St>) {
+    List<St> rest = list[at + gone:];
+    list.truncate(at);
+    addStatements(list, by);
+    addStatements(list, rest);
+}
+
+export fun doing(e: Ex): St { return St("do", [e]); }
+
+/// The expressions a statement computes itself; what a `let` gives is not among them.
+export fun headsOf(x: St): Int { return if (x.s == "let") 0 else x.x.length; }
+
+/// The statements in a statement.
+export fun listsOf(x: St): List<List<St>> {
+    List<List<St>> out = [];
+    if (x.s == "if" || x.s == "try") {
+        out.add(x.a);
+        out.add(x.b);
+    }
+    else if (x.s == "block" || x.s == "loop" || x.s == "of") { out.add(x.a); }
+    return out;
+}

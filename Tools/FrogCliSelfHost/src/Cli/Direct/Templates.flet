@@ -1,0 +1,67 @@
+// What the templates that the compiler wrote for a page say of the elements made from them (Values.flet reads it).
+//
+// The compiler refuses scripts, frames and the like in markup (FLET1912), but for an SVG's <title>, which the page's helpers refuse
+// too (froglet-lib.js, BT): a template that holds one of these is left out, and its elements are checked when the page runs.
+import Host.Chars.{codeUnitsOf};
+
+/// The names an element may not have in the page: froglet-lib.js's BT.
+const REFUSED: List<String> = ["script", "iframe", "frame", "frameset", "object", "embed", "applet", "portal", "fencedframe", "base", "meta", "link", "noscript", "style", "title", "set",
+    "animate", "animatemotion", "animatetransform", "discard", "handler", "listener"];
+
+export fun isRefusedElement(name: String): Bool { return REFUSED.contains(name.toLower()); }
+
+export class TemplateFacts {
+    var holes: Int = 0;         // how many of its elements carry data-fx
+    var root: Bool = false;     // whether it starts with an element
+    var svg: Bool = false;      // whether that one carries data-fx-svg
+}
+
+fun isBlank(c: Int): Bool { return c == 32 || c == 47 || c == 10 || c == 9 || c == 13; }
+
+/// Every opening tag of a text of HTML: its name, then its attributes'. An attribute's value may hold a `>`.
+fun tagsOf(html: String): List<List<String>> {
+    List<Int> c = codeUnitsOf(html);
+    List<List<String>> out = [];
+    var i = 0;
+    while (i < c.length) {
+        Bool opens = c[i] == 60 && i + 1 < c.length && ((c[i + 1] >= 97 && c[i + 1] <= 122) || (c[i + 1] >= 65 && c[i + 1] <= 90));
+        i += 1;
+        if (!opens) { continue; }
+        List<String> names = [];
+        while (i < c.length && c[i] != 62) {
+            if (isBlank(c[i])) { i += 1; continue; }
+            var from = i;
+            while (i < c.length && !isBlank(c[i]) && c[i] != 62 && c[i] != 61) { i += 1; }
+            names.add(html.substring(from, i - from));
+            if (i >= c.length || c[i] != 61) { continue; }
+            i += 1;
+            if (i < c.length && (c[i] == 34 || c[i] == 39)) {
+                Int quote = c[i];
+                i += 1;
+                while (i < c.length && c[i] != quote) { i += 1; }
+                i += 1;
+            } else { while (i < c.length && !isBlank(c[i]) && c[i] != 62) { i += 1; } }
+        }
+        out.add(names);
+    }
+    return out;
+}
+
+/// The facts of each template by its id, but for those that hold an element the page refuses.
+export fun factsOfTemplates(templates: Map<String, String>): Map<String, TemplateFacts> {
+    Map<String, TemplateFacts> out = {};
+    for (id in templates) {
+        List<List<String>> tags = tagsOf(templates[id]);
+        TemplateFacts facts = TemplateFacts();
+        var refused = false;
+        for (t in tags) {
+            if (isRefusedElement(t[0])) { refused = true; }
+            if (t[1:].contains("data-fx")) { facts.holes += 1; }
+        }
+        if (refused) { continue; }
+        facts.root = templates[id].startsWith("<") && tags.length > 0;
+        facts.svg = tags.length > 0 && tags[0].contains("data-fx-svg");
+        out[id] = facts;
+    }
+    return out;
+}
