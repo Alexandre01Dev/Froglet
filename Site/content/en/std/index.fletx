@@ -53,7 +53,7 @@ export fun App(): Node {
                 <tr><td><Xref page="std/system">std.system</Xref>: the machine's processes</td><td><code>include</code></td><td>only in LilyFrame</td><td>no</td><td><code>system</code>, granted</td></tr>
                 <tr><td><Xref page="std/dom">std.dom</Xref>: a page's DOM</td><td><code>include</code></td><td>no</td><td>yes</td><td>none</td></tr>
                 <tr><td><Xref page="std/ui">std.ui</Xref>: what <code>.fletx</code> compiles to</td><td><code>include</code></td><td>no</td><td>yes</td><td>none</td></tr>
-                <tr><td><Xref page="std/fory">std.fory, std.codec</Xref>: Apache Fory XLang, JSON and raw bytes</td><td><code>include</code></td><td>yes</td><td>no</td><td>none</td></tr>
+                <tr><td><code>std.fory</code>, <code>std.codec</code>: Apache Fory XLang, JSON and raw bytes</td><td><code>include</code></td><td>yes</td><td>no</td><td>none</td></tr>
             </tbody>
         </table>
         <p>

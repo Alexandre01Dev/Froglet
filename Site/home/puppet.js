@@ -33,7 +33,7 @@ export function pantin(svg, { sol = 800, casque = false, deuxYeux = true, gueule
   dessine()
   return {
     P, devant, derriere, objet, objetF, surTete, tout, dessine, get mains() { return mains }, get cou() { return tp }, get siege() { return siege }, get bouche() { return this.ici(...bouche) },   // la hauteur de la hanche dans la scene, ecrasement et saut compris
-   
+
     ici(xt, yt) { const r = (P.tete + P.lean * .3) * PI / 180, dx = xt - 135, dy = yt - 285, X = 135 + dx * C(r) - dy * S(r) + tp[0] - 128, Y = 285 + dx * S(r) + dy * C(r) + tp[1] - 298; return [P.x + X * P.sx, P.y + saut + Y] },   // un point de la tete, dans la scene
     dehors: q => [P.x + q[0] * P.sx, P.y + saut + q[1]],
     vers(cible, dt, k = 14) { for (const c in cible) P[c] = vers(P[c], cible[c], dt, typeof k === 'number' ? k : k[c] ?? k._ ?? 14) },
