@@ -1,6 +1,7 @@
 // A page's module as the writer of `--direct-js` reads it: the text of Cli/PageWriter.flet's moduleJson, the same that
 // froglet-vm.js runs, with each function's instructions apart and its jumps as places of that function. So the direct
 // form starts from what the page would run, no more and no less.
+import Host.Chars.{codeUnitsOf, stringFromUtf8, utf8Bytes};
 import Cli.Json.{JsonValue, parseJson};
 
 /// An instruction: its name, its two operands, and what the analysis found (Effects.flet).
@@ -173,14 +174,67 @@ fun hasLostEscape(json: String): Bool {
     return plain.contains("\\b") || plain.contains("\\f");
 }
 
+/// The same JSON in ASCII: a place of another text is found by counting from its start, and the reader asks for each of them.
+fun plainJson(json: String): String {
+    List<Int> units = codeUnitsOf(json);
+    var plain = true;
+    for (u in units) { if (u > 127) { plain = false; } }
+    if (plain) { return json; }
+    List<UInt8> hex = utf8Bytes("0123456789abcdef");
+    List<UInt8> out = [];
+    for (u in units) {
+        if (u < 128) {
+            out.add(u);
+            continue;
+        }
+        out.add(92); // \uXXXX: no other character stands outside a text
+        out.add(117);
+        out.add(hex[u / 4096]);
+        out.add(hex[u / 256 % 16]);
+        out.add(hex[u / 16 % 16]);
+        out.add(hex[u % 16]);
+    }
+    return stringFromUtf8(out, 0, out.length);
+}
+
+const CODE: String = "\"code\":[";
+
+/// The instructions, the longest part of a module: whole numbers and commas, read without a value for each. (In a text, a quote
+/// comes after a backslash: the first match is the member itself.)
+fun codeOf(digits: String): List<Int> {
+    List<Int> out = [];
+    var n = 0;
+    var any = false;
+    var below = false;
+    for (b in utf8Bytes(digits)) {
+        Int c = Int(b);
+        if (c == 45) { below = true; }
+        else if (c >= 48 && c <= 57) {
+            n = n * 10 + c - 48;
+            any = true;
+        } else if (c == 44 && any) {
+            out.add(if (below) -n else n);
+            n = 0;
+            any = false;
+            below = false;
+        }
+    }
+    if (any) { out.add(if (below) -n else n); }
+    return out;
+}
+
 export fun readPageModule(json: String): PageModule {
     if (hasLostEscape(json)) { throw Error("DIRECT", "a text of the module cannot be read back"); }
-    const read = parseJson(json);
+    Int at = json.indexOf(CODE);
+    if (at < 0) { throw Error("DIRECT", "the module has no code"); }
+    String tail = json.substring(at + CODE.length);
+    Int end = tail.indexOf("]");
+    const read = parseJson(plainJson(json.substring(0, at + CODE.length) + tail.substring(if (end < 0) tail.length else end)));
     if (read == null) { throw Error("DIRECT", "the module is no JSON"); }
     JsonValue m = read;
     PageModule out = PageModule();
     List<String> ops = texts(part(m, "ops"));
-    List<Int> code = numbers(part(m, "code"));
+    List<Int> code = codeOf(tail.substring(0, end));
     Int n = code.length / 3;
     for (k in part(m, "consts").items) { out.consts.add(constant(k)); }
     out.types = texts(part(m, "types"));
