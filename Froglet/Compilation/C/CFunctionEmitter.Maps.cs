@@ -426,9 +426,9 @@ internal sealed partial class CFunctionEmitter
             .AppendLine(", status));");
         EmitStatusCheck();
         // native-objects: a map that can be on a reference cycle carries the mark the collector looks for.
-        string madeAs = fusesCheck ? MemberName(module.Instructions[index + 1])
+        string? madeAs = fusesCheck ? MemberName(module.Instructions[index + 1])
             : consumedAs?.DynamicTypeName ?? pushed.DynamicTypeName;
-        if (objects?.IsCyclicType(madeAs) == true)
+        if (madeAs is not null && objects?.IsCyclicType(madeAs) == true)
             _body.Append("    ").Append(scratch).AppendLine(".auxiliary = FROGLET_AUX_CYCLIC;");
         for (int entry = 0; entry < entries; entry++)
         {

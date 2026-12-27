@@ -158,7 +158,7 @@ public sealed class BundledRegistryTests
 
         // A file the package does not have shows its first file, never a path read elsewhere.
         (_, string outside) = await GetPageAsync(registry, "/packages/std.http?tab=code&file=..%2Fstd.fory%2Fproject.pad");
-        Assert.Equal(Pages.ShownFiles(BundledPackages.Shipped.Find("std.http")!)[0], "project.pad");
+        Assert.Equal("project.pad", Pages.ShownFiles(BundledPackages.Shipped.Find("std.http")!)[0]);
         Assert.DoesNotContain("std.fory", outside);
     }
 

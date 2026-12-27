@@ -402,7 +402,7 @@ internal sealed partial class Parser
 
     private const string StoreWord = "store";
 
-    /// <summary>The name of the variable that marks the global <paramref name="field"/> as a store field.</summary>
+    /// <summary>The name of the variable that marks the global <c>field</c> as a store field.</summary>
     public const string StoreMarkerPrefix = "__store__";
 
     /// <summary>

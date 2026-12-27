@@ -19,6 +19,10 @@ public enum WorkbenchTokenKind
 }
 
 /// <summary>A token of a source file.</summary>
+/// <param name="Kind">Token category.</param>
+/// <param name="Span">Range in the source file.</param>
+/// <param name="Text">Original spelling.</param>
+/// <param name="SemanticType">Semantic token class when declared.</param>
 /// <param name="Name">The declared name, <c>froglet.expression</c> and the like, or <c>EOF</c>.</param>
 public sealed record WorkbenchToken(string Name, WorkbenchTokenKind Kind, TextSpan Span, string Text, string? SemanticType)
 {

@@ -102,6 +102,8 @@ public static partial class RegistryApp
             }
             catch (RegistryException exception) when (!context.Response.HasStarted)
             {
+                if (exception.Status == StatusCodes.Status503ServiceUnavailable)
+                    app.Logger.LogWarning("Registry service unavailable. Request {TraceId} at {Utc}", context.TraceIdentifier, DateTimeOffset.UtcNow);
                 await Refuse(context, exception.Status, exception.Message).ConfigureAwait(false);
             }
             catch (BadHttpRequestException exception) when (!context.Response.HasStarted)

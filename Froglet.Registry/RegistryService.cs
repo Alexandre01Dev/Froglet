@@ -315,6 +315,21 @@ public sealed partial class RegistryService(RegistryOptions options, Repository 
 
     // ───────────────────────────── publish ─────────────────────────────
 
+    // Validation runs before any blob or version is committed. A timeout is indeterminate,
+    // never a reason to accept the package or to echo the validator's input.
+    internal static T ValidateBeforeWrite<T>(Func<T> validate)
+    {
+        try
+        {
+            return validate();
+        }
+        catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
+        {
+            throw new RegistryException(503,
+                "Package validation timed out before storage. Check the version index and contact the operator before retrying.");
+        }
+    }
+
     /// <summary>
     /// Publishes an archive for <paramref name="caller"/>. Checks, in order: the token's scope, the archive and its
     /// manifest (the rules frog checks before sending), the name (reserved, owned, confusable), the signature (required
@@ -330,7 +345,11 @@ public sealed partial class RegistryService(RegistryOptions options, Repository 
         string name;
         try
         {
-            entry = FrogFolderRegistry.Describe(archive, out name, RegistryUrls);
+            (entry, name) = ValidateBeforeWrite(() =>
+            {
+                FrogPublishedVersion described = FrogFolderRegistry.Describe(archive, out string package, RegistryUrls);
+                return (described, package);
+            });
         }
         catch (FrogAiSkillException refusal)
         {
@@ -687,6 +706,9 @@ public sealed partial class RegistryService(RegistryOptions options, Repository 
 }
 
 /// <summary>What a pack's version brings today (<see cref="RegistryService.PackOfAsync"/>).</summary>
+/// <param name="Version">Published pack version.</param>
+/// <param name="Capabilities">Capabilities declared by the pack.</param>
+/// <param name="Members">Direct members of the pack.</param>
 /// <param name="Brings">What the members depend on in turn; null when they do not resolve together.</param>
 /// <param name="Error">Why the members do not resolve together any more, or null.</param>
 public sealed record PackContents(string Version, IReadOnlyList<string> Capabilities, IReadOnlyList<PackMember> Members,

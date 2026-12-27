@@ -1645,6 +1645,12 @@ internal sealed partial class CFunctionEmitter
     /// callee's C type and each followed by a comma. A struct `this` is passed by pointer; an argument whose
     /// contract it may not satisfy is checked first, with the virtual machine's FLET2005.
     /// </summary>
+    /// <param name="callee">Index of the called function.</param>
+    /// <param name="state">Value types at this call.</param>
+    /// <param name="first">Stack offset of argument zero.</param>
+    /// <param name="skip">Leading arguments already handled.</param>
+    /// <param name="arguments">Rendered argument expressions on success.</param>
+    /// <param name="reason">Fallback reason on failure.</param>
     /// <param name="dispatch">For a call through a method table: every function the slot may hold, and the variable
     /// holding the one the receiver runs; an argument is checked against that function's own contract.</param>
     private bool TryRenderArguments(int callee, FlowState state, int first, int skip, out string? arguments,
