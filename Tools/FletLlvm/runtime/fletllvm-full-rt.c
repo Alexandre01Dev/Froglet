@@ -5445,8 +5445,9 @@ static inline __attribute__((always_inline)) void fletllvm_property_known(const 
         return;
     }
 #if !defined(__wasm__)
-    if (fletllvm_http_used != NULL && fletllvm_http_used->is(receiver)) {
-        fletllvm_http_used->member(*receiver, prop, NULL, -1, out, status);
+    const FletLlvmHttpUse *http = fletllvm_http_use_of(receiver);
+    if (http != NULL) {
+        http->member(*receiver, prop, NULL, -1, out, status);
         return;
     }
 #endif
@@ -5588,8 +5589,9 @@ static inline __attribute__((always_inline)) void fletllvm_method_known(FletLlvm
         return;
     }
 #if !defined(__wasm__)
-    if (fletllvm_http_used != NULL && fletllvm_http_used->is(receiver)) {
-        fletllvm_http_used->member(*receiver, m, args, argc, out, status);
+    const FletLlvmHttpUse *http = fletllvm_http_use_of(receiver);
+    if (http != NULL) {
+        http->member(*receiver, m, args, argc, out, status);
         return;
     }
 #endif
@@ -7437,7 +7439,7 @@ FROGLET_SMALL int main(int argc, char **argv) {
         froglet_futures_drain(&status);
         served = status.code == NULL && fletllvm_http_listening != NULL;
         if (served)
-            fletllvm_http_used->serve(&mod, &status);
+            fletllvm_http_in_use()->serve(&mod, &status);
     }
 #endif
     /* As the virtual machine's drain: run what the timers and completed futures still hold. */

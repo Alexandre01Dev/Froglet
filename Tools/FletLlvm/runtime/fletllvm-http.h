@@ -1903,8 +1903,20 @@ static BOOL WINAPI fletllvm_http_on_event(DWORD event) {
 /* A signal writes a byte in it, which ends the poll. */
 static int fletllvm_http_pipe[2] = { -1, -1 };
 
+#if defined(__APPLE__)
+/* On Darwin a terminal interrupt can have the same siginfo as kill(2).
+ * A parent waiting for us can therefore forward the same Ctrl+C. */
+static volatile sig_atomic_t fletllvm_http_interrupted;
+static void fletllvm_http_on_echo(int number) { (void)number; }
+#endif
+
 static void fletllvm_http_on_signal(int number) {
+#if defined(__APPLE__)
+    if (number == SIGINT && __atomic_fetch_add(&fletllvm_http_interrupted, 1, __ATOMIC_RELAXED) != 0)
+        return;
+#else
     (void)number;
+#endif
     int before = errno;
     ssize_t written = write(2, fletllvm_http_stopping, strlen(fletllvm_http_stopping));
     fletllvm_http_told = 1;
@@ -2037,10 +2049,8 @@ static bool fletllvm_http_turn(FletLlvmHttpPoll **polls, size_t *capacity, uint6
 static void fletllvm_http_serve(FletLlvmModule *mod, FrogletStatus *status) {
     if (fletllvm_http_listening == NULL)
         return;
-    fflush(stdout);
     bool watched = fletllvm_http_is_watched();
     if (watched) {
-        fputs("\x1b[2m  Serving until Ctrl+C.\x1b[0m\n", stderr);
         /* The "\r" writes over the "^C" the terminal shows. */
         fletllvm_http_stopping = "\r\x1b[2m  Stopping the server\xE2\x80\xA6\x1b[0m\n";
     }
@@ -2049,6 +2059,7 @@ static void fletllvm_http_serve(FletLlvmModule *mod, FrogletStatus *status) {
 #else
     static const int asks[2] = { SIGINT, SIGTERM };
     struct sigaction before[2], told;
+    bool installed[2] = { false, false };
     if (pipe(fletllvm_http_pipe) != 0 || !fletllvm_http_own(fletllvm_http_pipe[0]) || !fletllvm_http_own(fletllvm_http_pipe[1])) {
         froglet_fail(status, FLETLLVM_HTTP_NOT_LISTENING, "The server could not start to answer.");
         return;
@@ -2060,8 +2071,11 @@ static void fletllvm_http_serve(FletLlvmModule *mod, FrogletStatus *status) {
     /* One that was ignored before the program started, as in the background of a script, stays so. */
     for (int i = 0; i < 2; i++)
         if (sigaction(asks[i], NULL, &before[i]) == 0 && before[i].sa_handler != SIG_IGN)
-            sigaction(asks[i], &told, NULL);
+            installed[i] = sigaction(asks[i], &told, NULL) == 0;
 #endif
+    fflush(stdout);
+    if (watched)
+        fputs("\x1b[2m  Serving until Ctrl+C.\x1b[0m\n", stderr);
     FletLlvmHttpPoll *polls = NULL;
     size_t capacity = 0;
     uint64_t until = 0;
@@ -2099,9 +2113,23 @@ static void fletllvm_http_serve(FletLlvmModule *mod, FrogletStatus *status) {
 #if defined(_WIN32)
     SetConsoleCtrlHandler(fletllvm_http_on_event, FALSE);
 #else
-    for (int i = 0; i < 2; i++)
-        if (before[i].sa_handler != SIG_IGN)
-            sigaction(asks[i], &before[i], NULL);
+    for (int i = 0; i < 2; i++) {
+        if (!installed[i])
+            continue;
+#if defined(__APPLE__)
+        /* The program is ending. If the second interrupt has not arrived
+         * yet, accept it once without touching the closed pipe. Preserve
+         * custom handlers, and restore the default for further signals. */
+        if (asks[i] == SIGINT && before[i].sa_handler == SIG_DFL &&
+                __atomic_load_n(&fletllvm_http_interrupted, __ATOMIC_RELAXED) == 1) {
+            told.sa_handler = fletllvm_http_on_echo;
+            told.sa_flags = SA_RESTART | SA_RESETHAND;
+            sigaction(SIGINT, &told, NULL);
+            continue;
+        }
+#endif
+        sigaction(asks[i], &before[i], NULL);
+    }
     close(fletllvm_http_pipe[0]);
     close(fletllvm_http_pipe[1]);
 #endif
@@ -2171,36 +2199,62 @@ static FrogletValue fletllvm_http_escape(FrogletValue value, FrogletStatus *stat
     return froglet_from_text(made);
 }
 
-static bool fletllvm_is_http(const FrogletValue *value) {
-    const FrogletClassDef *klass = value->kind == FROGLET_OBJECT ? froglet_class_of(froglet_as_object(*value)) : NULL;
-    return klass != NULL && (klass == &fletllvm_http_server_class || klass == &fletllvm_http_request_class || klass == &fletllvm_http_response_class);
-}
-
 static void fletllvm_http_member(FrogletValue self, const char *name, const FrogletValue *args, int32_t count, FrogletValue *out,
     FrogletStatus *status);
 
-/* What the rest of the runtime does with a server, its requests and its responses. Only what makes a server fills it in, so that
- * the linker leaves all of it out of a program that calls nothing of std.http. Any thread may: they all write the same. */
+/* Publish the server operations only when constructing a server. A plain
+ * static pointer with just one non-null value lets clang turn these into
+ * direct calls that keep the server linked even in unrelated programs. */
 typedef struct FletLlvmHttpUse {
-    bool (*is)(const FrogletValue *value);
+    const FrogletClassDef *server, *request, *response;
     void (*member)(FrogletValue self, const char *name, const FrogletValue *args, int32_t count, FrogletValue *out, FrogletStatus *status);
     void (*serve)(FletLlvmModule *mod, FrogletStatus *status);
 } FletLlvmHttpUse;
-static const FletLlvmHttpUse fletllvm_http_use = { fletllvm_is_http, fletllvm_http_member, fletllvm_http_serve };
+static const FletLlvmHttpUse fletllvm_http_use = {
+    &fletllvm_http_server_class, &fletllvm_http_request_class, &fletllvm_http_response_class,
+    fletllvm_http_member, fletllvm_http_serve
+};
 static const FletLlvmHttpUse *fletllvm_http_used = NULL;
 
+static inline const FletLlvmHttpUse *fletllvm_http_in_use(void) {
+    return __atomic_load_n(&fletllvm_http_used, __ATOMIC_ACQUIRE);
+}
+
+/* Test the kind before the atomic read, in the caller, so known non-objects
+ * need neither the read nor the generic dispatch that follows it. */
+static inline FROGLET_ALWAYS_INLINE const FletLlvmHttpUse *fletllvm_http_use_of(const FrogletValue *value) {
+    if (value->kind != FROGLET_OBJECT)
+        return NULL;
+    const FletLlvmHttpUse *http = fletllvm_http_in_use();
+    if (http == NULL)
+        return NULL;
+    const FrogletClassDef *klass = froglet_class_of(froglet_as_object(*value));
+    return klass == http->server || klass == http->request || klass == http->response ? http : NULL;
+}
+
 static void fletllvm_http_begin(void) {
-    if (fletllvm_http_used != NULL)
+    if (fletllvm_http_in_use() != NULL)
         return;
 #if defined(FROGLET_SHORT_CELLS)
+#if defined(FROGLET_RT_WORKERS)
+    /* Only the first constructor writes the shared class slots. No calls
+     * or allocations intervene between taking the flag and publishing. */
+    static bool started;
+    if (__atomic_test_and_set(&started, __ATOMIC_ACQUIRE)) {
+        while (fletllvm_http_in_use() == NULL) {}
+        return;
+    }
+#endif
     froglet_definitions[FROGLET_NUMBER_HTTP_SERVER] = &fletllvm_http_server_class;
     froglet_definitions[FROGLET_NUMBER_HTTP_REQUEST] = &fletllvm_http_request_class;
     froglet_definitions[FROGLET_NUMBER_HTTP_RESPONSE] = &fletllvm_http_response_class;
 #endif
-    fletllvm_http_used = &fletllvm_http_use;
+    __atomic_store_n(&fletllvm_http_used, &fletllvm_http_use, __ATOMIC_RELEASE);
 }
 
-static void fletllvm_http_call(uint8_t id, const FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status) {
+/* The native entry has a constant id. Keep the server out of programs
+ * whose only use of this module is escapeHtml, even at -Oz. */
+static inline __attribute__((always_inline)) void fletllvm_http_call(uint8_t id, const FrogletValue *args, int32_t argc, FrogletValue *out, FrogletStatus *status) {
     bool server = id == FLETLLVM_N_std_http_HttpServer;
     if (argc != (server ? 0 : 1)) {
         fletllvm_fail_saying(status, "FLET3001", "Native function '%s' was given %d arguments.", server ? "std.http.HttpServer" : "std.http.escapeHtml", (int)argc);
