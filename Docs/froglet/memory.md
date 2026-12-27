@@ -239,6 +239,12 @@ The root buffer, spare root buffer, marking stack, garbage list and dying queue 
 collection threshold can reduce the first two buffers. The buffers use the system allocator outside
 the program's quota and injected failures. `collector_bytes` counts this storage separately.
 
+For a C library built with `--gc auto`, the self-hosted compiler can prove that every list
+contains only numbers, booleans, text or null and that the module cannot build a cycle.
+In this case the adapter reserves one queue for [deferred list storage](c-abi.md#memory-additive-still-abi-2).
+It starts with 8 KiB at the default threshold, or 8 bytes per entry up to 1024 entries
+at a lower threshold. The queue is included in `collector_bytes`.
+
 The self-hosted CLI accepts two independent optional settings in `project.pad`. For example:
 
 ```text

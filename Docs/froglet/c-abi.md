@@ -373,6 +373,14 @@ library rests. A world configured with `gc_budget_ns` collects for at most that 
 `scoring_memory_collect`. `gc_idle_only` skips this end-of-call collection. The candidate threshold can
 still trigger collection during a call. Trimming, pressure handling and destruction can also do work.
 
+The world has one pressure handler. Setting it through any runtime replaces the previous handler.
+Keep its context valid until registration ends and all calls to the handler have returned. Pass
+`NULL` to unregister it before freeing the context. Destroying a private runtime removes the
+handler when the library shuts down. Once a shared runtime joins, destroying a view leaves the
+world and its handler in place. A pressure handler can destroy the last private runtime and
+create a new one. Handles from the old world, including any returned by the call just ending,
+are then invalid.
+
 The self-hosted compiler accepts `frog build --lib --gc auto` (the default) and `--gc reference`.
 The former can replace a closed graph in a straight-line integer function with its scalar values.
 It checks the argument tag and the active memory domain on each call. If allocation may fail under
@@ -381,6 +389,14 @@ compiler's field model. Each cell has one owner on both success and failure. Wit
 allocations and peak bytes can decrease, including when pooling is disabled. `reference` retains
 the original graph operations. Neither option certifies the whole library. `--gc static` is
 unavailable for libraries.
+
+For a single-threaded library whose only list elements are numbers, booleans, text or null,
+`auto` checks the whole module, including the C handle operations. When all writers are known
+and slices can only copy those elements, reference counts determine when to drop the contents.
+The adapter can keep an empty block charged until its usual return to the allocator. This
+preserves the host's allocation limits and pool reuse without tracing the list. A time budget
+limits work in slices of 256 entries; the number of slices completed depends on the clock.
+The collection and collector-storage counters can differ from `reference`.
 
 ## Revision 1: threads, null, elements, functions, other languages
 
@@ -514,6 +530,43 @@ a variant that does not exist, text that is not UTF-8, a handle nobody holds, or
 A module may import C and Rust files and declare an `extern`: they are compiled into the library, which shows none of their
 functions. A module that starts workers ([std.parallel](../../Bundled/std.parallel/README.md)) runs in a thread that belongs to
 the library: the caller's thread waits for the answer.
+
+For a private runtime, call `runtime_destroy` from a host thread before unloading the library.
+The last host call waits for the library thread and its workers. Shutdown wakes pending worker
+timers and channel waits. Foreign calls and synchronous computations must return on their own.
+A loop that catches a refused wait and retries forever will also keep `runtime_destroy` waiting.
+Do not unload while other host calls or callbacks are still running, or while any foreign code
+can still call a function in the library. A `runtime_shared` world lasts for the process.
+
+#### Retained callbacks
+
+When imported C code keeps a Froglet function, the function belongs to the runtime or worker
+that gave it. Shutdown revokes all its retained callbacks before it releases the first capture.
+This also applies when a destructor calls another callback, and when C has kept an old pointer
+across a restart. While the library remains loaded, a revoked callback returns zero for a
+scalar result or returns immediately for `void`. It never enters the next runtime.
+An expired **borrowed** callback still stops the program with `FLET3108`.
+
+Call live functions on the thread that registered them. In a library without workers,
+a retained C callback can also enter from another thread when the library is idle.
+If the library is busy, an unexpected thread gets `FLET3108` instead of waiting for an
+operation that might itself be waiting for that thread. With workers, the registering
+thread belongs to the library. Stop foreign callers before unloading the library, including
+any `atexit` handlers. No function address is valid after unloading.
+
+Use a `void *user` context when possible. Without one, a callback parameter has 64 function
+addresses for the entire time the library is loaded. An address already passed to C cannot be
+given to a different callback, even after shutdown: C might still hold the old pointer.
+The next distinct registration fails with `FLET2005` when those addresses are exhausted.
+
+An `extern` running on a child worker must not wait for a call into its parent library. The
+parent may be waiting for that very child. Exported calls from that worker to its own library
+return `MISUSE`. Destroying the runtime there invalidates its number immediately and defers
+cleanup. The host can call `runtime_destroy` again with that number to wait for shutdown,
+even if the worker issued its request between host calls. A destroy during a foreign destructor
+also waits until the enclosing release finishes before freeing the world. During startup and
+shutdown, attempts to create or share a runtime return `MISUSE`. A pressure callback runs
+at a safe point and can destroy a private runtime and create another one.
 
 `build/src/` then has not everything: build such a library with frog on the other system. By hand, `fletllvm-lib.c` needs
 `-DFROGLET_RT_WORKERS=1` for a module that starts workers.
