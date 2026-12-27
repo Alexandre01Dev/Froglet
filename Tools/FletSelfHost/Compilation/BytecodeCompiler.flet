@@ -1067,7 +1067,7 @@ export class BytecodeCompiler {
         this.validationExpectations[call.arguments[call.arguments.length - 1]] = element ?? "";
     }
 
-    fun compile(): FletCompilationResult {
+    fun compile(transfer: Bool = false): FletCompilationResult {
         // A later build can replay bodies recorded by a check. Those records
         // still need the same debug data as a cold build.
         this.recordDebug = !this.host.omitDebugTables || this.bodyCache != null;
@@ -1296,13 +1296,19 @@ export class BytecodeCompiler {
         Duration typesSeconds = now() - stepStart;
         var partStart = now();
         // Native code and diagnostics use instruction spans directly.
-        FletDebugInfo? debugInfo = if (this.host.omitDebugTables) null else this.buildDebugInfo(functions);
+        FletDebugInfo? debugInfo = if (this.host.omitDebugTables) null else this.buildDebugInfo(functions, transfer);
         Duration debugSeconds = now() - partStart;
         partStart = now();
-        List<Instruction> code = if (this.host.omitDebugTables) this.instructions else this.instructions[:];
+        List<Instruction> code = if (transfer || this.host.omitDebugTables) this.instructions else this.instructions[:];
         BytecodeModule module = BytecodeModule(this.sourceGraph.sources[:], this.constants[:], code, this.globalNames[:], this.buildExportedGlobals(), functions, classes, enums, records, eventHandlers, this.externs[:], debugInfo);
         this.numberForeignUnits(module);
         this.analyzeWorkerStatics(module);
+        // The driver only reads timings and type probes after compilation.
+        // Detach the finished buffers, preserving the module's private lists.
+        if (transfer) {
+            this.instructions = List<Instruction>();
+            this.sequencePoints = List<FletSequencePoint>();
+        }
         this.phaseTimes.add("module assembled (functions, classes, debug information): ${now() - stepStart}");
         this.phaseTimes.add("  functions and types ${typesSeconds}, debug information ${debugSeconds}, module and worker statics ${now() - partStart}");
         // The ten files whose bodies took longest.
@@ -15517,7 +15523,7 @@ export class BytecodeCompiler {
         }
     }
 
-    fun buildDebugInfo(functions: List<FletFunction>): FletDebugInfo {
+    fun buildDebugInfo(functions: List<FletFunction>, transfer: Bool = false): FletDebugInfo {
         List<FletLocalVariableInfo> moduleLocals = [];
         List<List<FletLocalVariableInfo>> functionLocals = [];
         for (index in 0..functions.length) {
@@ -15633,10 +15639,7 @@ export class BytecodeCompiler {
             instructionIndex -= 1;
         }
 
-        List<FletSequencePoint> sequencePoints = [];
-        for (point in this.sequencePoints) {
-            sequencePoints.add(point);
-        }
+        List<FletSequencePoint> sequencePoints = if (transfer) this.sequencePoints else this.sequencePoints[:];
         return FletDebugInfo(
             sequencePoints,
             moduleLocals,
@@ -15653,10 +15656,16 @@ export class BytecodeCompiler {
     /// ("$for:...") is left out.
     fun buildValuePoints(functions: List<FletFunction>, moduleLocals: List<FletLocalVariableInfo>, functionLocals: List<List<FletLocalVariableInfo>>, upvalueNames: List<List<String?>>): List<FletValuePoint> {
         // OrderBy(point => point.Instruction): stable.
-        List<FletSequencePoint> statements = [];
-        for (point in this.sequencePoints) {
-            var position = statements.length;
-            statements.add(point);
+        List<FletSequencePoint> statements = this.sequencePoints;
+        var sortedCopy = false;
+        for (index in 1..statements.length) {
+            FletSequencePoint point = statements[index];
+            if (statements[index - 1].instruction <= point.instruction) { continue; }
+            if (!sortedCopy) {
+                statements = statements[:];
+                sortedCopy = true;
+            }
+            var position = index;
             while (position > 0 && statements[position - 1].instruction > point.instruction) {
                 statements[position] = statements[position - 1];
                 position -= 1;
