@@ -68,7 +68,7 @@ class Frames {
     var cells: Map<String, Bool> = {};
     /// The StoreLocal instructions of the locals that have no count to keep: 1, they only ever hold what stays, or what the
     /// caller holds (a parameter's value); 2, what they hold is borrowed from a place that has a count of it, and nothing
-    /// that may let go of it runs while they are still to be read.
+    /// that may let go of it runs while they are still to be read; 3, a String the module holds.
     var uncounted: Map<Int, Int> = {};
     /// How much each function can change what others have (levelOf).
     var levels: List<Int> = [];
@@ -733,6 +733,9 @@ class Frames {
         List<Int> order = this.calleesFirst();
         for (f in order) {
             if (this.kinds.reached[f]) {
+                // A forwarded payload can borrow from a producer already seen.
+                // Across a recursive edge no such proof is assumed.
+                this.kinds.noteEnumReturn(f);
                 this.ask(f);
             }
         }
@@ -793,8 +796,16 @@ class Frames {
             return known as List<Int>;
         }
         List<Int> found = [];
-        for (ip in this.module.functions[f].entryPoint..this.ends[f]) {
+        Int first = this.module.functions[f].entryPoint;
+        List<Bool> leaders = [];
+        for (ip in first..this.ends[f]) {
             if (this.couldStay(ip)) {
+                // stepsByOne relies on the immediately preceding constant.
+                // Every entry to the slice must pass through that instruction.
+                if (this.module.ops[ip] == 45) {
+                    if (leaders.length == 0) { leaders = this.leadersOf(first, this.ends[f]); }
+                    if (leaders[ip - first]) { continue; }
+                }
                 found.add(ip);
             }
         }
@@ -1076,7 +1087,7 @@ class Frames {
             this.held.add(sources);
             this.owned.add(false);
         }
-        this.findLeaders();
+        this.leaders = this.leadersOf(this.start, this.end);
         this.again = true;
         while (this.again) {
             this.again = false;
@@ -1109,25 +1120,25 @@ class Frames {
         }
     }
 
-    fun findLeaders() {
+    fun leadersOf(start: Int, end: Int): List<Bool> {
         Module module = this.module;
         List<Bool> leaders = [];
-        for (ip in this.start..this.end) {
-            leaders.add(ip == this.start);
+        for (ip in start..end) {
+            leaders.add(ip == start);
         }
-        for (ip in this.start..this.end) {
+        for (ip in start..end) {
             Int op = module.ops[ip];
             if (op == 31 || op == 32 || op == 50) {
                 Int target = module.operands[ip];
-                if (target >= this.start && target < this.end) {
-                    leaders[target - this.start] = true;
+                if (target >= start && target < end) {
+                    leaders[target - start] = true;
                 }
             }
-            if (op == 32 && ip + 1 < this.end) {
-                leaders[ip + 1 - this.start] = true;
+            if (op == 32 && ip + 1 < end) {
+                leaders[ip + 1 - start] = true;
             }
         }
-        this.leaders = leaders;
+        return leaders;
     }
 
     /// Runs the code once over the sources each value can be.
@@ -2024,9 +2035,16 @@ class Frames {
                 }
             }
         }
+        CodeRegion region = this.kinds.regionOf(this.current);
         for (ip in this.start..this.end) {
-            if (this.module.ops[ip] == 4 && way[this.module.operands[ip]] > 0) {
-                this.uncounted[ip] = way[this.module.operands[ip]];
+            if (this.module.ops[ip] != 4) { continue; }
+            Int k = this.module.operands[ip];
+            if (way[k] > 0) {
+                this.uncounted[ip] = way[k];
+            } else if (k >= this.parameters && this.plain[k] && !region.many[k] &&
+                    this.kinds.wholes[ip] % 64 == 6 && this.kinds.literalTextAt(ip)) {
+                // The module keeps this single store's String alive, even across calls.
+                this.uncounted[ip] = 3;
             }
         }
     }

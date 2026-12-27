@@ -263,7 +263,11 @@ fun renderBody(lib: LibWriter, c: List<String>, function: CFunction, body: Strin
         CParameter p = function.parameters[index];
         renderArgument(lib, c, p, "flet_args[${index}]", "Parameter '${p.frogletName}' of ${described}", pointers);
     }
-    c.add("    ${function.call}");
+    if (lib.mod.libraryEntries.contains(function.id)) {
+        c.add("    flet_abi_${function.id}(flet_mod, NULL, flet_args, ${function.parameters.length}, &flet_r, &status);");
+    } else {
+        c.add("    ${function.call}");
+    }
     c.add("    if (status.code != NULL) {");
     c.add("        outcome = fletllvm_lib_failed(view, &status);");
     c.add("        goto flet_done;");
@@ -365,7 +369,8 @@ export fun renderSource(lib: LibWriter): String {
     c.add("#define FLET_LIB_MAGIC 0x${hex8(lib.magic)}u");
     c.add("");
     for (function in lib.functions) {
-        c.add("void flet_fn_${function.id}(FletLlvmModule *, FletLlvmClosure *, FrogletValue *, int32_t, FrogletValue *, FrogletStatus *);");
+        String prefix = if (lib.mod.libraryEntries.contains(function.id)) "flet_abi_" else "flet_fn_";
+        c.add("void ${prefix}${function.id}(FletLlvmModule *, FletLlvmClosure *, FrogletValue *, int32_t, FrogletValue *, FrogletStatus *);");
     }
     c.add("");
     c.add("${api} ${status} ${lib.name}_runtime_create(${runtime} **runtime) {");

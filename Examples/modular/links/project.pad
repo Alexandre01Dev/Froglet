@@ -1,0 +1,4 @@
+project links {
+    include std
+    languages { links = "links.fgram" }
+}

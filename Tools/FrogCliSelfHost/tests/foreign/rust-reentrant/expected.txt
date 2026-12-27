@@ -1,0 +1,15 @@
+warning: cycle collection may be needed (25 creation sites including List in top level).
+one FLET2005
+many FLET2005
+refill FLET2005
+replace FLET2005
+other list same
+other record same
+nested FLET2005
+other table same
+values FLET2005
+hash FLET2005
+replace value FLET2005
+other map same
+order FLET2005
+returned FLET2005

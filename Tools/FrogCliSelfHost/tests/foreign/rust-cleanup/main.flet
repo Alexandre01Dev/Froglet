@@ -1,0 +1,13 @@
+using interop.rust;
+
+import cleanup.{Reading, Entry, Count, reading, entry, count}
+
+// Each callback fails while Rust is already unwinding. The cleanup must
+// finish, then Froglet must catch the callback's error exactly once.
+fun noReading(): Reading { throw Error("READING", "during cleanup"); }
+fun noEntry(): Entry { throw Error("ENTRY", "during cleanup"); }
+fun noCount(): Count { throw Error("COUNT", "during cleanup"); }
+try { reading(noReading); } catch (e: Error) { print(e.code); }
+try { entry(noEntry); } catch (e: Error) { print(e.code); }
+try { count(noCount); } catch (e: Error) { print(e.code); }
+print("done");

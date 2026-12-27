@@ -1,0 +1,136 @@
+// Only the pure calls of std.json. The compiler already emits the bodies of encode<T> and decode<T>.
+import Vm.Runtime.FletVirtualMachine.{FletVirtualMachine, nativeKindName};
+import Vm.Runtime.Values.{FletHostValue};
+include "../Bundled/std.json/reader.flet" as reader;
+
+// Separate from StandardFletModule's ids. Typed calls use flat function names;
+// an Any receiver looks up a method or property at run time.
+const FIRST = 2000;
+const FUNCTIONS = ["parse", "tryParse", "quote"];
+const METHODS = ["get", "at", "has", "keys", "items"];
+const PROPERTIES = ["length", "text", "int", "float", "bool", "isNull", "isString", "isNumber", "isArray", "isObject"];
+const FLAT = "std.json.\$Json.";
+
+export class ExampleJson {
+    // Each successful access returns a fresh handle, even for the same node.
+    // Number them within one example, independently of the VM's lists.
+    var nextId: Int = 1;
+
+    fun wrap(value: reader.Value?): FletHostValue? {
+        if (value == null) { return null; }
+        FletHostValue handle = FletHostValue("Json");
+        handle.id = this.nextId;
+        this.nextId += 1;
+        handle.payload = value;
+        return handle;
+    }
+
+    fun resolveFunction(name: String): Int {
+        if (name.startsWith(FLAT)) {
+            String member = name.substring(FLAT.length);
+            return this.resolveMember(member, PROPERTIES.contains(member));
+        }
+        if (!name.startsWith("std.json.")) { return -1; }
+        Int index = FUNCTIONS.indexOf(name.substring("std.json.".length));
+        return if (index < 0) -1 else FIRST + index;
+    }
+
+    fun resolveMember(name: String, property: Bool): Int {
+        Int index = if (property) PROPERTIES.indexOf(name) else METHODS.indexOf(name);
+        if (index < 0) { return -1; }
+        return FIRST + FUNCTIONS.length + (if (property) METHODS.length else 0) + index;
+    }
+
+    fun owns(id: Int): Bool {
+        return id >= FIRST && id < FIRST + FUNCTIONS.length + METHODS.length + PROPERTIES.length;
+    }
+
+    fun name(id: Int): String {
+        Int index = id - FIRST;
+        if (index < FUNCTIONS.length) { return FUNCTIONS[index]; }
+        index -= FUNCTIONS.length;
+        return if (index < METHODS.length) METHODS[index] else PROPERTIES[index - METHODS.length];
+    }
+
+    fun arity(id: Int): Int {
+        String member = this.name(id);
+        return if (member == "get" || member == "has" || member == "at") 1 else 0;
+    }
+
+    fun memberQualifiedName(id: Int): String { return "std.json.Json." + this.name(id); }
+
+    fun failure(vm: FletVirtualMachine, id: Int, byName: Bool, message: String): Any? {
+        if (byName) { return vm.fail("FLET3001", "Native member '${this.memberQualifiedName(id)}' failed: ${message}"); }
+        String prefix = if (id < FIRST + FUNCTIONS.length) "std.json." else FLAT;
+        return vm.fail("FLET3001", "Native function '${prefix}${this.name(id)}' failed: ${message}");
+    }
+
+    fun call(vm: FletVirtualMachine, id: Int, args: List<Any?>, byName: Bool): Any? {
+        String name = this.name(id);
+        if (args.length != 1 + this.arity(id)) {
+            return vm.fail("FLET9015", "Native member '${this.memberQualifiedName(id)}' received an invalid argument count.");
+        }
+        try {
+            if (id < FIRST + FUNCTIONS.length) {
+                if (args[0] is String text) {
+                    if (name == "quote") { return reader.quote(text); }
+                    if (name == "tryParse") { return this.wrap(reader.tryParse(text)); }
+                    return this.wrap(reader.parse(text));
+                }
+                return this.failure(vm, id, byName, "Expected String, found ${nativeKindName(args[0])}.");
+            }
+            if (args[0] is FletHostValue handle) {
+                if (handle.typeName == "Json") {
+                    if (handle.payload is reader.Value value) {
+                        return this.member(vm, id, name, value, args, byName);
+                    }
+                }
+            }
+            return this.failure(vm, id, byName, "Expected native object type 'Json'.");
+        } catch (e: Error) {
+            // The reader names a typed call. An Any receiver reports the same failure as a member.
+            String prefix = "Native function '${FLAT}${name}' failed: ";
+            if (byName && e.code == "FLET3001" && e.message.startsWith(prefix)) {
+                return this.failure(vm, id, true, e.message.substring(prefix.length));
+            }
+            return vm.fail(e.code, e.message);
+        }
+    }
+
+    fun member(vm: FletVirtualMachine, id: Int, name: String, value: reader.Value, args: List<Any?>, byName: Bool): Any? {
+        if (name == "get" || name == "has") {
+            if (args[1] is String key) {
+                if (name == "has") { return value.has(key); }
+                return this.wrap(value.get(key));
+            }
+            return this.failure(vm, id, byName, "Expected String, found ${nativeKindName(args[1])}.");
+        }
+        if (name == "at") {
+            if (args[1] is Int index) { return this.wrap(value.at(index)); }
+            return this.failure(vm, id, byName, "Expected Integer, found ${nativeKindName(args[1])}.");
+        }
+        match (name) {
+            "keys" => {
+                List<Any?> keys = [];
+                for (key in value.keys()) { keys.add(key); }
+                return vm.newList(keys);
+            }
+            "items" => {
+                List<Any?> items = [];
+                for (item in value.items()) { items.add(this.wrap(item)); }
+                return vm.newList(items);
+            }
+            "length" => { return value.length(); }
+            "text" => { return value.text(); }
+            "int" => { return value.int(); }
+            "float" => { return value.float(); }
+            "bool" => { return value.bool(); }
+            "isNull" => { return value.isNull(); }
+            "isString" => { return value.isString(); }
+            "isNumber" => { return value.isNumber(); }
+            "isArray" => { return value.isArray(); }
+            "isObject" => { return value.isObject(); }
+            _ => { return vm.fail("FLETVM02", "Unknown Json member '${name}'."); }
+        }
+    }
+}

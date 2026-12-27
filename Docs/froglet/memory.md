@@ -102,11 +102,30 @@ A Froglet program reads its own through `std.memory`:
 
 ```haxe
 include std.memory as memory;
-memory.collect();          // the cycles it no longer reaches, now; returns the cells freed (0 on the VM)
+memory.collect();          // collect unreachable cycles now; returns the cells freed
 memory.collectFor(500);    // for about 500 µs; returns the candidates still waiting
-memory.bytes();            // the world's bytes (natively), .NET's managed heap (VM), -1 (web)
+memory.bytes();            // bytes held in the measured domain, or -1 if unavailable
 memory.underPressure();    // true once after each crossing of the pressure mark
 ```
+
+Dropping a nullable reference with `x = null` leaves any other references
+to the same object valid. `collect()` cannot destroy a reachable value.
+Use `using` or an explicit `dispose()` to release a resource whose type
+supports that operation. Reclaimed storage can remain in the allocator.
+
+| Execution environment | `collect()` / `collectFor(us)` | `bytes()` | `underPressure()` |
+|---|---|---|---|
+| Native program | Freed cells / candidates still waiting | World bytes | Reads and clears the pending pressure event |
+| Native standalone FletVm | Same operations on the interpreter's own world | Includes the interpreter and the program | Same event for that world |
+| Embedded FletVm with the default host, including the debugger and example checker | `0` / `0` | `-1` | `false` |
+| Web | `0` / `0` | `-1` | `false` |
+| .NET VM | `0` / `0` | Managed heap | `false` |
+
+The standalone VM can use more than one cell to represent a guest object.
+Even the loader can leave candidates. Compare memory on the same backend;
+a count of freed cells is not a count of instances in the source program.
+An embedder can supply `FletMemoryHost` for a dedicated memory domain.
+The default host never forwards guest collection requests to a shared world.
 
 `std.memory` is the first part of the `Memory` namespace FROGLET_SPEC.md §2.7 plans; its final shape is a question
 for the user (QUESTIONS-froglet-memory.md).
@@ -123,7 +142,7 @@ purged. The gap is what the automatic trim closes: measured on a library at rest
 For a host's memory governor (frog-memory's `docs/FROGLET-CONTRACT.md`), the recommended account of a world is
 `bytes + collector_bytes`, set at each safe point on the world's thread: the collector's memory is outside the quota (so
 that a quota cannot stop it) but it is the world's all the same, and one account per world is simpler for the
-governor than a second one for a few dozen KiB (20 KiB reserved, more only while a large collection runs). The
+governor than a second one for a few dozen KiB (28 KiB initially with the default 64-bit runtime settings). The
 releaser is `froglet_world_trim` (`<lib>_memory_trim`).
 
 ## Giving memory back
@@ -213,10 +232,43 @@ million instructions, 0.55 s. It held 13.8 MB before the calls and 18.3 MB at mo
 14.0 MB at most. The garbage does not add up over a long life: 200,000 calls that each leave one cycle of two things
 hold 18.3 MB at most too (4 collections), and 528 bytes at most in a library that keeps nothing (one at each return).
 
-**It never stops the process.** Its root buffer (and a spare), marking stack, garbage list and dying queue are
-reserved when the world opens (1024, 1024, 256, 256 entries of 8 bytes: 20 KiB — `-DFROGLET_GC_RESERVE_ENTRIES`), on
-the system allocator, outside the quota and the injected failures, so neither can reach them. Past the reserve they
-grow; if the system itself refuses:
+### Native collector buffers and warnings
+
+The root buffer, spare root buffer, marking stack, garbage list and dying queue normally start with
+1024, 1024, 1024, 256 and 256 entries. At 8 bytes per entry this is 28 KiB (28,672 bytes). A lower
+collection threshold can reduce the first two buffers. The buffers use the system allocator outside
+the program's quota and injected failures. `collector_bytes` counts this storage separately.
+
+For a C library built with `--gc auto`, the self-hosted compiler can prove that every list
+contains only numbers, booleans, text or null and that the module cannot build a cycle.
+In this case the adapter reserves one queue for [deferred list storage](c-abi.md#memory-additive-still-abi-2).
+It starts with 8 KiB at the default threshold, or 8 bytes per entry up to 1024 entries
+at a lower threshold. The queue is included in `collector_bytes`.
+
+The self-hosted CLI accepts two independent optional settings in `project.pad`. For example:
+
+```text
+project demo {
+    include std
+    gc-warning = off
+    gc-preallocate = on
+}
+```
+
+* `gc-warning` defaults to `on`. `off` hides only the possible cycle collection warning. Analysis still
+  runs. A cached build can show the warning again, and `--gc static` still rejects unsupported programs.
+* `gc-preallocate` defaults to `auto`. For a standalone native clang build with the audited runtime
+  on a non-Windows host, `auto` can start these buffers at zero when the entire ordinary path passes
+  the graph check. They can still grow on demand. A quota (including a device profile that sets one)
+  or allocation failure injection restores the usual reserve at startup. Other builds, including
+  `--gc reference`, retain their usual settings. `on` requests the usual reserve even after a successful check.
+
+Override either setting for one command with `frog run --gc-warning on --gc-preallocate auto` or
+`frog build --native --gc-warning off --gc-preallocate on`. These options change neither the GC threshold
+nor the availability of explicit collection. A bytecode build does not carry them into FletVm. The
+interpreter owns its memory domain; its own objects count towards its memory statistics.
+
+Past the reserve the buffers grow. If the system itself refuses:
 
 - a candidate that does not fit is not remembered (safe: it is only not traced; counted in `candidates_dropped`, and
   its next decrement proposes it again);

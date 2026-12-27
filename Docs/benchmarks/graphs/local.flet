@@ -1,0 +1,26 @@
+// Read the other end of a two-way link immediately after returning it.
+class Vertex {
+    var value: Int = 0;
+    var next: Vertex? = null;
+}
+
+fun pair(x: Int, y: Int): Vertex {
+    var left = Vertex();
+    var right = Vertex();
+    left.value = x;
+    right.value = y;
+    left.next = right;
+    right.next = left;
+    return right;
+}
+
+fun run(n: Int): Int {
+    Int s = 17;
+    Int sum = 0;
+    for (i in 0..n) {
+        s = (s * 48271) % 2147483647;
+        sum += (pair(s, i).next as Vertex).value;
+    }
+    return sum;
+}
+print(run(1000000));

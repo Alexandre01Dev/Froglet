@@ -91,8 +91,9 @@ This command rebuilds `frog-next` without the build cache. Both compilers must p
 assembled compiler sources. The new executable then runs the tests for counted calls, list transfers and refills,
 paired matrix products, record ownership and lifetimes, checked vector additions, integer loops, signed division,
 power-of-two remainders, byte streams and files, reversed byte copies, field borrows, integer scans,
-ranges, packed appends, periodic slice sums, indirect indices, carries, extrema, native module emission
-and the two build caches.
+ranges, packed appends, periodic slice sums, indirect indices, carries, extrema, numeric slot removal,
+periodic exception handlers, local struct calls, enum returns, scalar call checks, bounded remainders,
+UTF-8 encodings, byte lookups, native module emission, replayed function bodies and the two build caches.
 Each suite has a fresh directory under `OUT/release-check.*`. A failed comparison or suite stops the command with a
 nonzero status. The command does not publish artifacts.
 
@@ -109,6 +110,8 @@ the most important conditions and what to test when changing them.
 | Operation | When the compiler can simplify it | What has to stay observable |
 |---|---|---|
 | Repeated integer calls | A pure counted loop from zero to an invariant upper bound, with unit step and no early exit. A sufficiently large input can reuse up to three successful results within one caller. | Arguments still run in order. Short or uncertain cases keep the ordinary body. A failing call never populates the cache. |
+| Local struct calculations | A repeated integer call and its helpers use only local, unboxed integer structs. Every field reference and every call target must be known. | A capture, a shared object, recursion, an allocation or an observable write prevents reuse. |
+| Periodic sums with a catch | The first period uses the original handler. Only constant, cached errors and a single addition or subtraction per path can repeat. | Check every intermediate sum via its minimum and maximum. Keep the original loop for allocation failures, quotas, tracing, rethrows and `finally`. |
 | Integer list copy and reversal | The complete unit-step loop matches, both ranges are valid, elements are packed and no iterator observes the version. Single-element copies use a load and a store. A self-copy can skip the writes at identical offsets. | Keep the final indices and forward copy order. Invalid and negative ranges take the original loop, including writes before an error. |
 | Integer list refill | A list or an alias has an explicit removal operation, the fill value is zero and the size grows within the current capacity. | Zero only the new suffix. Advance the iteration version once per added element. Shrinking, a negative size or growth requiring allocation uses the runtime, including partial growth under a quota. |
 | Nonnegative remainder | Every incoming divisor is a positive power of two, even if the constants differ. With a nonnegative dividend, the low bits give the remainder. | Preserve zero checks and signed arithmetic when the proof is lost. Changing a caller can invalidate the unit containing the remainder. |
@@ -119,6 +122,12 @@ the most important conditions and what to test when changing them.
 | Linear search and indirect reads | For a pure comparison, up to four adjacent values can be read together. Some indirect loops can check bounds at entry. | Stop at the first mismatch. A short list, a negative index or an uncertain bound keeps the original checked path. |
 | Periodic slice sums | Read-only slices repeat with a known positive period. The first period establishes the change and the intermediate extrema. | Skip whole periods only if the shift and all intermediate sums fit. Run the remainder in order. |
 | Carry propagation | A straight-line loop over packed integers splits values by the same power of two. | Check the inputs and signs before committing a step. Resume the checked loop at the first uncertain step. |
+| Removing a numeric SlotMap value | After the runtime verifies the handle, the last dense word can move into the hole without releasing a child. | Update the moved slot, version and free list. Retire a slot at generation 2,147,483,647. `FROG_LONG_TESTS=1` enables the full lifetime test in `SlotLookups.sh`. |
+| Direct calls returning a two-variant enum | Use the variant to recover a payload tag when every return proves it. A module literal can outlive a local binding. | `EnumReturns.sh` checks mixed payloads, propagation, aliases, wrong arguments and failures before construction. |
+| Short scalar calls | Check arguments statically only for exact scalar types. Omit the status check only when the entire function is proven safe. | `ScalarCallStatus.sh` covers indirect calls, range checks, overflow, effects and separate compilation. |
+| Bounded integer arithmetic | Replace division by a positive constant with a comparison when the dividend proves the quotient is zero or one. Omit an overflow or width check only when the incoming bounds prove the sum, product or conversion fits. An immediate addition may use the product's upper bound within the same basic block. | `BoundedRemainders.sh` covers loop updates, multiply-add in both orders, joins, widening, effects, zero divisors, signed inputs and changes across units. |
+| UTF-8 bytes | Encode directly into a byte list when the representation is proven on Apple ARM64. Keep the ordinary allocation under quotas or failure injection. | `Utf8Bytes.sh` checks Latin-1, UTF-16, unpaired surrogates, aliases, joined sites and errors. |
+| Byte lookups | Append runs of checked table results within existing capacity. Resume at the next unhandled element for a rejection or growth. | `ByteLookup.sh` checks aliases, changes to the table, iteration versions, invalid values and partial writes. |
 
 `Ir/PairedProducts.flet` recognizes a matrix-vector product followed by its transpose using the same pure
 coefficient function. Both loop bodies and the coefficient must be visible together. Before writing anything,
@@ -147,19 +156,114 @@ In `frog examples check`, a folder example can import local Froglet modules
 such as `pond/weather.flet` from `main.flet`. Each directory name must be a
 lowercase module identifier. The runner checks each new directory and nested
 file before opening it and rejects links and pipes there. In addition to
-`.flet` sources, a disk example can include `.fletx`, `.moss`, `.css` and
-`.html` files with simple identifier names. For a compile-only example with
+`.flet` sources, a disk example can include `.fletx`, `.moss`, `.css`, `.html`,
+`.dew`, `.csv` and `.toml` files with simple identifier names. `Cargo.toml`
+and `pyproject.toml` are excluded. For a compile-only example with
 `expectExit: 1`, if `main.flet` succeeds, the runner checks `main.fletx`
 when present on a separate Web host. This never launches the page.
+
+Use `frog examples check Site/examples --pages --json` to check all disk examples
+with a companion `main.fletx`, including runnable examples. The `web` rows report
+`compiled` for a successful check or a matching expected page rejection.
+`main.flet` must compile first, even when both files have the same error.
+The check never runs the console program, the page or command examples.
+It ignores runtime output expectations. Check those separately with the default
+VM command. `--pages` and `--tiers` are mutually exclusive. You can also
+name the companion `main.fletx` directly. Page discovery skips Markdown,
+inline manifests, folders without a pair and the inputs of command examples.
+
 Keep the directory unchanged during the check. A nested `project.pad`
 does not grant permissions. Up to 32 module directories and eight directory
 levels are allowed. The usual 16-file and text limits apply to the entire
 example. Inline `coderun-examples/1` file maps still use simple filenames.
 
+A literal `project.pad` can select an existing source directory or direct local
+packages pinned by `frog.lock`. The package names, versions, paths and source
+directories must match the checked files. The runner never installs packages.
+A standalone project may select an edition, platforms, `include std`, restrictions,
+a literal `blackbox` block or `startup = "main.flet"`. A successful VM run with
+`expectCodes` can document compiler warnings. Its `result.warningCodes` lists
+those codes separately from stdout and stderr. Warnings cannot satisfy an
+expected failure. A literal `replace { source = local }` can redirect an
+import when both names refer to top-level `.flet` files already in the
+example. Qualified names, `std`, `main` and missing files are excluded.
+
+An example can also teach a module language. For `languages { say = "word.fgram" }`
+and `include "text.say" as words;` in `main.flet`, put both files next to
+`project.pad`. Use lowercase identifiers for the stem and the extension.
+Only direct path imports in `main.flet` select extra sources. The grammar
+must stand alone: no `extends`, `include`, `runtime`, kernel or operation
+loaded with `from`. The existing CSV and TOML inputs can use
+`languages { csv = "interop.csv"; toml = "interop.toml" }`. The console VM
+uses the compiler's built-in surface without installed language bundles or
+external compiler tools. The debugger retains its own host.
+
+For a single `main.flet` on disk with `run: false` and no `project.pad`,
+the native console checker may read signatures from an installed Python
+standard library, the JDK (`java.*`) and .NET reference assemblies (`System.*`).
+Only dotted identifiers up to 128 characters are eligible. Python virtual
+environments and third-party packages are excluded. This does not start
+another language's runtime, import foreign source files or grant the example
+access to the machine. Missing libraries still produce diagnostics.
+
+Unsupported project metadata stays outside
+the temporary folder. For `expectExit: 1`, the runner can still diagnose invalid
+literal settings and unregistered auto-includes in memory, using the checked
+text for the source excerpt. This does not activate the rejected manifest.
+Manifests with bindings or computed startup are excluded from this extra check.
+No computed settings, permission grants or extensions are
+copied. Project files share the source file count and size limits.
+
+Choose a trusted starting directory. Discovery skips linked subdirectories.
+The runner checks `example.json`, `expected.txt` and `stdin.txt` before
+reading them, including their physical size. Each must be a regular file
+of at most 65,536 UTF-16 code units. An unreadable expectation fails the
+check. Markdown and `coderun-examples.json` documents have a separate
+limit of 4,194,304 units. The path checks and the reads are separate
+operations; do not modify the tree concurrently. Command examples start
+another compiler process and should only be used with trusted projects.
+
 The virtual example gets a fresh empty list from each `std.cli.args()` call.
 `std.cli.eprint` goes to the report's `stderr`, separately from the program
 output matched against `expected.txt`. Neither operation accesses the
 compiler's own command line or terminal.
+
+`std.platform.name()` in the VM returns the compiler's selected platform.
+Use `frog examples check path --target web` to select Web implementations
+of modules, `when platform` branches and `std.platform` constants. The
+console example still runs in the isolated VM with its usual budget and
+host restrictions. This command does not start a browser or provide DOM
+services. It skips command examples. Use `--pages` separately to compile
+companion pages without executing either entry.
+
+The console VM uses the desktop form factor and has no trace recorder.
+Trace annotations still evaluate their arguments, `trace.report` returns
+`false`, and compiler-lowered `trace.measure` bodies execute with the same
+instruction limit and error handling as the surrounding program.
+There is no attached page host: `std.system`, `std.project` and `std.unbound`
+report `available() == false` and their requests raise `FLET3006`.
+An actual DOM operation raises `FLET3301`. Importing a library with unused
+page functions is safe. No request reaches the compiler's host.
+
+An expected compiler report includes the diagnostics in order, source
+locations, underlines, hints and summary. `result.stderr` always shows
+the isolated run. The checker also recognizes two complete transcripts:
+`project` omits the final `frog brief` reminder, as in a project with an
+agent guide; `guided` gives a singular or plural count followed by the
+first available `frog explain` example or the `frog check` suggestion.
+The checker regenerates the entire report from the diagnostics and the
+explanation catalog. A match in either format sets `result.compilerTranscript`.
+It does not change the required exit status, codes or stdout.
+
+Use `frog examples check Site/examples --transcripts site --json` for the
+site's published examples. The default is `--transcripts cli`. The site
+starts each location arrow at column three in isolated and project reports.
+Excerpts and guided reports keep their usual alignment. The checker uses
+only the selected layout and keeps the original stderr in the JSON report.
+`compilerTranscript: "site"` identifies an isolated report whose rendering
+differs. For a companion `main.fletx`, this mode checks module availability
+as in a Web build and uses the `check` summary, without a run command's
+repair footer. It also works with `--pages`. The console is checked first.
 
 An example with `expectExit: 2` can document stdout alone or follow it
 with the uncaught error. A short transcript ends with `CODE: message` and

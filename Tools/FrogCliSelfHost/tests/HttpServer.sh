@@ -33,12 +33,58 @@ check() {
 
 ask() { python3 -I "$here/requests.py" "$@"; }
 
+# The byte-for-byte server transcripts include stderr. Select the same
+# diagnostic policy as the original fixtures; GraphWarnings checks both
+# policies and the default independently, including cached commands.
+server_run=("$frog" run)
+if [ "$write" != write ]; then
+    server_run+=(--gc-warning off)
+fi
+
 cp "$here/messages.flet" "$here/server.flet" "$work/own/"
 printf 'project own {\n    include std\n    capability net\n}\n' > "$work/own/project.pad"
+# A text helper alone must not pull the poll loop and the listening sockets
+# into a release binary. Check the same marker in a real server as a control.
+if [ "$write" != write ] && [ "$(uname -s)" = Darwin ]; then
+    printf 'print(17);\n' > "$work/own/number.flet"
+    printf 'include http;\nprint(escapeHtml("a&b"));\n' > "$work/own/escape.flet"
+    for kind in number escape server; do
+        bin="$work/check-$kind"
+        if ! "$frog" build --native --release --clang "$work/own/$kind.flet" -o "$bin"; then
+            echo "FAIL could not build $kind"
+            failed=1
+            continue
+        fi
+        if ! nm -u "$bin" > "$bin.imports"; then
+            echo "FAIL could not inspect imports of $kind"
+            failed=1
+            continue
+        fi
+        LC_ALL=C grep -aqF 'Serving until Ctrl+C.' "$bin"
+        marker=$?
+        # Apple nm -u can print a bare name or one preceded by whitespace.
+        LC_ALL=C grep -Eq '(^|[[:space:]])_listen$' "$bin.imports"
+        listen=$?
+        absent=1
+        [ "$kind" != server ] || absent=0
+        if [ "$marker" != "$absent" ] || [ "$listen" != "$absent" ]; then
+            echo "FAIL $kind: expected grep status $absent, got marker=$marker _listen=$listen"
+            failed=1
+        fi
+        if [ "$kind" != server ]; then
+            expected=17
+            [ "$kind" = number ] || expected='a&amp;b'
+            if ! actual=$("$bin") || [ "$actual" != "$expected" ]; then
+                echo "FAIL $kind: expected '$expected', got '$actual'"
+                failed=1
+            fi
+        fi
+    done
+fi
 "$frog" run "$work/own/messages.flet" > "$work/messages.txt" 2> "$work/messages.err" || cat "$work/messages.err"
 check messages
 for cases in ANSWERS REFUSED SLOW TERMINAL; do
-    ask $cases "$frog" run "$work/own/server.flet" > "$work/$cases.txt" 2>&1
+    ask $cases "${server_run[@]}" "$work/own/server.flet" > "$work/$cases.txt" 2>&1
     check $cases
 done
 
@@ -79,7 +125,7 @@ for example in std/http/server notes/http/headers notes/http/stop-on-request not
     file="$work/examples/$example/main.flet"
     [ -f "$file" ] || file="$work/examples/$example/server.flet"
     echo "=== $example"
-    ask "$example" "$frog" run --port 0 "$file"
+    ask "$example" "${server_run[@]}" --port 0 "$file"
 done > "$work/examples.txt" 2>&1
 check examples
 

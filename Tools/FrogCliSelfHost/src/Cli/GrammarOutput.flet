@@ -1,5 +1,6 @@
 // Only compiler-produced, single-module examples with an explicit output fence reach this machine.
 import Bytecode.BytecodeModule.{BytecodeModule};
+import Bytecode.FletFunction.{FletFunction, FletParameterInfo};
 import Bytecode.Instruction.{Instruction};
 import Bytecode.OpCode.{OpCode};
 import Ccmel.BytecodeWriter.{writeBytecode};
@@ -11,18 +12,90 @@ import Vm.Runtime.Values.{FletRuntimeError};
 
 const outputLimit: Int = 4096;
 
-// Each instruction can push at most one scalar. No frames, collections, handlers or new strings.
+// Check even unused helpers and dead branches. Repeatedly remove leaves from
+// the call graph: at most eight rounds bound both the work and the call depth.
+fun helperProblem(module: BytecodeModule): String {
+    Int size = module.functions.length;
+    if (size == 0) { return ""; }
+    if (size > 8) { return "FLET5002: example exceeds 8 functions"; }
+    List<List<Int>> calls = [];
+    List<Bool> closed = [];
+    Int locals = 0;
+    for (function in module.functions) {
+        if (function.captures.length != 0 || function.capturedLocals.length != 0) {
+            return "captured variables are not allowed in documentation examples";
+        }
+        locals += function.localCount;
+        if (locals > 16) { return "FLET5002: example exceeds 16 local slots"; }
+        for (parameter in function.parameters) {
+            if (parameter.isReference || !["Int", "Bool", "String"].contains(parameter.typeName ?? "")) {
+                return "example functions require Int, Bool or String value parameters";
+            }
+        }
+        if (!["Void", "Int", "Bool", "String"].contains(function.returnTypeName ?? "Void")) {
+            return "example functions require a scalar or Void return type";
+        }
+        List<Int> targets = [];
+        calls.add(targets);
+        closed.add(false);
+    }
+    List<Instruction> code = module.instructions;
+    var caller = -1;
+    var start = 0;
+    var end = module.functions[0].entryPoint;
+    for (i in 0..code.length) {
+        if (i == end) {
+            caller += 1;
+            start = end;
+            end = if (caller + 1 == size) code.length else module.functions[caller + 1].entryPoint;
+            if (end <= start || end > code.length) { return "invalid example function boundary"; }
+        }
+        Instruction item = code[i];
+        OpCode op = item.opCode;
+        if (op == OpCode.CallFlet) {
+            Int target = item.operand;
+            if (target < 0 || target >= size || module.functions[target].parameterCount() != item.operand2) {
+                return "invalid example function call";
+            }
+            if (caller >= 0) { calls[caller].add(target); }
+        } else if (op == OpCode.Jump || op == OpCode.JumpIfFalse) {
+            if (item.operand < start || item.operand >= end) { return "jump outside the example function"; }
+        } else if (op == OpCode.LoadLocal || op == OpCode.StoreLocal) {
+            if (caller < 0 || item.operand < 0 || item.operand >= module.functions[caller].localCount) {
+                return "invalid example local";
+            }
+        }
+    }
+    if (caller + 1 != size) { return "missing example function body"; }
+    for (pass in 0..size) {
+        var changed = false;
+        for (i in 0..size) {
+            if (closed[i]) { continue; }
+            var ready = true;
+            for (target in calls[i]) {
+                if (!closed[target]) { ready = false; break; }
+            }
+            if (ready) { closed[i] = true; changed = true; }
+        }
+        if (!changed) { break; }
+    }
+    return if (closed.contains(false)) "recursive calls are not allowed in documentation examples" else "";
+}
+
+// Each instruction can push at most one scalar. No collections, handlers or new strings.
 // Add also concatenates strings, so a loaded string in a program with Add must go straight to print.
 fun codeProblem(module: BytecodeModule, surface: FletHost): String {
     // The compiler registers the built-in Result enum even for an empty program.
-    if (module.sources.length != 1 || module.functions.length != 0 || module.eventHandlers.length != 0 ||
+    if (module.sources.length != 1 || module.eventHandlers.length != 0 ||
             module.externs.length != 0 || module.foreignUnits.length != 0 || module.classes.length != 0 ||
             module.records.length != 0 || module.enums.length > 1) {
-        return "only self-contained top-level statements can run in documentation examples";
+        return "only self-contained programs can run in documentation examples";
     }
     if (module.instructions.length > 256 || module.constants.length > 64 || module.globalNames.length > 16) {
         return "FLET5002: example exceeds 256 instructions, 64 constants or 16 variables";
     }
+    String helpers = helperProblem(module);
+    if (helpers != "") { return helpers; }
     var characters = 0;
     for (value in module.constants) {
         if (value.kind == FletValueKind.String) { characters += value.stringValue.length; }
@@ -57,6 +130,8 @@ fun codeProblem(module: BytecodeModule, surface: FletHost): String {
             if (item.operand < 0 || item.operand >= code.length) { return "jump outside the example"; }
             continue;
         }
+        if (module.functions.length > 0 && (op == OpCode.LoadLocal || op == OpCode.StoreLocal ||
+                op == OpCode.CallFlet || op == OpCode.Return)) { continue; }
         if (op == OpCode.Halt || op == OpCode.Pop || op == OpCode.Duplicate || op == OpCode.CopyValue || op == OpCode.LoadGlobal ||
                 op == OpCode.StoreGlobal || op == OpCode.Add || op == OpCode.Subtract || op == OpCode.Multiply ||
                 op == OpCode.Divide || op == OpCode.Remainder || op == OpCode.Negate || op == OpCode.Not ||

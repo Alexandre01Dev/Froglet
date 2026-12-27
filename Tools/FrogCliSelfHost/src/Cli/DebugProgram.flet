@@ -10,7 +10,10 @@ import Diagnostics.Diagnostic.{Diagnostic};
 import Ccmel.BytecodeWriter.{writeBytecode};
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletExternFunction.{FletExternFunction};
-import Cli.AnalysisSession.{defaultHost, targetWeb};
+import Cli.AnalysisSession.{defaultHost, machinePlatform, targetWeb};
+import Cli.ForeignTools.{javaHome};
+import Cli.ForeignCSharp.{dotnetReferences};
+import Dew.DewSlangFile.{DewSlangTools};
 import Cli.DefaultHostSurface.{defaultHostSurfaceText};
 import Cli.SlangTools.{SlangTools};
 import Cli.Diagnostics.{hintedDiagnostics};
@@ -68,42 +71,23 @@ export fun findDebugTarget(program: String, folder: String?): DebugTarget {
 
 /// The compiled program, or its errors.
 export class DebugBuild {
+    var platform: String = "";
     var bytes: List<UInt8>? = null;
     var errorCount: Int = 0;
     var errors: String = "";
     // Keep spans and proposed edits for examples. The debugger still gets its compact text.
     var diagnostics: List<Diagnostic> = [];
+    var warningCodes: List<String> = [];
 }
 
-export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false, checkPage: Bool = false): DebugBuild {
+export fun debugDiagnostics(diagnostics: List<Diagnostic>): DebugBuild {
     DebugBuild build = DebugBuild();
-    FileText? read = readAllText(entryPath);
-    if (read == null) {
-        build.errorCount = 1;
-        build.errors = "error: cannot read '" + entryPath + "'.\n";
-        return build;
-    }
-    // The program is compiled as `frog run` compiles it: the debugged machine runs what the bytecode backend refuses
-    // (FletVirtualMachine.asNative).
-    setBytecodeBackend(false);
-    // Never change the shared console host's platform or expose project
-    // language extensions and external tools to a page checked in isolation.
-    FletHost host = if (checkPage) FletHost.parse(defaultHostSurfaceText()) else defaultHost();
-    if (checkPage) {
-        targetWeb(host, false);
-        host.isForPage = true;
-        host.takesExtern = false;
-        host.mossProvider = true;
-        host.cssProvider = true;
-        host.htmlProvider = true;
-    } else {
-        host.isForPage = false;
-        host.slang = SlangTools();
-    }
-    CompiledSource compiled = compileSource(SourceText.fromCodes(read.text, read.codes, entryPath), host);
     List<String> lines = [];
-    for (diagnostic in hintedDiagnostics(compiled.diagnostics)) {
+    for (diagnostic in hintedDiagnostics(diagnostics)) {
         if (!str(diagnostic.severity).endsWith("Error")) {
+            if (str(diagnostic.severity).endsWith("Warning") && !build.warningCodes.contains(diagnostic.code)) {
+                build.warningCodes.add(diagnostic.code);
+            }
             continue;
         }
         build.errorCount += 1;
@@ -111,11 +95,65 @@ export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false, check
         TextPosition position = diagnostic.position;
         lines.add(diagnostic.filePath + ":" + str(position.line) + ":" + str(position.column) + ": error " + diagnostic.code + ": " + diagnostic.message + "\n");
         String? help = diagnostic.help;
-        if (help != null) {
-            lines.add("  = help: " + help + "\n");
-        }
+        if (help != null) { lines.add("  = help: " + help + "\n"); }
     }
     build.errors = lines.join("");
+    return build;
+}
+
+// A separate console host for examples: no registry, foreign tools or
+// compiler callbacks from the user's session. Parse the large surface once.
+FletHost? consoleExamples = null;
+FletHost? signatureExamples = null;
+
+fun exampleConsole(signatures: Bool): FletHost {
+    FletHost? known = if (signatures) signatureExamples else consoleExamples;
+    if (known != null) { return known; }
+    FletHost host = FletHost.parse(defaultHostSurfaceText());
+    host.platform = machinePlatform();
+    host.mossProvider = true;
+    host.cssProvider = true;
+    host.htmlProvider = true;
+    host.slang = DewSlangTools();
+    if (signatures) {
+        host.standardSignatures = true;
+        host.findJava = javaHome;
+        host.findDotnet = dotnetReferences;
+        signatureExamples = host;
+    } else {
+        consoleExamples = host;
+    }
+    return host;
+}
+
+export fun buildForDebugging(entryPath: String, onlyCompile: Bool = false, checkPage: Bool = false, webBuild: Bool = false, example: Bool = false, signatures: Bool = false): DebugBuild {
+    FileText? read = readAllText(entryPath);
+    if (read == null) {
+        DebugBuild missing = DebugBuild();
+        missing.errorCount = 1;
+        missing.errors = "error: cannot read '" + entryPath + "'.\n";
+        return missing;
+    }
+    // The program is compiled as `frog run` compiles it: the debugged machine runs what the bytecode backend refuses
+    // (FletVirtualMachine.asNative).
+    setBytecodeBackend(false);
+    // Never change the shared console host's platform or expose project
+    // language extensions and external tools to a page checked in isolation.
+    FletHost host = if (checkPage || webBuild) FletHost.parse(defaultHostSurfaceText()) else if (example) exampleConsole(onlyCompile && signatures) else defaultHost();
+    if (checkPage || webBuild) {
+        targetWeb(host, webBuild);
+        host.isForPage = true;
+        host.takesExtern = false;
+        host.mossProvider = true;
+        host.cssProvider = true;
+        host.htmlProvider = true;
+    } else if (!example) {
+        host.isForPage = false;
+        host.slang = SlangTools();
+    }
+    CompiledSource compiled = compileSource(SourceText.fromCodes(read.text, read.codes, entryPath), host);
+    DebugBuild build = debugDiagnostics(compiled.diagnostics);
+    build.platform = host.platform;
     BytecodeModule? module = compiled.module;
     if (build.errorCount != 0) { return build; }
     if (module == null) {

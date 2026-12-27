@@ -1,0 +1,29 @@
+using interop.rust;
+
+import callbacks.{remember, previous, split, late, borrowed, boxed, by_ref, cloned, both, mixed, together, on_other_thread, never, clear, broken_view, broken_rows}
+
+fun plus(n: Int): Int { return n + 40; }
+fun twice(n: Int): Int { return n * 2; }
+
+export fun repeatType(): Int {
+    return both(plus, twice) + both(plus, plus) + mixed(plus, twice) + together(plus, twice);
+}
+
+export fun registerPair(i: Int): Int {
+    remember(fun(n: Int): Int => i + n);
+    remember(fun(n: Int): Int => i - n);
+    return previous(i * 2) - previous(i * 2 + 1);
+}
+export fun old(i: Int): Int { return previous(i); }
+export fun discard() { clear(); }
+export fun reject(i: Int): Int {
+    return never(fun(n: Int): Int => i + n, i);
+}
+export fun incomplete(rows: Bool): Int {
+    if (rows) { return broken_rows("several records").length; }
+    return broken_view("one record").text.length;
+}
+export fun exercise(): Int {
+    on_other_thread(plus);
+    return split(plus) + late(plus) + borrowed(plus) + boxed(plus) + by_ref(plus) + cloned(plus);
+}

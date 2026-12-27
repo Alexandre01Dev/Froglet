@@ -42,6 +42,8 @@ export class RustType {
     /// It has to live as long as the program may, `'static`; it is copied, `F: Fn() + Copy`.
     var isKept: Bool = false;
     var isCopied: Bool = false;
+    /// Two uses of the same Fn type parameter must have the same closure type.
+    var parameterName: String = "";
     var written: String = "";
 
     init(kind: RustKind, name: String = "") {
@@ -503,6 +505,7 @@ class RustParser {
     var bounds: Map<String, RustType> = {};
     /// Those that have `'static` before a `where` says that they are functions.
     var keptNames: List<String> = [];
+    var copiedNames: List<String> = [];
     /// macos, linux or windows; aarch64 or x86_64.
     var system: String;
     var processor: String;
@@ -947,6 +950,7 @@ class RustParser {
                 String name = this.token().text;
                 this.skipOne();
                 this.boundIsKept = false;
+                this.boundIsCopied = false;
                 RustType? bound = if (this.accepts(":")) this.readBound() else null;
                 if (!constant && bound != null) {
                     this.bounds[name] = bound;
@@ -954,6 +958,9 @@ class RustParser {
                     isGeneric = true;
                     if (this.boundIsKept) {
                         this.keptNames.add(name);
+                    }
+                    if (this.boundIsCopied) {
+                        this.copiedNames.add(name);
                     }
                 }
                 while (!this.atEnd() && !this.sees(",") && !this.sees(">")) {
@@ -1023,9 +1030,14 @@ class RustParser {
                 if (bound != null) {
                     // `<F: 'static> ... where F: Fn()`.
                     bound.isKept = bound.isKept || (this.keptNames.contains(name) && bound.kind == RustKind.Function);
+                    bound.isCopied = bound.isCopied || (this.copiedNames.contains(name) && bound.kind == RustKind.Function);
                     this.bounds[name] = bound;
                 } else if (before != null && before.kind == RustKind.Function) {
                     this.keepBound(before);
+                } else {
+                    // `where F: Copy + 'static, F: Fn()`.
+                    if (this.boundIsKept) { this.keptNames.add(name); }
+                    if (this.boundIsCopied) { this.copiedNames.add(name); }
                 }
             } else {
                 this.readType();
@@ -1052,6 +1064,7 @@ class RustParser {
         Map<String, RustType> none = {};
         this.bounds = none;
         this.keptNames = List<String>();
+        this.copiedNames = List<String>();
         List<String> named = [];
         if (this.sees("<")) {
             // The names, to see after the `where` which of them are functions.
@@ -1125,6 +1138,7 @@ class RustParser {
         RustType? stands = if (type.kind == RustKind.Path && type.parts.length == 0) this.bounds.get(type.name) else null;
         if (stands != null) {
             stands.form = if (stands.form == "") "impl" else stands.form;
+            if (stands.kind == RustKind.Function) { stands.parameterName = type.name; }
         }
         RustType made = stands ?? type;
         if (depth < 4 && made.kind != RustKind.Function) {

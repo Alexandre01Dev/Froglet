@@ -1,0 +1,48 @@
+// Two roots survive a batch of mutations. They may alias. Read through
+// both roots after releasing the original roots and cutting one edge.
+class Node {
+    var value: Int = 0;
+    var next: Node? = null;
+}
+
+fun seedValue(x: Int): Int {
+    var a = Node();
+    var b = Node();
+    a.value = x;
+    a.next = b;
+    b.next = a;
+    return (b.next as Node).value;
+}
+
+fun run(batches: Int): Int {
+    List<Node?> roots = [];
+    for (i in 0..64) { roots.add(null); }
+    Int sum = 0;
+    Int s = 17;
+    for (batch in 0..batches) {
+        s = (s * 48271) % 2147483647;
+        var step = 2 * (s % 32) + 1;
+        for (i in 0..64) {
+            var n = Node();
+            n.value = seedValue(s + i);
+            roots[i] = n;
+        }
+        for (i in 0..64) {
+            var a = roots[i] as Node;
+            a.next = roots[(i + step) % 64];
+        }
+        for (j in 0..16) {
+            s = (s * 48271) % 2147483647;
+            var a = roots[s % 64] as Node;
+            a.next = roots[(s / 64) % 64];
+        }
+        var x = roots[(s / 4096) % 64] as Node;
+        var y = roots[(s / 262144) % 64] as Node;
+        for (i in 0..64) { roots[i] = null; }
+        sum += (x.next as Node).value;
+        x.next = x;
+        sum += ((y.next as Node).next as Node).value;
+    }
+    return sum;
+}
+print(run(16384));

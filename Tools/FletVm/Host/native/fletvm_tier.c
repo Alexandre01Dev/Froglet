@@ -20,6 +20,10 @@
  * with a request unanswered, the request starts the one-shot command it was given, and later requests are refused
  * (0) once it has gone twice, so that FletVm starts its builds itself as before.
  */
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+/* F_SETNOSIGPIPE is a Darwin extension. */
+#define _DARWIN_C_SOURCE
+#endif
 #if !defined(_WIN32) && !defined(_XOPEN_SOURCE)
 /* POSIX and XSI under -std=c11: kill, clock_gettime, setpriority. */
 #define _XOPEN_SOURCE 700
@@ -334,28 +338,36 @@ static int serve_write(const char *text) {
     }
     return 1;
 #else
+#if defined(__APPLE__)
+    /* Darwin has no sigtimedwait. Suppress SIGPIPE only for this writer;
+     * leave the embedding application's signal disposition alone. */
+    if (fcntl(serve_input, F_SETNOSIGPIPE, 1) < 0)
+        return 0;
+#else
     sigset_t pipe_signal, previous;
     sigemptyset(&pipe_signal);
     sigaddset(&pipe_signal, SIGPIPE);
     pthread_sigmask(SIG_BLOCK, &pipe_signal, &previous);
-    int ok = 1, failure = 0;
+#endif
+    int ok = 1;
     while (done < length) {
         ssize_t wrote = write(serve_input, text + done, length - done);
         if (wrote < 0 && errno == EINTR)
             continue;
         if (wrote <= 0) {
             ok = 0;
-            failure = errno;
             break;
         }
         done += (size_t)wrote;
     }
-    if (!ok && failure == EPIPE && !sigismember(&previous, SIGPIPE)) {
+#if !defined(__APPLE__)
+    if (!ok && errno == EPIPE && !sigismember(&previous, SIGPIPE)) {
         struct timespec none = {0, 0};
         while (sigtimedwait(&pipe_signal, NULL, &none) < 0 && errno == EINTR) {
         }
     }
     pthread_sigmask(SIG_SETMASK, &previous, NULL);
+#endif
     return ok;
 #endif
 }

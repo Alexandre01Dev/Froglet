@@ -41,7 +41,8 @@ import Foreign.ForeignModel.{foreignReader, isPlainName, ForeignLanguage, Foreig
 import Foreign.ForeignModuleText.{ForeignText};
 import Foreign.ForeignUnit.{ForeignUnit, ForeignLibrary, ForeignUnitSource};
 import Foreign.ForeignNames.{leftOutReason, foreignNameHint, offeredNames};
-import Diagnostics.FixTable.{Tok, tokenize, solid};
+import Diagnostics.FixTable.{Tok, tokenize, solid, splitOn};
+import Foreign.PythonPlan.{loadPythonModule, loadPythonBridge};
 import Foreign.ForeignFiles.{ownRustFile, foreignFilesFor, loadForeignUnit, loadForeignNamed, isForeignBridge, loadForeignBridge, foreignHeader, foreignLibraryOf, missingHeader};
 import Foreign.CPreprocessor.{CPlatform};
 import Foreign.JavaPath.{JavaPath, JavaArchives, missingJavaClass};
@@ -1358,7 +1359,7 @@ export class SourceModuleGraphBuilder {
         builder.releaseUnits = releaseUnits;
         builder.validationEntryTree = validationEntryTree;
         builder.isEntryWritten = isEntryWritten;
-        builder.validateAutoIncludes();
+        SourceModuleGraphBuilder.validateAutoIncludes(host, projectSettings.autoIncludes, builder.diagnostics);
         builder.validateFeatureAuthorizations();
         if (builder.diagnostics.count() > 0) {
             return SourceModuleGraphResult(null, builder.diagnostics.toArray());
@@ -1656,11 +1657,25 @@ export class SourceModuleGraphBuilder {
         return false;
     }
 
+    // Keep every sibling import subject to the same check: a type reader
+    // may inspect all the requested names when resolving just one of them.
+    fun acceptsForeignName(module: SourceModule, language: String, name: String): Bool {
+        if (this.host.foreignProvider) { return true; }
+        if (!this.host.standardSignatures || !module.isEntry || name == "" || name.length > 128 ||
+                foreignLanguageOf(name) != null) { return false; }
+        if (language != foreignPython && !(language == foreignJava && name.startsWith("java.")) &&
+                !(language == foreignCSharp && name.startsWith("System."))) { return false; }
+        for (part in splitOn(name, ".")) {
+            if (!isPlainName(part)) { return false; }
+        }
+        return true;
+    }
+
     fun resolveForeignImport(module: SourceModule, foreign: ForeignImportDeclarationSyntax, importedNames: Set<String>) {
         ForeignLanguage language = foreignLanguageNamed(foreign.language.text) as ForeignLanguage;
         String written = foreign.moduleName();
         TextSpan place = foreign.moduleLiteral.span();
-        if (!this.host.foreignProvider) {
+        if (!this.acceptsForeignName(module, language.name, written)) {
             this.report("FLET1872", "This frog embeds no ${language.shown} runtime: build this program with a frog that does.", module, foreign.span());
             return;
         }
@@ -1798,8 +1813,10 @@ export class SourceModuleGraphBuilder {
             ForeignUnit? java = this.unitBeside(foreignJava, name, others, this.unitsOf(foreignJava), fun(): ForeignUnit? => loadJavaClass(this.javaClasses(), name, others, this.unitsOf(foreignJava)));
             if (java == null) {
                 String own = name.replace(".", "/") + ".java";
-                if (fileExists(combine(getDirectoryName(module.syntaxTree.text.filePath) ?? "", own)) || fileExists(combine(this.sourceRoot ?? "", own))) {
+                if (this.host.foreignProvider && (fileExists(combine(getDirectoryName(module.syntaxTree.text.filePath) ?? "", own)) || fileExists(combine(this.sourceRoot ?? "", own)))) {
                     this.report("FLET1302", "'${name}' is a file of this project, which a plain import names: import ${name}.{${simpleJavaName(name.replace(".", "/"))}}.", module, place);
+                } else if (!this.host.foreignProvider && this.javaClasses().home != "") {
+                    this.report("FLET1302", "The JDK has no public class '${name}'.", module, place);
                 } else if (!this.javaClasses().lacksJars) {
                     ForeignProblem problem = missingJavaClass(this.javaClasses(), name);
                     this.report(problem.code, problem.message, module, place);
@@ -1843,7 +1860,8 @@ export class SourceModuleGraphBuilder {
                 return null;
             }
         } else {
-            unit = if (kept == null) loadForeignNamed(language.name, name, folder) else kept.foreignUnitNamed(language.name, name, folder);
+            unit = if (!this.host.foreignProvider && language.name == foreignPython) loadPythonModule(name, "", true)
+                else if (kept == null) loadForeignNamed(language.name, name, folder) else kept.foreignUnitNamed(language.name, name, folder);
         }
         this.notePackages(unit);
         if (unit == null) {
@@ -1862,7 +1880,7 @@ export class SourceModuleGraphBuilder {
         }
         List<String> jars = [];
         List<String> needs = [];
-        Bool hasAll = this.addMavenJars(jars, needs);
+        Bool hasAll = !this.host.foreignProvider || this.addMavenJars(jars, needs);
         // Java 8 is the oldest that a program calls.
         Int release = if (this.host.javaRelease > 0 && this.host.javaRelease < 8) 8 else this.host.javaRelease;
         if (release > 0) {
@@ -1933,7 +1951,8 @@ export class SourceModuleGraphBuilder {
         List<String> names = [];
         for (statement in module.syntaxTree.root.statements) {
             if (statement is ForeignImportDeclarationSyntax foreign) {
-                if (foreign.language.text == foreignJava && foreignLanguageOf(foreign.moduleName()) == null) {
+                if (foreign.language.text == foreignJava && foreignLanguageOf(foreign.moduleName()) == null &&
+                        this.acceptsForeignName(module, foreignJava, foreign.moduleName())) {
                     names.add(foreign.moduleName());
                 }
             }
@@ -1977,7 +1996,8 @@ export class SourceModuleGraphBuilder {
         for (statement in module.syntaxTree.root.statements) {
             if (statement is ForeignImportDeclarationSyntax foreign) {
                 String name = foreign.moduleName();
-                if (foreign.language.text == foreignCSharp && foreignLanguageOf(name) == null && !names.contains(name)) {
+                if (foreign.language.text == foreignCSharp && foreignLanguageOf(name) == null && !names.contains(name) &&
+                        this.acceptsForeignName(module, foreignCSharp, name)) {
                     names.add(name);
                 }
             }
@@ -1995,11 +2015,19 @@ export class SourceModuleGraphBuilder {
         return units;
     }
 
+    // The generated declarations of a Python module refer to PyObject. Only
+    // those declarations can request the embedded bridge in signature mode.
+    fun providesBridge(module: SourceModule, name: String): Bool {
+        if (this.host.foreignProvider) { return isForeignBridge(name); }
+        ForeignUnit? unit = module.foreign;
+        return this.host.standardSignatures && unit != null && unit.language() == foreignPython && name == "froglet.python";
+    }
+
     /// `include froglet.python;`: what a language offers to every program, beside its files.
     fun loadBridge(module: SourceModule, name: String, span: TextSpan): SourceModule? {
         String key = "<${name}>";
         SourceModule? existing = this.modulesByPath.get(key);
-        ForeignUnit? unit = if (existing == null) loadForeignBridge(name) else null;
+        ForeignUnit? unit = if (existing != null) null else if (this.host.foreignProvider) loadForeignBridge(name) else loadPythonBridge(true);
         return if (unit == null) existing else this.bindForeignUnit(unit, key, key, module, span, name, null);
     }
 
@@ -2031,7 +2059,7 @@ export class SourceModuleGraphBuilder {
         }
         String moduleName = SourceModuleGraphBuilder.join(".", moduleSegments);
         SourceModule? target = null;
-        if (this.host.foreignProvider && isForeignBridge(moduleName)) {
+        if (this.providesBridge(module, moduleName)) {
             target = this.loadBridge(module, moduleName, importValue.span());
         } else if (this.mayBeGeneratedModule(moduleName)) {
             target = this.loadGeneratedModule(module, moduleName, importValue.span());
@@ -2305,7 +2333,7 @@ export class SourceModuleGraphBuilder {
         }
 
         SourceModule? target = null;
-        if (this.host.foreignProvider && isForeignBridge(moduleName)) {
+        if (this.providesBridge(module, moduleName)) {
             target = this.loadBridge(module, moduleName, includeValue.span());
         } else if (this.mayBeGeneratedModule(moduleName)) {
             target = this.loadGeneratedModule(module, moduleName, includeValue.span());
@@ -3896,13 +3924,13 @@ export class SourceModuleGraphBuilder {
         }
     }
 
-    fun validateAutoIncludes() {
-        for (autoInclude in this.projectSettings.autoIncludes) {
-            if (this.host.tryGetModuleInfo(autoInclude.moduleName) != null) {
+    static fun validateAutoIncludes(host: FletHost, includes: List<FletAutoInclude>, diagnostics: DiagnosticBag) {
+        for (autoInclude in includes) {
+            if (host.tryGetModuleInfo(autoInclude.moduleName) != null) {
                 continue;
             }
 
-            this.diagnostics.report("FLET1504", "Auto-included native module '${autoInclude.moduleName}' is not registered by the host.", autoInclude.source, autoInclude.span);
+            diagnostics.report("FLET1504", "Auto-included native module '${autoInclude.moduleName}' is not registered by the host.", autoInclude.source, autoInclude.span);
         }
     }
 
@@ -4547,7 +4575,7 @@ export class SourceModuleGraphBuilder {
 
     /// A problem of a foreign file, at its place there, or at the import when it has none.
     fun reportForeign(problem: ForeignProblem, importer: SourceModule, place: TextSpan) {
-        ForeignPlace? at = problem.place;
+        ForeignPlace? at = if (this.host.foreignProvider) problem.place else null;
         FileText? text = if (at == null) null else readAllText(at.file);
         if (at == null || text == null) {
             this.report(problem.code, problem.message, importer, place);

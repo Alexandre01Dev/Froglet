@@ -1,23 +1,27 @@
-// `frog examples check [path…] [--tiers vm,il,native] [--json] [--output report.json]`: every runnable example under the paths,
+// `frog examples check [path…] [--pages | --tiers vm,il,native] [--json] [--output report.json]`: every runnable example under the paths,
 // run and compared with what it must give (Tools/FrogCli/Cli.Examples.cs, Froglet.CodeRun). An example on the tier vm runs on
 // the bytecode machine frog debug has, in this process, with its instruction budget and no file, process nor variable of the
 // system. This frog has no IL tier, and the C# frog checks none on native: those are reported as skipped.
 import Cli.CliArgs.{CliArguments};
 import Cli.AgentFiles.{briefHint};
 import Cli.CompileFailure.{compilationFailureLines};
-import Cli.DebugProgram.{DebugBuild, buildForDebugging};
+import Cli.DebugProgram.{DebugBuild, buildForDebugging, debugDiagnostics};
 import Cli.Diagnostics.{humanDiagnostics, pathFromHere};
+import Cli.ExampleJson.{ExampleJson};
+import Cli.ExampleLanguages.{isDevice};
+import Cli.ExampleProject.{exampleProject, ExampleProjectCheck};
+import Cli.ExplainCatalog.{CodeExplanation, codeExplanations};
 import Text.SourceText.{SourceText};
 import Text.TextSpan.{TextSpan};
 import Cli.Json.{JsonValue, parseJson};
-import Cli.JsonTree.{jsonText, jsonNumber, jsonBool, jsonList, jsonObject, putJson, jsonIndented};
+import Cli.JsonTree.{jsonText, jsonTexts, jsonNumber, jsonBool, jsonList, jsonObject, putJson, jsonIndented};
 import Cli.NativeToolchain.{frogFolder, isWindowsHost, powershellPath};
 import Cli.PatternMatch.{matchesPattern};
 import Cli.LspAnalysis.{millisSince};
 import Cli.Said.{elapsedText, sayFailure, sayUsage, sayDone, sayWarning, counted, displayPath, variableOrNull};
 import Diagnostics.Diagnostic.{Diagnostic};
 import Host.Files.{readTextAlone, writeAllText, createFolder, listDir, checkedChild};
-import Host.FileSystem.{combine, combineAll, currentDirectory, fileExists, getDirectoryName, getFileName, getFullPath, isDirectory};
+import Host.FileSystem.{combine, combineAll, currentDirectory, fileExists, getDirectoryName, getExtension, getFileName, getFullPath, isDirectory};
 import Host.Numbers.{tryParseInt};
 import Hosting.FletPlatforms.{platformNames};
 import ProjectSystem.FletCapabilities.{FletCapabilities};
@@ -30,12 +34,16 @@ import Cli.Tools.{runTool, toolOutput};
 include std.cli as cli;
 
 class RunExample {
+    var siteTranscripts: Bool = false;
+    var webTarget: Bool = false;
     var id: String = "";
     var origin: String = "";
     var problem: String = "";
     var names: List<String> = [];
     var moduleFolders: Int = 0;
     var onDisk: Bool = false;
+    var hasProject: Bool = false;
+    var inventory: List<String> = [];
     var texts: List<String> = [];
     var stdin: String? = null;
     var capabilities: List<String> = [];
@@ -91,35 +99,85 @@ class ExampleOutput : FletTextOutput {
 
 /// The standard library alone: a function of the system is unknown to an example, which declares none.
 class ExampleHost : IFletHostModule {
+    var platform: String;
     var standard: StandardFletModule;
     var errors: ExampleOutput;
+    var json: ExampleJson;
 
-    init(output: ExampleOutput) {
+    init(output: ExampleOutput, platform: String) {
+        this.platform = platform;
         this.errors = ExampleOutput();
         this.standard = StandardFletModule();
         this.standard.output = output;
+        this.json = ExampleJson();
     }
 
     fun resolveFunction(qualifiedName: String): Int {
         if (qualifiedName == "std.cli.args") { return 10001; }
         if (qualifiedName == "std.cli.eprint") { return 10002; }
-        return this.standard.resolveFunction(qualifiedName);
+        if (qualifiedName == "nativeplatform.name") { return 10003; }
+        if (qualifiedName == "nativeplatform.form") { return 10004; }
+        // The VM has no recorder. The compiler emits the body of measure
+        // between begin and end, so the body keeps its budget and handlers.
+        // Do not claim a direct measure callback on targets without that lowering.
+        if (qualifiedName == "std.trace.report") { return 10005; }
+        if (qualifiedName == "std.trace.mark" || qualifiedName == "std.trace.frame" ||
+                qualifiedName == "std.trace.plot" || qualifiedName == "std.trace.__measureBegin" ||
+                qualifiedName == "std.trace.__measureEnd") { return 10006; }
+        // A console can load a module with page-only branches. Fail at the
+        // actual operation, as the standalone runtime does without a host.
+        if (qualifiedName.startsWith("std.dom.")) { return 10007; }
+        if (qualifiedName == "nativesystem.available" || qualifiedName == "nativeproject.available" ||
+                qualifiedName == "nativeunbound.available") { return 10008; }
+        if (qualifiedName == "nativesystem.ask") { return 10009; }
+        if (qualifiedName == "nativeproject.ask") { return 10010; }
+        if (qualifiedName == "nativeunbound.ask") { return 10011; }
+        Int id = this.json.resolveFunction(qualifiedName);
+        return if (id >= 0) id else this.standard.resolveFunction(qualifiedName);
     }
     fun callFunction(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
         // A page has no command line. Never expose the compiler's own arguments.
         if (id == 10001) { return vm.newList(List<Any?>()); }
+        // The compiler already selected this platform. Do not query the
+        // environment or expose the other native functions to the VM.
+        if (id == 10003) { return this.platform; }
+        // A console VM has no touchscreen or browser media queries.
+        if (id == 10004) { return "desktop"; }
+        if (id == 10005) { return false; }
+        if (id == 10006) { return null; }
+        if (id == 10007) {
+            return vm.fail("FLET3301", "std.dom needs a page: build the logic with frog build --lib (a page host) or frog build --target web.");
+        }
+        if (id == 10008) { return false; }
+        if (id >= 10009 && id <= 10011) {
+            String name = if (id == 10009) "system" else if (id == 10010) "project" else "unbound";
+            return vm.fail("FLET3006", "std.${name}: this library is attached to no page host.");
+        }
         if (id == 10002) {
             String text = vm.toDisplayString(arguments[0]);
             if (vm.abortError == null) { this.errors.write(text + "\n"); }
             return null;
         }
+        if (this.json.owns(id)) { return this.json.call(vm, id, arguments, false); }
         return this.standard.callFunction(vm, id, arguments);
     }
-    fun resolveMember(typeName: String, name: String, isProperty: Bool): Int { return this.standard.resolveMember(typeName, name, isProperty); }
-    fun memberMinimumArguments(id: Int): Int { return this.standard.memberMinimumArguments(id); }
-    fun memberMaximumArguments(id: Int): Int { return this.standard.memberMaximumArguments(id); }
-    fun memberQualifiedName(id: Int): String { return this.standard.memberQualifiedName(id); }
-    fun callMember(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? { return this.standard.callMember(vm, id, arguments); }
+    fun resolveMember(typeName: String, name: String, isProperty: Bool): Int {
+        if (typeName == "Json") { return this.json.resolveMember(name, isProperty); }
+        return this.standard.resolveMember(typeName, name, isProperty);
+    }
+    fun memberMinimumArguments(id: Int): Int {
+        return if (this.json.owns(id)) this.json.arity(id) else this.standard.memberMinimumArguments(id);
+    }
+    fun memberMaximumArguments(id: Int): Int {
+        return if (this.json.owns(id)) this.json.arity(id) else this.standard.memberMaximumArguments(id);
+    }
+    fun memberQualifiedName(id: Int): String {
+        return if (this.json.owns(id)) this.json.memberQualifiedName(id) else this.standard.memberQualifiedName(id);
+    }
+    fun callMember(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        if (this.json.owns(id)) { return this.json.call(vm, id, arguments, true); }
+        return this.standard.callMember(vm, id, arguments);
+    }
 }
 
 fun unixText(path: String): String? {
@@ -144,22 +202,27 @@ fun shownWord(text: String): String {
     return clean;
 }
 
-fun isDevice(stem: String): Bool { return matchesPattern("con|prn|aux|nul|(com|lpt)[0-9]", stem); }
-
 fun moduleFolder(name: String): Bool {
     return matchesPattern("[a-z_][a-z0-9_]{0,63}", name) && !isDevice(name) && !isSkippedFolder(name);
 }
 
-// A disk example can import a screen or include a style sheet or page.
-// The compiler sees only these text files. Nothing is opened in a browser.
+// The compiler lowers DEW and explicitly selected CSV and TOML readers
+// itself. Do not copy foreign project manifests as data files.
+fun diskSourceSuffix(name: String): Bool {
+    String suffix = getExtension(name);
+    if (suffix == ".toml") { return !["cargo.toml", "pyproject.toml"].contains(name.toLower()); }
+    return [".flet", ".fletx", ".moss", ".html", ".css", ".dew", ".csv"].contains(suffix);
+}
+
 fun diskSourceName(name: String): Bool {
     if (name.endsWith(".flet")) { return isExampleFileName(name); }
+    if (!diskSourceSuffix(name)) { return false; }
     Int dot = name.indexOf(".");
     if (dot <= 0) { return false; }
     String stem = name.substring(0, dot);
     if (isDevice(stem.toLower()) || !matchesPattern("[A-Za-z_][A-Za-z0-9_]{0,63}", stem)) { return false; }
     String suffix = name.substring(dot + 1);
-    if (["fletx", "moss", "html", "css"].contains(suffix)) { return true; }
+    if (!suffix.contains(".")) { return true; }
     if (!suffix.endsWith(".fletx")) { return false; }
     return platformNames().contains(suffix.substring(0, suffix.length - 6));
 }
@@ -312,8 +375,27 @@ fun sortedNames(folder: String): List<String> {
     return names;
 }
 
-fun addFiles(example: RunExample, folder: String, relative: String, onlyFroglet: Bool, depth: Int = 0) {
-    for (name in sortedNames(if (relative == "") folder else combine(folder, relative))) {
+// A typical example has three small files. Check their type and physical
+// size in one pass. Pass direct children only, with no path parsing or shell.
+// On failure check them individually so the diagnostic identifies the file.
+fun checkedLeaves(folder: String, names: List<String>): Bool {
+    if (isWindowsHost() || !folder.startsWith("/") || folder.startsWith("//")) { return false; }
+    List<String> paths = [];
+    for (name in names) {
+        if (["example.json", "expected.txt", "stdin.txt"].contains(name) || diskSourceName(name)) {
+            if (paths.length >= 19) { return false; }
+            paths.add(combine(folder, name));
+        }
+    }
+    if (paths.length == 0) { return false; }
+    String expected = paths.join("\n") + "\n";
+    for (word in ["-prune", "-type", "f", "!", "-size", "+196611c", "-print"]) { paths.add(word); }
+    try { return toolOutput("/usr/bin/find", paths) == expected; }
+    catch (error: Error) { return false; }
+}
+
+fun addFiles(example: RunExample, folder: String, relative: String, onlyFroglet: Bool, names: List<String>, checked: Bool, depth: Int = 0) {
+    for (name in names) {
         if (example.problem != "") { return; }
         String path = if (relative == "") name else "${relative}/${name}";
         String full = combine(folder, path);
@@ -328,14 +410,13 @@ fun addFiles(example: RunExample, folder: String, relative: String, onlyFroglet:
                     return;
                 }
                 example.moduleFolders += 1;
-                addFiles(example, folder, path, true, depth + 1);
+                addFiles(example, folder, path, true, sortedNames(full), false, depth + 1);
                 continue;
             }
-            if (!name.endsWith(".flet") && !name.endsWith(".fletx") && !name.endsWith(".moss") &&
-                    !name.endsWith(".html") && !name.endsWith(".css")) { continue; }
+            if (!diskSourceSuffix(name)) { continue; }
             if (!diskSourceName(name)) { example.problem = "'${shownWord(path)}' is not a file name an example may have."; return; }
             if (example.names.length >= 16) { example.problem = "The example has more than 16 files; at most 16 are run."; return; }
-            if (checkedChild(folder, full) != 1) {
+            if (!checked && checkedChild(folder, full) != 1) {
                 example.problem = "Cannot check module file '${shownWord(path)}'.";
                 return;
             }
@@ -347,27 +428,58 @@ fun addFiles(example: RunExample, folder: String, relative: String, onlyFroglet:
             if (total > 262144) { example.problem = "The example's files are longer than 262144 characters in all."; return; }
             example.names.add(path);
             example.texts.add(text);
-        } else if (isDirectory(full)) {
-            if (!isSkippedFolder(name)) { addFiles(example, folder, path, false); }
-        } else if (!["example.json", "expected.txt", "stdin.txt"].contains(path)) {
+        } else if (!["example.json", "expected.txt", "stdin.txt"].contains(path) && !isSkippedFolder(name)) {
+            if (!matchesPattern("[A-Za-z0-9._/-]{1,200}", path) || path.contains("..")) {
+                example.problem = "Cannot check command input '${shownWord(path)}'.";
+                return;
+            }
+            Int kind = checkedChild(folder, full, false, 1048576);
+            if (kind == 2) { addFiles(example, folder, path, false, sortedNames(full), false, depth + 1); continue; }
+            if (kind != 1) { example.problem = "Cannot check command input '${shownWord(path)}'."; return; }
+            String? text = unixText(full);
+            if (text == null) { example.problem = "Cannot read '${shownWord(path)}'."; return; }
+            var total = text.length;
+            for (saved in example.texts) { total += saved.length; }
+            if (total > 1048576) { example.problem = "A command example's files hold at most 1024 K characters."; return; }
             example.names.add(path);
-            example.texts.add(unixText(full) ?? "");
+            example.texts.add(text);
         }
     }
 }
 
-fun exampleInFolder(folder: String, id: String): RunExample {
+// Directory entries distinguish absent metadata from a dangling link. An
+// unreadable expectation must never silently turn into a run with no oracle.
+fun exampleMetadata(example: RunExample, names: List<String>, name: String, checked: Bool): String? {
+    if (example.problem != "" || !names.contains(name)) { return null; }
+    String path = combine(example.origin, name);
+    String? text = if (checked || checkedChild(example.origin, path) == 1) unixText(path) else null;
+    if (text == null || text.length > 65536) {
+        example.problem = "Cannot read '${name}' as a regular file of at most 65536 characters.";
+        return null;
+    }
+    return text;
+}
+
+fun exampleInFolder(folder: String, id: String, names: List<String>, pages: Bool): RunExample {
     RunExample example = RunExample();
     example.onDisk = true;
     example.id = id;
     example.origin = folder;
-    String? description = unixText(combine(folder, "example.json"));
+    example.hasProject = names.contains("project.pad");
+    if (example.hasProject) { example.inventory = names; }
+    Bool checked = checkedLeaves(folder, names);
+    String? description = exampleMetadata(example, names, "example.json", checked);
+    if (example.problem != "") { return example; }
     JsonValue? json = if (description == null) null else parseJson(description as String);
     if (description != null && json == null) { return failedExample(folder, "example.json is not JSON."); }
     JsonValue? command = if (json == null) null else (json as JsonValue).get("command");
-    addFiles(example, folder, "", command == null || (command as JsonValue).kind == 0);
-    example.expected = unixText(combine(folder, "expected.txt"));
-    example.stdin = unixText(combine(folder, "stdin.txt"));
+    // Command examples cannot be page pairs. Do not collect command inputs
+    // (or a command's expectations) when only compiling pages.
+    if (pages && command != null && command.kind != 0) { return example; }
+    example.expected = exampleMetadata(example, names, "expected.txt", checked);
+    example.stdin = exampleMetadata(example, names, "stdin.txt", checked);
+    if (example.problem != "") { return example; }
+    addFiles(example, folder, "", command == null || (command as JsonValue).kind == 0, names, checked);
     return if (json == null) checkedExample(example) else describeExample(example, json as JsonValue);
 }
 
@@ -483,26 +595,65 @@ fun relativeId(root: String, path: String): String {
     return if (path == root) getFileName(path) else (if (path.startsWith(root)) path.substring(root.length + 1).replace("\\", "/") else path);
 }
 
-fun examplesInFile(file: String, root: String, found: List<RunExample>) {
+fun examplesInFile(file: String, root: String, found: List<RunExample>, pages: Bool) {
     String name = getFileName(file);
     String folder = getDirectoryName(file) ?? root;
-    if (name == "coderun-examples.json") { examplesInManifest(unixText(file) ?? "", relativeId(root, file), found); }
-    else if (name.toLower().endsWith(".md")) { examplesInPage(relativeId(root, file), unixText(file) ?? "", found); }
-    else if (name == "main.flet" || name == "example.json") { found.add(exampleInFolder(folder, relativeId(root, folder))); }
+    if (name == "coderun-examples.json" || name.toLower().endsWith(".md")) {
+        if (pages) { return; }
+        String? text = if (checkedChild(root, file, false, 4194304) == 1) unixText(file) else null;
+        if (text == null || text.length > 4194304) {
+            found.add(failedExample(file, "Cannot read this example document as a regular file of at most 4194304 characters."));
+        } else if (name == "coderun-examples.json") { examplesInManifest(text, relativeId(root, file), found); }
+        else { examplesInPage(relativeId(root, file), text, found); }
+    }
+    else if (name == "main.flet" || name == "example.json" || (pages && name == "main.fletx")) {
+        List<String> names = sortedNames(folder);
+        if (!pages || (names.contains("main.flet") && names.contains("main.fletx"))) {
+            found.add(exampleInFolder(folder, relativeId(root, folder), names, pages));
+        }
+    }
 }
 
-fun examplesUnder(root: String, folder: String, found: List<RunExample>) {
-    if (fileExists(combine(folder, "main.flet")) || fileExists(combine(folder, "example.json"))) {
-        found.add(exampleInFolder(folder, relativeId(root, folder)));
+// A common directory contains just a group of examples. One physical
+// directory check per group avoids starting a shell per child. A partial
+// result, a link or any failure falls back to the component-by-component check.
+fun allExampleFolders(folder: String, names: List<String>): Bool {
+    if (isWindowsHost() || !folder.startsWith("/") || folder.startsWith("//") ||
+            names.length < 2 || names.length > 128 || folder.contains("\n")) { return false; }
+    List<String> paths = [];
+    for (name in names) {
+        if (name.contains("\\") || name.contains("\n") || isSkippedFolder(name) ||
+                name == "coderun-examples.json" || name.toLower().endsWith(".md")) { return false; }
+        paths.add(combine(folder, name));
+    }
+    String expected = paths.join("\n") + "\n";
+    if (expected.length > 32768) { return false; }
+    for (word in ["-prune", "-type", "d", "-print"]) { paths.add(word); }
+    try { return toolOutput("/usr/bin/find", paths) == expected; }
+    catch (error: Error) { return false; }
+}
+
+fun examplesUnder(root: String, folder: String, found: List<RunExample>, pages: Bool) {
+    List<String> names = sortedNames(folder);
+    if (names.contains("main.flet") || names.contains("example.json")) {
+        if (!pages || (names.contains("main.flet") && names.contains("main.fletx"))) {
+            found.add(exampleInFolder(folder, relativeId(root, folder), names, pages));
+        }
         return;
     }
-    List<String> names = sortedNames(folder);
+    List<String> subfolders = [];
+    Bool directories = allExampleFolders(folder, names);
     for (name in names) {
-        if (!isDirectory(combine(folder, name))) { examplesInFile(combine(folder, name), root, found); }
+        if (isSkippedFolder(name)) { continue; }
+        String full = combine(folder, name);
+        if (name.contains("\\")) { found.add(failedExample(full, "Cannot check example path.")); continue; }
+        if (name == "coderun-examples.json" || name.toLower().endsWith(".md")) {
+            examplesInFile(full, root, found, pages);
+        } else if (directories || checkedChild(root, full, false, 4194304) == 2) {
+            subfolders.add(full);
+        }
     }
-    for (name in names) {
-        if (isDirectory(combine(folder, name)) && !isSkippedFolder(name)) { examplesUnder(root, combine(folder, name), found); }
-    }
+    for (child in subfolders) { examplesUnder(root, child, found, pages); }
 }
 
 fun oneLine(text: String): String {
@@ -525,23 +676,27 @@ fun comparable(text: String): String {
 
 /// What a run gave: 0, 1 (does not compile) or 2 (an error while running, its budget spent included).
 class ExampleRun {
+    var preparationFailed: Bool = false;
     var exitCode: Int = 0;
     var printed: String = "";
     var cut: Bool = false;
     var errorCut: Bool = false;
     var runtimeTranscript: String? = null;
+    var checkedPage: Bool = false;
+    var compilerTranscript: String? = null;
+    var comparisonReport: String? = null;
     var said: String = "";
     var codes: List<String> = [];
     var firstMessage: String = "(no diagnostic)";
 }
 
-fun writtenExample(example: RunExample, folder: String) {
-    createFolder(folder);
+fun writtenExample(example: RunExample, folder: String): Bool {
+    if (!createFolder(folder)) { return false; }
     for (i in 0..example.names.length) {
         String path = combine(folder, example.names[i]);
-        createFolder(getDirectoryName(path) ?? folder);
-        writeAllText(path, example.texts[i]);
+        if (!createFolder(getDirectoryName(path) ?? folder) || !writeAllText(path, example.texts[i])) { return false; }
     }
+    return true;
 }
 
 /// An expected compiler report starts with a diagnostic header. Other expectations still describe stdout alone.
@@ -554,13 +709,48 @@ fun expectsCompilerReport(example: RunExample): Bool {
     return colon > 6 && matchesPattern("[A-Z][A-Z0-9]*[0-9]", text.substring(6, colon - 6));
 }
 
-fun compilerReport(diagnostics: List<Diagnostic>, folder: String): String {
+// The guided CLI names the first reported error with both a failing and
+// a corrected example. The expected text never supplies a code or a hint.
+fun guidedAdvice(diagnostics: List<Diagnostic>): String {
+    for (d in diagnostics) {
+        if (!str(d.severity).endsWith("Error")) { continue; }
+        for (entry in codeExplanations()) {
+            if (entry.code == d.code && entry.failing != null && entry.fixed != null) {
+                return "  → frog explain ${d.code} shows why, with an example and its fix.";
+            }
+        }
+    }
+    return "  → frog check lists every problem of the project without running it.";
+}
+
+fun compilerReport(diagnostics: List<Diagnostic>, folder: String, example: RunExample, run: ExampleRun, snapshot: SourceText?): String {
+    String expected = example.expected as String;
     List<String> lines = [];
-    Int errors = humanDiagnostics(diagnostics, false, lines, folder);
-    for (line in compilationFailureLines(errors, diagnostics, "run", folder)) { lines.add(line); }
-    // The isolated example has no project instructions above it.
-    lines.add(briefHint());
-    return lines.join("\n") + "\n";
+    List<String> site = [];
+    Int errors = humanDiagnostics(diagnostics, false, lines, folder, snapshot, if (example.siteTranscripts) site else null);
+    List<String> summary = compilationFailureLines(errors, diagnostics, "run", folder);
+    String body = lines.join("\n");
+    String reminder = briefHint() + "\n";
+    String isolated = body + "\n" + summary.join("\n") + "\n" + reminder;
+    // Select the presentation before comparing. The site's companion page
+    // is checked without a run command; console examples keep the repair line.
+    List<String> selected = if (example.siteTranscripts && run.checkedPage)
+        compilationFailureLines(errors, diagnostics, "check", folder) else summary;
+    String project = (if (example.siteTranscripts) site.join("\n") else body) + "\n" + selected.join("\n") + "\n";
+    String comparison = project + reminder;
+    if (comparison != isolated) { run.comparisonReport = comparison; }
+    // Keep the isolated run's own stderr, including its environment hint.
+    // Other published formats must independently reproduce every character.
+    if (expected == comparison && comparison != isolated) {
+        run.compilerTranscript = "site";
+    } else if (expected == project) {
+        run.compilerTranscript = "project";
+    } else if (errors > 0 && summary.length == 1 && expected.contains("\n  → frog ")) {
+        String guided = body + "error: Compilation failed: " + counted(errors, "error", "errors") +
+            "\n" + guidedAdvice(diagnostics) + "\n";
+        if (expected == guided) { run.compilerTranscript = "guided"; }
+    }
+    return isolated;
 }
 
 // Some examples document the VM's final error after the program's stdout.
@@ -613,15 +803,41 @@ fun recordRuntimeFailure(example: RunExample, folder: String, run: ExampleRun, e
     run.said += report;
 }
 
-fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool): ExampleRun {
+fun writeExampleProject(example: RunExample, folder: String, check: ExampleProjectCheck?): Bool {
+    if (!example.onDisk || !example.hasProject) { return true; }
+    Map<String, String>? files = exampleProject(example.names, example.texts, example.inventory, fun(name: String): String? {
+        String full = combine(example.origin, name);
+        if (checkedChild(example.origin, full) != 1) { return null; }
+        return unixText(full);
+    }, check);
+    if (files == null) { return true; }
+    // Activate the project only after its whole lock and all child manifests.
+    for (name in files) {
+        if (name != "project.pad" && !writeAllText(combine(folder, name), files[name])) { return false; }
+    }
+    return writeAllText(combine(folder, "project.pad"), files["project.pad"]);
+}
+
+fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool, page: Bool = false): ExampleRun {
     ExampleRun run = ExampleRun();
-    writtenExample(example, folder);
-    DebugBuild build = buildForDebugging(combine(folder, "main.flet"), onlyCompile);
+    ExampleProjectCheck? check = if (example.hasProject && example.exitCode == 1)
+        ExampleProjectCheck(combine(folder, "project.pad")) else null;
+    if (!writtenExample(example, folder) || !writeExampleProject(example, folder, check)) {
+        run.preparationFailed = true;
+        run.exitCode = 1;
+        run.firstMessage = "Cannot prepare the example's files.";
+        run.said = run.firstMessage + "\n";
+        return run;
+    }
+    Bool signatures = !page && !example.runs && example.onDisk && !example.hasProject && example.names.length == 1;
+    DebugBuild build = if (check != null && check.errors.length > 0) debugDiagnostics(check.errors)
+        else buildForDebugging(combine(folder, "main.flet"), onlyCompile, false, example.webTarget, true, signatures);
     // A documented rejection can be in the companion page, which is not an
     // import of the console program. Never run the page or suppress an earlier error.
-    if (onlyCompile && build.errorCount == 0 && example.onDisk && example.exitCode == 1 &&
+    if (onlyCompile && build.errorCount == 0 && example.onDisk && (page || example.exitCode == 1) &&
             example.names.contains("main.fletx")) {
-        build = buildForDebugging(combine(folder, "main.fletx"), true, true);
+        build = buildForDebugging(combine(folder, "main.fletx"), true, true, example.siteTranscripts || example.webTarget);
+        run.checkedPage = true;
     }
     if (onlyCompile && build.errorCount == 0) { return run; }
     List<UInt8>? bytes = build.bytes;
@@ -632,7 +848,7 @@ fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool): Exampl
             for (d in build.diagnostics) {
                 if (!run.codes.contains(d.code)) { run.codes.add(d.code); }
             }
-            run.said = compilerReport(build.diagnostics, folder);
+            run.said = compilerReport(build.diagnostics, folder, example, run, if (check == null) null else check.source);
             return run;
         }
         run.said = build.errors.replace(folder + "/", "");
@@ -648,7 +864,7 @@ fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool): Exampl
         return run;
     }
     ExampleOutput output = ExampleOutput();
-    ExampleHost host = ExampleHost(output);
+    ExampleHost host = ExampleHost(output, build.platform);
     FletVirtualMachine vm = FletVirtualMachine(readBytecode(bytes as List<UInt8>), host);
     vm.asNative = true;
     FletRuntimeError? problem = vm.loadError;
@@ -662,11 +878,16 @@ fun runOnMachine(example: RunExample, folder: String, onlyCompile: Bool): Exampl
     run.cut = output.cut;
     if (problem != null) {
         recordRuntimeFailure(example, folder, run, problem as FletRuntimeError);
+    } else if (example.codes.length > 0 && (example.exitCode == null || example.exitCode == 0)) {
+        // A successful run can document a warning. A warning must never
+        // satisfy an expected compiler rejection or an execution error.
+        run.codes = build.warningCodes;
     }
     return run;
 }
 
 fun mismatchOf(example: RunExample, run: ExampleRun): String? {
+    if (run.preparationFailed) { return run.firstMessage; }
     for (code in example.codes) {
         if (!run.codes.contains(code)) { return "it should report ${code}, and reported ${if (run.codes.length == 0) "none" else run.codes.join(", ")}"; }
     }
@@ -684,10 +905,11 @@ fun mismatchOf(example: RunExample, run: ExampleRun): String? {
             if (example.codes.length != run.codes.length) { return "it should report ${example.codes.join(", ")}, and reported ${run.codes.join(", ")}"; }
         }
         if (run.printed != "") { return "it also prints to stdout: ${oneLine(run.printed)}"; }
-        if (expected != run.said) {
+        String actual = run.comparisonReport ?? run.said;
+        if (expected != actual && run.compilerTranscript == null) {
             // A long report often differs only in the final hint, beyond oneLine's limit.
             List<String> want = splitText(expected, "\n");
-            List<String> got = splitText(run.said, "\n");
+            List<String> got = splitText(actual, "\n");
             var at = 0;
             while (at < want.length && at < got.length && want[at] == got[at]) { at += 1; }
             String wantedLine = if (at < want.length) oneLine(want[at]) else "(end of output)";
@@ -711,6 +933,10 @@ fun runJson(run: ExampleRun): JsonValue {
     putJson(result, "exitCode", jsonNumber(run.exitCode));
     putJson(result, "stdout", jsonText(run.printed));
     putJson(result, "stderr", jsonText(run.said));
+    if (run.exitCode == 0 && run.codes.length > 0) {
+        putJson(result, "warningCodes", jsonTexts(run.codes));
+    }
+    if (run.compilerTranscript != null) { putJson(result, "compilerTranscript", jsonText(run.compilerTranscript as String)); }
     putJson(result, "stdoutTruncated", jsonBool(run.cut));
     if (run.errorCut) { putJson(result, "stderrTruncated", jsonBool(true)); }
     return result;
@@ -736,8 +962,9 @@ fun withoutDurations(text: String): String {
 fun commandOutcome(example: RunExample, folder: String): ExampleOutcome {
     String? own = frogFolder();
     if (own == null || isWindowsHost()) { return ExampleOutcome(example, "frog", "skipped", "this frog cannot start itself here"); }
-    writtenExample(example, folder);
-    writeAllText(folder + ".in", example.stdin ?? "");
+    if (!writtenExample(example, folder) || !writeAllText(folder + ".in", example.stdin ?? "")) {
+        return ExampleOutcome(example, "frog", "failed", "Cannot prepare the command's files.");
+    }
     List<String> line = ["-c", "cd \"\$0\" && NO_COLOR=1 \"\$@\" < \"\$0.in\" > \"\$0.out\" 2>&1", folder, combine(own as String, "frog")];
     for (word in example.command) { line.add(word); }
     Int code = runTool("sh", line);
@@ -763,8 +990,45 @@ fun commandOutcome(example: RunExample, folder: String): ExampleOutcome {
     return outcome;
 }
 
+// A console error cannot satisfy an expected rejection of the page, even
+// when the codes match. Runtime expectations concern the VM check only.
+fun checkPageExample(example: RunExample, folder: String, outcomes: List<ExampleOutcome>) {
+    if (!example.onDisk || example.command.length > 0 || !example.names.contains("main.fletx")) { return; }
+    if (example.packages.length > 0) {
+        outcomes.add(ExampleOutcome(example, "web", "skipped", "this page needs packages"));
+        return;
+    }
+    ExampleRun run = runOnMachine(example, folder, true, true);
+    String? mismatch = null;
+    if (run.preparationFailed) {
+        mismatch = run.firstMessage;
+    } else if (!run.checkedPage) {
+        mismatch = "main.flet did not compile: ${run.said.trim()}";
+    } else if (example.exitCode == 1 || (example.exitCode == null && example.codes.length > 0)) {
+        mismatch = mismatchOf(example, run);
+        if (mismatch == null && (run.exitCode != 1 || run.codes.length == 0)) {
+            mismatch = "the page did not report a compiler diagnostic";
+        }
+        if (mismatch == null && example.codes.length > 0) {
+            for (code in run.codes) {
+                if (!example.codes.contains(code)) { mismatch = "the page also reported ${code}"; break; }
+            }
+        }
+    } else if (run.exitCode != 0) {
+        mismatch = "main.fletx did not compile: ${run.said.trim()}";
+    }
+    ExampleOutcome outcome = ExampleOutcome(example, "web", if (mismatch == null) "compiled" else "failed",
+        mismatch ?? (if (run.exitCode == 1) "expected page diagnostics" else "console and page checked"));
+    outcome.result = runJson(run);
+    outcomes.add(outcome);
+}
+
 fun checkOne(example: RunExample, tiers: List<String>, folder: String, outcomes: List<ExampleOutcome>) {
     if (example.command.length > 0) {
+        if (example.webTarget) {
+            outcomes.add(ExampleOutcome(example, "frog", "skipped", "a command example sets its own target"));
+            return;
+        }
         outcomes.add(if (example.runs) commandOutcome(example, folder) else ExampleOutcome(example, "frog", "skipped", example.reason ?? "not run"));
         return;
     }
@@ -878,7 +1142,16 @@ export fun runExamples(args: CliArguments): Int {
         return sayUsage("examples", if (verb == null) "frog examples needs a verb: frog examples check [path…]" else "unknown verb '${verb as String}' for frog examples: frog examples check [path…]");
     }
     List<String> tiers = [];
+    Bool pages = args.hasFlag("pages");
+    String? target = args.getValue("target");
+    if (target != null && target != "web") { return sayUsage("examples", "--target takes web for VM examples."); }
+    if (target != null && pages) { return sayUsage("examples", "--pages cannot be combined with --target."); }
+    String transcripts = args.getValue("transcripts") ?? "cli";
+    if (transcripts != "cli" && transcripts != "site") {
+        return sayUsage("examples", "--transcripts takes cli or site.");
+    }
     if (args.getValue("tiers") != null) {
+        if (pages) { return sayUsage("examples", "--pages cannot be combined with --tiers"); }
         for (part in splitText(args.getValue("tiers") as String, ",")) {
             String tier = part.trim();
             if (tier == "") { continue; }
@@ -894,19 +1167,26 @@ export fun runExamples(args: CliArguments): Int {
     if (scratch == null) { return sayFailure("Cannot create a temporary folder for the examples."); }
     List<ExampleOutcome> outcomes = [];
     var index = 0;
-    for (path in paths) {
-        String full = getFullPath(path);
-        List<RunExample> found = [];
-        if (isDirectory(full)) { examplesUnder(full, full, found); }
-        else if (fileExists(full)) { examplesInFile(full, getDirectoryName(full) ?? full, found); }
-        else { found.add(failedExample(path, "No such file or folder.")); }
-        for (example in found) {
-            if (example.problem != "") { outcomes.add(ExampleOutcome(example, "", "invalid", example.problem)); continue; }
-            checkOne(example, tiers, combine(scratch as String, "e${index}"), outcomes);
-            index += 1;
+    try {
+        for (path in paths) {
+            String full = getFullPath(path);
+            List<RunExample> found = [];
+            if (isDirectory(full)) { examplesUnder(full, full, found, pages); }
+            else if (fileExists(full)) { examplesInFile(full, getDirectoryName(full) ?? full, found, pages); }
+            else { found.add(failedExample(path, "No such file or folder.")); }
+            for (example in found) {
+                example.siteTranscripts = transcripts == "site";
+                example.webTarget = target == "web";
+                if (example.problem != "") { outcomes.add(ExampleOutcome(example, if (pages) "web" else "", "invalid", example.problem)); continue; }
+                String folder = combine(scratch as String, "e${index}");
+                if (pages) { checkPageExample(example, folder, outcomes); }
+                else { checkOne(example, tiers, folder, outcomes); }
+                index += 1;
+            }
         }
+    } finally {
+        removeScratch(scratch as String);
     }
-    removeScratch(scratch as String);
     Bool json = args.hasFlag("json");
     if (args.getValue("output") != null) { writeAllText(getFullPath(args.getValue("output") as String), reportText(outcomes) + "\n"); }
     else if (json) { cli.writeText(reportText(outcomes) + "\n"); }

@@ -18,11 +18,20 @@ counts rely on the 32 MiB and one million value limits. ASCII documents of at le
 use the original `String` and a 16 KiB byte window because byte offsets are also string offsets.
 The reader skips whole blocks inside strings after checking for quotes, backslashes and all 32
 control characters. On access only backslashes matter. After eight nonsequential window requests
-the reader switches to one byte list. Smaller documents, non-ASCII text and documents containing
-a backslash in the first block use that list from the start. For non-ASCII text the reader checks
-for possible replacement characters before decoding the bytes to verify the original UTF-16.
+the reader switches to one byte list. Smaller documents and non-ASCII text use that list from
+the start. So do documents whose first block suggests several escaped strings: a backslash
+followed by a quote before the midpoint, outside a root string. For non-ASCII text the reader
+checks for possible replacement characters before decoding the bytes to verify the original UTF-16.
 
-The reader keeps numbers as written and decodes escaped strings and property names on access.
+The reader keeps numbers as written. It normally decodes escaped strings and property names on
+access. In a windowed document it can save one decoded string: the root or a string spanning
+at least half the document. At the 1,024th escape it checks for that case. An escaped quote
+in the lookahead can leave a nested string on the ordinary path. The reader scans from the
+first escape, ending each block between characters, even when a surrogate pair spans the
+nominal boundary. It saves the text only on reaching the closing quote. Otherwise the ordinary
+scanner continues, so syntax errors keep their byte positions and an invalid surrogate is still
+reported by the member that tries to read it.
+
 In an ASCII document the byte range gives the UTF-16 length of an unescaped string. Other strings
 are counted with the same surrogate checks as decoding. The document remembers the last successful
 count so repeated length queries can skip that scan. The reader preserves the first position and
@@ -35,6 +44,12 @@ conversions use the native runtime's conversion of strings through `Any`.
 This reader is outside the public host surface. The native `Json` in `Tools/FletLlvm/runtime/fletllvm-json.h`
 still provides object identities, dynamic member dispatch and worker restrictions. Web programs
 continue to use `Tools/FrogCliSelfHost/web/froglet-vm.js`.
+
+`frog examples check` uses this reader through `Cli/ExampleJson.flet`. Each example has its own
+`Json` handles. A child keeps its document alive, and each successful lookup returns a fresh
+handle. Calls through `Any` use the same reader and report the dynamic member name on failure.
+The compiler emits `decode<T>` and `encode<T>` as ordinary code under the example's instruction
+budget. None of these calls grants access to files, environment variables or processes.
 
 ## Reproduce
 
@@ -51,9 +66,10 @@ runs the reader against the 194 texts and static member cases from `Json.sh`, an
 typed test with the supplied compiler.
 Use a rebuilt compiler for the last test to exercise the new embedding through normal compilation.
 `--limits` includes the 32 MiB, one million value and 256 level boundaries. `--corpus` compares
-both readers on 4,509 inputs including mutations and truncations, plus 58 cases covering the
+both readers on 4,509 inputs including mutations and truncations, plus 63 cases covering the
 index, integer conversion, window boundaries and UTF-8 diagnostics. It also checks repeated
-string lengths, lookups of escaped names, scattered reads and invalid UTF-16 passed to `tryParse`.
+string lengths, duplicate names with thousands of escapes, scattered reads, deferred surrogate
+errors and invalid UTF-16 passed to `tryParse`.
 `--measure` alternates the two compiled programs for five timed runs after warmup. Each process
 parses 30,000 documents, looks up duplicate keys, indexes an array, converts numbers and quotes
 an escaped Unicode string.
@@ -89,3 +105,11 @@ can also cost more when they trigger conversion of the whole document after pars
 
 The native reader used 15.77 ms CPU on the mixed case in the last comparison. Keep it enabled
 until both the performance gap and the host object requirements are addressed.
+
+On macOS, eleven alternating runs compared `533da20ef` with the reader that saves a single
+decoded string. Reading a file containing 300,000 repetitions of `\u0041\n` inside quotes,
+parsing it and taking the length of its text went from 28.48 to 22.35 ms median CPU and
+64.31 to 9.45 MiB median peak RSS. A single `\n` after four million `x` characters took
+16.64 and 16.67 ms respectively. The 800,000 scattered reads over 262,144 integers took
+35.28 and 34.98 ms. For arrays of several escaped strings where only the array length and
+endpoints were read, the additional checks cost up to 2% CPU in nine paired runs.

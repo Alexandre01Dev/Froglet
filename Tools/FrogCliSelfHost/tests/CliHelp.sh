@@ -34,15 +34,21 @@ f explain foo
 f explain 1 2
 f explain LF0001
 if [ "$mode" != "--write" ]; then
+    failed=0
     # An option of the C# frog a command here would do nothing with, and a command it does not have yet, are refused by name.
     refuses() { # refuses <what is said> <arguments...>
         local said=$1; shift
         "$frog" "$@" > "$work/refused.out" 2>&1 < /dev/null; local code=$?
-        if [ $code -eq 1 ] && grep -qF -- "$said" "$work/refused.out"; then echo "ok   frog $* is refused"; else echo "FAIL frog $* is refused"; cat "$work/refused.out"; fi
+        if [ $code -eq 1 ] && grep -qF -- "$said" "$work/refused.out"; then echo "ok   frog $* is refused"; else echo "FAIL frog $* is refused"; cat "$work/refused.out"; failed=1; fi
     }
     refuses "this frog has no 'frog build --hybrid' yet" build --hybrid
     refuses "this frog has no 'frog run --il' yet" run --il main.flet
-    refuses "this frog has no 'frog doctor --ides' yet" doctor --ides
+    if "$frog" doctor --ides > "$work/ides.json" && grep -q '"id": "tadpole"' "$work/ides.json"; then
+        echo "ok   frog doctor --ides lists Tadpole"
+    else
+        echo "FAIL frog doctor --ides"; failed=1
+    fi
     refuses "this frog has no wizard" new --wizard
+    if [ "$failed" != 0 ]; then exit 1; fi
 fi
 finish

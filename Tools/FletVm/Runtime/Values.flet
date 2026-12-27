@@ -1324,6 +1324,8 @@ export class FletHostValue {
     var length: Int = 0;
     /// What it holds that a program may read by name.
     var fields: List<Any?>? = null;
+    /// Opaque data kept alive by this handle alone. Never exposed as a field of the program's value.
+    var payload: Any? = null;
 
     init(typeName: String) {
         this.typeName = typeName;

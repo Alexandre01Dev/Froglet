@@ -27,6 +27,21 @@ import Bytecode.Module.{ShimDef, Module, isFloatName, isShimHandle, Constant, Fu
 import Ir.Constructors.{Constructors};
 import Ir.StackEffects.{enumVariantArity, opPops, opPushes};
 
+/// Least value and cardinality of an exact-width integer type. The proof and
+/// the fallback runtime check must agree about both endpoints.
+export fun widthOf(c: Constant): List<Int> {
+    if (c.kind == 5) {
+        if (c.text == "UInt8" || c.text == "Byte") { return [0, 256]; }
+        if (c.text == "Int8") { return [-128, 256]; }
+        if (c.text == "UInt16") { return [0, 65536]; }
+        if (c.text == "Int16") { return [-32768, 65536]; }
+        if (c.text == "UInt32") { return [0, 4294967296]; }
+        if (c.text == "Int32") { return [-2147483648, 4294967296]; }
+    }
+    List<Int> none = [];
+    return none;
+}
+
 // 0: nothing (no value reaches this place), or null alone with 32.
 fun BOOL(): Int { return 1; }
 fun INT(): Int { return 2; }
@@ -175,6 +190,8 @@ export class CodeRegion {
     var parameters: Int = 0;
     /// Whether each local is given a value more than once: a constant it holds is then not worth following.
     var many: List<Bool> = [];
+    /// A candidate modulus for widening a loop's initial value, never a proof about the local.
+    var moduli: Map<Int, Int>? = null;
     /// The function has a try: each of its blocks keeps every local (its handlers can start from anywhere in it).
     var whole: Bool = false;
 }
@@ -195,6 +212,12 @@ export class Kinds {
     /// values (not bytes); CreateList: 1 it is never part of a cycle; CreateMap: 1 it is never part of a cycle; IsEnumVariant: 1 a value of that enum, whose tag tells its variant; JumpIfFalse: 1 always jumps, 2 never does; CopyValue, CheckType: 1 the value stays as it is.
     /// Divide, Remainder: 1 only the dividend is known nonnegative, 2 only the divisor (both: naturals).
     /// Remainder: 3 both are natural and the divisor is a positive power of two.
+    /// Divide, Remainder: 4 the quotient is zero or one, 5 it is zero.
+    /// Remainder: 6 a natural product by a literal modulus fits a single fold.
+    /// Integer Add, Multiply: 3 both operands and the result fit in 0..Int.max inclusive.
+    /// CheckType: 3 the incoming nonnegative integer fits the exact width.
+    /// CallFlet giving an enum: the two variants' payload tags, three bits each (enumTags).
+    /// CallFlet: 1 all arguments fit their scalar parameters, 2 the body too cannot fail (scalarCall).
     /// List.resize: 32 more when some alias can explicitly remove elements.
     var flags: List<Int> = [];
     /// What the operand stack holds at the start of each block that finds something on it, by its first instruction.
@@ -211,6 +234,12 @@ export class Kinds {
     var texts: List<Int> = [];
     /// Whether a place may hold bytes (std.fs.readBytes or an extern byte array), including through an alias.
     var cellBytes: List<Bool> = [];
+    /// Candidate toUtf8 calls, by the cell that owns their elements.
+    var encodings: Map<Int, Int> = {};
+    /// Input of a native operation or slice, before its arguments are popped.
+    /// Resolve list storage only after all writes through aliases have joined.
+    var graphInputs: Map<Int, Int> = {};
+    var inspectInputs: Bool = false;
     /// The fact of an Int that is never below 0: 2, with the number after the last constant's.
     var natural: Int = 0;
     /// The next index above natural joins distinct positive powers of two.
@@ -218,6 +247,8 @@ export class Kinds {
     var powerOfTwo: Int = 0;
     /// An integer proved in 0..255, or 0 when there are no eligible calls.
     var octet: Int = 0;
+    /// Two facts per constant d beyond the other Int facts: [0,d) and [0,2d).
+    var residues: Int = 0;
     /// Whether the index instruction `ip` takes, or both numbers it divides, are such.
     var naturals: List<Bool> = [];
     /// Whether something looks, by its version, for a change of a list whose elements are in a place: a loop over it, a sort
@@ -272,6 +303,13 @@ export class Kinds {
     var recordCells: List<Int> = [];
     var enumCells: List<Int> = [];
     var enumWidth: List<Int> = [];
+    /// The actual operand of each single-payload enum constructor, before it joins the other variants.
+    var payloadKinds: Map<Int, Int> = {};
+    /// For an arm reached only by testing a copy of a direct call's result, the call instruction.
+    var testedCalls: Map<Int, Int> = {};
+    /// By function: the payload tags on return, and whether every String among them is a module constant.
+    var enumTags: Map<Int, Int> = {};
+    var literalEnums: Map<Int, Bool> = {};
     /// Each class's fields' places: an inherited field has the place of the class that declares it.
     var fieldCells: List<List<Int>> = [];
     /// Those of the fields that something else than a constructor may set, or one once other code may have the object
@@ -372,6 +410,10 @@ export class Kinds {
     var tries: Int;
     // What a condition says of a local: the instruction that pushed it, the local, its facts when true and when false.
     var conditionAt: Int;
+    // The last proven product in this straight-line evaluation. Keep its
+    // upper bound out of the lattice: loops must not grow a chain of bounds.
+    var productAt: Int;
+    var productHigh: Int = 0;
     var conditionLocal: Int;
     /// Where on the operand stack the value that was duplicated for that test is, or -1.
     var conditionTwin: Int = 0;
@@ -380,17 +422,20 @@ export class Kinds {
 
     init(module: Module, ends: List<Int>, given: List<Bool>) {
         this.module = module;
+        this.inspectInputs = module.directMemoryState && (module.inspectCycles || module.graphMode == "static");
         this.constructors = Constructors(module, ends);
         this.ends = ends;
         this.region = CodeRegion();
         this.current = -1;
         this.tries = -1;
         this.conditionAt = -1;
+        this.productAt = -1;
         this.conditionLocal = -1;
         this.natural = 2 + 64 * (module.constants.length + 1);
         this.powerOfTwo = this.natural + 64;
-        if (module.directMemoryState && module.shims.length == 0 && (module.externs.length > 0 || module.directByteReads)) {
-            if (module.directByteReads) { this.octet = this.powerOfTwo + 64; }
+        this.residues = this.natural + 192;
+        if (module.directMemoryState && module.shims.length == 0 && (module.externs.length > 0 || module.directByteReads || module.directUtf8)) {
+            if (module.directByteReads || module.directUtf8) { this.octet = this.powerOfTwo + 64; }
             for (definition in module.externs) {
                 if (this.byteParameter(definition, definition.takes.length) >= 0) {
                     this.octet = this.powerOfTwo + 64;
@@ -1247,10 +1292,92 @@ export class Kinds {
             this.constantInt(fact) >= 0 && this.constantInt(fact) < 256));
     }
 
-    /// `fact` in a local that is assigned more than once: not which Bool or Int it is, which each turn of a loop would change,
-    /// but whether the Int can be below 0.
-    fun unsettled(fact: Int): Int {
+    /// The inclusive upper bound of a natural Int. Neither twice the modulus nor
+    /// the sum of two upper bounds needs to fit in the compiler's own Int.
+    fun naturalHigh(fact: Int): Int {
+        if (this.isConstant(fact)) { return this.constantInt(fact); }
+        if (fact == this.octet) { return 255; }
+        if (fact >= this.residues) {
+            Int index = fact - this.residues;
+            Int d = this.module.constants[index / 128].intValue;
+            if (index % 128 == 0) { return d - 1; }
+            if (d <= 9223372036854775807 / 2) { return d + d - 1; }
+        }
+        return 9223372036854775807;
+    }
+
+    /// Only a residue can supply the modulus of a sum. Repeated addition without
+    /// a new remainder must lose its bound instead of growing it on every turn.
+    fun residueSum(x: Int, y: Int): Int {
+        if (x >= this.residues && (x - this.residues) % 128 == 0 &&
+                this.naturalHigh(y) <= this.module.constants[(x - this.residues) / 128].intValue) {
+            return x + 64;
+        }
+        return this.natural;
+    }
+
+    // A comparison and subtraction can hide the range of a remainder from
+    // LLVM. Compute the upper bound of a product only after proving it fits.
+    // A later, wider incoming edge clears the flag on the next visit.
+    fun fitsNatural(ip: Int, op: Int, x: Int, y: Int): Bool {
+        if (x % 64 != 2 || y % 64 != 2 || !this.isNatural(x) || !this.isNatural(y)) { return false; }
+        Int a = this.naturalHigh(x);
+        Int b = this.naturalHigh(y);
+        if (op == 19) {
+            if (b != 0 && a > 9223372036854775807 / b) { return false; }
+            this.productAt = ip;
+            this.productHigh = a * b;
+            return true;
+        }
+        // The product is either the top entry or just below a literal.
+        // No other instruction or incoming edge may intervene.
+        if (this.productAt >= 0 && this.blockAt[ip] < 0) {
+            if (this.productAt == ip - 1) { return a <= 9223372036854775807 - this.productHigh; }
+            if (this.productAt == ip - 2 && this.module.ops[ip - 1] == 0 && this.blockAt[ip - 1] < 0) {
+                return this.productHigh <= 9223372036854775807 - b;
+            }
+        }
+        // Leave ordinary unit increments to LLVM's induction analysis.
+        // Forcing a no-wrap add here changes loop scheduling even when the
+        // existing intrinsic folds to a single machine instruction.
+        if (x >= this.residues && this.isConstant(y) && b == 1) { return false; }
+        return a <= 9223372036854775807 - b;
+    }
+
+    /// LLVM already sees the bound of a remainder by a literal immediately
+    /// divided by another literal. Leave those operations and constants alone.
+    fun directDividend(ip: Int): Bool {
+        List<Int> ops = this.module.ops;
+        if (ip < this.region.start + 2 || ops[ip - 1] != 0) { return false; }
+        return ops[ip - 2] == 0 || (ip >= this.region.start + 3 && ops[ip - 2] == 21 &&
+            this.flags[ip - 2] < 4 && ops[ip - 3] == 0);
+    }
+
+    // For d = 2^k - 1 a product below d * (d+1) has high part < d.
+    // Keep small products on LLVM's narrow division path. Divide the
+    // bound instead of squaring d, which might overflow the compiler.
+    fun foldsProduct(ip: Int, d: Int): Bool {
+        if (this.productAt < 0 || this.productAt != ip - 2 || this.blockAt[ip] >= 0 ||
+                this.blockAt[ip - 1] >= 0 || this.module.ops[ip - 1] != 0 ||
+                this.productHigh <= 4294967295 || d < 3 || d == 9223372036854775807 ||
+                this.productHigh / (d + 1) >= d) { return false; }
+        var bits = d;
+        while (bits % 2 == 1) { bits /= 2; }
+        return bits == 0;
+    }
+
+    /// Widen a reassigned local, retaining an upper bound when its seed fits.
+    fun unsettled(fact: Int, slot: Int): Int {
         if (this.isOctet(fact)) { return this.octet; }
+        if (fact % 64 == 2) {
+            if (fact >= this.residues) { return fact; }
+            if (this.region.moduli != null && this.isConstant(fact)) {
+                Int index = (this.region.moduli as Map<Int, Int>).get(slot) ?? -1;
+                if (index >= 0 && this.constantInt(fact) >= 0 && this.constantInt(fact) < this.module.constants[index].intValue) {
+                    return this.residues + 128 * index;
+                }
+            }
+        }
         return if (this.isNatural(fact)) this.natural - 2 + fact % 64 else if (fact % 32 <= 2) fact % 64 else fact;
     }
 
@@ -1293,6 +1420,14 @@ export class Kinds {
                     return this.powerOfTwo + none;
                 }
                 if (this.isOctet(x) && this.isOctet(y)) { return this.octet; }
+                if (x >= this.residues || y >= this.residues) {
+                    Int a = withoutNull(x);
+                    Int b = withoutNull(y);
+                    Int hi = this.naturalHigh(a);
+                    Int other = this.naturalHigh(b);
+                    if (a >= this.residues && hi >= other) { return a + none; }
+                    if (b >= this.residues && other >= hi) { return b + none; }
+                }
                 return this.natural + none;
             }
             if (bx == 13) {
@@ -2279,6 +2414,19 @@ export class Kinds {
                             stores[k].add(b);
                         }
                     }
+                } else if (op == 21 && ip > start && ops[ip - 1] == 0) {
+                    // A nearby store suggests a useful bound. Every actual value,
+                    // including one arriving on another edge, must still fit it.
+                    Int index = operands[ip - 1];
+                    Int store = ip + 1;
+                    if (store < stop && ops[store] == 13) { store += 1; }
+                    if (store < stop && ops[store] == 4 && storedIn[operands[store]] != -1 &&
+                            index >= 0 && index < this.module.constants.length && this.module.constants[index].kind == 3) {
+                        Map<Int, Int> empty = {};
+                        Map<Int, Int> moduli = region.moduli ?? empty;
+                        moduli[operands[store]] = index;
+                        region.moduli = moduli;
+                    }
                 } else if (op == 31 || op == 32) {
                     Int target = operands[ip];
                     if (target >= start && target < end) {
@@ -2305,6 +2453,18 @@ export class Kinds {
         for (b in 1..blocks) {
             this.blockInline[base + b] = before[b].length == 1 && before[b][0] == b - 1 &&
                 (ops[this.blockStart[base + b] - 1] != 31);
+            Int at = this.blockStart[base + b];
+            if ((ops[at] == 16 || ops[at] == 69) && before[b].length == 1 && before[b][0] >= 0) {
+                Int p = base + before[b][0];
+                Int jump = (if (p + 1 < base + blocks) this.blockStart[p + 1] else end) - 1;
+                // Duplicate, IsEnumVariant, JumpIfFalse leave the original on both edges.
+                if (jump >= this.blockStart[p] + 3 && ops[jump] == 32 && (jump + 1 == at || operands[jump] == at) &&
+                        ops[jump - 1] == 68 && ops[jump - 2] == 16) {
+                    var call = jump - 3;
+                    if (ops[call] == 13 && call > this.blockStart[p]) { call -= 1; }
+                    if (ops[call] == 33) { this.testedCalls[at] = call; }
+                }
+            }
         }
         for (k in 0..size) {
             if (region.cells[k] >= 0 && this.seenUnset(region, k, before)) {
@@ -2406,7 +2566,7 @@ export class Kinds {
                     fact = takenAsFloat(fact);
                 }
                 if (region.many[k]) {
-                    fact = this.unsettled(fact);
+                    fact = this.unsettled(fact, k);
                 }
                 if (region.cells[k] >= 0) {
                     this.joinCell(region.cells[k], fact);
@@ -2438,6 +2598,7 @@ export class Kinds {
         this.head = b;
         this.tries = this.blockTries[b];
         this.conditionAt = -1;
+        this.productAt = -1;
         var ip = this.blockStart[b];
         this.noteStack(ip);
         if (this.tries >= 0) {
@@ -2558,7 +2719,7 @@ export class Kinds {
 
     /// Local `k`, plain, now holds `fact`.
     fun joinLocal(k: Int, value: Int) {
-        Int fact = if (this.region.many[k]) this.unsettled(value) else value;
+        Int fact = if (this.region.many[k]) this.unsettled(value, k) else value;
         this.locals[k] = fact;
         List<Int> from = this.from;
         for (d in 0..from.length) {
@@ -2669,13 +2830,23 @@ export class Kinds {
             Int x = this.popFact();
             this.escape(x);
             this.escape(y);
-            if (op >= 20) {
+            if (op == 17 || op == 19) {
+                this.flags[ip] = if (this.fitsNatural(ip, op, x, y)) 3 else 0;
+            } else if (op >= 20) {
                 Bool left = this.isNatural(x);
                 Bool right = this.isNatural(y);
                 this.naturals[ip] = left && right;
                 this.flags[ip] = if (left == right) 0 else if (left) 1 else 2;
                 if (op == 21 && left && right && this.isPowerOfTwo(y)) {
                     this.flags[ip] = 3;
+                } else if (left && right && x % 64 == 2 && this.isConstant(y)) {
+                    Int d = this.constantInt(y);
+                    Int high = this.naturalHigh(x);
+                    if (high / 2 < d && (op == 21 || !this.isPowerOfTwo(y)) && !this.directDividend(ip)) {
+                        this.flags[ip] = if (high < d) 5 else 4;
+                    } else if (op == 21 && this.foldsProduct(ip, d)) {
+                        this.flags[ip] = 6;
+                    }
                 }
             }
             Int fact = this.factOfArithmetic(op, x, y);
@@ -2987,6 +3158,9 @@ export class Kinds {
             if (a >= 0 && a < module.enums.length && b >= 0 && b < module.enums[a].variants.length) {
                 width = module.enums[a].variants[b].payloadTypes.length;
             }
+            if (width == 1 && ip + 1 < this.region.end && module.ops[ip + 1] == 56) {
+                this.payloadKinds[ip] = this.stack[depth - 1] % 64;
+            }
             for (k in 0..width) {
                 this.storeCell(this.enumCells[a] + k, this.stack[depth - width + k]);
             }
@@ -3284,6 +3458,13 @@ export class Kinds {
             // The sum and the product of two that are never below 0 are not either: an overflow fails. A remainder has the
             // sign of what is divided.
             Bool natural = op != 18 && this.isNatural(x) && (op == 21 || this.isNatural(y));
+            if (natural && op == 21 && this.isConstant(y) && this.constantInt(y) > 0) {
+                return this.residues + 128 * (y / 64 - 1);
+            }
+            if (natural && op == 17 && x % 64 == 2 && y % 64 == 2 && (x >= this.residues || y >= this.residues)) {
+                Int sum = this.residueSum(x, y);
+                return if (sum == this.natural) this.residueSum(y, x) else sum;
+            }
             return if (natural) this.natural else 2;
         }
         Bool nx = bx == 2 || bx == 3 || bx == 10 || bx == 11;
@@ -3371,6 +3552,21 @@ export class Kinds {
                     this.whenTrue = if (left == (op >= 28)) this.natural else now;
                     this.whenFalse = if (left == (op >= 28)) now else this.natural;
                 }
+            } else if (x == this.natural || y == this.natural) {
+                // x < limit or limit > x, including the false edge of the
+                // opposite comparison. Only a still-identical plain local.
+                Bool left = op == 26 || op == 29;
+                Int local = if (left) fx else fy;
+                Int limit = if (left) y else x;
+                if (local >= 0 && (if (left) x else y) == this.natural && this.isConstant(limit) && this.constantInt(limit) > 0) {
+                    Int below = this.residues + 128 * (limit / 64 - 1);
+                    Bool strict = op == 26 || op == 28;
+                    this.conditionAt = ip;
+                    this.conditionLocal = local;
+                    this.conditionTwin = -1;
+                    this.whenTrue = if (strict) below else this.natural;
+                    this.whenFalse = if (strict) this.natural else below;
+                }
             }
         }
         this.set(ip, fact);
@@ -3433,7 +3629,8 @@ export class Kinds {
         }
         Int before = this.stack[top];
         var after = this.refine(before, type, op == 13);
-        if (this.octet != 0 && op == 13 && (after == 2 || after == this.natural) && type >= 0 &&
+        if (this.octet != 0 && op == 13 && (after == 2 || after == this.natural ||
+                (after % 64 == 2 && after >= this.residues)) && type >= 0 &&
                 type < this.module.constants.length && this.module.constants[type].kind == 5) {
             String name = this.module.constants[type].text;
             if (name == "UInt8" || name == "Byte") { after = this.octet; }
@@ -3458,6 +3655,14 @@ export class Kinds {
             passes = !this.module.constants[type].text.startsWith("Float32");
         }
         this.flags[ip] = if (!passes) 0 else if (none) 2 else 1;
+        // A lowered remainder can lose its upper bound in LLVM. Use the
+        // incoming fact, never the octet inferred after this very check.
+        if (op == 13 && !passes && before % 64 == 2 && before >= this.residues && wanted == 2) {
+            List<Int> width = widthOf(this.module.constants[type]);
+            if (width.length == 2 && this.naturalHigh(before) < width[0] + width[1]) {
+                this.flags[ip] = 3;
+            }
+        }
         Int local = this.from[top];
         if (local >= 0) {
             if (after % 32 == 3 && before % 32 != 3) {
@@ -3748,6 +3953,7 @@ export class Kinds {
             this.popFact();
             this.popFact();
             Int list = this.popFact();
+            if (this.inspectInputs) { this.graphInputs[ip] = list; }
             Int fact = if (list % 32 == 5) withoutNull(list) else if (this.foreign && this.mayAnswer(list)) ANY() else 5;
             this.set(ip, fact);
             this.pushFact(fact);
@@ -3916,6 +4122,22 @@ export class Kinds {
     /// given field by field (structResults).
     fun settle() {
         Module module = this.module;
+        // Only change the representation of an unmerged allocation site.
+        // A joined list, including one made by a different native function,
+        // must keep its original allocation and conversion under a quota.
+        if (this.encodings.length > 0) {
+            Map<Int, Bool> joined = {};
+            for (i in 0..this.cellUp.length) {
+                if (this.cellUp[i] != i) { joined[this.find(i)] = true; }
+            }
+            for (cell in this.encodings) {
+                if (this.cellUp[cell] == cell && !joined.containsKey(cell) && !this.cellBytes[cell] &&
+                        this.cellFact[cell] == this.octet && !this.cellReferred[cell]) {
+                    this.cellBytes[cell] = true;
+                    this.flags[this.encodings[cell]] = 2;
+                }
+            }
+        }
         Map<String, Bool> named = {};
         // The choices of each method name, number of arguments and class of the receiver, looked for once.
         Map<String, List<Int>> looked = {};
@@ -3964,6 +4186,53 @@ export class Kinds {
             return false;
         }
         return this.cellFact[this.find(this.parameterCells[f])] % 32 == 9 && givesFirst(this.module, f, this.ends[f], this.kinds);
+    }
+
+    /// The String consumed at `ip` is a literal, or a payload from a producer
+    /// already proved to give only literals for Strings. A type check may fail
+    /// but cannot turn another value into a String.
+    fun literalTextAt(ip: Int): Bool {
+        List<Int> ops = this.module.ops;
+        if (this.blockAt[ip] >= 0) { return false; }
+        var at = ip - 1;
+        if (ops[at] == 13 && this.blockAt[at] < 0) { at -= 1; }
+        if (ops[at] == 0) { return ops[ip] == 67 && this.module.constants[this.module.operands[at]].kind == 5; }
+        if (ops[at] != 69 || this.module.operands[at] != 0) { return false; }
+        if (this.blockAt[at] < 0 && ops[at - 1] == 16) { at -= 1; }
+        Int call = this.testedCalls.get(at) ?? -1;
+        return call >= 0 && this.kinds[call] > 0 && this.literalEnums.containsKey(this.module.operands[call]);
+    }
+
+    /// Only the constructors feeding this function's returns count. The same enum may
+    /// have unrelated producers, including the runtime, with entirely different payloads.
+    fun noteEnumReturn(f: Int) {
+        Int result = this.cellFact[this.find(this.resultCells[f])];
+        if (result < 64 || result % 64 != 8 || this.entered[f]) { return; }
+        Int e = result / 64 - 1;
+        Module m = this.module;
+        if (m.enums[e].variants.length != 2 || this.enumWidth[e] != 1 || m.externs.length > 0 || m.shims.length > 0) { return; }
+        Int start = m.functions[f].entryPoint;
+        Int end = this.ends[f];
+        List<Int> tags = [0, 0];
+        var literals = true;
+        for (ip in start..end) {
+            if (this.kinds[ip] == 0) { continue; }
+            if (m.ops[ip] == 58 || (ip + 1 == end && m.ops[ip] != 56)) { return; }
+            if (m.ops[ip] != 56) { continue; }
+            // No other edge can supply the return value.
+            if (ip == start || this.blockAt[ip] >= 0 || m.ops[ip - 1] != 67 || m.operands[ip - 1] != e ||
+                    m.given.containsKey(ip - 1)) { return; }
+            Int tag = this.payloadKinds.get(ip - 1) ?? 0;
+            if (tag != 1 && tag != 2 && tag != 3 && tag != 6) { return; }
+            Int v = m.operands2[ip - 1];
+            if (tags[v] != 0 && tags[v] != tag) { return; }
+            tags[v] = tag;
+            if (tag == 6 && !this.literalTextAt(ip - 1)) { literals = false; }
+        }
+        if (tags[0] != 0 && tags[1] != 0) {
+            this.enumTags[f] = tags[0] + 8 * tags[1];
+            if (literals) { this.literalEnums[f] = true; }
+        }
     }
 
     /// The facts of the fields of class `k` when it is a struct of a few numbers and Bools, else null.
@@ -4041,6 +4310,9 @@ export class Kinds {
         List<Int> stack = this.stack;
         Int depth = stack.length;
         String name = if (native >= 0 && native < this.module.nativeNames.length) this.module.nativeNames[native] else "";
+        if (this.inspectInputs && count == 1 && (name == "std.toUtf8" || name == "std.fromUtf8")) {
+            this.graphInputs[ip] = stack[depth - 1];
+        }
         var fact = -1;
         if (name != "" && this.nativeFacts[native] < 0) {
             this.nativeFacts[native] = nativeResult(name);
@@ -4073,6 +4345,10 @@ export class Kinds {
                     fact = if (natural) this.natural else 2;
                 }
             }
+        } else if (known == 201 && this.module.directUtf8 && name == "std.toUtf8" && this.octet != 0 &&
+                count == 1 && stack[depth - 1] == 6) {
+            fact = this.newListOf(ip, this.octet);
+            this.encodings[this.siteCells[ip]] = ip;
         } else if (known == 201) {
             fact = this.newListOf(ip, INT());
         } else if (known == 202) {
@@ -4104,6 +4380,7 @@ export class Kinds {
 
     fun nativeProperty(ip: Int, name: Int): Bool {
         Int receiver = this.popFact();
+        if (this.inspectInputs) { this.graphInputs[ip] = receiver; }
         // A member marked for another language's objects (BytecodeCompiler.foreignMark) gives anything, whatever its name.
         Bool marked = this.module.constants[name].text.startsWith("\t");
         String text = if (marked) this.module.constants[name].text.substring(1) else this.module.constants[name].text;
@@ -4152,6 +4429,16 @@ export class Kinds {
         Int extra = receiver / 64;
         String text = this.module.constants[name].text;
         Int argument = if (count > 0) stack[depth - count] else 0;
+        if (this.inspectInputs) {
+            // A String result alone is insufficient: the fallback below also
+            // infers it for some methods on an unknown receiver.
+            Int expected = if (text == "substring") 2 else 6;
+            var input = receiver;
+            for (k in 0..count) {
+                if (stack[depth - count + k] % 64 != expected) { input = 0; break; }
+            }
+            this.graphInputs[ip] = input;
+        }
         this.noteList(ip, receiver);
         var fact = -1;
         if (base == 5 && extra > 0) {
@@ -4406,6 +4693,10 @@ export fun layoutWith(tags: List<Int>): Layout {
 
 /// What the emitter takes from Kinds, for a program that is entered by its entry function only.
 export class Facts {
+    /// Coordinator only. Typed receiver (or sole argument) for graph proofs.
+    /// -1 is an octet list that may use either byte or integer storage.
+    /// An untyped list (5) never implies that its elements are bytes.
+    var graphInputs: Map<Int, Int> = {};
     /// Kind and type of a live instruction, or the unknown fact (47).
     fun instructionKind(ip: Int): Int {
         Int kind = this.kinds[ip] % 64;
@@ -4499,6 +4790,17 @@ export fun factsFrom(kinds: Kinds): Facts {
     facts.reached = kinds.reached;
     facts.orders = kinds.orders;
     facts.ordered = kinds.everyOrdered();
+    for (ip in kinds.graphInputs) {
+        Int input = kinds.graphInputs[ip];
+        if (input == 6) {
+            facts.graphInputs[ip] = 6;
+        } else if (input % 64 == 5 && input >= 64) {
+            Int at = kinds.find(input / 64 - 1);
+            Bool octets = kinds.octet != 0 && kinds.cellBytes[at] && kinds.cellFact[at] == kinds.octet &&
+                !kinds.cellReferred[at];
+            facts.graphInputs[ip] = if (octets) -1 else kinds.typed(input);
+        }
+    }
     facts.layouts = kinds.layouts();
     Int records = module.records.length;
     for (t in 0..records + module.enums.length) {
@@ -4572,6 +4874,7 @@ export fun factsFrom(kinds: Kinds): Facts {
     Map<Int, Bool> refill = {};
     for (cell in kinds.shortened) { refill[kinds.find(cell)] = true; }
     List<Int> ops = module.ops;
+    List<Int> directCalls = [];
     for (ip in 0..ops.length) {
         Int op = ops[ip];
         var place = 0;
@@ -4623,6 +4926,15 @@ export fun factsFrom(kinds: Kinds): Facts {
                 facts.choices[ip] = [kinds.structCopied(ip)];
             } else if (op == 33 && builders.containsKey(module.operands[ip])) {
                 facts.choices[ip] = [builders[module.operands[ip]]];
+            } else if (op == 33 && kinds.wholes[ip] % 64 == 8 && kinds.wholes[ip] >= 64) {
+                Int e = kinds.wholes[ip] / 64 - 1;
+                List<Int>? parts = facts.enumParts[e];
+                if (parts != null && parts.length == 1 && parts[0] % 32 == 15) {
+                    facts.flags[ip] = kinds.enumTags.get(module.operands[ip]) ?? 0;
+                }
+            } else if (op == 33 && !kinds.foreign && facts.flags[ip] == 0 &&
+                    module.operands2[ip] == module.functions[module.operands[ip]].parameters.length) {
+                directCalls.add(ip);
             } else if (op == 64) {
                 // CallValue: 1 the one function it can call, 2 one of those that share the shape of this one.
                 Int callee = kinds.typed(kinds.calleeAt.get(ip) ?? 0);
@@ -4643,6 +4955,7 @@ export fun factsFrom(kinds: Kinds): Facts {
         }
         facts.places.add(place);
     }
+    List<Int> calls = [];
     for (f in 0..module.functions.length) {
         List<Int> shape = [];
         if (kinds.reached[f] && !kinds.entered[f]) {
@@ -4658,8 +4971,69 @@ export fun factsFrom(kinds: Kinds): Facts {
             }
         }
         facts.shapes.add(shape);
+        calls.add(if (shape.length == 0 || kinds.foreign) 0 else scalarCall(module, facts, f, ends[f], shape));
+    }
+    // The calling unit may see neither the parameter types nor the body. The
+    // instruction flag travels with its share and is part of its cache key.
+    for (ip in directCalls) {
+        Int f = module.operands[ip];
+        if (calls[f] == 2 || (calls[f] == 1 && module.given.containsKey(ip))) {
+            facts.flags[ip] = calls[f];
+        }
     }
     return facts;
+}
+
+/// The shape joins the actual arguments before conversions. Only exact scalar
+/// types with no range test can dispense with fletllvm_check_given. Lending
+/// even an unchecked argument can otherwise box a value and fail.
+fun scalarCall(m: Module, facts: Facts, f: Int, end: Int, shape: List<Int>): Int {
+    Function fn = m.functions[f];
+    Int count = fn.parameters.length;
+    if (shape.length != count + 1 || facts.valued[f] || shape[count] < 1 || shape[count] > 3 ||
+            end - fn.entryPoint > 24 || fn.localCount != count || fn.capturedLocals.length != 0 ||
+            fn.captures.length != 0 || fn.captureCount != 0 || fn.capturedLocalCount != 0 ||
+            fn.cellTypeSlots.length != 0) { return 0; }
+    for (p in 0..count) {
+        String? type = fn.llvmParameterType(p);
+        if (fn.parameters[p].isReference || !((shape[p] == 1 && type == "Bool") ||
+                (shape[p] == 2 && (type == "Int" || type == "Int64")) ||
+                (shape[p] == 3 && (type == "Float" || type == "Float64")))) { return 0; }
+    }
+    // Keep only the two most recent operands in a straight line. No
+    // comparison or arithmetic may rely on a value across a join.
+    var left = 0;
+    var right = 0;
+    for (ip in fn.entryPoint..end) {
+        if (facts.kinds[ip] == 0 || m.given.containsKey(ip)) { return 1; }
+        Int op = m.ops[ip];
+        Int a = m.operands[ip];
+        Int kind = facts.instructionKind(ip);
+        if (facts.stacks.containsKey(ip)) { left = 0; right = 0; }
+        if (op == 0 || op == 3) {
+            if (kind < 1 || kind > 3 || (op == 3 && (a < 0 || a >= count || shape[a] != kind))) { return 1; }
+            left = right;
+            right = kind;
+        } else if ((op == 23 || op == 30) && right != 0) {
+            right = 1;
+        } else if (op >= 24 && op <= 29 && left == right && (left >= 2 || (left == 1 && op <= 25))) {
+            left = 0;
+            right = 1;
+        } else if (op >= 17 && op <= 19 && left == 3 && right == 3) {
+            left = 0;
+            right = 3;
+        } else if ((op == 31 || op == 32) && a > ip && a < end && facts.kinds[a] != 0) {
+            left = 0;
+            right = 0;
+        } else if (op == 56 && a < 0 && kind == shape[count]) {
+            // Only the implicit return may follow: even unreachable code
+            // can make the prologue allocate a captured parameter's cell.
+            if (ip + 1 == end || (ip + 3 == end && m.ops[ip + 1] == 0 && m.ops[ip + 2] == 56 &&
+                    facts.kinds[ip + 1] == 0 && facts.kinds[ip + 2] == 0)) { return 2; }
+            return 1;
+        } else { return 1; }
+    }
+    return 1;
 }
 
 /// A constructor that only gives each field its corresponding argument. No conversions, tests or calls can
@@ -4778,7 +5152,7 @@ fun runtimeType(bare: String): Bool {
 }
 
 /// Whether a type name is one that no record and no enum answers to, whatever theirs (fletllvm_matches_type_name).
-fun runtimeName(bare: String): Bool {
+export fun runtimeName(bare: String): Bool {
     return match (bare) {
         "Null" => true,
         "Bool" => true,

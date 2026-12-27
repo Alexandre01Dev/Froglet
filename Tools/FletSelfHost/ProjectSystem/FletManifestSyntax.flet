@@ -816,8 +816,9 @@ class FletManifestLowering {
             }
             return;
         }
-        if (key == "allocator" || key == "parallel" || key == "hybrid") {
-            FletManifestValue? value = this.requireProperty(entry, "${key} = ${if (key == "allocator") "mimalloc" else if (key == "parallel") "off" else "llvm"}");
+        if (key == "allocator" || key == "parallel" || key == "hybrid" || key == "gc-warning" || key == "gc-preallocate") {
+            String example = if (key == "allocator") "mimalloc" else if (key == "hybrid") "llvm" else if (key == "gc-preallocate") "auto" else "off";
+            FletManifestValue? value = this.requireProperty(entry, "${key} = ${example}");
             FletManifestWord? word = if (value == null) null else this.requireWord(value, key);
             if (value != null && word != null) {
                 this.add([this.keyWord(entry), word], value.span);

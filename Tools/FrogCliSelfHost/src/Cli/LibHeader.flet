@@ -219,7 +219,12 @@ export fun renderHeader(lib: LibWriter): String {
     h.add(" * Each caller, a thread or a language's environment, destroys the one it was given. */");
     h.add("${api} ${lib.status()} ${lib.sharedSymbol}(${lib.runtime()} **runtime);");
     h.add("/* Releases the globals and every value a handle still holds; the handles are then only freed by their");
-    h.add(" * release. NULL is ignored. While others use the library, it goes on for them. */");
+    h.add(" * release. NULL is ignored. While others use the library, it goes on for them.");
+    h.add(" * A child worker cannot enter its own parent library. Destroy there invalidates the number and");
+    h.add(" * defers cleanup. Call destroy on that number from a host thread to join private workers before");
+    h.add(" * unloading. Foreign calls must return. A shared world lives until the process exits.");
+    h.add(" * Shutdown revokes callbacks retained by imported C code. A late call returns zero or");
+    h.add(" * nothing while the library is loaded. Stop all callers before unloading the library. */");
     h.add("${api} void ${lib.name}_runtime_destroy(${lib.runtime()} *runtime);");
     h.add("/* The last call's error code (\"FLET2002\", a program's own, ...), \"\" after a success. */");
     h.add("${api} const char *${lib.name}_error_code(const ${lib.runtime()} *runtime);");
@@ -293,7 +298,9 @@ fun renderMemoryHeader(lib: LibWriter, h: List<String>) {
     h.add(" * heap's free pages to the system. Returns the bytes the world holds less; UINT64_MAX for a runtime that is");
     h.add(" * not this library's. Between calls: a host's memory governor's releaser, or an idle moment. */");
     h.add("${api} uint64_t ${lib.name}_memory_trim(${lib.runtime()} *runtime, uint64_t max_bytes);");
-    h.add("/* Called between calls once the world passed its pressure mark (80 % of the quota by default). */");
+    h.add("/* Called between calls once the world passed its pressure mark (80 % of the quota by default).");
+    h.add(" * One handler per world, shared by all runtimes. Pass NULL to unregister before freeing the context.");
+    h.add(" * Destroying one runtime does not unregister the handler of a shared world. */");
     h.add("${api} ${lib.status()} ${lib.name}_memory_on_pressure(${lib.runtime()} *runtime, void (*handler)(void *context, uint64_t bytes, uint64_t quota), void *context);");
     h.add("");
 }

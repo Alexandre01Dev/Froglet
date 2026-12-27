@@ -1486,6 +1486,8 @@ export class BytecodeCompiler {
         TextHash shape = TextHash();
         shape.addText(cache.stamp);
         shape.addText(this.bodySettings);
+        // Older bytecode records could omit a deferred lambda signature check.
+        if (this.bytecodeBackend) { shape.addText("bytecode lambda checks 1"); }
         shape.addText(str(this.edition));
         shape.addText(this.selectedPlatform ?? "");
         shape.addText(str(this.globalNames.length));
@@ -1671,10 +1673,10 @@ export class BytecodeCompiler {
     }
 
     /// What the bodies leave for the whole-program passes that a record does not keep: a body that adds to it makes
-    /// its module's bodies compile in every compile. Not the lambdas (workerLambdaBuilders, every lambda by its place):
-    /// only a spawn site of the same body looks one up, and a spawn site is such an effect.
+    /// its module's bodies compile in every compile. Replayed closures have no syntax for the deferred signature
+    /// check. Count the checks where they are queued, including in a nested body compiled after its parent.
     fun unrecordedEffects(): String {
-        return "${this.workerSpawnSites.length} ${this.modulesWithMoves.length} " +
+        return "${this.pendingLambdaChecks.length} ${this.workerSpawnSites.length} ${this.modulesWithMoves.length} " +
             "${this.modulesWithReferenceAliases.length} ${this.referenceAliasTargets.length} ${this.acceptedMoveSpans.length} " +
             "${this.movableMoveTypes.length} ${this.freshWorkerResults.length} ${this.forAwaitChannelStarts.length} " +
             "${this.probedTypes.length} ${this.loopGlobalSlots.length} ${this.eventBuilders.length} ${this.sourceEventHandlers.length} " +
@@ -1729,7 +1731,7 @@ export class BytecodeCompiler {
         }
         String effectsAfter = this.unrecordedEffects();
         if (effectsAfter != effects) {
-            return this.refuseRecord("it left effects a record does not keep (workers, moves, aliases, events, externs, globals or types: ${effects} -> ${effectsAfter})");
+            return this.refuseRecord("it left effects a record does not keep (lambda checks, workers, moves, aliases, events, externs, globals or types: ${effects} -> ${effectsAfter})");
         }
         if (this.functionOrdinals.get(function.id) != record.functions.length) {
             return this.refuseRecord("its ordinal ${this.functionOrdinals.get(function.id) ?? -1} is not the record's next, ${record.functions.length}");
@@ -8059,7 +8061,10 @@ export class BytecodeCompiler {
                 "field",
                 field.name,
                 argument.span());
-            this.emitOp(OpCode.InitializeObjectField, field.slot, argument.span());
+            // Field instructions carry the receiver class as well as the slot.
+            // Class zero may belong to an unrelated declaration or module.
+            this.instructions.add(Instruction(OpCode.InitializeObjectField, field.slot, classBuilder.id,
+                this.mapGlueSpan(argument.span()), this.currentModule.source.sourceIndex));
             this.markStored(this.inferExpressionType(argument), field.typeName);
             this.emitOp(OpCode.Pop, argument.span());
         }
@@ -8083,8 +8088,10 @@ export class BytecodeCompiler {
         FieldBuilder resolvedSource = classBuilder.fields[messageSource.name];
         this.emitOp(OpCode.Duplicate, call.span());
         this.emitOp(OpCode.Duplicate, call.span());
-        this.emitOp(OpCode.GetObjectField, resolvedSource.slot, call.span());
-        this.emitOp(OpCode.InitializeObjectField, messageField.slot, call.span());
+        this.instructions.add(Instruction(OpCode.GetObjectField, resolvedSource.slot, classBuilder.id,
+            this.mapGlueSpan(call.span()), this.currentModule.source.sourceIndex));
+        this.instructions.add(Instruction(OpCode.InitializeObjectField, messageField.slot, classBuilder.id,
+            this.mapGlueSpan(call.span()), this.currentModule.source.sourceIndex));
         this.emitOp(OpCode.Pop, call.span());
     }
 
@@ -16672,31 +16679,35 @@ export class BytecodeCompiler {
         return name;
     }
 
+    static fun hasFutureArguments(call: CallExpressionSyntax, name: String): Bool {
+        Int count = if (name == "withTimeout") 2 else 1;
+        return call.arguments.length == count && !BytecodeCompiler.hasNamedArguments(call.arguments);
+    }
+
     fun tryInferFutureCallType(call: CallExpressionSyntax): String? {
         String? combinator = this.futureCombinator(call);
         if (combinator != null) {
+            // An invalid call yields no Future to discard or type-check against the enclosing expression.
+            if (!BytecodeCompiler.hasFutureArguments(call, combinator)) {
+                return FletTypeFacts.any;
+            }
+            String argument = this.inferExpressionType(call.arguments[0]);
+            String? element = if (combinator == "withTimeout") argument else FletTypeFacts.tryGetListElementType(argument);
             String inner = FletTypeFacts.any;
-            if (call.arguments.length > 0) {
-                String argument = this.inferExpressionType(BytecodeCompiler.unwrapNamedArgument(call.arguments[0]));
-                String? element = if (combinator == "withTimeout") argument else FletTypeFacts.tryGetListElementType(argument);
-                if (element != null && !FletTypeFacts.isNullableType(element)) {
-                    inner = FletTypeFacts.tryGetFutureType(element) ?? FletTypeFacts.any;
-                }
+            if (element != null && !FletTypeFacts.isNullableType(element)) {
+                inner = FletTypeFacts.tryGetFutureType(element) ?? FletTypeFacts.any;
             }
             return FletTypeFacts.makeFutureType(if (combinator == "all") FletTypeFacts.makeListType(inner) else inner);
         }
         String? factory = this.tryGetFutureFactory(call);
         if (factory != null) {
+            if (!BytecodeCompiler.hasFutureArguments(call, factory)) {
+                return FletTypeFacts.any;
+            }
             String? expectedAwaited = BytecodeCompiler.getExpectedAwaitedType(this.getExpectedTypeHint(call));
             String awaited = FletTypeFacts.any;
             if (factory == BytecodeCompiler.futureResolved) {
-                if (expectedAwaited != null) {
-                    awaited = expectedAwaited;
-                } else if (call.arguments.length > 0) {
-                    awaited = this.inferExpressionType(BytecodeCompiler.unwrapNamedArgument(call.arguments[0]));
-                } else {
-                    awaited = FletTypeFacts.any;
-                }
+                awaited = expectedAwaited ?? this.inferExpressionType(call.arguments[0]);
             } else if (factory == BytecodeCompiler.futureFrom) {
                 awaited = this.inferCompleterAwaitedType(call) ?? expectedAwaited ?? FletTypeFacts.any;
             } else {
@@ -16717,9 +16728,8 @@ export class BytecodeCompiler {
     fun tryCompileFutureCall(call: CallExpressionSyntax, expectedType: String?): Bool {
         String? combinator = this.futureCombinator(call);
         if (combinator != null) {
-            Int count = if (combinator == "withTimeout") 2 else 1;
-            if (call.arguments.length != count || BytecodeCompiler.hasNamedArguments(call.arguments)) {
-                String takes = if (count == 2) "two arguments, a Future and a Duration" else "one argument, a List of Futures";
+            if (!BytecodeCompiler.hasFutureArguments(call, combinator)) {
+                String takes = if (combinator == "withTimeout") "two arguments, a Future and a Duration" else "one argument, a List of Futures";
                 this.report("FLET1205", "Future.${combinator} takes ${takes}.", call.span());
                 for (argument in call.arguments) {
                     this.compileExpression(BytecodeCompiler.unwrapNamedArgument(argument));

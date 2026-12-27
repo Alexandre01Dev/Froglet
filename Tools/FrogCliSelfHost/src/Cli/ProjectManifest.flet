@@ -41,6 +41,9 @@ export class ProjectManifest {
     var targets: List<String> = [];
     /// The `allocator` line of its native builds: auto, malloc or mimalloc; "" without one.
     var allocator: String = "";
+    // Take native GC settings only from the validated project, including single-line blocks.
+    var gcWarning: Bool = true;
+    var gcPreallocate: Bool = false;
     var siteFolder: String? = null;
     /// The folder whose files a site is given as they are.
     var publicFolder: String? = null;
@@ -294,6 +297,10 @@ export fun loadProjectManifest(rootDir: String, forEntry: Bool = false): Project
         shown.startupFunction = null;
         shown.startupFile = null;
         return shown;
+    }
+    if (manifest != null) {
+        shown.gcWarning = manifest.gcWarning;
+        shown.gcPreallocate = manifest.gcPreallocate;
     }
     FletProjectStartup? startup = if (manifest == null) null else manifest.startup;
     if (startup != null) {

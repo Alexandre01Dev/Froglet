@@ -84,9 +84,10 @@ export fun printDiagnostics(diagnostics: List<Diagnostic>, showWarnings: Bool, f
 }
 
 /// Render already hinted diagnostics once, either to the terminal or into an example's report.
-export fun humanDiagnostics(shown: List<Diagnostic>, showWarnings: Bool, lines: List<String>? = null, folder: String? = null): Int {
+export fun humanDiagnostics(shown: List<Diagnostic>, showWarnings: Bool, lines: List<String>? = null, folder: String? = null, snapshot: SourceText? = null, siteLines: List<String>? = null): Int {
     fun say(line: String) {
         if (lines == null) { cli.eprint(line); } else { (lines as List<String>).add(line); }
+        if (siteLines != null) { (siteLines as List<String>).add(line); }
     }
     // Messages can quote absolute paths, e.g. for missing imports. Leave source and edits verbatim.
     fun message(text: String): String {
@@ -95,6 +96,7 @@ export fun humanDiagnostics(shown: List<Diagnostic>, showWarnings: Bool, lines: 
         return text.replace(root + "/", "").replace(root + "\\", "");
     }
     Map<String, List<String>> fileCache = {};
+    if (snapshot != null) { fileCache[snapshot.filePath] = splitSourceLines(snapshot.toString()); }
     var errors = 0;
     for (d in shown) {
         String sevStr = str(d.severity);
@@ -109,7 +111,14 @@ export fun humanDiagnostics(shown: List<Diagnostic>, showWarnings: Bool, lines: 
         Int lineNo = d.position.line;
         Int colNo = d.position.column;
         String pad = repeatStr(" ", "${lineNo}".length + 1);
-        say("${pad}--> ${pathFromHere(d.filePath, folder)}:${lineNo}:${colNo}");
+        String location = "--> ${pathFromHere(d.filePath, folder)}:${lineNo}:${colNo}";
+        say(pad + location);
+        // The site fixes the location marker at column three. Keep the
+        // variable margin for excerpts, even if they contain another arrow.
+        if (siteLines != null && lineNo >= 10) {
+            List<String> site = siteLines as List<String>;
+            site[site.length - 1] = "  " + location;
+        }
         if (!fileCache.containsKey(d.filePath)) {
             FileText? ft = readAllText(d.filePath);
             if (ft != null) {
@@ -371,7 +380,7 @@ fun explainForeignDiagnostic(c: String): String? {
         return "FLET3107: An object of another language, or a handle of an extern block, that is no longer there.\nIt was let go with dispose(), it was moved into a Rust function that keeps it, or it was made with an empty constructor (`World()`) instead of by the function that gives one. Use the object before it is let go, and make a new one after.\n\n    World world = world_new() ?? throw Error(\"no world\");\n    world.dispose();\n    world_add(world, body);   // FLET3107";
     }
     if (c == "FLET3108") {
-        return "FLET3108: A Froglet function called by another language when it cannot be.\nA function given to C or Rust is kept while the call it was given to runs. It is kept for ever when the name of what takes it says that it will be called later: `on_`, `set_`, `add_`, `register_`. Here it was called after it was let go, or from another thread than the one that gave it, or it failed with nothing there to catch its error. The program stops, since going on would run memory that is gone. Have the other side call it before it returns and on the same thread, and catch errors inside it.\nIn a library made by `frog build --lib`, it is the function of another language that cannot be called there: one of JavaScript is only called on the thread that gave it, not in the Async form of a function, nor for another worker; one of PHP only during the request that gave it; one of Lua only by the state that gave it; while a fiber of Ruby or PHP waits inside one, no other fiber may call the library; and none is called by a worker of the library's own (std.parallel). That is an error like the others, which a catch may stop.";
+        return "FLET3108: A Froglet function called by another language when it cannot be.\nA borrowed function must be called on the thread that gave it, before the call ends. Using an expired loan or calling from a thread that cannot enter the runtime stops the program. Catch errors inside the function if the caller cannot handle them.\nC can also retain a function, as in `on_`, `set_`, `add_`, `register_`. A private library revokes those functions when their runtime shuts down. A later C call returns zero or nothing while the library is loaded. Stop all calls before unloading. If the C function has no context parameter, each callback parameter has 64 slots for the lifetime of the loaded library.\nIn a library made by `frog build --lib`, it is the function of another language that cannot be called there: one of JavaScript is only called on the thread that gave it, not in the Async form of a function, nor for another worker; one of PHP only during the request that gave it; one of Lua only by the state that gave it; while a fiber of Ruby or PHP waits inside one, no other fiber may call the library; and none is called by a worker of the library's own (std.parallel). That is an error like the others, which a catch may stop.";
     }
     if (c == "FLET3109") {
         return "FLET3109: An object of another language let go or changed while a call uses it.\ndispose() was called on an object from inside a function given to a call on that object, or a Rust method that changes the object (`&mut self`) was called while another of its methods ran. The first would free memory in use. Rust lets one call change an object (`&mut self`) while nothing else reads it. Froglet cannot check it when compiling, so it is checked when the call is made: a method called from inside a function given to another method of the same object breaks the rule. Take what you need out of the object first, and call it after the first call ends.";
@@ -381,6 +390,15 @@ fun explainForeignDiagnostic(c: String): String? {
 
 export fun explainDiagnostic(code: String): String? {
     String c = code.trim().toUpper();
+    if (c == "FLET1533") {
+        return "FLET1533: Invalid or duplicate parallel setting in project.pad.\nUse parallel = on or parallel = off once in the project block.";
+    }
+    if (c == "FLET1534") {
+        return "FLET1534: Invalid or duplicate gc-warning setting in project.pad.\nUse gc-warning = on or gc-warning = off once in the project block. This only changes whether the cycle warning is shown.";
+    }
+    if (c == "FLET1535") {
+        return "FLET1535: Invalid or duplicate gc-preallocate setting in project.pad.\nUse gc-preallocate = auto or gc-preallocate = on once in the project block. Use on to reserve collector buffers at startup.";
+    }
     if (c == "FLW1202") {
         return "FLW1202: The source form has no verified translation.\nGive both grammars a lowering through the same core operation, with a label for each argument. Check that the target can group nested operators without changing the order of evaluation.";
     }

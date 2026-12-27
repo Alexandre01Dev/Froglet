@@ -7,7 +7,7 @@
 //             SHA-256 of the running frog), the mode, the entry, the arguments that can
 //             change the result, the current folder, the machine's platform and, for a native build, clang's path and
 //             version and the text of every runtime source (NativeToolchain.runtimeSources); written last, so an
-//             interrupted store leaves none
+//             interrupted store leaves none. For native builds its first line also records the cycle diagnostic.
 //   index     the paths the last build observed (Host/InputLog.flet): files read, paths probed, folders listed,
 //             environment variables read, one per line with its kind
 //   record    what it observed of each, in full: a file's whole text, a folder's names, a variable's value
@@ -203,6 +203,8 @@ export class BuildCache {
     var enabled: Bool = false;
     var slot: String = "";
     var key: String = "";
+    var cycleNote: String = "";
+    var keepCycleNote: Bool = false;
     // The artifact's file name in the slot: `frog run` starts it from there, under the program's own name.
     var artifactName: String = "artifact";
 
@@ -237,7 +239,12 @@ export class BuildCache {
             return null;
         }
         try {
-            if (fs.readText(this.keyPath()) != this.key) {
+            String saved = fs.readText(this.keyPath());
+            if (this.keepCycleNote) {
+                Int nl = saved.indexOf("\n");
+                if (nl < 0 || nl > 512 || saved.substring(nl + 1) != this.key) { return null; }
+                this.cycleNote = saved.substring(0, nl);
+            } else if (saved != this.key) {
                 return null;
             }
             String? now = replayInputs(fs.readText(this.indexPath()));
@@ -269,7 +276,7 @@ export class BuildCache {
             !writeAllText(this.recordPath(), record)) {
             return;
         }
-        writeAllText(this.keyPath(), this.key);
+        writeAllText(this.keyPath(), if (this.keepCycleNote) this.cycleNote + "\n" + this.key else this.key);
     }
 }
 
@@ -284,7 +291,7 @@ export fun endBuildObservation(): Void {
     stopInputLog();
 }
 
-/// The cache of one build: `mode` (native or bytecode), the entry file, `extra` (for a native build: the toolchain and
+/// The cache of one build: `mode` (native, run or bytecode), the entry file, `extra` (for a native build: the toolchain and
 /// its runtime sources). Disabled when FROG_NO_CACHE is set, when --warnings asks for diagnostics a reuse would not
 /// print, or when the compiler's identity is unknown.
 export fun openBuildCache(cacheDir: String, args: CliArguments, mode: String, entryPath: String, extra: String): BuildCache {
@@ -305,7 +312,8 @@ export fun openBuildCache(cacheDir: String, args: CliArguments, mode: String, en
     }
     valueNames.sort();
     for (name in valueNames) {
-        if (name != "output" && name != "port") {
+        // The cycle note is always saved. A CLI override only changes its display.
+        if (name != "output" && name != "port" && name != "gc-warning") {
             lines.add("value ${name}=${args.values[name]}");
         }
     }
@@ -330,6 +338,7 @@ export fun openBuildCache(cacheDir: String, args: CliArguments, mode: String, en
     }
     lines.add(extra);
     cache.key = lines.join("\n");
+    cache.keepCycleNote = mode == "native" || mode == "run";
     String name = "${getFileNameWithoutExtension(entryPath)}-${mode}-${slotNumber(entryPath + "\n" + mode)}";
     cache.slot = combine(combine(cacheDir, "builds"), name);
     cache.enabled = true;

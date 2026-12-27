@@ -68,7 +68,13 @@ marker() { # <program>: whether it links the marker
     esac
 }
 # Every runtime object of the cache (named after their sources, flags and clang: one pair a runtime variant).
-times() { stat -c '%Y.%y' "$cache"/froglet-rt-*.o "$cache"/fletllvm-full-rt-*.o 2>/dev/null | tr '\n' ' '; }
+times() {
+    if [ "$(uname -s)" = Darwin ]; then
+        stat -f '%i %m %N' "$cache"/froglet-rt-*.o "$cache"/fletllvm-full-rt-*.o 2>/dev/null
+    else
+        stat -c '%Y.%y' "$cache"/froglet-rt-*.o "$cache"/fletllvm-full-rt-*.o 2>/dev/null
+    fi | tr '\n' ' '
+}
 
 build "$work/marked" stale
 code=$?

@@ -84,7 +84,7 @@ fun mayHold(folder: String, minor: Int): Bool {
 }
 
 /// The Python 3.`minor` installed in `folder`, or null.
-fun homeIn(folder: String, minor: Int): PythonHome? {
+fun homeIn(folder: String, minor: Int, standardOnly: Bool = false): PythonHome? {
     if (!mayHold(folder, minor)) {
         return null;
     }
@@ -100,6 +100,7 @@ fun homeIn(folder: String, minor: Int): PythonHome? {
         for (path in [standard, combine(standard, "lib-dynload")]) {
             home.folders.add(path);
         }
+        if (standardOnly) { return home; }
         String user = homeFolder();
         for (path in [combine(user, "Library/Python/3.${minor}/lib/python/site-packages"), combine(user, ".local/lib/python3.${minor}/site-packages"),
                 combine(standard, "site-packages"), "/usr/local/lib/python3.${minor}/dist-packages", "/usr/lib/python3/dist-packages"]) {
@@ -235,10 +236,17 @@ export fun findPython(folder: String): PythonHome? {
     if (active != null) {
         return active;
     }
+    return installedPython(false);
+}
+
+/// Signature-only inspection skips project environments, package directories
+/// and .pth files, even when a Python installation is shared with the user.
+export fun installedPython(standardOnly: Bool): PythonHome? {
+    if (runsOnWindows()) { return null; }
     for (k in 0..newestMinor - oldestMinor + 1) {
         for (place in pythonPlaces()) {
             for (candidate in foldersOf(place, newestMinor - k)) {
-                PythonHome? found = homeIn(candidate, newestMinor - k);
+                PythonHome? found = homeIn(candidate, newestMinor - k, standardOnly);
                 if (found != null) {
                     return found;
                 }

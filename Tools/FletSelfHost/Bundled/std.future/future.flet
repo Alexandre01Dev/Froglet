@@ -4,8 +4,32 @@
 //
 // The list an executor returns is of the Futures it waits for: cancel() stops those that nothing else waits for (§10.3).
 
+// A call through Any can bypass a parameter check. Check the entire list before attaching the first listener.
+fun requireList<T>(futures: List<Future<T>>) {
+    if (!(futures is List)) {
+        throw Error("FLET2005", "Parameter 'futures' expects 'List<Future<T>>', but received '${typeOf(futures)}'.");
+    }
+}
+
+fun requireFuture<T>(future: Future<T>) {
+    if (!(future is Future)) {
+        throw Error("FLET2005", "Parameter 'future' expects 'Future<T>', but received '${typeOf(future)}'.");
+    }
+}
+
+// all and any call then directly. Keep its error for a bad receiver.
+fun checkReceivers<T>(futures: List<Future<T>>) {
+    requireList(futures);
+    for (future in futures) {
+        if (!(future is Future)) {
+            throw Error("FLET2033", "await and then need a Future, but found ${typeOf(future)}.");
+        }
+    }
+}
+
 /// Every value, in the order of the list, once all have completed; the first failure to arrive instead if one fails.
 export fun all<T>(futures: List<Future<T>>): Future<List<T>> {
+    checkReceivers(futures);
     return Future.from(fun(complete: fun(Result<List<T>, Error>): Void): List<Future<T>> {
         var count = futures.length;
         Map<Int, T> values = {};
@@ -47,6 +71,11 @@ export fun all<T>(futures: List<Future<T>>): Future<List<T>> {
 /// The first value to arrive. Fails only when every Future failed, with the error of the first in the list, or with
 /// FutureEmpty for an empty list.
 export fun any<T>(futures: List<Future<T>>): Future<T> {
+    checkReceivers(futures);
+    return firstSuccess(futures);
+}
+
+fun firstSuccess<T>(futures: List<Future<T>>): Future<T> {
     return Future.from(fun(complete: fun(Result<T, Error>): Void): List<Future<T>> {
         var count = futures.length;
         Map<Int, Error> errors = {};
@@ -87,16 +116,24 @@ async fun waited<T>(future: Future<T>): T {
 
 /// `await Future.race([mirror1(), mirror2()])` gives the first success and cancels the other downloads unless something
 /// else waits for them. An empty list or a list of failures fails as `any` does.
-export async fun race<T>(futures: List<Future<T>>): T {
+export fun race<T>(futures: List<Future<T>>): Future<T> {
+    requireList(futures);
+    return runRace(futures);
+}
+
+async fun runRace<T>(futures: List<Future<T>>): T {
     if (futures.length == 0) {
         throw Error("FutureEmpty", "Future.race needs at least one Future.");
+    }
+    for (future in futures) {
+        requireFuture(future);
     }
     List<Future<T>> runners = [];
     for (future in futures) {
         runners.add(waited(future));
     }
     try {
-        return await any(runners);
+        return await firstSuccess(runners);
     } finally {
         for (runner in runners) {
             runner.cancel();
@@ -107,8 +144,13 @@ export async fun race<T>(futures: List<Future<T>>): T {
 /// What `future` gives if it comes within `limit`, else the error TimedOut. The Future is then cancelled, unless something
 /// else waits for it.
 export fun withTimeout<T>(future: Future<T>, limit: Duration): Future<T> {
-    const work = waited(future);
+    requireFuture(future);
+    // The native timer treats NaN as zero. Check finiteness and sleep's upper bound before starting either wait.
+    if (limit - limit != 0s || limit > 461168601842.73879s) {
+        throw Error("FLET3002", "sleep needs a finite Duration.");
+    }
     const timer = sleep(limit);
+    const work = waited(future);
     return Future.from(fun(complete: fun(Result<T, Error>): Void): List<Future<T>> {
         var settled = false;
         var late = false;

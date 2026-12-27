@@ -7,7 +7,8 @@
 # <destination> is the `runtime` folder beside the install's `bin` folder (~/.frog/runtime for ~/.frog/bin/frog): the
 # frog looks for it at <folder of frog>/../runtime when neither --runtime nor FROG_REPO_ROOT is given. It gets
 #   native/  froglet-rt.c and every .h of Froglet/Native
-#   llvm/    fletllvm-full-rt.c, fletllvm-inline.c (the short functions clang writes in a program's own code),
+#   llvm/    fletllvm-full-rt.c, fletllvm-froglet-rt.c and fletllvm-graph-world.c (the two allocator entry points),
+#            fletllvm-inline.c (the short functions clang writes in a program's own code),
 #            fletllvm-lib.c (frog build --lib), fletobj.c (what writes and links the programs of frog build on
 #            Windows), every .h and .rs of Tools/FletLlvm/runtime, and bindings/, what frog build --lib --for writes
 #            packages from
@@ -26,7 +27,8 @@ dst=${2:?$usage}
 frog=${3:-}
 native="$src/Froglet/Native"
 llvm="$src/Tools/FletLlvm/runtime"
-for f in "$native/froglet-rt.c" "$llvm/fletllvm-full-rt.c"; do
+for f in "$native/froglet-rt.c" "$llvm/fletllvm-full-rt.c" "$llvm/fletllvm-allocator.h" \
+         "$llvm/fletllvm-froglet-rt.c" "$llvm/fletllvm-graph-world.c"; do
     [ -f "$f" ] || { echo "assemble.sh: $f not found: $src is not a Froglet checkout" >&2; exit 1; }
 done
 mkdir -p "$dst/native" "$dst/llvm/bindings"
@@ -34,7 +36,8 @@ rm -rf "$dst/mimalloc/include" "$dst/mimalloc/src"
 mkdir -p "$dst/mimalloc"
 rm -f "$dst"/native/*.c "$dst"/native/*.h "$dst"/llvm/*.c "$dst"/llvm/*.h "$dst"/llvm/*.rs "$dst"/llvm/bindings/*.template
 cp "$native/froglet-rt.c" "$native"/*.h "$dst/native/"
-cp "$llvm/fletllvm-full-rt.c" "$llvm/fletllvm-inline.c" "$llvm/fletllvm-lib.c" "$llvm/fletobj.c" "$llvm"/*.h "$llvm"/*.rs "$dst/llvm/"
+cp "$llvm/fletllvm-full-rt.c" "$llvm/fletllvm-froglet-rt.c" "$llvm/fletllvm-graph-world.c" \
+   "$llvm/fletllvm-inline.c" "$llvm/fletllvm-lib.c" "$llvm/fletobj.c" "$llvm"/*.h "$llvm"/*.rs "$dst/llvm/"
 cp "$llvm"/bindings/*.template "$dst/llvm/bindings/"
 cp -R "$src/ThirdParty/mimalloc/include" "$src/ThirdParty/mimalloc/src" "$src/ThirdParty/mimalloc/LICENSE" "$dst/mimalloc/"
 if [ -n "$frog" ]; then

@@ -161,8 +161,11 @@ need, and call that.
   has just allocated. It stays C's when the body gives a literal, a part of something, or what it was given by a function that frog cannot read, `getenv("HOME")`,
   unless the name of that one says that it makes something (`strdup`, `text_new`): the worst is then a text that nobody frees.
 - **A function pointer** takes a Froglet function, and its `void *user` disappears. It may be called until the call that was given
-  it ends; or for as long as the program runs, what C does when the process ends (`atexit`) included, when the C function's name says that it is
-  kept (`on_`, `set_`, `register_`...) or its source shows it. Without a `void *user`, a C function can keep 64 of them: one more is an error (`FLET2005`).
+  it ends, on the same thread. When the C function's name (`on_`, `set_`, `register_`...) or its source says that it keeps the
+  function, it can also call it later. In an executable this includes `atexit` on the original thread. In a library the callback
+  belongs to the runtime or worker that gave it. See [shutdown and callbacks](c-abi.md#retained-callbacks).
+  Without `void *user`, each callback parameter has 64 distinct function addresses for the lifetime of the loaded code.
+  Reusing a live function takes no extra slot. A 65th distinct function gives `FLET2005`, even across runtime restarts.
 - **What C gives your function** may be NULL, so a struct or an object is `Event?`, unless the header says `_Nonnull`.
 - **A function that fails** inside C answers 0 from then on, and its Error comes out when the call ends. When C goes on calling it, 100,000 times more,
   the program stops with that Error (`FLET3108`).

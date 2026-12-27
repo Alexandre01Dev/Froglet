@@ -1,0 +1,58 @@
+using interop.rust;
+import hashing.{Key, Row, Table, arm, unused, list, one, table, values, hashed, ordered, back}
+
+List<Row> rows = [];
+List<Row> others = [];
+List<String> texts = [];
+Map<String, Row> byName = {};
+Map<Key, String> byKey = Map<Key, String>();
+Table held = Table(rows: List<Row>(), title: "");
+Row alone = Row(keys: Set<Key>(), name: "");
+
+fun row(n: Int, text: String): Row {
+    Set<Key> keys = Set<Key>();
+    keys.add(Key(id: n));
+    return Row(keys: keys, name: "${text} ${n}, long enough to be on the heap");
+}
+// Force recently released cells to be reused, including when a pool hides
+// stale reads from the system allocator.
+fun reuse() {
+    for (k in 0..64) {
+        others.add(row(k, "FREED"));
+        texts.add("FREED ${k}, long enough to be on the heap");
+    }
+}
+fun check(name: String, call: fun(): String, prepare: fun(): Void, change: fun(): Void) {
+    prepare();
+    String wanted = call();
+    others = List<Row>();
+    texts = List<String>();
+    prepare();
+    arm(change);
+    var got = "";
+    try { got = call(); } catch (e: Error) { got = e.code; }
+    if (unused() || got.contains("FREED")) { print("invalid callback or recycled value"); }
+    print(name, if (got == wanted) "same" else got);
+}
+fun single() { rows = [row(1, "kept")]; }
+fun pair() { rows = [row(1, "kept"), row(2, "kept")]; }
+fun remove() { rows.clear(); reuse(); }
+fun keys() {
+    byKey = Map<Key, String>();
+    byKey[Key(id: 1)] = "one, long enough to be on the heap";
+    byKey[Key(id: 2)] = "two, long enough to be on the heap";
+}
+check("one", fun(): String => list(rows), single, remove);
+check("many", fun(): String => list(rows), pair, remove);
+check("refill", fun(): String => list(rows), pair, fun() { rows.clear(); rows.add(row(8, "SET")); rows.add(row(9, "SET")); reuse(); });
+check("replace", fun(): String => list(rows), single, fun() { rows[0] = row(9, "SET"); reuse(); });
+check("other list", fun(): String => list(rows), pair, fun() { rows = List<Row>(); reuse(); });
+check("other record", fun(): String => one(alone), fun() { alone = row(1, "kept"); }, fun() { alone = row(9, "SET"); reuse(); });
+check("nested", fun(): String => table(held), fun() { held = Table(rows: [row(1, "kept"), row(2, "kept")], title: "title"); }, fun() { held.rows.clear(); reuse(); });
+check("other table", fun(): String => table(held), fun() { held = Table(rows: [row(1, "kept")], title: "title"); }, fun() { held = Table(rows: List<Row>(), title: "SET"); reuse(); });
+check("values", fun(): String => values(byName), fun() { byName = {"a": row(1, "kept")}; }, fun() { byName.clear(); reuse(); });
+check("hash", fun(): String => hashed(byKey), keys, fun() { byKey.clear(); reuse(); });
+check("replace value", fun(): String => hashed(byKey), keys, fun() { byKey[Key(id: 2)] = "new"; reuse(); });
+check("other map", fun(): String => hashed(byKey), keys, fun() { byKey = Map<Key, String>(); reuse(); });
+check("order", fun(): String => ordered(byKey), keys, fun() { byKey.clear(); reuse(); });
+check("returned", fun(): String => back(fun(): List<Row> => rows), single, remove);

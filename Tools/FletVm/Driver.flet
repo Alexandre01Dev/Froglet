@@ -7,7 +7,7 @@ import Bytecode.OpCode.{opCodeName};
 import Runtime.FletVirtualMachine.{FletVirtualMachine, FletExecutionResult, IFletHostModule};
 import Runtime.TypedProgram.{TypedProgram, compileTypedProgram};
 import Runtime.Values.{FletRuntimeError};
-import StandardLibrary.StandardFletModule.{StandardFletModule};
+import StandardLibrary.StandardFletModule.{StandardFletModule, FletMemoryHost};
 import StandardLibrary.GrantedFilesModule.{GrantedFilesModule};
 
 /// Reads the bytecode file at `path`, runs it with the standard module, and prints what it printed. A failed run ends
@@ -49,7 +49,7 @@ export class FletVmOutcome {
 
 /// runFileWithSetup without printing the failure: the caller decides where it goes (main.flet writes it to the error
 /// output, as `frog run --vm` does).
-export fun runFileOutcome(path: String, budget: Int, setup: FletVmSetup?): FletVmOutcome {
+export fun runFileOutcome(path: String, budget: Int, setup: FletVmSetup?, memoryHost: FletMemoryHost? = null): FletVmOutcome {
     FletVmOutcome outcome = FletVmOutcome();
     List<UInt8>? bytes = readAllBytes(path);
     if (bytes == null) {
@@ -69,7 +69,7 @@ export fun runFileOutcome(path: String, budget: Int, setup: FletVmSetup?): FletV
         outcome.status = 1;
         return outcome;
     }
-    FletVirtualMachine vm = FletVirtualMachine(module, hostModule());
+    FletVirtualMachine vm = FletVirtualMachine(module, hostModule(memoryHost));
     applyTypedSetting(vm);
     if (setup != null) {
         setup.prepare(vm, bytes);
@@ -92,14 +92,14 @@ export fun runFileTimed(path: String, repeat: Int): Int {
 }
 
 /// runFileTimed, with `setup` (when not null) given the machine before its first execution.
-export fun runFileTimedWithSetup(path: String, repeat: Int, setup: FletVmSetup?): Int {
+export fun runFileTimedWithSetup(path: String, repeat: Int, setup: FletVmSetup?, memoryHost: FletMemoryHost? = null): Int {
     List<UInt8>? bytes = readAllBytes(path);
     if (bytes == null) {
         print("Cannot read ${path}.");
         return 2;
     }
     BytecodeModule module = readBytecode(bytes);
-    FletVirtualMachine vm = FletVirtualMachine(module, hostModule());
+    FletVirtualMachine vm = FletVirtualMachine(module, hostModule(memoryHost));
     applyTypedSetting(vm);
     if (setup != null) {
         setup.prepare(vm, bytes);
@@ -157,10 +157,12 @@ fun clockSeconds(): Float {
 /// The standard module, wrapped in std.fs and std.env when FLETVM_FS names the one folder the program may read and
 /// write (and FLETVM_ENV the prefix of the variables it may read): what the runner of a trusted program, such as
 /// CCMEL's bootstrap, sets. Unset, as for a mod, the program gets neither module.
-fun hostModule(): IFletHostModule {
+fun hostModule(memoryHost: FletMemoryHost?): IFletHostModule {
+    var standard = StandardFletModule();
+    standard.memoryHost = memoryHost;
     String? folder = environmentVariable("FLETVM_FS");
     if (folder == null || folder.length == 0) {
-        return StandardFletModule();
+        return standard;
     }
-    return GrantedFilesModule(StandardFletModule(), folder, environmentVariable("FLETVM_ENV") ?? "");
+    return GrantedFilesModule(standard, folder, environmentVariable("FLETVM_ENV") ?? "");
 }

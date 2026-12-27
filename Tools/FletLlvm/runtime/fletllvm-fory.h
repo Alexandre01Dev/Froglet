@@ -2651,8 +2651,6 @@ static bool fletllvm_fory_new_enum(FletLlvmFory *fory, const FletLlvmPlan *plan,
     if (count == 0) {
         made.payload.reference = &fory->mod->enum_cells[e->first_cell + variant];
     } else {
-        if (e->variant_defs[variant].field_count != count)
-            e->variant_defs[variant].field_count = count;
         made = froglet_record_new(&e->variant_defs[variant], fory->status);
         if (!fletllvm_fory_went(fory))
             return false;

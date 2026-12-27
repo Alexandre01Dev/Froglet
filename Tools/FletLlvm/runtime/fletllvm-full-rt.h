@@ -14,7 +14,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include "froglet-rt.h"
+#include "fletllvm-release.h"
 #include "fletllvm-extern.h"
 #ifndef FROGLET_SHORT_CELLS
 #include "fletllvm-older.h"

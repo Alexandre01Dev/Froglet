@@ -1,8 +1,7 @@
 // Port of the part of Froglet/StandardLibrary/StandardFletModule.cs and FletStandardFunctions.cs that a mod's
 // program reaches without a device: print and str, the conversions, len, typeOf, range, min, max, clamp, panic,
-// assert, the clock (now, sleep) and the members of String, List, Map and Error. What C# registers beside these (the
-// workers, the other collections, toFixed, utf8Length, List.resize and truncate) is refused: resolveFunction and resolveMember
-// answer -2, and the machine stops with FLETVM02 (COMPARISON.md lists them).
+// assert, the clock (now, sleep), memory and the members of values and collections.
+// Native functions unavailable to this host resolve to -2 (FLETVM02).
 import Runtime.FletVirtualMachine.{FletVirtualMachine, IFletHostModule};
 import Runtime.Values.{FletList, FletMap, FletSet, FletDeque, FletPriorityQueue, FletSlotMap, FletSortedSet, FletSortedMap, FletPersistentList, FletPersistentMap, FletFuture, FletClosure, FletRuntimeError, isOrderableKey, areKeysComparable};
 import Runtime.FletTypeFacts.{typeNameOf};
@@ -46,6 +45,10 @@ fun functionId(qualifiedName: String): Int {
         "nativemath.round" => { return 30; }
         "nativemath.isNaN" => { return 31; }
         "nativemath.isFinite" => { return 32; }
+        "nativememory.collect" => { return 33; }
+        "nativememory.collectFor" => { return 34; }
+        "nativememory.bytes" => { return 35; }
+        "nativememory.underPressure" => { return 36; }
         _ => { return -2; }
     }
 }
@@ -319,9 +322,19 @@ export interface FletTextOutput {
     fun write(text: String)
 }
 
+/// Supply this only when the machine owns the measured memory domain.
+/// A guest can name these operations but cannot install this capability.
+export interface FletMemoryHost {
+    fun collect(): Int
+    fun collectFor(microseconds: Int): Int
+    fun bytes(): Int
+    fun underPressure(): Bool
+}
+
 export class StandardFletModule : IFletHostModule {
     /// Where `print` writes; null: the standard output.
     var output: FletTextOutput? = null;
+    var memoryHost: FletMemoryHost? = null;
 
     init() {}
 
@@ -556,8 +569,27 @@ export class StandardFletModule : IFletHostModule {
             30 => { return fmath.round(floatOf(arguments[0])); }
             31 => { return fmath.isNaN(floatOf(arguments[0])); }
             32 => { return fmath.isFinite(floatOf(arguments[0])); }
-            _ => { return vm.fail("FLETVM02", "Native function ${id} is not supported by this virtual machine."); }
+            _ => {
+                if (id >= 33 && id <= 36) { return this.memoryCall(vm, id, arguments); }
+                return vm.fail("FLETVM02", "Native function ${id} is not supported by this virtual machine.");
+            }
         }
+    }
+
+    fun memoryCall(vm: FletVirtualMachine, id: Int, arguments: List<Any?>): Any? {
+        // Validate raw bytecode as well as calls through the std.memory wrappers.
+        Int count = if (id == 34) 1 else 0;
+        if (arguments.length != count) { return vm.fail("FLET3002", "Invalid argument count for std.memory."); }
+        FletMemoryHost? host = this.memoryHost;
+        // A shared host has no guest collector or guest pressure events.
+        // Use the same unavailable-byte-count sentinel as the web backend.
+        if (id == 34) {
+            if (arguments[0] is Int us) { return if (host == null) 0 else host.collectFor(us); }
+            return vm.fail("FLET3002", "memory.collectFor expects an Int number of microseconds.");
+        }
+        if (id == 33) { return if (host == null) 0 else host.collect(); }
+        if (id == 35) { return if (host == null) -1 else host.bytes(); }
+        return host != null && host.underPressure();
     }
 
     /// Print: the values' displays separated by spaces, one line.

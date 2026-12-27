@@ -160,10 +160,15 @@ final newline. A mismatch, refusal, VM error or exhausted budget stops the comma
 is printed or written. There is no fallback to another runner.
 
 The grammar may use pieces and `core` operations. Kernels, runtime modules and operations `from` a file
-are refused. Only top-level scalar calculations, variables, comparisons, branches, loops and single-argument
-`print` are supported. Constants are integers, booleans, strings or null. An example with addition can only
-use string literals directly in `print`, so no loop can grow a string. There are no functions, collections,
-native members, clock, files, network or other host services. Each example is limited to 16 variables,
+are refused. Scalar calculations, variables, comparisons, branches, loops and single-argument
+`print` are supported. A program may call up to eight local functions directly. Parameters must be
+`Int`, `Bool` or `String` values. A function may return one of those types or `Void`.
+All bodies share 16 local slots, including parameters. The verifier rejects recursion, even in unused
+functions, as well as closures, references and indirect calls. For example, a rule can lower to
+`fun twice(x: Int): Int { return x + x; } print(twice(21));` with an `output` block containing `42`.
+Constants are integers, booleans, strings or null. An example with addition can only
+use string literals directly in `print`, so no loop can grow a string. There are no collections,
+native members, clock, files, network or other host services. Each example is limited to 16 globals,
 64 constants, 256 bytecode instructions and 4096 executed instructions. The string constants together,
 the expected output and the captured output each have a limit of 4096 UTF-16 code units.
 

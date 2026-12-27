@@ -1,0 +1,62 @@
+// A disk example can teach a module language using its own standalone
+// declaration. Only literal imports of main.flet can supply extra sources.
+import Cli.KernelLanguage.{standaloneProblem};
+import Cli.PatternMatch.{matchesPattern};
+import ProjectSystem.FletManifestSyntax.{FletManifestEntrySyntax, FletManifestValue, FletManifestValueKind};
+import Syntax.SyntaxTree.{SyntaxTree};
+import Syntax.SyntaxNodes.{CompilationUnitSyntax, IncludeDeclarationSyntax};
+import Workbench.FgramReader.{readFgramFile};
+
+export fun isDevice(stem: String): Bool { return matchesPattern("con|prn|aux|nul|(com|lpt)[0-9]", stem); }
+
+fun leaf(name: String): Bool {
+    Int dot = name.indexOf(".");
+    return dot > 0 && matchesPattern("[a-z_][a-z0-9_]{0,63}\\.[a-z][a-z0-9_]{0,31}", name) &&
+        !isDevice(name.substring(0, dot));
+}
+
+// Keep the runner's file types, metadata, compiler inputs and foreign
+// providers out of the namespace of custom module suffixes.
+fun customSuffix(suffix: String): Bool {
+    return matchesPattern("[a-z][a-z0-9_]{0,31}", suffix) &&
+        !["flet", "fletx", "fleti", "fletbc", "fgram", "pad", "lock", "moss", "html", "htm", "css", "dew",
+          "csv", "toml", "json", "txt", "md", "env", "ini", "yaml", "yml", "xml", "h", "c", "cc", "cpp",
+          "rs", "py", "js", "ts", "java", "jar", "dll", "cs", "go", "slang"].contains(suffix);
+}
+
+export fun collectLanguages(entries: List<FletManifestEntrySyntax>, main: String, inventory: List<String>, take: fun(String): String?): Bool {
+    if (entries.length == 0) { return true; }
+    Map<String, String> bySuffix = {};
+    for (entry in entries) {
+        FletManifestValue? value = entry.value;
+        if (entry.key.kind != FletManifestValueKind.Name || value == null || value.kind != FletManifestValueKind.String) { return false; }
+        String suffix = entry.key.text;
+        String grammar = value.text;
+        if (bySuffix.containsKey(suffix)) { return false; }
+        if ((suffix != "toml" && suffix != "csv") || grammar != "interop." + suffix) {
+            if (!customSuffix(suffix) || !grammar.endsWith(".fgram") || !leaf(grammar) || !inventory.contains(grammar)) { return false; }
+        }
+        bySuffix[suffix] = grammar;
+    }
+    Set<String> loaded = Set<String>();
+    for (suffix in bySuffix) {
+        String path = bySuffix[suffix];
+        if (!path.endsWith(".fgram") || loaded.contains(path)) { continue; }
+        String? text = take(path);
+        if (text == null || standaloneProblem(readFgramFile(text, path), false) != "") { return false; }
+        loaded.add(path);
+    }
+    if (loaded.length == 0) { return true; }
+    // A name in a comment or a quoted string does not request a read.
+    for (statement in SyntaxTree.parseText(main).root.statements) {
+        if (statement is IncludeDeclarationSyntax included) {
+            String? name = included.filePath();
+            if (name == null || included.usingKeyword != null || !leaf(name) || loaded.contains(name)) { continue; }
+            String? grammar = bySuffix.get(name.substring(name.indexOf(".") + 1));
+            if (grammar == null || !grammar.endsWith(".fgram")) { continue; }
+            if (!inventory.contains(name) || take(name) == null) { return false; }
+            loaded.add(name);
+        }
+    }
+    return true;
+}

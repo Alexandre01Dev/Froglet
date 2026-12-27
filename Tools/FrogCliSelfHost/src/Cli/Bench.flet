@@ -47,6 +47,7 @@ class Candidate {
     var buildUs: Int = 0;
     var times: List<Int> = [];
     var peak: Int = 0;
+    var mode: String = "";
 
     init(path: String, language: String) {
         this.path = path;
@@ -61,6 +62,7 @@ class Candidate {
         var start = now();
         if (this.language == "Froglet") {
             List<String> words = ["build", "--native", "--quiet", source, "-o", out];
+            if (this.mode != "") { words.add("--gc"); words.add(this.mode); }
             if (entry != null) { words.add("--entry"); words.add(entry); }
             if (runHere(words) != 0) {
                 throw Error("Bench", "build failed");
@@ -101,6 +103,7 @@ class Candidate {
         JsonValue value = jsonObject();
         putJson(value, "path", jsonText(this.path));
         putJson(value, "language", jsonText(this.language));
+        if (this.mode != "") { putJson(value, "gc", jsonText(this.mode)); }
         putJson(value, "buildUs", jsonNumber(this.buildUs));
         putJson(value, "medianUs", jsonNumber(median(this.times)));
         JsonValue relative = jsonNumber(0);
@@ -130,7 +133,8 @@ fun reportBench(programs: List<Candidate>, runs: Int, warmup: Int, json: Bool, m
         print("Language\tBuild (us)\tMedian (us)\tTime / first\t${if (memory) "Peak RSS (bytes)\t" else ""}Program");
         for (p in programs) {
             Int time = median(p.times);
-            print("${p.language}\t${p.buildUs}\t${time}\t${ratio(time, base)}\t${if (memory) "${p.peak}\t" else ""}${p.path}");
+            String label = if (p.mode == "") p.language else "${p.language} (${p.mode})";
+            print("${label}\t${p.buildUs}\t${time}\t${ratio(time, base)}\t${if (memory) "${p.peak}\t" else ""}${p.path}");
         }
         print("${runs} runs after ${warmup} warm-ups per program. Lower is faster. All outputs matched.");
     }
@@ -146,8 +150,8 @@ export fun runBench(args: CliArguments, runHere: fun(List<String>): Int): Int {
         if (!["json", "memory", "no-color", "plain"].contains(name)) { return badBench("unsupported flag --${name}"); }
     }
     for (name in args.values) {
-        if (!["vs", "exe", "entry", "runs", "warmup"].contains(name)) { return badBench("unsupported option --${name}"); }
-        if (name != "vs" && name != "exe" && args.getValues(name).length > 1) { return badBench("duplicate option --${name}"); }
+        if (!["vs", "exe", "entry", "runs", "warmup", "gc"].contains(name)) { return badBench("unsupported option --${name}"); }
+        if (name != "vs" && name != "exe" && name != "gc" && args.getValues(name).length > 1) { return badBench("duplicate option --${name}"); }
     }
     Int runs = tryParseInt(args.getValue("runs") ?? "7") ?? -1;
     Int warmup = tryParseInt(args.getValue("warmup") ?? "1") ?? -1;
@@ -155,14 +159,31 @@ export fun runBench(args: CliArguments, runHere: fun(List<String>): Int): Int {
         return badBench("expected --runs 1..1000 and --warmup 0..100");
     }
     List<Candidate> programs = [];
+    List<String> modes = args.getValues("gc");
+    Set<String> seen = Set<String>();
+    for (mode in modes) {
+        if (!["auto", "reference", "static"].contains(mode) || seen.contains(mode)) {
+            return badBench("use each of --gc auto, --gc reference, --gc static at most once");
+        }
+        seen.add(mode);
+    }
+    Bool used = false;
     List<String> paths = args.positionals[:];
     for (other in args.getValues("vs")) { paths.add(other); }
     Map<String, String> languages = {".flet": "Froglet", ".c": "C", ".cc": "C++", ".cpp": "C++", ".rs": "Rust", ".go": "Go"};
     for (path in paths) {
         String? language = languages.get(getExtension(path));
         if (language == null) { return badBench("unsupported source '${path}' (use --exe for a local executable)"); }
-        programs.add(Candidate(path, language as String));
+        if (language == "Froglet" && modes.length > 0) {
+            used = true;
+            for (mode in modes) {
+                var variant = Candidate(path, "Froglet");
+                variant.mode = mode;
+                programs.add(variant);
+            }
+        } else { programs.add(Candidate(path, language as String)); }
     }
+    if (!used && modes.length > 0) { return badBench("--gc requires a Froglet source"); }
     for (path in args.getValues("exe")) { programs.add(Candidate(path, "executable")); }
     if (programs.length < 1 || programs.length > 32) { return badBench("expected 1..32 programs"); }
     for (p in programs) {

@@ -1,0 +1,7 @@
+rules {
+    /// Change a directed edge. A vertex may point back to another vertex.
+    Link = "link" source:NAME "to" target:NAME
+}
+lower {
+    Link = core.assign(core.member(source, "next"), target)
+}
