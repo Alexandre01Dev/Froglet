@@ -237,8 +237,10 @@ Tests:
 
 ## Two builds of a page
 
-This page describes the C# frog's web build, which turns each function into JavaScript. The frog written in Froglet keeps
-the program's bytecode and runs it in the page (`Tools/FrogCliSelfHost/web/froglet-vm.js`), so it takes more:
+This page describes the C# frog's web build, which turns each function into JavaScript. The frog written in Froglet does so
+too, by another way that takes more ([a page without its machine](#a-page-without-its-machine)); where it does not know a
+part of a program, the page keeps the bytecode and runs it (`Tools/FrogCliSelfHost/web/froglet-vm.js`). Both forms take the
+same programs:
 
 | | C# frog | Frog written in Froglet |
 | --- | --- | --- |
@@ -441,40 +443,54 @@ fonts. A successful weight check cannot detect a missing file fetched at runtime
 
 ### A page without its machine
 
-`--direct-js` writes a page's module as JavaScript, instead of bytecode and the
-machine that runs it (`froglet-vm.js`). It is an option for now.
+The frog written in Froglet writes a page's module as JavaScript alone. The other form, bytecode with the machine that runs
+it (`froglet-vm.js`), is a choice:
 
 ```sh
-frog build --target web app.fletx -o out --direct-js
+frog build --target web app.fletx -o out                   # app.js, and nothing beside it to run it
+frog build --target web app.fletx -o out --no-direct-js    # app.js as bytecode, and froglet-vm.js
 ```
 
-The compiler follows the values through the whole program. It leaves out the
-checks that cannot fail, puts short functions where they are called, and takes
-of the runtime what something names. The results, the texts and codes of the
-errors, the order of the events and what a page refuses (elements, addresses,
-attributes) stay the same. `call(name, ...)` still answers for every named
-function of the program that the module holds.
+A project says the same for all its builds, in the `project` block of `project.pad`; `--direct-js` wins over it:
 
-A module that has something a step does not know keeps bytecode and
-`froglet-vm.js`, all of it, and the build says why. `--keep-all`,
-`--no-optimize` and the project setting that disables optimisation win over the
-option.
+```
+direct-js = "off"
+```
 
-Small pages gain the most: the machine was most of their weight. In a large one
-most of what is left is the application itself.
+The compiler follows the values through the whole program. It leaves out the checks that cannot fail, puts short functions
+where they are called, and takes of the runtime what something names. The results, the texts and codes of the errors, the
+order of the events and what a page refuses (elements, addresses, attributes) stay the same. `call(name, ...)` still answers
+for every named function of the program that the module holds. Small pages gain the most: the machine was most of their
+weight. In a large one most of what is left is the application itself.
 
-`Tools/FrogCliSelfHost/src/Cli/Direct/` holds the steps; `DirectPage.flet` says
-their order. To check them:
+The machine stays in these builds:
+
+| Build | Why |
+| --- | --- |
+| a module that holds something a step does not know | the build says which file and why: `app.fletx keeps froglet-vm.js: ...`. It is no error |
+| `--no-direct-js`, `direct-js = "off"` | asked for |
+| `--dev` | to look into a page: functions keep their names, the bytecode is there to read, and the build is quicker. `--dev --direct-js` writes the small form |
+| `--keep-all`, `--no-optimize`, `optimize = "off"` | nothing is made lighter |
+| a program compiled in the page itself, with no server | it runs on the machine, which stops a program that never ends and gives an error its line |
+
+A script that reads or changes `froglet-vm.js`, or the `run({...})` of a module, asks for `--no-direct-js`. In JavaScript
+alone, names are one or two letters long and change from one build to the next: call the module's functions by their names
+(`call`, or the exports of a program). A build into a folder that already holds a `froglet-vm.js` leaves it there, for the
+pages built earlier; build into a new folder to be rid of it.
+
+`frog check --watch`, `frog test` and `frog debug` build no page: this changes nothing for them.
+
+`Tools/FrogCliSelfHost/src/Cli/Direct/` holds the steps; `DirectPage.flet` says their order. To check them:
 
 ```sh
+node Examples/Froglet/web_weight/check/check.mjs <frog> <work folder>     # 72 programs, ten seconds
+node Examples/Froglet/web_weight/check/forms.mjs <frog> <work folder>     # every example of the documentation, in both forms
 node Tools/FrogCliSelfHost/tests/DirectWeb.mjs /path/to/frog
 bash Tools/FrogCliSelfHost/tests/DirectRefusals.sh
-node Examples/Froglet/web_weight/check/check.mjs <frog> <work folder> --direct-js
 ```
 
-`Examples/Froglet/web_weight/lab/apply.mjs` is the prototype of the same steps:
-it writes the same text from a build already made, and `check/proofs.mjs` breaks
-each of its proofs in turn to see that a program notices.
+`Examples/Froglet/web_weight/lab/apply.mjs` is the prototype of the same steps: it writes the same form from a build made with
+`--no-direct-js`, and `check/proofs.mjs` breaks each of its proofs in turn to see that a program notices.
 
 ### Lossless image trials
 

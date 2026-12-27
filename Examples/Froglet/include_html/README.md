@@ -88,7 +88,8 @@ exit 0
 
 `out/` then holds `counter.html` (the source page, one line added before `</body>`:
 `<script type="module" src="./main.js"></script>`), `counter.css` (copied), `main.js` (the bytecode, as a module)
-and `froglet-vm.js` (the runtime, the same file a screen's page loads). A module script needs the page served over
+and `froglet-vm.js` (the runtime, the same file a screen's page loads). Since 27 December 2026 `main.js` is JavaScript alone,
+and `froglet-vm.js` is written with `--no-direct-js` only. A module script needs the page served over
 http, not opened as a file.
 
 The two `frog build --target web` outputs above were run again on 2026-12-17 after the change of

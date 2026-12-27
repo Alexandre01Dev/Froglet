@@ -1,7 +1,8 @@
 # web_weight: how light a page `frog build --target web` writes
 
-`frog build --target web <file> -o <folder>` writes a page, its module (`<name>.js`, the program's bytecode) and one
-runtime, `froglet-vm.js`. By default both are cut to what the page uses:
+`frog build --target web <file> -o <folder>` writes a page and its module (`<name>.js`), in JavaScript alone. With
+`--no-direct-js`, or where a step does not know something, the module is the program's bytecode and one runtime,
+`froglet-vm.js`, comes with it. By default both are cut to what the page uses:
 
 - the module keeps only the functions its top-level code and `App`/`start` reach, and the constants that code names;
 - the runtime keeps only the std.dom and std natives the module calls, the String/List/Map/number members it calls or
@@ -23,9 +24,9 @@ of the page writer. Each command takes a work folder and writes nowhere else.
 cd Examples/Froglet/web_weight
 node bench.mjs <frog> <work>                              # what a browser loads for each program: JavaScript, machine, CSS, HTML
 node bench.mjs <frog> <work> app=<folder>:<input> --page-compiler --against <weights.json of an earlier run>
-node check/check.mjs <frog> <work>                        # is anything lost? 68 programs, about ten seconds
-node check/check.mjs <frog> <work> --keep-all
-node check/check.mjs <frog> <work> --direct-js            # the same pages without the machine
+node check/check.mjs <frog> <work>                        # is anything lost? 72 programs, about ten seconds
+node check/check.mjs <frog> <work> --no-direct-js         # the same pages on the machine
+node check/check.mjs <frog> <work> --keep-all             # and with nothing cut
 node check/forms.mjs <frog> <work>                        # every example of the documentation, in both forms: about six minutes
 node speed.mjs before=<frog> after=<other frog> --work <work>     # the start, three loops, one click among 200 rows, by turns
 ```
@@ -48,7 +49,7 @@ folder keep only those examples. A checkout without `Site/examples` names the fo
 notice (30; the other five change nothing that a program can see, and the file says why). `check/coverage.mjs` says
 which operations and library functions of the machine the programs run.
 
-`check/proofs.mjs` checks what `--direct-js` rests on: it makes one proof of the lab always succeed, writes the pages again and
+`check/proofs.mjs` checks what the form without the machine rests on: it makes one proof of the lab always succeed, writes the pages again and
 says which programs notice (35; three more change nothing that a program can show, and the file says why).
 `check/browser.mjs <browser> <built folder>...` clicks through a built counter in a real browser without a window.
 
@@ -56,12 +57,12 @@ says which programs notice (35; three more change nothing that a program can sho
 processor's time and the clock's. The programs are in `speed/`; `--page <name>=<folder>` adds the start of a page that is
 already built.
 
-### `--direct-js`: the module as JavaScript, without the machine
+### The module as JavaScript, without the machine
 
-`frog build --target web --direct-js` (`Tools/FrogCliSelfHost/src/Cli/Direct`, Docs/froglet/web.md). All the JavaScript that a
+What `frog build --target web` writes (`Tools/FrogCliSelfHost/src/Cli/Direct`, Docs/froglet/web.md). All the JavaScript that a
 page loads, in bytes of gzip 9, on 27 December 2026:
 
-| page | as usual | `--direct-js` |
+| page | `--no-direct-js` | as built |
 |---|---|---|
 | a counter with a clock and a disabled button | 15,773 | 1,562 |
 | the site's counter | 16,918 | 4,481 |
@@ -71,11 +72,11 @@ page loads, in bytes of gzip 9, on 27 December 2026:
 | the site's kit | 45,975 | 30,664 |
 | Tools/ProjectWindow | 53,878 | 35,085 |
 
-`speed.mjs`, instructions carried out against the usual form: hello 0.27, counter 0.36, numbers 0.12, texts 0.15, records 0.08,
+`speed.mjs`, instructions carried out against the machine: hello 0.27, counter 0.36, numbers 0.12, texts 0.15, records 0.08,
 rows 0.12. In a browser the pages above hold 20 to 35 % less memory once they have settled.
 
 `lab/` holds the prototypes that said what each idea would gain before it is written in Froglet. They rewrite pages
-that are already built, and the check and the speed run on the result:
+that are already built with `--no-direct-js`, and the check and the speed run on the result:
 
 ```bash
 node <repository>/Site/design/page-compiler/runtime.mjs <repository>/Froglet.Js/Web/froglet-lib.js \
@@ -107,7 +108,7 @@ Bash, as run on the agents machine (Linux). `<frog>` is a native frog of this tr
 
 ```bash
 cd <repository>
-<frog> build --target web Examples/Froglet/web_weight/counter/app.fletx -o /tmp/ww/counter
+<frog> build --target web Examples/Froglet/web_weight/counter/app.fletx -o /tmp/ww/counter --no-direct-js
 <frog> build --target web Examples/Froglet/web_weight/counter/app.fletx -o /tmp/ww/counter-all --keep-all
 head -c 200 /tmp/ww/counter/froglet-vm.js      # the usage line: /*fvm <check> n=<natives> m=<members> o=<operations>*/
 # the weight of four pages, cut and --keep-all, raw / gzip -9 / brotli 11, each opened in headless Chromium
@@ -117,12 +118,14 @@ bash Tools/FrogCliSelfHost/tests/PageSize.sh <frog> /tmp/ww/size
 PowerShell, not run (no Chromium or native frog on the Windows machine):
 
 ```powershell
-frog build --target web Examples\Froglet\web_weight\counter\app.fletx -o $env:TEMP\ww\counter
+frog build --target web Examples\Froglet\web_weight\counter\app.fletx -o $env:TEMP\ww\counter --no-direct-js
 frog build --target web Examples\Froglet\web_weight\counter\app.fletx -o $env:TEMP\ww\counter-all --keep-all
 Get-Content $env:TEMP\ww\counter\froglet-vm.js -TotalCount 1
 ```
 
 ## Before and after
+
+This table and the next are of the cuts of the machine (`--no-direct-js`), measured before the module was JavaScript.
 
 `PageSize.sh` with the native frog of this tree, bytes raw / gzip -9 / brotli 11 of everything the page loads
 (html, css, module, runtime). "Before" is `--keep-all`, which writes what every build wrote before the cuts.
@@ -196,6 +199,8 @@ frog build --target web . -o $env:TEMP\pw-all --keep-all
 ```
 
 ## Several builds into one folder
+
+With `--no-direct-js`. A page in JavaScript alone shares nothing with its neighbours.
 
 There is one `froglet-vm.js` per folder. Its first line says what it was cut for:
 `/*fvm <check of the whole runtime> n=<natives> m=<members> o=<operations>*/`. A build into a folder that already holds
