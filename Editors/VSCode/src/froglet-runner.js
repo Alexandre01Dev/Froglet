@@ -340,6 +340,7 @@ function buildFrogBackendArguments(options) {
   if (!isManifest) result.push(entryFile);
   result.push("--native");
   if (profile === "dev") result.push("--dev");
+  else if (options.selfHosted) result.push("--release");
   const programArguments = options.programArguments ?? [];
   if (programArguments.length > 0) result.push("--", ...programArguments.map(String));
   return { args: result, cwd: directory };
@@ -411,7 +412,16 @@ function appendOption(argumentsList, option, value) {
   argumentsList.push(option, String(value));
 }
 
+// Inspect only the CLI already selected by the workspace trust checks.
+async function selfHostedCli(cli, cwd, run = require("node:util").promisify(require("node:child_process").execFile)) {
+  const { stdout } = await run(cli.command, [...cli.args, "--version"], { cwd, timeout: 10000, maxBuffer: 65536, windowsHide: true });
+  if (/^frog [^\s]+-selfhost\b/m.test(stdout)) return true;
+  if (/^frog [^\s]+ .*Froglet/m.test(stdout)) return false;
+  throw new Error("Cannot identify the selected Froglet CLI. Check its version before running.");
+}
+
 module.exports = {
+  selfHostedCli,
   backendStatus,
   buildFrogArguments,
   buildFrogBackendArguments,

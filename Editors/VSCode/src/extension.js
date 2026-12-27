@@ -12,6 +12,7 @@ const {
   backendStatus,
   buildFrogArguments,
   buildFrogBackendArguments,
+  selfHostedCli,
   buildRunnerArguments,
   missingRunnerMessage,
   parseFunctionArguments,
@@ -620,6 +621,9 @@ async function runFrogletFile(context) {
     if (cli) {
       // The CLI's own arguments (a .dll, or dotnet run's) come before `run`.
       const frog = buildFrogArguments({ ...selection, startupFile });
+      if (await selfHostedCli(cli, frog.cwd)) {
+        throw new Error("VM and IL require Tools/FrogCli. Select Native to use this self-hosted frog.");
+      }
       execution = new vscode.ProcessExecution(cli.command, [...cli.args, ...frog.args], { cwd: frog.cwd });
     } else {
       const argumentsList = buildRunnerArguments({
@@ -704,6 +708,7 @@ async function runOnFrogBackend(context, document, workspaceFolder, runner, sele
   let frog;
   try {
     frog = buildFrogBackendArguments({
+      selfHosted: selected.mode === "native" && await selfHostedCli(cli, path.dirname(document.uri.fsPath)),
       entryFile: document.uri.fsPath,
       backend: selected.mode,
       profile: selected.profile,

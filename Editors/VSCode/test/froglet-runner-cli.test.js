@@ -19,6 +19,17 @@ const {
   resolveRunner
 } = require("../src/froglet-runner");
 
+test("selected CLI and native profile", async () => {
+  const { selfHostedCli, buildFrogBackendArguments } = require("../src/froglet-runner");
+  const check = (stdout) => selfHostedCli({ command: "frog", args: [] }, ".", async () => ({ stdout }));
+  assert.equal(await check("frog 0.1.0-selfhost (native Froglet, zero .NET)"), true);
+  assert.equal(await check("frog 0.1.2 · Froglet 0.1"), false);
+  await assert.rejects(check("unknown"), /Cannot identify/);
+  const args = (profile) => buildFrogBackendArguments({ entryFile: "main.flet", backend: "native", selfHosted: true, profile }).args;
+  assert.deepEqual(args("release").slice(-2), ["--native", "--release"]);
+  assert.deepEqual(args("dev").slice(-2), ["--native", "--dev"]);
+});
+
 const trusted = { trusted: true };
 const noPath = { PATH: "/a/path/that/does/not/exist" };
 
