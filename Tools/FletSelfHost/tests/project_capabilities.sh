@@ -39,7 +39,7 @@ verdict() {
     status=$?
     {
         grep -o '^error FLET[0-9]*' "$work/$1.out"
-        grep -o -- '--> [^ ]*' "$work/$1.out" | sed 's|.*/||'
+        grep -o -- '--> [^ ]*' "$work/$1.out" | sed 's|^--> ||; s|.*/||'
         grep -o "add 'capability [a-z-]*" "$work/$1.out"
         echo "exit $status"
     } > "$work/$1.got"
