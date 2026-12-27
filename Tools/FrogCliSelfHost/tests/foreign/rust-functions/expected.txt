@@ -1,3 +1,4 @@
+warning: cycle collection may be needed (11 creation sites including Thing in top level).
 37
 0 files open
 a door, 1 held
