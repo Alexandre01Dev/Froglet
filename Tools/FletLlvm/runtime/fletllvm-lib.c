@@ -34,7 +34,7 @@
 #include "froglet-rt-lib.h"
 #include "fletllvm-lib.h"
 /* CCMEL, private to this unit. */
-#include "froglet-rt.c"
+#include "fletllvm-allocator.h"
 
 /* A caller's line to the library: where its calls leave their error. */
 typedef struct FletLibView {

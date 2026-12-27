@@ -67,6 +67,13 @@ fresh() {
     shift
     (cd "$dir" && env -i ${exe:+WINDIR="$WINDIR" SYSTEMROOT="$SYSTEMROOT" PROCESSOR_ARCHITECTURE="$PROCESSOR_ARCHITECTURE"} HOME="$home" USERPROFILE="$home" PATH="$bin:/usr/bin:/bin" "$@")
 }
+stamps() {
+    if [ "$(uname -s)" = Darwin ]; then
+        stat -f '%i %m %N' "$cache"/froglet-rt-*.o "$cache"/fletllvm-full-rt-*.o 2>/dev/null
+    else
+        ls -l --time-style=+%s.%N "$cache"/froglet-rt-*.o "$cache"/fletllvm-full-rt-*.o 2>/dev/null
+    fi
+}
 now() { date +%s.%N; }
 secs() { awk -v a="$1" -v b="$2" 'BEGIN { printf "%.2f", b - a }'; }
 
@@ -96,7 +103,7 @@ first=$(secs "$t0" "$t1")
 [ "$code" = 0 ] && [ "$(printf '%s' "$out" | tail -n 1 | tr -d '\r')" = "Hello from demo!" ]
 check "frog run in the new project prints the starter's line (first run, ${first} s)" $? "exit $code: $out"
 objs=$(ls "$cache"/*.o 2>/dev/null | wc -l)
-stamp_before=$(ls -l --time-style=+%s.%N "$cache"/froglet-rt-*.o "$cache"/fletllvm-full-rt-*.o 2>/dev/null)
+stamp_before=$(stamps)
 if [ -n "$exe" ]; then
     [ -d "$cache" ] && [ "$objs" = 0 ]
     check "the first frog run took the runtime objects of the install" $? "$(ls -la "$cache" 2>&1)"
@@ -104,6 +111,8 @@ if [ -n "$exe" ]; then
 else
     [ "$objs" -ge 2 ]
     check "the first frog run put the runtime objects in ~/.frog/cache/selfhost-rt ($objs objects)" $? "$(ls -la "$cache" 2>&1)"
+    grep -q ' -c .*fletllvm-froglet-rt\.c' "$cache"/froglet-rt-*.o.key
+    check "the installed compiler uses the checked allocator" $? "$cache"
 fi
 
 t0=$(now)
@@ -111,7 +120,7 @@ out=$(fresh "$demo" frog run 2>&1)
 code=$?
 t1=$(now)
 second=$(secs "$t0" "$t1")
-stamp_after=$(ls -l --time-style=+%s.%N "$cache"/froglet-rt-*.o "$cache"/fletllvm-full-rt-*.o 2>/dev/null)
+stamp_after=$(stamps)
 [ -z "$exe" ] || stamp_after="${stamp_after:-none}"
 [ "$code" = 0 ] && [ "$(printf '%s' "$out" | tail -n 1 | tr -d '\r')" = "Hello from demo!" ] && [ -n "$stamp_before" ] && [ "$stamp_before" = "$stamp_after" ]
 check "a second frog run reuses the runtime objects, compiles none (${second} s)" $? "exit $code: $out / before: $stamp_before / after: $stamp_after"
@@ -140,6 +149,20 @@ out=$(fresh "$work/play" frog doctor 2>&1)
 code=$?
 [ "$code" = 0 ] && printf '%s' "$out" | grep -q '^Status: OK' && printf '%s' "$out" | grep -qF "native-rt: $(shown "$home/.frog/runtime/native")"
 check "frog doctor: the toolchain is fine and the runtime is the install's" $? "exit $code: $out"
+
+# Damage the install after a successful build: even a hot cache must not
+# let frog use the raw runtime in the absence of the allocator adapter.
+for file in fletllvm-allocator.h fletllvm-froglet-rt.c fletllvm-graph-world.c; do
+    path="$home/.frog/runtime/llvm/$file"
+    cmp -s "$root/Tools/FletLlvm/runtime/$file" "$path"
+    check "the install includes $file" $? "$path"
+    mv "$path" "$work/$file" || exit 1
+    out=$(fresh "$demo" frog run 2>&1)
+    code=$?
+    mv "$work/$file" "$path" || exit 1
+    [ "$code" != 0 ] && printf '%s' "$out" | grep -qF "$file is missing"
+    check "a missing $file is diagnosed before reuse" $? "exit $code: $out"
+done
 
 # A frog copied alone, with no runtime beside it: what a person reads.
 cp "$frog_in" "$work/alone/bin/frog$exe"

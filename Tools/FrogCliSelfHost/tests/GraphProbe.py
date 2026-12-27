@@ -25,7 +25,7 @@ def deferred(response):
     runtime = linked_runtime(response)
     stamp = Path(str(runtime) + ".key").read_text()
     lines = [line for line in stamp.splitlines() if " -c " in line and
-             ("froglet-rt.c" in line or "fletllvm-graph-world.c" in line)]
+             ("fletllvm-froglet-rt.c" in line or "fletllvm-graph-world.c" in line)]
     command, = lines
     if ("fletllvm-graph-world.c" in command) != ("-DFLETLLVM_GRAPH_WORLD=1" in command):
         raise AssertionError(("unknown graph domain adapter", command))

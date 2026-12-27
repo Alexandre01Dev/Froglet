@@ -1,7 +1,7 @@
 /* The self-hosted driver builds this translation unit only with the audited
  * standalone runtime. Keep the decision beside the actual domain settings:
  * an environment variable need not describe the active world. */
-#include "froglet-rt.c"
+#include "fletllvm-allocator.h"
 
 /* A closed prefix of heap allocations can be released at function exit
  * if this cannot change subsequent admissions. In a closed program without

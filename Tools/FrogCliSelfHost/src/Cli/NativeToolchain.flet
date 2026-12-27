@@ -266,6 +266,15 @@ export fun resolveToolchain(requestedCc: String?, requestedRuntime: String?, cla
         }
     }
 
+    // Both the compiler and installed prebuilt objects require the checked
+    // allocator. Never compile the unwrapped native file on a partial install.
+    for (name in ["fletllvm-allocator.h", "fletllvm-froglet-rt.c", "fletllvm-graph-world.c"]) {
+        if (!fileExists(combine(tc.llvmRtDir, name))) {
+            tc.error = "Incomplete native runtime: ${name} is missing from ${tc.llvmRtDir}.\n  Fix: reinstall Froglet or select the matching runtime with --runtime.";
+            return tc;
+        }
+    }
+
     String? cc = findClang(requestedCc);
     if (cc != null && compilerFound(cc as String)) {
         tc.clang = cc as String;
@@ -1710,6 +1719,14 @@ fun quotedWords(line: String): List<String> {
     return words;
 }
 
+/// The private graph and library adapters use fields and release rules from these exact sources.
+export fun auditedMemorySource(name: String, text: String): Bool {
+    if (name == "froglet-rt.c") { return text.utf8Length == 375078 && textTag(text) == "12df35337c6200a0"; }
+    if (name == "froglet-rt.h") { return text.utf8Length == 276761 && textTag(text) == "372df84c3cee4255"; }
+    if (name == "froglet-rt-mem.h") { return text.utf8Length == 16657 && textTag(text) == "6309122b6c3605b4"; }
+    return false;
+}
+
 /// What the runtime objects are built from: the runtime's .c files and every header of the two runtime folders,
 /// each as its name and its text, sorted by name. Null when a folder or a file cannot be read.
 fun runtimeSources(tc: ToolchainPaths): String? {
@@ -1722,7 +1739,7 @@ fun runtimeSources(tc: ToolchainPaths): String? {
             for (entry in fs.list(dir)) {
                 String name = getFileName(entry);
                 if (name.endsWith(".h") || name == "froglet-rt.c" || name == "fletllvm-full-rt.c" ||
-                        name == "fletllvm-graph-world.c" || name == "fletllvm-inline.c") {
+                        name == "fletllvm-graph-world.c" || name == "fletllvm-froglet-rt.c" || name == "fletllvm-inline.c") {
                     names.add(name);
                 }
             }
@@ -1730,12 +1747,7 @@ fun runtimeSources(tc: ToolchainPaths): String? {
             for (name in names) {
                 parts.add(name);
                 String text = fs.readText(combine(dir, name));
-                if (dir == tc.nativeRtDir) {
-                    // Private world settings, releases and pool layout must agree.
-                    if (name == "froglet-rt.c" && text.utf8Length == 375078 && textTag(text) == "12df35337c6200a0") { audited += 1; }
-                    if (name == "froglet-rt.h" && text.utf8Length == 276761 && textTag(text) == "372df84c3cee4255") { audited += 1; }
-                    if (name == "froglet-rt-mem.h" && text.utf8Length == 16657 && textTag(text) == "6309122b6c3605b4") { audited += 1; }
-                }
+                if (dir == tc.nativeRtDir && auditedMemorySource(name, text)) { audited += 1; }
                 parts.add(text);
             }
         }
@@ -2062,8 +2074,8 @@ fun runtimeObjects(tc: ToolchainPaths, cache: IrObjectCache, common: String, res
             continue;
         }
         String object = runtimeInCache(tc, name, tag, flags);
-        String source = combine(if (name == "froglet-rt") tc.nativeRtDir else tc.llvmRtDir, "${name}.c");
-        if (adapter) { source = combine(tc.llvmRtDir, "fletllvm-graph-world.c"); }
+        String file = if (adapter) "fletllvm-graph-world.c" else if (name == "froglet-rt") "fletllvm-froglet-rt.c" else "fletllvm-full-rt.c";
+        String source = combine(tc.llvmRtDir, file);
         if (!cache.scheduleRuntime(object, "${shellWord(tc.clang)} ${flags} -I${shellWord(tc.nativeRtDir)} -c ${shellWord(source)}", sources, cmds)) {
             return null;
         }
