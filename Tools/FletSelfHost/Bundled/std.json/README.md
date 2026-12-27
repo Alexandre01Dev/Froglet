@@ -24,13 +24,18 @@ followed by a quote before the midpoint, outside a root string. For non-ASCII te
 checks for possible replacement characters before decoding the bytes to verify the original UTF-16.
 
 The reader keeps numbers as written. It normally decodes escaped strings and property names on
-access. In a windowed document it can save one decoded string: the root or a string spanning
-at least half the document. At the 1,024th escape it checks for that case. An escaped quote
-in the lookahead can leave a nested string on the ordinary path. The reader scans from the
-first escape, ending each block between characters, even when a surrogate pair spans the
-nominal boundary. It saves the text only on reaching the closing quote. Otherwise the ordinary
-scanner continues, so syntax errors keep their byte positions and an invalid surrogate is still
-reported by the member that tries to read it.
+access. It validates complete escapes with offsets local to the current byte window. A single
+escape stays lazy. At the second escape, if more than a window remains, the reader can decode
+one string from its first escape: the root or a string spanning at least half the document.
+For a nested string it adds half the document size to the opening quote's offset, then looks
+backwards from there. Finding a quote rules out probing other strings up to that position.
+An escaped quote can leave a nested string on the ordinary path.
+
+The decoder ends each block between characters, even when a surrogate pair spans the nominal
+boundary. It saves the text only on reaching the closing quote. On malformed syntax the scanner
+replays at most the current block to locate the error. The whitespace scan tracks line numbers
+and byte offsets. An unpaired surrogate saves its position instead of text: syntax validation
+continues and only a member that reads the string reports the surrogate error.
 
 In an ASCII document the byte range gives the UTF-16 length of an unescaped string. Other strings
 are counted with the same surrogate checks as decoding. The document remembers the last successful
@@ -68,8 +73,8 @@ Use a rebuilt compiler for the last test to exercise the new embedding through n
 `--limits` includes the 32 MiB, one million value and 256 level boundaries. `--corpus` compares
 both readers on 4,509 inputs including mutations and truncations, plus 63 cases covering the
 index, integer conversion, window boundaries and UTF-8 diagnostics. It also checks repeated
-string lengths, duplicate names with thousands of escapes, scattered reads, deferred surrogate
-errors and invalid UTF-16 passed to `tryParse`.
+string lengths, duplicate names with thousands of escapes, scattered reads, late escapes,
+deferred surrogate errors and invalid UTF-16 passed to `tryParse`.
 `--measure` alternates the two compiled programs for five timed runs after warmup. Each process
 parses 30,000 documents, looks up duplicate keys, indexes an array, converts numbers and quotes
 an escaped Unicode string.
@@ -113,3 +118,11 @@ parsing it and taking the length of its text went from 28.48 to 22.35 ms median 
 16.64 and 16.67 ms respectively. The 800,000 scattered reads over 262,144 integers took
 35.28 and 34.98 ms. For arrays of several escaped strings where only the array length and
 endpoints were read, the additional checks cost up to 2% CPU in nine paired runs.
+
+A follow-up on macOS alternated `533da20ef`, `5dfba21e8` and the reader with local window
+offsets. Across six arrays of escaped strings (14 rounds each), reading the length and two
+integer endpoints took 3.85% less CPU than `5dfba21e8` and 2.47% less than `533da20ef`
+by median paired change. The dense text above took 28.40, 22.60 and 22.32 ms median CPU
+respectively (12 rounds). Appending an invalid `\u123X` before its closing quote took
+27.23, 53.13 and 22.70 ms (10 rounds). Tracking line breaks costs time on whitespace-heavy
+inputs: 1.2 million CRLF pairs between array elements took 1.64% more CPU than `5dfba21e8`.
