@@ -33,10 +33,19 @@ export class FastTokens {
 
 /// Null when the grammar or a mode exceeds its limits, no token reads a character, or a Froglet hole is not closed.
 export fun lexFast(grammar: CompiledGrammar, source: SourceText): FastTokens? {
+    return lexInto(grammar, source, FastTokens());
+}
+
+/// Caller owns these lists exclusively. No token, trivia or EOF from the previous
+/// source may survive a retry, even after a lexical error.
+export fun lexInto(grammar: CompiledGrammar, source: SourceText, lexed: FastTokens): FastTokens? {
+    lexed.kinds.clear();
+    lexed.starts.clear();
+    lexed.ends.clear();
+    lexed.trivia.clear();
     if (!grammar.isUsable) {
         return null;
     }
-    FastTokens lexed = FastTokens();
     List<Int> kinds = lexed.kinds;
     List<Int> starts = lexed.starts;
     List<Int> ends = lexed.ends;
