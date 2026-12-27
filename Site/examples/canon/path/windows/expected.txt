@@ -1,4 +1,4 @@
 lily.png
 [pond, lily.png]
-C:\pond\mint.png
+C:\pond\lily.png
 C:/pond/lily.png
