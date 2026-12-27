@@ -46,7 +46,17 @@ for (const [d, folder] of folders) {
         step();
         const js = emit(P, R(), { exported, ...(process.env.TEXTS ? { texts: +process.env.TEXTS } : {}) });
         step();
-        writeFileSync(path.join(out, file), js.text); rmSync(path.join(out, "froglet-vm.js"));
+        writeFileSync(path.join(out, file), js.text);
+        // Keep the runtime address for any other entry points. Drop the generated hint only
+        // from the head of pages whose only external module is the converted one.
+        for (const html of readdirSync(out).filter((name) => name.endsWith(".html"))) {
+            const page = path.join(out, html), text = readFileSync(page, "utf8");
+            const head = text.indexOf("</head>"), hint = '<link rel="modulepreload" href="froglet-vm.js">';
+            if (head < 0 || !text.slice(0, head).includes(hint)) continue;
+            const modules = text.match(/<script\b[^>]*>/gi) ?? [];
+            if (modules.length !== 1 || modules[0] !== `<script type="module" src="${file}">`) continue;
+            writeFileSync(page, text.slice(0, head).replace(hint, "") + text.slice(head));
+        }
         const after = size(js.text);
         console.log(`${(d || path.basename(folder)).padEnd(28)} ${before.map((b, i) => b + machine[i]).join("/").padEnd(24)} -> ${after.join("/")}${/^(values|all)$/.test(process.env.CALLS) ? `   ${exported.length} functions by name` : ""}${process.env.TIME ? `   types ${took(1)} s, writing ${took(2)} s of processor` : ""}`);
         if (process.env.LONG) writeFileSync(path.join(out, "long.txt"), js.long);

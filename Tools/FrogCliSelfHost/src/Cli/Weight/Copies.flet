@@ -1,0 +1,93 @@
+// One file at several addresses is sent several times. The references that surely lead to a copy are led to one of them;
+// the copies stay where they are, for what nobody here can see: a script that builds its addresses, another site.
+import Host.IntroSort.{introSort};
+import Host.Ordinal.{compareOrdinal};
+import Cli.Weight.Addresses.{Naming, sameBytes};
+import Cli.Weight.Site.{Site, SiteFile, SiteRef};
+
+/// The files of the same bytes, two at least in each list, in the order of their paths.
+fun groupsOf(site: Site): List<List<SiteFile>> {
+    Map<String, List<SiteFile>> bySize = {};
+    for (file in site.files) {
+        if (file.bytes.length == 0 || !(file.kind == "font" || file.kind == "picture" || file.kind == "media")) { continue; }
+        // A drawing that names files reads them from where it is.
+        if (file.ending == "svg" && drawingAsks(file.text ?? "url(")) { continue; }
+        const key = "${file.ending} ${file.bytes.length}";
+        const known = bySize.get(key);
+        if (known == null) { bySize[key] = [file]; } else { (known as List<SiteFile>).add(file); }
+    }
+    List<List<SiteFile>> groups = [];
+    for (key in bySize) {
+        var rest = bySize[key];
+        while (rest.length > 1) {
+            const first = rest[0];
+            List<SiteFile> same = [first];
+            List<SiteFile> other = [];
+            for (i in 1..rest.length) {
+                if (sameBytes(rest[i].bytes, first.bytes)) { same.add(rest[i]); } else { other.add(rest[i]); }
+            }
+            if (same.length > 1) { groups.add(same); }
+            rest = other;
+        }
+    }
+    return groups;
+}
+
+fun drawingAsks(text: String): Bool {
+    return text.contains("url(") || text.contains("@import") || text.contains("<script") || text.contains("href=\"") || text.contains("href='") || text.contains("<?xml-stylesheet");
+}
+
+export fun shareCopies(site: Site) {
+    const groups = groupsOf(site);
+    Map<String, List<SiteRef>> led = {};
+    for (file in site.files) {
+        for (link in file.refs) {
+            if (link.to == null) { continue; }
+            const path = (link.to as SiteFile).path;
+            const known = led.get(path);
+            if (known == null) { led[path] = [link]; } else { (known as List<SiteRef>).add(link); }
+        }
+    }
+    for (same in groups) {
+        // The address that stays: one that something keeps asking for, so that nothing is asked twice; else the shortest.
+        Map<String, String> why = {};
+        List<SiteRef> free = [];
+        for (file in same) {
+            for (link in led.get(file.path) ?? List<SiteRef>()) {
+                const doubt = site.refDoubt(link);
+                if (doubt == "") { free.add(link); } else if (!why.containsKey(file.path)) { why[file.path] = "${link.shown()} stays: ${doubt}"; }
+            }
+            if (file.naming != null && !why.containsKey(file.path)) {
+                const naming = file.naming as Naming;
+                why[file.path] = "${naming.file}:${naming.line} may ask for \"${naming.shown()}\"";
+            }
+        }
+        List<SiteFile> order = [];
+        for (file in same) { order.add(file); }
+        introSort(order, fun(a: SiteFile, b: SiteFile): Int {
+            const kept = (if (why.containsKey(a.path)) 0 else 1) - (if (why.containsKey(b.path)) 0 else 1);
+            if (kept != 0) { return kept; }
+            return if (a.path.length != b.path.length) a.path.length - b.path.length else compareOrdinal(a.path, b.path);
+        });
+        const kept = order[0];
+        var moved = 0;
+        Map<String, Bool> from = {};
+        for (link in free) {
+            if ((link.to as SiteFile).path == kept.path) { continue; }
+            link.goes = kept;
+            link.from.hasChanged = true;
+            moved += 1;
+            from[(link.to as SiteFile).path] = true;
+        }
+        const size = kept.bytes.length;
+        if (moved > 0) { site.note("done", "copies", kept.path, "${moved} reference(s) to ${from.length} other address(es) of the same file lead here${if (why.containsKey(kept.path)) ", an address that is needed: " + why[kept.path] else ""}", size * from.length); }
+        var others = 0;
+        var said = "";
+        for (file in order) {
+            if (file.path == kept.path || !why.containsKey(file.path)) { continue; }
+            others += 1;
+            if (said == "") { said = why[file.path]; }
+        }
+        if (others > 0) { site.note("kept", "copies", kept.path, "${others} other address(es) of the same file are still asked for; ${said}", size * others); }
+    }
+}

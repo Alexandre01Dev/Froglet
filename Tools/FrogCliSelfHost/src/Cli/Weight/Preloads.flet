@@ -1,0 +1,86 @@
+// A browser learns that a module needs another once it has read it: a chain of five modules is five trips, one after the
+// other. The page can name them all at once (<link rel="modulepreload">): the same files, asked for earlier. Only what the
+// page's own modules import whatever happens is named: it would be loaded in any case.
+import Cli.Weight.Addresses.{folderOf, placeFrom, addressFrom};
+import Cli.Weight.Page.{PageText, PageTag, attributeWritten, headEnd};
+import Cli.Weight.Script.{ScriptFacts, ScriptImport};
+import Cli.Weight.Site.{Site, SiteFile, SiteRef, TextEdit, refOf};
+
+/// The modules of the site that `facts`, a script of `folder`, imports whatever happens, and theirs, added to `found`.
+export fun importsOf(site: Site, folder: String, facts: ScriptFacts, found: List<SiteFile>) {
+    for (one in facts.imports) {
+        if (!one.isStatic || !one.isKnown || !one.isPlain || !(one.url.startsWith("./") || one.url.startsWith("../"))) { continue; }
+        const place = placeFrom(folder, one.url);
+        const to = if (place == null) null else site.byPath.get(place);
+        // An address that says more than a file (`a.js?1`) is another module for the browser.
+        if (to == null || to.kind != "script" || one.url.contains("?") || one.url.contains("#") || found.contains(to)) { continue; }
+        found.add(to);
+        for (inner in to.scripts) { importsOf(site, folderOf(to.path), inner, found); }
+    }
+}
+
+export fun isModule(tag: PageTag): Bool {
+    return tag.name == "script" && !tag.isClosing && (tag.value("type") ?? "").trim().toLower() == "module";
+}
+
+export fun nameModules(site: Site) {
+    for (page in site.files) {
+        if (page.page != null) { nameModulesOf(site, page); }
+    }
+}
+
+fun nameModulesOf(site: Site, page: SiteFile) {
+    const text = page.page as PageText;
+    List<SiteFile> found = [];
+    List<String> named = [];
+    // After the head's last sheet, else at its end: in the body, a <link> is an element among the others, which a style or a
+    // script may count.
+    const head = headEnd(text);
+    var at = head;
+    var hasSheet = false;
+    var special = "";
+    for (tag in text.tags) {
+        if (tag.isClosing || tag.isAside) { continue; }
+        if (tag.name == "script" && (tag.value("type") ?? "").trim().toLower() == "importmap") { special = "line ${tag.line}: it has an import map, which must be read before any module"; }
+        if (tag.name == "link" && tag.says("rel", "stylesheet") && tag.end <= head) { at = tag.end; hasSheet = true; }
+        if (isModule(tag) && tag.start < head && !hasSheet) { at = tag.start; hasSheet = true; }
+        if (tag.name == "link" && tag.says("rel", "modulepreload")) {
+            const link = refOf(page, tag);
+            if (link != null && link.target() != null) { named.add((link.target() as SiteFile).path); }
+        }
+        if (!isModule(tag)) { continue; }
+        for (other in ["crossorigin", "integrity", "nonce"]) {
+            if (tag.has(other)) { special = "line ${tag.line}: its module script has ${other}"; }
+        }
+        const link = refOf(page, tag);
+        const entry = if (link == null) null else link.target();
+        if (entry != null) {
+            named.add(entry.path);
+            for (facts in entry.scripts) { importsOf(site, folderOf(entry.path), facts, found); }
+        }
+    }
+    for (facts in page.scripts) { importsOf(site, folderOf(page.path), facts, found); }
+    List<SiteFile> asked = [];
+    for (one in found) {
+        if (!named.contains(one.path)) { asked.add(one); }
+    }
+    if (asked.length == 0) { return; }
+    var doubt = if (special != "") special else if (head == 0) "it has no head where to name them" else site.textDoubt(page);
+    if (doubt == "") {
+        const links = site.reads(page, "links");
+        if (links != "") { doubt = "${links} looks at the page's links"; }
+        for (one in asked) {
+            const place = site.asksLink(page, addressFrom(folderOf(page.path), one.path));
+            if (doubt == "" && place != "") { doubt = "${place} looks for a link to ${one.path}"; }
+        }
+    }
+    if (doubt != "") {
+        site.note("kept", "requests", page.path, "the ${asked.length} modules that its scripts import are found one after the other: ${doubt}");
+        return;
+    }
+    List<String> lines = [];
+    for (one in asked) { lines.add("<link rel=\"modulepreload\" href=\"${attributeWritten(addressFrom(folderOf(page.path), one.path), 34)}\">"); }
+    page.edits.add(TextEdit(at, at, lines.join("")));
+    page.hasChanged = true;
+    site.note("done", "requests", page.path, "the ${asked.length} modules that its scripts import are asked for at once, before the first is read");
+}

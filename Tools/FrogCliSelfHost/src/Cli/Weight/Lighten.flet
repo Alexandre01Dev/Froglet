@@ -1,0 +1,96 @@
+// The weight of a site that `frog build --target web` has written: what can be made lighter with the same result is, by
+// itself, and the rest is said (Weight/Report.flet). One rule for every pass: a change is made when the tool proves, or
+// checks once it is made, that the site is the same; in doubt the file stays as it is and the report says why. Nothing is
+// taken away: a file that nothing here needs any more keeps its address, for whoever has it.
+import Host.Files.{writeAllBytes};
+import Host.FileSystem.{combine};
+import Cli.Weight.Addresses.{folderOf, sameBytes};
+import Cli.Weight.Copies.{shareCopies};
+import Cli.Weight.Joins.{joinSheets};
+import Cli.Weight.Page.{PageText};
+import Cli.Weight.Preloads.{nameModules};
+import Cli.Weight.Report.{WeightReport, openingsOf, Opening};
+import Cli.Weight.Site.{Site, SiteFile, SiteRef};
+
+export class WeightOptions {
+    /// The pages and sheets that no script of another page reads nor reaches into, on the owner's word.
+    var trusted: List<String> = [];
+    /// Sheets that several pages use are joined too: fewer requests for one page, more bytes for who opens several.
+    var joinsShared: Bool = false;
+    /// Bytes a page may open with; 0 without a limit.
+    var budget: Int = 0;
+}
+
+/// Makes lighter the site of the files `paths`, already written in `folder`, and says what it did.
+export fun lighten(folder: String, paths: List<String>, options: WeightOptions): WeightReport {
+    const site = Site(folder, paths);
+    site.joinsShared = options.joinsShared;
+    for (path in options.trusted) {
+        const plain = path.trim().replace("\\", "/");
+        if (site.byPath.containsKey(plain)) { site.trusted[plain] = true; } else if (plain != "") { site.note("kept", "options", plain, "--trust names no file of the site"); }
+    }
+    const before = openingsOf(site, false);
+    shareCopies(site);
+    joinSheets(site);
+    nameModules(site);
+    const failure = writeAll(site);
+    const report = WeightReport(site, before, openingsOf(site, true), options.budget);
+    report.failure = failure;
+    return report;
+}
+
+/// Writes what changed, once read again: each address of the new text must lead where it was meant to.
+fun writeAll(site: Site): String? {
+    for (file in site.files) {
+        if (file.hasChanged && !file.isNew) {
+            const text = site.written(file, folderOf(file.path));
+            const wrong = readAgain(site, file, text);
+            if (wrong != "") {
+                site.note("kept", "check", file.path, "its new text is not the one meant (${wrong}): the file stays as it was");
+                file.hasChanged = false;
+                for (link in file.refs) {
+                    link.goes = null;
+                    link.isOut = false;
+                }
+                continue;
+            }
+            file.bytes = toUtf8(text);
+        }
+    }
+    for (file in site.files) {
+        if (!file.isNew && !file.hasChanged) { continue; }
+        if (!writeAllBytes(combine(site.folder, file.path), file.bytes)) { return "cannot write ${file.path}"; }
+    }
+    return null;
+}
+
+/// Reads `text`, the new text of `file`, as the first one was: "" when its addresses lead, one by one, to what `file`'s
+/// references lead to, else the first that does not.
+fun readAgain(site: Site, file: SiteFile, text: String): String {
+    const again = SiteFile(file.path, toUtf8(text));
+    again.text = text;
+    if (again.kind == "page") { site.readPageOf(again); } else { site.readSheetOf(again); }
+    List<SiteRef> added = [];
+    var at = 0;
+    for (link in file.refs) {
+        if (link.isOut) { continue; }
+        const to = link.target();
+        const wanted = if (to == null) link.place else to.path;
+        while (at < again.refs.length && again.refs[at].role == "preload" && link.role != "preload") {
+            added.add(again.refs[at]);
+            at += 1;
+        }
+        if (at >= again.refs.length) { return "line ${link.line}: ${link.url} is not there any more"; }
+        const now = again.refs[at];
+        if (now.role != link.role || now.place != wanted || now.rest != link.rest) { return "line ${now.line}: ${now.url}"; }
+        at += 1;
+    }
+    while (at < again.refs.length) {
+        added.add(again.refs[at]);
+        at += 1;
+    }
+    for (one in added) {
+        if (one.role != "preload" || one.place == null || !site.byPath.containsKey(one.place as String)) { return "line ${one.line}: ${one.url}"; }
+    }
+    return "";
+}

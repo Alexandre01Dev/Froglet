@@ -1,0 +1,133 @@
+// Several sheets that a page names one after the other are one sheet cut in pieces: each is asked for, and the page shows
+// nothing before the last is there. They are written as one file when that surely means the same: nothing stands between
+// them, each ends where a sheet may end, none begins with a rule that only the head of a file may hold, no other page nor
+// script asks for them, and no script looks at the page's sheets or links.
+import Host.Sha256.{sha256Digest};
+import Cli.Weight.Addresses.{folderOf, nameOf, Naming};
+import Cli.Weight.Page.{PageText, PageTag, PageAttribute, headEnd};
+import Cli.Weight.Sheet.{SheetText};
+import Cli.Weight.Site.{Site, SiteFile, SiteRef, TextEdit, refOf};
+
+/// The start of the digest of `bytes`, for the name of a file made here: another content has another name.
+export fun digestName(bytes: List<UInt8>): String {
+    return sha256Digest(bytes).toLower().substring(0, 10);
+}
+
+fun isPlainLink(tag: PageTag): Bool {
+    if (tag.name != "link" || tag.isClosing || tag.isAside || (tag.value("rel") ?? "").trim().toLower() != "stylesheet") { return false; }
+    for (one in tag.attributes) {
+        if (one.name != "rel" && one.name != "href" && !(one.name == "type" && (one.value ?? "") == "text/css")) { return false; }
+    }
+    return true;
+}
+
+/// Why the sheet that `link` names is not to be written into another file; "" when it may be.
+fun whyAlone(site: Site, page: SiteFile, link: SiteRef): String {
+    const doubt = site.refDoubt(link);
+    if (doubt != "") { return doubt; }
+    const file = link.target();
+    if (file == null) { return "it is not a file of the site"; }
+    if (link.rest != "") { return "its address says more than a file"; }
+    const sheet = file.sheet;
+    if (sheet == null) { return "its text is not UTF-8"; }
+    if (sheet.problem != null) { return sheet.problem ?? ""; }
+    if (sheet.openEnd != "") { return sheet.openEnd; }
+    for (rule in ["import", "charset", "namespace"]) {
+        if (sheet.rules.contains(rule)) { return "it has an @${rule}, which only the head of a sheet may hold"; }
+    }
+    // Asked for by a script of the page too, it would be loaded twice.
+    const beside = site.near(page, false);
+    for (naming in file.namings) {
+        if (beside.contains(site.byPath[naming.file])) { return "${naming.file}:${naming.line} names it too"; }
+    }
+    for (one in file.above) {
+        if (one.path != page.path && !site.joinsShared) { return "${one.path} uses it too (--join-sheets: join it all the same)"; }
+    }
+    var times = 0;
+    for (one in page.refs) {
+        const to = one.to;
+        if (to != null && to.path == file.path) { times += 1; }
+    }
+    if (times > 1) { return "the page names it twice"; }
+    for (one in file.refs) {
+        if (one.doubt != "") { return "line ${one.line}: ${one.doubt}"; }
+    }
+    return "";
+}
+
+export fun joinSheets(site: Site) {
+    List<SiteFile> pages = [];
+    for (file in site.files) {
+        if (file.page != null) { pages.add(file); }
+    }
+    for (page in pages) { joinSheetsOf(site, page); }
+}
+
+fun joinSheetsOf(site: Site, page: SiteFile) {
+    const text = page.page;
+    if (text == null) { return; }
+    List<List<PageTag>> runs = [];
+    List<PageTag> run = [];
+    // In the body, a sheet is an element among the others, which a style or a script may count.
+    const head = headEnd(text);
+    for (tag in text.tags) {
+        if (tag.start >= head) { break; }
+        const follows = run.length > 0 && text.text.substring(run[run.length - 1].end, tag.start - run[run.length - 1].end).trim() == "";
+        if (!isPlainLink(tag) || refOf(page, tag) == null || (run.length > 0 && !follows)) {
+            if (run.length > 1) { runs.add(run); }
+            run = List<PageTag>();
+        }
+        if (isPlainLink(tag) && refOf(page, tag) != null) { run.add(tag); }
+    }
+    if (run.length > 1) { runs.add(run); }
+    if (runs.length == 0) { return; }
+    var pageDoubt = site.textDoubt(page);
+    if (pageDoubt == "") {
+        const sheets = site.reads(page, "sheets");
+        if (sheets != "") { pageDoubt = "${sheets} looks at the page's sheets"; }
+    }
+    if (pageDoubt != "") {
+        var count = 0;
+        for (one in runs) { count += one.length; }
+        site.note("kept", "requests", page.path, "its ${count} sheets that follow each other stay apart: ${pageDoubt}");
+        return;
+    }
+    for (one in runs) {
+        List<SiteRef> together = [];
+        for (tag in one) {
+            const link = refOf(page, tag) as SiteRef;
+            const why = whyAlone(site, page, link);
+            if (why == "") { together.add(link); continue; }
+            writeJoined(site, page, together);
+            together = List<SiteRef>();
+            site.note("kept", "requests", "${page.path}:${tag.line}", "${link.url} stays a file of its own: ${why}");
+        }
+        writeJoined(site, page, together);
+    }
+}
+
+fun writeJoined(site: Site, page: SiteFile, links: List<SiteRef>) {
+    if (links.length < 2) { return; }
+    const folder = folderOf(page.path);
+    List<String> parts = [];
+    List<String> names = [];
+    for (link in links) {
+        const file = link.target() as SiteFile;
+        parts.add(site.written(file, folder));
+        names.add(link.url);
+    }
+    const bytes = toUtf8(parts.join("\n"));
+    const name = nameOf(page.path);
+    const path = "${folder}${name.substring(0, name.length - page.ending.length - 1)}-${digestName(bytes)}.css";
+    const joined = site.byPath.get(path) ?? site.make(path, bytes);
+    links[0].goes = joined;
+    for (i in 1..links.length) {
+        const tag = links[i].tag as PageTag;
+        links[i].isOut = true;
+        // The blank before it goes with it, back to the tag before.
+        const before = links[i - 1].tag as PageTag;
+        page.edits.add(TextEdit(before.end, tag.end, ""));
+    }
+    page.hasChanged = true;
+    site.note("done", "requests", page.path, "${links.length} sheets are one: ${path} (${names.join(", ")})");
+}
