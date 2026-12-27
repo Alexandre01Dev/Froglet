@@ -11,20 +11,20 @@ export fun App(): Node {
         </p>
 
         <h2>Synopsis</h2>
-        <Code text={"frog check [file.flet | folder] [--no-fix | --dry-run | --watch] [--target <platform>] [--warnings]"}/>
+        <Code text={"frog check [file.flet… | folder] [--no-fix | --dry-run | --watch] [--target <platform>] [--warnings]"}/>
 
         <h2>What it checks</h2>
         <ul>
-            <li>With a file: that file, and everything it imports. Give one file at a time: a second name is not read.</li>
+            <li>With files: each one, and everything it imports.</li>
             <li>With a folder: the project in it.</li>
-            <li>Without a name: the project of the current folder (or a folder above it), from the file
-                that <code>frog run</code> starts. In a project with a <code>site</code> folder, every screen of it.</li>
+            <li>Without a name: the project of the current folder (or a folder above it). frog checks the file
+                that <code>frog run</code> starts, the module named after the project, every test file, and all they
+                import. In a project with a <code>site</code> folder, every screen of it.</li>
             <li>A shader file (<code>.dew</code>) is checked with the Froglet file that imports it. For the shader
                 alone, use <Xref page="tools/frog/dew">frog dew</Xref>.</li>
         </ul>
         <p>
-            A module that nothing imports is not checked. Neither are the test files: give the name of
-            one, or run <Xref page="tools/frog/test">frog test</Xref>.
+            Another module that nothing imports is not checked: give its name.
         </p>
         <p>
             In a project whose packages are not installed, they are installed first, with the rules

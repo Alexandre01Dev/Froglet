@@ -35,10 +35,6 @@ export fun App(): Node {
         <table>
             <thead><tr><th>The program</th><th>Native program</th><th>Web page</th><th>To get one answer</th></tr></thead>
             <tbody>
-                <tr><td>gives a function an <Xref page="reference/types/any">Any</Xref> of the wrong type, or returns one</td><td>goes on with the value as it is</td><td><Diag code="FLET2005"/>, <Diag code="FLET2006"/></td><td>put it in a typed variable first (below)</td></tr>
-                <tr><td>gives an Int too large to a parameter such as <code>UInt8</code></td><td>goes on with the Int</td><td><Diag code="FLET2005"/></td><td>the same</td></tr>
-                <tr><td>reaches the end of a function that promises a result, or returns <code>null</code> where <Xref page="reference/types/inference">the inferred result</Xref> is an <code>Int</code></td><td>goes on with <code>null</code></td><td><Diag code="FLET2006"/></td><td>return on every path, or write <code>Int?</code></td></tr>
-                <tr><td>calls a value that is not a function, or with the wrong count of arguments</td><td><Diag code="FLET2005"/></td><td><Diag code="FLET2028"/>, <Diag code="FLET2029"/></td><td>give the value a <Xref page="reference/types/functions">function type</Xref></td></tr>
                 <tr><td>prints an object whose class has no <code>toString</code></td><td><Diag code="FLET9032"/></td><td><code>&lt;Plain #1&gt;</code></td><td>write <code>toString</code></td></tr>
                 <tr><td>shows a text of more than 16 370 characters</td><td>all of it</td><td>cut there</td><td>join texts with <code>+</code></td></tr>
                 <tr><td>gives <code>Int</code> or <code>Float</code> a text of digits held in an <code>Any</code></td><td>the number</td><td><Diag code="FLET3002"/></td><td><Xref page="reference/types/conversions">read the digits</Xref></td></tr>
@@ -54,7 +50,6 @@ export fun App(): Node {
 
         <h2>FletVm is stricter</h2>
         <p>
-            In FletVm, a value of the wrong type stops at the parameter or the result that it reaches, as in a page.
             Two forms that the others accept are refused by <code>frog build --bytecode</code>: <code>word[0]</code> on a
             String (<Diag code="FLET2503"/>), and a lambda without the types of its parameters, given to a function that
             expects a typed one (<Diag code="FLET2005"/>). <code>frog check --bytecode</code> finds both, and rewrites the line

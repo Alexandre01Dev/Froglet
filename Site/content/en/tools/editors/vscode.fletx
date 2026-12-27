@@ -12,7 +12,7 @@ export fun App(): Node {
     return <Page needs={["tools/editors/overview"]}>
         <p>
             The VS Code extension, <em>Froglet Language</em>, starts <code>frog lsp</code> and <code>frog debug</code> for
-            you, and adds colours, 46 snippets, a Run command and an indenter. It needs VS
+            you, and adds colours, 47 snippets, a Run command and an indenter. It needs VS
             Code 1.90 or newer.
         </p>
         <Note>
@@ -43,7 +43,7 @@ export fun App(): Node {
                 <tr><td><code>froglet.lsp.logLevel</code></td><td><code>"information"</code></td><td>how much the output panel shows</td></tr>
                 <tr><td><code>froglet.cli.path</code></td><td><code>""</code></td><td>the <code>frog</code> that Run starts; else the one on the <code>PATH</code></td></tr>
                 <tr><td><code>froglet.debug.adapterPath</code></td><td><code>""</code></td><td>the <code>frog</code> that debugs; else <code>FROGLET_DAP</code>, then the one on the <code>PATH</code></td></tr>
-                <tr><td><code>froglet.runner.defaultMode</code></td><td></td><td>the first choice of Run: <code>"native"</code> or <code>"web"</code></td></tr>
+                <tr><td><code>froglet.runner.defaultMode</code></td><td><code>"vm"</code></td><td>the first choice of Run: <code>"vm"</code>, <code>"il"</code>, <code>"native"</code> or <code>"web"</code></td></tr>
             </tbody>
         </table>
 

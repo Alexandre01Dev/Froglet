@@ -72,8 +72,8 @@ export fun App(): Node {
         <h2>A Froglet file</h2>
         <p>
             With a <code>.flet</code> file, <code>frog lower</code> prints what the compiler makes of it: its constants
-            and its bytecode. Without a name, it takes the file that <code>frog run</code> starts. This
-            is <code>print(1 + 2)</code>, without its first and last lines:
+            and its bytecode. Without a name, it takes the file that <code>frog run</code> starts. For <code>print(1 + 2)</code>,
+            these are the lines of the constants and of the instructions, among others:
         </p>
         <Code text={"constants 2\nconst int 1\nconst int 2\ninstructions 6\ni LoadConstant 0 0 6 1 0\ni LoadConstant 1 0 10 1 0\ni Add 0 0 6 5 0\ni CallNative 0 1 0 12 0\ni Pop 0 0 0 12 0\ni Halt 0 0 13 0 0"}/>
 

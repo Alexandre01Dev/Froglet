@@ -2,7 +2,7 @@ error FLET1262: Event 'scored' is not declared by Froglet source or an enabled n
   --> main.flet:1:1
   |
 1 | on scored(points) {
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  | ^^^^^^^^^^^^^^^^^^^
 
 error: Compilation failed: 1 error(s)
 help: Froglet's rules in one page: frog brief

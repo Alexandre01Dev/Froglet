@@ -35,9 +35,10 @@ export fun App(): Node {
         <h2>Choose the kind</h2>
         <Code text={"frog new <name> --kind app|lib|game|site|pack|language [options…]"}/>
         <p>
-            With <code>--kind</code>, or any option of the table below, the project has more in it: a module, its test,
-            a <code>README.md</code> and a <code>.gitignore</code> that ignores <code>.frog/</code> (the installed
-            packages). frog prints what it wrote and what to type next:
+            With <code>--kind</code>, or an option of the second table below other than <code>--ui</code>, the project
+            is a full template: a module, its test, a <code>README.md</code> and a <code>.gitignore</code> that
+            ignores the folder <code>.frog/</code> of the installed packages. It has no files for agents, which
+            the command <code>frog ai skills</code> writes. frog prints what it wrote and what to type next:
         </p>
         <Code text={"frog new hello --kind app\nProject 'hello' created in ~/hello (template app)\n  project.pad           the manifest: name, version, settings\n  main.flet             the entry point, started by frog run\n  greeting.flet         a reusable function\n  greeting_test.flet    its test, run by frog test\n  README.md             how to use the project\n  .gitignore            ignores .frog/ (installed packages)\n…"}/>
         <p>
@@ -76,7 +77,7 @@ export fun App(): Node {
         <p>
             The manifest it writes is a project block (<Xref page="tools/manifest/project-pad">project.pad</Xref>):
         </p>
-        <Code text={"// project.pad: the manifest of 'hello'. Edit it by hand or with frog config;\n// either way your comments stay.\nproject hello {\n    version = \"0.1.0\"\n    froglet = \"0.1\"\n    description = \"A Froglet program\"\n    license = \"MIT\"\n    startup = \"main.flet\"\n    include std\n}"}/>
+        <Code text={"// project.pad: the manifest of 'hello'. Edit it by hand or with frog config;\n// either way your comments stay.\nproject hello {\n    version = \"0.1.0\"\n    froglet = \"0.1\"\n    description = \"A Froglet program\"\n    license = \"MIT\"\n    startup = \"main.flet\"\n    include std\n    features { flint.results = [declarative] }  // A Result that nothing reads is an error (FLINT1006); delete this line to allow it.\n}"}/>
         <p>
             <Xref page="tools/frog/config">frog config</Xref> changes these settings later.
         </p>
@@ -96,7 +97,8 @@ export fun App(): Node {
         <h2>The name</h2>
         <p>
             <code>frog new ada.weather --kind app</code> makes the package <code>ada.weather</code> in the
-            folder <code>weather</code> (<Xref page="tools/packages/names">Package names</Xref>). A single word names the
+            folder <code>weather</code> (<Xref page="tools/packages/names">Package names</Xref>). With the name alone,
+            the folder is <code>ada.weather</code>. A single word names the
             folder, and the project after it: letters folded to ASCII and lower case, every other character turned
             into <code>_</code>. <code>frog new "My lib-2" --lib</code> writes the library <code>my_lib_2</code>, whose module
             is <code>my_lib_2.flet</code>, in the folder <code>My lib-2</code>.

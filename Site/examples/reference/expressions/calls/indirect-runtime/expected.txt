@@ -1,2 +1,2 @@
 3
-FLET2005: Wrong number of arguments in function call.
+FLET2029: Function expects 2 argument(s), but received 1.

@@ -51,6 +51,11 @@ export fun App(): Node {
         </p>
         <Example id="reference/memory/reference-counting/object-cycle"/>
         <p>
+            When the types of a program allow a cycle, <code>frog run</code> and <code>frog build</code> may say so on the
+            standard error, in one line that starts with <code>warning: cycle collection may be needed</code>. It is
+            not a fault. <code>--gc-warning off</code>, or <code>gc-warning = off</code> in <code>project.pad</code>, hides it.
+        </p>
+        <p>
             In a native program, counting frees such a value as soon as nothing refers to it. A value whose count
             drops without reaching zero, of a type that can be on a cycle, becomes a candidate. The candidates are
             examined by trial deletion (Bacon and Rajan), which frees the ones that only the cycle holds:

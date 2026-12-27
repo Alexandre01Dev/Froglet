@@ -28,7 +28,7 @@ export fun App(): Node {
                 <tr><td><code>T?</code></td><td><code>{"Optional<T>"}</code>, and back</td><td>never fails: one representation</td></tr>
                 <tr><td><code>Null</code></td><td>any nullable type, <code>Void</code></td><td>never fails</td></tr>
                 <tr><td>any non-null value</td><td><code>Any</code>; any value to <code>Any?</code></td><td>never fails</td></tr>
-                <tr><td><code>Any</code></td><td>any type</td><td>when it is put in a typed variable (<Diag code="FLET2005"/>; <Xref page="reference/types/overview">The type system</Xref>)</td></tr>
+                <tr><td><code>Any</code></td><td>any type</td><td>when it is put in a typed variable or field, passed to a typed parameter or returned (<Diag code="FLET2005"/>, <Diag code="FLET2006"/>, <Diag code="FLET2403"/>; <Xref page="reference/types/overview">The type system</Xref>)</td></tr>
                 <tr><td>a class</td><td>its base classes and the interfaces it implements</td><td>never fails</td></tr>
                 <tr><td>a struct</td><td>the interfaces it implements</td><td>never fails</td></tr>
                 <tr><td><code>{"List<T>"}</code>, <code>{"Map<K, V>"}</code></td><td><code>{"ReadList<T>"}</code>, <code>{"ReadMap<K, V>"}</code>; the raw <code>List</code>, <code>Map</code></td><td>never fails</td></tr>

@@ -32,12 +32,12 @@ export fun App(): Node {
         <ul>
             <li>With a declared result type, each returned expression whose type is known is checked when the
                 program compiles (<Diag code="FLET1217"/>); <code>return</code> alone counts as <code>null</code>.
-                A value whose type is known only when the program runs, an <code>Any</code> for instance, is returned as
-                it is by a native program, and stops a page when it does not fit (<Diag code="FLET2006"/>).
-                Write <code>return value as Int</code> to check it everywhere (<Diag code="FLET2012"/>).</li>
+                A value whose type is known only when the program runs, an <code>Any</code> for instance, is checked when
+                the line runs (<Diag code="FLET2006"/>). With <code>return value as Int</code>, the error is the
+                one of the cast (<Diag code="FLET2012"/>).</li>
             <li><code>Void</code> accepts <code>return</code> alone, and no value (<Diag code="FLET1217"/>).</li>
             <li>The compiler does not check that every path returns. A path that reaches the end of the body
-                returns <code>null</code>, even when the result type is not nullable; a page then stops
+                returns <code>null</code>. When the result type is not nullable, the program then stops
                 with <Diag code="FLET2006"/>.</li>
             <li>Without a declared result type, the type comes from the <code>return</code> statements with a
                 value: the join of their types, without <code>null</code>. A function that never returns a value

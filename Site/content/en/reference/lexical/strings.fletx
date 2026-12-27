@@ -56,6 +56,7 @@ export fun App(): Node {
                 Unlike <code>print</code>, interpolation accepts a nullable value.</li>
             <li>The expression and its closing <code>{"}"}</code> must be on the line where <code>{"\${"}</code> is.</li>
             <li><code>{"\${}"}</code> with nothing inside is <Diag code="FLET1109"/>; a missing <code>{"}"}</code> is <Diag code="FLET1006"/>.</li>
+            <li>Interpolations inside interpolations nest at most 8 deep (<Diag code="FLET1007"/>).</li>
         </ul>
         <Example id="reference/lexical/strings/interpolation"/>
         <Example id="reference/lexical/strings/order"/>

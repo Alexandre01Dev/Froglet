@@ -13,7 +13,7 @@ export fun App(): Node {
         </p>
 
         <h2>Synopsis</h2>
-        <Code text={"frog mcp\nfrog ai skills [folder] [--user]\nfrog ai list\nfrog ai export [--to <formats>] [--check]\nfrog ai disable <package>[/<skill>]"}/>
+        <Code text={"frog mcp [folder]\nfrog ai skills [folder] [--user]\nfrog ai list\nfrog ai show <package>[/<skill>]\nfrog ai enable <package>[/<skill>]\nfrog ai export [--to <formats>] [--check]\nfrog ai disable <package>[/<skill>]"}/>
 
         <h2>frog mcp</h2>
         <p>
@@ -79,10 +79,12 @@ export fun App(): Node {
                 of date.</li>
             <li><code>frog ai disable</code> turns a skill off again.</li>
         </ul>
-        <Note>
-            <code>frog ai show</code>, which lets you read a skill, and <code>frog ai enable</code>, which accepts it, are
-            not in <code>frog</code> yet.
-        </Note>
+        <ul>
+            <li><code>frog ai show</code> prints a skill, with the hash of its text. Read it before you accept it.</li>
+            <li><code>frog ai enable</code> accepts it. Without a terminal, give it the hash
+                that was shown, with <code>--accept sha256:…</code>. This <code>frog</code> reaches no registry over HTTP, so it asks
+                for <code>--offline</code>: <Xref page="tools/packages/ai-skills">AI skills</Xref>.</li>
+        </ul>
 
         <h2>Exit codes</h2>
         <p>

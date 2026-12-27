@@ -76,7 +76,8 @@ export fun App(): Node {
         <Example id="reference/spec-differences/short-case"/>
         <p>
             <strong>What is shown when a program stops.</strong> The specification shows the line and every call that
-            led there. Frog shows the message, such as <code>FLET2002: Division by zero.</code>
+            led there. <code>frog run</code> shows the message and the line, not the calls. A built program shows the
+            message, such as <code>FLET2002: Division by zero.</code>
         </p>
         <p>
             <strong>An object that is printed.</strong> Give its class a <code>toString()</code>. Without one, a page

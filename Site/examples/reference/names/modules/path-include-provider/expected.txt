@@ -1,4 +1,4 @@
-error FLET1280: No source module provider handles '.json' files (claimed extensions: .css, .htm, .html, .moss).
+error FLET1280: No source module provider handles '.json' files (claimed extensions: .css, .htm, .html, .moss, .h, .c, .rs, .py, .java, .cs, .dlg).
   --> main.flet:1:9
   |
 1 | include "data.json" as data

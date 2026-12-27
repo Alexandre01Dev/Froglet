@@ -1,2 +1,2 @@
 n = 3
-FLET2001: This operator requires numeric operands.
+FLET2001: Operator '+' requires numeric operands, found String and Integer.

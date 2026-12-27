@@ -33,8 +33,7 @@ export fun App(): Node {
                 inner one hides the outer one until its block ends.</li>
             <li>A variable may also take the name of a function. The variable then hides the function in its scope,
                 and a call through the name calls the variable's value: the compiler does not refuse it, and the call
-                fails when it runs (<Diag code="FLET2005"/> in a native program, <Diag code="FLET2028"/> in a
-                page).</li>
+                fails when it runs (<Diag code="FLET2028"/>).</li>
         </ul>
         <Example id="reference/names/scopes/blocks"/>
         <Example id="reference/names/scopes/redeclared"/>

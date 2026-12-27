@@ -1,1 +1,1 @@
-{"id":"reference/items/functions/missing-return"}
+{"id":"reference/items/functions/missing-return","expectExit":2,"expectCodes":["FLET2006"]}

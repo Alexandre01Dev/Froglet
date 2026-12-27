@@ -50,8 +50,9 @@ export fun App(): Node {
             A sized type is a <Term id="contract">contract</Term> on the places that declare it: a typed variable,
             parameter, result, field or element. A value is checked against the range when it is put in a typed
             variable, in a field or at an index, as in <code>levels[i] = n</code>, and a value out of range stops the
-            program with <Diag code="FLET2005"/>. A list literal and <code>add</code> do not check it, and a native
-            program does not check a parameter or a result either: put the value in a typed variable first. Between
+            program with <Diag code="FLET2005"/>. A list literal and <code>add</code> do not check it. A page checks a
+            parameter and a result (<Diag code="FLET2005"/>, <Diag code="FLET2006"/>), a native program does not: put
+            the value in a typed variable first. Between
             two such places a value is not narrowed: <code>a * b % m</code> on <code>Int32</code> values
             may go past the Int32 range in the middle.
         </p>

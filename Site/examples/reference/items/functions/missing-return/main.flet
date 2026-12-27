@@ -5,6 +5,6 @@ fun sign(n: Int): Int {
     if (n < 0) {
         return -1
     }
-}                               // n == 0 reaches the end: the result is null
+}                               // n == 0 reaches the end, and the program stops
 print(sign(5))
 print(sign(0))

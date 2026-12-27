@@ -8,8 +8,9 @@ export fun App(): Node {
         <p>
             A folder that holds a file named <code>project.pad</code> is a Froglet project. The file is the
             project's <Term id="manifest">manifest</Term>: its name and version, the modules every file sees, its
-            dependencies, what it may reach. It is one block written with Froglet's own tokens, and it holds data
-            only: reading a manifest never runs code. This page gives the file's syntax, every key it may hold, its
+            dependencies, what it may reach. It is one block written with Froglet's own tokens. It holds data:
+            reading a manifest never runs your program. One setting, <code>startup</code>, may
+            be chosen <a href="#computed">from a file of the project</a>. This page gives the file's syntax, every key it may hold, its
             limits and its diagnostics; <Xref page="tools/manifest/directives">every directive</Xref> describes each
             setting in detail.
         </p>
@@ -93,10 +94,31 @@ export fun App(): Node {
         <h3>Data only</h3>
         <p>
             A manifest is read by the registry, by <code>frog install</code> and by the editor, often for a package
-            nobody has looked at yet. So it holds no expression, operator, call, reference or interpolation, and
+            nobody has looked at yet. So a setting holds no operator, call, reference or interpolation, and
             whatever is not data is a syntax error (<Diag code="FLET1522"/>), never an extension point:
         </p>
         <Example id="tools/manifest/project-pad/data-only"/>
+
+        <h3 id="computed">A startup chosen from a file</h3>
+        <p>
+            <code>startup</code> is the one exception. A project may name a file of data, keep a value from it, and
+            pick the file to start:
+        </p>
+        <Code text={"project choices {\n    include std\n    include \".env\" using interop.env as env\n    include \"build.json\" using interop.json as build\n    const mode = env.MODE ?? \"dev\"\n    startup = if (mode == \"prod\") build.release else build.dev\n}"}/>
+        <p>
+            With <code>MODE=prod</code> in <code>.env</code> and <code>{"{\"dev\": \"dev.flet\", \"release\": \"release.flet\"}"}</code> in the
+            file <code>build.json</code>, this starts <code>release.flet</code>. frog opens these files only when you name
+            the project's folder yourself, in <code>FROG_PAD_ROOT</code>:
+        </p>
+        <Code text={"FROG_PAD_ROOT=\"\$PWD\" frog run"}/>
+        <p>
+            Without it, the command stops with <Diag code="FLET1522"/>. The files are read
+            as <code>interop.env</code>, <code>ini</code>, <code>json</code>, <code>toml</code> or <code>yaml</code>. An
+            expression has <code>const</code>, <code>==</code>, <code>!=</code>, <code>??</code>, <code>if</code> with
+            its <code>else</code>, and calls to the functions of a <code>.flet</code> file that the manifest includes,
+            each a single <code>return</code> over strings. The result is a relative <code>.flet</code> path inside the
+            project, and it cannot come from the environment directly. The editor checks the syntax only.
+        </p>
         <p>
             A known key written in the wrong shape is <Diag code="FLET1524"/>. A version is text, never a number,
             because <code>1.10</code> and <code>1.1</code> are the same number:
@@ -146,13 +168,17 @@ export fun App(): Node {
                 <tr><td><code>platforms</code></td><td>S; platform names and families</td><td>every platform</td><td>where the program runs</td></tr>
                 <tr><td><code>capability</code></td><td>S, repeatable; a name, then a folder, a variable or a reason</td><td>none</td><td>what the program asks for when it runs: files, other programs, the camera…; <Diag code="FLET4202"/></td></tr>
                 <tr><td><code>app</code>, <code>windows</code>, <code>macos</code>, <code>linux</code>, <code>android</code>, <code>ios</code></td><td>B; settings</td><td>defaults of each platform</td><td>the application's identity and platform settings</td></tr>
-                <tr><td><code>sources</code>, <code>site</code></td><td>P; a folder</td><td>the project's folder; no screens</td><td>where the modules are; where the screens are</td></tr>
-                <tr><td><code>targets</code></td><td>S; names</td><td>nothing</td><td>what the project is built for; it changes no build</td></tr>
+                <tr><td><code>sources</code>, <code>site</code>, <code>public</code></td><td>P; a folder</td><td>the project's folder; no screens; nothing to copy</td><td>where the modules are; where the screens are; the files copied beside them; <Diag code="FLET1526"/></td></tr>
+                <tr><td><code>targets</code></td><td>S; <code>vm</code>, <code>il</code>, <code>native</code>, <code>web</code>, <code>jvm</code></td><td>nothing</td><td>what the project is built for; it changes no build</td></tr>
                 <tr><td><code>api</code></td><td>B; <code>modules</code></td><td>every module</td><td>the modules that another package may import; <Diag code="FLET1531"/></td></tr>
                 <tr><td><code>contracts</code>, <code>fix</code></td><td>B; settings</td><td>the contracts are checked; the repairs are made</td><td>which contracts are checked; what <code>frog check</code> repairs</td></tr>
                 <tr><td><code>syntax</code>, <code>syntax.deny</code></td><td>P; lists of names</td><td>no syntax of a library; nothing refused</td><td>forms of the language to add, or to refuse; <Diag code="FLET1757"/>, <Diag code="FLET1759"/></td></tr>
                 <tr><td><code>dew</code></td><td>B; <code>targets</code>, <code>engine</code>, <code>slang</code></td><td>every target</td><td>what the shaders are checked for; <Diag code="FLET1756"/></td></tr>
                 <tr><td><code>using</code></td><td>S; <code>interop.c</code> and others</td><td>each file says it</td><td>the languages whose files every file may import; <Diag code="FLET1870"/></td></tr>
+                <tr><td><code>registries</code></td><td>B; name = address</td><td>one registry</td><td>named registries for some dependencies; <Diag code="FLET1518"/></td></tr>
+                <tr><td><code>tools</code>, <code>commands</code>, <code>sandbox</code>, <code>json-errors</code></td><td>B</td><td>none</td><td>command-line tools: those the project uses, and those a package gives; <code>FLET1527</code> to <code>FLET1529</code></td></tr>
+                <tr><td><code>allocator</code>, <code>parallel</code>, <code>gc-warning</code>, <code>gc-preallocate</code>, <code>hybrid</code></td><td>P; a word</td><td><code>auto</code>, <code>on</code>, <code>on</code>, <code>auto</code>, <code>off</code></td><td>how a native program is built and run</td></tr>
+                <tr><td><code>languages</code>, <code>datasets</code>, <code>rename</code>, <code>replace</code>, <code>profile</code></td><td>B; <code>profile</code> is P</td><td>none</td><td>the project's own file kinds and spellings; <Diag code="FLET1763"/></td></tr>
             </tbody>
         </table>
         <p>
@@ -198,8 +224,8 @@ export fun App(): Node {
 
         <h2>What a manifest can do</h2>
         <p>
-            Nothing in a manifest runs: no line starts a program, downloads a file at read time or reaches the
-            network. There are no lines such as <code>postinstall</code>. The
+            No line of a manifest runs your code, downloads a file or reaches the network when it is
+            read. There are no lines such as <code>postinstall</code>. The
             page <Xref page="security/capabilities">capabilities</Xref> says what each line can and can never grant.
         </p>
         <Warning>

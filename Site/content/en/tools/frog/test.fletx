@@ -67,7 +67,7 @@ export fun App(): Node {
             <tbody>
                 <tr><td><code>--filter text</code></td><td>runs only the files or tests whose name has this text</td><td>all of them</td></tr>
                 <tr><td><code>--max-seconds n</code></td><td>the time each test has; 0 for no limit</td><td>120</td></tr>
-                <tr><td><code>--contracts</code></td><td>calls your functions with values that their contracts accept (<Xref page="std/contracts">std.contracts</Xref>)</td><td></td></tr>
+                <tr><td><code>--contracts file.flet</code></td><td>calls the functions of that file with values that their contracts accept (<Xref page="std/contracts">std.contracts</Xref>); <code>--runs</code> and <code>--seed</code> say how many and which</td><td></td></tr>
             </tbody>
         </table>
         <p>
@@ -90,8 +90,8 @@ export fun App(): Node {
             </tbody>
         </table>
         <Note>
-            <code>frog check</code> does not read the test files when it is given nothing. It is quicker when only one
-            of them matters: <code>frog check prices_test.flet</code>.
+            <code>frog check</code> with no name reads the test files too. It is quicker than the tests when the question
+            is only whether they compile.
         </Note>
     </Page>;
 }

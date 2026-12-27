@@ -12,7 +12,7 @@ export fun App(): Node {
             What <code>export</code> may mark is in <Xref page="reference/items/visibility">Visibility</Xref>; the
             Book's chapter <Xref page="book/19-modules-and-projects">Modules</Xref> walks through a project.
         </p>
-        <Code text={"importDecl  = \"import\" modulePath \".\" ( identifier | \"{\" identifier { \",\" identifier } \"}\" | \"*\" ) ;\nincludeDecl = \"include\" ( modulePath | stringLiteral ) [ \"as\" identifier ] ;\nexcludeDecl = \"exclude\" modulePath ;\nuseDecl     = \"use\" modulePath ;\nmodulePath  = identifier { \".\" identifier } ;"}/>
+        <Code text={"importDecl  = \"import\" modulePath \".\" ( identifier | \"{\" identifier { \",\" identifier } \"}\" | \"*\" ) ;\nincludeDecl = \"include\" ( modulePath | stringLiteral ) [ \"as\" identifier ] ;\naliasImport = \"import\" modulePath \"as\" identifier ;\nexcludeDecl = \"exclude\" modulePath ;\nuseDecl     = \"use\" modulePath ;\nmodulePath  = identifier { \".\" identifier } ;"}/>
 
         <h2>Module paths</h2>
         <ul>
@@ -23,7 +23,7 @@ export fun App(): Node {
                 (<Xref page="shaders/froglet">Shaders from Froglet</Xref>).</li>
             <li>A path such as <code>std</code> or <code>std.json</code> names a module that comes with
                 frog (<Xref page="std/index">std</Xref>).</li>
-            <li>An import of a single segment is <Diag code="FLET1301"/>; a file that cannot be read
+            <li>An import of a single segment, without <code>as</code>, is <Diag code="FLET1301"/>; a file that cannot be read
                 is <Diag code="FLET1302"/>; a cycle in the graph is <Diag code="FLET1303"/>.</li>
             <li>Imports, includes, exclusions and <code>use</code> are written at module scope only
                 (<Diag code="FLET1309"/>). Their order among the module's other declarations does not matter.</li>
@@ -49,6 +49,12 @@ export fun App(): Node {
         <Example id="reference/names/modules/conflict"/>
 
         <h2>include</h2>
+        <p>
+            <code>import m as alias</code> and <code>include m as alias</code> mean the same: the whole path is the module.
+            The command <Xref page="tools/frog/migrate">frog migrate</Xref> rewrites the second into the first. A group or <code>*</code> takes
+            no <code>as</code>.
+        </p>
+        <Example id="reference/names/modules/import-as"/>
         <ul>
             <li><code>include m as alias</code> makes the module's exports reachable through the
                 alias: <code>alias.f()</code>, <code>alias.LIMIT</code>, <code>alias.Type</code>, <code>alias.Enum.Variant</code>. The names are
@@ -109,7 +115,8 @@ export fun App(): Node {
                 a <code>.dew</code> file is a module like any other.</li>
             <li>frog also reads style sheets, <code>.moss</code> and <code>.css</code>, and <code>.html</code> files.
                 Such a file becomes a set of constants, read through its alias, which it needs
-                (<Diag code="FLET1281"/>). An extension that nothing reads is <Diag code="FLET1280"/>.</li>
+                (<Diag code="FLET1281"/>). Files of other languages, such as <code>.h</code>, <code>.rs</code> or <code>.py</code>, have
+                their own readers (<Xref page="ffi/index">FFI</Xref>). An extension that nothing reads is <Diag code="FLET1280"/>.</li>
             <li>An empty path, or one that is not relative, is <Diag code="FLET1190"/>.</li>
         </ul>
         <Example id="reference/names/modules/path-include"/>

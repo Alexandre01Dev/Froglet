@@ -1,4 +1,4 @@
-// from: edaa8b2c
+// from: c0e67dec
 // covers: language.pools.pool-for language.pools.pool-together language.pools.worker-fun
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref, Diag};
@@ -55,9 +55,8 @@ export fun App(): Node {
             après. <Xref page="std/parallel">std.parallel</Xref> a <code>sum</code> pour cela.
         </p>
         <Warning>
-            Écrivez le <code>const</code> que lit un tour en haut du fichier, au-dessus du premier <code>pool</code>.
-            Plus bas, il risque de n’avoir pas encore de valeur pour les autres cœurs. Dans une fonction, il arrête le
-            programme avec <Diag code="FLET2046"/>.
+            Écrivez au-dessus du premier <code>pool</code> un <code>const</code> du fichier que lit un tour. Plus bas,
+            une valeur qu’il faut calculer peut valoir encore <code>null</code> pour les autres cœurs.
         </Warning>
         <p>
             Un tour ne peut pas rendre une liste qui change. Rendez un nombre, un texte, un record ou

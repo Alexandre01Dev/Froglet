@@ -60,7 +60,7 @@ export fun App(): Node {
                 for <code>Any</code> (<Xref page="reference/types/any">Any</Xref>).</li>
             <li>An assignment to an untyped variable is not checked against the initializer's type, in either case. A
                 variable that kept a record's type and then received a String fails at its next member
-                read, with <Diag code="FLET2005"/> in a native program and <Diag code="FLET3000"/> in a page.</li>
+                read, with <Diag code="FLET2005"/>.</li>
             <li><code>var x = null</code> is dynamic.</li>
         </ul>
         <Example id="reference/types/inference/reference-kinds"/>
@@ -83,8 +83,8 @@ export fun App(): Node {
                 ignoring those that return <code>null</code> or nothing: equal types stay, numbers promote, and
                 anything else gives <code>Any</code>.</li>
             <li>A function that returns an Int on one path and <code>null</code> on another needs the result
-                type <code>Int?</code>. Without it, a page stops on the null (<Diag code="FLET2006"/>) and a native
-                program gives it back.</li>
+                type <code>Int?</code>. Without it, the program stops on the null
+                (<Diag code="FLET2006"/>).</li>
             <li>A caller treats the result as dynamic: assigning it to a typed variable is checked when that line
                 runs (<Diag code="FLET2005"/>).</li>
             <li>A parameter without a type is an <code>Any?</code>.</li>

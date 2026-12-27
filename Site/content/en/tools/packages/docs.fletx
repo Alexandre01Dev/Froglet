@@ -15,8 +15,9 @@ export fun App(): Node {
             (<Xref page="tools/frogpkg/using">frogpkg's pages</Xref>).
         </p>
         <Note>
-            <code>frog publish</code> is not in <code>frog</code> yet. <code>frog doc --json</code> is: it prints the API
-            reference of a library.
+            <code>frog publish</code> is not in <code>frog</code> yet. <code>frog doc</code> is: it writes the documentation
+            package of a library to <code>.frog/doc</code> (<code>--output</code> chooses another folder), so you can read
+            what would be published.
         </Note>
 
         <h2>What an author writes</h2>
@@ -38,6 +39,22 @@ export fun App(): Node {
                 plain <code>froglet</code> fence is only shown.</li>
         </ul>
 
+        <h2>Parameters and results</h2>
+        <p>
+            In a <code>///</code> comment, <code>@param</code>, <code>@returns</code> and <code>@example</code> give a
+            parameter, the result and an example. An indented line goes on with the one above. The editor shows them
+            on hover, and <code>api.json</code> keeps each parameter apart:
+        </p>
+        <Code text={"/// Computes a subtotal.\n///\n/// @param cents Price of one item in cents.\n///   Use 150 for a price of 1.50.\n/// @param count Number of items.\n/// @returns Total in cents.\nexport fun subtotal(cents: Int, count: Int): Int {\n    return cents * count;\n}"}/>
+
+        <h2>A package for frogpkg</h2>
+        <p>
+            <code>frog doc --frogpkg</code> adds pages for the project's own languages: a reference, examples, and the
+            examples of the README translated into each of them. It runs none of
+            them. The option <code>--language-bundle</code> adds a public language from another folder. Use the folder it writes
+            as <code>docs/</code> in a copy of the package.
+        </p>
+
         <h2>frog doc --json</h2>
         <p>
             In a library's folder, <code>frog doc --json</code> prints <code>api.json</code>, in the
@@ -46,11 +63,29 @@ export fun App(): Node {
             children and source line. Nothing is compiled or run: the symbols are read by the
             parser. <Xref page="tools/frog-docs">frog-docs</Xref> shows the output of this library, and takes it as it is.
         </p>
+        <h2>What the archive holds</h2>
+        <p>
+            Under <code>docs/</code>, <code>frog doc</code> writes <code>frogdoc.json</code> in the
+            format <code>frogdoc/0</code>, the only one a registry reads today: the package, its pages in navigation
+            order, <code>api.json</code> and the examples.
+        </p>
+        <table>
+            <thead><tr><th>What</th><th>At most</th></tr></thead>
+            <tbody>
+                <tr><td><code>frogdoc.json</code></td><td>256 KiB</td></tr>
+                <tr><td>pages</td><td>500, each title 200 characters</td></tr>
+                <tr><td>examples</td><td>200, of 64 KiB each</td></tr>
+                <tr><td><code>api.json</code></td><td>8 MiB and 20,000 symbols</td></tr>
+                <tr><td>images</td><td>200, of 2 MiB each; never SVG</td></tr>
+                <tr><td>everything</td><td>24 MiB</td></tr>
+            </tbody>
+        </table>
+
         <h2>The frogdoc/1 format</h2>
         <p>
-            A documentation package follows <code>frogdoc/1</code>, which <Xref page="tools/frog-docs">frog-docs</Xref>, the
-            documentation tool for C, Rust, C# and Froglet libraries, writes. It travels under <code>docs/</code> in a package archive, or alone in
-            a <code>.frogdoc</code> archive.
+            <Xref page="tools/frog-docs">frog-docs</Xref>, the documentation tool for C, Rust, C# and Froglet libraries,
+            writes its own packages in <code>frogdoc/1</code>, as a folder or a <code>.frogdoc</code> archive. A
+            registry refuses that format today (<code>FD003</code>).
         </p>
         <Code text={"frogdoc.json             the manifest (required)\nindex.md, guide/*.md …   the pages\napi.json                 the API reference (optional), frog-docs-model/1\n_assets/….png            the pages' images (optional)"}/>
         <table>

@@ -65,10 +65,9 @@ export fun App(): Node {
             A function value forgets the names and defaults of the function it was made from: a call through it
             passes every argument by position. A named argument there is <Diag code="FLET1294"/>. With a function type,
             the arity and the argument types are checked when the program compiles. Through an untyped value, they are
-            checked when the call runs. A wrong count, or a call to a value that is not a function, stops the program:
-            with <Diag code="FLET2005"/> in a native program, with <Diag code="FLET2029"/> or <Diag code="FLET2028"/> in
-            a page. An argument of the wrong type stops a page (<Diag code="FLET2005"/>); a native program goes on with
-            it.
+            checked when the call runs. A wrong count stops the program with <Diag code="FLET2029"/>, a call to a value
+            that is not a function with <Diag code="FLET2028"/>, and an argument of the wrong type
+            with <Diag code="FLET2005"/>.
         </p>
         <Example id="reference/expressions/calls/indirect"/>
         <Example id="reference/expressions/calls/indirect-runtime"/>

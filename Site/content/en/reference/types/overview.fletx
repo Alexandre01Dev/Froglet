@@ -94,12 +94,16 @@ export fun App(): Node {
         </table>
         <Example id="reference/types/overview/boundary"/>
         <p>
-            An argument and a result are not checked in a native program, which goes on with the value it was given; a
-            page stops there, with <Diag code="FLET2005"/> or <Diag code="FLET2006"/>. A value of unknown type that
-            enters a collection or a field of a class is checked in neither. A typed variable always checks, so put
-            the value in one first, as above. Here a native program gives back a String where an Int is promised:
+            An argument of a typed parameter is checked too (<Diag code="FLET2005"/>), and so are a result
+            (<Diag code="FLET2006"/>) and a value written into a field of a class (<Diag code="FLET2403"/>).
         </p>
+        <p>Here the function promises an Int and the list holds a String:</p>
         <Example id="reference/types/overview/return-contract"/>
+        <p>
+            A value of unknown type that enters a collection is not checked. Neither is the range of a sized number
+            at a parameter or a result in a native program, while a page checks it. A typed variable always checks,
+            so put the value in one first.
+        </p>
         <Example id="reference/types/overview/dynamic-operators"/>
 
         <h2>Types at run time</h2>

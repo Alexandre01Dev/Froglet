@@ -69,11 +69,6 @@ export fun App(): Node {
             <li>A variable declared without a value holds <code>0</code> (a Duration or an Angle)
                 or <code>0px</code> (a Length). A field of a class needs a value (<Diag code="FLET1433"/>).</li>
         </ul>
-        <Warning>
-            In a native program, a variable or a record field written <code>Angle</code> stops
-            with <Diag code="FLET2005"/>. Leave its type out, <code>var quarter = 90deg</code>: the compiler knows it. A
-            parameter written <code>Angle</code> works, and so do a Duration and a Length everywhere.
-        </Warning>
         <Example id="reference/types/units/not-a-number"/>
         <Example id="reference/types/units/erased"/>
         <Example id="reference/types/units/to-number"/>

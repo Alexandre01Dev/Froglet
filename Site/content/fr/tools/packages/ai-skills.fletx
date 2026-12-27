@@ -1,4 +1,4 @@
-// from: 5b8dbfe8
+// from: 652fe99b
 include std.dom;
 import site.{Page, Code, Note, Warning, Xref};
 
@@ -11,9 +11,14 @@ export fun App(): Node {
             éteinte tant que vous ne l’avez pas lue et acceptée :
         </p>
         <Code text={"frog ai list\nAI skills\n  acme.json 1.4.0\n    streaming (hand-written) off\n      Parse large JSON files with acme.json's streaming reader instead of loading them whole.\n…"}/>
+        <p>
+            Lisez une fiche avec <code>frog ai show</code>, puis acceptez-la. Dans un terminal, <code>frog ai enable</code> vous
+            pose la question. Sans terminal, donnez-lui l’empreinte que <code>show</code> a affichée :
+        </p>
+        <Code text={"frog ai show acme.json\nfrog ai enable acme.json/streaming --offline --accept sha256:9144f2a12b64"}/>
         <Note>
-            <code>frog ai show</code> et <code>frog ai enable</code>, qui font lire une fiche et l’acceptent, ne sont pas encore
-            dans <code>frog</code>, ni <code>frog publish</code>. D’ici là, toute nouvelle fiche reste éteinte.
+            <code>frog</code> ne parle pas encore à un registre : <code>--offline</code> dit que vous acceptez une fiche sans
+            demander à un registre si elle est retenue. <code>frog publish</code> n’est pas encore dans <code>frog</code>.
         </Note>
 
         <h2>Dans votre projet</h2>

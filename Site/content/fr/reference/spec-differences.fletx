@@ -1,4 +1,4 @@
-// from: 7caf838a
+// from: d3c406f2
 // covers: process.diagnostics-pass-and-reconciliation process.spec-differences
 include std.dom;
 import site.{Page, Example, Xref, Diag};
@@ -79,7 +79,8 @@ export fun App(): Node {
         <Example id="reference/spec-differences/short-case"/>
         <p>
             <strong>Ce qui s’affiche quand un programme s’arrête.</strong> La spécification montre la ligne, et tous
-            les appels qui y ont mené. frog montre le message, par exemple <code>FLET2002: Division by zero.</code>
+            les appels qui y ont mené. <code>frog run</code> montre le message et la ligne, sans les appels. Un programme
+            construit montre le message, par exemple <code>FLET2002: Division by zero.</code>
         </p>
         <p>
             <strong>Un objet qu’on affiche.</strong> Donnez un <code>toString()</code> à sa classe. Sans lui, une page

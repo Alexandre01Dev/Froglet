@@ -54,7 +54,9 @@ export fun App(): Node {
         <p>
             The codes of the compiler and of a running program start with <code>FLET</code>, those of a native build
             with <code>FLETC</code>. The codes of a web build, <code>FLETJS</code>, are not in the list
-            yet: <Xref page="reference/diagnostics/web">web diagnostics</Xref> has them.
+            yet: <Xref page="reference/diagnostics/web">web diagnostics</Xref> has them. Nor are some other codes, such
+            as <code>FLET9030</code> of a program past its memory quota: <Xref page="reference/diagnostics/index">the
+            reference</Xref> has them.
         </p>
         <p>
             <Xref page="reference/diagnostics/index">The diagnostics reference</Xref> has a page per range of
@@ -78,7 +80,7 @@ export fun App(): Node {
             </tbody>
         </table>
         <p>
-            Without a code, <code>--json</code> prints an array of every code Froglet emits, not only those explained
+            Without a code, <code>--json</code> prints an array of every code it can explain, not only those explained
             by hand. An unknown code prints an object with its near codes, and exits with 1:
         </p>
         <Code text={"frog explain FLET12O2 --json\n{\n  \"code\": \"FLET12O2\",\n  \"error\": \"unknown code\",\n  \"near\": [\n    \"FLET1202\",\n    \"FLET1212\",\n    \"FLET1222\",\n    \"FLET1232\"\n  ]\n}"}/>

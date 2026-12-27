@@ -1,1 +1,1 @@
-{ "id": "reference/types/text/output-limit" }
+{ "id": "reference/types/text/output-limit", "run": false, "reason": "This is what a page prints. A native program does not cut the text." }

@@ -1,4 +1,4 @@
-// from: 9413e7a0
+// from: 95e23989
 // covers: language.editions
 include std.dom;
 import site.{Page, Example, Code, Xref, Diag};
@@ -13,7 +13,7 @@ export fun App(): Node {
         <Example id="reference/editions/project"/>
         <p>
             La ligne <code>edition = 2026</code> est dans <code>project.pad</code>. Il n’y a qu’une édition jusqu’ici,
-            et aucune forme du langage n’a encore changé. Demandez une autre année : frog donne la liste de celles
+            et aucune forme n’a été retirée. Demandez une autre année : frog donne la liste de celles
             qu’il connaît.
         </p>
         <Example id="reference/editions/unknown"/>
@@ -46,10 +46,11 @@ export fun App(): Node {
             une ligne que si le nouveau texte fait exactement la même chose. S’il y a un seul endroit dont il n’est
             pas sûr, il ne change rien du tout et vous montre cet endroit.
         </p>
-        <Code text={"frog migrate\nnothing to migrate: the project is in edition 2026.\n\nfrog migrate --list\nEditions, oldest first:\n  2026  current\nA project that states no edition is in edition 2026; a file outside any project in the current one.\nChanges: none yet; no form of the language has changed."}/>
+        <Code text={"frog migrate\nnothing to migrate: the project is in edition 2026.\n\nfrog migrate --list\nEditions, oldest first:\n  2026  current\nA project that states no edition is in edition 2026; a file outside any project in the current one.\nChanges: none yet between editions.\n  Within edition 2026: migrate rewrites 'include module as name' as 'import module as name'."}/>
         <p>
             <code>--check</code> montre ce qui changerait et n’écrit rien. <code>--to</code> choisit une autre édition
-            que la courante. Le reste est dans <Xref page="tools/frog/migrate">frog migrate</Xref>.
+            que la courante. Dans l’édition 2026, il récrit déjà <code>include game.math as math;</code> sous
+            la forme <code>import game.math as math;</code> : les deux sont acceptés. Le reste est dans <Xref page="tools/frog/migrate">frog migrate</Xref>.
         </p>
 
         <h2>Le code strict</h2>

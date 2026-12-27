@@ -43,6 +43,8 @@ export fun App(): Node {
                 <tr><td><code>bundled</code></td><td>the packages that come with Froglet</td><td><Xref page="tools/packages/bundled">bundled packages</Xref></td></tr>
                 <tr><td><code>mcp</code>, <code>ai</code></td><td>the compiler's tools for AI agents</td><td><Xref page="tools/frog/mcp">frog mcp</Xref></td></tr>
                 <tr><td><code>doctor</code></td><td>check the C compiler and the runtime</td><td><Xref page="tools/frog/setup">frog doctor</Xref></td></tr>
+                <tr><td><code>bench</code></td><td>times native programs against each other, in Froglet, C, C++, Rust or Go</td><td><code>frog help bench</code></td></tr>
+                <tr><td><code>translate</code></td><td>writes a file of one workbench language in another</td><td><code>frog help translate</code></td></tr>
                 <tr><td><code>help</code></td><td>the help of frog or of one command</td><td>below</td></tr>
             </tbody>
         </table>

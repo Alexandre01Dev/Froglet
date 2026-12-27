@@ -32,7 +32,9 @@ export fun App(): Node {
                 <tr><td><code>Future.any(futures)</code></td><td>a Future of the first value to come. It fails only when all have failed, with the error of the first in the list. For an empty list, the code of the error is <code>FutureEmpty</code></td></tr>
                 <tr><td><code>future.then(callback)</code></td><td>calls the callback with the Result once the Future completes</td></tr>
                 <tr><td><code>future.detach()</code></td><td>lets the Future run with nobody awaiting it</td></tr>
-                <tr><td><code>future.cancel()</code></td><td>stops a pending <code>sleep</code>, which then never completes; true if it stopped one. Any other Future answers false and is left as it is</td></tr>
+                <tr><td><code>Future.race(futures)</code></td><td>as <code>Future.any</code>, then cancels the others that nothing else waits for</td></tr>
+                <tr><td><code>Future.withTimeout(future, limit)</code></td><td>the Future's value if it comes within the Duration <code>limit</code>, else the error <code>TimedOut</code>, and the Future is cancelled unless something else waits for it</td></tr>
+                <tr><td><code>future.cancel()</code></td><td>stops a pending Future and gives true; false for one already complete or already asked to stop (below)</td></tr>
             </tbody>
         </table>
         <ul>
@@ -56,6 +58,18 @@ export fun App(): Node {
         <Example id="reference/concurrency/async/failed-not-error"/>
         <Example id="reference/concurrency/async/executor"/>
         <Example id="reference/concurrency/async/then-callback"/>
+
+        <h2>Cancel</h2>
+        <ul>
+            <li>A cancelled <code>sleep</code> never completes.</li>
+            <li>An async function gets the error <code>Cancelled</code> at the <code>await</code> it is at. Its handlers run as
+                for any other error: <code>catch</code>, <code>finally</code>, <code>defer</code> and <code>using</code> too.</li>
+            <li>A Future made by <code>Future.from</code> fails with <code>Cancelled</code>. If its executor returned a function, then
+                calling <code>cancel()</code> runs it, to stop the work behind the Future.</li>
+            <li>Cancel does not interrupt code that is running, nor another thread. A program that cancels a Future need
+                not await it.</li>
+        </ul>
+        <Example id="reference/concurrency/async/cancel"/>
 
         <h2>Async functions</h2>
         <ul>

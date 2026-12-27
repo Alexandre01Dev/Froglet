@@ -14,7 +14,7 @@ export fun App(): Node {
         </p>
         <Note>
             <code>frog install</code> takes packages from folders on your machine. What this page says of archives,
-            registries, Git and native libraries is not in <code>frog</code> yet.
+            registries, Git and the native libraries of packages is not in <code>frog</code> yet.
         </Note>
         <Example id="tools/packages/lock/installed"/>
 

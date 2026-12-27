@@ -37,7 +37,7 @@ export fun App(): Node {
                 <tr><td>Outline and colours</td><td>yes</td><td>yes</td><td>yes</td></tr>
                 <tr><td>Repairs of an error</td><td>yes</td><td>yes</td><td>yes</td></tr>
                 <tr><td>Formatting</td><td>indentation only</td><td>indentation and spaces</td><td>no</td></tr>
-                <tr><td>Snippets</td><td>46 snippets</td><td>Generate menu</td><td>no</td></tr>
+                <tr><td>Snippets</td><td>47 snippets</td><td>Generate menu</td><td>no</td></tr>
                 <tr><td>Run a file</td><td>a command and a button</td><td>a menu entry</td><td><code>:FrogletRun</code></td></tr>
                 <tr><td>Debug a file</td><td>built in</td><td>no</td><td>with <code>nvim-dap</code></td></tr>
             </tbody>
@@ -56,7 +56,8 @@ export fun App(): Node {
                 <tr><td><code>.fletx</code></td><td>the same, tags included: a wrong child or a wrong attribute is underlined</td></tr>
                 <tr><td><code>.fleti</code></td><td>the declarations of functions that Froglet does not write itself. A file that a package or a build made opens read-only</td></tr>
                 <tr><td><code>project.pad</code></td><td>colours. <code>frog check</code> reports its errors</td></tr>
-                <tr><td><code>.moss</code></td><td>colours. <code>frog build</code> reports its errors</td></tr>
+                <tr><td><code>.moss</code></td><td>colours, and its errors as you type</td></tr>
+                <tr><td><code>.fgram</code></td><td>the grammar of a language of the project: the server answers hover, definitions and uses</td></tr>
                 <tr><td><code>.dew</code></td><td>its errors, while a Froglet file that imports it is open. No colours yet</td></tr>
             </tbody>
         </table>

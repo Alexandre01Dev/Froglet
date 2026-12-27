@@ -32,14 +32,13 @@ export fun App(): Node {
             <li>Any index, any call and any operator compiles, and so do the built-in members, such
                 as <code>length</code> or <code>add</code>. When it runs, the value must have that member
                 (<Diag code="FLET3004"/>), take an index (<Diag code="FLET2503"/>), fit the operator
-                (<Diag code="FLET2001"/>) or be a function (<Diag code="FLET2005"/> in a native
-                program, <Diag code="FLET2028"/> in a page).</li>
+                (<Diag code="FLET2001"/>) or be a function (<Diag code="FLET2028"/>).</li>
             <li>A field or a method of one of your types is not found on an <code>Any</code> (<Diag code="FLET1213"/>),
                 and a field cannot be written through it (<Diag code="FLET1231"/>). Give the value its type first.</li>
             <li><code>==</code> and <code>!=</code> never fail, and <code>typeOf</code> gives the value's kind.</li>
             <li>An <code>Any</code> is assignable to every type: a typed variable checks the value when it gets
-                there (<Diag code="FLET2005"/>). An argument and a result are checked in a page
-                only (<Xref page="reference/types/overview">The type system</Xref>). An <code>Any?</code> is not, since
+                there (<Diag code="FLET2005"/>), and so do a typed parameter and a
+                result (<Xref page="reference/types/overview">The type system</Xref>). An <code>Any?</code> is not, since
                 it may be null (<Diag code="FLET1215"/>): test it first.</li>
             <li>A test narrows it: after <code>value is Int n</code> or a non-null <code>as?</code>, the compiler knows
                 the type again (<Xref page="reference/expressions/casts">Casts and is</Xref>).</li>

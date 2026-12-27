@@ -1,0 +1,12 @@
+@target(native)
+fun where(): String { return "a program"; }
+
+@target(web)
+fun where(): String { return "a page"; }
+
+const lives = when target {
+    native => "in a pond",
+    web => "in a browser",
+    jvm => "in a jar"
+};
+print("Lily is ${where()}, ${lives}.");

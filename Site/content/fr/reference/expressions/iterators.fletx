@@ -1,4 +1,4 @@
-// from: 51eaed59
+// from: 72eb3622
 // covers: language.iterators.sources language.iterators.steps language.iterators.ends language.iterators.in-place
 include std.dom;
 import site.{Page, Example, Note, Warning, Xref, Diag};
@@ -73,7 +73,7 @@ export fun App(): Node {
                 <tr><td><code>toList()</code>, <code>toSet()</code></td><td>une liste, un ensemble</td><td>vide</td></tr>
                 <tr><td><code>sum()</code></td><td>le total de nombres</td><td><code>0</code></td></tr>
                 <tr><td><code>count()</code></td><td>combien il y en a</td><td><code>0</code></td></tr>
-                <tr><td><code>min()</code>, <code>max()</code></td><td>le plus petit ou le plus grand nombre. Pour des textes, le premier ou le dernier de l’alphabet, les majuscules avant les minuscules.</td><td><code>null</code></td></tr>
+                <tr><td><code>min()</code>, <code>max()</code></td><td>le plus petit ou le plus grand nombre. Avec des textes, ils compilent, mais le programme s’arrête (<Diag code="FLET2001"/>).</td><td><code>null</code></td></tr>
                 <tr><td><code>any(f)</code></td><td>vrai si <code>f</code> est vrai une fois</td><td><code>false</code></td></tr>
                 <tr><td><code>all(f)</code></td><td>vrai si <code>f</code> est vrai chaque fois</td><td><code>true</code></td></tr>
                 <tr><td><code>find(f)</code></td><td>la première valeur pour laquelle <code>f</code> est vrai</td><td><code>null</code></td></tr>
@@ -89,8 +89,8 @@ export fun App(): Node {
         <Example id="reference/expressions/iterators/empty"/>
         <p>
             <code>sum</code> ne prend que des nombres
-            (<Diag code="FLET1351"/>), <code>min</code> et <code>max</code> des nombres ou des textes
-            (<Diag code="FLET1249"/>). Pour trouver la grenouille qui saute le plus loin,
+            (<Diag code="FLET1351"/>). <code>min</code> et <code>max</code> sont faits pour des nombres : une autre
+            sorte est <Diag code="FLET1249"/>, et des textes passent cette vérification puis arrêtent le programme. Pour trouver la grenouille qui saute le plus loin,
             prenez <code>{"reduce((a, b) -> if (a.cm > b.cm) a else b)"}</code>.
         </p>
         <p>

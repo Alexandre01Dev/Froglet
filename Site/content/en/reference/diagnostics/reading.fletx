@@ -6,7 +6,7 @@ export fun App(): Node {
     return <Page>
         <p>
             When Froglet cannot compile a program, <code>frog</code> prints a diagnostic on standard error. A diagnostic
-            always has the same parts. A program that fails while it runs prints a shorter one, shown further down.
+            always has the same parts. A program that fails while it runs prints one too, described further down.
         </p>
 
         <h2>The parts of a diagnostic</h2>
@@ -46,15 +46,16 @@ export fun App(): Node {
         <h2>Compile time and run time</h2>
         <p>
             A program with a compile-time error does not run at all: no line of it runs, and <code>frog run</code> exits
-            with status 1. A runtime error happens while the program runs: what it printed before stays, then one line
-            gives the code and the message, and the exit status is 2.
+            with status 1. A runtime error happens while the program runs: what it printed before stays, the error
+            follows, and the exit status is 2.
         </p>
         <Example id="reference/diagnostics/reading/runtime"/>
         <p>
             The first call printed <code>3</code>. The second asked for the item at position 7 of a list of three, and
-            the program stopped there with <code>FLET2501</code>. The line names no file and no place.
-            Look the code up in <Xref page="reference/diagnostics/runtime">the errors of running programs</Xref>. In a
-            web page, the same line goes to the console of the browser.
+            the program stopped there with <code>FLET2501</code>. <code>frog run</code> also shows the file, the line and
+            the excerpt. A program made by <code>frog build</code> writes one line, with the code and the message. Look
+            the code up in <Xref page="reference/diagnostics/runtime">the errors of running programs</Xref>. In a web page,
+            that one line goes to the console of the browser.
         </p>
 
         <h2>Code ranges</h2>

@@ -54,8 +54,7 @@ export fun App(): Node {
                 one) and every parameter: defaults do not apply.</li>
             <li>The count of arguments is checked against the function type when the program compiles
                 (<Diag code="FLET1205"/>). For a value of unknown type it is checked when the call runs: a wrong count
-                is <Diag code="FLET2005"/> in a native program and <Diag code="FLET2029"/> in a page, and a value that
-                is not a function is <Diag code="FLET2005"/> or <Diag code="FLET2028"/>.</li>
+                is <Diag code="FLET2029"/>, and a value that is not a function is <Diag code="FLET2028"/>.</li>
         </ul>
         <Example id="reference/types/functions/positional"/>
         <Example id="reference/types/functions/arity"/>
