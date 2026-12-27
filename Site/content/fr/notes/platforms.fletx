@@ -1,0 +1,100 @@
+// from: be2b8464
+// covers: examples.froglet-platforms-tour
+include std.dom;
+import site.{Page, Example, Diag, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/ffi", "notes/process"]}>
+        <p>
+            Un seul code tourne sous Windows, macOS, Linux, Android et iOS. La
+            ligne <code>platforms</code> de <code>project.pad</code> dit lesquels, et chaque compilation vérifie le
+            programme pour chacun d’eux, quelle que soit la machine : un cas oublié pour iOS est une erreur sur un PC
+            sous Windows. Là où les systèmes diffèrent, le code le dit de deux façons, toutes deux tranchées à la
+            compilation : une fonction avec un corps par système, marquée <code>@platform</code>, et
+            l’expression <code>when platform</code>.
+        </p>
+
+        <h2>Le tour du dépôt</h2>
+        <Example id="notes/platforms/tour"/>
+        <p>
+            Le projet de <code>Examples/FrogletPlatforms</code> demande deux bibliothèques C, le droit de lancer des
+            programmes et la position de l’appareil. <code>ticks</code> est déclarée une seule fois, sans corps, et reliée au
+            compteur propre à chaque système. <code>kernel</code> répond par famille, <code>apple</code> pour macOS et iOS.
+            Cette exécution a eu lieu sur un Mac. La deuxième ligne est <code>Linux</code> sous Linux, et <code>NT</code> sous
+            Windows. Sa fonction <code>systemName</code> lance la commande propre à chaque système, <code>ver</code> sous
+            Windows.
+        </p>
+
+        <h2>Un corps par système</h2>
+        <Example id="notes/platforms/native-counter"/>
+        <p>
+            La fonction <code>abstract</code> n’a pas de corps. Chaque variante <code>@platform</code> en donne un, avec
+            l’<code>extern</code> qu’il appelle, et seule la variante du système que l’on construit est compilée. La
+            famille <code>unix</code> réunit macOS et Linux. Dans le tour, <code>apple</code> et <code>unix</code> couvrent
+            tous deux macOS et iOS, et <code>apple</code>, plus précis, l’emporte. Un système qu’aucune variante ne couvre
+            donne <Diag code="FLET4122"/> à la déclaration, sur toutes les machines.
+        </p>
+
+        <h2>Toutes les branches, une seule fois</h2>
+        <Example id="notes/platforms/missing-ios-oops"/>
+        <p>
+            Un <code>when platform</code> doit couvrir toutes les plateformes que le projet vise. Ce projet
+            dit <code>desktop, mobile</code>, et rien ne répond pour iOS : <Diag code="FLET4140"/>. Le programme est complet
+            pour la machine qui le compile, et la vérification n’attend pas une construction pour iOS.
+        </p>
+        <Example id="notes/platforms/family-overlap-oops"/>
+        <p>
+            Les familles recouvrent les systèmes qu’elles contiennent. <code>apple</code>, c’est macOS et iOS : une branche
+            pour <code>macos</code> après elle nomme donc macOS deux fois, ce qui donne <Diag code="FLET4141"/>. L’ordre des
+            branches ne compte pas, et aucune branche ne l’emporte sur une autre.
+        </p>
+        <Example id="notes/platforms/wildcard-nothing"/>
+        <p>
+            La branche <code>_</code> prend toutes les plateformes qui n’ont pas leur propre branche. Quand les autres
+            couvrent déjà toutes les cibles, elle ne couvre rien : le programme s’exécute,
+            et <code>frog check --warnings</code> le signale (<Diag code="FLET4142"/>) :
+        </p>
+        <Code text={"frog check --warnings\nwarning FLET4142: '_' covers no targeted platform: every one has an arm of its own.\n  --> main.flet:4:5\n  |\n4 |     _ => \"?\"\n  |     ^"}/>
+
+        <h2>Demander ce que le code utilise</h2>
+        <Example id="notes/platforms/capability-oops"/>
+        <p>
+            Lancer les programmes du système est une permission. <code>include std.process</code> demande la
+            ligne <code>{"capability process \"why\""}</code> dans <code>project.pad</code>, sinon
+            l’include donne <Diag code="FLET4202"/>. Le tour a cette ligne.
+        </p>
+        <Example id="notes/platforms/location"/>
+        <p>
+            Une permission sur l’appareil se demande avec la raison que l’utilisateur lira. Pendant
+            l’exécution, <code>permissions.status</code> dit ce que répond le système. Un ordinateur ne demande rien et
+            répond <code>granted</code>. Un téléphone répond <code>prompt</code> tant qu’on n’a pas posé la question à
+            l’utilisateur, puis <code>granted</code> ou <code>denied</code>.
+        </p>
+        <Example id="notes/platforms/location-unrequested-oops"/>
+        <p>
+            Sans la ligne, demander la position ne se compile pas : <Diag code="FLET4205"/>, au nom de la permission.
+        </p>
+
+        <h2>Ce que les systèmes reçoivent</h2>
+        <Note>Pas encore dans <code>frog</code>.</Note>
+        <p>
+            La raison et l’identité de l’application vont dans les fichiers propres à chaque système.
+            Avec <code>--print-native-files</code>, <code>frog build</code> les affiche. Pour le projet ci-dessus, voici une
+            partie des lignes de <code>.frog/build/ios/Info.plist</code> :
+        </p>
+        <Code text={"frog build --target ios --print-native-files .\n    <key>CFBundleIdentifier</key>\n    <string>org.example.weather</string>\n    <key>NSLocationWhenInUseUsageDescription</key>\n    <string>Shows the weather where you are.</string>"}/>
+        <p>
+            et dans <code>.frog/build/android/AndroidManifest.xml</code>, les autorisations que la position demande :
+        </p>
+        <Code text={"frog build --target android --print-native-files .\n  <uses-permission android:name=\"android.permission.ACCESS_COARSE_LOCATION\" />\n  <uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\" />"}/>
+
+        <p>
+            Toutes les règles de <code>when platform</code> et de <code>@platform</code>, avec les codes de leurs erreurs,
+            sont dans <Xref page="reference/platforms">Conditions de plateforme</Xref>. Les noms des plateformes et des
+            familles sont dans <Xref page="platforms/manifest">La ligne platforms et les réglages par plateforme</Xref>.
+        </p>
+        <p>
+            Pour aller plus loin : <Xref page="platforms/index">Plateformes</Xref>, <Xref page="platforms/when-platform">when platform</Xref> et <Xref page="platforms/expect-actual">@platform</Xref> ; <Xref page="platforms/mobile">Android et iOS</Xref> ; <Xref page="std/permissions">std.permissions</Xref>.
+        </p>
+    </Page>;
+}

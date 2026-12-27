@@ -1,0 +1,115 @@
+// from: 3556dcf3
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/24-web-and-compute"]}>
+        <p>
+            Une seule arborescence de sources Froglet se construit pour tous les systèmes où elle est livrée : Windows,
+            macOS, Linux, Android, iOS et le web. Là où les systèmes diffèrent, le code le dit à l’endroit où il diffère, et
+            nulle part ailleurs. Le compilateur vérifie ensuite, à chaque compilation, toutes les plateformes que le projet
+            vise. Une implémentation absente pour Linux se découvre donc sur un PC sous Windows, avant que personne ne
+            construise pour Linux.
+        </p>
+
+        <h2>Trois axes</h2>
+        <ul>
+            <li><strong>La cible</strong>, <code>native</code> ou <code>web</code>, est choisie à la
+                compilation. <code>platform.target()</code> la donne pendant l’exécution.</li>
+            <li><strong>La plateforme</strong>, <code>windows</code>, <code>macos</code>, <code>linux</code>, <code>android</code>, <code>ios</code> ou <code>web</code>,
+                est aussi choisie à la compilation. Cette page en parle.</li>
+            <li><strong>La forme</strong>, <code>mobile</code>, <code>tablet</code> ou <code>desktop</code>, est lue pendant
+                l’exécution, avec <code>platform.form()</code> : un iPad fait tourner <code>ios</code>, et un même binaire
+                sert les deux formats.</li>
+        </ul>
+        <p>
+            Des noms regroupent les plateformes en familles. <code>desktop</code>, c’est windows, macos et
+            linux. <code>mobile</code>, c’est android et ios. <code>apple</code>, c’est macos et
+            ios. <code>unix</code>, c’est linux, macos, android et ios. Et <code>native</code>, c’est toutes les plateformes
+            sauf le web. Un projet liste ce qu’il vise sur une ligne de son manifeste :
+        </p>
+        <Code text={"project notes {\n    include std\n    platforms desktop mobile web\n}"}/>
+        <p>
+            Sans ligne <code>platforms</code>, un projet ne vise que la plateforme sur laquelle il est compilé : rien n’y est
+            donc exigé pour une autre.
+        </p>
+
+        <h2>Une déclaration par plateforme</h2>
+        <p>
+            Une fonction dont le corps diffère se déclare une fois comme <code>abstract</code>, le contrat, puis
+            s’implémente une fois par plateforme avec <code>@platform(…)</code>. Une valeur qui diffère est une
+            expression <code>when platform</code>, avec une branche par plateforme :
+        </p>
+        <Example id="notes/several-platforms/declarations"/>
+        <p>
+            Le choix se fait à la compilation. Sur un ordinateur, le programme est exactement comme si seules la déclaration
+            et la branche pour ordinateur avaient été écrites, et cela ne coûte rien pendant l’exécution. Toutes les
+            déclarations d’un groupe ont la même signature, et toutes les branches d’une valeur le même type : un appel veut
+            donc dire la même chose partout. Là où plusieurs noms couvrent une plateforme, le plus précis
+            l’emporte : <code>@platform(ios)</code> bat <code>@platform(mobile)</code> sur un iPhone, et deux noms aussi
+            précis l’un que l’autre sont une erreur.
+        </p>
+        <p>
+            Retirez l’implémentation mobile et la branche mobile, et le programme ne se compile plus, même sur un
+            ordinateur : le projet avait promis Android et iOS.
+        </p>
+        <Example id="notes/several-platforms/missing-implementation"/>
+        <p>
+            Le message donne les trois issues : ajouter une implémentation, ajouter un fichier pour la plateforme, ou retirer
+            la plateforme du manifeste. Une branche <code>_</code> couvre toutes les plateformes non nommées.
+        </p>
+
+        <h2>Un fichier par plateforme</h2>
+        <p>
+            Quand tout un module diffère, un fichier placé à côté le remplace pour certaines
+            plateformes : <code>storage.desktop.flet</code> remplace <code>storage.flet</code> sous windows, macos et
+            linux. Le fichier le plus précis l’emporte
+            (<code>name.ios.flet</code>, puis <code>name.apple.flet</code> ou <code>name.mobile.flet</code>,
+            puis <code>name.unix.flet</code>, <code>name.native.flet</code>, et <code>name.flet</code>) :
+        </p>
+        <Example id="notes/several-platforms/per-platform-file"/>
+        <p>
+            <code>storage.flet</code> est le contrat du module. Tous les autres fichiers du module exportent les mêmes noms
+            avec les mêmes signatures, sinon le projet ne se compile pas (<code>FLET4120</code>, qui nomme les deux
+            fichiers). Un module pour lequel une plateforme ne trouve aucun fichier donne <code>FLET4121</code>.
+        </p>
+
+        <h2>Appeler le système</h2>
+        <p>
+            Chaque système a aussi ses programmes et ses bibliothèques. <code>std.process</code> lance un programme sans
+            shell, chaque argument passé comme un seul argument, et <code>when platform</code> choisit la commande :
+        </p>
+        <Code text={"include std.process as process;\n\nfun systemName(): String {\n    return when platform {\n        windows => process.output(\"cmd\", [\"/c\", \"ver\"]).trim()\n        macos => process.output(\"sw_vers\", [\"-productName\"]).trim()\n        linux => process.output(\"uname\", [\"-s\"]).trim()\n    }\n}\n\nprint(systemName())"}/>
+        <Code text={"project sysname {\n    include std\n    platforms desktop\n    capability process\n}"}/>
+        <p>
+            Sur un Mac, il affiche <code>macOS</code>, et sous Windows la ligne de version du système
+            (<code>Microsoft Windows [version 10.0…]</code>). Lancer des programmes est une permission que le projet doit
+            demander (<code>capability process</code>, sinon <code>FLET4202</code>), comme l’explique
+            le <Xref page="book/26-capabilities">chapitre 26</Xref>. L’autre moitié de l’appel natif de chaque système,
+            c’est <code>extern</code> avec <code>@platform</code>, dans le <Xref page="book/25-calling-c">chapitre 25</Xref>.
+        </p>
+
+        <h2>Le manifeste se vérifie lui-même</h2>
+        <p>Un nom de plateforme est vérifié, avec le nom correct le plus proche :</p>
+        <Example id="notes/several-platforms/unknown-name"/>
+        <p>
+            Le même manifeste contient ce que lisent les boutiques et les systèmes : les permissions sur l’appareil qu’une
+            application demande et pourquoi (<code>capability camera "Photograph the documents you scan."</code>), ainsi que
+            l’identité et les réglages de l’application. Une permission qu’une plateforme visée montre à l’utilisateur sans
+            raison est une erreur, parce que les systèmes d’Apple arrêtent une application qui demande sans en donner une.
+        </p>
+
+        <h2>Ce que vous avez appris</h2>
+        <ul>
+            <li>La ligne <code>platforms</code> nomme ce qu’un projet vise, et des familles regroupent les plateformes.</li>
+            <li>Les déclarations <code>@platform</code>, <code>when platform</code> et les fichiers par plateforme choisissent le code à la compilation.</li>
+            <li>Toutes les plateformes visées sont vérifiées à chaque compilation, avec un contrat par fonction et par module.</li>
+            <li>La forme (téléphone, tablette, ordinateur) est lue pendant l’exécution, jamais figée à la compilation.</li>
+        </ul>
+        <p>
+            Référence : <Xref page="platforms/index">Plateformes</Xref>, <Xref page="platforms/when-platform">when
+            platform</Xref>, <Xref page="platforms/expect-actual">les déclarations par plateforme</Xref>.
+        </p>
+    </Page>;
+}

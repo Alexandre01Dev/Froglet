@@ -1,0 +1,68 @@
+// from: de175611
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/collections"]}>
+        <p>
+            Une collection persistante ne change jamais. Chaque mise à jour rend une nouvelle collection, qui partage avec
+            l’ancienne tout ce qui n’a pas changé. Garder les anciennes versions ne coûte donc que ce qui a changé. Froglet en
+            a deux : PersistentList et PersistentMap.
+        </p>
+
+        <h2>Chaque mise à jour est une nouvelle version</h2>
+        <Example id="notes/persistent-collections/new-versions"/>
+        <p>
+            Les méthodes <code>add</code>, <code>set</code> et <code>removeLast</code> rendent une nouvelle liste et laissent
+            telle quelle celle sur laquelle on les appelle. La lecture marche comme sur une List, indices négatifs compris.
+        </p>
+
+        <h2>Un historique pour annuler</h2>
+        <Example id="notes/persistent-collections/undo-history"/>
+        <p>
+            Chaque version gardée dans l’historique reste valable, puisque rien ne peut écrire dedans. La page tient la
+            version la plus récente, et annuler, c’est en relire une plus ancienne.
+        </p>
+
+        <h2>Des valeurs, pas des identités</h2>
+        <Example id="notes/persistent-collections/values"/>
+        <p>
+            Contrairement à toutes les autres collections, deux collections persistantes au même contenu sont égales. Elles
+            peuvent être des clés de map et des champs de record, et un record qui en contient une se compare toujours par
+            sa valeur.
+        </p>
+
+        <h2>Les maps persistantes</h2>
+        <Example id="notes/persistent-collections/maps"/>
+        <p>
+            Les méthodes <code>set</code> et <code>remove</code> rendent une nouvelle map. Une PersistentMap parcourt ses clés
+            dans un ordre fixé par leurs hachages, le même à chaque exécution, et non dans l’ordre où elles ont été ajoutées.
+        </p>
+
+        <h2>La covariance</h2>
+        <Example id="notes/persistent-collections/covariant"/>
+        <p>
+            Comme personne ne peut ajouter un Float à une liste persistante d’Int dans votre dos, elle peut servir de liste
+            de Number. Une nouvelle version peut alors contenir des Float.
+        </p>
+
+        <h2>Aucune écriture sur place</h2>
+        <Example id="notes/persistent-collections/no-index-write-oops"/>
+        <p>
+            Une écriture par indice est refusée, tout comme une mise à jour dont on jette le résultat,
+            par exemple <code>scores.add(3)</code> seul sur une ligne : les deux ne feraient rien.
+        </p>
+
+        <h2>Figer une collection qui peut changer</h2>
+        <Example id="notes/persistent-collections/copy-from-sources"/>
+        <p>
+            Construite à partir d’une List, d’un Set ou d’une Deque, une PersistentList copie ses éléments : les changements
+            ultérieurs de la source ne l’atteignent pas. Une PersistentMap se construit de la même façon à partir d’une Map.
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/11-collections">Les maps, les ensembles et les autres collections</Xref> dans Apprendre ; <Xref page="reference/types/persistent">Les collections persistantes</Xref> dans la référence.
+        </p>
+    </Page>;
+}

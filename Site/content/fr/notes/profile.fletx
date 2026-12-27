@@ -1,0 +1,68 @@
+// from: b2d52fdc
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/measuring-time", "tools/frog/trace"]}>
+        <p>
+            Quand un programme Froglet paraît lent ou prend trop de mémoire, mesurez avant de réécrire. La
+            fonction <code>now()</code> chronomètre un morceau de code, <code>std.memory</code> dit combien d’octets le
+            programme occupe, <code>std.trace</code> nomme des phases, des compteurs et des images pour un profileur,
+            et <code>frog trace</code> affiche les rapports de la boîte noire du moteur après une image lente ou un plantage.
+            Les références complètes sont dans <Xref page="perf/profiling">Profiler un programme</Xref>, <Xref page="std/trace">std.trace</Xref> et <Xref page="tools/frog/trace">frog
+            trace</Xref>. Les rapports de la boîte noire appartiennent à LilyFrame, dont l’hôte les écrit : voyez
+            le site <a href="https://lilyframe.dev/">lilyframe.dev</a>.
+        </p>
+
+        <h2>Nommer des phases, des compteurs et des images avec std.trace</h2>
+        <Example id="notes/profile/instrument"/>
+        <p>
+            <code>trace.measure</code> entoure un bloc d’une zone nommée qui se ferme même sur un retour anticipé ou une
+            erreur levée. <code>trace.plot</code> enregistre une suite de nombres, <code>trace.mark</code> note un instant
+            nommé, et <code>trace.frame()</code> marque la limite d’une image. Dans une page, tout cela va au profileur du
+            navigateur, et dans une application LilyFrame à sa boîte noire.
+        </p>
+        <Note>
+            <code>frog diagnose main.flet</code> les enregistre avec le profileur Tracy, dans une construction faite pour
+            cela (<Xref page="perf/profiling">Profiler un programme</Xref>). Dans tout autre programme natif, ils
+            n’enregistrent rien : les appels peuvent donc rester dans votre code.
+        </Note>
+
+        <h2>Comparer deux algorithmes avec now()</h2>
+        <Example id="notes/profile/compare"/>
+        <p>
+            Avant de changer de structure de données, vérifiez que les deux versions donnent la même réponse et
+            chronométrez-les avec l’horloge monotone <code>now()</code>. Une recherche dans une <code>List</code> la parcourt
+            en O(n), alors qu’un <code>Set</code> ou une <code>Map</code> teste la présence en O(1) en moyenne
+            (<Xref page="notes/data-structures">Choisir une structure de données</Xref>). Faites plusieurs tours et comparez
+            les meilleurs temps (<Xref page="notes/measuring-time">Mesurer le temps</Xref>).
+        </p>
+
+        <h2>Surveiller la mémoire et borner les pauses du ramasse-cycles</h2>
+        <Example id="notes/profile/memory"/>
+        <p>
+            <code>std.memory</code> permet à un programme de regarder la mémoire qu’il utilise
+            (<code>memory.bytes()</code>), de voir s’il a dépassé le seuil d’alerte de son monde
+            (<code>memory.underPressure()</code>), et de passer quelques microsecondes, pas plus, à ramasser les cycles
+            de références à la fin d’une image (<code>memory.collectFor(500)</code>). Voyez
+            aussi <Xref page="perf/memory">La mémoire en pratique</Xref> et <Xref page="perf/native">Du code natif rapide</Xref> pour
+            garder des pauses prévisibles.
+        </p>
+
+        <h2>Lire les rapports de la boîte noire après un à-coup ou un plantage</h2>
+        <p>
+            Dans une application LilyFrame, la boîte noire garde en mémoire les 30 dernières secondes de chaque thread et
+            écrit un rapport sur une image lente, un plantage, Ctrl+Alt+F12 ou un appel
+            à <code>trace.report("reason")</code>. Réglez le seuil d’à-coup dans <code>project.pad</code> et examinez les
+            rapports enregistrés depuis la ligne de commande :
+        </p>
+        <Code text={"// Dans project.pad\nblackbox { enabled = true, hitch = 33 }\n\n# Lister les 5 rapports les plus récents et lire le résumé du dernier\nfrog trace --list\nfrog trace game"}/>
+
+        <Note>
+            Pour le coût en mémoire des collections et les règles du temps réel,
+            voyez <Xref page="perf/memory">La mémoire en pratique</Xref>. Pour profiler la compilation,
+            voyez <Xref page="perf/compile-times">Les temps de compilation</Xref>.
+        </Note>
+    </Page>;
+}

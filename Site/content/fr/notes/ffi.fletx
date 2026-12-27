@@ -1,0 +1,83 @@
+// from: 7e385640
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/nullability", "notes/errors"]}>
+        <p>
+            Une déclaration <code>extern</code> appelle une fonction d’une bibliothèque C : le nom de la bibliothèque entre
+            guillemets, puis la signature de la fonction avec des types Froglet. Chaque exemple ci-dessous est un projet
+            dont le <code>project.pad</code> autorise la bibliothèque avec une ligne <code>native</code>. Ils appellent la
+            bibliothèque C du système sur lequel le programme tourne : <code>"c"</code> pour l’environnement d’exécution du
+            C et <code>"m"</code> pour ses mathématiques. Le chapitre <Xref page="book/25-calling-c">Appeler du C</Xref> déclare
+            les premières fonctions. Voici les cas suivants.
+        </p>
+
+        <h2>Une chaîne NULL</h2>
+        <Example id="notes/ffi/null-string"/>
+        <p>
+            La fonction C <code>getenv</code> répond NULL pour une variable qui n’est pas définie. Déclarée avec un
+            résultat <code>String?</code>, elle donne null, que <code>??</code> remplace. Le texte est copié dans une String
+            Froglet, et le C garde sa propre mémoire.
+        </p>
+
+        <h2>Passer NULL</h2>
+        <Example id="notes/ffi/null-pointer"/>
+        <p>
+            Un paramètre de type <code>Pointer?</code> accepte null, que le C reçoit comme NULL. Ici, c’est l’endroit
+            où <code>strtol</code> indiquerait où il a arrêté de lire, ce dont ce programme ne veut pas. Le troisième
+            argument est la base.
+        </p>
+
+        <h2>La taille des entiers</h2>
+        <Example id="notes/ffi/widths"/>
+        <p>
+            L’<code>Int</code> de Froglet fait 64 bits, la taille du <code>long long</code> du C, et le <code>int</code> du C
+            est <code>Int32</code>. La déclaration doit correspondre au prototype C : le C ne vérifie pas ce qu’on lui
+            donne.
+        </p>
+        <Warning>
+            Le <code>long</code> du C fait 32 bits sous Windows et 64 bits sous Linux et macOS. Déclarez une telle fonction
+            système par système, avec <code>@platform</code>, ou appelez sa jumelle en <code>long long</code>, comme
+            ci-dessus.
+        </Warning>
+
+        <h2>Les codes de caractères</h2>
+        <Example id="notes/ffi/char-codes"/>
+        <p>
+            Les fonctions de caractères du C prennent et rendent un code de caractère sous forme de <code>int</code> : 102
+            est f, et 70 est F. Une valeur de vérité du C est aussi un <code>int</code>, qu’on compare à 0 pour en faire un
+            Bool.
+        </p>
+
+        <h2>Une liste que le C remplit</h2>
+        <Example id="notes/ffi/list-ref"/>
+        <p>
+            Un paramètre <code>List</code> passe comme deux arguments C, un pointeur et un nombre d’éléments.
+            La fonction C <code>memset</code> ne prend que le pointeur : son paramètre est donc déclaré <code>ref</code> et
+            l’appel passe <code>ref bytes</code>. Le C remplit les trois premiers octets, et la liste les montre.
+        </p>
+
+        <h2>Une bibliothèque qui peut manquer</h2>
+        <Example id="notes/ffi/optional-library"/>
+        <p>
+            Une bibliothèque est chargée au premier appel. Quand c’est impossible, l’appel
+            lève <Diag code="FLET3102"/>, dont le message liste tous les fichiers essayés, et un <code>try</code> peut se
+            rabattre sur du code Froglet. L’appel suivant essaie de nouveau la bibliothèque. Un extern jamais appelé ne
+            charge jamais sa bibliothèque.
+        </p>
+
+        <p>
+            Toutes les règles de la déclaration (poignées, <code>free</code>, <code>ref</code>, records, constantes) et
+            chaque message sont dans <Xref page="reference/items/extern">les blocs extern</Xref>. Les
+            dossiers <code>interop</code> et <code>c_library</code> du dépôt enveloppent de vraies bibliothèques (SQLite,
+            zlib, curl) dans des classes Disposable et des fonctions qui rendent un Result, et appellent Froglet depuis le
+            C, Python et Rust. <Xref page="notes/call-c">Appeler une bibliothèque C</Xref> les parcourt. Ils ont besoin que
+            les bibliothèques soient installées, et ne sont donc pas exécutés ici.
+        </p>
+        <p>
+            Pour aller plus loin : <Xref page="book/25-calling-c">Appeler du C</Xref> dans Apprendre ; <Xref page="reference/items/extern">les blocs extern</Xref> dans la référence ; <Xref page="notes/call-c">Appeler une bibliothèque C</Xref> et <Xref page="notes/expose-c">Appeler Froglet depuis le C</Xref>.
+        </p>
+    </Page>;
+}

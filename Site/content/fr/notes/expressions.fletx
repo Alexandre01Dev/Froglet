@@ -1,0 +1,82 @@
+// from: da6552a7
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/variables"]}>
+        <p>
+            Presque tout ce qui calcule une valeur est une expression : les calculs, les comparaisons, la logique, et
+            aussi <code>if</code> et <code>match</code> quand ils donnent une valeur.
+        </p>
+
+        <h2>Les calculs</h2>
+        <Example id="notes/expressions/arithmetic"/>
+        <p>
+            La multiplication, la division et le reste passent avant l’addition et la soustraction, et les opérateurs d’un
+            même niveau se groupent à partir de la gauche. Le reste marche aussi sur les Float.
+        </p>
+
+        <h2>Les comparaisons</h2>
+        <Example id="notes/expressions/comparison"/>
+        <p>
+            Les nombres se comparent par leur valeur, quelle que soit leur sorte, et deux chaînes sont égales quand leurs
+            caractères sont les mêmes.
+        </p>
+
+        <h2>L’égalité des collections</h2>
+        <Example id="notes/expressions/equality-of-collections"/>
+        <p>
+            Les listes, les maps et les objets se comparent par identité : deux listes au même contenu sont des listes
+            différentes. La variable <code>c</code> est la même liste que <code>a</code> : ce qu’on ajoute par l’une se voit
+            dans l’autre.
+        </p>
+
+        <h2>La logique</h2>
+        <Example id="notes/expressions/logic-short-circuit"/>
+        <p>
+            Les opérateurs <code>{"&&"}</code> et <code>||</code> s’arrêtent dès que la réponse est connue : le côté droit
+            n’est pas évalué quand le côté gauche suffit.
+        </p>
+
+        <h2>if comme valeur</h2>
+        <Example id="notes/expressions/if-expression"/>
+        <p>
+            Un <code>if</code> utilisé comme valeur demande des parenthèses autour de sa condition et un <code>else</code>.
+            Ses branches sont des expressions, pas des blocs. Entourez tout le <code>if</code> de parenthèses pour utiliser
+            sa valeur dans une expression plus grande.
+        </p>
+        <Example id="notes/expressions/if-expression-needs-else"/>
+        <Example id="notes/expressions/if-expression-branch-types"/>
+        <p>
+            Les deux branches doivent donner une valeur d’un type commun : deux nombres s’accordent, une String et un Int
+            non.
+        </p>
+
+        <h2>match comme valeur</h2>
+        <Example id="notes/expressions/match-expression"/>
+        <p>
+            Un match donne la valeur de la première branche dont le motif convient, et <code>_</code> convient à tout. La
+            page <Xref page="notes/match">match et motifs</Xref> montre les motifs.
+        </p>
+
+        <h2>L’affectation</h2>
+        <Example id="notes/expressions/chained-assignment"/>
+        <p>
+            Une affectation est une expression qui vaut la valeur affectée : les affectations s’enchaînent donc à partir de
+            la droite.
+        </p>
+
+        <h2>Minimum, maximum, bornage et intervalle</h2>
+        <Example id="notes/expressions/min-max-clamp"/>
+        <p>
+            Les fonctions <code>min</code> et <code>max</code> prennent deux nombres ou une collection. Deux Int donnent un
+            Int, et un Int avec un Float donne un Float. La fonction <code>range</code> construit la liste des entiers qu’un
+            intervalle de <code>for</code> parcourrait, avec un pas facultatif.
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/appendix-b-operators">Annexe B : les opérateurs</Xref> dans Apprendre ; <Xref page="reference/expressions/overview">Expressions</Xref> et <Xref page="reference/expressions/operators">Opérateurs et priorité</Xref> dans la référence.
+        </p>
+    </Page>;
+}

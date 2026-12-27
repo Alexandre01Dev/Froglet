@@ -1,0 +1,87 @@
+// from: 3b9a112e
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/flow"]}>
+        <p>
+            Une fonction se déclare avec <code>fun</code>, ses paramètres, un type de résultat facultatif et un bloc.
+        </p>
+
+        <h2>Paramètres et résultat</h2>
+        <Example id="notes/functions/declare"/>
+        <p>
+            Le type du résultat suit les parenthèses et un deux-points, et <code>return</code> rend la valeur. La page de la
+            référence sur les <Xref page="reference/items/functions">fonctions</Xref> donne toutes les règles de la
+            déclaration.
+        </p>
+
+        <h2>Des paramètres sans type</h2>
+        <Example id="notes/functions/untyped-parameters"/>
+        <p>
+            Un paramètre sans type accepte toute valeur et est vérifié là où il est utilisé, pendant l’exécution.
+        </p>
+
+        <h2>Valeurs par défaut et arguments nommés</h2>
+        <Example id="notes/functions/defaults-and-names"/>
+        <p>
+            Un paramètre qui a une valeur par défaut peut être omis. Les arguments peuvent être donnés par leur nom, dans
+            l’ordre qu’on veut, après ceux donnés par leur position.
+        </p>
+
+        <h2>La récursivité</h2>
+        <Example id="notes/functions/recursion"/>
+        <p>
+            Une fonction peut s’appeler elle-même, et deux fonctions du haut d’un fichier peuvent s’appeler l’une l’autre,
+            quel que soit leur ordre dans le fichier. C’est le programme <code>functions.flet</code> des exemples du dépôt,
+            montré dans la page <Xref page="notes/flow">Conditions et boucles</Xref>.
+        </p>
+
+        <h2>Sans return</h2>
+        <Example id="notes/functions/no-return"/>
+        <p>
+            Une fonction sans type de résultat rend null quand elle se termine.
+        </p>
+
+        <h2>Les paramètres ref</h2>
+        <Example id="notes/functions/ref-parameters"/>
+        <p>
+            Un paramètre <code>ref</code> est l’emplacement même de l’appelant : une variable, un élément de liste ou un
+            champ. L’appel écrit <code>ref</code> lui aussi : le changement de la variable de l’appelant se voit donc là où
+            il a lieu.
+        </p>
+        <Example id="notes/functions/ref-twice-oops"/>
+        <p>
+            Un même appel ne peut pas recevoir deux références vers le même emplacement. Une fonction n’a donc jamais à se
+            demander si ses deux références désignent la même chose.
+        </p>
+
+        <h2>Les fonctions locales</h2>
+        <Example id="notes/functions/local-functions"/>
+        <p>
+            Une fonction déclarée dans une autre voit les variables qui l’entourent et peut s’appeler elle-même. Elle est
+            visible à partir de sa déclaration.
+        </p>
+
+        <h2>Les fonctions comme valeurs</h2>
+        <Example id="notes/functions/functions-as-values"/>
+        <p>
+            Une fonction nommée est une valeur d’un type de fonction, comme <code>fun(Int): Int</code> : on peut la ranger
+            dans une liste et la passer à une autre fonction. La page <Xref page="notes/closures">Fermetures</Xref> va plus
+            loin.
+        </p>
+
+        <h2>Un appel qui ne revient jamais</h2>
+        <Example id="notes/functions/never-returns"/>
+        <p>
+            La fonction <code>panic</code> arrête le programme avec <Diag code="FLET2010"/>. Son type est Never, qui convient
+            à tout type attendu : une fonction dont la dernière instruction est un panic n’a donc pas besoin
+            de <code>return</code> après.
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/04-functions">Les fonctions</Xref> dans Apprendre ; <Xref page="reference/items/functions">Fonctions</Xref>, <Xref page="reference/expressions/calls">Appels, arguments nommés et par défaut</Xref> et <Xref page="reference/types/functions">Types de fonction</Xref> dans la référence.
+        </p>
+    </Page>;
+}

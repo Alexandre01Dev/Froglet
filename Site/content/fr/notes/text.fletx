@@ -1,0 +1,92 @@
+// from: 2488ade6
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/strings"]}>
+        <p>
+            Voici des recettes pour le texte qu’un programme lit et écrit : découper, compter, convertir, aligner. Une String
+            de Froglet est un texte UTF-16 qui ne change pas, dont les membres sont listés
+            dans <Xref page="std/core">std core</Xref>. Elle n’a pas encore de <code>split</code> ni de lecture des
+            nombres : les recettes les construisent avec <code>indexOf</code> et <code>substring</code>, dont le second
+            argument est un nombre de caractères, et non une fin.
+        </p>
+
+        <h2>Découper une ligne en champs</h2>
+        <Example id="notes/text/split"/>
+        <p>
+            Chaque tour de boucle prend le texte avant le séparateur, puis garde ce qui le suit. Un champ vide, entre deux
+            virgules, reste dans la liste, pour que la troisième colonne reste la troisième. Le séparateur peut faire plus
+            d’un caractère. Un <code>substring</code> qui dépasserait la fin donne <Diag code="FLET3002"/>. Ici, chaque
+            début vient d’<code>indexOf</code>, et cela n’arrive donc jamais.
+        </p>
+
+        <h2>Compter les mots d’un texte</h2>
+        <Example id="notes/text/words"/>
+        <p>
+            <code>substring(i, 1)</code> lit un caractère à la fois. Une lettre est un caractère dont la majuscule et la
+            minuscule diffèrent, ce qui couvre aussi les lettres accentuées. Une apostrophe est gardée à l’intérieur des mots.
+            Une Map garde ses clés dans l’ordre où elles ont été ajoutées, et <code>get(word, 0)</code> donne 0 pour un mot
+            pas encore vu. Pour prendre les mots les plus fréquents, la boucle choisit le plus grand compte et le retire,
+            trois fois. En cas d’égalité, le premier mot rencontré l’emporte, puisque <code>{">"}</code> ne remplace pas un
+            compte égal. <code>List.sort</code>, avec une fonction qui compare deux comptes, les range tous en un seul appel
+            (<Xref page="std/collections">collections</Xref>).
+        </p>
+
+        <h2>Lire un nombre entier dans du texte</h2>
+        <Example id="notes/text/number"/>
+        <p>
+            <code>Int(…)</code> ne convertit que des nombres : <code>Int("42")</code> est refusé à la compilation
+            avec <Diag code="FLET1216"/>. La fonction trouve la valeur de chaque chiffre par sa position
+            dans <code>"0123456789"</code> et rend un <code>Result</code>, pour que l’appelant décide ce que veut dire
+            une mauvaise entrée. <code>match</code> sort le nombre d’un <code>Ok</code> et la raison
+            d’un <code>Err</code> (<Xref page="reference/types/optional-result">Optional et Result</Xref>). Elle ne
+            vérifie pas les nombres qui dépassent la plage des Int.
+        </p>
+
+        <h2>Aligner des colonnes</h2>
+        <Example id="notes/text/columns"/>
+        <p>
+            <code>padEnd</code> ajoute des espaces après un texte, jusqu’à la largeur de sa colonne,
+            et <code>padStart</code> avant un nombre. <code>toFixed(2)</code> écrit un Float avec exactement deux décimales,
+            en arrondissant la moitié en s’éloignant de zéro : les points s’alignent donc. Les largeurs comptent les unités
+            UTF-16, ce qui correspond à ce qu’un terminal montre pour un texte sans émoji ni caractères larges.
+        </p>
+
+        <h2>Compter des caractères, pas des unités UTF-16</h2>
+        <Example id="notes/text/chars"/>
+        <p>
+            <code>length</code> compte les unités UTF-16 : l’émoji de la grenouille compte donc pour 2. Ses octets UTF-8
+            (<Xref page="std/utf8">std.utf8</Xref>) distinguent les caractères : chaque caractère commence par un octet
+            inférieur à 128 ou à partir de 192, et ses autres octets vont de 128 à 191. Compter les octets de début, c’est
+            compter les caractères (les points de code Unicode : un accent écrit comme un signe séparé compte à part). La
+            même règle coupe un texte à un nombre d’octets donné, pour une colonne de base de données ou un champ de
+            protocole, sans laisser un demi-caractère : reculez de la limite jusqu’au début d’un caractère, puis
+            faites <code>truncate</code> sur les octets à cet endroit.
+        </p>
+
+        <h2>Remplir un modèle</h2>
+        <Example id="notes/text/template"/>
+        <p>
+            Les accolades dans une String sont des caractères ordinaires, et seul <code>{"\${"}</code> commence une
+            interpolation. Chaque valeur remplace toutes les occurrences de sa place, et une place sans valeur reste visible,
+            ce qui fait remarquer facilement une valeur oubliée. Un texte qui ira dans du HTML doit d’abord être
+            échappé : remplacez <code>&amp;</code>, puis <code>&lt;</code>, <code>&gt;</code> et le guillemet double.
+        </p>
+
+        <h2>Trouver toutes les occurrences, quelle que soit la casse</h2>
+        <Example id="notes/text/find"/>
+        <p>
+            <code>indexOf</code> ne trouve que la première occurrence et compare exactement, casse comprise. Mettre d’abord les
+            deux textes en minuscules fait ignorer la casse. Chaque tour cherche ensuite dans le reste du texte, après la
+            dernière trouvaille, et <code>offset</code> garde les positions par rapport au texte entier. Ici, le passage en
+            minuscules laisse chaque caractère à sa place : les positions sont donc celles du texte d’origine.
+        </p>
+
+        <Note>
+            Les recettes JSON sont dans <Xref page="notes/json-tasks">Des tâches en JSON</Xref>, et la lecture d’un texte
+            dans un fichier dans <Xref page="notes/working-with-files">Travailler avec des fichiers</Xref>.
+        </Note>
+    </Page>;
+}

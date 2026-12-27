@@ -1,0 +1,74 @@
+// from: db5e1d7d
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Code, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/errors", "notes/json"]}>
+        <p>
+            Voici des programmes qui lisent et écrivent des fichiers, et qui lisent des variables d’environnement. Chacun
+            est un petit projet : <code>project.pad</code> est montré à côté de <code>main.flet</code>, avec les fichiers que
+            le programme lit.
+        </p>
+
+        <h2>Écrire et lire</h2>
+        <Example id="notes/files/write-read"/>
+        <p>
+            La ligne <code>capability fs "saves"</code> demande le dossier <code>saves</code> et tout ce qu’il contient. La
+            fonction <code>writeText</code> remplace le fichier entier, en UTF-8. La fonction <code>readText</code> le lit en
+            entier, et <code>list</code> donne les noms d’un dossier, triés. Un chemin relatif part du dossier
+            de <code>project.pad</code>.
+        </p>
+
+        <h2>Un fichier qui n’est pas là</h2>
+        <Example id="notes/files/missing-file"/>
+        <p>
+            Lire un fichier absent lève <Diag code="FLET3005"/>. Son message, <code>File cannot be read.</code>, ne dit pas
+            quel fichier : nommez-le dans un message à vous. La fonction <code>exists</code> permet de demander d’abord. Une
+            écriture crée le fichier mais pas son dossier. Quand le dossier peut manquer, appelez d’abord
+            la fonction <code>fs.createFolder("saves")</code> pour le créer.
+        </p>
+        <Example id="notes/files/bad-path"/>
+        <p>
+            Un chemin vide, ou qui contient un caractère NUL, donne <Diag code="FLET3002"/>.
+        </p>
+
+        <h2>Un fichier de réglages</h2>
+        <Example id="notes/files/json-config"/>
+        <p>
+            La ligne <code>capability fs-read "config"</code> ne demande que la lecture. Le texte va droit
+            dans <code>json.decode</code>.
+        </p>
+
+        <h2>Ce que les lignes retiennent</h2>
+        <p>
+            Un programme qui inclut <code>std.fs</code> sans sa ligne dans <code>project.pad</code> ne se compile pas :
+        </p>
+        <Example id="notes/files/no-grant-oops"/>
+        <p>
+            Un programme reste tenu par ses lignes pendant qu’il s’exécute. Celui-ci a le droit de lire le dossier, et
+            s’arrête quand il y écrit. Le message nomme la ligne qui l’autoriserait.
+        </p>
+        <Example id="notes/files/read-only-oops"/>
+        <Warning>
+            Un fichier qui n’appartient à aucun projet n’est pas contrôlé du tout : il lit et écrit tous les fichiers que la
+            personne qui le lance peut lire et écrire.
+        </Warning>
+
+        <h2>Les variables d’environnement</h2>
+        <Example id="notes/files/env"/>
+        <Code text={"FROG_COLOR=green frog run main.flet\ngreen"}/>
+        <p>
+            La ligne <code>capability env "FROG_*"</code> demande les variables dont le nom commence
+            par <code>FROG_</code>. Tout autre nom est refusé avec <Diag code="FLET3006"/>, que la variable soit définie ou
+            non.
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="notes/working-with-files">lire ligne par ligne, sauvegarder d’une exécution à
+            l’autre, parcourir un dossier</Xref> ; <Xref page="std/fs">std.fs et std.env</Xref>, toutes les fonctions et
+            toutes les limites ; <Xref page="book/26-capabilities">les permissions</Xref> et <Xref page="book/27-final-project">un
+            outil en ligne de commande</Xref> dans Apprendre.
+        </p>
+    </Page>;
+}

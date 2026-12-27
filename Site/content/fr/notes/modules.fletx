@@ -1,0 +1,72 @@
+// from: a932b369
+// covers: examples.modules
+include std.dom;
+import site.{Page, Example, Code, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/functions"]}>
+        <p>
+            Un programme peut être découpé en plusieurs fichiers. Chaque fichier est un module, nommé par son chemin à partir
+            du fichier d’entrée : <code>game/math.flet</code> est le module <code>game.math</code>. Seul ce qu’un module
+            exporte peut servir dans un autre.
+        </p>
+
+        <h2>include … as</h2>
+        <Example id="notes/modules/include-as"/>
+        <p>
+            La ligne <code>include game.math as math</code> rend les exports du module accessibles
+            sous la forme <code>math.isOdd</code>. Dans le module, la fonction exportée et la fonction privée s’appellent
+            librement. C’est l’exemple <code>modules</code> du dépôt. Son
+            voisin <code>qualified_modules</code> fait la même chose avec un <code>isOdd</code> d’une ligne.
+        </p>
+        <Example id="notes/modules/private-oops"/>
+        <p>
+            Une fonction sans <code>export</code> reste privée à son fichier.
+        </p>
+
+        <h2>import</h2>
+        <Example id="notes/modules/import-names"/>
+        <p>
+            Un <code>import</code> fait entrer des noms exportés sans préfixe : un nom, une liste entre accolades tenue sur
+            une ligne, ou tous les exports avec <code>*</code>. La page de la référence sur
+            les <Xref page="reference/names/modules">modules</Xref> liste toutes les formes et toutes les règles.
+        </p>
+
+        <h2>Des types venus d’un autre module</h2>
+        <Example id="notes/modules/qualified-types"/>
+        <p>
+            Les classes, les structs et les interfaces exportés se nomment à travers l’alias, comme
+            dans <code>models.Player</code>, pour les déclarations, les constructeurs et les membres statiques. Le champ
+            statique privé reste dans la classe. C’est l’exemple <code>type_modules</code> du dépôt.
+        </p>
+        <Example id="notes/modules/imported-types"/>
+        <p>
+            Les enums et les records passent d’un module à l’autre de la même façon, et une liste d’import peut nommer des
+            types et des fonctions ensemble.
+        </p>
+
+        <h2>Les variables d’un module</h2>
+        <Example id="notes/modules/module-variables"/>
+        <p>
+            Un module importé peut garder ses propres variables. Elles sont remplies avant que le fichier d’entrée ne
+            s’exécute, et ne sont jamais exportées : les autres modules les atteignent par les fonctions du module. Une
+            instruction qui s’exécute y reste refusée, avec <Diag code="FLET1307"/>.
+        </p>
+
+        <h2>La fonction de démarrage d’un projet</h2>
+        <Example id="notes/modules/startup"/>
+        <p>
+            Dans un projet, le fichier <code>project.pad</code> nomme les modules que chaque fichier voit (ici le module
+            standard std) et peut nommer une fonction de démarrage. La commande <code>frog run</code>, sans fichier, lance le
+            projet : d’abord les instructions du fichier d’entrée, puis la fonction de démarrage. Un Int que rend la fonction
+            est le code de sortie du programme. Avec un fichier, <code>frog run main.flet</code> lance ce fichier seul et
+            ignore la ligne de démarrage : c’est pourquoi le site n’exécute pas cet exemple.
+            L’exemple <code>project_startup</code> du dépôt fonctionne de la même façon.
+        </p>
+        <Code text={"frog run"}/>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/19-modules-and-projects">Les modules</Xref> et <Xref page="book/19-modules-and-projects">les projets</Xref> dans Apprendre ; <Xref page="reference/names/modules">Modules</Xref> et <Xref page="reference/names/qualified">Noms qualifiés</Xref> dans la référence ; <Xref page="tools/manifest/project-pad">project.pad</Xref>.
+        </p>
+    </Page>;
+}

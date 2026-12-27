@@ -1,0 +1,313 @@
+// from: 75373b71
+// covers: examples.catalogue examples.misc-hosted
+include std.dom;
+import site.{Page, Example, Code, Xref, Note};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            Les notes de terrain montrent le langage et sa bibliothèque standard en petits programmes. Chaque page prend un
+            sujet et va de l’usage le plus simple aux cas limites, avec une possibilité par programme. Sous chaque programme,
+            il y a ce qu’il affiche. Viennent ensuite des recettes pour les tâches de tous les jours, puis quelques projets
+            construits du début à la fin.
+        </p>
+        <p>
+            Certains programmes sont faux exprès. Sous eux, il y a le message du compilateur, ou l’erreur qui a arrêté
+            l’exécution. Chaque page finit par des liens vers le chapitre d’Apprendre qui enseigne le sujet et vers les pages
+            de la référence qui le définissent.
+        </p>
+        <p>
+            Pour lancer un programme vous-même, enregistrez-le sous <code>main.flet</code> et lancez :
+        </p>
+        <Code text={"frog run main.flet"}/>
+
+        <h2>Le langage</h2>
+        <ul>
+            <li><Xref page="notes/hello">Bonjour le monde, et l’affichage</Xref> : print, instructions, commentaires.</li>
+            <li><Xref page="notes/primitives">Types primitifs et littéraux</Xref> : Int, Float, largeurs exactes, Bool, unités.</li>
+            <li><Xref page="notes/strings">Chaînes, interpolation et mise en forme</Xref> : échappements, méthodes, longueurs.</li>
+            <li><Xref page="notes/casts">Conversions de type</Xref> : Int(x), as, as?, is, motifs de type.</li>
+            <li><Xref page="notes/variables">Variables</Xref> : var, const, valeurs par défaut, portées, alias ref.</li>
+            <li><Xref page="notes/expressions">Expressions et opérateurs</Xref> : priorité, logique, if et match comme valeurs.</li>
+            <li><Xref page="notes/flow">Conditions et boucles</Xref> : if, while, for, break, continue.</li>
+            <li><Xref page="notes/functions">Fonctions</Xref> : paramètres, valeurs par défaut, arguments nommés, ref, récursivité.</li>
+            <li><Xref page="notes/closures">Fermetures</Xref> : fonctions anonymes, captures, types de fonction.</li>
+            <li><Xref page="notes/records">Records et with</Xref> : des valeurs qui ne changent pas, et leurs copies.</li>
+            <li><Xref page="notes/classes">Classes</Xref> : champs, constructeurs, héritage, toString.</li>
+            <li><Xref page="notes/abstract-classes">Classes abstraites</Xref> : ce que plusieurs classes partagent, et ce que chacune complète.</li>
+            <li><Xref page="notes/structs">Structs et membres statiques</Xref> : copies de valeur et membres statiques.</li>
+            <li><Xref page="notes/enums">Enums</Xref> : cas, charges, enums génériques et récursifs.</li>
+            <li><Xref page="notes/match">match et motifs</Xref> : littéraux, motifs imbriqués, de record et null.</li>
+            <li><Xref page="notes/generics">Génériques</Xref> : paramètres de type sur les fonctions, les records et les enums.</li>
+            <li><Xref page="notes/interfaces">Interfaces</Xref> : implémenter, étendre, tester.</li>
+            <li><Xref page="notes/collections">Collections</Xref> : List, Map, Set, Deque, PriorityQueue, SortedMap, SlotMap.</li>
+            <li><Xref page="notes/persistent-collections">Collections persistantes</Xref> : des listes et des maps qui ne changent pas et partagent leurs parties.</li>
+            <li><Xref page="notes/nullability">Null et valeurs par défaut</Xref> : T?, ??, ?., types précisés après un test, Optional.</li>
+            <li><Xref page="notes/errors">Gérer les erreurs</Xref> : throw, catch, finally, Result et ?.</li>
+            <li><Xref page="notes/resources">Libérer des ressources avec using</Xref> : defer et using.</li>
+            <li><Xref page="notes/events">Événements</Xref> : event, on, emit, et les événements du moteur.</li>
+            <li><Xref page="notes/modules">Modules</Xref> : include, import, export, le démarrage d’un projet.</li>
+        </ul>
+
+        <h2>Faire plusieurs choses à la fois</h2>
+        <ul>
+            <li><Xref page="notes/async">async et await</Xref></li>
+            <li><Xref page="notes/workers">Workers</Xref></li>
+            <li><Xref page="notes/actors">Acteurs</Xref></li>
+        </ul>
+
+        <h2>La bibliothèque standard et les outils</h2>
+        <ul>
+            <li><Xref page="notes/json">JSON</Xref></li>
+            <li><Xref page="notes/files">Fichiers et environnement</Xref></li>
+            <li><Xref page="notes/process">Lancer des processus</Xref></li>
+            <li><Xref page="notes/http">Client et serveur HTTP</Xref></li>
+            <li><Xref page="notes/time">Horloges et minuteries</Xref></li>
+            <li><Xref page="notes/memory">Inspecter la mémoire</Xref></li>
+            <li><Xref page="notes/trace">Traces et boîte noire</Xref></li>
+            <li><Xref page="notes/testing">Tests</Xref></li>
+        </ul>
+
+        <h2>Le C, le web et les autres systèmes</h2>
+        <ul>
+            <li><Xref page="notes/ffi">Blocs extern</Xref></li>
+            <li><Xref page="notes/dom">Le DOM</Xref></li>
+            <li><Xref page="notes/fletx">Composants fletx</Xref></li>
+            <li><Xref page="notes/gpu">Fonctions @gpu</Xref></li>
+            <li><Xref page="notes/shaders">Shaders</Xref> : afficher les nombres derrière une image.</li>
+            <li><Xref page="notes/platforms">Ce qui change d’un système à l’autre</Xref></li>
+            <li><Xref page="notes/several-platforms">Écrire pour plusieurs plateformes</Xref></li>
+        </ul>
+
+        <h2>Les exemples du dépôt</h2>
+        <p>
+            Le dépôt de Froglet a un dossier <code>Examples</code> de programmes plus grands. Les petits programmes
+            de <code>Examples/Froglet</code> (hello, contrôle de flux, fonctions, classes, collections, casts, constructeurs,
+            erreurs, nettoyage, valeurs null, structs, événements, modules) sont montrés dans les pages ci-dessus. Les autres
+            sont :
+        </p>
+        <ul>
+            <li><code>data_structures</code> : un programme par collection, d’une pile d’annulation sur une List à un historique
+                gardé dans des listes persistantes, utilisés par la
+                page <Xref page="notes/data-structures">Choisir une structure de données</Xref>.</li>
+            <li><code>actors</code> et <code>workers</code> : des salles de jeu tenues par des acteurs, et du travail confié à
+                des workers, comme un générateur de bruit.</li>
+            <li><code>interop</code> et <code>c_library</code> : Froglet qui appelle des bibliothèques C, C++ et Rust par des
+                blocs extern, et qui est appelé depuis le C, Python et Rust.</li>
+            <li><code>FrogletPlatforms</code> : un seul code pour les ordinateurs et les mobiles, avec des déclarations par
+                plateforme et <code>when platform</code>.</li>
+            <li><code>ecs</code> : un système d’entités et de composants écrit en Froglet, avec la
+                syntaxe <code>component</code>, <code>system</code> et <code>query</code> ajoutée par un paquet.</li>
+            <li><code>packages</code> : des mots-clés définis par un paquet
+                (<code>component</code>, <code>shared</code>, <code>singleton class</code>).</li>
+        </ul>
+        <p>
+            L’exemple <code>dialogue</code> inclut un fichier écrit dans un autre langage, un langage de dialogues défini pour
+            l’atelier de langages, comme un module Froglet typé : la ligne <code>include "tavern.dlg" as tavern</code> donne au
+            programme une classe Tavern et un enum TavernScene construit à partir des scènes du dialogue.
+        </p>
+        <Example id="notes/index/dialogue"/>
+        <h2>Les recettes</h2>
+        <p>
+            Chacune de ces pages prend un genre de tâche et le résout avec des programmes courts et complets. Elle montre ce
+            qu’ils affichent, et renvoie aux pages qui définissent les pièces.
+        </p>
+
+        <h2>Fichiers, texte et données structurées</h2>
+        <h3><Xref page="notes/working-with-files">Travailler avec des fichiers</Xref></h3>
+        <ul>
+            <li>Lire un fichier texte ligne par ligne</li>
+            <li>Garder des données d’une exécution à l’autre</li>
+            <li>Ajouter une ligne à un journal</li>
+            <li>Parcourir une arborescence</li>
+            <li>Lire et écrire un fichier avec la bibliothèque C</li>
+        </ul>
+
+        <h3><Xref page="notes/json-tasks">Des tâches en JSON</Xref></h3>
+        <ul>
+            <li>Lire des réglages avec des valeurs par défaut</li>
+            <li>Prendre quelques valeurs dans un grand document</li>
+            <li>Garder les bons éléments d’un lot</li>
+            <li>Accepter deux formes d’un même membre</li>
+            <li>Décoder un record d’un autre module</li>
+            <li>Écrire du JSON à partir de records</li>
+            <li>Mettre un document en forme</li>
+        </ul>
+
+        <h3><Xref page="notes/text">Travailler avec du texte et de l’UTF-8</Xref></h3>
+        <ul>
+            <li>Découper une ligne en champs</li>
+            <li>Compter les mots d’un texte</li>
+            <li>Lire un nombre entier dans du texte</li>
+            <li>Aligner des colonnes</li>
+            <li>Compter des caractères, pas des unités UTF-16</li>
+            <li>Remplir un modèle</li>
+            <li>Trouver toutes les occurrences, quelle que soit la casse</li>
+        </ul>
+
+        <h3><Xref page="notes/cli-args">Lire les arguments de la ligne de commande</Xref></h3>
+        <ul>
+            <li>Lire les mots</li>
+            <li>Lire des options</li>
+            <li>Lire une variable d’environnement</li>
+        </ul>
+
+        <h2>Réseau, processus et travail en parallèle</h2>
+        <h3><Xref page="notes/http-server">Répondre en HTTP</Xref></h3>
+        <ul>
+            <li>Une API JSON sur des données en mémoire</li>
+            <li>Un formulaire, et ce que le visiteur a tapé</li>
+            <li>Envelopper chaque route</li>
+            <li>Laisser le système choisir le port</li>
+        </ul>
+
+        <h3><Xref page="notes/http-client">Appeler une API HTTP</Xref></h3>
+        <ul>
+            <li>Recevoir du JSON dans des records</li>
+            <li>Envoyer un corps JSON</li>
+            <li>Recevoir le statut en plus du corps</li>
+            <li>Réessayer après une pause</li>
+            <li>Construire les paramètres d’une adresse</li>
+        </ul>
+
+        <h3><Xref page="notes/processes">Lancer un autre programme</Xref></h3>
+        <ul>
+            <li>Lire l’historique d’un dépôt dans des records</li>
+            <li>Savoir si un outil est installé</li>
+            <li>Enchaîner des étapes et s’arrêter au premier échec</li>
+            <li>Vérifier la version d’un outil</li>
+        </ul>
+
+        <h3><Xref page="notes/concurrency">Travailler en parallèle</Xref></h3>
+        <ul>
+            <li>Répartir un calcul sur les cœurs</li>
+            <li>Un pool de workers alimenté par un canal</li>
+            <li>Lancer plusieurs tâches async, puis les attendre toutes</li>
+            <li>Au plus N à la fois</li>
+            <li>Donner à un état partagé un seul propriétaire : un acteur</li>
+        </ul>
+
+        <h3><Xref page="notes/measuring-time">Mesurer le temps</Xref></h3>
+        <ul>
+            <li>Mesurer combien de temps prend du code</li>
+            <li>Montrer une durée à quelqu’un</li>
+            <li>Faire quelque chose à intervalle fixe</li>
+            <li>Limiter la fréquence d’une action</li>
+            <li>Lire la date et l’heure</li>
+        </ul>
+
+        <h2>Structures de données, stockage et caches</h2>
+        <h3><Xref page="notes/data-structures">Choisir une structure de données</Xref></h3>
+        <ul>
+            <li>Laquelle choisir</li>
+            <li>Annuler et rétablir : deux piles</li>
+            <li>Le plus court chemin sur une grille : une file d’attente</li>
+            <li>L’événement le plus proche en premier : une file de priorité</li>
+            <li>La clé la plus proche : une map triée</li>
+            <li>Des poignées qui remarquent un retrait : une table à poignées</li>
+            <li>Garder toutes les versions : une map persistante</li>
+        </ul>
+
+        <h3><Xref page="notes/paged-data">Garder de grandes données sur le disque : les collections paginées</Xref></h3>
+        <ul>
+            <li>Un historique glissant sous deux plafonds</li>
+            <li>Une file de records qui survit à un redémarrage</li>
+            <li>Une map trop grande pour la mémoire</li>
+            <li>Sur de vrais fichiers</li>
+        </ul>
+
+        <h3><Xref page="notes/caching">Caches bornés et journaux</Xref></h3>
+        <ul>
+            <li>Garder les entrées utilisées le plus récemment</li>
+            <li>Retenir les réponses d’une fonction</li>
+            <li>Des entrées qui expirent</li>
+            <li>Un dossier limité en taille et en âge</li>
+            <li>Un journal en ajout seul, relu par date</li>
+        </ul>
+
+        <h2>Parler avec le C</h2>
+        <h3><Xref page="notes/call-c">Appeler une bibliothèque C</Xref></h3>
+        <ul>
+            <li>Lire un nombre, et recevoir une valeur par un paramètre de sortie</li>
+            <li>Laisser C remplir un tampon</li>
+            <li>Envelopper une bibliothèque dans une classe sûre</li>
+            <li>Livrer une bibliothèque C sous forme de paquet</li>
+        </ul>
+
+        <h3><Xref page="notes/expose-c">Appeler Froglet depuis le C</Xref></h3>
+        <ul>
+            <li>Exporter des fonctions, des records scalaires et des enums vers le C</li>
+            <li>Rendre des chaînes et des erreurs avec Result</li>
+            <li>Exposer une classe comme une poignée opaque</li>
+            <li>Appeler la bibliothèque depuis Python, Rust, C++, Go ou Swift</li>
+            <li>Borner la mémoire et le ramassage des cycles depuis l’hôte</li>
+        </ul>
+
+        <h2>Le web</h2>
+        <h3><Xref page="notes/web-page">Un script dans une page web</Xref></h3>
+        <ul>
+            <li>Filtrer une liste depuis un champ de recherche</li>
+            <li>Vérifier un formulaire et montrer les erreurs par champ</li>
+            <li>Interroger un serveur</li>
+            <li>Appeler Froglet depuis JavaScript</li>
+        </ul>
+
+        <h2>Paquets, mods et profilage</h2>
+        <h3><Xref page="notes/publish">Publier un paquet</Xref></h3>
+        <ul>
+            <li>Préparer une bibliothèque et faire un essai à blanc</li>
+            <li>Créer une clé de signature et publier une version signée</li>
+            <li>Retirer une version cassée sans casser les constructions verrouillées</li>
+            <li>Essayer tout le cycle sur une instance frogpkg locale</li>
+        </ul>
+
+        <h3><Xref page="notes/private-package">Partager un paquet en privé</Xref></h3>
+        <ul>
+            <li>Partager des paquets par un registre en dossier</li>
+            <li>Faire tourner un registre HTTP d’équipe, avec un jeton par propriétaire</li>
+            <li>Demander aussi un jeton pour lire</li>
+            <li>Dépendre d’un dépôt Git privé</li>
+            <li>Prendre des paquets à plusieurs endroits</li>
+        </ul>
+
+        <h3><Xref page="notes/mods">Scripts et mods</Xref></h3>
+        <ul>
+            <li>Charger du code Froglet pendant que le programme tourne</li>
+            <li>Le garder dans un bac à sable, avec une limite sur ses instructions</li>
+            <li>Le remplacer sans s’arrêter</li>
+        </ul>
+
+        <h3><Xref page="notes/profile">Trouver ce qui est lent</Xref></h3>
+        <ul>
+            <li>Nommer des phases, des compteurs et des images avec std.trace</li>
+            <li>Comparer deux algorithmes avec now()</li>
+            <li>Surveiller la mémoire et borner les pauses du ramasse-cycles</li>
+            <li>Lire les rapports de la boîte noire après un à-coup ou un plantage</li>
+        </ul>
+
+        <h2>Les projets</h2>
+        <p>
+            Chacune de ces pages construit un projet de plusieurs fichiers, du début à la fin. Chaque étape est un programme
+            que vous pouvez lancer avant la suivante. Ils vont plus loin
+            que <Xref page="book/27-final-project">le dernier chapitre</Xref> d’Apprendre, qui en construit un petit.
+        </p>
+        <ul>
+            <li> <Xref page="notes/web-server">Un serveur web à plusieurs threads</Xref> : répond à une question en HTTP, et répartit chaque compte sur quatre workers.
+            </li>
+            <li> <Xref page="notes/build-cli-tool">Un outil en ligne de commande, de bout en bout</Xref> : construit <code>logstat</code>, un analyseur de journaux structurés avec des sous-commandes, des options typées, des erreurs en <code>Result</code>, le cumul des durées et trois formats de sortie : texte, CSV et JSON.
+            </li>
+            <li> <Xref page="notes/build-library">Construire et publier une bibliothèque</Xref> : construit sur frogpkg un ensemble de trois paquets (<code>text</code>, <code>json</code> avec ses sous-modules et ses commentaires de documentation, et les deux applications d’exemple <code>weather</code> et <code>report</code>), le teste avec <code>frog test</code>, construit sa documentation avec <code>frog doc</code>, publie sur un serveur local avec <code>frog registry serve</code> et parcourt <code>frog add</code> et <code>frog update</code>.
+            </li>
+        </ul>
+
+        <Note>
+            Chaque projet garde ses règles principales dans des modules <code>.flet</code> ordinaires, qui tournent
+            sous <code>frog run</code> et se testent sous <code>frog test</code>. Ce qui demande un écran, un navigateur ou un
+            registre est dans une fine couche extérieure, et la page le dit.
+        </Note>
+        <p>
+            Quand le compilateur signale un code que vous n’avez jamais vu, cherchez-le
+            dans <Xref page="reference/diagnostics/index">l’index des codes d’erreur</Xref>.
+        </p>
+    </Page>;
+}

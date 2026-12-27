@@ -1,0 +1,87 @@
+// from: d8141c9e
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/records"]}>
+        <p>
+            Un enum énumère tous les cas qu’une valeur peut être. Un cas peut porter des valeurs, sa charge. Les enums ne
+            changent pas et se comparent par leur contenu.
+        </p>
+
+        <h2>Des cas simples</h2>
+        <Example id="notes/enums/plain"/>
+        <p>
+            Un cas se nomme à travers son enum. Il s’affiche sous son nom, et la fonction <code>typeOf</code> donne le nom
+            de l’enum.
+        </p>
+
+        <h2>Les charges</h2>
+        <Example id="notes/enums/payloads"/>
+        <p>
+            Un cas avec des parenthèses porte des valeurs des types indiqués. Deux valeurs sont égales quand leur cas et
+            leurs charges sont égaux.
+        </p>
+
+        <h2>Lire une charge</h2>
+        <Example id="notes/enums/reading-payloads"/>
+        <p>
+            Un match ouvre une charge : <code>Shape.Rect(w, h)</code> nomme les deux valeurs. Un match qui cite tous les cas
+            de l’enum n’a pas besoin de <code>_</code>.
+        </p>
+
+        <h2>La forme courte</h2>
+        <Example id="notes/enums/contextual"/>
+        <p>
+            Là où le type de l’enum est connu, par une déclaration, un paramètre, un type de résultat ou la valeur examinée
+            par un match, un cas peut s’écrire <code>.Red</code>.
+        </p>
+
+        <h2>Clés et ensembles</h2>
+        <Example id="notes/enums/as-keys"/>
+        <p>
+            Comme les enums se comparent par leur contenu, ils font de bonnes clés de map et de bons membres d’ensemble. La
+            méthode <code>add</code> d’un Set répond si la valeur était nouvelle.
+        </p>
+
+        <h2>Les enums génériques</h2>
+        <Example id="notes/enums/generic"/>
+        <p>
+            Un enum peut prendre des paramètres de type. L’argument de type vient de la charge ou du type attendu, ici le
+            type de résultat de la fonction.
+        </p>
+
+        <h2>Les enums récursifs</h2>
+        <Example id="notes/enums/recursive"/>
+        <p>
+            Une charge peut être l’enum lui-même, ce qui décrit des arbres. Des records et des enums ne peuvent jamais
+            former un cycle : un tel arbre a donc toujours une fin.
+        </p>
+
+        <h2>Des records comme charges</h2>
+        <Example id="notes/enums/record-payload"/>
+        <p>
+            Une charge peut être un record, qu’on lit par ses champs. Le mot <code>event</code> est un mot-clé : la variable
+            de la boucle s’appelle donc <code>e</code>.
+        </p>
+
+        <h2>Result est un enum</h2>
+        <Example id="notes/enums/result-is-an-enum"/>
+        <p>
+            Le type intégré Result a deux cas, Ok et Err, qu’on écrit sans le nom de l’enum. La
+            page <Xref page="notes/errors">Gérer les erreurs</Xref> montre comment on s’en sert.
+        </p>
+
+        <h2>Les cas inconnus</h2>
+        <Example id="notes/enums/unknown-variant-oops"/>
+        <p>
+            Un motif qui nomme un cas que l’enum n’a pas est refusé. La page de la référence sur
+            les <Xref page="reference/items/enums">enums</Xref> liste les autres erreurs que le compilateur détecte.
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/09-enums-and-match">Enums</Xref> dans Apprendre ; <Xref page="reference/items/enums">Enums</Xref> et <Xref page="reference/patterns">Motifs</Xref> dans la référence.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,83 @@
+// from: b2bc1a89
+// covers:
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/records"]}>
+        <p>
+            Les fonctions du haut d’un fichier, les records et les enums peuvent prendre des paramètres de type, écrits entre
+            chevrons après le nom. Les classes, les méthodes et les fonctions anonymes ne le peuvent pas. Un paramètre de
+            type n’a pas non plus de contrainte : c’est un type dont le code ne sait rien. La page de la référence sur
+            la <Xref page="reference/types/generics">généricité</Xref> donne ces limites en entier.
+        </p>
+
+        <h2>Une fonction générique</h2>
+        <Example id="notes/generics/generic-function"/>
+        <p>
+            Le paramètre de type <code>T</code> est déduit de chaque appel : une liste d’Int donne un Int, une liste de
+            String une String.
+        </p>
+
+        <h2>Deux paramètres, un record générique</h2>
+        <Example id="notes/generics/two-parameters"/>
+        <p>
+            Le record <code>Pair</code> prend deux paramètres de type. Dans la fonction, une liste de paires est déclarée
+            avec les paramètres de la fonction, et le résultat garde les types précis : le second champ de chaque paire est
+            un Int.
+        </p>
+
+        <h2>Passer une fonction</h2>
+        <Example id="notes/generics/map-with-function"/>
+        <p>
+            Un type de fonction peut utiliser les paramètres de type. Le type de <code>B</code> vient de la fonction qu’on
+            donne.
+        </p>
+
+        <h2>Ce que T permet</h2>
+        <Example id="notes/generics/equality-only"/>
+        <p>
+            Une valeur de type <code>T</code> peut être rangée, passée, rendue, comparée avec <code>==</code> et changée en
+            texte.
+        </p>
+        <Example id="notes/generics/opaque-oops"/>
+        <p>
+            Rien d’autre : aucun opérateur, aucun membre. Faute de contraintes, une fonction générique ne peut pas exiger
+            que <code>T</code> soit ordonné. Prenez plutôt une fonction de comparaison en paramètre.
+        </p>
+
+        <h2>Écrire les arguments de type</h2>
+        <Example id="notes/generics/explicit-arguments"/>
+        <p>
+            À partir de <code>null</code> seul, rien ne permet de deviner que le champ contiendra plus tard une String.
+            Écrire l’argument de type le dit.
+        </p>
+        <Example id="notes/generics/from-the-context"/>
+        <p>
+            Un cas sans charge prend son argument de type dans le type attendu : la déclaration, ou le type de résultat de
+            la fonction.
+        </p>
+
+        <h2>La variance</h2>
+        <Example id="notes/generics/covariance"/>
+        <p>
+            Les records et les enums ne changent pas : une boîte d’Int est donc aussi une boîte de Number.
+        </p>
+        <Example id="notes/generics/invariant-list-oops"/>
+        <p>
+            Une List peut changer : une liste d’Int n’est donc pas une liste de Number, car la ligne suivante pourrait y
+            ajouter un Float.
+        </p>
+
+        <h2>Pas une valeur</h2>
+        <Example id="notes/generics/no-function-value-oops"/>
+        <p>
+            Les arguments de type n’existent plus pendant l’exécution : une fonction générique ne peut donc pas être gardée
+            comme une valeur. Appelez-la, ou placez l’appel dans une fonction qui n’est pas générique.
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/20-generics-and-interfaces">Génériques et interfaces</Xref> dans Apprendre ; <Xref page="reference/types/generics">La généricité</Xref> dans la référence.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,99 @@
+// from: 1d4aea53
+// covers: examples.data-structures
+include std.dom;
+import site.{Page, Example, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/collections"]}>
+        <p>
+            Froglet a dix collections intégrées, sans aucun import. Chaque recette ci-dessous est un problème que l’une
+            d’elles résout bien. Les membres de chacune sont dans <Xref page="std/collections">les collections</Xref>. Le
+            coût de chaque opération et la mémoire que prend un élément sont
+            dans <Xref page="perf/memory">la mémoire en pratique</Xref>, avec un guide de choix et les tableaux de
+            complexité.
+        </p>
+
+        <h2>Laquelle choisir</h2>
+        <table>
+            <thead><tr><th>Le besoin</th><th>La collection</th></tr></thead>
+            <tbody>
+                <tr><td>une suite lue par position, ou une pile</td><td><code>List</code></td></tr>
+                <tr><td>une file d’attente, ou du travail aux deux bouts</td><td><code>Deque</code></td></tr>
+                <tr><td>trouver par clé ; « déjà vu ? »</td><td><code>Map</code> ; <code>Set</code></td></tr>
+                <tr><td>toujours le plus petit ou le plus urgent ensuite</td><td><code>PriorityQueue</code></td></tr>
+                <tr><td>des clés dans l’ordre, la clé la plus proche, un intervalle</td><td><code>SortedMap</code>, <code>SortedSet</code></td></tr>
+                <tr><td>des références à des choses qui vont et viennent</td><td><code>SlotMap</code></td></tr>
+                <tr><td>des versions qui ne changent jamais, peu coûteuses à copier</td><td><code>PersistentList</code>, <code>PersistentMap</code></td></tr>
+            </tbody>
+        </table>
+        <p>
+            Il n’y a ni liste chaînée, ni type Stack ou Queue : une List et une Deque font ce travail dans une mémoire
+            contiguë.
+        </p>
+
+        <h2>Annuler et rétablir : deux piles</h2>
+        <Example id="notes/data-structures/undo"/>
+        <p>
+            Chaque modification empile sur <code>undo</code> l’état qu’elle remplace. Annuler déplace l’état courant
+            vers <code>redo</code> et dépile le précédent. Une nouvelle modification vide <code>redo</code>, puisque les
+            états qu’il gardait ne suivent plus l’état courant. <code>add</code> et <code>pop</code> à la fin d’une List
+            prennent un temps constant.
+        </p>
+
+        <h2>Le plus court chemin sur une grille : une file d’attente</h2>
+        <Example id="notes/data-structures/bfs"/>
+        <p>
+            Un parcours en largeur visite les cases dans l’ordre où il les découvre : la première fois qu’il atteint la
+            sortie, c’est donc avec le moins de pas. Une <code>Deque</code> utilisée
+            avec <code>pushBack</code> et <code>popFront</code> fait la file, les deux en temps constant.
+            Le <code>removeAt(0)</code> d’une List déplacerait tous les éléments. Chaque case est un
+            Int, <code>row * cols + column</code>, qui sert de clé à la map des distances. Cette map dit aussi quelles cases
+            ont été vues.
+        </p>
+
+        <h2>L’événement le plus proche en premier : une file de priorité</h2>
+        <Example id="notes/data-structures/events"/>
+        <p>
+            <code>push(item, priority)</code> range un événement sous son heure, et <code>pop</code> donne toujours la
+            priorité la plus basse. Deux événements à la même heure sortent dans l’ordre où ils ont été ajoutés. Un
+            événement que l’on traite peut en programmer de nouveaux, qui prennent leur place parmi les autres. Les deux
+            opérations prennent un temps logarithmique.
+        </p>
+
+        <h2>La clé la plus proche : une map triée</h2>
+        <Example id="notes/data-structures/checkpoints"/>
+        <p>
+            <code>floor(key)</code> donne la plus grande clé qui ne dépasse pas la valeur, c’est-à-dire le dernier point de
+            passage franchi, et <code>ceiling</code> la plus petite qui n’est pas en dessous. Les deux répondent null quand
+            il n’y en a pas. <code>range(from, to)</code> donne les clés de <em>from</em> inclus
+            à <em>to</em> exclu. Les clés ont été ajoutées dans le désordre et ressortent triées. Une Map serait plus rapide
+            quand l’ordre ne compte pas.
+        </p>
+
+        <h2>Des poignées qui remarquent un retrait : une table à poignées</h2>
+        <Example id="notes/data-structures/handles"/>
+        <p>
+            Une poignée est un Int qui désigne sa valeur jusqu’à ce que la valeur soit retirée. La nouvelle
+            grenouille <code>ana</code> prend la place que <code>max</code> a laissée, mais l’ancienne poignée porte une
+            génération et ne mène pas à elle : <code>contains</code> répond false et <code>get</code> null. Un indice dans
+            une List désignerait la mauvaise grenouille sans rien dire.
+        </p>
+
+        <h2>Garder toutes les versions : une map persistante</h2>
+        <Example id="notes/data-structures/history"/>
+        <p>
+            <code>set</code> et <code>remove</code> rendent une nouvelle map et laissent l’ancienne telle quelle. Les deux
+            partagent l’essentiel de leur structure, et garder toutes les versions coûte donc peu. <code>versions[-1]</code> est
+            la dernière. Une valeur persistante peut aussi servir de clé de Map ou de champ de record, puisqu’elle se
+            compare par son contenu.
+        </p>
+
+        <Note>
+            Le dépôt a un programme plus long pour chaque collection
+            dans <code>Examples/Froglet/data_structures</code> : annuler et rétablir dans un éditeur, un labyrinthe et une
+            fenêtre glissante, des comptes de mots et des mots ignorés, les plus courts chemins de Dijkstra et un
+            ordonnanceur de minuteries, les points de passage et le classement d’une course, des ennemis tenus par des
+            poignées, l’historique d’un document.
+        </Note>
+    </Page>;
+}

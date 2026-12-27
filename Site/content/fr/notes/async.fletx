@@ -1,0 +1,91 @@
+// from: 24720c9e
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/closures", "notes/errors"]}>
+        <p>
+            Une fonction qui utilise await est async : elle rend un Future tout de suite, et son appelant continue. Toutes
+            les tâches partagent un seul thread et ne se passent la main qu’à un <code>await</code>. Le
+            chapitre <Xref page="book/22-async">async et await</Xref> montre les premiers pas. Les programmes ci-dessous
+            traitent les cas suivants. Chacun finit par <code>main().detach()</code>, parce que le haut d’un fichier ne
+            peut pas utiliser await.
+        </p>
+
+        <h2>Les minuteries décident de l’ordre</h2>
+        <Example id="notes/async/timers-order"/>
+        <p>
+            Les trois tâches démarrent avant qu’aucune n’attende. Chacune reprend quand sa minuterie sonne. Elles finissent
+            donc dans l’ordre de leurs durées, quel que soit l’ordre dans lequel on les attend.
+        </p>
+
+        <h2>Un Future fait à partir d’une fonction de rappel</h2>
+        <Example id="notes/async/future-from"/>
+        <p>
+            La fonction donnée à <code>Future.from</code> s’exécute tout de suite et reçoit un completer. L’appeler plus
+            tard, ici depuis le <code>then</code> d’une minuterie, termine le Future avec un Result. C’est ainsi qu’une API
+            à fonctions de rappel devient quelque chose qu’on peut attendre.
+        </p>
+        <Example id="notes/async/complete-twice-oops"/>
+        <p>
+            Un Future ne se termine qu’une fois : un deuxième appel de son completer arrête l’exécution
+            avec <Diag code="FLET2031"/>.
+        </p>
+
+        <h2>Les lambdas async</h2>
+        <Example id="notes/async/async-lambda"/>
+        <p>
+            Une lambda qui utilise await est async, comme une fonction nommée. Son appel rend un Future, que le programme
+            attend pour avoir la valeur.
+        </p>
+
+        <h2>await et ?</h2>
+        <Example id="notes/async/await-result"/>
+        <p>
+            Quand la valeur attendue est un Result, <code>await parsePort(text)?</code> se lit
+            comme <code>(await parsePort(text))?</code> : on attend d’abord le Future, puis un Err fait aussitôt sortir de
+            la fonction.
+        </p>
+
+        <h2>Annuler une minuterie</h2>
+        <Example id="notes/async/cancel-timer"/>
+        <p>
+            La méthode <code>cancel</code> arrête un <code>sleep</code> en attente. Ses fonctions de rappel ne sont jamais
+            appelées, et <code>frog run</code> ne l’attend pas. Les autres Future ne peuvent pas être annulés.
+        </p>
+
+        <h2>Plusieurs lecteurs pour un canal</h2>
+        <Example id="notes/async/shared-channel"/>
+        <p>
+            Chaque valeur envoyée sur un Channel va à un seul lecteur, celui qui attend depuis le plus longtemps. Fermer le
+            canal termine toutes les boucles <code>for await</code>, une fois les valeurs en réserve lues.
+        </p>
+
+        <h2>Des gestionnaires d’événements async</h2>
+        <Example id="notes/async/async-handler"/>
+        <p>
+            Un gestionnaire qui utilise await s’écrit <code>on tick(n) async</code>. L’instruction <code>emit</code> lance
+            chaque gestionnaire et continue sans l’attendre.
+        </p>
+
+        <h2>Les erreurs</h2>
+        <Example id="notes/async/await-non-future-oops"/>
+        <p>
+            On ne peut attendre qu’un Future : attendre un Int donne <Diag code="FLET1960"/>.
+        </p>
+        <Example id="notes/async/unobserved-failure"/>
+        <p>
+            Un Future détaché qui échoue n’a personne à prévenir. Son erreur n’est pas perdue pour autant : l’exécution
+            s’arrête avec <Diag code="FLET2032"/> et le message de l’erreur.
+        </p>
+
+        <p>
+            Les règles complètes de <code>await</code> et de l’ordonnanceur, ainsi que chaque code, sont
+            dans <Xref page="reference/concurrency/async">les fonctions async et les futures</Xref>.
+        </p>
+        <p>
+            Pour aller plus loin : <Xref page="book/22-async">async et await</Xref> dans Apprendre ; <Xref page="std/sync">std.sync</Xref> et <Xref page="std/streams">Flux</Xref> ; <Xref page="reference/concurrency/async">fonctions async et futures</Xref>, <Xref page="reference/expressions/await">await</Xref> et <Xref page="reference/concurrency/sync">Synchronisation</Xref> dans la référence.
+        </p>
+    </Page>;
+}

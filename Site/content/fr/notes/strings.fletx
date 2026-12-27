@@ -1,0 +1,84 @@
+// from: cfab8e5f
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/primitives"]}>
+        <p>
+            Une String est un texte Unicode qui ne change pas, entre guillemets droits. Ses méthodes rendent de nouvelles
+            chaînes, et aucune ne modifie celle sur laquelle on l’appelle.
+        </p>
+
+        <h2>Les échappements</h2>
+        <Example id="notes/strings/escapes"/>
+        <p>
+            Une barre oblique inverse commence un échappement : <code>{"\\t"}</code>, <code>{"\\n"}</code>, <code>{"\\r"}</code>,
+            un guillemet et une barre oblique inverse. Toute autre lettre après la barre est une erreur de compilation.
+        </p>
+
+        <h2>L’interpolation</h2>
+        <Example id="notes/strings/interpolation"/>
+        <p>
+            N’importe quelle expression tient entre <code>{"$"}{"{"}</code> et <code>{"}"}</code>, même une chaîne
+            imbriquée, et sa valeur est montrée comme la montrerait la fonction <code>print</code>. Chaque expression
+            est évaluée une seule fois, de gauche à droite. Écrivez <code>{"\\\$"}</code> pour un signe dollar devant
+            une accolade. Un signe dollar seul reste tel quel. La
+            page <Xref page="reference/lexical/strings">de la référence sur les chaînes</Xref> donne toutes les règles.
+        </p>
+
+        <h2>Coller des chaînes</h2>
+        <Example id="notes/strings/concatenation"/>
+        <p>
+            L’opérateur <code>+</code> met deux chaînes bout à bout. Une autre valeur est d’abord changée en texte avec la
+            fonction <code>str</code>, ou <code>String</code>, son autre nom. Une liste de chaînes devient une seule chaîne
+            avec <code>join</code>, qui prend ce qu’on met entre deux : <code>{"names.join(\", \")"}</code>. Elle se trouve
+            avec les autres méthodes des listes, dans <Xref page="std/collections">std.collections</Xref>.
+        </p>
+        <Example id="notes/strings/concatenation-runtime-oops"/>
+        <p>
+            L’opérateur <code>+</code> ne change jamais un nombre en texte : le compilateur refuse la ligne
+            avec <Diag code="FLET1224"/> et écrit le texte interpolé à mettre à la place.
+        </p>
+
+        <h2>Chercher</h2>
+        <Example id="notes/strings/searching"/>
+        <p>
+            Les recherches comparent les caractères exactement, casse comprise. La méthode <code>indexOf</code> répond -1
+            quand le texte est absent.
+        </p>
+
+        <h2>Fabriquer de nouvelles chaînes</h2>
+        <Example id="notes/strings/new-strings"/>
+        <p>
+            La méthode <code>substring</code> prend un début et un nombre de caractères, ou un début seul pour aller jusqu’à la
+            fin. La méthode <code>replace</code> remplace toutes les occurrences. Les
+            propriétés <code>isEmpty</code> et <code>length</code> se lisent sans parenthèses.
+        </p>
+        <Example id="notes/strings/substring-bounds"/>
+        <p>
+            Une sous-chaîne qui dépasserait la fin arrête le programme au lieu d’être raccourcie.
+        </p>
+
+        <h2>Longueur et octets</h2>
+        <Example id="notes/strings/length-and-bytes"/>
+        <p>
+            La propriété <code>length</code> compte les unités de code UTF-16 : l’émoji de la grenouille compte donc pour 2.
+            La propriété <code>utf8Length</code> compte les octets de la forme UTF-8, vers laquelle et depuis laquelle les
+            fonctions <code>toUtf8</code> et <code>fromUtf8</code> convertissent.
+        </p>
+
+        <h2>Mettre en forme</h2>
+        <Example id="notes/strings/formatting"/>
+        <p>
+            <code>padStart</code> et <code>padEnd</code> complètent un texte jusqu’à une largeur, avec des espaces ou avec le
+            texte que vous donnez, et laissent un texte plus long tel quel. <code>toFixed</code> écrit un Float avec autant
+            de décimales que vous en demandez. Les chaînes n’ont ni ordre avec <code>{"<"}</code> ni split : une boucle sur
+            le texte utilise donc les méthodes ci-dessus.
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/03-values">Les chaînes</Xref> dans Apprendre ; <Xref page="reference/lexical/strings">Les littéraux de chaîne</Xref> et <Xref page="reference/types/text">Le texte</Xref> dans la référence ; <Xref page="std/utf8">std.utf8</Xref>.
+        </p>
+    </Page>;
+}

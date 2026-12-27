@@ -1,0 +1,75 @@
+// from: 882eb779
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/dom"]}>
+        <p>
+            <code>frog build --target web</code> change un script Froglet placé à côté d’une page HTML en modules ES ordinaires,
+            que tout navigateur exécute sans WebAssembly ni greffon. La page garde son balisage en HTML et son apparence en
+            CSS. Le script utilise <code>std.dom</code> pour cloner des modèles, lier des données et traiter des événements. La
+            commande est dans <Xref page="tools/frog/build-web">frog build --target web</Xref>, l’API du DOM
+            dans <Xref page="std/dom">std.dom</Xref>, et le contrat de la page
+            dans <Xref page="web/page-logic">Froglet dans une page HTML</Xref>.
+        </p>
+
+        <h2>Filtrer une liste depuis un champ de recherche</h2>
+        <Example id="notes/web-page/filter"/>
+        <p>
+            <code>list</code> met la <code>&lt;ul&gt;</code> en accord avec <code>matches</code> par les clés : elle ne
+            clone le <code>&lt;template&gt;</code> que pour les nouvelles entrées et déplace sur place les éléments
+            gardés. <code>bind</code> remplit tous les
+            attributs <code>data-text</code>, <code>data-show</code>, <code>data-attr-*</code> et <code>data-class-*</code> en
+            un seul appel. Les recherches comme <code>getElementById</code> et <code>firstElementChild</code> rendent
+            un <code>Element?</code> : testez <code>null</code> avant de le passer là où un <code>Element</code> est
+            demandé (<Diag code="FLET1216"/>). Construisez le dossier avec :
+        </p>
+        <Code text={"frog build --target web site -o site-web"}/>
+        <p>
+            Servez <code>site-web</code> en HTTP (les navigateurs bloquent les modules ES chargés depuis <code>file://</code>).
+        </p>
+
+        <h2>Vérifier un formulaire et montrer les erreurs par champ</h2>
+        <Example id="notes/web-page/form"/>
+        <p>
+            <code>e.preventDefault()</code> empêche le navigateur d’envoyer le formulaire. Donner une valeur
+            à <code>textContent</code> écrit toujours du texte, jamais du HTML,
+            et <code>classList.toggle("invalid", badName)</code> ajoute ou retire la classe d’erreur en un seul appel.
+        </p>
+
+        <h2>Interroger un serveur</h2>
+        <Example id="notes/web-page/channel"/>
+        <p>
+            Froglet n’a pas de <code>fetch</code> dans une page : c’est donc le script de la page qui interroge le
+            serveur. <code>send</code> lui donne un mot et un texte. <code>call</code> rapporte la réponse
+            à <code>status</code>, une fonction exportée. La réponse est ici du JSON, et <code>json.decode</code> en fait un
+            record.
+        </p>
+        <p>
+            Seul le JavaScript appelle <code>status</code>, et frog laisse de côté ce que le programme n’appelle pas lui-même.
+            Construisez donc avec une option de plus :
+        </p>
+        <Code text={"frog build --target web --keep-all site -o site-web"}/>
+        <p>
+            La
+            section <Xref page="web/page-logic#talk-with-the-javascript-of-the-page">Parler avec le JavaScript de la page</Xref> dit
+            quelles valeurs peuvent passer de l’un à l’autre.
+        </p>
+
+        <h2>Appeler Froglet depuis JavaScript</h2>
+        <Example id="notes/web-page/js-module"/>
+        <p>
+            Vous pouvez aussi donner un seul fichier <code>.flet</code> à la commande. Vous obtenez un module pour les scripts
+            d’une page. Il exporte une seule fonction, <code>call</code>, qui prend le nom d’une fonction Froglet, puis ses
+            arguments :
+        </p>
+        <Code text={"frog build --target web --keep-all slug.flet -o web\n# écrit web/slug.js, et web/froglet-vm.js dont il a besoin\n\n// app.js\nimport { call } from \"./slug.js\";\nconsole.log(call(\"slugify\", \"Hello, Froglet 0.1!\")); // hello-froglet-0-1"}/>
+
+        <Note>
+            Pour des composants sans HTML écrit à la main, voyez <Xref page="web/components">Composants</Xref>. Pour le
+            contrat complet et les limites de la construction web,
+            voyez <Xref page="web/build">Construire pour le web</Xref>.
+        </Note>
+    </Page>;
+}

@@ -1,0 +1,103 @@
+// from: e7128b17
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/23-workers-and-actors", "book/26-capabilities"]}>
+        <p>
+            Cette page construit un petit serveur web. Il répond en HTTP à une question, combien il y a de nombres premiers en
+            dessous d’un nombre, et répartit chaque compte sur quatre workers : une requête utilise donc quatre cœurs. En
+            chemin, il se sert des modules, des erreurs <code>Result</code>, des tests, des fonctions async, des workers et du
+            module <code>http</code>.
+        </p>
+        <Code text={"curl \"http://127.0.0.1:8080/primes?limit=1000000\"\n78498 primes below 1000000, counted by 4 workers"}/>
+        <p>
+            Un serveur tourne jusqu’à ce qu’on l’arrête, et une page ne peut pas le montrer en marche. Le programme est donc
+            construit comme l’outil en ligne de commande du <Xref page="book/27-final-project">chapitre 27</Xref>. Tout ce qui
+            décide quelque chose vit dans des modules ordinaires, exécutés et testés ici, et le serveur est une fine couche qui
+            ne fait que leur transmettre les requêtes.
+        </p>
+
+        <h2>Le cœur</h2>
+        <p>Trois modules et un essai :</p>
+        <ul>
+            <li><code>primes.flet</code> compte les nombres premiers d’une bande de nombres, et <code>parallelCount</code> donne
+                une bande à chaque worker et additionne ce qu’ils rendent (<Xref page="book/23-workers-and-actors">chapitre 23</Xref>).</li>
+            <li><code>limits.flet</code> lit la limite que donne une requête, sous forme de texte, et en fait un nombre, ou dit
+                avec un <code>Err</code> pourquoi il ne peut pas (<Xref page="book/17-errors">chapitre 17</Xref>). Rien de ce
+                qui vient d’une requête n’est cru sur parole : des chiffres seulement, et une borne, pour qu’une seule requête
+                ne puisse pas occuper la machine pendant une heure.</li>
+            <li><code>answer.flet</code> écrit la réponse.</li>
+            <li><code>main.flet</code> fait pour quatre limites ce que le serveur fera pour chaque requête.</li>
+        </ul>
+        <Example id="notes/web-server/core"/>
+        <p>
+            <code>parseLimit</code> lit les chiffres un par un avec <code>indexOf</code>, puisqu’une chaîne donne ses caractères
+            par <code>substring</code>. <code>parallelCount</code> est une fonction <code>async</code> : elle attend
+            le <code>join()</code> de chaque worker à son tour, pendant que les quatre comptent en même temps. Les tests
+            de <code>limits_test.flet</code> se lancent avec <code>frog test</code> dans le dossier du projet
+            (<Xref page="book/18-testing">chapitre 18</Xref>) :
+        </p>
+        <Code text={"frog test\nok    limits_test.flet › testReadsDigits (46 ms)\nok    limits_test.flet › testRefusesWhatIsNotALimit (3 ms)\nok    limits_test.flet › testCountsSmallRanges (1 ms)\n3 tests passed\n  1 file · 650 ms"}/>
+
+        <h2>Le serveur</h2>
+        <p>Le serveur est un fichier de plus, à côté des trois modules, dans un projet à lui :</p>
+        <Example id="notes/web-server/server"/>
+        <ul>
+            <li><code>include http;</code> fait entrer <code>HttpServer</code>, <code>HttpRequest</code> et <code>HttpResponse</code>.
+                C’est la forme courte d’<code>include std.http;</code> (<Xref page="std/http">std.http</Xref>).</li>
+            <li><code>server.get("/primes", primes)</code> relie un chemin à une fonction de route. <code>request.query</code> est la chaîne de paramètres sous forme de map, et <code>get("limit", "")</code> la lit avec une valeur par défaut.</li>
+            <li>Une fonction de route est une fonction ordinaire, pas async : <code>server.get</code> prend
+                une <code>fun(HttpRequest, HttpResponse): Void</code>, et une fonction async est refusée
+                avec <code>FLET1216</code>, parce qu’elle rend un <code>Future</code>. La fonction lance le compte et donne
+                à <code>then</code> ce qu’il faut faire à la fin. La réponse est envoyée une fois que la fonction l’a écrite,
+                après la fin des workers.</li>
+            <li>Tout échec est une réponse : une mauvaise limite est un 400 avec la raison, un compte raté un 500, et un chemin
+                sans route un 404, que le serveur écrit de lui-même.</li>
+        </ul>
+
+        <h2>Le lancer</h2>
+        <Code text={"frog run main.flet\nup: http://127.0.0.1:8080"}/>
+        <p>
+            <code>frog run</code> garde le programme en vie après que le code du haut a appelé <code>listen</code>, et
+            s’arrête sur Ctrl+C. Depuis un autre terminal :
+        </p>
+        <Code text={"curl -i \"http://127.0.0.1:8080/primes?limit=12x\"\nHTTP/1.1 400 Bad Request\nContent-Type: text/plain; charset=utf-8\nDate: Sun, 06 Dec 2026 05:10:54 GMT\nServer: Froglet\nX-Content-Type-Options: nosniff\nContent-Length: 22\nConnection: keep-alive\n\n'12x' is not a number"}/>
+
+        <h2>Où sont les threads</h2>
+        <ul>
+            <li>Toutes les fonctions de route s’exécutent sur le seul thread Froglet du programme, une à la fois : elles
+                partagent donc les variables du programme sans verrou.</li>
+            <li>Chaque compte tourne sur quatre workers, chacun un thread avec son propre environnement d’exécution. Les
+                nombres qu’on leur donne et les comptes qu’ils rendent passent par copie : rien n’est partagé.</li>
+        </ul>
+
+        <h2>Ce qu’il a le droit d’atteindre</h2>
+        <p>
+            Un serveur a besoin de la permission <code>net</code> (<Xref page="book/26-capabilities">chapitre 26</Xref>).
+            L’application déclare les adresses qu’elle peut utiliser, et <code>listen</code> les vérifie. Avec la
+            ligne <code>capability net "localhost:8080"</code> dans le bloc du projet, écouter ailleurs échoue
+            avec <code>FLET3006</code>, dont le message nomme la ligne à ajouter. Un projet sans une telle ligne ne se compile
+            pas (<code>FLET4202</code>). Un paquet qui sert en HTTP déclare <code>capabilities net</code>, et le projet qui
+            l’utilise l’accorde.
+        </p>
+
+        <h2>Aller plus loin</h2>
+        <ul>
+            <li>Choisissez le nombre de workers avec <code>cpuCount()</code> au lieu de quatre.</li>
+            <li>Répondez en HTML avec <code>response.html</code>, en échappant avec <code>escapeHtml</code> ce qui vient de la
+                requête, ou en JSON avec <code>response.json</code>.</li>
+            <li>Gardez dans une map les réponses déjà calculées : les fonctions de route s’exécutent une à la fois, et la map
+                n’a donc besoin d’aucun verrou.</li>
+            <li>Ajoutez une route dont le chemin a un paramètre (<code>{"/primes/{limit}"}</code>, lu avec <code>request.params</code>).</li>
+        </ul>
+        <p>
+            <Xref page="notes/http-server">Répondre en HTTP</Xref> et <Xref page="notes/http">Client et serveur HTTP</Xref> montrent
+            d’autres possibilités du module, et <Xref page="std/http">sa référence</Xref> liste tous les membres. Deux
+            autres projets sont construits du début à la fin :
+            un <Xref page="notes/build-cli-tool">outil en ligne de commande</Xref> et
+            une <Xref page="notes/build-library">bibliothèque</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,97 @@
+// from: a98e430e
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/async"]}>
+        <p>
+            Un worker exécute une fonction sur un autre thread du système, avec sa propre mémoire. Les valeurs passent d’un
+            thread à l’autre par copie quand elles ne changent pas, et par <code>move</code> quand elles peuvent changer. Le
+            chapitre <Xref page="book/23-workers-and-actors">Workers et acteurs</Xref> d’Apprendre lance et attend ses
+            premiers workers. Les programmes ci-dessous montrent ce qui passe et ce qui tourne mal.
+        </p>
+        <Note>
+            Les programmes qui lancent un thread sont montrés avec la sortie de <code>frog run</code> : le lecteur de la page ne
+            lance pas de threads. Les programmes faux sont refusés par le compilateur, et s’exécutent ici.
+        </Note>
+
+        <h2>Une lambda comme point d’entrée</h2>
+        <Example id="notes/workers/lambda-entry"/>
+        <p>
+            La fonction qu’un worker exécute peut être une lambda écrite dans l’appel. Donnez-lui ce qu’il lui faut en
+            arguments : ils sont copiés vers le worker. Elle peut aussi lire les constantes du fichier, et
+            une <code>const</code> de la fonction qui l’entoure quand la valeur ne peut pas changer : un nombre, une
+            String, un record. Une liste <code>const</code> est refusée (<Diag code="FLET1982"/>).
+        </p>
+        <Example id="notes/workers/capture-mutable-oops"/>
+        <p>
+            Une <code>var</code> capturée donne <Diag code="FLET1982"/>, même une String : le worker en verrait une copie qui ne
+            suit plus la variable.
+        </p>
+
+        <h2>Les records passent par copie</h2>
+        <Example id="notes/workers/record-copies"/>
+        <p>
+            Un record ne change pas : il va donc au worker et en revient sans <code>move</code>. L’expéditeur garde sa propre
+            copie.
+        </p>
+
+        <h2>Chaque join attend son worker</h2>
+        <Example id="notes/workers/join-order"/>
+        <p>
+            Un point d’entrée peut être async : chaque worker a ses propres minuteries. Le worker rapide avait fini bien avant
+            qu’on attende le lent, et son résultat attendait son propre <code>join</code>.
+        </p>
+
+        <h2>Demande et réponse</h2>
+        <Example id="notes/workers/ping-pong"/>
+        <p>
+            Deux WorkerChannel portent les demandes dans un sens et les réponses dans l’autre. Fermer le canal des demandes
+            termine le <code>for await</code> du worker, et donc le worker.
+        </p>
+
+        <h2>Déplacer par un canal</h2>
+        <Example id="notes/workers/move-on-channel"/>
+        <p>
+            Une List envoyée avec <code>send(move batch)</code> va à l’autre thread sans copie. Chaque tour de boucle fait une
+            nouvelle List : chacune peut donc être déplacée.
+        </p>
+        <Example id="notes/workers/move-alias-oops"/>
+        <p>
+            Une valeur ne se déplace que quand rien d’autre ne peut la détenir. Rangée d’abord dans une autre liste, elle
+            donne <Diag code="FLET1987"/> : déplacez plutôt une copie, <code>numbers[:]</code>.
+        </p>
+
+        <h2>Ce qui ne peut pas revenir</h2>
+        <Example id="notes/workers/return-function-oops"/>
+        <p>
+            La mémoire d’un worker disparaît quand il finit : son résultat ne peut donc pas être une
+            fonction, sous peine de <Diag code="FLET1991"/>. Rendez les données à partir desquelles la fonction est construite.
+        </p>
+
+        <h2>Les échecs que personne n’attend</h2>
+        <Example id="notes/workers/unjoined-failure"/>
+        <p>
+            Une exécution ne finit que quand tous ses workers ont fini. Un worker qui a échoué sans que rien ne l’attende fait
+            échouer l’exécution avec <Diag code="FLET2041"/>.
+        </p>
+        <Example id="notes/workers/deadlock"/>
+        <p>
+            Quand chaque thread attend un autre et que rien ne peut avancer, l’exécution s’arrête
+            avec <Diag code="FLET2042"/> au lieu de rester bloquée.
+        </p>
+
+        <p>
+            Les règles sur ce qui passe et sur <code>move</code> sont
+            dans <Xref page="reference/concurrency/workers">Workers</Xref>, et toute l’API
+            dans <Xref page="std/workers">std workers</Xref>. Les
+            programmes <code>workers/noise.flet</code> et <code>workers/move.flet</code> du dépôt sont montrés dans la
+            page <Xref page="notes/actors">Acteurs</Xref>. Le gouverneur du paquet de mémoire, attaché à un worker, est
+            dans <Xref page="perf/frog-memory">Un budget de mémoire</Xref>.
+        </p>
+        <p>
+            Pour aller plus loin : <Xref page="book/23-workers-and-actors">Workers et acteurs</Xref> dans Apprendre ; <Xref page="std/workers">Workers</Xref> dans std ; <Xref page="reference/concurrency/workers">Workers</Xref> dans la référence ; <Xref page="notes/concurrency">Travailler en parallèle</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,107 @@
+// from: 2d7f82af
+// covers: examples.frogpackages.run-frogpkg examples.frogpackages.walkthrough.publish examples.frogpackages.walkthrough.yank
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/publish", "tools/frogpkg/signing"]}>
+        <p>
+            Publier une bibliothèque Froglet, c’est vérifier ses types et ses permissions, construire sa documentation,
+            exécuter tous les exemples exécutables de ses fichiers markdown, signer l’archive avec une clé Ed25519 et
+            l’envoyer à un registre. Toutes les options des commandes sont
+            dans <Xref page="tools/frog/publish">frog publish et frog yank</Xref>, les règles du registre
+            dans <Xref page="tools/frogpkg/rules">noms, retraits et délai</Xref>, et les détails de la signature
+            dans <Xref page="tools/frogpkg/signing">signatures et clés</Xref>.
+        </p>
+        <Note>
+            Pas encore dans <code>frog</code>, sauf <code>frog new</code>, <code>frog test</code> et <code>frog doc</code>.
+        </Note>
+
+        <h2>Préparer une bibliothèque et faire un essai à blanc</h2>
+        <p>
+            Partez du modèle de bibliothèque,
+            remplissez <code>project.pad</code> (dont <code>version</code>, <code>description</code> et <code>license</code>),
+            ajoutez des commentaires de documentation et des exemples exécutables
+            dans <code>README.md</code> ou <code>docs/</code>, puis examinez la documentation produite et l’archive
+            exacte avant d’envoyer quoi que ce soit :
+        </p>
+        <Code text={"frog new units --template lib\ncd units\nfrog test\nfrog doc\nfrog doc --json\nfrog publish --dry-run"}/>
+        <Code text={"Ready to publish units 0.1.0 (dry run)\n  8 files · 3.1 KiB · sha256:...\n  no runnable example\n    README.md\n    docs/api.json\n    docs/frogdoc.json\n    docs/index.md\n    main.flet\n    project.pad\n    units.flet\n    units_test.flet"}/>
+        <p>
+            <code>frog doc</code> écrit le paquet de documentation
+            dans <code>.frog/doc</code> (et <code>--json</code> affiche <code>api.json</code>).
+            Pendant <code>--dry-run</code> et <code>frog publish</code>, chaque bloc d’exemple exécutable
+            de <code>README.md</code> et de <code>docs/</code> est compilé et exécuté contre le paquet tel qu’il va être
+            publié, et tout écart fait échouer la publication
+            (<Xref page="tools/frogpkg/runnable">exemples exécutables</Xref>).
+        </p>
+
+        <h2>Créer une clé de signature et publier une version signée</h2>
+        <p>
+            Créez une fois une clé de signature Ed25519 dans <code>FROG_HOME</code>, enregistrez sa moitié publique à
+            l’adresse de votre registre avec un jeton qui porte la portée <code>keys</code>, puis publiez :
+        </p>
+        <Code text={"export FROG_REGISTRY=\"<your registry's address>\"\nexport FROG_TOKEN=\"<your token>\"\n\nfrog key generate\nfrog key register --label workstation\nfrog publish"}/>
+        <Code text={"Published units 0.1.0\n  to <your registry's address>\n  8 files · 3.1 KiB · sha256:...\n  signed by ed25519:<key-id>\n  To use it: frog add units"}/>
+        <p>
+            Une fois la clé enregistrée, le registre refuse les publications non signées de ce compte :
+        </p>
+        <Code text={"frog publish --no-sign\nerror: Publishing refused\n  '<owner>' signs their packages: this publish carries no signature."}/>
+        <p>
+            Une version publiée ne change jamais. Publier de nouveau la même version sort avec le code 1
+            (<code>units 0.1.0 is already published: a published version never changes.</code>) :
+            augmentez <code>version</code> dans <code>project.pad</code> pour livrer un correctif. Quand un paquet qui
+            en dépend se construit avec une version HTTP fraîchement publiée, passez <code>--allow-new</code> pour
+            ignorer le délai de 24 heures (<code>frog install --allow-new</code>), et vérifiez qu’on la trouve
+            avec <code>frog search units</code>.
+        </p>
+        <Warning>
+            Ne partagez jamais votre clé privée et n’enregistrez jamais un jeton de publication dans un commit. Les
+            utilisateurs fixent <code>"signer": "ed25519:..."</code> dans <code>frog.lock</code> à la première
+            installation : perdre une clé oblige donc tous les projets en aval à vérifier et à
+            passer <code>--allow-signer-change</code>.
+        </Warning>
+
+        <h2>Retirer une version cassée sans casser les constructions verrouillées</h2>
+        <p>
+            Les versions publiées ne sont jamais supprimées : les fichiers de verrouillage existants continuent donc de
+            marcher. Pour que les nouveaux projets et les intervalles de versions ne choisissent plus une version défectueuse,
+            retirez-la avec un jeton qui a la portée <code>yank</code> :
+        </p>
+        <Code text={"frog yank units@0.1.0\nYanked units 0.1.0\n  Ranges no longer pick it. Projects whose frog.lock holds it still install it: tell them to update."}/>
+        <ul>
+            <li>Un projet dont le <code>frog.lock</code> fixe déjà <code>units 0.1.0</code> s’installe et s’exécute toujours,
+                même après la suppression de <code>.frog/</code>.</li>
+            <li>Un projet neuf qui lance <code>frog add units --allow-new</code> quand aucune version non retirée n’existe
+                sort avec le code 1 (<code>Every published version is yanked.</code>).</li>
+            <li>Si le retrait était une erreur, rétablissez la version avec <code>frog yank units@0.1.0 --undo</code> (qui
+                affiche <code>Restored units 0.1.0</code>).</li>
+        </ul>
+
+        <h2>Essayer tout le cycle sur une instance frogpkg locale</h2>
+        <p>
+            Avant de publier dans un registre en service, vous pouvez faire tourner un serveur <code>frogpkg</code> local
+            complet (comme le fait <code>Examples/FrogPackages/run-frogpkg.sh</code>), avec un stockage SQLite et des blobs
+            locaux :
+        </p>
+        <Code text={"export FROGPKG_DB=\"sqlite:/tmp/frogpkg-test/registry.db\"\nexport FROGPKG_BLOBS=\"file:/tmp/frogpkg-test/blobs\"\n\nfrogpkg admin user add publisher\nfrogpkg admin token add publisher --scopes publish,yank,keys --label local-test\nfrogpkg serve --port 8790"}/>
+        <p>
+            Attendez <code>/healthz</code>, puis faites
+            pointer <code>FROG_REGISTRY=http://localhost:8790</code> et <code>FROG_TOKEN</code> vers le serveur local.
+            Enregistrez votre clé, publiez, puis examinez la page du paquet (qui
+            montre <code>signature valid</code> et <code>new: 24 h cooldown</code>) et sa documentation mise en page
+            (<code>/docs/units/0.1.0/</code>, <code>/api/units</code>, <code>/search?q=...</code>, <code>/api.md</code> et <code>/llms.txt</code>).
+            Installez-le dans un projet qui l’utilise,
+            vérifiez <code>"signer": "ed25519:..."</code> dans <code>frog.lock</code>, et
+            essayez <code>frog yank</code>.
+            Passez <code>--playground &lt;wasm-folder&gt;</code> à <code>frogpkg serve</code> pour activer les exemples
+            exécutables interactifs sur le site de documentation.
+        </p>
+
+        <Note>
+            Pour partager des paquets dans une équipe ou une entreprise plutôt que dans un registre public,
+            voyez <Xref page="notes/private-package">Partager un paquet en privé</Xref>. Pour un projet de bibliothèque pas à
+            pas, voyez <Xref page="notes/build-library">Construire et publier une bibliothèque</Xref>.
+        </Note>
+    </Page>;
+}

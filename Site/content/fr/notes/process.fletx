@@ -1,0 +1,61 @@
+// from: ddcee429
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/errors"]}>
+        <p>
+            Le module <code>std.process</code> lance un programme du système et attend sa fin. Un programme ne peut s’en
+            servir que si son <code>project.pad</code> demande la permission <code>process</code> : chaque exemple ci-dessous
+            est donc un petit projet avec cette ligne. Ils lancent des programmes de la machine, ce qu’une page ne peut pas
+            faire. Chacun est donc montré avec ce qu’il a affiché sur un Mac.
+        </p>
+
+        <h2>Lancer un shell exprès</h2>
+        <Example id="notes/process/shell-lines"/>
+        <p>
+            La fonction <code>output</code> rend ce que le programme a écrit. Le programme est ici un shell, choisi
+            avec <code>when platform</code>, pour qu’une seule chaîne contienne trois commandes. La
+            ligne <code>platforms desktop</code> de <code>project.pad</code> fait vérifier par le compilateur les branches de
+            tous les systèmes de bureau. Les chaînes n’ont pas de <code>split</code> : la fonction <code>lines</code> découpe
+            la sortie avec <code>indexOf</code> et <code>substring</code>.
+        </p>
+
+        <h2>Les codes de sortie</h2>
+        <Example id="notes/process/exit-code"/>
+        <p>
+            La fonction <code>run</code> rend le code de sortie, quel qu’il soit. La fonction <code>output</code> attend une
+            réussite, et lève <Diag code="FLET3005"/> pour tout autre code.
+        </p>
+
+        <h2>L’erreur standard</h2>
+        <Example id="notes/process/standard-error"/>
+        <p>
+            La fonction <code>output</code> ne rend que la sortie standard. Ce que le programme écrit sur son erreur
+            standard est perdu, sauf si un shell l’envoie au même endroit, avec <code>{"2>&1"}</code>.
+        </p>
+
+        <h2>Des arguments, pas une ligne de commande</h2>
+        <Example id="notes/process/arguments-verbatim"/>
+        <p>
+            Aucun shell ne se tient entre le programme et ses arguments. Chaque String arrive comme un seul argument, espaces
+            comprises, et <code>$HOME</code> et <code>*</code> ne sont pas développés. Un texte tiré de données ne peut pas
+            devenir une deuxième commande. Ici, git renvoie chaque argument comme la valeur par défaut d’une clé absente.
+        </p>
+
+        <h2>Refusé avant de démarrer</h2>
+        <Example id="notes/process/empty-program"/>
+        <p>
+            Un nom de programme vide, ou qui contient un caractère NUL, donne <Diag code="FLET3002"/>, et rien n’est lancé.
+        </p>
+
+        <p>
+            Sans la ligne <code>capability process</code>, l’include lui-même donne <Diag code="FLET4202"/>. Aucune des deux
+            fonctions n’a de limite de temps : l’appel attend que le programme se termine.
+        </p>
+        <p>
+            Pour aller plus loin : <Xref page="book/26-capabilities">les permissions</Xref> dans Apprendre ; <Xref page="notes/several-platforms">Écrire pour plusieurs plateformes</Xref> ; <Xref page="std/process">std.process</Xref> ; <Xref page="notes/processes">Lancer un autre programme</Xref> ; <Xref page="platforms/when-platform">when platform</Xref>.
+        </p>
+    </Page>;
+}

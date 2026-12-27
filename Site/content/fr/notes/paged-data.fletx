@@ -1,0 +1,74 @@
+// from: a30fe8b6
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/data-structures", "tools/frog/packages"]}>
+        <p>
+            Un historique, une file de travaux ou un index peuvent grandir au-delà de ce que la mémoire devrait contenir. Les
+            collections paginées gardent en mémoire leur partie la plus récente ou la plus utilisée, sous un plafond en
+            octets, et le reste dans un stockage : un dossier de fichiers, ou la mémoire pour les tests et dans le
+            navigateur. Ce sont des paquets du dépôt de Froglet, écrits en Froglet
+            ordinaire : <code>paged_list</code>, <code>paged_queue</code> et <code>paged_map</code>, au-dessus
+            de <code>append_log</code> et de <code>block_storage</code>. La
+            page <Xref page="perf/paged-collections">Des collections gardées sur le disque</Xref> décrit la famille, laquelle
+            choisir, comment les octets sont rangés et ce que chacune garantit.
+        </p>
+        <Note>
+            <code>frog install</code> ne prend pas encore de paquets dans un registre
+            (<Xref page="tools/frog/packages">paquets</Xref>). Les programmes ci-dessous ont été exécutés avec une copie des
+            leurs dans des dossiers. Ils utilisent <code>MemoryStorage</code>, qui ne demande aucune
+            permission. <code>FileStorage</code>, le même stockage sur de vrais fichiers, est à la fin.
+        </Note>
+
+        <h2>Un historique glissant sous deux plafonds</h2>
+        <Example id="notes/paged-data/rolling"/>
+        <p>
+            On ajoute à la fin d’une <code>PagedList</code> et on la lit par position, sans jamais la
+            changer. <code>maxMemoryBytes</code> limite les pages gardées en mémoire : les plus anciennes sont écrites dans le
+            stockage et relues à la demande. <code>maxStoredBytes</code> limite aussi le stockage. Au-delà, le plus ancien
+            segment du journal est abandonné, et <code>firstAvailable()</code> dit où commencent désormais les relevés. Lire
+            une position abandonnée avec <code>tryGet</code> donne un <code>Err</code> plutôt qu’une valeur fausse,
+            et <code>get</code> le lèverait. Un début négatif de <code>slice</code> compte depuis la
+            fin. <code>floatCodec</code> écrit chaque page de Float en octets. Les pages sont compressées en LZ4.
+        </p>
+
+        <h2>Une file de records qui survit à un redémarrage</h2>
+        <Example id="notes/paged-data/queue"/>
+        <p>
+            Une <code>PagedQueue</code> reçoit les travaux à l’arrière et les donne par l’avant, avec le retard accumulé dans
+            le stockage. Un <code>PageCodec</code>, ce sont deux fonctions, d’une liste d’éléments vers des octets et
+            retour. Celui-ci écrit chaque page en texte JSON, lisible et facile à vérifier, avec <code>json.quote</code> pour
+            les chaînes et <code>json.decode</code> pour relire une page. Les records ne se décodent que dans le fichier qui
+            les déclare (<Xref page="notes/json-tasks">recettes JSON</Xref>) : le codec est donc à côté
+            de <code>Job</code>. <code>close</code> enregistre la position de l’avant, et une file rouverte sur le même
+            stockage reprend de là.
+        </p>
+
+        <h2>Une map trop grande pour la mémoire</h2>
+        <Example id="notes/paged-data/map"/>
+        <p>
+            Une <code>PagedMap</code> garde toutes les clés en mémoire et met les valeurs en pages : une recherche coûte donc
+            au plus la lecture d’une page. Il lui faut un codec pour les clés et un pour les valeurs. Le paquet n’en a pas
+            pour les String, et le programme en écrit donc un. Pour une clé absente, <code>at</code> lève une erreur là
+            où <code>get</code> répond null. Rouverte, la map relit son journal : la dernière valeur de chaque clé
+            l’emporte, et les clés retirées restent retirées.
+        </p>
+
+        <h2>Sur de vrais fichiers</h2>
+        <p>
+            <code>file_storage</code> donne le même stockage sur un dossier de vrais fichiers. Seule la ligne qui fabrique le
+            stockage change :
+        </p>
+        <Code text={"// project.pad: dependencies { file_storage = \"^0.1.0\" … }\nimport file_storage.{FileStorage};\n\nvar storage = FileStorage(\"data/temperature\")   // le dossier est créé avec ses parents\nvar readings = PagedList(storage, floatCodec(), options)"}/>
+        <Note>
+            Pas encore dans <code>frog</code>. Ce paquet a une petite bibliothèque écrite en C, que <code>frog install</code> saura
+            compiler. Il demande un compilateur C, et la permission <code>ffi</code>, que le projet accorde.
+        </Note>
+        <p>
+            Les caches de fichiers limités et le journal en ajout seul, qui sont sous ces collections, ont leurs propres
+            recettes dans <Xref page="notes/caching">Caches bornés et journaux</Xref>.
+        </p>
+    </Page>;
+}

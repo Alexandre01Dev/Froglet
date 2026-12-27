@@ -1,0 +1,74 @@
+// from: 7d4292b9
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/functions"]}>
+        <p>
+            Un événement se déclare une fois avec <code>event</code>, se traite par autant de blocs <code>on</code> qu’on
+            veut, et se déclenche avec <code>emit</code>. Les événements peuvent aussi venir du programme hôte, comme le
+            moteur de jeu.
+        </p>
+
+        <h2>Déclarer, traiter, émettre</h2>
+        <Example id="notes/events/declare-and-emit"/>
+        <p>
+            Chaque gestionnaire s’exécute à chaque emit, dans l’ordre où les gestionnaires apparaissent dans le fichier. La
+            page de la référence sur les <Xref page="reference/items/events">événements</Xref> donne les règles des
+            gestionnaires et de leurs paramètres.
+        </p>
+
+        <h2>Synchrone</h2>
+        <Example id="notes/events/synchronous"/>
+        <p>
+            Un emit exécute les gestionnaires tout de suite, avant la ligne suivante.
+        </p>
+
+        <h2>Un événement qui en déclenche un autre</h2>
+        <Example id="notes/events/chained-events"/>
+        <p>
+            Un gestionnaire peut émettre un autre événement. Un événement sans paramètres se déclare et se traite avec des
+            parenthèses vides.
+        </p>
+
+        <h2>Des gestionnaires avec ou sans types</h2>
+        <Example id="notes/events/typed-handler"/>
+        <p>
+            Un gestionnaire peut répéter les types des paramètres ou les omettre : ils viennent alors de la déclaration. Un
+            record passe par un événement comme n’importe quelle autre valeur.
+        </p>
+
+        <h2>Personne à l’écoute</h2>
+        <Example id="notes/events/no-handler"/>
+        <p>
+            Émettre un événement sans gestionnaire ne fait rien.
+        </p>
+        <Example id="notes/events/wrong-argument-oops"/>
+        <p>
+            Les arguments d’un emit sont vérifiés face à la déclaration.
+        </p>
+
+        <h2>Les événements du moteur</h2>
+        <Example id="notes/events/engine-events"/>
+        <p>
+            C’est le programme <code>events.flet</code> du dépôt de Froglet. L’hôte d’un moteur de jeu déclare les
+            événements <code>game.start</code>, <code>game.update</code> et <code>game.fixedUpdate</code> et les émet depuis
+            sa boucle. Sous <code>frog run</code>, aucun hôte ne les déclare et le programme ne se compile pas
+            (<Diag code="FLET1262"/>). Le site ne l’exécute donc pas.
+        </p>
+
+        <h2>L’exemple du dépôt</h2>
+        <Example id="notes/events/repository-example"/>
+        <p>
+            Le programme <code>source_events.flet</code> déclare son propre événement avec deux gestionnaires, et appelle
+            une méthode avec <code>?.</code> sur une variable qui peut être null, typée par une classe qui implémente une
+            interface. La page <Xref page="notes/structs">Structs et membres statiques</Xref> le cite avec les autres
+            exemples de son dossier.
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/12-lambdas">Les événements</Xref> dans Apprendre ; <Xref page="reference/items/events">Événements</Xref> dans la référence.
+        </p>
+    </Page>;
+}

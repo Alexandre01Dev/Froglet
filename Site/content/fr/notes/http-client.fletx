@@ -1,0 +1,73 @@
+// from: 13618a87
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/process", "notes/json"]}>
+        <p>
+            La bibliothèque standard n’a pas de client HTTP. Pour appeler une API HTTP, un programme lance le
+            programme <code>curl</code> avec <Xref page="std/process">std.process</Xref>, et lit la réponse
+            avec <Xref page="std/json">std.json</Xref>. curl est livré avec Windows 10 et ses successeurs, macOS et la
+            plupart des systèmes Linux. Chaque programme ci-dessous est un projet dont le <code>project.pad</code> demande
+            la permission <code>process</code>, sans laquelle <code>include std.process</code> donne le
+            message <Diag code="FLET4202"/>. Ils ont été lancés l’un après l’autre, face à un serveur sur le port 8090 qui
+            répond comme le serveur de notes de <Xref page="notes/http-server">Répondre en HTTP</Xref>.
+        </p>
+
+        <h2>Recevoir du JSON dans des records</h2>
+        <Example id="notes/http-client/get"/>
+        <p>
+            <code>process.output</code> rend ce que curl a écrit sur sa sortie standard, c’est-à-dire le corps de la réponse.
+            Avec <code>-f</code>, un statut HTTP d’erreur fait sortir curl avec le code 22, et <code>output</code> lève
+            alors <Diag code="FLET3005"/> au lieu de rendre une page d’erreur comme si c’était la réponse.
+            L’option <code>--max-time</code> limite la durée de la requête, car <code>process</code> attend un programme
+            aussi longtemps qu’il tourne.
+        </p>
+
+        <h2>Envoyer un corps JSON</h2>
+        <Example id="notes/http-client/post"/>
+        <p>
+            Le programme est lancé directement, sans shell. Chaque String de la liste arrive à curl comme un seul argument,
+            espaces et guillemets compris : rien dans le corps n’a besoin d’être protégé pour un shell, et rien ne peut y
+            devenir une commande. <code>json.quote</code> échappe le texte à l’intérieur du JSON,
+            et <code>--data-binary</code> envoie le corps tel quel.
+        </p>
+
+        <h2>Recevoir le statut en plus du corps</h2>
+        <Example id="notes/http-client/status"/>
+        <p>
+            Sans <code>-f</code>, curl réussit quel que soit le statut, et <code>-w</code> écrit le code de statut après le
+            corps. Les trois derniers caractères sont le code et celui qui les précède le retour à la ligne : le corps est
+            donc tout ce qui vient avant. Un 204 n’a pas de corps du tout.
+        </p>
+
+        <h2>Réessayer après une pause</h2>
+        <Example id="notes/http-client/retry"/>
+        <p>
+            Chaque échec donne <Diag code="FLET3005"/>, avec le même message quoi qu’il se soit passé. Pour en savoir
+            plus, <code>process.run</code> rend le code de sortie de curl : 7 quand rien n’écoute, 22 pour une erreur HTTP
+            avec <code>-f</code>, 28 pour un délai dépassé. <code>sleep</code> rend un Future : la fonction qui attend est
+            donc async et s’attend avec await, et le code du haut du programme la lance
+            avec <code>detach</code> (<Xref page="std/clock">horloges et minuteries</Xref>). La pause double après chaque
+            tentative.
+        </p>
+
+        <h2>Construire les paramètres d’une adresse</h2>
+        <Example id="notes/http-client/query"/>
+        <p>
+            Une valeur placée dans une URL est encodée avec des pour cent : chaque octet de son UTF-8 qui n’est ni une
+            lettre, ni un chiffre, ni <code>- . _ ~</code> devient <code>%</code> suivi de deux chiffres
+            hexadécimaux, et <code>é</code> devient <code>%C3%A9</code>. La Map garde les paramètres dans l’ordre où ils ont
+            été ajoutés. Cette recette n’a besoin d’aucun programme et d’aucune permission : elle s’exécute donc dans la page.
+        </p>
+
+        <Note>
+            L’exemple <code>interop/curl</code> du dépôt appelle libcurl directement par un bloc <code>extern</code>, pour ce
+            qui ne demande aucun transfert : sa version, et l’échappement d’un texte pour une URL. Un transfert a besoin
+            de <code>curl_easy_setopt</code>, une fonction C à nombre d’arguments variable, qu’un <code>extern</code> ne sait
+            pas encore appeler (<Xref page="notes/call-c">Appeler une bibliothèque C</Xref>). Lancer un autre programme est
+            expliqué dans <Xref page="notes/processes">Lancer un autre programme</Xref>.
+        </Note>
+    </Page>;
+}

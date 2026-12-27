@@ -1,0 +1,96 @@
+// from: 8a215b1d
+// covers:
+include std.dom;
+import site.{Page, Example, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/workers", "notes/async"]}>
+        <p>
+            Froglet a deux façons de faire plusieurs choses à la fois. Les fonctions async tournent sur un seul thread et se
+            relaient à chaque <code>await</code> : beaucoup d’attentes en même temps (minuteries, requêtes, autres
+            programmes), sans verrou et sans accès concurrent aux données
+            (<Xref page="reference/concurrency/async">async</Xref>). Les workers sont des threads du système, chacun avec son
+            propre environnement d’exécution, qui ne partagent aucune mémoire et se passent des valeurs : plusieurs cœurs
+            qui calculent en même temps (<Xref page="std/workers">std.workers</Xref>). Choisissez async pour attendre
+            beaucoup de choses, les workers pour calculer sur plusieurs cœurs, et un acteur pour donner à un état un
+            propriétaire unique.
+        </p>
+        <Note>
+            Le lecteur de la page ne lance aucun thread : les deux premières recettes sont montrées avec la sortie
+            de <code>frog run</code>. Les autres s’exécutent dans la page.
+        </Note>
+
+        <h2>Répartir un calcul sur les cœurs</h2>
+        <Example id="notes/concurrency/split"/>
+        <p>
+            <code>bands(count, parts)</code> découpe l’intervalle de 0 à <em>count</em> en parts à peu près égales, une par
+            cœur annoncé par <code>cpuCount()</code>. Chaque <code>Worker.spawn</code> lance un thread qui exécute une
+            fonction déclarée au niveau du module avec ses arguments, et <code>join</code> rend son résultat. Les workers
+            ne partagent rien : chaque part doit donc pouvoir se calculer seule. Ici, on compte les nombres premiers d’un
+            intervalle. La dernière ligne compare la réponse avec celle d’un seul thread qui fait tout.
+        </p>
+
+        <h2>Un pool de workers alimenté par un canal</h2>
+        <Example id="notes/concurrency/pool"/>
+        <p>
+            Un <code>WorkerChannel</code> contient les tâches et un autre les résultats, et les deux sont donnés à chaque
+            worker. La tâche suivante est prise par le premier worker libre : une tâche longue ne retient donc pas les
+            autres. Le canal des tâches en garde au plus quatre, et l’expéditeur attend quand les workers prennent du
+            retard. Fermer ce canal laisse chaque worker finir : une fois le canal fermé et vide, <code>receive</code> lève
+            une erreur dont le code est <code>ChannelClosed</code>. Les résultats arrivent dans l’ordre où ils sont finis,
+            et leurs identifiants les remettent en ordre. Les records traversent le canal par copie.
+        </p>
+        <Example id="notes/concurrency/parallel-map"/>
+        <p>
+            Le même pool, écrit par <code>std.parallel</code> : <code>parallel.map</code> découpe la liste en morceaux, les
+            confie à un pool de <code>cpuCount()</code> workers qu’il garde pour tout le programme, et donne les résultats
+            dans l’ordre de la liste. La fonction s’exécute sur un autre worker. C’est donc une fonction déclarée au niveau
+            du module, ou une lambda écrite dans l’appel qui ne capture que des const. En dessous de quelques centaines
+            d’éléments, un appel s’exécute à la suite, sauf avec <code>sequential: false</code>,
+            et <code>FROGLET_THREADS=1</code> exécute tous les appels à la suite.
+        </p>
+        <p>
+            std.parallel apporte aussi une syntaxe, active sauf avec <code>syntax.deny = [std.parallel]</code> : <code>pool
+            for (text in texts) {"{"} countWords(text) {"}"}</code> exécute le corps sur le pool et
+            attend, <code>await pool for (...) {"{"} ... {"}"}</code> donne les valeurs dans l’ordre,
+            et <code>pool together {"{"} var a = left(); var b = right() {"}"}</code> exécute chaque instruction comme une
+            tâche et remplit les variables une fois le bloc terminé.
+        </p>
+
+        <h2>Lancer plusieurs tâches async, puis les attendre toutes</h2>
+        <Example id="notes/concurrency/all"/>
+        <p>
+            Appeler une fonction async la lance et rend un Future tout de suite. Garder les Future dans une liste et les
+            attendre ensuite fait se chevaucher les trois attentes : le tout prend à peu près le délai le plus long, 300 ms,
+            et non leur somme. Les réponses arrivent dans l’ordre où elles sont finies, tandis que la boucle qui attend
+            donne les résultats dans l’ordre des tâches. Quand seuls les résultats comptent, écrivez <code>await Future.all(pending)</code> : vous les
+            avez dans une liste, en une ligne
+            (<Xref page="reference/concurrency/async">les fonctions async et les futures</Xref>).
+        </p>
+
+        <h2>Au plus N à la fois</h2>
+        <Example id="notes/concurrency/limit"/>
+        <p>
+            Un <code>Semaphore</code> de <Xref page="std/sync">std.sync</Xref> a deux places. Chaque envoi en attend une
+            avant de commencer, et <code>using</code> la rend à la fin du bloc, même après une erreur. Le troisième envoi
+            attend que l’un des deux premiers soit fini. Tout tourne sur un seul thread, et les
+            compteurs <code>running</code> et <code>most</code> n’ont donc besoin d’aucun verrou.
+        </p>
+
+        <h2>Donner à un état partagé un seul propriétaire : un acteur</h2>
+        <Example id="notes/concurrency/actor"/>
+        <p>
+            Un acteur de <Xref page="std/actors">std.actors</Xref> possède son état et traite un message à la fois : deux
+            clients qui demandent des mouches en même temps ne peuvent donc pas prendre les dernières tous les
+            deux. <code>send</code> remet un message. <code>call</code> en envoie un qui porte un <code>Reply</code> et attend
+            le <code>answer</code>, ici une seconde au plus. La fonction de traitement rend le nouvel état, que l’acteur
+            garde pour le message suivant.
+        </p>
+
+        <Note>
+            Ce qui passe d’un worker à l’autre, <code>move</code> et les échecs des workers que personne n’attend sont
+            dans <Xref page="notes/workers">Workers</Xref>. Les superviseurs qui redémarrent les acteurs en échec sont
+            dans <Xref page="notes/actors">Acteurs</Xref>.
+        </Note>
+    </Page>;
+}

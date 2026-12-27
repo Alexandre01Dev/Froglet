@@ -1,0 +1,82 @@
+// from: cdd95b60
+// covers:
+include std.dom;
+import site.{Page, Example, Diag, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/time"]}>
+        <p>
+            Voici des recettes pour mesurer le temps et espacer le travail. <code>now()</code> lit une horloge monotone, qui
+            ne fait qu’avancer et ignore les changements de l’heure du système. <code>sleep(d)</code> rend un Future qu’une
+            fonction async attend (<Xref page="std/clock">horloges et minuteries</Xref>). Les temps sont des Durations, des
+            nombres écrits avec une unité
+            (<code>250ms</code>, <code>2s</code>, <code>1min</code>) et gardés en secondes. Une mesure change d’une exécution à
+            l’autre : les programmes affichent donc des comparaisons à une limite, et non les chiffres eux-mêmes, et leur
+            sortie est la même sur toutes les machines.
+        </p>
+
+        <h2>Mesurer combien de temps prend du code</h2>
+        <Example id="notes/measuring-time/measure"/>
+        <p>
+            Soustraire deux lectures de <code>now()</code> donne une Duration. Une seule exécution est imprécise : la première
+            peut payer la mise en route, et n’importe laquelle peut être interrompue par le système. La meilleure de
+            plusieurs exécutions est le chiffre à comparer entre deux versions d’une fonction. La pire dit jusqu’où cela peut
+            aller. La fonction est passée comme une valeur de type <code>{"fun(): Int"}</code>. Trouver quelle partie d’un
+            programme est lente est expliqué dans <Xref page="notes/profile">Trouver ce qui est lent</Xref>.
+        </p>
+
+        <h2>Montrer une durée à quelqu’un</h2>
+        <Example id="notes/measuring-time/format"/>
+        <p>
+            Une Duration est un Float pendant l’exécution, mais le compilateur la garde à part des
+            nombres : <code>Float(d)</code> donne <Diag code="FLET1216"/> et <code>d as Float</code> donne
+            le message <Diag code="FLET1472"/>. L’affecter à un <code>Any</code>,
+            puis cet <code>Any</code> à un <code>Float</code>, en sort les secondes
+            (<Xref page="reference/types/units">unités</Xref>). À partir de là, les millisecondes entières se découpent en
+            heures, minutes et secondes avec <code>/</code> et <code>%</code>, qui donnent des Int sur deux Int. La méthode <code>toFixed</code> écrit le nombre de décimales voulu.
+        </p>
+
+        <h2>Faire quelque chose à intervalle fixe</h2>
+        <Example id="notes/measuring-time/ticker"/>
+        <p>
+            Dormir 200 ms après chaque battement ferait s’ajouter chaque retard au suivant. Compter chaque échéance depuis le
+            départ garde les battements à l’heure : un battement en retard raccourcit l’attente suivante. Une attente
+            négative se termine au tour suivant des minuteries. Le code du haut du fichier lance le métronome
+            avec <code>detach</code> et continue, et le programme finit une fois terminés les sleep qu’il a lancés.
+        </p>
+
+        <h2>Limiter la fréquence d’une action</h2>
+        <Example id="notes/measuring-time/ratelimit"/>
+        <p>
+            Une Deque garde les heures des derniers appels, le plus ancien en premier. Un appel passe quand moins de trois
+            ont été faits dans la dernière seconde. Sinon, il attend que le plus ancien ait une seconde. Les trois premiers
+            appels partent tout de suite, le quatrième et le cinquième une seconde après les premiers. C’est ainsi qu’on
+            appelle, sans être refusé, une API qui n’autorise qu’un certain nombre de requêtes par seconde.
+        </p>
+
+        <h2>Lire la date et l’heure</h2>
+        <Example id="notes/measuring-time/date"/>
+        <p>
+            La bibliothèque standard n’a pas d’horloge de calendrier qu’un programme puisse lire seul. La
+            fonction <code>time</code> de la bibliothèque C donne les secondes écoulées depuis le 1970-01-01 UTC. Windows
+            l’exporte sous le nom <code>_time64</code> : le programme déclare donc les deux noms, et <code>when
+            platform</code> appelle celui que le système possède (un extern jamais appelé n’est jamais chargé). La
+            ligne <code>platforms desktop</code> de <code>project.pad</code> dit quels systèmes le projet vise. Sans elle, le
+            projet vise le système qui le compile, et <code>frog check --warnings</code> signale que l’autre branche n’est
+            pas compilée (<Diag code="FLET4110"/>). <code>dateOf</code> change des secondes en une date du calendrier en UTC,
+            avec des calculs entiers seulement. Le programme affiche des dates fixes, puis vérifie celle du jour.
+        </p>
+        <p>
+            <code>std.system</code> a aussi un <code>clock()</code>, avec les millisecondes depuis 1970 et le décalage local
+            par rapport à UTC, mais seule une bibliothèque chargée par l’hôte de LilyFrame reçoit une réponse. Dans un
+            programme de <code>frog run</code>, l’appel échoue
+            avec <Diag code="FLET3006"/> (<Xref page="std/system">std.system</Xref>).
+        </p>
+
+        <Note>
+            Un délai maximal autour d’une tâche, et une minuterie qui repart à chaque touche, sont
+            dans <Xref page="notes/time">Horloges et minuteries</Xref>. Faire tourner plusieurs tâches à la fois est
+            expliqué dans <Xref page="notes/concurrency">Travailler en parallèle</Xref>.
+        </Note>
+    </Page>;
+}

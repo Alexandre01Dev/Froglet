@@ -1,0 +1,81 @@
+// from: 0442d229
+// covers: examples.structs-events-memory
+include std.dom;
+import site.{Page, Example, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/classes"]}>
+        <p>
+            Un struct ressemble à une classe mais c’est une valeur : l’affecter, le passer ou le ranger en fait une copie.
+            Les membres statiques appartiennent à la classe ou au struct, et non à l’un de ses objets.
+        </p>
+
+        <h2>Les copies</h2>
+        <Example id="notes/structs/copies"/>
+        <p>
+            La variable <code>b</code> a sa propre copie : la changer laisse donc <code>a</code> comme avant. Un struct
+            s’affiche sous son nom, avec les valeurs de ses champs.
+        </p>
+
+        <h2>Les méthodes changent leur propre copie</h2>
+        <Example id="notes/structs/methods-change-this"/>
+        <p>
+            Une méthode peut changer les champs de <code>this</code>, c’est-à-dire du struct sur lequel on l’a appelée.
+        </p>
+
+        <h2>Copie ou ref</h2>
+        <Example id="notes/structs/copy-or-ref"/>
+        <p>
+            Une fonction reçoit une copie, sauf si son paramètre est <code>ref</code>. Elle change alors le struct de
+            l’appelant.
+        </p>
+
+        <h2>Dans une liste</h2>
+        <Example id="notes/structs/in-a-list"/>
+        <p>
+            La liste garde elle aussi des copies. Les deux éléments et la variable sont trois cases séparées, et une
+            affectation par un indice change l’élément sur place.
+        </p>
+
+        <h2>L’égalité et les clés de map</h2>
+        <Example id="notes/structs/equality-and-keys"/>
+        <p>
+            Les structs se comparent champ par champ : deux structs égaux trouvent donc la même entrée de map.
+        </p>
+
+        <h2>Les membres statiques</h2>
+        <Example id="notes/structs/statics"/>
+        <p>
+            Un champ statique est une seule valeur pour toute la classe, qu’on atteint par <code>Ticket.issued</code>. Ici,
+            il est privé, et seul le code de la classe le voit. Une méthode statique s’appelle sur la classe. La page de la
+            référence sur les <Xref page="reference/items/classes">classes</Xref> donne les règles des membres statiques.
+        </p>
+        <Example id="notes/structs/static-on-struct"/>
+        <p>
+            Un struct peut aussi avoir des méthodes statiques, par exemple pour construire une valeur d’une façon
+            particulière.
+        </p>
+        <Example id="notes/structs/static-no-this-oops"/>
+        <p>
+            Une méthode statique n’a pas de <code>this</code>, puisqu’aucun objet n’est en jeu.
+        </p>
+
+        <h2>L’exemple du dépôt</h2>
+        <Example id="notes/structs/repository-example"/>
+        <p>
+            C’est le programme <code>structs_static.flet</code> du dépôt de Froglet. Il écrit les champs avec le type
+            devant, <code>Float x = 0.0</code>, termine ses instructions par des points-virgules et utilise un struct comme clé
+            de map, écrite <code>{"{"}(first): …{"}"}</code>. Dans le même dossier, le
+            programme <code>source_events.flet</code> déclare un événement avec deux gestionnaires et appelle une méthode
+            avec <code>?.</code> sur un objet qui implémente une interface. Le programme <code>events.flet</code> traite les
+            événements d’un moteur de jeu, qui ne tournent que dans son hôte
+            (<Xref page="notes/events">Événements</Xref>), et le programme <code>memory.flet</code> demande au module
+            std.memory de ramasser un graphe de salles qui pointent les unes vers les autres
+            (<Xref page="notes/memory">Inspecter la mémoire</Xref>).
+        </p>
+
+        <p>
+            Pour aller plus loin : <Xref page="book/07-structs">Structs</Xref> dans Apprendre ; <Xref page="reference/items/structs">Structs</Xref>, <Xref page="reference/items/classes">Classes</Xref> et <Xref page="reference/memory/value-semantics">La sémantique de valeur</Xref> dans la référence.
+        </p>
+    </Page>;
+}

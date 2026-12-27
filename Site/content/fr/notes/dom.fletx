@@ -1,0 +1,83 @@
+// from: 97bf4e43
+// covers: ui.froglet-dom
+include std.dom;
+import site.{Page, Example, Diag, Code, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["notes/closures", "notes/nullability"]}>
+        <p>
+            Le module <code>std.dom</code> permet d’écrire en Froglet le script d’une page. La page garde sa structure en
+            HTML. Le script trouve les éléments, change leur texte et leurs attributs, clone des modèles et écoute les
+            événements, sous les noms du web. Le HTML désigne le script par une balise, et la
+            fonction <code>start</code> qu’il exporte s’exécute une fois la page chargée.
+        </p>
+        <Code text={"<script type=\"application/froglet\" src=\"main.flet\"></script>"}/>
+        <Note>
+            Un script a besoin d’une page : sous <code>frog run</code>, son premier appel au DOM échoue. Chaque exemple
+            ci-dessous est un dossier avec son <code>index.html</code>, construit avec la commande ci-dessous et ouvert dans
+            un navigateur. Sa sortie est ce qu’il a écrit dans la console du navigateur, et la raison placée en dessous dit
+            ce qui a été cliqué.
+        </Note>
+        <Code text={"frog build --target web . -o out"}/>
+
+        <h2>Cloner un modèle</h2>
+        <Example id="notes/dom/todo-template"/>
+        <p>
+            Le <code>content</code> d’un modèle, une fois cloné, donne un fragment dont le premier élément est la nouvelle
+            entrée. Chaque entrée reçoit son propre écouteur, une lambda qui capture son <code>li</code> : son bouton ne
+            retire donc qu’elle. Les recherches répondent <code>Element?</code>, testé une seule fois au début.
+        </p>
+
+        <h2>Remplir à partir d’un record</h2>
+        <Example id="notes/dom/bind-record"/>
+        <p>
+            Les attributs du HTML disent où va chaque membre : <code>data-text</code> pour un texte, avec un chemin à points
+            dans un record imbriqué, <code>data-attr-href</code> pour un attribut. <code>data-show</code> cache le lien quand
+            son membre est null, et <code>data-class-rare</code> pose une classe tant que le membre est vrai. La
+            fonction <code>bind</code> les applique tous.
+        </p>
+
+        <h2>Une liste à clés</h2>
+        <Example id="notes/dom/keyed-list"/>
+        <p>
+            La fonction <code>list</code> garde un élément par clé, ici le nom du joueur. Après le tri, les trois mêmes
+            éléments sont déplacés dans le nouvel ordre : la fonction qui fabrique un élément a été appelée trois fois en
+            tout.
+        </p>
+
+        <h2>Les minuteries</h2>
+        <Example id="notes/dom/interval"/>
+        <p>
+            Les fonctions <code>setInterval</code> et <code>setTimeout</code> prennent un délai en millisecondes et rendent
+            un identifiant. <code>clearInterval</code> arrête le compte à rebours à zéro. Ce sont les minuteries du
+            navigateur.
+        </p>
+
+        <h2>Les écritures refusées</h2>
+        <Example id="notes/dom/refused-writes"/>
+        <p>
+            Un attribut qui exécute du code, une adresse <code>javascript:</code>, quelle que soit sa casse et même précédée
+            d’espaces, et un élément <code>script</code> sont refusés avec <Diag code="FLET3305"/>. Une String donnée
+            à <code>append</code> devient du texte, jamais du balisage : le lien
+            affiche <code>{"a link <b>bold?</b>"}</code>, chevrons compris. Un échec dans une fonction de rappel s’écrit
+            dans la console, et la page continue. C’est pourquoi chaque écriture ci-dessus se fait dans sa propre
+            minuterie.
+        </p>
+
+        <h2>Les éléments qui peuvent manquer</h2>
+        <Example id="notes/dom/nullable-oops"/>
+        <p>
+            Un élément qui peut manquer est un <code>Element?</code>, et le passer là où un Element est attendu
+            donne <Diag code="FLET1216"/>. Ce programme échoue à la compilation, il s’exécute donc dans la page.
+        </p>
+
+        <p>
+            La façon dont une page désigne son script est
+            dans <Xref page="web/page-logic">Froglet dans une page HTML</Xref>. Tous les membres, les vérifications et les
+            limites sont dans <Xref page="std/dom">std.dom</Xref>.
+        </p>
+        <p>
+            Pour aller plus loin : <Xref page="book/24-web-and-compute">Froglet dans une page web</Xref> dans Apprendre ; <Xref page="std/dom">std.dom</Xref> ; <Xref page="web/page-logic">Froglet dans une page HTML</Xref> et <Xref page="web/build">Construire pour le web</Xref> ; <Xref page="notes/web-page">Un script dans une page web</Xref>.
+        </p>
+    </Page>;
+}
