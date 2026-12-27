@@ -26,6 +26,7 @@ node bench.mjs <frog> <work> app=<folder>:<input> --page-compiler --against <wei
 node check/check.mjs <frog> <work>                        # is anything lost? 68 programs, about ten seconds
 node check/check.mjs <frog> <work> --keep-all
 node check/check.mjs <frog> <work> --direct-js            # the same pages without the machine
+node check/forms.mjs <frog> <work>                        # every example of the documentation, in both forms: about six minutes
 node speed.mjs before=<frog> after=<other frog> --work <work>     # the start, three loops, one click among 200 rows, by turns
 ```
 
@@ -35,6 +36,13 @@ of errors, warnings of the build, functions called by their name, async, collect
 of `<name>.parity.txt` (the frog of the branch `claude/parite-frog-33e3df` names the parameter in FLET2005).
 `apart.native.txt` is what `frog run` says where a page and a native program do not agree. `--write` keeps what the pages
 do now as expected.
+
+**The two forms.** `check/forms.mjs` builds each example of `Site/examples` for the web twice, with the machine and as JavaScript,
+runs both pages and compares: what the build says, every line in its order, errors with their codes and texts, how the page
+stops, what stays of it once its buttons, fields and keys have been used, and what its functions answer to JavaScript. Clock,
+chance and identifiers are fixed. It lists the gaps by cause, with one line for each program in `<work>/results.jsonl`.
+`--examples=<folder> --every` takes any other folder, each `.flet` and `.fletx` file of it as a program; names after the work
+folder keep only those examples. A checkout without `Site/examples` names the folder of one that has it.
 
 `check/losses.mjs` checks the check: it takes 35 things out of a page, one at a time, and says which the programs
 notice (30; the other five change nothing that a program can see, and the file says why). `check/coverage.mjs` says

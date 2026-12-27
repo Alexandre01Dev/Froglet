@@ -11,11 +11,14 @@
 //   {"text": "#id"}  {"count": "li"}  {"style": "#id", "property": "opacity"}  {"visible": "#id"}     what an element holds
 // and
 //   {"each": "button", "with": "click", "init": {…}}        an event to every element that matches, one after the other
+//   {"fill": "input", "text": "3"}         every field that matches holds the text, and hears an input and a change event
 //   {"call": "name", "with": [...]}        a function of the module, by its name (a build with --keep-all)
+//   {"exports": true}                      the names the module gives
 // A step {"message": …} is said to be left out: a page of this frog has no way in for a message of its host.
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { parentPort, workerData } from "node:worker_threads";
 import { CSSStyleDeclaration, Event, install, parseHTML } from "../../../../Tests/Froglet.Js.Tests/Web/dom/mini-dom.mjs";
 import { reader } from "./dump.mjs";
 
@@ -24,6 +27,17 @@ const page = given?.endsWith(".html") ? given : given ? null : ["index.html", ..
 const text = (v) => typeof v === "string" ? v : v?.nodeName ? `<${v.nodeName.toLowerCase()}>` : v instanceof Error ? v.message : String(v);
 const say = (mark) => (...a) => { out.push(...a.map(text).join(" ").split("\n").map((line) => mark + line)); };
 const finish = () => { process.stdout.write(out.join("\n") + "\n"); };
+// For who runs pages that may never end (forms.mjs): each line is told when it is said, and the page ends past so many.
+if (workerData?.most) {
+    out.push = (...lines) => {
+        for (const line of lines) {
+            Array.prototype.push.call(out, line);
+            parentPort.postMessage(line);
+            if (out.length >= workerData.most) { parentPort.postMessage("[and more]"); process.exit(0); }
+        }
+        return out.length;
+    };
+}
 
 // With PAGE_COVERAGE=<file>, what the page ran of its machine is written there (coverage.mjs reads it).
 const watched = process.env.PAGE_COVERAGE && new (await import("node:inspector")).Session();
@@ -40,6 +54,13 @@ const real = { setImmediate: globalThis.setImmediate };
 Object.assign(globalThis, { setTimeout: later(false), setInterval: later(true), clearTimeout: (id) => { timers.delete(id); }, clearInterval: (id) => { timers.delete(id); } });
 performance.now = () => now;
 Date.now = () => 1.7e12 + now;
+globalThis.Date = class extends Date { constructor(...a) { a.length ? super(...a) : super(1.7e12 + now); } };
+// Chance is the runner's own too: the same numbers for every page.
+let seed = 20261227;
+const chance = () => { let t = (seed = (seed + 0x6d2b79f5) | 0); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+Math.random = chance;
+globalThis.crypto.getRandomValues = (room) => { const bytes = new Uint8Array(room.buffer, room.byteOffset, room.byteLength); for (let i = 0; i < bytes.length; i++) bytes[i] = chance() * 256; return room; };
+globalThis.crypto.randomUUID = () => { const h = [...globalThis.crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join(""); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20)}`; };
 // What a browser does with an error a timer or a handler ends with: it reports it, and the page goes on.
 const reported = (f) => { try { f(); } catch { out.push("[a task stopped]"); } };
 const settle = async () => { for (let i = 0; i < 3; i++) await new Promise((done) => real.setImmediate(done)); };
@@ -114,8 +135,12 @@ const find = (where) => {
     const [, all, nth] = /^(.*?)(?::nth-child\((\d+)\))?$/.exec(where); // the one thing asked of a selector that the small DOM lacks
     return nth ? doc.querySelectorAll(all).find((e) => [...e.parentNode.children].indexOf(e) === nth - 1) ?? null : doc.querySelector(all);
 };
+// What a function of the module gives to JavaScript. A function in it says nothing by itself: `more` gets it, to be called.
+const told = (v, more) => typeof v === "function" ? (more.push(v), "a function") : Array.isArray(v) ? `[${v.map((x) => told(x, more)).join(", ")}]`
+    : v instanceof Map ? `{${[...v].map(([k, x]) => `${told(k, more)}: ${told(x, more)}`).join(", ")}}` : typeof v !== "object" || v === null || v.nodeName ? text(v)
+    : typeof v.f === "number" ? `Float ${v.f}` : Array.isArray(v.v) ? `${v.d?.n ?? ""}(${v.v.map((x) => told(x, more)).join(", ")})` : typeof v.then === "function" ? "a promise" : "an object";
 const take = async (step) => {
-    const where = step.event ? step.target : step.click ?? step.input ?? step.text ?? step.style ?? step.visible, target = where ? find(where) : null;
+    const where = step.event ? step.target : step.fill ? null : step.click ?? step.input ?? step.text ?? step.style ?? step.visible, target = where ? find(where) : null;
     if (where && !target) { out.push(`${where}: none`); return; }
     if (step.event) reported(() => target.dispatchEvent(new Event(step.event, { bubbles: true, ...(step.init ?? {}) })));
     else if (step.each) for (let k = 0; k < 1000; k++) { // the same event to every element that is there when its turn comes
@@ -126,6 +151,11 @@ const take = async (step) => {
     }
     else if (step.click) reported(() => target.dispatchEvent(new Event("click", { bubbles: true })));
     else if (step.input) { target.value = step.text; reported(() => target.dispatchEvent(new Event("input", { bubbles: true }))); }
+    else if (step.fill) for (const field of doc.querySelectorAll(step.fill)) {
+        field.value = step.text;
+        for (const kind of ["input", "change"]) reported(() => field.dispatchEvent(new Event(kind, { bubbles: true })));
+        await advance(0);
+    }
     else if (step.text) out.push(`${where}: ${target.textContent}`);
     else if (step.count) out.push(`${step.count}: ${doc.querySelectorAll(step.count).length}`);
     else if (step.style) out.push(`${where}: ${step.property} ${target.style.getPropertyValue(step.property)}`);
@@ -134,7 +164,11 @@ const take = async (step) => {
     else if (step.advance !== undefined) await advance(step.advance);
     else if (step.back) globalThis.history.back();
     else if (step.dump) out.push("dump:", ...dump());
-    else if (step.call) { try { out.push(`${step.call}: ${text(module.call(step.call, ...(step.with ?? [])))}`); } catch (error) { out.push(`${step.call}: ${error?.code ?? error}`); } }
+    else if (step.exports) out.push(`it gives: ${Object.keys(module ?? {}).sort().join(" ")}`);
+    else if (step.call) {
+        const tell = (name, make) => { try { const v = make(), more = []; out.push(`${name}: ${told(v, more)}`); return more; } catch (error) { out.push(`${name}: ${error?.code ?? error?.name ?? error}`); return []; } };
+        for (const f of tell(step.call, () => module.call(step.call, ...(step.with ?? [])))) for (let k = 0; k < 2; k++) tell(`${step.call} gave`, () => f(...Array(f.length).fill(3)));
+    }
     await advance(0); // what the step changed is shown by a timer of 0 ms
 };
 try { for (const step of stepsPath ? JSON.parse(readFileSync(stepsPath, "utf8")) : []) await take(step); } catch (error) { out.push(`[broken] ${error?.stack ?? error}`); }
