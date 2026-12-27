@@ -1,0 +1,195 @@
+// from: cc8f7d4c
+// covers: language.core-delivered-basics
+include std.dom;
+import site.{Page, Note, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>
+            La Référence décrit le langage Froglet tel que le compilateur l’accepte : toutes les formes, les règles qui
+            rendent un programme correct, et le message que donne chaque règle enfreinte. Elle est précise et concise,
+            et suppose que vous savez lire du code. Pour apprendre le langage, commencez
+            par <Xref page="book/index">le cours</Xref>.
+        </p>
+        <p>
+            En plus du langage, la Référence contient la bibliothèque standard (<Xref page="std/index">std</Xref>), les
+            outils (<Xref page="tools/index">frog, frogpkg, project.pad et les éditeurs</Xref>), l’appel au C et à
+            d’autres langages (<Xref page="ffi/index">FFI</Xref>), et le <Xref page="glossary">Glossaire</Xref>.
+        </p>
+        <p>
+            Chaque page donne la grammaire de ses formes dans la notation
+            de <Xref page="reference/notation">Notation</Xref>, puis les règles, avec un court programme pour chaque forme
+            et un programme faux pour chaque règle que l’on peut enfreindre. Sous un programme se trouve ce
+            que frog affiche pour lui. Là où la spécification et le compilateur ne sont pas d’accord, la page dit ce que
+            fait le compilateur, et la différence est notée
+            dans <Xref page="reference/spec-differences">Où frog s’écarte de la spécification</Xref>.
+        </p>
+        <p>
+            Le cœur du langage est le même dans un programme natif et dans une page web : les valeurs Bool, entières, à
+            virgule flottante, String, null et dynamiques. Les déclarations avec le nom ou le type en premier,
+            avec <code>var</code> et <code>const</code>. L’affectation et l’affectation composée. Les expressions
+            d’arithmétique, de comparaison, d’égalité, de logique, de repli, d’index, de tranche et de membre. Les
+            instructions <code>if</code>, <code>while</code> et <code>for</code>, et <code>if</code> comme valeur. Les
+            fonctions avec des paramètres typés, facultatifs, nommés et <code>ref</code>, les appels vers une fonction
+            déclarée plus loin et la récursion. L’interpolation de chaînes et les littéraux avec unité. Les sections
+            ci-dessous donnent les règles de chacun.
+        </p>
+        <Note>
+            À partir d’un même programme, frog fait un programme natif (<code>frog run</code>, <code>frog build</code>),
+            une bibliothèque (<code>frog build --lib</code>), une page web (<code>frog build --target web</code>) ou du
+            bytecode (<code>frog build --bytecode</code>). Chacun est une cible. Les quelques points qui diffèrent sont
+            réunis dans <Xref page="reference/tiers">Ce qui change d’une cible à l’autre</Xref>.
+        </Note>
+
+        <h2>Notation et grammaire</h2>
+        <ul>
+                <li><Xref page="reference/notation">Notation</Xref></li>
+                <li><Xref page="reference/grammar">Grammaire</Xref></li>
+                <li><Xref page="reference/library-syntax">Activer et refuser des mots</Xref></li>
+        </ul>
+
+        <h2>Structure lexicale</h2>
+        <ul>
+                <li><Xref page="reference/lexical/source-files">Fichiers source et encodage</Xref></li>
+                <li><Xref page="reference/lexical/tokens">Mots, identificateurs et mots-clés</Xref></li>
+                <li><Xref page="reference/lexical/comments">Commentaires</Xref></li>
+                <li><Xref page="reference/lexical/literals">Littéraux</Xref></li>
+                <li><Xref page="reference/lexical/strings">Chaînes littérales et interpolation</Xref></li>
+        </ul>
+
+        <h2>Déclarations</h2>
+        <ul>
+                <li><Xref page="reference/items/functions">Fonctions</Xref></li>
+                <li><Xref page="reference/items/variables">Variables et constantes</Xref></li>
+                <li><Xref page="reference/items/records">Records</Xref></li>
+                <li><Xref page="reference/items/classes">Classes</Xref></li>
+                <li><Xref page="reference/items/structs">Structs</Xref></li>
+                <li><Xref page="reference/items/enums">Enums</Xref></li>
+                <li><Xref page="reference/items/interfaces">Interfaces</Xref></li>
+                <li><Xref page="reference/items/type-aliases">Alias de types et newtypes</Xref></li>
+                <li><Xref page="reference/items/extern">Blocs extern</Xref></li>
+                <li><Xref page="reference/items/events">Événements et gestionnaires</Xref></li>
+                <li><Xref page="reference/items/attributes">Attributs et annotations</Xref></li>
+                <li><Xref page="reference/items/visibility">Visibilité et export</Xref></li>
+        </ul>
+
+        <h2>Expressions</h2>
+        <ul>
+                <li><Xref page="reference/expressions/overview">Expressions</Xref></li>
+                <li><Xref page="reference/expressions/operators">Opérateurs et priorités</Xref></li>
+                <li><Xref page="reference/expressions/calls">Appels, arguments nommés et par défaut</Xref></li>
+                <li><Xref page="reference/expressions/lambdas">Lambdas et fermetures</Xref></li>
+                <li><Xref page="reference/expressions/null-operators">?. ?? et ??=</Xref></li>
+                <li><Xref page="reference/expressions/collections">Collections littérales et indexation</Xref></li>
+                <li><Xref page="reference/expressions/iterators">Enchaînements</Xref></li>
+                <li><Xref page="reference/expressions/with">Expressions with</Xref></li>
+                <li><Xref page="reference/expressions/casts">Conversions et is</Xref></li>
+                <li><Xref page="reference/expressions/await">await</Xref></li>
+                <li><Xref page="reference/expressions/markup">Balisage dans une expression (.fletx)</Xref></li>
+        </ul>
+
+        <h2>Instructions et motifs</h2>
+        <ul>
+                <li><Xref page="reference/statements/overview">Instructions et blocs</Xref></li>
+                <li><Xref page="reference/statements/if">if et else</Xref></li>
+                <li><Xref page="reference/statements/loops">while, for, break et continue</Xref></li>
+                <li><Xref page="reference/statements/match">match</Xref></li>
+                <li><Xref page="reference/statements/try">try, catch, finally et throw</Xref></li>
+                <li><Xref page="reference/statements/using">using</Xref></li>
+                <li><Xref page="reference/statements/return">return</Xref></li>
+                <li><Xref page="reference/patterns">Motifs</Xref></li>
+        </ul>
+
+        <h2>Types</h2>
+        <ul>
+                <li><Xref page="reference/types/overview">Le système de types</Xref></li>
+                <li><Xref page="reference/types/numbers">Types numériques</Xref></li>
+                <li><Xref page="reference/types/text">String et Char</Xref></li>
+                <li><Xref page="reference/types/bool">Bool</Xref></li>
+                <li><Xref page="reference/types/nullable">Types qui acceptent null</Xref></li>
+                <li><Xref page="reference/types/any">Any et les valeurs dynamiques</Xref></li>
+                <li><Xref page="reference/types/functions">Types de fonctions</Xref></li>
+                <li><Xref page="reference/types/collections">List, Map, Set et les autres collections</Xref></li>
+                <li><Xref page="reference/types/persistent">Collections persistantes</Xref></li>
+                <li><Xref page="reference/types/optional-result">Optional et Result</Xref></li>
+                <li><Xref page="reference/types/generics">Génériques et contraintes</Xref></li>
+                <li><Xref page="reference/types/units">Unités et newtypes</Xref></li>
+                <li><Xref page="reference/types/inference">Inférence de types</Xref></li>
+                <li><Xref page="reference/types/conversions">Conversions</Xref></li>
+        </ul>
+
+        <h2>Noms et modules</h2>
+        <ul>
+                <li><Xref page="reference/names/scopes">Noms et portées</Xref></li>
+                <li><Xref page="reference/names/modules">Modules, import et include</Xref></li>
+                <li><Xref page="reference/names/qualified">Noms qualifiés et modules de types</Xref></li>
+        </ul>
+
+        <h2>Mémoire</h2>
+        <ul>
+                <li><Xref page="reference/memory/model">Le modèle mémoire</Xref></li>
+                <li><Xref page="reference/memory/reference-counting">Comptage de références et cycles</Xref></li>
+                <li><Xref page="reference/memory/value-semantics">Valeurs et références</Xref></li>
+                <li><Xref page="reference/memory/copies">Copies et vues en lecture seule</Xref></li>
+                <li><Xref page="reference/memory/safety">Sûreté des références</Xref></li>
+        </ul>
+
+        <h2>Concurrence</h2>
+        <ul>
+                <li><Xref page="reference/concurrency/async">Fonctions async et futures</Xref></li>
+                <li><Xref page="reference/concurrency/workers">Workers</Xref></li>
+                <li><Xref page="reference/concurrency/pools">pool : boucles parallèles</Xref></li>
+                <li><Xref page="reference/concurrency/actors">Acteurs et messages</Xref></li>
+                <li><Xref page="reference/concurrency/sync">Synchronisation</Xref></li>
+        </ul>
+
+        <h2>Le programme en cours d’exécution</h2>
+        <ul>
+                <li><Xref page="reference/runtime/startup">Démarrage d’un programme et point d’entrée</Xref></li>
+                <li><Xref page="reference/runtime/errors">Erreurs d’exécution et panics</Xref></li>
+                <li><Xref page="reference/runtime/budgets">Limites de temps et de mémoire</Xref></li>
+        </ul>
+
+        <h2>Plateformes</h2>
+        <ul>
+                <li><Xref page="reference/platforms">Conditions de plateforme : @platform et when platform</Xref></li>
+        </ul>
+
+        <h2>Cibles, éditions et spécification</h2>
+        <ul>
+                <li><Xref page="reference/tiers">Ce qui change d’une cible à l’autre</Xref></li>
+                <li><Xref page="reference/editions">Éditions</Xref></li>
+                <li><Xref page="reference/spec-differences">Où frog s’écarte de la spécification</Xref></li>
+        </ul>
+
+        <h2>Messages</h2>
+        <p>
+            Chaque code que signalent les outils a une entrée : quand il est signalé, pourquoi, et comment corriger.
+            Les pages de cette Référence lient chaque code qu’elles citent à son entrée.
+        </p>
+        <ul>
+                <li><Xref page="reference/diagnostics/index">Index des diagnostics</Xref></li>
+                <li><Xref page="reference/diagnostics/reading">Lire un diagnostic</Xref></li>
+                <li><Xref page="reference/diagnostics/lexical">FLET10xx-11xx : caractères, chaînes et syntaxe</Xref></li>
+                <li><Xref page="reference/diagnostics/names-types">FLET12xx : noms et types</Xref></li>
+                <li><Xref page="reference/diagnostics/modules">FLET13xx : modules, imports et autres langages</Xref></li>
+                <li><Xref page="reference/diagnostics/shaders">FLET1380-1389 : shaders DEW</Xref></li>
+                <li><Xref page="reference/diagnostics/declarations">FLET14xx : fonctions, classes et membres</Xref></li>
+                <li><Xref page="reference/diagnostics/project">FLET15xx : le manifeste du projet</Xref></li>
+                <li><Xref page="reference/diagnostics/control">FLET16xx, 135x et 137x : possibilités du langage, copies, chaînes et contrats</Xref></li>
+                <li><Xref page="reference/diagnostics/classes">FLET17xx : paquets et extensions du langage</Xref></li>
+                <li><Xref page="reference/diagnostics/generics">FLET18xx : fichiers stricts, C et autres langages</Xref></li>
+                <li><Xref page="reference/diagnostics/markup">FLET19xx : analyse du projet, workers et balisage</Xref></li>
+                <li><Xref page="reference/diagnostics/runtime">FLET20xx-33xx : appels, objets, collections et bibliothèque standard</Xref></li>
+                <li><Xref page="reference/diagnostics/platforms">FLET40xx-42xx : erreurs du programme, plateformes et capacités</Xref></li>
+                <li><Xref page="reference/diagnostics/packages">FLET50xx et FLET90xx : les limites, et les fautes de Froglet</Xref></li>
+                <li><Xref page="reference/diagnostics/native">FLETC : programmes natifs, bibliothèques pour C et Java</Xref></li>
+                <li><Xref page="reference/diagnostics/web">FLETJS : construction pour le web</Xref></li>
+                <li><Xref page="reference/diagnostics/engines">FLETVM, FLETJ, FLETJVM, FLETLLVM : les autres machines</Xref></li>
+                <li><Xref page="reference/diagnostics/moss">LF : feuilles de style MOSS</Xref></li>
+                <li><Xref page="reference/diagnostics/flint">FLINT : les règles qu’un projet active</Xref></li>
+                <li><Xref page="reference/diagnostics/workbench">FLW : l’atelier de langages</Xref></li>
+                <li><Xref page="reference/diagnostics/docs">FD : la documentation d’un paquet</Xref></li>
+        </ul>
+    </Page>;
+}

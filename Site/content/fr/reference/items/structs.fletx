@@ -1,0 +1,91 @@
+// from: c9471d89
+// covers: language.grammar.struct-decl types.structs
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Warning, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/classes"]}>
+        <p>
+            Un <Term id="struct">struct</Term> se déclare comme une classe et se comporte comme un nombre : chaque
+            variable, paramètre, champ et case de collection contient sa propre copie. Les structs ont des champs, des
+            constructeurs, des méthodes et des membres statiques, implémentent des interfaces et se comparent par leurs
+            champs. Une introduction se trouve dans <Xref page="book/07-structs">Les structs et les types de
+            valeur</Xref>.
+        </p>
+        <Code text={"structDecl = \"struct\" IDENT [ \":\" typeRef { \",\" typeRef } ] \"{\" { classMember SEP } \"}\" ;"}/>
+        <p>
+            Les membres sont ceux d’une classe (<Xref page="reference/items/classes">Classes</Xref>), avec les mêmes
+            règles pour les champs, les
+            constructeurs, <code>this</code>, <code>private</code>, <code>readonly</code>, <code>const</code> et les membres
+            statiques. Une méthode peut changer le struct sur lequel on l’appelle.
+        </p>
+        <Example id="reference/items/structs/declare"/>
+
+        <h2>Les copies</h2>
+        <p>
+            Une valeur de struct est copiée à une déclaration, une affectation, un argument qui n’est pas <code>ref</code>,
+            un retour, dans un champ d’un objet et dans un élément rangé dans une collection. Un changement fait par une
+            copie ne se voit jamais par une autre.
+        </p>
+        <Example id="reference/items/structs/copies"/>
+        <ul>
+            <li>Un paramètre <code>ref</code> ou un alias <code>ref</code> atteint l’original à la place : c’est ainsi
+                qu’une fonction change un struct qu’on lui donne
+                (<Xref page="reference/memory/safety">Sûreté des références</Xref>).</li>
+            <li>Un élément lu et changé sur place, <code>row[0].value = 5</code> ou <code>row[0].move(…)</code>, change
+                l’élément dans la collection.</li>
+        </ul>
+        <Example id="reference/items/structs/ref"/>
+        <Example id="reference/items/structs/collections"/>
+        <Warning>
+            <code>const</code> empêche d’affecter une variable, mais le compilateur laisse affecter les champs d’un
+            struct détenu par une constante. N’y comptez pas : la spécification dit qu’une constante ne peut pas
+            changer.
+        </Warning>
+        <Example id="reference/items/structs/const-binding"/>
+
+        <h2>La valeur par défaut</h2>
+        <p>
+            Un struct a une valeur par défaut quand on peut le construire sans arguments. C’est ce que
+            donne <code>Type()</code> : chaque champ à sa propre valeur par défaut, ou ce que règle
+            un <code>init()</code> sans paramètres. Une variable de type struct déclarée sans valeur de départ la
+            contient. Un struct dont tous les constructeurs prennent des arguments n’en a pas (<Diag code="FLET1234"/>),
+            et un champ dont le type est un struct ne commence jamais avec une valeur par défaut : un constructeur
+            l’affecte (<Diag code="FLET1433"/>).
+        </p>
+        <Example id="reference/items/structs/defaults"/>
+        <Example id="reference/items/structs/field-default"/>
+
+        <h2>L’égalité, le hachage et l’affichage</h2>
+        <p>
+            Par défaut, <code>==</code> compare deux structs de même type champ par champ, le hachage suit les champs, et
+            un struct s’affiche sous la forme <code>Name(field values)</code>. Un struct peut
+            déclarer <code>toString</code>, <code>equals</code> et <code>hashCode</code> avec les signatures et les règles
+            des classes. Sans classe de base, la règle de hiérarchie ne se pose pas.
+        </p>
+        <Example id="reference/items/structs/equality"/>
+        <Example id="reference/items/structs/hooks"/>
+
+        <h2>Des interfaces, pas d’héritage</h2>
+        <p>
+            <code>struct S : I, J</code> implémente des interfaces. Une variable ou un paramètre d’un type d’interface
+            peut contenir un struct, et contient alors le struct lui-même, pas une copie
+            (<Xref page="reference/memory/value-semantics">Valeurs et références</Xref>). Un struct ne peut hériter ni
+            d’une classe ni d’un struct, ni être abstrait (<Diag code="FLET1436"/>). Pour les surcharges, un struct ne
+            chevauche que ses interfaces.
+        </p>
+        <Example id="reference/items/structs/interfaces"/>
+        <Example id="reference/items/structs/extends"/>
+        <Example id="reference/items/structs/abstract"/>
+        <Note>
+            Le compilateur accepte une classe qui hérite d’un struct. Ses objets sont partagés comme tout objet, et la
+            spécification ne décrit pas ce cas : évitez-le.
+        </Note>
+
+        <h2>Dans une bibliothèque C</h2>
+        <p>
+            <code>frog build --lib</code> laisse un struct exporté hors de la bibliothèque, avec
+            l’avertissement <Diag code="FLETC1518"/>. Exportez une classe, ou un record de nombres.
+        </p>
+    </Page>;
+}

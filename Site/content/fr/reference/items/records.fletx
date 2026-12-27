@@ -1,0 +1,99 @@
+// from: c460c47a
+// covers: language.grammar.record-decl language.records-with types.records
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/notation"]}>
+        <p>
+            Un <Term id="record">record</Term> est une valeur faite de champs nommés, qui ne change pas. Les records se
+            comparent par leurs champs, peuvent être des clés de dictionnaire, et se copient avec des changements
+            grâce à <code>with</code>. Ils n’ont ni méthodes ni héritage : pour un état qui change, utilisez une classe ou
+            un struct. Une introduction se trouve dans <Xref page="book/06-records">Les records</Xref>.
+        </p>
+        <Code text={"recordDecl  = 'record' IDENT [ typeParameters ] \"{\" [ recordField { FIELDSEP recordField } ] \"}\" ;\nrecordField = IDENT \":\" typeRef ;\nconstruction = IDENT [ typeArguments ] \"(\" [ IDENT \":\" expression { \",\" IDENT \":\" expression } ] \")\" ;"}/>
+
+        <h2>La déclaration</h2>
+        <ul>
+            <li><code>record</code> est un mot contextuel : il ne commence une déclaration que si un nom de type
+                et <code>{"{"}</code> suivent.</li>
+            <li>Les champs sont séparés par des virgules, des points-virgules ou des sauts de ligne. Chacun a un nom et
+                un type. Un record peut n’avoir aucun champ.</li>
+            <li>Un record se déclare au premier niveau d’un module (<Diag code="FLET1270"/> ailleurs). Un nom de champ ne
+                peut apparaître qu’une fois (<Diag code="FLET1270"/>).</li>
+            <li>Le corps ne contient que des champs : ni valeurs par défaut, ni méthodes, ni constructeur,
+                ni <code>extends</code>, ni interfaces. Tout le reste est une erreur de syntaxe.</li>
+            <li>Un champ peut avoir le type du record lui-même quand il accepte null (<code>next: Node?</code>). Comme un
+                record ne peut plus changer après sa construction, les records ne forment jamais de cycles, et le
+                comptage de références les libère
+                (<Xref page="reference/memory/reference-counting">Comptage de références et cycles</Xref>).</li>
+        </ul>
+        <Example id="reference/items/records/declare"/>
+        <Example id="reference/items/records/recursive"/>
+        <Example id="reference/items/records/local"/>
+        <Example id="reference/items/records/defaults"/>
+        <Example id="reference/items/records/duplicate-field"/>
+
+        <h2>La construction</h2>
+        <p>
+            On construit un record en appelant son nom avec chaque champ donné une fois, par son nom, dans n’importe
+            quel ordre. Une valeur par position ou un champ manquant donne <Diag code="FLET1276"/>. Il n’y a pas
+            de <code>new</code>.
+        </p>
+        <Example id="reference/items/records/positional"/>
+        <Example id="reference/items/records/missing-field"/>
+
+        <h2>Les champs ne changent pas</h2>
+        <p>
+            On ne peut ni affecter un champ ni le passer par <code>ref</code> (<Diag code="FLET1274"/>), que le record
+            soit détenu par une <code>var</code> ou une <code>const</code>. <code>record with {"{ field: value, … }"}</code> rend
+            un nouveau record avec ces champs remplacés et les autres copiés. Nommer un champ que le record n’a pas
+            donne <Diag code="FLET1271"/> (<Xref page="reference/expressions/with">Expressions with</Xref>).
+            L’immutabilité s’arrête au premier niveau : un champ qui contient une liste, un dictionnaire ou un objet
+            contient le même dans toutes les copies, et celui-là peut changer.
+        </p>
+        <Example id="reference/items/records/assign-field"/>
+        <Example id="reference/items/records/with"/>
+        <Example id="reference/items/records/with-unknown"/>
+        <Example id="reference/items/records/shallow"/>
+
+        <h2>Les records génériques</h2>
+        <p>
+            Des paramètres de type après le nom font un record générique. Les arguments de type sont déduits des valeurs
+            des champs et du type attendu, ou écrits après le nom : <code>{"Pair<Float, Bool>(…)"}</code>. Un record
+            générique garde son identité nominale, et ses arguments de type sont effacés quand le programme s’exécute
+            (<Xref page="reference/types/generics">Génériques et contraintes</Xref>).
+        </p>
+        <Example id="reference/items/records/generic"/>
+
+        <h2>L’égalité, le hachage et l’affichage</h2>
+        <ul>
+            <li><code>==</code> compare deux records de même type champ par champ. Le hachage suit : des records égaux
+                sont donc la même clé dans une <code>Map</code> ou un <code>Set</code>. Les champs qui contiennent une
+                liste, un dictionnaire ou un objet se comparent par identité.</li>
+            <li>Un record s’affiche sous son nom avec les valeurs de ses champs dans l’ordre de la
+                déclaration : <code>Person(Ada, 37)</code>. L’affichage s’arrête à 16 384 caractères, 4 096 valeurs ou
+                256 niveaux d’imbrication, et écrit <code>&lt;output-limit&gt;</code> à cet endroit.</li>
+            <li>Les records sont nominaux : deux types de records avec les mêmes champs sont des types différents
+                (<Diag code="FLET1215"/>). Deux records de même nom déclarés dans deux modules sont différents eux aussi.
+                Un message qui doit les distinguer en nomme un par son module, comme <code>Plain.in.lib3</code>.</li>
+        </ul>
+        <Example id="reference/items/records/equality"/>
+        <Example id="reference/items/records/nominal"/>
+
+        <h2>Les records d’un module à l’autre</h2>
+        <p>
+            <code>export record</code> permet d’importer un record. Son identité reste liée au module qui le déclare, même
+            dans les modules qui ne l’importent jamais par son nom. Un <code>match</code> peut filtrer les records par
+            leurs champs (<Xref page="reference/patterns">Motifs</Xref>).
+        </p>
+        <Example id="reference/items/records/modules"/>
+
+        <h2>Avec le C</h2>
+        <p>
+            Un record de champs scalaires va vers le C et en revient par valeur, comme un struct C : comme argument ou
+            résultat d’une fonction extern, et dans une bibliothèque faite
+            par <code>frog build --lib</code> (<Xref page="ffi/types">Correspondance des types</Xref>).
+        </p>
+    </Page>;
+}

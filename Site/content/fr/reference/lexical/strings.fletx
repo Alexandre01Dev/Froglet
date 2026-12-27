@@ -1,0 +1,91 @@
+// from: ecd67478
+// covers: lang.literals.interpolation lang.literals.strings language.grammar.string-literals language.string-interpolation
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/lexical/literals"]}>
+        <p>
+            Une chaîne littérale est un texte entre guillemets droits. Elle peut contenir des échappements et
+            des <Term id="interpolation">interpolations</Term>, des expressions dont les valeurs sont écrites dans le
+            texte quand il est construit. Sa valeur est un <code>String</code>, qui ne change pas
+            (<Xref page="reference/types/text">String et Char</Xref>).
+        </p>
+        <Code text={"STRING        = '\"' { character | escape | interpolation } '\"' ;\ncharacter     = (* any character but '\"', '\\' and a line break; '$' only when no '{' follows *) ;\nescape        = \"\\n\" | \"\\r\" | \"\\t\" | '\\\"' | \"\\\\\" | \"\\$\" ;\ninterpolation = \"\${\" expression \"}\" ;"}/>
+
+        <h2>Les échappements</h2>
+        <table>
+            <thead><tr><th>Échappement</th><th>Caractère</th></tr></thead>
+            <tbody>
+                <tr><td><code>\n</code></td><td>saut de ligne, U+000A</td></tr>
+                <tr><td><code>\r</code></td><td>retour chariot, U+000D</td></tr>
+                <tr><td><code>\t</code></td><td>tabulation, U+0009</td></tr>
+                <tr><td><code>\"</code></td><td>guillemet droit</td></tr>
+                <tr><td><code>\\</code></td><td>barre oblique inverse</td></tr>
+                <tr><td><code>\$</code></td><td>signe dollar, pour que <code>{"\\\${"}</code> soit du texte et non une interpolation</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Toute autre suite commençant par une barre oblique inverse donne <Diag code="FLET1003"/>. Il n’y a pas
+                d’échappement <code>\u</code> ou <code>\x</code> : écrivez le caractère lui-même, puisqu’un fichier est en
+                UTF-8.</li>
+            <li>Un <code>$</code> qui n’est pas suivi de <code>{"{"}</code> est un caractère ordinaire.</li>
+            <li>Un échappement est un seul caractère de la valeur : <code>"a\tb".length</code> vaut 3.</li>
+        </ul>
+        <Example id="reference/lexical/strings/escapes"/>
+        <Example id="reference/lexical/strings/unknown-escape"/>
+
+        <h2>Une seule ligne</h2>
+        <p>
+            Une chaîne littérale se termine sur la ligne où elle commence : un saut de ligne avant le guillemet fermant
+            donne <Diag code="FLET1004"/>, et la fin du fichier aussi. Froglet n’a ni chaîne sur plusieurs lignes, ni
+            chaîne brute, ni chaîne entre apostrophes, ni littéral de caractère (un <code>'</code> donne <Diag code="FLET1001"/>).
+            Un texte plus long se construit avec <code>\n</code> et <code>+</code>, un opérateur après lequel
+            l’expression continue à la ligne suivante.
+        </p>
+        <Example id="reference/lexical/strings/line-break"/>
+        <Example id="reference/lexical/strings/long-text"/>
+        <Example id="reference/lexical/strings/single-quotes"/>
+
+        <h2>L’interpolation</h2>
+        <ul>
+            <li><code>{"\${expression}"}</code> accepte toute expression : de l’arithmétique, des appels, une
+                expression <code>if</code>, l’accès à un dictionnaire, une autre chaîne, même avec ses propres
+                interpolations. Les accolades qu’elle contient sont comptées : un littéral de dictionnaire ou le corps
+                d’une lambda ne la ferment donc pas trop tôt.</li>
+            <li>Chaque interpolation est évaluée une fois, de gauche à droite, quand le littéral est évalué.</li>
+            <li>Chaque valeur est changée en texte comme le fait <code>str</code> : <code>null</code> en <code>null</code>,
+                les nombres de la même façon dans tous les pays (<code>3.0</code> en <code>3</code>), les records et les
+                listes comme ils s’affichent, et un objet par sa méthode <code>toString()</code> quand sa classe en
+                déclare une. À la différence de <code>print</code>, l’interpolation accepte une valeur qui peut être
+                null.</li>
+            <li>L’expression et son <code>{"}"}</code> fermant doivent être sur la ligne
+                du <code>{"\${"}</code>.</li>
+            <li><code>{"\${}"}</code> sans rien à l’intérieur donne <Diag code="FLET1109"/>. Un <code>{"}"}</code> manquant
+                donne <Diag code="FLET1006"/>.</li>
+            <li>Des interpolations placées dans des interpolations s’imbriquent sur 8 niveaux au plus
+                (<Diag code="FLET1007"/>).</li>
+        </ul>
+        <Example id="reference/lexical/strings/interpolation"/>
+        <Example id="reference/lexical/strings/order"/>
+        <p>
+            Le message de <code>assert(condition, message)</code> n’est évalué que quand la condition est fausse : un
+            message avec interpolation ne coûte donc rien tant que l’assertion tient.
+        </p>
+        <Example id="reference/lexical/strings/empty-interpolation"/>
+        <Example id="reference/lexical/strings/unclosed-interpolation"/>
+
+        <h2>La longueur et les nombres</h2>
+        <ul>
+            <li><code>length</code> et les index comptent les unités de code UTF-16 : un caractère hors du plan
+                multilingue de base, comme un emoji, compte pour 2.</li>
+            <li>Un nombre très grand ou très petit s’écrit avec un exposant, <code>1E+20</code>, de la même façon dans un
+                programme natif et dans une page.</li>
+        </ul>
+        <p>
+            Les opérations et les membres des chaînes sont dans <Xref page="reference/types/text">String et Char</Xref> et
+            la bibliothèque standard. Une introduction est dans <Xref page="book/03-values">Les chaînes et le
+            texte</Xref>.
+        </p>
+    </Page>;
+}

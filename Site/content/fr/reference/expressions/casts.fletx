@@ -1,0 +1,151 @@
+// from: c32e6b8f
+// covers: lang.casts.as lang.casts.c-style-refused lang.narrowing.smart-casts lang.operators.is language.casts
+// covers: language.smart-casts
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/expressions/operators", "reference/types/overview"]}>
+        <p>
+            <code>is</code> teste le type qu’a une valeur pendant l’exécution. <code>as</code> et <code>as?</code> donnent
+            à une valeur un type statique après ce test. Un test rétrécit aussi le type de la variable qu’il teste.
+            Aucun d’eux ne convertit une valeur : les conversions sont des appels
+            comme <code>Int(x)</code> (<Xref page="reference/types/conversions">Les conversions</Xref>). Une visite guidée se trouve
+            dans <Xref page="notes/casts">Conversions de type</Xref>.
+        </p>
+        <Code text={"isTest = expression \"is\" typeRef [ IDENT ] ;        (* the level of < *)\ncast   = expression \"as\" [ \"?\" ] { NL } typeRef ;  (* above *, below prefix operators *)"}/>
+
+        <h2>as et as?</h2>
+        <ul>
+            <li><code>value as T</code> vaut <code>value</code> quand c’est un <code>T</code> pendant l’exécution. Sinon
+                le programme s’arrête avec <Diag code="FLET2012"/>, dont le message nomme les deux types. Son type
+                statique est <code>T</code>.</li>
+            <li><code>value as? T</code> vaut <code>value</code> ou <code>null</code>, de
+                type <code>T?</code>. <code>(x as? Enemy)?.damage ?? 0</code> lit un membre quand le test réussit.</li>
+            <li><code>value as T?</code> laisse passer <code>null</code> et teste toute autre
+                valeur. <code>as? T?</code> vaut <code>as? T</code>.</li>
+            <li>Ils servent surtout à lire des valeurs dont le type n’est pas connu à la compilation : les éléments
+                d’un document décodé, un dictionnaire sans types, un <code>Any</code>.</li>
+        </ul>
+        <Example id="reference/expressions/casts/as"/>
+        <Example id="reference/expressions/casts/as-fails"/>
+
+        <h2>La priorité</h2>
+        <p>
+            Un cast lie plus fort que tous les opérateurs binaires, et moins fort que les opérateurs préfixes, les
+            lectures de membres, les appels, les index et le <code>?</code> postfixe : <code>a + b as Int</code> porte
+            sur <code>b</code>, <code>-x as Int</code> porte
+            sur <code>-x</code>, et <code>(thing as? Enemy)?.damage</code> a besoin de ses parenthèses. On peut aller à
+            la ligne après <code>as</code> ou <code>as?</code>. Un <code>&lt;</code> après le type n’ouvre des arguments
+            de type que s’ils se ferment comme le ferait un type : <code>x as Int &lt; limit</code> est donc une
+            comparaison.
+        </p>
+        <Example id="reference/expressions/casts/precedence"/>
+
+        <h2>Ce que le compilateur vérifie</h2>
+        <p>Chaque cast tombe dans un cas, selon le type statique <code>S</code> de la valeur et la cible <code>T</code> :</p>
+        <table>
+            <thead><tr><th>Cas</th><th>Quand</th><th>Résultat</th></tr></thead>
+            <tbody>
+                <tr><td>dynamique</td><td>une valeur de <code>S</code> peut être un <code>T</code> ou non : depuis <code>Any</code>, une valeur sans type, un paramètre de type, d’une classe de base vers une sous-classe, une interface, de <code>Number</code> vers un type de nombre, de <code>T?</code> vers <code>T</code></td><td>testé pendant l’exécution</td></tr>
+                <tr><td>inutile</td><td>tout <code>S</code> est un <code>T</code> : une montée vers une classe de base, un cast vers <code>Any</code>, vers le type déjà connu</td><td>l’avertissement <Diag code="FLET1471"/>, et aucune instruction n’est produite</td></tr>
+                <tr><td>conversion de nombre</td><td><code>S</code> et <code>T</code> sont deux types de nombre différents</td><td><Diag code="FLET1472"/> : écrivez <code>Int(x)</code> ou <code>Float(x)</code></td></tr>
+                <tr><td>impossible</td><td>aucun <code>S</code> n’est un <code>T</code> : des classes sans lien, deux records, un String et un nombre, un newtype et son type sous-jacent</td><td><Diag code="FLET1470"/></td></tr>
+                <tr><td>impossible à tester</td><td><code>T</code> est un paramètre de type, un newtype ou une instance d’un record ou d’un enum génériques</td><td><Diag code="FLET1279"/>, pour <code>is</code> aussi</td></tr>
+            </tbody>
+        </table>
+        <Example id="reference/expressions/casts/checker"/>
+        <Example id="reference/expressions/casts/untestable"/>
+        <Warning>
+            Les arguments de type des collections intégrées ne sont ni testés ni
+            refusés : <code>{"v is List<String>"}</code> teste seulement que <code>v</code> est une liste, et vaut true
+            pour <code>[1, 2]</code>. Testez les éléments.
+        </Warning>
+        <Example id="reference/expressions/casts/list-type-argument"/>
+        <p>
+            Un cast donne à un argument son type statique, qui choisit une surcharge quand le programme
+            compile : <code>describe(value as String)</code> appelle la surcharge de <code>String</code>, et le cast
+            échoue quand même sur une valeur d’un autre type
+            (<Xref page="reference/items/functions">Les fonctions</Xref>).
+        </p>
+        <Example id="reference/expressions/casts/overload-choice"/>
+
+        <h2>Les nombres</h2>
+        <p>
+            Un Int est aussi un Float pendant l’exécution : <code>3 is Float</code> vaut true,
+            et <code>three as Float</code> laisse l’Int tel quel. <code>2.5 is Int</code> vaut false.
+        </p>
+        <Example id="reference/expressions/casts/numbers"/>
+
+        <h2>Pas de cast à la manière du C</h2>
+        <p>
+            <code>(Enemy) thing</code> et <code>(Int) x</code> ne sont pas du Froglet. Un type entre parenthèses suivi
+            sur la même ligne d’un nom, d’un littéral, de <code>this</code> ou
+            de <code>super</code> donne <Diag code="FLET1113"/>, dont le message dit quoi écrire : <code>thing as Enemy</code>,
+            un test <code>if (thing is Enemy enemy)</code>, ou
+            pour un nombre <code>Int(x)</code> ou <code>Float(x)</code>. <code>(a) - b</code>, <code>(f)(3)</code>, <code>(e).damage</code> et <code>(x)</code> restent
+            des expressions.
+        </p>
+        <Example id="reference/expressions/casts/c-style"/>
+
+        <h2>is</h2>
+        <ul>
+            <li><code>value is T</code> vaut true quand la valeur est un <code>T</code> au moment où la ligne
+                s’exécute : une classe (ou une sous-classe), une interface, un record, un enum, un type intégré
+                comme <code>String</code>, <code>Int</code> ou <code>List</code>. <code>null is T</code> vaut false.</li>
+            <li><code>value is T name</code> déclare en plus <code>name</code>, de type <code>T</code>, là où le test est
+                vrai.</li>
+            <li><code>is</code> a la priorité de <code>&lt;</code>. Son type est vérifié comme celui d’un
+                cast : <Diag code="FLET1470"/> et <Diag code="FLET1279"/> s’appliquent.</li>
+            <li>Dans un <code>match</code>, le test de type s’écrit avec le motif de type
+                (<Xref page="reference/patterns">Motifs</Xref>).</li>
+        </ul>
+        <Example id="reference/expressions/casts/is"/>
+
+        <h2>Le rétrécissement de type</h2>
+        <p>
+            Là où un test est forcément vrai, la variable testée a le type le plus précis, sans cast. C’est ce qu’on
+            appelle le rétrécissement de type (« narrowing », ou « smart cast »).
+        </p>
+        <ul>
+            <li><strong>Où.</strong> <code>x is T</code> et <code>x != null</code> rétrécissent <code>x</code> dans la
+                première branche d’un <code>if</code>, instruction ou expression, dans le corps d’un <code>while</code>,
+                et à droite de <code>&amp;&amp;</code>. <code>!(x is T)</code> et <code>x == null</code> le rétrécissent
+                dans la branche <code>else</code> et à droite de <code>||</code>. Plusieurs tests s’appliquent dans
+                l’ordre.</li>
+            <li><strong>Après une branche qui sort.</strong> Quand tous les chemins d’une branche finissent
+                par <code>return</code>, <code>throw</code>, <code>break</code> ou <code>continue</code>, le reste du bloc
+                a le rétrécissement de l’autre branche : <code>if (x == null) {"{ return }"}</code>. Comptent aussi les
+                blocs imbriqués, un <code>if</code> dont les deux branches sortent, un <code>match</code> avec <code>_</code> dont
+                tous les bras sortent, un <code>try</code> dont le corps et les catch sortent, et le corps
+                d’un <code>using</code>. Un <code>match</code> dont tous les bras sortent sauf un motif de type rétrécit
+                son sujet à ce type après lui.</li>
+            <li><strong>Quoi.</strong> Les variables locales, les paramètres, et les
+                champs <code>readonly</code> ou <code>const</code> de <code>this</code>. Jamais un
+                champ <code>var</code>, un élément, le résultat d’un appel, un paramètre <code>ref</code>, une variable
+                passée par <code>ref</code>, ni une variable à laquelle une fermeture donne une valeur : liez un nom
+                avec <code>is T name</code> à la place.</li>
+            <li><strong>Jusqu’à quand.</strong> Toute affectation à la variable, et toute déclaration qui la masque,
+                mettent fin au rétrécissement. Il n’entre dans une boucle que si le corps ne donne jamais de valeur à la
+                variable. Il entre aussi dans une lambda, et frog ne vérifie pas que rien ne change la variable
+                ensuite : <Xref page="reference/spec-differences">la lambda peut s’arrêter pendant
+                l’exécution</Xref>. <code>await</code> ne met fin à rien.</li>
+            <li><strong>Seulement plus précis.</strong> Un <code>Boss</code> testé <code>is Enemy</code> reste
+                un <code>Boss</code>. Une classe testée contre une interface qu’elle n’implémente pas garde son
+                type.</li>
+            <li>Le rétrécissement ne produit aucune instruction. Quand un membre manque parce qu’un test n’a rien
+                rétréci, l’erreur (<Diag code="FLET1403"/> pour un champ) dit pourquoi, et le survol du serveur de
+                langage montre le type rétréci.</li>
+        </ul>
+        <Example id="reference/expressions/casts/narrowing"/>
+        <Example id="reference/expressions/casts/narrowing-ends"/>
+        <Example id="reference/expressions/casts/narrowing-field"/>
+        <Example id="reference/expressions/casts/narrowing-bind"/>
+        <Note>
+            Une variable de premier niveau n’est rétrécie que par <code>x != null</code> seul, dans la branche ou le
+            corps de boucle qu’il ouvre. Elle n’est rétrécie ni par <code>is</code>, ni à droite
+            de <code>&amp;&amp;</code>, ni dans un <code>else</code>, ni après une branche qui sort. Liez un nom
+            avec <code>is T name</code>, ou copiez la variable dans une variable locale.
+        </Note>
+    </Page>;
+}

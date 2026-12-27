@@ -1,0 +1,178 @@
+// from: 0351b4a7
+// covers: lang.functions.declarations lang.functions.disjoint-overloads lang.functions.local-functions
+// covers: language.disjoint-overloads language.grammar.function-decl
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Warning, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/notation"]}>
+        <p>
+            Une déclaration de fonction nomme un bloc de code avec des paramètres et un type de résultat facultatif. Les
+            fonctions déclarées au premier niveau d’un fichier sont connues dans tout le fichier. Les fonctions déclarées
+            à l’intérieur d’une autre fonction sont des fermetures locales. Les méthodes suivent les mêmes règles dans
+            une classe ou un struct (<Xref page="reference/items/classes">Classes</Xref>). Une introduction se trouve
+            dans <Xref page="book/04-functions">Les fonctions</Xref>.
+        </p>
+        <Code text={"functionDecl   = [ 'async' ] \"fun\" IDENT [ typeParameters ] \"(\" [ parameters ] \")\" [ \":\" typeRef ] block ;\ntypeParameters = \"<\" IDENT { \",\" IDENT } \">\" ;\nparameters     = parameter { \",\" parameter } ;\nparameter      = [ \"ref\" | \"readonly\" | 'clone' ] IDENT [ \":\" typeRef ] [ \"=\" constant ] ;\nconstant       = literal | \"null\" | \"[\" constants \"]\" | \"{\" entries \"}\" ;   (* of literals only *)"}/>
+
+        <h2>La déclaration et la portée</h2>
+        <ul>
+            <li>Une fonction déclarée au premier niveau d’un fichier peut être appelée partout dans ce fichier, avant ou
+                après sa déclaration. Elle peut s’appeler elle-même, et deux fonctions peuvent s’appeler l’une
+                l’autre.</li>
+            <li>Le corps est un bloc. Une fonction nommée n’a pas de corps après une flèche : cette forme est celle des
+                lambdas (<Xref page="reference/expressions/lambdas">Lambdas et fermetures</Xref>).</li>
+            <li>Une fonction est privée à son fichier, sauf si elle est
+                déclarée <code>export fun</code> (voyez <Xref page="reference/items/visibility">Visibilité et export</Xref>).</li>
+            <li>Deux déclarations de même nom et de mêmes types de paramètres donnent <Diag code="FLET1207"/>. Avec des
+                types différents, ce sont des surcharges (voir plus bas).</li>
+        </ul>
+        <Example id="reference/items/functions/declare"/>
+        <Example id="reference/items/functions/no-expression-body"/>
+
+        <h2>Les paramètres</h2>
+        <ul>
+            <li>Un paramètre avec un type est vérifié à chaque appel quand le programme compile. Un paramètre sans type
+                accepte toute valeur, et ce que le corps en fait est vérifié quand la ligne s’exécute.</li>
+            <li>Deux paramètres de même nom donnent <Diag code="FLET1209"/>. La liste des paramètres tient sur une
+                seule ligne.</li>
+            <li>Une valeur par défaut rend un paramètre facultatif. Ce doit être une constante : un
+                littéral, <code>null</code>, ou une liste ou un dictionnaire de littéraux (<Diag code="FLET1295"/>).
+                Chaque paramètre placé après un paramètre qui en a une doit en avoir une aussi
+                (<Diag code="FLET1296"/>).</li>
+            <li>Un paramètre <code>ref</code> reçoit une variable, pas une valeur : l’appel écrit <code>ref</code> devant
+                l’argument, et les affectations de la fonction changent la variable de l’appelant. Il ne peut pas avoir
+                de valeur par défaut (<Diag code="FLET1298"/>), et un appel qui
+                omet <code>ref</code> donne <Diag code="FLET1233"/>. Ce qu’un ref peut désigner, et où il ne doit pas
+                s’échapper, est dans <Xref page="reference/memory/safety">Sûreté des références</Xref>.</li>
+            <li>À la place de <code>ref</code>, <code>clone</code> donne à la fonction sa propre copie,
+                et <code>readonly</code> une vue qu’elle ne peut pas changer
+                (<Xref page="reference/memory/copies">Copies et vues en lecture seule</Xref>).</li>
+        </ul>
+        <Example id="reference/items/functions/parameters"/>
+        <Example id="reference/items/functions/untyped-runtime"/>
+        <Example id="reference/items/functions/default-constant"/>
+        <Example id="reference/items/functions/default-order"/>
+        <Example id="reference/items/functions/ref-parameter"/>
+        <Example id="reference/items/functions/ref-missing"/>
+
+        <h2>Les arguments</h2>
+        <ul>
+            <li>Les arguments sont associés aux paramètres par position, puis par nom : <code>name: value</code>. Les
+                arguments nommés peuvent venir dans n’importe quel ordre, mais un argument par position ne peut pas
+                suivre un argument nommé (<Diag code="FLET1292"/>).</li>
+            <li>Un nom inconnu donne <Diag code="FLET1290"/>, un paramètre donné deux
+                fois <Diag code="FLET1291"/>, un paramètre obligatoire oublié <Diag code="FLET1293"/>, et trop
+                d’arguments <Diag code="FLET1205"/>.</li>
+            <li>Les noms et les valeurs par défaut appartiennent à la déclaration : un appel par une valeur de fonction
+                ne prend que des arguments par position, tous (<Diag code="FLET1294"/>).</li>
+        </ul>
+        <p>
+            Toutes les règles des appels, dont l’ordre d’évaluation, sont
+            dans <Xref page="reference/expressions/calls">Appels, arguments nommés et par défaut</Xref>.
+        </p>
+        <Example id="reference/items/functions/named-errors"/>
+        <Example id="reference/items/functions/positional-after-named"/>
+
+        <h2>Le résultat</h2>
+        <ul>
+            <li><code>return value</code> termine la fonction avec cette valeur. <code>return</code> seul, ou l’arrivée à
+                la fin du corps, la termine avec <code>null</code>.</li>
+            <li>Sans type de résultat, le type est pris dans les valeurs rendues, <code>null</code> mis de côté. Avec un
+                type de résultat, chaque expression rendue est vérifiée contre lui (<Diag code="FLET1217"/>). Une
+                fonction <code>Void</code> ne rend pas de valeur.</li>
+        </ul>
+        <Example id="reference/items/functions/return-void"/>
+        <Warning>
+            Le compilateur ne vérifie pas que tous les chemins d’une fonction qui a un type de résultat rendent une
+            valeur. Un chemin qui arrive à la fin donne <code>null</code>, et quand le type n’accepte pas null, le
+            programme s’arrête à cet endroit (<Diag code="FLET2006"/>).
+        </Warning>
+        <Example id="reference/items/functions/missing-return"/>
+
+        <h2>Les fonctions génériques</h2>
+        <p>
+            Des paramètres de type après le nom font une fonction générique. Les arguments de type sont déduits des
+            arguments et du type attendu, ou écrits : <code>{"first<Float>([1.5])"}</code>. Les paramètres de type n’ont
+            pas de contraintes et sont effacés quand le programme s’exécute. Une fonction générique ne peut pas être
+            surchargée (<Diag code="FLET1445"/>). Les règles sont
+            dans <Xref page="reference/types/generics">Génériques et contraintes</Xref>.
+        </p>
+        <Example id="reference/items/functions/generic"/>
+
+        <h2>Les fonctions async</h2>
+        <p>
+            <code>async fun</code> déclare une fonction qui s’exécute jusqu’à son premier <code>await</code> et rend tout
+            de suite un <code>Future</code>. Une fonction qui contient un <code>await</code> est async même sans le mot.
+            Un future que rien n’attend, ne détache ou ne garde donne l’avertissement <Diag code="FLET1961"/>.
+            Voyez <Xref page="reference/concurrency/async">Fonctions async et futures</Xref>.
+        </p>
+        <Example id="reference/items/functions/async"/>
+
+        <h2>Les surcharges</h2>
+        <p>
+            Plusieurs fonctions peuvent partager un nom, comme <Term id="overload">surcharges</Term>, quand aucun appel
+            ne peut convenir à deux d’entre elles : leurs listes de paramètres sont disjointes. Il en va de même des
+            méthodes, des méthodes statiques, des constructeurs sans nom et des constructeurs nommés d’une même classe.
+            Les valeurs par défaut et les arguments nommés comptent : deux déclarations se chevauchent quand un même
+            appel, quel que soit le choix des arguments facultatifs, pourrait se lier aux deux
+            (<Diag code="FLET1442"/>, qui nomme les deux).
+        </p>
+        <table>
+            <thead><tr><th>Se chevauchent (pas de surcharge possible)</th><th>Disjoints (surcharge possible)</th></tr></thead>
+            <tbody>
+                <tr><td><code>Any</code> ou un paramètre sans type, avec tous les types</td><td><code>String</code>, <code>Bool</code> et les nombres, entre eux</td></tr>
+                <tr><td>tous les types numériques entre eux, <code>Duration</code> et <code>Angle</code> compris</td><td>deux records différents, deux enums différents</td></tr>
+                <tr><td><code>T</code> avec <code>T?</code>, et deux types qui acceptent null</td><td>deux sortes de collections (une List et une Map)</td></tr>
+                <tr><td>une classe avec ses classes de base, ses sous-classes et toute interface</td><td>deux classes sans lien d’héritage</td></tr>
+                <tr><td>un struct avec ses interfaces, deux interfaces</td><td>un struct avec un autre struct ou une classe</td></tr>
+                <tr><td>deux instances d’un même type générique, deux types de fonction, deux Future</td><td></td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Un appel écarte les surcharges auxquelles il ne peut pas se lier. S’il n’en reste aucune, c’est <Diag code="FLET1441"/>,
+                qui donne les signatures. Quand il en reste plusieurs seulement parce qu’un argument est dynamique, le
+                choix se fait quand la ligne s’exécute, selon le type de la valeur.</li>
+            <li>Une fonction générique ne peut pas être surchargée (<Diag code="FLET1445"/>), ni les
+                méthodes <code>toString</code>, <code>equals</code>, <code>hashCode</code> et <code>dispose</code> (<Diag code="FLET1444"/>).</li>
+            <li>Une référence à un nom surchargé sans appel a besoin d’un type de fonction attendu pour en choisir une,
+                comme une variable ou un paramètre typés (<Diag code="FLET1443"/>).</li>
+            <li>Une méthode qui a les types de paramètres d’une méthode héritée la redéfinit au lieu de la surcharger
+                (<Xref page="reference/items/classes">Classes</Xref>).</li>
+            <li>Des déclarations extern peuvent surcharger un même nom Froglet sur des symboles C différents
+                (<Xref page="reference/items/extern">Blocs extern</Xref>).</li>
+        </ul>
+        <Example id="reference/items/functions/overloads"/>
+        <Example id="reference/items/functions/overload-overlap"/>
+        <Example id="reference/items/functions/overload-value"/>
+        <p>
+            Dans une bibliothèque C, <code>frog build --lib</code> nomme chaque surcharge d’après les types de ses
+            paramètres (<code>geo_area_circle</code>). Voyez <Xref page="book/20-generics-and-interfaces">Les surcharges
+            et les constructeurs nommés</Xref> pour une visite guidée.
+        </p>
+
+        <h2>Les fonctions locales</h2>
+        <ul>
+            <li>Une fonction déclarée dans le corps d’une fonction est une fermeture : elle voit et change les variables
+                qui l’entourent, par référence.</li>
+            <li>Elle est visible après sa déclaration et dans son propre corps : elle peut donc s’appeler
+                elle-même.</li>
+            <li>On ne peut pas l’appeler avant sa déclaration : deux fonctions locales ne peuvent donc pas s’appeler
+                l’une l’autre (<Diag code="FLET1204"/>).</li>
+            <li>Son nom est une variable locale qui contient une valeur de fonction : sauf si on lui donne un type de
+                fonction, le compilateur ne vérifie pas les arguments d’un appel, et l’appel est vérifié comme tout appel
+                par une valeur (<Xref page="reference/expressions/calls">Appels</Xref>).</li>
+        </ul>
+        <Example id="reference/items/functions/local"/>
+        <Example id="reference/items/functions/local-forward"/>
+
+        <h2>Les fonctions comme valeurs</h2>
+        <p>
+            Le nom d’une fonction sans appel est une valeur d’un type de fonction, comme <code>fun(Int): Int</code>, que
+            l’on peut garder, passer et rendre (<Xref page="reference/types/functions">Types de fonctions</Xref>). Un
+            appel qui passe par elle ne prend que des arguments par position.
+        </p>
+        <Example id="reference/items/functions/values"/>
+        <Example id="reference/items/functions/named-on-value"/>
+    </Page>;
+}

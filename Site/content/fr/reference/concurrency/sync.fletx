@@ -1,0 +1,69 @@
+// from: 3e39aa61
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/concurrency/async"]}>
+        <p>
+            Froglet n’a ni mutex, ni verrou, ni variable de condition, ni opération atomique. Les tâches d’un même
+            runtime partagent un thread et ne passent la main qu’à un <code>await</code>. Les runtimes des autres
+            threads ne partagent rien que l’on puisse changer. Il reste à coordonner l’ordre, et cela se fait avec des
+            futures : un sémaphore pour limiter le nombre de tâches présentes dans une section, un canal pour faire
+            passer des valeurs. Les types sont dans <Xref page="std/sync">std.sync</Xref> pour un seul thread et
+            dans <Xref page="std/workers">std.workers</Xref> entre threads.
+        </p>
+
+        <h2>Où les tâches s’entrelacent</h2>
+        <ul>
+            <li>Une tâche s’exécute sans interruption d’un <code>await</code> au suivant. Un code sans <code>await</code>,
+                une fonction entière ou un <code>+=</code>, ne s’entrelace jamais avec une autre tâche du même
+                runtime.</li>
+            <li>À un <code>await</code> (et au début d’une fonction donnée à <code>then</code>), toute autre tâche
+                prête peut s’exécuter. Une valeur lue avant un <code>await</code> peut ne plus être à jour après.</li>
+            <li>Les tâches des autres threads ne touchent jamais les valeurs de ce runtime, et ne peuvent donc pas
+                s’entrelacer avec lui.</li>
+        </ul>
+        <Example id="reference/concurrency/sync/between-awaits"/>
+
+        <h2>Semaphore</h2>
+        <ul>
+            <li><code>Semaphore(n)</code> détient <code>n</code> permis. <code>acquire()</code> est
+                un <code>{"Future<Permit>"}</code> : terminé tout de suite tant qu’un permis est libre, sinon quand un
+                détenteur en rend un.</li>
+            <li>Ceux qui attendent sont servis dans l’ordre d’arrivée : un permis rendu va à celui qui attend depuis
+                le plus longtemps, et aucune tâche arrivée après ne peut le prendre avant.</li>
+            <li>Un <code>Permit</code> est <code>Disposable</code>. Tenu par <code>using</code>, il est rendu quelle
+                que soit la façon de sortir du bloc, y compris par un <code>await</code>, un <code>return</code> ou une
+                erreur. Le rendre deux fois le rend une fois.</li>
+            <li><code>Semaphore(1)</code> assure l’exclusion mutuelle d’une section qui contient un await.</li>
+            <li>Une tâche annulée pendant qu’elle attend quitte la file : aucun permis et aucune valeur ne lui sont
+                donnés (<Xref page="reference/concurrency/async">les fonctions async et les futures</Xref>).</li>
+        </ul>
+        <Example id="reference/concurrency/sync/semaphore-section"/>
+        <Example id="reference/concurrency/sync/fifo"/>
+
+        <h2>Channel</h2>
+        <ul>
+            <li>Un <code>Channel</code> fait passer des valeurs dans l’ordre d’envoi. <code>send</code> remet la valeur
+                directement à un receveur qui attend. Dans un canal borné, <code>send</code> attend tant que le canal
+                est plein, ce qui ramène un producteur au rythme de son consommateur.</li>
+            <li><code>close()</code> met fin à l’attente des receveurs, fait échouer avec <code>ChannelClosed</code> les
+                expéditeurs qui attendent, et laisse lire les valeurs encore en réserve. <code>for await</code> lit
+                jusqu’à ce que le canal soit fermé et vide.</li>
+            <li>Un Channel transporte des <code>Any</code> tant que les classes ne peuvent pas prendre de paramètres de
+                type. Un <code>{"WorkerChannel<T>"}</code> offre les mêmes opérations entre workers, avec des formes
+                bloquantes pour le code qui n’a pas d’ordonnanceur.</li>
+        </ul>
+
+        <h2>Attendre pour toujours</h2>
+        <p>
+            Dans un même runtime, rien ne détecte une tâche qui attend une valeur que personne n’enverra. Quand la
+            file est vide et qu’il ne reste aucune minuterie, le point d’entrée se termine et l’exécution finit, la
+            tâche en attente avec elle, et le code de sortie est 0. Entre workers, une famille de runtimes qui
+            attendent tous alors que rien n’est en route échoue
+            avec <Diag code="FLET2042"/> (<Xref page="reference/concurrency/workers">Workers</Xref>).
+        </p>
+        <Example id="reference/concurrency/sync/never-sent"/>
+    </Page>;
+}

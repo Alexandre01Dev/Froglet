@@ -1,0 +1,100 @@
+// from: ac118506
+// covers: types.interfaces
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Warning, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/classes"]}>
+        <p>
+            Une <Term id="interface">interface</Term> nomme un ensemble de signatures de méthodes. Une classe ou un
+            struct qui la cite après <code>:</code> doit fournir chacune d’elles, et ses valeurs peuvent alors être
+            détenues, passées et testées à travers le type de l’interface. Une introduction se trouve
+            dans <Xref page="book/20-generics-and-interfaces">Les interfaces</Xref>.
+        </p>
+        <Code text={"interfaceDecl   = \"interface\" IDENT [ \":\" typeRef { \",\" typeRef } ] \"{\" { interfaceMethod SEP } \"}\" ;\ninterfaceMethod = \"fun\" IDENT \"(\" [ parameters ] \")\" [ \":\" typeRef ] ;"}/>
+
+        <h2>La déclaration</h2>
+        <ul>
+            <li>Le corps ne contient que des signatures de méthodes, une par ligne ou séparées par <code>;</code>. Un
+                champ donne <Diag code="FLET1106"/>, une méthode avec un corps <Diag code="FLET1416"/>, une méthode
+                statique <Diag code="FLET1437"/>.</li>
+            <li>Une interface n’a pas de paramètres de type : <code>{"interface Box<T>"}</code> est une erreur de
+                syntaxe.</li>
+            <li>On ne peut pas créer d’objet d’une interface (<Diag code="FLET1427"/>).</li>
+            <li>Une interface peut déclarer <code>toString(): String</code>, pour que chaque implémentation en ait une.
+                Elle ne peut pas déclarer <code>equals</code> ni <code>hashCode</code> (<Diag code="FLET1440"/>) : ces
+                méthodes appartiennent aux classes et aux structs concrets, selon les règles
+                de <Xref page="reference/items/classes">Classes</Xref>.</li>
+        </ul>
+        <Example id="reference/items/interfaces/declare"/>
+        <Example id="reference/items/interfaces/field"/>
+        <Example id="reference/items/interfaces/body"/>
+        <Example id="reference/items/interfaces/static"/>
+        <Example id="reference/items/interfaces/generic"/>
+        <Example id="reference/items/interfaces/instantiate"/>
+        <Example id="reference/items/interfaces/value-hooks"/>
+        <Example id="reference/items/interfaces/to-string"/>
+
+        <h2>L’implémentation</h2>
+        <ul>
+            <li><code>class C : I, J</code>, <code>class C extends B : I</code> et <code>struct S : I</code> implémentent
+                des interfaces. On peut en citer autant que l’on veut.</li>
+            <li>Une classe concrète ou un struct doit avoir toutes les méthodes de toutes les interfaces qu’il cite, les
+                siennes ou héritées, sinon c’est <Diag code="FLET1426"/>. Une classe abstraite peut en laisser à ses
+                sous-classes.</li>
+            <li>La méthode doit avoir la signature de l’interface : les mêmes types de paramètres et le même type de
+                résultat (<Diag code="FLET1425"/>). <code>override</code> peut être omis.</li>
+            <li>Un struct donné à une variable ou à un paramètre d’un type d’interface n’est pas copié : une méthode
+                appelée à travers elle change l’original
+                (<Xref page="reference/memory/value-semantics">Valeurs et références</Xref>).</li>
+        </ul>
+        <Example id="reference/items/interfaces/missing-method"/>
+        <Example id="reference/items/interfaces/signature"/>
+
+        <h2>L’héritage entre interfaces</h2>
+        <p>
+            Une interface peut citer d’autres interfaces après <code>:</code>. Elle a alors aussi leurs méthodes, une
+            valeur de son type est aussi une valeur de chacune d’elles, et une classe qui l’implémente doit toutes les
+            fournir. Le mot-clé <code>extends</code> ne s’emploie pas entre interfaces.
+        </p>
+        <Example id="reference/items/interfaces/inherit"/>
+        <Example id="reference/items/interfaces/inherit-missing"/>
+
+        <h2>Les types d’interface</h2>
+        <ul>
+            <li>Un type d’interface est un type comme les autres : celui d’une variable, d’un paramètre, d’un champ, d’un
+                résultat, d’un élément de collection. On n’atteint à travers lui que les méthodes de l’interface.</li>
+            <li>Un appel à travers lui exécute la méthode de la classe ou du struct de la valeur.</li>
+            <li><code>value is I</code> teste si la classe ou le struct d’une valeur implémente <code>I</code>,
+                directement, par sa classe de base ou par une autre interface. <code>value is I name</code> lie en plus la
+                valeur comme un <code>I</code> dans la branche qui suit
+                (<Xref page="reference/expressions/casts">Conversions et is</Xref>).</li>
+            <li>Pour les surcharges, une interface chevauche toute classe et toute autre interface, et un struct ne
+                chevauche que ses propres interfaces
+                (<Diag code="FLET1442"/>, <Xref page="reference/items/functions">Fonctions</Xref>).</li>
+        </ul>
+        <Example id="reference/items/interfaces/test"/>
+        <Warning>
+            Sans nom lié, <code>is</code> rétrécit une valeur locale de type <code>Any</code>, mais pas une valeur typée
+            par une autre interface : après <code>n is Sized</code>, un <code>Named n</code> n’atteint toujours que les
+            méthodes de <code>Named</code> (<Diag code="FLET1403"/>). Liez un nom. Une variable de premier niveau n’est
+            pas rétrécie par <code>is</code> non plus.
+        </Warning>
+        <Example id="reference/items/interfaces/sideways"/>
+
+        <h2>Les interfaces intégrées</h2>
+        <p>
+            <code>Disposable</code> déclare <code>dispose()</code>. Une instruction <code>using</code> prend une valeur de
+            ce type et appelle <code>dispose</code> quelle que soit la façon de sortir de son bloc
+            (<Xref page="reference/statements/using">using</Xref>).
+        </p>
+        <Example id="reference/items/interfaces/disposable"/>
+
+        <h2>Dans une bibliothèque C</h2>
+        <p>
+            Dans une bibliothèque faite par <code>frog build --lib</code>, une interface exportée est un type de poignée,
+            et une poignée d’une classe qui l’implémente est acceptée là où elle est attendue
+            (<Xref page="ffi/c-abi">L’ABI C d’une bibliothèque Froglet</Xref>).
+        </p>
+    </Page>;
+}

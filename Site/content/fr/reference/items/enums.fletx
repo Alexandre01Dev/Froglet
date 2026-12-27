@@ -1,0 +1,101 @@
+// from: 2a16c5d7
+// covers: language.enum-imports language.grammar.enum-decl language.match-enums types.enums
+// covers: language.match-and-enums-delivered language.enums.short-variant
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/notation"]}>
+        <p>
+            Un enum est un ensemble fermé de variantes. Une variante est un nom seul, ou un nom avec des valeurs données
+            par position, son contenu. Une valeur d’enum est une variante avec son contenu. Elle ne change pas, se
+            compare par valeur, et se démonte avec <code>match</code>. Une introduction se trouve
+            dans <Xref page="book/09-enums-and-match">Les enums</Xref>.
+        </p>
+        <Code text={"enumDecl    = \"enum\" IDENT [ typeParameters ] \"{\" enumVariant { FIELDSEP enumVariant } \"}\" ;\nenumVariant = IDENT [ \"(\" [ typeRef { \",\" typeRef } ] \")\" ] ;\nvariantExpr = IDENT \".\" IDENT [ \"(\" [ expression { \",\" expression } ] \")\" ]\n            | \".\" IDENT ;                       (* a variant without payload *)"}/>
+
+        <h2>La déclaration</h2>
+        <ul>
+            <li>Les variantes sont séparées par des virgules, des points-virgules ou des sauts de ligne. Un enum déclare
+                au moins une variante, et un nom de variante n’apparaît qu’une fois (<Diag code="FLET1252"/> dans les
+                deux cas).</li>
+            <li>Un contenu est une liste de types, par position. Les valeurs du contenu n’ont pas de
+                noms : <code>Circle(radius: Float)</code> est une erreur de syntaxe. Pour des parties nommées, portez un
+                record : <code>Circle(Disc)</code>.</li>
+            <li>Les noms des variantes appartiennent à leur enum : deux enums peuvent avoir chacun
+                un <code>Red</code>.</li>
+            <li>Un enum n’a ni champs, ni méthodes, ni constructeurs, ni héritage.</li>
+        </ul>
+        <Example id="reference/items/enums/declare"/>
+        <Example id="reference/items/enums/empty"/>
+        <Example id="reference/items/enums/duplicate-variant"/>
+        <Example id="reference/items/enums/named-payload"/>
+        <Warning>
+            Un enum se déclare au premier niveau d’un module. Le compilateur en accepte un déclaré dans une fonction,
+            mais ne le retrouve plus ensuite : chaque usage donne <Diag code="FLET1202"/>.
+        </Warning>
+        <Example id="reference/items/enums/local"/>
+
+        <h2>Les valeurs</h2>
+        <ul>
+            <li><code>Enum.Variant</code> est une variante sans contenu. <code>Enum.Variant(a, b)</code> en construit une
+                avec son contenu, chaque valeur étant vérifiée contre son type (<Diag code="FLET1215"/>,
+                ou <Diag code="FLET2005"/> pour une valeur dont le type n’est connu que pendant l’exécution). Une
+                variante sans contenu est une seule valeur partagée.</li>
+            <li>Là où l’on attend un type enum, une variante sans contenu peut s’écrire sans le nom de
+                l’enum : <code>.Variant</code>. Cela vaut dans une déclaration typée, une affectation, un argument,
+                un <code>return</code> avec un type de résultat, la construction d’un record ou <code>with</code>, et les
+                bras d’un <code>match</code>. Partout ailleurs, et avec un contenu, cette forme
+                donne <Diag code="FLET1253"/> : une comparaison, un élément d’une liste et une
+                expression <code>if</code> ont besoin du nom de l’enum, <code>Light.Red</code>.</li>
+            <li>Une variante que l’enum n’a pas, écrite avec le nom de l’enum, est signalée par <Diag code="FLET1202"/> sur
+                le nom de l’enum et <Diag code="FLET1213"/> sur la variante.</li>
+        </ul>
+        <Example id="reference/items/enums/contextual"/>
+        <Example id="reference/items/enums/payload-type"/>
+        <Example id="reference/items/enums/contextual-unknown"/>
+        <Example id="reference/items/enums/unknown-variant"/>
+
+        <h2>L’égalité, le hachage et l’affichage</h2>
+        <p>
+            <code>==</code> vaut true quand les deux côtés ont le même type enum, la même variante et des contenus
+            égaux. Les valeurs de deux enums différents ne sont jamais égales. Le hachage suit : les valeurs d’enum
+            peuvent donc être les clés d’une <code>Map</code> ou d’un <code>Set</code>. Une valeur s’affiche sous le nom
+            de sa variante, avec son contenu entre parenthèses : <code>Ready(3)</code>, jamais sous le nom de l’enum.
+        </p>
+
+        <h2>Les enums génériques</h2>
+        <p>
+            Des paramètres de type après le nom font un enum générique. Ses arguments de type viennent du contenu ou du
+            type attendu, et sont effacés quand le programme s’exécute
+            (<Xref page="reference/types/generics">Génériques et contraintes</Xref>).
+        </p>
+        <Example id="reference/items/enums/generic"/>
+
+        <h2>Le match</h2>
+        <p>
+            Un <code>match</code> sur un enum donne des variantes comme motifs, lie les valeurs du contenu par position,
+            et peut y imbriquer des motifs. Il doit couvrir toutes les variantes, ou avoir un
+            bras <code>_</code> (<Diag code="FLET1254"/>, qui nomme celles qui manquent). Une variante filtrée deux fois,
+            ou placée après un bras qui la couvre déjà, donne <Diag code="FLET1255"/>. Les règles complètes sont
+            dans <Xref page="reference/statements/match">match</Xref> et <Xref page="reference/patterns">Motifs</Xref>.
+        </p>
+        <Example id="reference/items/enums/match"/>
+        <Example id="reference/items/enums/not-exhaustive"/>
+        <p>
+            <code>Result</code> est un enum générique intégré de la même sorte, construit
+            avec <code>Ok(value)</code> et <code>Err(error)</code> seuls
+            (<Xref page="reference/types/optional-result">Optional et Result</Xref>).
+        </p>
+
+        <h2>Les enums d’un module à l’autre</h2>
+        <p>
+            <code>export enum</code> permet d’importer un enum, simple, avec contenu ou générique. Un module qui
+            l’importe le nomme comme il l’a importé (<code>{"import m.{Direction}"}</code> ou <code>import m.*</code>), ou
+            à travers un alias (<code>include m as c</code>, puis <code>c.Direction.West</code>). L’identité d’un enum
+            reste liée à son module. Deux enums différents de même nom visibles dans un module
+            donnent <Diag code="FLET1310"/>.
+        </p>
+        <Example id="reference/items/enums/modules"/>
+    </Page>;
+}

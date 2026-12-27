@@ -1,0 +1,154 @@
+// from: ae7858b2
+// covers: ffi.extern-block ffi.extern-blocks ffi.extern-fun lang.extern-c-abi ffi.count
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/functions"]}>
+        <p>
+            Une déclaration <code>extern</code> donne un nom et une signature Froglet à une fonction exportée par une
+            bibliothèque native à travers l’ABI C : une bibliothèque C, ou une bibliothèque en Rust, Zig, Go ou C++ qui
+            exporte des symboles C. Un bloc déclare plusieurs fonctions d’une bibliothèque, ses types de poignées et ses
+            constantes. Cette page donne les règles des déclarations. La façon dont les valeurs passent est
+            dans <Xref page="ffi/types">Correspondance des types</Xref>, et une visite guidée
+            dans <Xref page="ffi/extern-blocks">Les blocs extern</Xref>.
+        </p>
+        <Code text={"externDecl      = [ \"export\" ] 'extern' STRING ( externFun | \"{\" { externMember SEP } \"}\" ) ;\nexternFun       = \"fun\" IDENT \"(\" [ parameters ] \")\" [ \":\" typeRef ] [ 'as' STRING ] [ 'free' STRING ] ;\nexternMember    = [ \"export\" ] ( externFun\n                             | 'handle' IDENT 'close' IDENT\n                             | \"const\" IDENT \":\" typeRef \"=\" constantLiteral ) ;\nconstantLiteral = [ \"-\" ] ( INT | FLOAT ) | STRING | \"true\" | \"false\" ;"}/>
+
+        <h2>Les fonctions extern</h2>
+        <ul>
+            <li><code>extern</code> est un mot contextuel : il ne commence une déclaration que devant une chaîne
+                littérale, le nom de la bibliothèque. Ce nom est résolu quand le programme s’exécute
+                (<Xref page="ffi/native-libraries">Lier des bibliothèques natives</Xref>).</li>
+            <li>Un extern n’a pas de corps, et se déclare au premier niveau d’un module (<Diag code="FLET1854"/> dans les
+                deux cas).</li>
+            <li>Chaque paramètre a un type qui a une représentation en C. Un paramètre sans type est <code>Any</code>, qui
+                n’en a pas (<Diag code="FLET1852"/>). Un type de résultat omis est <code>Void</code>.</li>
+            <li><code>as "symbol"</code> lie la fonction à un symbole C d’un autre nom. Le symbole est un identificateur
+                C : des lettres, des chiffres et <code>_</code> (<Diag code="FLET1853"/>).</li>
+            <li><code>free "release"</code> après un résultat <code>String</code> ou <code>String?</code> nomme la
+                fonction de la bibliothèque qui libère la mémoire rendue, appelée une fois, après la copie de la chaîne.
+                Tout autre résultat donne <Diag code="FLET1857"/>.</li>
+            <li>Un extern est une fonction Froglet : arguments nommés, valeurs par défaut constantes, vérification du
+                nombre et des types à la compilation et pendant l’exécution, emploi comme valeur de fonction. Les
+                surcharges sont permises sur des symboles C différents, selon les règles
+                de <Xref page="reference/items/functions">Fonctions</Xref>.</li>
+            <li>Deux externs ne peuvent lier un même symbole qu’avec la même signature C
+                (<Diag code="FLET1856"/>).</li>
+        </ul>
+        <Example id="reference/items/extern/declare"/>
+        <Example id="reference/items/extern/overloads"/>
+        <Example id="reference/items/extern/body"/>
+        <Example id="reference/items/extern/in-function"/>
+        <Example id="reference/items/extern/untyped"/>
+        <Example id="reference/items/extern/no-c-type"/>
+        <Example id="reference/items/extern/symbol-name"/>
+        <Example id="reference/items/extern/free-clause"/>
+        <Example id="reference/items/extern/one-symbol"/>
+
+        <h2>Les types</h2>
+        <p>
+            Les paramètres et les résultats acceptent <code>Bool</code>, les types entiers et à virgule flottante à leur
+            largeur exacte, <code>CLong</code> et <code>CULong</code>, le texte sous la
+            forme <code>String</code> et <code>String?</code> (UTF-8 terminé par
+            NUL), <code>Pointer</code> et <code>Pointer?</code>, un record de champs scalaires (un struct C passé par
+            valeur), les poignées du bloc, une <code>List</code> d’un type scalaire comme paramètre (un pointeur et un
+            nombre d’éléments), et des paramètres <code>ref</code> pour les valeurs de sortie. Tout le reste, un
+            dictionnaire, un objet, une liste de chaînes, un record avec un champ String entre autres,
+            donne <Diag code="FLET1852"/>. Un <code>ref</code> vers un String ou un record
+            donne <Diag code="FLET1855"/>. Le tableau complet est
+            dans <Xref page="ffi/types">Correspondance des types</Xref>.
+        </p>
+        <Example id="reference/items/extern/ref-string"/>
+        <p>
+            Un paramètre <code>List</code> devient toujours deux arguments C, le pointeur vers son premier élément puis
+            son nombre d’éléments : ne le déclarez ainsi que pour une fonction C qui prend les deux, dans cet ordre. Le
+            nombre est un <code>size_t</code>, ou le type entier écrit après le mot <code>count</code>, comme
+            dans <code>{"samples: List<Float32> count UInt32"}</code>. Pour une fonction C qui ne prend que le pointeur,
+            déclarez le paramètre <code>ref</code> et passez <code>ref list</code> : le pointeur est passé sans nombre, et
+            ce que le C écrit à travers lui se voit ensuite dans la liste.
+        </p>
+        <Example id="reference/items/extern/list-ref"/>
+
+        <h2>Les blocs</h2>
+        <ul>
+            <li><code>extern "lib" {"{ … }"}</code> déclare les membres d’une bibliothèque, séparés par des sauts de ligne
+                ou des <code>;</code>. Un <code>fun</code> y est l’extern d’une ligne de cette bibliothèque. Déclarer la
+                même fonction des deux façons donne <Diag code="FLET1207"/>.</li>
+            <li><code>export extern "lib" {"{ … }"}</code> exporte tous les membres. <code>export</code> devant un membre
+                exporte celui-là.</li>
+            <li><code>handle</code>, <code>close</code> et <code>const</code> ne sont des mots-clés de membre qu’à
+                l’intérieur d’un bloc. Autre chose qu’un membre à cet endroit donne <Diag code="FLET1103"/>. Un bloc
+                placé dans une fonction donne <Diag code="FLET1854"/>.</li>
+        </ul>
+        <Example id="reference/items/extern/block"/>
+
+        <h3>Les constantes</h3>
+        <p>
+            <code>const NAME: Type = literal</code> nomme une valeur que la bibliothèque définit. Son type
+            est <code>Bool</code>, un type de nombre, <code>String</code> ou <code>Pointer</code>. Sa valeur est un
+            littéral de ce type dans ses limites, un nombre négatif compris. Elle est écrite à chaque usage et n’est
+            jamais une variable : lui affecter une valeur donne <Diag code="FLET1206"/>, et une variable locale de même
+            nom la masque. Une expression, une valeur hors limites, un autre type et deux constantes de même nom
+            donnent <Diag code="FLET1861"/>. Une constante <code>Pointer</code> est un entier non nul qui nomme une
+            adresse sentinelle. <code>null</code> représente <code>NULL</code>.
+        </p>
+        <Example id="reference/items/extern/const-literal"/>
+        <Example id="reference/items/extern/const-assign"/>
+
+        <h3>Les poignées</h3>
+        <p>
+            <code>handle File close fclose</code> déclare <code>File</code>, une classe <code>Disposable</code> qui détient
+            un pointeur de la bibliothèque. Les externs du bloc le prennent et le rendent à la place
+            d’un <code>Pointer</code>. Un résultat est un nouveau propriétaire, <code>dispose()</code> appelle une fois la
+            fonction de libération, et passer à la bibliothèque une poignée qui ne détient aucun pointeur
+            donne <Diag code="FLET3107"/>. Des poignées de deux noms ou de deux bibliothèques sont des types différents.
+            Une poignée d’une autre bibliothèque, <code>ref h: H?</code>, une poignée dans un argument de type, un
+            résultat poignée avec <code>free</code>, deux poignées de même nom et une poignée qui porte le nom d’un type
+            intégré donnent <Diag code="FLET1860"/>. Un record avec un champ poignée donne <Diag code="FLET1852"/>. Les
+            règles complètes sont dans <Xref page="ffi/handles">Handles</Xref> et <Xref page="ffi/ownership">La
+            propriété de part et d’autre</Xref>.
+        </p>
+        <Example id="reference/items/extern/handle"/>
+
+        <h2>La permission</h2>
+        <p>
+            Le code natif s’exécute hors des garanties de Froglet : un projet doit donc le permettre. Un projet
+            gouverné par <code>project.pad</code> donne chaque bibliothèque sur une ligne <code>native</code>, sinon
+            l’extern donne <Diag code="FLET1851"/>. Un paquet de bibliothèque déclare en plus la
+            permission <code>ffi</code>, que le projet accorde
+            (<Xref page="ffi/native-libraries">Lier des bibliothèques natives</Xref>).
+        </p>
+        <Example id="reference/items/extern/not-listed"/>
+
+        <h2>Quand le programme s’exécute</h2>
+        <p>
+            La bibliothèque est chargée et le symbole résolu au premier appel : un extern jamais appelé ne coûte donc
+            rien là où sa bibliothèque est absente. Un échec est une erreur pendant l’exécution, et l’appel suivant
+            essaie de nouveau. Les bibliothèques ne sont jamais déchargées.
+        </p>
+        <table>
+            <thead><tr><th>Code</th><th>Sens</th></tr></thead>
+            <tbody>
+                <tr><td><Diag code="FLET3102"/></td><td>la bibliothèque n’a pas pu être chargée, et le message donne tous les fichiers essayés</td></tr>
+                <tr><td><Diag code="FLET3103"/></td><td>la bibliothèque n’exporte pas le symbole</td></tr>
+                <tr><td><Diag code="FLET3105"/></td><td>la bibliothèque a rendu <code>NULL</code> là où un String, un Pointer ou une poignée était promis</td></tr>
+                <tr><td><Diag code="FLET3107"/></td><td>une poignée qui ne détient aucun pointeur a été passée à la bibliothèque</td></tr>
+            </tbody>
+        </table>
+        <Example id="reference/items/extern/missing-symbol"/>
+        <Warning>
+            Une déclaration dont la signature ne correspond pas à celle de la bibliothèque, ou un mauvais pointeur à
+            l’intérieur de la bibliothèque, ne sont pas rattrapés : ils peuvent faire tomber le processus. Vérifiez
+            chaque signature dans l’en-tête de la bibliothèque.
+        </Warning>
+
+        <h2>Dans une page web</h2>
+        <p>
+            Une page n’a pas de bibliothèque native à appeler. <code>frog build --target web</code> refuse un
+            programme <code>.flet</code> qui déclare un extern (<Diag code="CCMEL04"/>), et <code>frog build --bytecode</code> aussi.
+            Un écran, dans un fichier <code>.fletx</code>, est construit pour le web, et s’arrête à l’appel
+            (<Diag code="FLET3301"/>).
+        </p>
+    </Page>;
+}

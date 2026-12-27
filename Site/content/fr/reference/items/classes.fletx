@@ -1,0 +1,197 @@
+// from: 267a2d4f
+// covers: lang.constructors.named lang.constructors.super language.classes.fields-constructors
+// covers: language.classes.value-methods language.grammar.class-decl language.named-constructors
+// covers: language.objects-delivered language.static-members language.studio.classes-interfaces-abstract
+// covers: language.studio.readonly-private-const language.value-hooks types.classes
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Warning, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/functions", "reference/items/variables"]}>
+        <p>
+            Une <Term id="class">classe</Term> décrit des objets : des valeurs qui ont une identité et des champs que
+            l’on peut changer. Les variables, les arguments et les collections partagent un objet au lieu de le copier.
+            Une classe a des champs, des constructeurs, des méthodes et des membres statiques, hérite d’une classe au plus
+            et implémente autant d’interfaces que l’on veut. Une introduction se trouve
+            dans <Xref page="book/08-classes">Les classes, les constructeurs et les méthodes</Xref>.
+        </p>
+        <Code text={"classDecl       = [ \"abstract\" ] \"class\" IDENT [ \"extends\" typeRef ] [ \":\" typeRef { \",\" typeRef } ]\n                  \"{\" { classMember SEP } \"}\" ;\nclassMember     = fieldDecl | constructorDecl | methodDecl | annotation ;\nfieldDecl       = { \"private\" | \"readonly\" | \"static\" } variableDecl\n                | { \"private\" | \"static\" } \"readonly\" IDENT \":\" typeRef [ \"=\" expression ] ;\nconstructorDecl = \"init\" [ IDENT ] \"(\" [ parameters ] \")\" block ;\nmethodDecl      = [ \"static\" | \"override\" ] functionDecl\n                | \"abstract\" \"fun\" IDENT \"(\" [ parameters ] \")\" [ \":\" typeRef ] ;"}/>
+        <p>
+            Une classe se déclare au premier niveau d’un module. Elle ne prend pas encore de paramètres de type : une
+            classe générique est une erreur de syntaxe, et un record générique, ou une classe par type d’élément, en
+            tient lieu.
+        </p>
+        <Example id="reference/items/classes/declare"/>
+        <Example id="reference/items/classes/generic-class"/>
+
+        <h2>Les objets et leur identité</h2>
+        <ul>
+            <li>On fait un objet en appelant la classe comme une fonction, <code>Counter("door")</code>, ou un
+                constructeur nommé, <code>Point.origin()</code>. Il n’y a pas de <code>new</code>.</li>
+            <li>Affecter, passer ou garder un objet le partage. <code>==</code> demande si deux références désignent le
+                même objet, et chaque objet a une empreinte d’identité stable, sauf si la classe déclare les méthodes
+                d’égalité décrites plus bas.</li>
+            <li>Les objets sont libérés par comptage de références
+                (<Xref page="reference/memory/reference-counting">Comptage de références et cycles</Xref>). Les types de
+                valeur sont les structs (<Xref page="reference/items/structs">Structs</Xref>) et les records.</li>
+        </ul>
+        <Example id="reference/items/classes/identity"/>
+
+        <h2>Les champs</h2>
+        <table>
+            <thead><tr><th>Déclaré</th><th>Qui l’écrit</th></tr></thead>
+            <tbody>
+                <tr><td><code>var name: Type</code>, <code>Type name</code></td><td>tout code</td></tr>
+                <tr><td><code>readonly name: Type</code></td><td>les constructeurs et les méthodes de la classe elle-même (<Diag code="FLET1412"/> ailleurs)</td></tr>
+                <tr><td><code>const name: Type = literal</code></td><td>personne : sa déclaration donne sa valeur (<Diag code="FLET1404"/>)</td></tr>
+                <tr><td><code>private var name: Type</code></td><td>lu et écrit seulement dans la classe (<Diag code="FLET1411"/> ailleurs)</td></tr>
+                <tr><td><code>static var</code>, <code>static const</code></td><td>une valeur par classe (voir plus bas)</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>La valeur de départ d’un champ doit être un littéral ou une collection vide (<Diag code="FLET1405"/>).
+                Tout ce qui se calcule s’affecte dans un constructeur.</li>
+            <li>Un champ sans valeur de départ commence à la valeur par défaut de son type quand ce type est un nombre,
+                un Bool, un type qui accepte null ou une collection. Tout autre champ, un String, un struct ou un objet
+                entre autres, doit recevoir une valeur de chaque constructeur sur tous les chemins
+                (<Diag code="FLET1433"/>), à travers <code>try</code>, <code>catch</code>, <code>finally</code> et les
+                retours anticipés. À la différence d’une variable, un champ d’un type struct ou classe n’a pas de valeur
+                par défaut.</li>
+            <li>Dans la classe, on atteint toujours un champ ou une méthode par <code>this.</code>. Un nom nu est une
+                variable locale, un paramètre ou une variable globale
+                (<Diag code="FLET1202"/>, <Diag code="FLET1204"/>).</li>
+            <li><code>private</code> ne s’applique qu’aux champs. Il n’y a ni <code>protected</code> ni <code>public</code> :
+                les membres sont publics, sauf les champs privés.</li>
+        </ul>
+        <Example id="reference/items/classes/field-default"/>
+        <Example id="reference/items/classes/uninitialized"/>
+        <Example id="reference/items/classes/missing-this"/>
+        <Example id="reference/items/classes/readonly-outside"/>
+        <Example id="reference/items/classes/private-outside"/>
+        <Example id="reference/items/classes/const-field"/>
+        <Example id="reference/items/classes/private-method"/>
+
+        <h2>Les constructeurs</h2>
+        <ul>
+            <li><code>init(...)</code> est le constructeur sans nom. Une classe peut en avoir plusieurs quand les types de
+                leurs paramètres sont disjoints, comme des surcharges
+                (<Xref page="reference/items/functions">Fonctions</Xref>). Deux avec les mêmes types
+                donnent <Diag code="FLET1402"/>.</li>
+            <li><code>init name(...)</code> déclare un constructeur nommé, appelé <code>Type.name(...)</code>. Une classe
+                peut en avoir autant qu’elle veut. Chacun est un constructeur à part entière : il affecte les champs
+                obligatoires, peut écrire les champs readonly, accepte des valeurs par défaut et des arguments
+                nommés.</li>
+            <li>Les constructeurs nommés, les méthodes statiques et les champs statiques partagent un même espace de noms
+                par classe, et les membres d’instance ne peuvent pas non plus les reprendre
+                (<Diag code="FLET1402"/>).</li>
+            <li>Un constructeur rend le nouvel objet : <code>return</code> seul le termine plus
+                tôt, et <code>return value</code> donne <Diag code="FLET1408"/>.</li>
+            <li>Une classe sans aucun constructeur a un <code>init()</code> implicite. Déclarer un constructeur avec des
+                paramètres l’enlève : une telle classe n’a donc pas de valeur par défaut.</li>
+            <li><code>Type.name</code> sans appel est une valeur de fonction de type <code>fun(...): Type</code>.</li>
+        </ul>
+        <Example id="reference/items/classes/named-constructors"/>
+        <Example id="reference/items/classes/constructor-clash"/>
+        <Example id="reference/items/classes/constructor-value"/>
+
+        <h2>L’héritage</h2>
+        <ul>
+            <li><code>class B extends A</code> fait de <code>B</code> une sous-classe d’une seule classe <code>A</code>,
+                dont elle hérite les champs et les méthodes. Un struct ne peut hériter de rien
+                (<Xref page="reference/items/structs">Structs</Xref>).</li>
+            <li>Les constructeurs ne sont pas hérités : une sous-classe déclare les siens (<Diag code="FLET1205"/> pour
+                un appel que seule la classe de base accepte).</li>
+            <li>La première instruction d’un constructeur peut être <code>super(...)</code>, qui exécute sur cet objet le
+                constructeur sans nom de la classe de base, ou <code>super.name(...)</code>, un constructeur nommé.
+                Ailleurs, dans une classe sans classe de base, ou en nommant un constructeur qui n’existe pas, elle
+                donne <Diag code="FLET1446"/>. Sans elle, aucun constructeur de base ne s’exécute. Les valeurs de départ
+                des champs de la base s’appliquent quand même.</li>
+            <li>Une méthode qui a le nom et les types de paramètres d’une méthode héritée la redéfinit : les appels faits
+                par le type de base atteignent la redéfinition. Son type de résultat doit concorder
+                (<Diag code="FLET1425"/>). <code>override</code> est facultatif, mais vérifié : sur une méthode qui ne
+                redéfinit rien, il donne <Diag code="FLET1430"/>.</li>
+            <li><code>super.method(...)</code> appelle directement la version de la classe de base.</li>
+            <li><code>is</code> et <code>as</code> testent et convertissent le long de la hiérarchie
+                (<Xref page="reference/expressions/casts">Conversions et is</Xref>).</li>
+        </ul>
+        <Example id="reference/items/classes/inheritance"/>
+        <Example id="reference/items/classes/not-inherited"/>
+        <Example id="reference/items/classes/super-late"/>
+        <Example id="reference/items/classes/override-nothing"/>
+        <Example id="reference/items/classes/override-signature"/>
+
+        <h2>Les classes abstraites</h2>
+        <ul>
+            <li>On ne peut pas créer d’objet d’une <code>abstract class</code> (<Diag code="FLET1428"/>). Elle peut avoir
+                des champs, des constructeurs et des méthodes avec un corps, comme toute classe.</li>
+            <li><code>abstract fun</code> déclare une méthode sans corps. Seule une classe abstraite peut en
+                avoir (<Diag code="FLET1418"/>).</li>
+            <li>Une classe qui n’est pas abstraite doit définir toutes les méthodes abstraites qu’elle hérite, avec les
+                mêmes paramètres (<Diag code="FLET1426"/>). Une classe abstraite peut en laisser à ses propres
+                sous-classes, y compris celles de ses interfaces.</li>
+        </ul>
+        <Example id="reference/items/classes/abstract"/>
+        <Example id="reference/items/classes/abstract-instance"/>
+        <Example id="reference/items/classes/missing-method"/>
+        <p>
+            Quand en utiliser une, pas à pas : <Xref page="notes/abstract-classes">Les classes abstraites</Xref>.
+        </p>
+
+        <h2>Les interfaces</h2>
+        <p>
+            Les types placés après <code>:</code>, après la classe de base s’il y en a une, sont les interfaces que la
+            classe implémente : <code>class Lake extends Water : Named, Sized</code>. La vérification s’assure que chaque
+            méthode est là avec sa signature (<Diag code="FLET1426"/>).
+            Voyez <Xref page="reference/items/interfaces">Interfaces</Xref>.
+        </p>
+
+        <h2>Les méthodes d’égalité et d’affichage</h2>
+        <table>
+            <thead><tr><th>Méthode, signature exacte</th><th>Utilisée par</th></tr></thead>
+            <tbody>
+                <tr><td><code>toString(): String</code></td><td><code>print</code>, <code>str</code>, l’interpolation, l’affichage des collections</td></tr>
+                <tr><td><code>equals(other: ClassName): Bool</code></td><td><code>==</code>, <code>!=</code>, les recherches dans les listes, les clés des dictionnaires et des ensembles</td></tr>
+                <tr><td><code>hashCode(): Int</code></td><td>les compartiments des dictionnaires et des ensembles</td></tr>
+                <tr><td><code>dispose()</code></td><td><code>using</code>, par l’interface intégrée <code>Disposable</code> (<Xref page="reference/statements/using">using</Xref>)</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Une de ces méthodes avec une autre signature donne <Diag code="FLET1409"/>, et on ne peut pas la
+                surcharger (<Diag code="FLET1444"/>).</li>
+            <li><code>equals</code> et <code>hashCode</code> se déclarent ensemble (<Diag code="FLET1410"/>). Une fois
+                qu’une classe de base les déclare, aucune sous-classe ne peut les déclarer de nouveau
+                (<Diag code="FLET1439"/>) : une hiérarchie a une seule égalité.</li>
+            <li><code>toString</code> peut toujours être redéfinie, et <code>super.toString()</code> atteint celle de la
+                base.</li>
+            <li>Ces méthodes devraient toujours donner le même résultat et ne rien changer. Changer un champ
+                que <code>equals</code> ou <code>hashCode</code> lisent pendant que l’objet est une clé de dictionnaire
+                fait perdre l’entrée, comme en Java ou en C#.</li>
+        </ul>
+        <Example id="reference/items/classes/value-hooks"/>
+        <Example id="reference/items/classes/hooks-pair"/>
+        <Example id="reference/items/classes/hooks-final"/>
+
+        <h2>Les membres statiques</h2>
+        <ul>
+            <li><code>static var</code>, <code>static const</code> et <code>static fun</code> appartiennent à la classe et
+                s’atteignent par son nom, <code>Type.member</code>, même à l’intérieur de la classe. Une instance ne les
+                atteint pas (<Diag code="FLET1403"/>), et un membre statique qui n’existe pas
+                donne <Diag code="FLET1438"/>.</li>
+            <li>Une méthode statique n’a pas de <code>this</code>, n’est pas héritée, et ne peut ni être abstraite ni
+                redéfinir une autre méthode (<Diag code="FLET1437"/>).</li>
+            <li>La mémoire statique appartient à un seul thread du programme : un worker a la sienne
+                (<Xref page="reference/concurrency/workers">Workers</Xref>).</li>
+        </ul>
+        <Example id="reference/items/classes/statics"/>
+        <Example id="reference/items/classes/static-through-instance"/>
+
+        <h2>Les limites</h2>
+        <ul>
+            <li>Afficher un objet dont la classe n’a pas de <code>toString</code> arrête un programme natif
+                avec <Diag code="FLET9032"/> : écrivez une <code>toString</code> pour les classes que vous
+                affichez.</li>
+            <li>Dans une bibliothèque faite par <code>frog build --lib</code>, une classe exportée est un type de poignée
+                (<Xref page="ffi/c-abi">L’ABI C d’une bibliothèque Froglet</Xref>).</li>
+        </ul>
+    </Page>;
+}

@@ -1,0 +1,134 @@
+// from: ebe26f5c
+// covers: lang.variables.declarations language.default-initialization-rules language.grammar.variable-decls
+// covers: types.default-initialization
+include std.dom;
+import site.{Page, Example, Code, Diag, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/notation"]}>
+        <p>
+            Une déclaration de variable introduit un nom pour une valeur : <code>var</code> pour une variable à laquelle
+            on peut affecter une autre valeur, <code>const</code> pour une variable qui ne le permet pas. Le type peut
+            s’écrire après le nom, avant lui, ou être omis. Les mêmes formes déclarent les champs des classes et des
+            structs (<Xref page="reference/items/classes">Classes</Xref>). Une introduction se trouve
+            dans <Xref page="book/03-values">Les variables, les constantes et la portée</Xref>.
+        </p>
+        <Code text={"variableDecl  = nameFirstDecl | typeFirstDecl | refDecl ;\nnameFirstDecl = ( \"var\" | \"const\" ) IDENT [ \":\" typeRef ] [ \"=\" expression ] ;\ntypeFirstDecl = [ \"var\" | \"const\" ] typeRef IDENT [ \"=\" expression ] ;\nrefDecl       = \"ref\" [ \"var\" ] ( IDENT [ \":\" typeRef ] | typeRef IDENT ) \"=\" expression ;"}/>
+
+        <h2>Les formes</h2>
+        <ul>
+            <li><code>var name = value</code>, <code>var name: Type = value</code>, <code>var Type name = value</code> et <code>Type name = value</code> déclarent
+                une variable. Les trois qui ont un type vérifient de la même façon.</li>
+            <li><code>const</code> à la place de <code>var</code> déclare une constante : elle doit avoir une valeur de
+                départ (<Diag code="FLET1234"/>) et on ne peut plus lui en affecter une autre (<Diag code="FLET1206"/>).
+                Une constante qui écrit le type en premier garde <code>const</code> : <code>const Int top = 99</code>.</li>
+            <li>Un type peut être qualifié par un module (<code>models.Player p = …</code>) et générique
+                (<code>{"List<List<Int>>"}</code>).</li>
+            <li>Une déclaration a un seul nom : <code>Int width, height</code> est une erreur de syntaxe.</li>
+            <li>Une déclaration qui écrit le type en premier ne peut pas commencer par un type nommé <code>type</code>, qui
+                est un mot contextuel à cet endroit.</li>
+        </ul>
+        <Example id="reference/items/variables/forms"/>
+        <Example id="reference/items/variables/const-assign"/>
+        <Example id="reference/items/variables/const-uninitialized"/>
+        <Example id="reference/items/variables/one-name"/>
+
+        <h2>Les variables avec et sans type</h2>
+        <ul>
+            <li>Avec un type, chaque affectation est vérifiée contre lui quand le programme compile
+                (<Diag code="FLET1215"/>), et une valeur dynamique est vérifiée quand elle arrive.</li>
+            <li>Sans type, la variable peut contenir une valeur de n’importe quel type, et on peut lui en affecter une
+                d’un autre type. <code>var empty = null</code> est permis aussi.</li>
+        </ul>
+        <Example id="reference/items/variables/typed-assign"/>
+        <Example id="reference/items/variables/untyped"/>
+        <Warning>
+            Quand la valeur de départ est un String, une collection ou un objet, les opérateurs et les membres sont
+            vérifiés contre son type, même après l’affectation d’une valeur d’un autre type. Annotez la
+            variable <code>Any</code> quand elle doit changer de type.
+            Voyez <Xref page="reference/types/inference">Inférence de types</Xref> pour les autres sortes de valeurs.
+        </Warning>
+        <Example id="reference/items/variables/untyped-operators"/>
+
+        <h2>Les valeurs par défaut</h2>
+        <p>
+            Une variable peut se passer de valeur de départ quand son type a une valeur par défaut sûre :
+        </p>
+        <table>
+            <thead><tr><th>Type</th><th>Valeur par défaut</th></tr></thead>
+            <tbody>
+                <tr><td><code>Int</code> et les entiers à taille fixée, <code>Float</code>, <code>Float32</code>, <code>Duration</code>, <code>Angle</code></td><td><code>0</code>, <code>0.0</code></td></tr>
+                <tr><td><code>Length</code></td><td><code>0px</code></td></tr>
+                <tr><td><code>Bool</code></td><td><code>false</code></td></tr>
+                <tr><td>tout <code>T?</code> qui accepte null</td><td><code>null</code></td></tr>
+                <tr><td><code>List</code>, <code>Map</code>, <code>Set</code>, <code>Deque</code>, <code>PriorityQueue</code>, les collections triées, <code>SlotMap</code></td><td>une nouvelle collection vide, une par variable</td></tr>
+                <tr><td>une collection persistante</td><td>la valeur vide partagée</td></tr>
+                <tr><td>un struct ou une classe qui a un <code>init()</code> sans paramètres, ou aucun constructeur</td><td>une nouvelle valeur construite par lui</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Toute autre déclaration a besoin d’une valeur de départ (<Diag code="FLET1234"/>) :
+            une <code>const</code>, un <code>ref</code>, une variable sans type, un <code>String</code>, un record, un enum,
+            un type de fonction, et une classe ou un struct dont les seuls constructeurs prennent des arguments
+            (déclarer <code>init(id: Int)</code> enlève l’<code>init()</code> implicite). Moins de types ont une valeur par
+            défaut dans un champ : voyez <Xref page="reference/items/classes">Classes</Xref>.
+        </p>
+        <Example id="reference/items/variables/defaults"/>
+        <Example id="reference/items/variables/no-default"/>
+        <Example id="reference/items/variables/no-default-class"/>
+
+        <h2>La portée</h2>
+        <ul>
+            <li>La portée est lexicale. Une variable déclarée dans un bloc est connue depuis sa déclaration jusqu’à la
+                fin du bloc.</li>
+            <li>Un nom déclaré deux fois dans un bloc donne <Diag code="FLET1201"/>. Un bloc intérieur peut déclarer une
+                variable qui en masque une extérieure, et le corps d’une fonction peut masquer un paramètre.</li>
+            <li>Une variable déclarée au premier niveau d’un fichier est globale : les fonctions du fichier la lisent et
+                l’affectent. Les instructions de premier niveau ne peuvent pas l’utiliser avant sa déclaration
+                (<Xref page="reference/lexical/source-files">Fichiers source et encodage</Xref>).</li>
+            <li>Les fermetures capturent les variables par référence : une lambda ou une fonction locale voit les
+                affectations faites après, et rend visibles les siennes
+                (<Xref page="reference/expressions/lambdas">Lambdas et fermetures</Xref>).</li>
+        </ul>
+        <Example id="reference/items/variables/scopes"/>
+        <Example id="reference/items/variables/redeclare"/>
+        <Example id="reference/items/variables/globals"/>
+        <p>
+            La recherche d’un nom à travers les modules et les blocs est
+            dans <Xref page="reference/names/scopes">Noms et portées</Xref>.
+        </p>
+
+        <h2>Ce que const protège</h2>
+        <p>
+            <code>const</code> protège la liaison, pas la valeur. On peut toujours changer une liste constante avec ses
+            méthodes. Les champs d’un record ne changent pas, qu’il soit détenu par une <code>var</code> ou
+            une <code>const</code>. Pour en changer un, construisez une copie
+            avec <code>with</code> (<Xref page="reference/items/records">Records</Xref>).
+        </p>
+        <Example id="reference/items/variables/const-shallow"/>
+
+        <h2>Les alias ref</h2>
+        <p>
+            <code>ref name = target</code> et <code>ref var name = target</code> font un alias local d’une variable, d’un
+            champ ou d’un élément : lire l’alias lit la cible, lui affecter une valeur l’affecte à la cible. Un alias
+            n’est permis que dans une fonction ou un gestionnaire d’événement, et jamais comme constante
+            (<Diag code="FLET1228"/>). Il ne peut pas s’échapper par un retour, un champ, une collection ou une variable
+            globale. Les règles complètes sont dans <Xref page="reference/memory/safety">Sûreté des références</Xref>.
+        </p>
+        <Example id="reference/items/variables/ref-alias"/>
+        <Example id="reference/items/variables/ref-top-level"/>
+
+        <h2>Les variables exportées et les modules</h2>
+        <p>
+            Les variables ne sont pas exportées entre modules sources (<Diag code="FLET1305"/>) : seul le fichier d’entrée
+            peut écrire <code>export Player player = Player();</code>. Une constante dont la valeur est écrite en toutes
+            lettres peut l’être, depuis n’importe quel
+            module : <code>export const LIMIT: Int = 10</code> (<Xref page="reference/items/visibility">Visibilité et export</Xref>).
+        </p>
+        <p>
+            Un module importé peut déclarer ses propres variables. Elles reçoivent leur valeur avant l’exécution de
+            l’entrée, chaque module après ceux qu’il importe, et elles ne sont jamais exportées.
+            Voyez <Xref page="reference/names/modules">Modules, import et include</Xref>.
+        </p>
+    </Page>;
+}
