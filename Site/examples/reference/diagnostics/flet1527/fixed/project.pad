@@ -1,0 +1,4 @@
+project demo {
+    include std
+    commands { pond-count = main }
+}

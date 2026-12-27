@@ -1,0 +1,19 @@
+error FLINT1002: Any and untyped collections are forbidden by this profile.
+  --> main.flet:1:17
+  |
+1 | fun show(value: Any) { print(value); }
+  |                 ^^^
+
+error FLINT1002: Expression type 'Any' contains Any; this profile requires a statically known type.
+  --> main.flet:2:1
+  |
+2 | show(1);
+  | ^^^^^^^
+
+error FLINT1002: Expression type 'Any' contains Any; this profile requires a statically known type.
+  --> main.flet:1:30
+  |
+1 | fun show(value: Any) { print(value); }
+  |                              ^^^^^
+
+error: Compilation failed: 3 error(s)

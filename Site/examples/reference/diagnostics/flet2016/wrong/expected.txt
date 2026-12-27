@@ -1,0 +1,8 @@
+4
+warning: cycle collection may be needed (unsupported operation at instruction 12 (GetNativeProperty length)).
+error FLET2016: first(list = []) breaks its requires: list.length > 0
+  --> main.flet:4:28
+  |
+4 |     requires list.length > 0
+  |                            ^
+error: Runtime error

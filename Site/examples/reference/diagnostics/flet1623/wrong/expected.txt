@@ -1,0 +1,7 @@
+error FLET1623: Field 'open' of class 'Door': 'fun(): Void' has no deepClone: only classes, structs, records, List and Map values are copied.
+  --> main.flet:6:19
+  |
+6 | const copy = door.deepClone();
+  |                   ^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

@@ -1,0 +1,7 @@
+{
+  "id": "reference/diagnostics/flet1528/wrong",
+  "expectCodes": [
+    "FLET1528"
+  ],
+  "expectExit": 1
+}

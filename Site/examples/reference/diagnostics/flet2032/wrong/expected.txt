@@ -1,0 +1,8 @@
+saving
+warning: cycle collection may be needed (4 creation sites including closure in save).
+error FLET2032: A Future failed and nothing awaited it: DISK: the disk is full
+  --> main.flet:3:11
+  |
+3 |     throw Error("DISK", "the disk is full");
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error

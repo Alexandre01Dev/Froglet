@@ -1,0 +1,7 @@
+error FLET1421: Unknown base class 'Animal'.
+  --> main.flet:1:19
+  |
+1 | class Dog extends Animal { }
+  |                   ^^^^^^
+
+error: Compilation failed: 1 error(s)

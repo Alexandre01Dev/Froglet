@@ -1,0 +1,7 @@
+error FLET1527: Invalid command name: 'PondCount' must start with a lowercase letter.
+  --> project.pad:3:16
+  |
+3 |     commands { PondCount = main }
+  |                ^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

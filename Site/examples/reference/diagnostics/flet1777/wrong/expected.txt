@@ -1,0 +1,9 @@
+error FLET1777: The component 'Badge' ('badge.html') sets data-tone on .badge, which 'app.css' styles for green: 'gren' is none of them; nearest: green.
+  --> view.fletx:4:47
+  |
+4 | export fun Ready(): Node { return <Badge tone="gren"/>; }
+  |                                               ^^^^^^
+  = help: 'app.css' styles data-tone="green".
+  = write: export fun Ready(): Node { return <Badge tone="green"/>; }
+
+error: Compilation failed: 1 error(s)

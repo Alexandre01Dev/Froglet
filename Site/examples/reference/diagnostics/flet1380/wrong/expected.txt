@@ -1,0 +1,7 @@
+error FLET1380: '#ff' is not a color: write #rgb, #rgba, #rrggbb or #rrggbbaa.
+  --> red.dew:2:21
+  |
+2 |     pixel { color = #ff }
+  |                     ^^^
+
+error: Compilation failed: 1 error(s)

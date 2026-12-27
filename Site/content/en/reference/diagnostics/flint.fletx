@@ -51,17 +51,18 @@ export fun App(): Node {
         </section>
         <section id="FLINT1006">
             <h3><code>{"FLINT1006"}</code></h3>
-            <p><code>{"A Result must be handled or propagated, not discarded."}</code></p>
-            <p>{"Rule "}<code>{"must-use-result"}</code>{": a function returns a "}<code>{"Result"}</code>{", and the call ignores it. A failure would go unseen."}</p>
+            <ul><li><code>{"A Result must be handled or propagated, not discarded."}</code></li><li><code>{"The Result of this Future must be awaited, then handled or propagated, not discarded."}</code></li></ul>
+            <p>{"Rule "}<code>{"must-use-result"}</code>{": a function returns a "}<code>{"Result"}</code>{", or a "}<code>{"Future"}</code>{" of one, and the line ignores it. A failure would go unseen."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Read it with "}<code>{"match"}</code>{", or pass it on with "}<code>{"?"}</code>{": "}<code>{"const n = half(6)?;"}</code>{"."}</p>
             <Example id="reference/diagnostics/flint1006/wrong"/>
-            <p>{"See "}<Xref page="reference/library-syntax">{"Turning syntax on and off"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="reference/library-syntax">{"Turning syntax on and off"}</Xref>{", "}<Xref page="book/17-errors">{"Errors, Result and ?"}</Xref>{"."}</p>
         </section>
         <section id="FLINT1007">
             <h3><code>{"FLINT1007"}</code></h3>
             <p><code>{"`…` is a … file: this project asks that the line says so, `using interop.…` at its end."}</code></p>
             <p>{"Rule "}<code>{"explicit-interop"}</code>{": a line imports a file of another language and does not say which language it is."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Say it at the end of the line: "}<code>{"import physics.{step} using interop.c;"}</code>{"."}</p>
+            <p>{"See "}<Xref page="reference/library-syntax">{"Turning syntax on and off"}</Xref>{"."}</p>
         </section>
         <section id="FROG2201">
             <h3><code>{"FROG2201"}</code></h3>

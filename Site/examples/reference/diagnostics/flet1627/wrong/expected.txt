@@ -1,0 +1,7 @@
+error FLET1627: clone() of the read-only view 'Read<Counter>' would hand out its nested objects writable; deepClone() gives a copy you own.
+  --> main.flet:2:65
+  |
+2 | fun copyOf(readonly counter: Counter): Counter { return counter.clone(); }
+  |                                                                 ^^^^^
+
+error: Compilation failed: 1 error(s)

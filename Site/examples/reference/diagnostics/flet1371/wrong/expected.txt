@@ -1,0 +1,7 @@
+error FLET1371: A constructor cannot carry requires or ensures in this version: check the arguments in its body with assert, or put the contract on a function that builds the object.
+  --> main.flet:6:9
+  |
+6 |         requires balance >= 0
+  |         ^^^^^^^^
+
+error: Compilation failed: 1 error(s)

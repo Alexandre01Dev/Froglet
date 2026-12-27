@@ -1,0 +1,13 @@
+error FLET1101: Expected ';' or a line break between statements.
+  --> main.flet:1:36
+  |
+1 | @allow(FLET1961, reason: "a test") extern "m" {
+  |                                    ^^^^^^
+
+error FLET1114: An extern block takes no annotation: '@allow' would apply to its first member only. Write the declarations it is for as 'extern "library" fun ...', each with its own annotation, or move them to a file of the platform.
+  --> main.flet:1:1
+  |
+1 | @allow(FLET1961, reason: "a test") extern "m" {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 2 error(s)

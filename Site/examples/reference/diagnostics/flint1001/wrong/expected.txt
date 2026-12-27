@@ -1,0 +1,7 @@
+error FLINT1001: An explicit variable type is required.
+  --> main.flet:1:5
+  |
+1 | var count = 0;
+  |     ^^^^^
+
+error: Compilation failed: 1 error(s)

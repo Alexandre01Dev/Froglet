@@ -18,7 +18,7 @@ export fun App(): Node {
                 <tr id="FLET2509"><td><code>{"FLET2509"}</code></td><td><div><code>{"SlotMap has no live value for handle '…': it was removed, or never issued."}</code></div></td><td>{"Ask with "}<code>{"get"}</code>{", which gives null, or test "}<code>{"contains"}</code>{" first."}</td></tr>
                 <tr id="FLET2601"><td><code>{"FLET2601"}</code></td><td><div><code>{"Value method '….…' called itself recursively."}</code></div></td><td>{"Use the fields: "}<code>{"return \"Dog \${this.name}\";"}</code>{"."}</td></tr>
                 <tr id="FLETVM01"><td><code>{"FLETVM01"}</code></td><td><div><code>{"The opcode '…' is not supported by this virtual machine."}</code></div></td><td></td></tr>
-                <tr id="FLETVM02"><td><code>{"FLETVM02"}</code></td><td><div><code>{"Native function … is not supported by the debugger."}</code></div></td><td></td></tr>
+                <tr id="FLETVM02"><td><code>{"FLETVM02"}</code></td><td><div><code>{"Native function … is not supported by the debugger."}</code></div><div><code>{"Unknown Json member '…'."}</code></div></td><td></td></tr>
                 <tr id="FLETVM03"><td><code>{"FLETVM03"}</code></td><td><div><code>{"The field '….…' defaults to a collection this virtual machine does not support."}</code></div></td><td></td></tr>
                 <tr id="FLETVM04"><td><code>{"FLETVM04"}</code></td><td><div><code>{"Native function '…' is not available in this virtual machine."}</code></div></td><td></td></tr>
                 <tr id="FLETVM05"><td><code>{"FLETVM05"}</code></td><td><div><code>{"no page script is open (…)"}</code></div><div><code>{"the page's logic failed"}</code></div><div><code>{"the page's function failed"}</code></div></td><td></td></tr>
@@ -48,7 +48,7 @@ export fun App(): Node {
                 <tr id="FLET9012"><td><code>{"FLET9012"}</code></td><td><div><code>{"Function '…' has fewer local slots than parameters."}</code></div><div><code>{"A closure requires its captured environment."}</code></div><div><code>{"A captured local slot is invalid."}</code></div><div><code>{"Invalid closure capture metadata."}</code></div></td><td></td></tr>
                 <tr id="FLET9013"><td><code>{"FLET9013"}</code></td><td><div><code>{"Function '…' has an invalid entry point."}</code></div></td><td></td></tr>
                 <tr id="FLET9014"><td><code>{"FLET9014"}</code></td><td><div><code>{"Native member bytecode contains an invalid member name."}</code></div></td><td></td></tr>
-                <tr id="FLET9015"><td><code>{"FLET9015"}</code></td><td><div><code>{"Native member 'std.json.Json.…' received an invalid argument count."}</code></div></td><td></td></tr>
+                <tr id="FLET9015"><td><code>{"FLET9015"}</code></td><td><div><code>{"Native member 'std.http.….…' received an invalid argument count."}</code></div><div><code>{"Native member 'std.json.Json.…' received an invalid argument count."}</code></div><div><code>{"Native member '…' received an invalid argument count."}</code></div></td><td></td></tr>
                 <tr id="FLET9016"><td><code>{"FLET9016"}</code></td><td><div><code>{"CreateCollection names a kind (…) that no collection has."}</code></div></td><td></td></tr>
                 <tr id="FLET9017"><td><code>{"FLET9017"}</code></td><td><div><code>{"Method-call bytecode contains an invalid member name."}</code></div></td><td></td></tr>
                 <tr id="FLET9020"><td><code>{"FLET9020"}</code></td><td><div><code>{"Child accumulator must be a List."}</code></div></td><td>{"Report it with the program."}</td></tr>
@@ -105,7 +105,7 @@ export fun App(): Node {
                 <tr id="FLETJVM9001"><td><code>{"FLETJVM9001"}</code></td><td><div><code>{"a byte of …."}</code></div></td></tr>
                 <tr id="FLETJVM9002"><td><code>{"FLETJVM9002"}</code></td><td><div><code>{"the operand stack goes below zero at byte …."}</code></div></td></tr>
                 <tr id="FLETJVM9003"><td><code>{"FLETJVM9003"}</code></td><td><div><code>{"a branch to a label never bound."}</code></div></td></tr>
-                <tr id="FLETJVM9004"><td><code>{"FLETJVM9004"}</code></td><td><div><code>{"the bytecode takes a value from an empty stack in …"}</code></div><div><code>{"a jump leaves …"}</code></div><div><code>{"field … of class … in …"}</code></div></td></tr>
+                <tr id="FLETJVM9004"><td><code>{"FLETJVM9004"}</code></td><td><div><code>{"the bytecode takes a value from an empty stack in …"}</code></div><div><code>{"a jump leaves …"}</code></div><div><code>{"different stack depths at a join in …"}</code></div><div><code>{"field … of class … in …"}</code></div></td></tr>
             </tbody>
         </table>
         <h2>{"The tool that makes native code"}</h2>

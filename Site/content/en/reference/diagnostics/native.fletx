@@ -63,7 +63,7 @@ export fun App(): Node {
             <p><code>{"A native program has no …: it stops when it comes to this."}</code></p>
             <p>{"The program uses something that native programs do not have, a function of "}<code>{"std.dom"}</code>{" for example. This is a warning when it is built: the program runs, and stops with "}<Diag code="FLET3001"/>{" if it comes to that line."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"For a page, build with "}<code>{"frog build --target web"}</code>{". Anywhere else, do without what the message names."}</p>
-            <p>{"See "}<Xref page="backends/matrix">{"Support matrix"}</Xref>{", "}<Xref page="backends/native">{"Native programs"}</Xref>{"."}</p>
+            <p>{"See "}<Xref page="backends/native">{"Native programs"}</Xref>{"."}</p>
         </section>
         <h2>{"While a native program runs"}</h2>
         <section id="FLETC1510">
@@ -92,7 +92,7 @@ export fun App(): Node {
             <tbody>
                 <tr id="CCMEL01"><td><code>{"CCMEL01"}</code></td><td><div><code>{"A byte must be from 0 to 255, not …."}</code></div></td><td>{"Report it with the program."}</td></tr>
                 <tr id="CCMEL02"><td><code>{"CCMEL02"}</code></td><td><div><code>{"A count or index of the module is negative (…)."}</code></div></td><td>{"Report it with the program."}</td></tr>
-                <tr id="CCMEL03"><td><code>{"CCMEL03"}</code></td><td><div><code>{"….… has no tag in the bytecode file format."}</code></div><div><code>{"FletValueKind … has no tag in the bytecode file format."}</code></div><div><code>{"OpCode.… has no tag in the bytecode file format."}</code></div></td><td>{"Report it with the program. Building without "}<code>{"--bytecode"}</code>{" may work."}</td></tr>
+                <tr id="CCMEL03"><td><code>{"CCMEL03"}</code></td><td><div><code>{"Unknown value point kind …."}</code></div><div><code>{"….… has no tag in the bytecode file format."}</code></div><div><code>{"Unexpected UTF-8 string table length."}</code></div><div><code>{"Unexpected UTF-8 source length."}</code></div><div>{"and 3 more"}</div></td><td>{"Report it with the program. Building without "}<code>{"--bytecode"}</code>{" may work."}</td></tr>
             </tbody>
         </table>
     </Page>;

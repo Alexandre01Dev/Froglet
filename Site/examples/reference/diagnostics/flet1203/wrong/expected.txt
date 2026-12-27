@@ -1,0 +1,7 @@
+error FLET1203: The called expression is not a function value.
+  --> main.flet:2:7
+  |
+2 | print(maker()());
+  |       ^^^^^^^
+
+error: Compilation failed: 1 error(s)

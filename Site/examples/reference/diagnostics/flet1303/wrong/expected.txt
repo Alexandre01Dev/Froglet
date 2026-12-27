@@ -1,0 +1,7 @@
+error FLET1303: Import cycle detected through 'first.flet'.
+  --> second.flet:1:1
+  |
+1 | include first;
+  | ^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

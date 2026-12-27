@@ -1,0 +1,7 @@
+error FLET1535: 'off' is not a gc-preallocate setting: use gc-preallocate = auto or gc-preallocate = on.
+  --> project.pad:3:22
+  |
+3 |     gc-preallocate = off
+  |                      ^^^
+
+error: Compilation failed: 1 error(s)

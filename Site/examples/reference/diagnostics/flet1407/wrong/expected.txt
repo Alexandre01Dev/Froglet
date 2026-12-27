@@ -1,0 +1,7 @@
+error FLET1407: Constructors are only allowed directly inside a class.
+  --> main.flet:1:1
+  |
+1 | init(count: Int) {
+  | ^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

@@ -3,5 +3,7 @@ error FLET1302: Unable to read imported module 'tool.flet'.
   |
 1 | import tool.{shown};
   | ^^^^^^^^^^^^^^^^^^^
+  = help: No file is named tool there. Nearest: tools.flet.
+  = write: import tools.{shown};
 
 error: Compilation failed: 1 error(s)

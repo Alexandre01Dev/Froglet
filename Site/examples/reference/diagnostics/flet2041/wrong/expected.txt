@@ -1,0 +1,4 @@
+started
+warning: cycle collection may be needed (1 creation site including List in main).
+error FLET2041: Worker #1 (work) failed and nothing joined it: WORK: no job number 3
+error: Runtime error

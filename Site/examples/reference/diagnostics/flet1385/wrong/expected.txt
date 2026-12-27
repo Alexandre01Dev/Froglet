@@ -1,0 +1,7 @@
+error FLET1385: This loop has no end the compiler can see: write 0..min(count, 8).
+  --> lights.dew:4:21
+  |
+4 |         for i in 0..count { color.r += 0.1 }
+  |                     ^^^^^
+
+error: Compilation failed: 1 error(s)

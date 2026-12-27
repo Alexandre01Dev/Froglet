@@ -1,0 +1,7 @@
+error FLET1424: Type 'Animal' is not an interface.
+  --> main.flet:2:13
+  |
+2 | class Dog : Animal { }
+  |             ^^^^^^
+
+error: Compilation failed: 1 error(s)

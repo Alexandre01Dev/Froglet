@@ -1,0 +1,7 @@
+error FLET1413: Field 'size' cannot be both const and readonly.
+  --> main.flet:1:13
+  |
+1 | class Box { readonly const size: Int = 1; }
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

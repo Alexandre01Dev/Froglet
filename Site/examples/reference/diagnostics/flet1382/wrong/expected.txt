@@ -1,0 +1,7 @@
+error FLET1382: A Float does not fit in 'color', a Color. Write rgb(0.5, 0.5, 0.5).
+  --> grey.dew:2:21
+  |
+2 |     pixel { color = 0.5 }
+  |                     ^^^
+
+error: Compilation failed: 1 error(s)

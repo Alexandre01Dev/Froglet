@@ -1,0 +1,7 @@
+error FLET1621: 'add' may change its object, so it cannot be called through the read-only view 'Read<Counter>'. A method can be called through a view when it assigns no field, calls only such methods on its object and its fields, and hands them to no other function except through a Read or readonly parameter.
+  --> main.flet:5:39
+  |
+5 | fun look(readonly counter: Counter) { counter.add(); }
+  |                                       ^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

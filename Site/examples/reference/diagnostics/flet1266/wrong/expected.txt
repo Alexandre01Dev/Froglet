@@ -1,0 +1,7 @@
+error FLET1266: An event handler cannot return a value.
+  --> main.flet:2:33
+  |
+2 | on scored(points: Int) { return points; }
+  |                                 ^^^^^^
+
+error: Compilation failed: 1 error(s)

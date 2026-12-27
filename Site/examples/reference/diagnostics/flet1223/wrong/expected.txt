@@ -1,0 +1,7 @@
+error FLET1223: A continue statement can only be used inside a loop.
+  --> main.flet:2:18
+  |
+2 |     if (n < 0) { continue; }
+  |                  ^^^^^^^^
+
+error: Compilation failed: 1 error(s)

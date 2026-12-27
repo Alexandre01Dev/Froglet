@@ -1,0 +1,7 @@
+error FLET1473: 'List<String>' yields one item per step, so its for-in names one variable. Only a Map, SortedMap or PersistentMap yields a key and a value: for (key, value in map).
+  --> main.flet:2:17
+  |
+2 | for (i, name in names) { print(i, name); }
+  |                 ^^^^^
+
+error: Compilation failed: 1 error(s)

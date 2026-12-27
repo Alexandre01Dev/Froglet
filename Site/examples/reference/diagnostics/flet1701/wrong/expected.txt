@@ -1,0 +1,19 @@
+error FLET1701: Package file 'rules.json' is invalid: 'schemaVersion' is required
+  --> main.flet:1:1
+  |
+1 | print("ready");
+  | ^
+
+error FLET1701: Package file 'rules.json' is invalid: 'version' is required
+  --> main.flet:1:1
+  |
+1 | print("ready");
+  | ^
+
+error FLET1701: Package file 'rules.json' is invalid: a package must declare at least one feature
+  --> main.flet:1:1
+  |
+1 | print("ready");
+  | ^
+
+error: Compilation failed: 3 error(s)

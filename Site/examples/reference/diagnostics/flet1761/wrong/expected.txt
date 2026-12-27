@@ -1,0 +1,7 @@
+error FLET1761: 'std.math' belongs to no installed library that brings syntax, so 'with syntax' has nothing to turn on. Remove it, or install the library whose syntax you want.
+  --> main.flet:1:1
+  |
+1 | import std.math.* with syntax;
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

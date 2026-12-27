@@ -1,0 +1,8 @@
+error FLET1775: A handle's 'text' is written with setText(…): Froglet has no property setters.
+  --> main.flet:3:11
+  |
+3 | page.line.text = "Hi";
+  |           ^^^^
+  = write: page.line.setText("Hi");
+
+error: Compilation failed: 1 error(s)

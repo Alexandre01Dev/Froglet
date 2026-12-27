@@ -1,0 +1,7 @@
+error FLET1237: A catch parameter cannot use ref.
+  --> main.flet:3:10
+  |
+3 | } catch (ref e: Error) {
+  |          ^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

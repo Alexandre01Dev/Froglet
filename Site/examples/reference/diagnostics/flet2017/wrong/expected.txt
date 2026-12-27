@@ -1,0 +1,8 @@
+2
+warning: cycle collection may be needed (unsupported operation at instruction 10 (GetNativeProperty length)).
+error FLET2017: half(n = 5) breaks its ensures: result * 2 == n (result = 2)
+  --> main.flet:4:27
+  |
+4 |     ensures result * 2 == n
+  |                           ^
+error: Runtime error

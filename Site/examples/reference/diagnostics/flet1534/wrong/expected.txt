@@ -1,0 +1,7 @@
+error FLET1534: 'maybe' is not a gc-warning setting: use gc-warning = on or gc-warning = off.
+  --> project.pad:3:18
+  |
+3 |     gc-warning = maybe
+  |                  ^^^^^
+
+error: Compilation failed: 1 error(s)

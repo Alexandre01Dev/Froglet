@@ -1,0 +1,7 @@
+error FLET1743: Package file 'rules.json' is invalid: features['demo.rules'].validationRules entry 'no-anything' is not a supported validation rule
+  --> main.flet:1:1
+  |
+1 | print("ready");
+  | ^
+
+error: Compilation failed: 1 error(s)

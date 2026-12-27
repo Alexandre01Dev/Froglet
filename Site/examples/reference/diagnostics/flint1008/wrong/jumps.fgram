@@ -1,0 +1,32 @@
+language jumps {
+    forms = module
+    start = File
+}
+tokens {
+    skip SPACE = /[ \t\r\n]+/
+    keywords "jump" "+" "m" "s"
+    token NUMBER = /[0-9]+/ as number
+}
+rules {
+    File = jumps:Jump* EOF
+    Jump = "jump" total:Sum
+    Value = value:(Metres / Seconds)
+    Metres = amount:NUMBER "m"
+    Seconds = amount:NUMBER "s"
+}
+operators Sum over Value {
+    left "+" = core.add(left, right)
+}
+checks {
+    require File.jumps "Write at least one jump."
+    type Metres = Length
+    type Seconds = Time
+    type Value = same(value)
+    type Sum "+" = same(left, right)
+}
+lower {
+    File = "export fun show() {\n{each jumps sep \"\n\"}\n}"
+    Jump = "    print({total});"
+    Metres = "{amount}"
+    Seconds = "{amount}"
+}

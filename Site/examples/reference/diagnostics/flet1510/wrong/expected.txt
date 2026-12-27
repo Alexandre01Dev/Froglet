@@ -1,0 +1,7 @@
+error FLET1510: The project already states edition '2026', at line 3 of project.pad: state one edition.
+  --> project.pad:4:15
+  |
+4 |     edition = 2026
+  |               ^^^^
+
+error: Compilation failed: 1 error(s)

@@ -1,0 +1,7 @@
+error FLET1384: 'position' exists in the vertex stage only.
+  --> height.dew:2:25
+  |
+2 |     pixel { color = rgb(position.y, 0.0, 0.0) }
+  |                         ^^^^^^^^
+
+error: Compilation failed: 1 error(s)

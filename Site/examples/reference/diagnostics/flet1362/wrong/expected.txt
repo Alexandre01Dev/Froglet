@@ -1,0 +1,7 @@
+error FLET1362: 'value' has no type: write value: number, or what it is.
+  --> price.ts:1:24
+  |
+1 | export function double(value) {
+  |                        ^^^^^
+
+error: Compilation failed: 1 error(s)

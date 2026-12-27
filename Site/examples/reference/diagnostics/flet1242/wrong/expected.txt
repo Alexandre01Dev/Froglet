@@ -1,0 +1,15 @@
+error FLET1242: An 'is' binding is only available as a direct if or while condition.
+  --> main.flet:4:16
+  |
+4 | if (pet is Dog dog && dog.name == "Rex") { print("found him"); }
+  |                ^^^
+
+error FLET1202: Undefined name 'dog'.
+  --> main.flet:4:23
+  |
+4 | if (pet is Dog dog && dog.name == "Rex") { print("found him"); }
+  |                       ^^^
+  = help: Nearest names: Dog (class).
+  = write: if (pet is Dog dog && Dog.name == "Rex") { print("found him"); }
+
+error: Compilation failed: 2 error(s)

@@ -1,0 +1,7 @@
+error FLET1520: Expected an upstream source URL and version, for example upstream { url = "https://sqlite.org/2024/sqlite-amalgamation-3460000.zip", version = "3.46.0" } (line format: 'upstream <source-url> <version>'): an http(s) or git URL and the upstream version, without spaces.
+  --> project.pad:3:22
+  |
+3 |     upstream { url = "sqlite-amalgamation-3460000.zip", version = "3.46.0" }
+  |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

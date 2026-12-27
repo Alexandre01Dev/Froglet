@@ -1,0 +1,7 @@
+error FLET1622: Parameter 'list' takes one of 'ref', 'clone' and 'readonly': 'ref' lets the function replace the caller's variable, 'clone' gives it its own copy, 'readonly' lets it only read.
+  --> main.flet:1:10
+  |
+1 | fun show(ref clone list: List<Int>) { print(list); }
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

@@ -1,0 +1,13 @@
+error FLET1256: Pattern 'Rect' expects 2 payload pattern(s), but received 1.
+  --> main.flet:3:29
+  |
+3 |     return match (shape) { .Rect(w) => w, .Dot => 0.0 };
+  |                             ^^^^^^^^^^^^
+
+error FLET1254: Match on 'Shape' is not exhaustive; missing: Rect.
+  --> main.flet:3:12
+  |
+3 |     return match (shape) { .Rect(w) => w, .Dot => 0.0 };
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 2 error(s)

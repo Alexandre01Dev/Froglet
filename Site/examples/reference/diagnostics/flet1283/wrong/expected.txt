@@ -1,0 +1,7 @@
+error FLET1283: Two styles are named 'bigCard' in Froglet ('bigCard' is one): rename one.
+  --> theme.moss:1:1
+  |
+1 | style big-card { color: #123 }
+  | ^
+
+error: Compilation failed: 1 error(s)

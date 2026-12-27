@@ -1,0 +1,7 @@
+error FLET1342: The class '.card' is in both app.css and print.css, two CSS files this program includes: a page that serves both mixes their rules for it. Keep it in one file or rename one.
+  --> print.css:1:2
+  |
+1 | .card { color: black; }
+  |  ^^^^
+
+error: Compilation failed: 1 error(s)

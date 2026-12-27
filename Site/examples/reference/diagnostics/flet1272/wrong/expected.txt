@@ -1,0 +1,7 @@
+error FLET1272: Record field 'x' is supplied more than once.
+  --> main.flet:2:19
+  |
+2 | print(Point(x: 1, x: 2, y: 3));
+  |                   ^
+
+error: Compilation failed: 1 error(s)

@@ -1,0 +1,7 @@
+error FLET1774: This HTML file is neither a page (no doctype, <html> or <body>) nor a fragment with one root element: it has 2 root elements.
+  --> badge.html:1:11
+  |
+1 | <b>one</b><i>two</i>
+  |           ^^
+
+error: Compilation failed: 1 error(s)

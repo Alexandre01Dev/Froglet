@@ -1,0 +1,7 @@
+error FLET1383: mix(...) takes 3 arguments, not 2.
+  --> blend.dew:2:21
+  |
+2 |     pixel { color = mix(#f00, #00f) }
+  |                     ^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

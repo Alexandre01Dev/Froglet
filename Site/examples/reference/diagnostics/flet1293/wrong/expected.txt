@@ -1,0 +1,7 @@
+error FLET1293: Function 'move' is missing an argument for parameter 'x'.
+  --> main.flet:2:1
+  |
+2 | move(y: 1);
+  | ^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

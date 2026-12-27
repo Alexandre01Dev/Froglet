@@ -1,0 +1,7 @@
+error FLET1770: The element <span> opened here is closed by </div> at line 3: write </span> before it.
+  --> page.html:3:16
+  |
+3 | <div id="more"><span>More</div>
+  |                ^^^^^
+
+error: Compilation failed: 1 error(s)

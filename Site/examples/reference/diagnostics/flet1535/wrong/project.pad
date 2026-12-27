@@ -1,0 +1,4 @@
+project demo {
+    include std
+    gc-preallocate = off
+}

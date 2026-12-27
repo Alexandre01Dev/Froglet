@@ -1,0 +1,7 @@
+error FLET1350: 'sum' takes a chain of one value per step, but this chain yields two (String, Int): map them to one value first.
+  --> main.flet:2:48
+  |
+2 | print(votes.filter((name, count) -> count > 3).sum());
+  |                                                ^^^
+
+error: Compilation failed: 1 error(s)

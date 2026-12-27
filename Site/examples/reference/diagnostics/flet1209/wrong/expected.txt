@@ -1,0 +1,7 @@
+error FLET1209: Parameter 'a' is already declared.
+  --> main.flet:1:17
+  |
+1 | fun add(a: Int, a: Int): Int { return a + a; }
+  |                 ^
+
+error: Compilation failed: 1 error(s)

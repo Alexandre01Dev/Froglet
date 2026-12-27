@@ -46,6 +46,13 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Keep one line."}</p>
             <p>{"See "}<Xref page="tools/manifest/directives">{"Every project.pad directive"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
         </section>
+        <section id="FLET1521">
+            <h3><code>{"FLET1521"}</code> <small>{"warning"}</small></h3>
+            <ul><li><code>{"The blackbox block of line … is ignored: expected 'enabled = true' or 'enabled = false', and optionally 'hitch = <ms>' with a number of milliseconds from 1 to 600000."}</code></li><li><code>{"Line … is ignored: expected 'blackbox on' or 'blackbox off', optionally followed by 'hitch <ms>' with a number of milliseconds from 1 to 600000."}</code></li></ul>
+            <p>{"The "}<code>{"blackbox"}</code>{" entry of "}<code>{"project.pad"}</code>{" is not written as it should be. It is a warning: the entry is ignored, and "}<code>{"frog check --warnings"}</code>{" shows it."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"blackbox { enabled = true, hitch = 50 }"}</code>{" or "}<code>{"blackbox { enabled = false }"}</code>{". "}<code>{"hitch"}</code>{" is a number of milliseconds from 1 to 600000."}</p>
+            <Example id="tools/manifest/directives/blackbox-ignored"/>
+        </section>
         <section id="FLET1522">
             <h3><code>{"FLET1522"}</code></h3>
             <ul><li><code>{"Expected 'project <name> {' at the start of the manifest."}</code></li><li><code>{"This '{' has no closing '}'."}</code></li><li><code>{"Unexpected '…': put one entry per line, or separate them with ',' or ';'."}</code></li><li><code>{"The project's name is written without quotes: project weather { … }."}</code></li></ul>
@@ -111,6 +118,14 @@ export fun App(): Node {
             <p><code>{"froglet"}</code>{" asks for a version of the language that your "}<code>{"frog"}</code>{" does not have, or does not write it with two numbers."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Write the first version that the project works with: "}<code>{"froglet = \"0.1\""}</code>{"."}</p>
             <p>{"See "}<Xref page="book/appendix-e-versions">{"Appendix E: versions and editions"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1520">
+            <h3><code>{"FLET1520"}</code></h3>
+            <ul><li><code>{"Expected an upstream source URL and version, for example upstream { url = \"https://sqlite.org/2024/sqlite-amalgamation-3460000.zip\", version = \"3.46.0\" } (line format: 'upstream <source-url> <version>'): an http(s) or git URL and the upstream version, without spaces."}</code></li><li><code>{"Upstream '…' is already declared."}</code></li></ul>
+            <p>{"An "}<code>{"upstream"}</code>{" entry, which says where the code that a package repackages comes from, has no usable address or version, or is given twice."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"upstream { url = \"https://…\", version = \"1.0.0\" }"}</code>{", once for each source: an "}<code>{"http"}</code>{", "}<code>{"https"}</code>{" or Git address, and a version without spaces."}</p>
+            <Example id="reference/diagnostics/flet1520/wrong"/>
+            <Example id="reference/diagnostics/flet1520/fixed"/>
         </section>
         <section id="FLET1531">
             <h3><code>{"FLET1531"}</code></h3>
@@ -178,6 +193,66 @@ export fun App(): Node {
             <p><code>{"'…' comes from the registry '…', which registries { } does not declare."}</code></p>
             <p>{"A line of "}<code>{"tools"}</code>{" cannot be used: its version, its folder or its address is wrong, or it comes from a registry that the project does not name."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Follow the message. It has the same forms as a line of "}<Xref page="tools/manifest/dependencies">{"dependencies"}</Xref>{"."}</p>
+        </section>
+        <h2>{"The commands of a package"}</h2>
+        <section id="FLET1527">
+            <h3><code>{"FLET1527"}</code></h3>
+            <ul><li><code>{"Invalid command name: '…' must start with a lowercase letter."}</code></li><li><code>{"Invalid command name: …"}</code></li><li><code>{"The command '…' is already declared."}</code></li><li><code>{"'…' is not a function: write its name (main), or its module and name (check.main)."}</code></li></ul>
+            <details><summary>{"2 more messages with this code"}</summary><ul><li><code>{"A command's description is one line of at most 200 characters."}</code></li><li><code>{"'json-errors' shapes the refusals of commands, and the package declares no commands."}</code></li></ul></details>
+            <p>{"An entry of "}<code>{"commands"}</code>{" or of "}<code>{"json-errors"}</code>{", the terminal commands that a package declares, cannot be used: the name of a command, its function, its description or a field."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Follow the message. A command's name is made of lowercase letters, digits and "}<code>{"-"}</code>{": "}<code>{"commands { pond-count = main }"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1527/wrong"/>
+            <Example id="reference/diagnostics/flet1527/fixed"/>
+        </section>
+        <section id="FLET1528">
+            <h3><code>{"FLET1528"}</code></h3>
+            <ul><li><code>{"The sandbox gives the commands '…', but the package does not declare it: add 'capabilities …', the ceiling its code is compiled against."}</code></li><li><code>{"Unknown sandbox key '…': expected net, fs, fs-read, env."}</code></li><li><code>{"The sandbox already says '…'."}</code></li><li><code>{"'…' needs at least one value; leave the key out to give the commands nothing."}</code></li></ul>
+            <details><summary>{"1 more messages with this code"}</summary><ul><li><code>{"'sandbox' says what commands receive, and the package declares no commands."}</code></li></ul></details>
+            <p>{"The "}<code>{"sandbox"}</code>{" block narrows what the commands of a package receive. It names a key that does not exist, or one that the package does not declare in "}<code>{"capabilities"}</code>{", or the package declares no command."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Declare the capability, "}<code>{"capabilities fs"}</code>{", beside the "}<code>{"commands"}</code>{" block. The keys are "}<code>{"net"}</code>{", "}<code>{"fs"}</code>{", "}<code>{"fs-read"}</code>{" and "}<code>{"env"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1528/wrong"/>
+            <Example id="reference/diagnostics/flet1528/fixed"/>
+        </section>
+        <h2>{"How a native program is built"}</h2>
+        <section id="FLET1530">
+            <h3><code>{"FLET1530"}</code></h3>
+            <ul><li><code>{"'…' is not an allocator: the allocator of native builds is auto, malloc or mimalloc (allocator = mimalloc)."}</code></li><li><code>{"The project already declares an allocator."}</code></li></ul>
+            <p>{"The setting "}<code>{"allocator"}</code>{", the memory allocator of native builds, has another value than "}<code>{"auto"}</code>{", "}<code>{"malloc"}</code>{" or "}<code>{"mimalloc"}</code>{", or is given twice."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"allocator = mimalloc"}</code>{", once, or leave the line out."}</p>
+            <Example id="reference/diagnostics/flet1530/wrong"/>
+            <Example id="reference/diagnostics/flet1530/fixed"/>
+        </section>
+        <section id="FLET1532">
+            <h3><code>{"FLET1532"}</code></h3>
+            <ul><li><code>{"'…' is not a hybrid mode: the hybrid mode of native programs is off, on or llvm (hybrid = llvm)."}</code></li><li><code>{"The project already declares its hybrid mode."}</code></li></ul>
+            <p>{"The setting "}<code>{"hybrid"}</code>{" has another value than "}<code>{"off"}</code>{", "}<code>{"on"}</code>{" or "}<code>{"llvm"}</code>{", or is given twice. The line is checked; the hybrid mode itself is not in "}<code>{"frog"}</code>{" yet."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Leave the line out, or write "}<code>{"hybrid = off"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1532/wrong"/>
+            <Example id="reference/diagnostics/flet1532/fixed"/>
+        </section>
+        <section id="FLET1533">
+            <h3><code>{"FLET1533"}</code></h3>
+            <ul><li><code>{"The project already declares its parallel setting."}</code></li><li><code>{"Use parallel = on or parallel = off for the project."}</code></li></ul>
+            <p>{"The setting "}<code>{"parallel"}</code>{" has another value than "}<code>{"on"}</code>{" or "}<code>{"off"}</code>{", or is given twice."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"parallel = off"}</code>{" to run "}<code>{"std.parallel"}</code>{" one item after the other. Leave the line out otherwise."}</p>
+            <Example id="reference/diagnostics/flet1533/wrong"/>
+            <Example id="reference/diagnostics/flet1533/fixed"/>
+        </section>
+        <section id="FLET1534">
+            <h3><code>{"FLET1534"}</code></h3>
+            <ul><li><code>{"'…' is not a gc-warning setting: use gc-warning = on or gc-warning = off."}</code></li><li><code>{"The project already declares gc-warning."}</code></li></ul>
+            <p>{"The setting "}<code>{"gc-warning"}</code>{" has another value than "}<code>{"on"}</code>{" or "}<code>{"off"}</code>{", or is given twice."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"gc-warning = off"}</code>{" to hide the warning about cycle collection, once."}</p>
+            <Example id="reference/diagnostics/flet1534/wrong"/>
+            <Example id="reference/diagnostics/flet1534/fixed"/>
+        </section>
+        <section id="FLET1535">
+            <h3><code>{"FLET1535"}</code></h3>
+            <ul><li><code>{"'…' is not a gc-preallocate setting: use gc-preallocate = auto or gc-preallocate = on."}</code></li><li><code>{"The project already declares gc-preallocate."}</code></li></ul>
+            <p>{"The setting "}<code>{"gc-preallocate"}</code>{" has another value than "}<code>{"auto"}</code>{" or "}<code>{"on"}</code>{", or is given twice. There is no "}<code>{"off"}</code>{"."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Write "}<code>{"gc-preallocate = on"}</code>{" to reserve the collector's buffers at startup, or leave the line out."}</p>
+            <Example id="reference/diagnostics/flet1535/wrong"/>
+            <Example id="reference/diagnostics/flet1535/fixed"/>
         </section>
     </Page>;
 }

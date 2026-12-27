@@ -1,0 +1,7 @@
+error FLINT1008: Write at least one jump.
+  --> pond.jumps:2:1
+  |
+2 | 
+  | ^
+
+error: Compilation failed: 1 error(s)

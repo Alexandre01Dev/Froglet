@@ -1,0 +1,9 @@
+error FLET1759: Shortcut '0..3' (shortcuts.range) is denied by line 3 of project.pad ('syntax.deny = [shortcuts.range]'). Write 'range(0, 3)' or change the restriction.
+  --> main.flet:1:11
+  |
+1 | for (i in 0..3) { print(i); }
+  |           ^^^^
+  = help: Ranges are denied here: call range(a, b) or range(a, b, step).
+  = write: for (i in range(0, 3)) { print(i); }
+
+error: Compilation failed: 1 error(s)

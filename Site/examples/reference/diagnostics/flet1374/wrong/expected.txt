@@ -1,0 +1,7 @@
+error FLET1374: Froglet writes 'before(...)' for a value as it was when the function was entered: write 'before(list.length)'.
+  --> main.flet:4:28
+  |
+4 |     ensures list.length == old(list.length) + 1
+  |                            ^^^
+
+error: Compilation failed: 1 error(s)

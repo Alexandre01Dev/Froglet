@@ -1,0 +1,4 @@
+project demo {
+    include std
+    upstream { url = "https://sqlite.org/2024/sqlite-amalgamation-3460000.zip", version = "3.46.0" }
+}

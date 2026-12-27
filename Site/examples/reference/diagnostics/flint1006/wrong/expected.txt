@@ -1,0 +1,8 @@
+error FLINT1006: A Result must be handled or propagated, not discarded.
+  --> main.flet:4:1
+  |
+4 | half(3);
+  | ^^^^^^^
+  = help: Read it with match (half(3)) { Ok(value) => ..., Err(error) => ... }, or ignore it on purpose with var _ = half(3);
+
+error: Compilation failed: 1 error(s)

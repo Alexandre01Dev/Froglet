@@ -1,0 +1,9 @@
+error FLET1771: The page 'page.html' has no element with the id 'mroe' (1 id(s); nearest: more).
+  --> main.flet:3:6
+  |
+3 | page.mroe.onClick(fun(e: Event) { print("more"); });
+  |      ^^^^
+  = help: 'page.html' has the id 'more': page.more.
+  = write: page.more.onClick(fun(e: Event) { print("more"); });
+
+error: Compilation failed: 1 error(s)

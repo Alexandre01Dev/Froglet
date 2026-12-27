@@ -1,0 +1,7 @@
+error FLET1532: 'yes' is not a hybrid mode: the hybrid mode of native programs is off, on or llvm (hybrid = llvm).
+  --> project.pad:3:14
+  |
+3 |     hybrid = yes
+  |              ^^^
+
+error: Compilation failed: 1 error(s)

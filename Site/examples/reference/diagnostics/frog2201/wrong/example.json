@@ -1,3 +1,7 @@
 {
-  "id": "reference/diagnostics/frog2201/wrong"
+  "id": "reference/diagnostics/frog2201/wrong",
+  "expectCodes": [
+    "FROG2201"
+  ],
+  "expectExit": 1
 }

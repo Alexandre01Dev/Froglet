@@ -1,0 +1,7 @@
+error FROG2201: Import 'tools.open' is not used in this file.
+  --> main.flet:1:15
+  |
+1 | import tools.{open};
+  |               ^^^^
+
+error: Compilation failed: 1 error(s)

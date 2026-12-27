@@ -1,0 +1,6 @@
+OK main.flet (0 functions, 4 instructions)
+warning FLET1762: 'contracts' is both enabled and denied; syntax.deny wins, so it stays off.
+  --> project.pad:3:15
+  |
+3 |     syntax = [contracts]
+  |               ^^^^^^^^^

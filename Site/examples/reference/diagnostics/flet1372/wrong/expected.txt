@@ -1,0 +1,7 @@
+error FLET1372: An override cannot add a requires: callers of the base method do not know it. Put the condition on the base method, or check it in the body.
+  --> main.flet:6:9
+  |
+6 |         requires n < 10
+  |         ^^^^^^^^
+
+error: Compilation failed: 1 error(s)

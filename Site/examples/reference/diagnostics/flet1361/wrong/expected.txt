@@ -1,0 +1,13 @@
+error FLET1361: rates.ts exports no 'tax'.
+  --> price.ts:1:10
+  |
+1 | import { tax } from "./rates.ts";
+  |          ^^^
+
+error FLET1362: There is no 'tax' here.
+  --> price.ts:4:20
+  |
+4 |     return value + tax;
+  |                    ^^^
+
+error: Compilation failed: 2 error(s)

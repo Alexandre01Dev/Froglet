@@ -1,0 +1,7 @@
+error FLINT1009: Sum "+".right: expected Length, found Time
+  --> pond.jumps:1:11
+  |
+1 | jump 2m + 3s
+  |           ^^
+
+error: Compilation failed: 1 error(s)

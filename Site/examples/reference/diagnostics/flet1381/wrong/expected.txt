@@ -1,0 +1,7 @@
+error FLET1381: There is no hidden time: add a parameter, time: Float.
+  --> wave.dew:2:32
+  |
+2 |     vertex { position.y += sin(time) }
+  |                                ^^^^
+
+error: Compilation failed: 1 error(s)

@@ -1,7 +1,7 @@
 // Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.jsonl or diagnostics-pages.jsonl, never this page.
 // covers:
 include std.dom;
-import site.{Page, Xref};
+import site.{Example, Page, Xref};
 
 export fun App(): Node {
     return <Page needs={["reference/diagnostics/reading"]}>
@@ -15,8 +15,9 @@ export fun App(): Node {
         </section>
         <section id="FLW1001">
             <h3><code>{"FLW1001"}</code></h3>
-            <ul><li><code>{"modes nest deeper than …"}</code></li><li><code>{"'…' is not a token of this language here (mode …)"}</code></li><li><code>{"the Froglet opened by '…' is not closed by '…'"}</code></li><li><code>{"a Froglet expression is expected here"}</code></li></ul>
-            <p>{"A file of your own language has a sign that its grammar does not know at this place, or a piece of Froglet that is not closed."}</p>
+            <ul><li><code>{"expected a signed 64-bit integer or a finite decimal with a point"}</code></li><li><code>{"expected a finite decimal number"}</code></li><li><code>{"mode groups nest deeper than …"}</code></li><li><code>{"modes nest deeper than …"}</code></li></ul>
+            <details><summary>{"3 more messages with this code"}</summary><ul><li><code>{"'…' is not a token of this language here (mode …)"}</code></li><li><code>{"the Froglet opened by '…' is not closed by '…'"}</code></li><li><code>{"a Froglet expression is expected here"}</code></li></ul></details>
+            <p>{"A file of your own language has a sign that its grammar does not know at this place, a number written in a way that it does not read, or a piece of Froglet that is not closed."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Correct the file, or add the sign to the grammar."}</p>
         </section>
         <section id="FLW1002">
@@ -50,6 +51,35 @@ export fun App(): Node {
             <ul><li><code>{"the lowering does more than … steps: a template splices the same part of the file too many times"}</code></li><li><code>{"the lowering writes more than … characters"}</code></li><li><code>{"the lowering of '…' splices '…', which it is inside of: a template may splice what its node holds, not a node it is part of"}</code></li></ul>
             <p>{"The translation of the file goes on for too long, or writes too much: a rule copies the same part again and again."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Copy each part once in the rules of the grammar."}</p>
+        </section>
+        <h2>{"The checks of a grammar"}</h2>
+        <p>{"A grammar can carry a block "}<code>{"checks"}</code>{", with rules that a file of the language must follow."}</p>
+        <section id="FLINT1008">
+            <h3><code>{"FLINT1008"}</code></h3>
+            <p>{"The message is the sentence that the grammar writes after its check, or else one of these."}</p>
+            <ul><li><code>{"….…: expected at least …, found …"}</code></li><li><code>{"….…: expected at most …"}</code></li><li><code>{"….… is forbidden"}</code></li><li><code>{"… is forbidden"}</code></li></ul>
+            <details><summary>{"2 more messages with this code"}</summary><ul><li><code>{"… must start with …"}</code></li><li><code>{"… must end with …"}</code></li></ul></details>
+            <p>{"A file written in your own language breaks a rule about its shape, one of the "}<code>{"checks"}</code>{" of its grammar: too few or too many of something, or something forbidden at this place."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Correct the file at the place shown. A check can carry its own sentence, which is then the message."}</p>
+            <Example id="reference/diagnostics/flint1008/wrong"/>
+            <Example id="reference/diagnostics/flint1008/fixed"/>
+        </section>
+        <section id="FLINT1009">
+            <h3><code>{"FLINT1009"}</code></h3>
+            <p>{"The message is the sentence that the grammar writes after its check, or else one of these."}</p>
+            <ul><li><code>{"….…: expected …, found …"}</code></li><li><code>{"….… has no declared type"}</code></li><li><code>{"…: expected a typed element (…)"}</code></li></ul>
+            <p>{"A file written in your own language breaks a rule about types, one of the "}<code>{"checks"}</code>{" of its grammar: metres added to seconds, for example. The check is made before the file becomes Froglet."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Give the type that the message expects. If a type is missing, the grammar needs a "}<code>{"type"}</code>{" line for this rule."}</p>
+            <Example id="reference/diagnostics/flint1009/wrong"/>
+            <Example id="reference/diagnostics/flint1009/fixed"/>
+        </section>
+        <h2>{"Writing a file in another language"}</h2>
+        <section id="FLW1202">
+            <h3><code>{"FLW1202"}</code></h3>
+            <ul><li><code>{"translation requires a grammar with a syntax tree"}</code></li><li><code>{"the file has no core operation"}</code></li><li><code>{"cannot translate a Froglet hole or a rewritten token"}</code></li><li><code>{"translation exceeds 128 nested nodes"}</code></li></ul>
+            <details><summary>{"17 more messages with this code"}</summary><ul><li><code>{"no identifiable core operation for '…'"}</code></li><li><code>{"unlabelled rule in '…'"}</code></li><li><code>{"'…' leaves a token without a core argument"}</code></li><li><code>{"cannot identify the arguments of '…' uniquely"}</code></li><li><code>{"'…' leaves '…' untranslated"}</code></li><li><code>{"translation exceeded its work limit"}</code></li><li><code>{"no matching form for … in '…': …"}</code></li><li><code>{"cannot represent this comment in '…'"}</code></li><li><code>{"target '…' changes the core operations at …"}</code></li><li><code>{"target '…' changes the Froglet lowering"}</code></li><li><code>{"target '…': …"}</code></li><li><code>{"target '…' changes a leading comment"}</code></li><li><code>{"target '…' changes a trailing comment"}</code></li><li><code>{"expected a separate comment after the program"}</code></li><li><code>{"expected a leading comment before a statement"}</code></li><li><code>{"cannot discard skipped text; declare comments with 'as comment'"}</code></li><li><code>{"no complete … demo could be translated faithfully into …."}</code></li></ul></details>
+            <p><code>{"frog translate"}</code>{" writes a file of one language in another. It stops when it cannot be sure that the new text does the same thing: a form has no counterpart in the target, or cannot be written back."}</p>
+            <p><strong>{"Fix."}</strong>{" "}{"Give both grammars rules that lead to the same core operation, with a label for each argument. "}<Xref page="workbench/index">{"Grammars"}</Xref>{" explains them."}</p>
         </section>
     </Page>;
 }

@@ -1,0 +1,7 @@
+error FLET1415: Abstract method 'Shape.area' cannot declare a body.
+  --> main.flet:2:5
+  |
+2 |     abstract fun area(): Float { return 0.0; }
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

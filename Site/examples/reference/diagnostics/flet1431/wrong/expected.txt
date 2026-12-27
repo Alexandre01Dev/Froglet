@@ -1,0 +1,13 @@
+error FLET1431: Interface method 'Shape.area' cannot use the override modifier.
+  --> main.flet:2:5
+  |
+2 |     override fun area(): Float;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error FLET1430: Method 'Shape.area' is marked override but no inherited method was found.
+  --> main.flet:2:5
+  |
+2 |     override fun area(): Float;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 2 error(s)

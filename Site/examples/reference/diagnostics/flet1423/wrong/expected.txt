@@ -1,0 +1,7 @@
+error FLET1423: Unknown interface 'Pet'.
+  --> main.flet:1:13
+  |
+1 | class Dog : Pet { }
+  |             ^^^
+
+error: Compilation failed: 1 error(s)

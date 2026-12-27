@@ -1,0 +1,9 @@
+error FLET1343: `css.crad`: app.css has no class that gives the member `crad`.
+  --> main.flet:2:11
+  |
+2 | print(css.crad);
+  |           ^^^^
+  = help: the nearest classes of app.css: `css.card` (.card).
+  = write: print(css.card);
+
+error: Compilation failed: 1 error(s)

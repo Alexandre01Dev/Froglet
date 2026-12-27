@@ -1,0 +1,7 @@
+error FLET1918: onEvent takes the event's name as a string, then its listener: onEvent("my-event", listener).
+  --> view.fletx:3:15
+  |
+3 |     return <p onEvent(ready, fun(e: Event) { })>Wait</p>;
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

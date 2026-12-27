@@ -8,7 +8,7 @@ export fun App(): Node {
         <p>{"The first codes end a program that threw something of its own. The others are about programs made for several systems, and about what a project allows its programs to reach."}</p>
         <h2>{"What the program threw"}</h2>
         <section id="FLET4000">
-            <h3><code>{"FLET4000"}</code> <small>{"running"}</small></h3>
+            <h3><code>{"FLET4000"}</code> <small>{"compiling, running"}</small></h3>
             <p>{"The message is the text of what was thrown."}</p>
             <p>{"The program threw something that is not an "}<code>{"Error"}</code>{", such as a string, and nothing caught it. The message is what was thrown. An "}<code>{"Error"}</code>{" that nobody catches shows its own code instead: "}<code>{"throw Error(\"LOAD\", \"no file\")"}</code>{" ends with "}<code>{"LOAD: no file"}</code>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Catch it where the program can do something about it, or correct what made it throw."}</p>
@@ -23,7 +23,7 @@ export fun App(): Node {
             <p><strong>{"Fix."}</strong>{" "}{"Look at the values that lead there."}</p>
         </section>
         <section id="FLET4002">
-            <h3><code>{"FLET4002"}</code> <small>{"running"}</small></h3>
+            <h3><code>{"FLET4002"}</code> <small>{"compiling, running"}</small></h3>
             <p><code>{"Panic."}</code></p>
             <p>{"The program stopped itself with "}<code>{"panic"}</code>{", called through a variable or a parameter. Called by its name, it gives "}<Diag code="FLET2010"/>{"."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Read the message: whoever wrote the program put it there."}</p>
@@ -154,6 +154,7 @@ export fun App(): Node {
             <p><code>{"This '@target' names a target the file's 'target' line leaves out: a declaration narrows its file, never widens it."}</code></p>
             <p>{"A declaration is for a target that the file itself leaves out."}</p>
             <p><strong>{"Fix."}</strong>{" "}{"Name this target at the top of the file too, or move the declaration to another file."}</p>
+            <p>{"See "}<Xref page="reference/platforms">{"Platform conditions: @platform and when platform"}</Xref>{"."}</p>
         </section>
         <section id="FLET4131">
             <h3><code>{"FLET4131"}</code></h3>

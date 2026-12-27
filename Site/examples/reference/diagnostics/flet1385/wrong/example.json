@@ -1,3 +1,7 @@
 {
-  "id": "reference/diagnostics/flet1385/wrong"
+  "id": "reference/diagnostics/flet1385/wrong",
+  "expectCodes": [
+    "FLET1385"
+  ],
+  "expectExit": 1
 }

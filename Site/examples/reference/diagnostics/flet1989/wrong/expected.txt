@@ -1,0 +1,7 @@
+error FLET1989: 'scores' may already have been moved, on line 4: a value moves once. Assign the variable a new value before moving it again.
+  --> main.flet:5:25
+  |
+5 |     Worker.spawn(total, move scores);
+  |                         ^^^^^^^^^^^
+
+error: Compilation failed: 1 error(s)

@@ -1,0 +1,7 @@
+error FLET1370: A requires clause must be a Bool, but 'n' is 'Int'.
+  --> main.flet:4:14
+  |
+4 |     requires n
+  |              ^
+
+error: Compilation failed: 1 error(s)

@@ -1,0 +1,7 @@
+error FLET1435: Class 'Gate' implements Disposable and must define dispose() with no parameters.
+  --> main.flet:1:7
+  |
+1 | class Gate : Disposable { }
+  |       ^^^^
+
+error: Compilation failed: 1 error(s)
