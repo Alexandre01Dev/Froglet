@@ -28,6 +28,7 @@ node check/check.mjs <frog> <work>                        # is anything lost? 72
 node check/check.mjs <frog> <work> --no-direct-js         # the same pages on the machine
 node check/check.mjs <frog> <work> --keep-all             # and with nothing cut
 node check/forms.mjs <frog> <work>                        # every example of the documentation, in both forms: about six minutes
+node check/compiler.mjs <frog> <work>                     # the largest page, in both forms: about four minutes, 2 GB
 node speed.mjs before=<frog> after=<other frog> --work <work>     # the start, three loops, one click among 200 rows, by turns
 ```
 
@@ -44,6 +45,10 @@ stops, what stays of it once its buttons, fields and keys have been used, and wh
 chance and identifiers are fixed. It lists the gaps by cause, with one line for each program in `<work>/results.jsonl`.
 `--examples=<folder> --every` takes any other folder, each `.flet` and `.fletx` file of it as a program; names after the work
 folder keep only those examples. A checkout without `Site/examples` names the folder of one that has it.
+
+**The largest page.** `check/compiler.mjs` writes the compiler that a page of the site holds, 8,000 functions, as JavaScript alone,
+compiles the examples of the documentation with it and compares every answer with the machine's. A large program meets what
+small ones do not: it found an `else` that went to the wrong `if`, in one place out of 3.5 MB.
 
 `check/losses.mjs` checks the check: it takes 35 things out of a page, one at a time, and says which the programs
 notice (30; the other five change nothing that a program can see, and the file says why). `check/coverage.mjs` says

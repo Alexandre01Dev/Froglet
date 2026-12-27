@@ -182,8 +182,9 @@ fun allOf(a: List<Js>, from: Int): String {
     return out.join("");
 }
 
-/// Whether an `else` written after this statement would be taken by an `if` at its end.
+/// Whether an `else` written after this statement would be taken by an `if` at its end, its braces left out as `one` does.
 fun dangling(n: Js): Bool {
+    if (alone(n)) { return dangling(n.a[0]); }
     if (n.kind == "if") { return n.a[2].kind == "none" || dangling(n.a[2]); }
     if (n.kind == "for" || n.kind == "of" || n.kind == "in" || n.kind == "while" || n.kind == "label") { return dangling(n.a.last); }
     return false;
@@ -217,8 +218,7 @@ fun statement(n: Js): String {
     if (k == "if") {
         var yes = one(n.a[1]);
         if (n.a[2].kind == "none") { return "if(" + jsPut(n.a[0], 2) + ")" + yes; }
-        Js inner = if (n.a[1].kind == "block" && n.a[1].a.length == 1) n.a[1].a[0] else n.a[1];
-        if (dangling(inner)) { yes = "{" + trimmed(yes) + "}"; }
+        if (dangling(n.a[1])) { yes = "{" + trimmed(yes) + "}"; }
         return "if(" + jsPut(n.a[0], 2) + ")" + yes + after("else", one(n.a[2]));
     }
     if (k == "block") { return "{" + statements(n.a, 0) + "}"; }

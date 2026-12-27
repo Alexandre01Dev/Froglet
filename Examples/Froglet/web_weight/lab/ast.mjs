@@ -198,7 +198,7 @@ export function print(ast) {
     const cls = (n) => `class${n.id ? " " + n.id.name : ""}${n.superClass ? ` extends ${e(n.superClass, 18)}` : ""}{${n.body.body.map((m) => (m.type === "PropertyDefinition" ? `${m.static ? "static " : ""}${key(m)}${m.value ? "=" + e(m.value, 2) : ""};` : `${m.static ? "static " : ""}${m.kind === "get" || m.kind === "set" ? m.kind + " " : ""}${key(m)}(${m.value.params.map(pat).join(",")})${fnBody(m.value.body)}`)).join("")}}`;
     const decl = (n) => `${n.kind} ${n.declarations.map((d) => (d.init ? `${pat(d.id)}=${e(d.init, 2)}` : pat(d.id))).join(",")}`;
     const list = (l) => l.map(s).join("").replace(/;$/, "");
-    const dangling = (n) => (n.type === "IfStatement" ? !n.alternate || dangling(n.alternate) : ["ForStatement", "ForOfStatement", "ForInStatement", "WhileStatement", "LabeledStatement"].includes(n.type) ? dangling(n.body) : false);
+    const dangling = (n) => (n.type === "BlockStatement" ? n.body.length === 1 && dangling(n.body[0]) : n.type === "IfStatement" ? !n.alternate || dangling(n.alternate) : ["ForStatement", "ForOfStatement", "ForInStatement", "WhileStatement", "LabeledStatement"].includes(n.type) ? dangling(n.body) : false);
     const one = (n) => (n.type === "BlockStatement" && n.body.length === 1 && !["VariableDeclaration", "ClassDeclaration", "FunctionDeclaration"].includes(n.body[0].type) ? s(n.body[0]) : s(n));
     const s = (n) => {
         switch (n.type) {
