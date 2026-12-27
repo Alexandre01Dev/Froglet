@@ -94,13 +94,9 @@ export fun App(): Node {
             You never give memory back by hand, and there is no pointer to calculate with. The compiler refuses
             a <code>ref</code> that could outlive what it names (<Xref page="reference/memory/safety">Reference
             safety</Xref>). The code that frog generates, and the part written in C that looks after the memory, are tested.
-            They are not proved. In a native program, two limits are known:
+            They are not proved. In a native program, one limit is known: a function that calls itself without end is stopped by
+            the system, without an error of Froglet.
         </p>
-        <ul>
-            <li>objects that hold each other through a <Xref page="reference/types/persistent">persistent list or map</Xref> are
-                never given back;</li>
-            <li>a function that calls itself without end is stopped by the system, without an error of Froglet.</li>
-        </ul>
 
         <h2>What is trusted</h2>
         <ul>

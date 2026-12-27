@@ -238,7 +238,6 @@
   "messages": "One mistake can give many errors in Froglet: a `struct` written as in Rust gives 16, a function named `use` 17.",
   "repairs": "`frog check` writes in the file; `--no-fix` only looks. It repairs habits, not programs: of six ordinary programs of 6 to 10 lines, three in Rust and one each in Go, Zig and C, none compiled after the repairs. Ordinary Python stops at its first `def`, and a JavaScript program of nine lines kept nine errors after three repairs.",
   "grants": "The compiler checks what a project declares; it is not a cage. A file outside a project is not held to anything, and a native program does not hold the folders that were granted to it.",
-  "persistent-cycles": "A cycle that goes through a PersistentList or a PersistentMap is never freed.",
   "unpublished": "Froglet is not published yet.",
   "mpl": "Whoever distributes a changed version of Froglet's tools must offer the source of the changed files: that is what [the MPL 2.0](https://www.mozilla.org/en-US/MPL/2.0/FAQ/) asks. Changes kept inside a company oblige to nothing.",
   "runtime-notice": "MIT and Apache 2.0 ask to keep the runtime's notice with the program, and Froglet's licence has no exception that would lift this.",
@@ -542,7 +541,6 @@
    "verdict": "ahead",
    "say": "In Swift, two objects that hold each other stay in memory unless the programmer breaks the link, usually with `weak`. A native Froglet program finds them and gives their memory back.",
    "limits": [
-    "@persistent-cycles",
     "Kotlin, C#, Java, Dart and JavaScript give such objects back too: this is not Froglet's own."
    ],
    "evidence": {
@@ -5737,8 +5735,7 @@
    "verdict": "ahead",
    "say": "Froglet frees memory by itself. In Odin the programmer does it, by choice of the language. Both check indexes by default.",
    "limits": [
-    "@tested-not-proved",
-    "@persistent-cycles"
+    "@tested-not-proved"
    ],
    "evidence": {
     "froglet": {
@@ -6765,8 +6762,7 @@
    "verdict": "equal",
    "say": "Nim and Froglet's native programs work the same way: they count references, a collector frees the cycles, and indexes and overflow are checked by default.",
    "limits": [
-    "Nim can drop every check (`-d:danger`) and has raw pointers: one into an emptied list was accepted.",
-    "@persistent-cycles"
+    "Nim can drop every check (`-d:danger`) and has raw pointers: one into an emptied list was accepted."
    ],
    "evidence": {
     "froglet": {
@@ -7137,7 +7133,7 @@
    ],
    "listed": "behind",
    "verdict": "behind",
-   "say": "Go's collector follows pointers, so it frees cycles like the rest, and Go 1 dates from 2012. Froglet never frees a cycle through a persistent collection, and its native code is tested, not proved.",
+   "say": "Go's collector follows pointers, so it frees cycles like the rest, and Go 1 dates from 2012. Froglet frees cycles too, but its native code is tested, not proved.",
    "limits": [
     "A Go cycle that holds an object with a finalizer may stay: [SetFinalizer](https://pkg.go.dev/runtime#SetFinalizer)."
    ],
@@ -8641,7 +8637,6 @@
    "verdict": "unmeasured",
    "say": "Froglet's native runtime is tested, not proved.",
    "limits": [
-    "@persistent-cycles",
     "Programs built by some development versions of 20 to 22 December 2026 could read freed memory. The present version no longer shows it, and what ended it is not known. No release has it."
    ],
    "evidence": {
@@ -11422,9 +11417,7 @@
    "listed": "unmeasured",
    "verdict": "unmeasured",
    "say": "Mojo ends each value at its last use, with no collector; its roadmap says that some cases are not safe by default yet. Froglet counts references and needs a collector for cycles; its native code is tested, not proved. No test says which is safer.",
-   "limits": [
-    "@persistent-cycles"
-   ],
+   "limits": [],
    "evidence": {
     "froglet": {
      "ran": false,

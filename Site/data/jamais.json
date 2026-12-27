@@ -30,8 +30,8 @@
    ],
    "pattern": "\\bnever leaks?\\b|\\bno (memory )?leaks?\\b|\\b(frees|reclaims|collects) (every|all) cycles?\\b",
    "fr": "\\bjamais de fuites?\\b|\\baucune fuite\\b",
-   "why": "A cycle that goes through a PersistentList or a PersistentMap is never freed.",
-   "instead": "Froglet counts references and a collector frees the cycles, except one that goes through a persistent collection.",
+   "why": "What a program still holds and no longer uses is a leak, and no collector frees it.",
+   "instead": "Froglet counts references and a collector frees the cycles.",
    "from": [
     "systems"
    ],

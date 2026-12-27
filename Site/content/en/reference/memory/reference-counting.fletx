@@ -51,11 +51,6 @@ export fun App(): Node {
         </p>
         <Example id="reference/memory/reference-counting/object-cycle"/>
         <p>
-            One kind is not reclaimed yet in a native program: a cycle that goes through
-            a <code>PersistentList</code> or a <code>PersistentMap</code> stays until the program ends. When objects can
-            point back to each other, keep them in a <code>List</code> or a <code>Map</code>.
-        </p>
-        <p>
             In a native program, counting frees such a value as soon as nothing refers to it. A value whose count
             drops without reaching zero, of a type that can be on a cycle, becomes a candidate. The candidates are
             examined by trial deletion (Bacon and Rajan), which frees the ones that only the cycle holds:
@@ -63,6 +58,8 @@ export fun App(): Node {
         <ul>
             <li>when enough candidates are waiting: 4,096 at first, then more when the last collections freed little.
                 The environment variable <code>FROGLET_GC_THRESHOLD</code> fixes the number;</li>
+            <li>when the program holds more than 8 MiB, and twice what the last collection left, even if few candidates
+                wait;</li>
             <li>in a library, after each call into it: all of them, or for a bounded
                 time (<code>FROGLET_GC_BUDGET_NS</code>), or none with <code>FROGLET_GC_IDLE_ONLY</code>;</li>
             <li>when the program asks, <code>memory.collect()</code> or <code>memory.collectFor(microseconds)</code> (<Xref page="std/memory">std.memory</Xref>);</li>
