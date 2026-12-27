@@ -13,6 +13,10 @@
 //                             "never" lists codes that the sources hold and that no command of frog reports: no page has them.
 //   diagnostics.jsonl         all that is known of each code. Written here, like the pages: change the two others.
 //
+// The French pages (content/fr) come from two more files, by hand too: diagnostics-text.fr.jsonl, one line per code, and
+// diagnostics-pages.fr.jsonl, one line per line of diagnostics-pages.jsonl. What frog prints stays in English. Each line says
+// in "from" which English text it was made from: --check says when a French text is missing or when its English has changed.
+//
 // The sources are read through Git, so a checkout that holds a few folders only will do. A code counts when a source
 // reports it: a test, a comment, a comparison or a hint that names it does not. Its messages are the texts written beside
 // it, where "…" stands for what changes from one program to the other.
@@ -22,6 +26,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { hash } from "./cache.mjs";
+import { pageHash } from "./locales.mjs";
 
 const site = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const coverage = path.join(site, "coverage");
@@ -458,23 +464,42 @@ const inline = (text, rows, own = "") => text.split(/(`[^`]+`|\[[^\]]+\]\([a-z][
 }).join("");
 const code = (text) => `<code>${literal(text)}</code>`;
 
+// The words that a page puts around what frog says, in each language.
+const phrases = {
+    en: {
+        written: "// Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.jsonl or diagnostics-pages.jsonl, never this page.",
+        "not reported yet": "not reported yet", warning: "warning", both: "error or warning", compiling: "compiling", running: "running", "in a web page": "in a web page",
+        says: (what) => `The message is ${what}.`, moreMessages: (n) => `${n} more messages with this code`, andMore: (n) => `and ${n} more`,
+        fix: "Fix.", see: "See ", code: "Code", whatItSays: "What it says", whatToDo: "What to do", message: "Message", foundWhen: "Found when", unsorted: "Not sorted yet",
+    },
+    fr: {
+        written: "// Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.fr.jsonl or diagnostics-pages.fr.jsonl, never this page.",
+        "not reported yet": "pas encore signalé", warning: "avertissement", both: "erreur ou avertissement", compiling: "à la compilation", running: "à l’exécution", "in a web page": "dans une page web",
+        says: (what) => `Le message est ${what}.`, moreMessages: (n) => `Autres messages avec ce code : ${n}`, andMore: (n) => `et ${n} de plus`,
+        fix: "Que faire.", see: "Voir ", code: "Code", whatItSays: "Ce qu’il dit", whatToDo: "Que faire", message: "Message", foundWhen: "Quand", unsorted: "Pas encore classés",
+    },
+};
+/** The language of the pages being drawn, its words, and the titles of its pages. */
+let language = "en", say = phrases.en, named = titles;
+
 /** What a code is besides an error found when compiling, which most of them are. */
-const state = (row) => [row.state === "next" ? "not reported yet" : "", { warning: "warning", both: "error or warning" }[row.severity] ?? ""].filter(Boolean);
+const state = (row) => [row.state === "next" ? "not reported yet" : "", ["warning", "both"].includes(row.severity) ? row.severity : ""].filter(Boolean);
 const when = (row) => [row.by.includes("frog") ? "compiling" : "", row.by.includes("program") ? "running" : "", row.by.includes("page") && !row.by.includes("program") ? "in a web page" : ""].filter(Boolean);
-const marks = (row) => [...state(row), ...(when(row).join() === "compiling" ? [] : when(row))].join(", ");
+const spoken = (list) => list.map((word) => say[word]).join(", ");
+const marks = (row) => spoken([...state(row), ...(when(row).join() === "compiling" ? [] : when(row))]);
 
 function drawEntry(row, rows) {
     const mark = marks(row);
     const lines = [`<section id="${row.anchor}">`, `    <h3>${code(row.code)}${mark ? ` <small>${literal(mark)}</small>` : ""}</h3>`];
     const list = (messages) => messages.map((message) => `<li>${code(message)}</li>`).join("");
-    if (row.says) lines.push(`    <p>${literal(`The message is ${row.says}.`)}</p>`);
+    if (row.says) lines.push(`    <p>${literal(say.says(row.says))}</p>`);
     if (row.messages.length === 1) lines.push(`    <p>${code(row.messages[0])}</p>`);
     else if (row.messages.length > 1) lines.push(`    <ul>${list(row.messages.slice(0, 4))}</ul>`);
-    if (row.messages.length > 4) lines.push(`    <details><summary>${literal(`${row.messages.length - 4} more messages with this code`)}</summary><ul>${list(row.messages.slice(4))}</ul></details>`);
+    if (row.messages.length > 4) lines.push(`    <details><summary>${literal(say.moreMessages(row.messages.length - 4))}</summary><ul>${list(row.messages.slice(4))}</ul></details>`);
     if (row.why) lines.push(`    <p>${inline(row.why, rows, row.code)}</p>`);
-    if (row.fix) lines.push(`    <p><strong>${literal("Fix.")}</strong>${literal(" ")}${inline(row.fix, rows, row.code)}</p>`);
+    if (row.fix) lines.push(`    <p><strong>${literal(say.fix)}</strong>${literal(" ")}${inline(row.fix, rows, row.code)}</p>`);
     for (const id of row.examples) lines.push(`    <Example id="${id}"/>`);
-    if (row.see.length > 0) lines.push(`    <p>${literal("See ")}${row.see.map((page) => xref(page, titles.get(page) ?? page)).join(literal(", "))}${literal(".")}</p>`);
+    if (row.see.length > 0) lines.push(`    <p>${literal(say.see)}${row.see.map((page) => xref(page, named.get(page) ?? page)).join(literal(", "))}${literal(".")}</p>`);
     lines.push("</section>");
     return lines;
 }
@@ -482,16 +507,16 @@ function drawEntry(row, rows) {
 /** A group whose codes need no entry each: the codes, their messages, and frog's own help when it has one. */
 function drawTable(list, rows) {
     const helped = list.some((row) => row.help?.length > 0 || row.fix);
-    const cell = (texts, make) => texts.slice(0, 4).map((text) => `<div>${make(text)}</div>`).join("") + (texts.length > 4 ? `<div>${literal(`and ${texts.length - 4} more`)}</div>` : "");
+    const cell = (texts, make) => texts.slice(0, 4).map((text) => `<div>${make(text)}</div>`).join("") + (texts.length > 4 ? `<div>${literal(say.andMore(texts.length - 4))}</div>` : "");
     return [
-        `<table>`, `    <thead><tr><th>Code</th><th>What it says</th>${helped ? "<th>What to do</th>" : ""}</tr></thead>`, "    <tbody>",
+        `<table>`, `    <thead><tr><th>${say.code}</th><th>${say.whatItSays}</th>${helped ? `<th>${say.whatToDo}</th>` : ""}</tr></thead>`, "    <tbody>",
         ...list.map((row) => `        <tr id="${row.anchor}"><td>${code(row.code)}</td><td>${cell(row.messages, code)}</td>${helped ? `<td>${row.fix && !row.help?.length ? inline(row.fix, rows, row.code) : cell(row.help ?? [], (text) => inline(text, []))}</td>` : ""}</tr>`),
         "    </tbody>", "</table>",
     ];
 }
 
 const page = (id, imports, body) => [
-    "// Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.jsonl or diagnostics-pages.jsonl, never this page.",
+    say.written,
     `// covers:${homes.get(id) ?? ""}`,
     "include std.dom;",
     `import site.{${imports.filter((name) => body.some((line) => line.includes(`<${name} `) || line.includes(`${name}(`))).concat("Page").sort().join(", ")}};`,
@@ -504,7 +529,7 @@ const page = (id, imports, body) => [
 const homes = new Map();
 for (const row of jsonLines("features.jsonl")) homes.set(row.page, `${homes.get(row.page) ?? ""} ${row.id}`);
 
-function drawPages(rows) {
+function drawPages(rows, plan) {
     const drawn = new Map();
     const pages = unique(plan.filter((row) => row.page).map((row) => row.page));
     for (const name of pages.filter((name) => name !== "index")) {
@@ -512,19 +537,20 @@ function drawPages(rows) {
         const own = rows.filter((row) => row.page === id);
         const body = plan.filter((row) => row.page === name && row.intro).flatMap((row) => row.intro).map((text) => `<p>${inline(text, rows)}</p>`);
         for (const { group, text, table, codes } of [...plan.filter((row) => row.page === name && row.group), { group: "Not sorted yet" }]) {
+            const title = plan.find((row) => row.page === name && row.group === group)?.title ?? (group === "Not sorted yet" ? say.unsorted : group);
             const list = own.filter((row) => row.group === group && (codes?.includes(row.code) ?? true));
             if (list.length === 0) continue;
-            body.push(`<h2>${literal(group)}</h2>`);
+            body.push(`<h2>${literal(title)}</h2>`);
             for (const paragraph of [text ?? []].flat()) body.push(`<p>${inline(paragraph, rows)}</p>`);
             body.push(...(table ? drawTable(list, rows) : list.flatMap((row) => drawEntry(row, rows))));
         }
         drawn.set(id, page(id, ["Diag", "Example", "Xref"], body));
     }
-    drawn.set("reference/diagnostics/index", drawIndex(rows, pages));
+    drawn.set("reference/diagnostics/index", drawIndex(rows, pages, plan));
     return drawn;
 }
 
-function drawIndex(rows, pages) {
+function drawIndex(rows, pages, plan) {
     const id = "reference/diagnostics/index";
     const body = plan.filter((row) => row.page === "index" && row.intro).flatMap((row) => row.intro).map((text) => `<p>${inline(text, rows)}</p>`);
     const link = (page, anchor) => `<a href={href("${page}") + "#${anchor}"}><code>${anchor}</code></a>`;
@@ -532,15 +558,58 @@ function drawIndex(rows, pages) {
     for (const name of pages.filter((name) => name !== "index")) {
         const own = rows.filter((row) => row.page === `reference/diagnostics/${name}`);
         if (own.length === 0) continue;
-        body.push(`<h2>${literal(titles.get(own[0].page) ?? name)}</h2>`, `<table>`, "    <thead><tr><th>Code</th><th>Message</th><th>Found when</th></tr></thead>", "    <tbody>");
-        for (const row of own) body.push(`        <tr><td>${link(row.page, row.anchor)}</td><td>${row.messages.length > 0 ? code(start(row.messages[0])) : row.says ? `<em>${literal(row.says)}</em>` : ""}</td><td>${literal([...when(row), ...state(row)].join(", "))}</td></tr>`);
+        body.push(`<h2>${literal(named.get(own[0].page) ?? name)}</h2>`, `<table>`, `    <thead><tr><th>${say.code}</th><th>${say.message}</th><th>${say.foundWhen}</th></tr></thead>`, "    <tbody>");
+        for (const row of own) body.push(`        <tr><td>${link(row.page, row.anchor)}</td><td>${row.messages.length > 0 ? code(start(row.messages[0])) : row.says ? `<em>${literal(row.says)}</em>` : ""}</td><td>${literal(spoken([...when(row), ...state(row)]))}</td></tr>`);
         body.push("    </tbody>", "</table>");
     }
     for (const row of plan.filter((row) => row.page === "index" && row.plain)) {
-        body.push(`<h2>${literal(row.plain)}</h2>`, ...[row.text ?? []].flat().map((text) => `<p>${inline(text, rows)}</p>`), "<table>", "    <thead><tr><th>Message</th><th>What to do</th></tr></thead>", "    <tbody>",
+        body.push(`<h2>${literal(row.plain)}</h2>`, ...[row.text ?? []].flat().map((text) => `<p>${inline(text, rows)}</p>`), "<table>", `    <thead><tr><th>${say.message}</th><th>${say.whatToDo}</th></tr></thead>`, "    <tbody>",
             ...row.lines.map(([message, fix]) => `        <tr><td>${code(message)}</td><td>${inline(fix, rows)}</td></tr>`), "    </tbody>", "</table>");
     }
     return page(id, ["Diag", "Xref", "href"], body);
+}
+
+// ---- The French: the same pages, with the texts written by hand in French
+
+/** Which English text a French line was made from. */
+const madeFrom = (...english) => hash(JSON.stringify(english)).slice(0, 8);
+/** The French line for an English one, when there is one: it is said when there is none, or when the English has changed since. */
+function french(line, from, about) {
+    if (!line) missing.push(`${about}: no French text`);
+    else if (line.from !== from) missing.push(`${about}: the English has changed since its French text ("from" should be ${from} once it is read again)`);
+    return line;
+}
+function frenchRows(rows) {
+    const lines = new Map(jsonLines("diagnostics-text.fr.jsonl").map((row) => [row.code, row]));
+    for (const code of lines.keys()) if (!rows.some((row) => row.code === code && (row.why || row.fix || row.says))) missing.push(`${code} has a line in diagnostics-text.fr.jsonl, and no English text`);
+    return rows.map((row) => {
+        if (!row.why && !row.fix && !row.says) return row;
+        const { why, fix, says } = french(lines.get(row.code), madeFrom(row.why ?? "", row.fix ?? "", row.says ?? ""), row.code) ?? {};
+        return { ...row, ...(why ? { why } : {}), ...(fix ? { fix } : {}), ...(says ? { says } : {}) };
+    });
+}
+/** The key of a line of the plan: its page, and its group, its title or nothing for the introduction. */
+const keyOf = (row) => [row.page, row.group ?? row.plain ?? "intro"].join(" / ");
+function frenchPlan() {
+    const lines = new Map(jsonLines("diagnostics-pages.fr.jsonl").map((row) => [keyOf(row), row]));
+    return plan.map((row) => {
+        if (!row.intro && !row.group && !row.plain) return row;
+        const fr = french(lines.get(keyOf(row)), madeFrom(row.intro ?? "", row.group ?? "", row.plain ?? "", row.text ?? "", row.lines ?? ""), keyOf(row)) ?? {};
+        return {
+            ...row,
+            ...(fr.intro ? { intro: fr.intro } : {}), ...(fr.title ? row.plain ? { plain: fr.title } : { title: fr.title } : {}),
+            ...(fr.text ? { text: fr.text } : {}), ...(fr.fixes ? { lines: row.lines.map(([message, fix], at) => [message, fr.fixes[at] ?? fix]) } : {}),
+        };
+    });
+}
+function drawFrench(rows, english) {
+    const titlesIn = JSON.parse(fs.readFileSync(path.join(site, "locales", "fr.json"), "utf8"));
+    language = "fr";
+    say = phrases.fr;
+    named = new Map([...titles].map(([id, title]) => [id, titlesIn[`page/${id}`] ?? title]));
+    const drawn = drawPages(frenchRows(rows), frenchPlan());
+    for (const [id, text] of drawn) drawn.set(id, `// from: ${pageHash(english.get(id))}\n${text}`);
+    return drawn;
 }
 
 // ---- 4. Running the examples of the codes
@@ -587,9 +656,11 @@ function runExamples(rows) {
 const { rows, later } = makeData();
 if (frogToRun) runExamples(rows);
 const files = new Map([[path.join(coverage, "diagnostics.jsonl"), rows.map((row) => JSON.stringify(row)).join("\n") + "\n"]]);
-for (const [id, text] of drawPages(rows)) files.set(path.join(content, id + ".fletx"), text);
+const englishPages = drawPages(rows, plan);
+for (const [id, text] of englishPages) files.set(path.join(content, id + ".fletx"), text);
+for (const [id, text] of drawFrench(rows, englishPages)) files.set(path.join(site, "content", language, id + ".fletx"), text);
 const stale = [...files].filter(([file, text]) => !fs.existsSync(file) || fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n") !== text).map(([file]) => file);
-if (!checking) for (const file of stale) fs.writeFileSync(file, files.get(file));
+if (!checking) for (const file of stale) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, files.get(file)); }
 
 const count = (state) => rows.filter((row) => row.state === state).length;
 const machines = rows.filter((row) => row.state === "today" && row.by.every((by) => by === "machine")).length;

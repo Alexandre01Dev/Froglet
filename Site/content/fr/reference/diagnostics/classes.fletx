@@ -1,0 +1,452 @@
+// from: 675d976f
+// Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.fr.jsonl or diagnostics-pages.fr.jsonl, never this page.
+// covers: toolchain-cli.diagnostics.17 toolchain-cli.diagnostics.library-syntax
+include std.dom;
+import site.{Example, Page, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/diagnostics/reading"]}>
+        <p>{"Un paquet peut apporter du code, une syntaxe à lui, ou des règles que tout le projet suit. Ces codes portent sur ce qu’il apporte et sur ce qu’il peut atteindre. Les derniers portent sur les fichiers HTML qu’un programme inclut."}</p>
+        <h2>{"Installer des paquets"}</h2>
+        <section id="FLET1730">
+            <h3><code>{"FLET1730"}</code></h3>
+            <p><code>{"The project declares … but has no …; run 'frog install'."}</code></p>
+            <p><code>{"project.pad"}</code>{" a des dépendances, et rien ne dit quelles versions prendre : il n’y a pas de "}<code>{"frog.lock"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Exécutez "}<code>{"frog install"}</code>{", et gardez "}<code>{"frog.lock"}</code>{" avec le projet."}</p>
+            <p>{"Voir "}<Xref page="tools/frog/packages">{"frog add, remove, install, update, list, search"}</Xref>{", "}<Xref page="tools/packages/lock">{"frog.lock, l’installation et le cache"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1731">
+            <h3><code>{"FLET1731"}</code></h3>
+            <ul><li><code>{"Unable to read …: it cannot be read as text."}</code></li><li><code>{"… is invalid: …."}</code></li></ul>
+            <p><code>{"frog.lock"}</code>{" ne peut pas être lu. Il a été coupé, ou modifié à la main."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Reprenez-le dans votre gestion de versions, ou exécutez "}<code>{"frog install"}</code>{" pour l’écrire de nouveau."}</p>
+            <p>{"Voir "}<Xref page="tools/packages/lock">{"frog.lock, l’installation et le cache"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1732">
+            <h3><code>{"FLET1732"}</code></h3>
+            <ul><li><code>{"… does not match the dependencies of …; run 'frog install'."}</code></li><li><code>{"… takes '…' from the folder …, which no folder dependency of … leads to; run 'frog install'."}</code></li><li><code>{"… needs … …, which frog.lock does not pin: …."}</code></li></ul>
+            <p><code>{"project.pad"}</code>{" et "}<code>{"frog.lock"}</code>{" ne disent pas la même chose : une dépendance a été ajoutée, retirée ou changée."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Exécutez "}<code>{"frog install"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="tools/frogpkg/private">{"Registres privés et jetons de lecture"}</Xref>{", "}<Xref page="tools/packages/lock">{"frog.lock, l’installation et le cache"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1733">
+            <h3><code>{"FLET1733"}</code></h3>
+            <ul><li><code>{"… is in frog.lock and not on this machine (…); run 'frog install'."}</code></li><li><code>{"… is in frog.lock and not …: …"}</code></li><li><code>{"… is in frog.lock and not on this machine: `frog install` downloads it."}</code></li><li><code>{"Package '…' … is not installed; run 'frog install'."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 2"}</summary><ul><li><code>{"The installed '…' is … …, but … pins …; run 'frog install'."}</code></li><li><code>{"… asks for …, which is not on this machine: …."}</code></li></ul></details>
+            <p>{"Un paquet dont le projet a besoin n’est pas sur cette machine, ou y est dans une autre version."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Exécutez "}<code>{"frog install"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="ffi/foreign-files">{"Les autres langages, dans les deux sens"}</Xref>{", "}<Xref page="tools/frogpkg/private">{"Registres privés et jetons de lecture"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1734">
+            <h3><code>{"FLET1734"}</code></h3>
+            <ul><li><code>{"Module '…' comes from package '…', which this project does not depend on directly; add it with 'frog add …'."}</code></li><li><code>{"Package '…' imports '…' from package '…' without declaring it as a dependency."}</code></li></ul>
+            <p>{"Un fichier utilise un module d’un paquet que le projet ne nomme pas : il est là parce qu’un autre paquet en a besoin, et pourrait partir avec lui."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ajoutez-le aux "}<code>{"dependencies"}</code>{" de "}<code>{"project.pad"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="book/21-frog-and-frogpkg">{"Emprunter du code : frog et frogpkg"}</Xref>{", "}<Xref page="internals/12-packages">{"Les paquets"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1735">
+            <h3><code>{"FLET1735"}</code></h3>
+            <p><code>{"Package '…' auto-includes native module '…', which this host does not register."}</code></p>
+            <p>{"Un paquet demande un module que Froglet ne fournit pas."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Cherchez une autre version du paquet."}</p>
+            <p>{"Voir "}<Xref page="tools/manifest/directives">{"Toutes les directives de project.pad"}</Xref>{", "}<Xref page="tools/packages/lock">{"frog.lock, l’installation et le cache"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1748">
+            <h3><code>{"FLET1748"}</code></h3>
+            <p><code>{"'…' is a pack and has no code: import its packages (…) by their own names."}</code></p>
+            <p>{"Un pack n’est qu’une liste de paquets : il ne contient aucun code à importer."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Importez les paquets qu’il apporte, par leurs propres noms."}</p>
+        </section>
+        <section id="FLET1749">
+            <h3><code>{"FLET1749"}</code></h3>
+            <ul><li><code>{"A pack lists what it brings in 'packages { owner.name = \"^1.0.0\" }', not in 'dependencies'."}</code></li><li><code>{"Only a pack has 'packages { }' (its manifest starts with 'pack owner.name {'); a project lists what it uses in 'dependencies { }'."}</code></li><li><code>{"A pack is written in the project block: pack owner.name { packages { … } }."}</code></li><li><code>{"A pack brings packages of Froglet only: '…' belongs in the package that uses it."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 2"}</summary><ul><li><code>{"A pack names each package in full, owner first ('frogengine.…' rather than '…'): an old name is an alias that will go away."}</code></li><li><code>{"A pack brings published packages only: a Git source is not one."}</code></li></ul></details>
+            <p>{"La liste d’un pack est écrite comme celle d’un projet, ou l’inverse."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Dans un pack, "}<code>{"packages { … }"}</code>{", avec le nom complet de chaque paquet. Dans un projet, "}<code>{"dependencies { … }"}</code>{"."}</p>
+        </section>
+        <h2>{"Ce qu’un paquet ou un projet peut atteindre"}</h2>
+        <section id="FLET1725">
+            <h3><code>{"FLET1725"}</code></h3>
+            <p><code>{"Module '…' ships with Froglet in package '…', but the host compiling this program does not provide it (a … build for …)."}</code></p>
+            <p>{"Le module vient avec Froglet, et n’existe pas pour cette sorte de programme : certains modules n’existent que dans une page, ou que dans un programme qu’un autre exécute."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Le message dit pour quoi le programme est construit. Utilisez là un autre module."}</p>
+            <p>{"Voir "}<Xref page="web/build">{"Construire pour le web"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1736">
+            <h3><code>{"FLET1736"}</code></h3>
+            <ul><li><code>{"The code of the language in '…' (its runtime, or a hole of the file) reaches …, which needs …; a language that no installed package ships gets no capability. Do that work in a .flet file of the project and hand its result to the language's file."}</code></li><li><code>{"Package '…' … reaches …, which needs …: the package declares it optional ('…?') and this project has not granted it, so only the parts of '…' that do without it can be used. Import those parts only, or grant it: 'frog install --allow-capability …'."}</code></li><li><code>{"Package '…' … reaches …, which needs …, but the package does not declare it, so it cannot be compiled into this project. Its … must list it ('capabilities …'); if you did not write '…', remove it or report it to its author."}</code></li><li><code>{"… reaches …, which needs …, but its … does not declare it; …."}</code></li></ul>
+            <p>{"Le projet ou le paquet liste ce que son code peut atteindre ("}<code>{"capabilities"}</code>{", dans "}<code>{"project.pad"}</code>{"), et ce fichier atteint une chose qui n’est pas dans la liste : des fichiers, des programmes, le réseau. Le message montre le chemin qui y mène."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ajoutez le mot que donne le message : "}<code>{"capabilities fs"}</code>{". Si c’est un paquet qui l’apporte et que vous ne vous y attendiez pas, examinez-le avant d’accepter."}</p>
+            <Example id="book/19-modules-and-projects/capability-oops"/>
+            <p>{"Voir "}<Xref page="tools/manifest/directives">{"Toutes les directives de project.pad"}</Xref>{", "}<Xref page="book/26-capabilities">{"Les capacités : à qui donner les clés"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1737">
+            <h3><code>{"FLET1737"}</code></h3>
+            <p><code>{"Package '…' … declares the … …, which … does not grant it; run 'frog install' to review and grant … (or 'frog install --allow-capability …')."}</code></p>
+            <p>{"Un paquet atteint des fichiers, des programmes ou le réseau, et le projet ne l’a pas accepté."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Exécutez "}<code>{"frog install"}</code>{" : il montre ce que le paquet demande, et vous pose la question."}</p>
+            <p>{"Voir "}<Xref page="tools/packages/lock">{"frog.lock, l’installation et le cache"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1738">
+            <h3><code>{"FLET1738"}</code></h3>
+            <ul><li><code>{"This file of a package is read by its path too, by a file of the program: import it by the name of the package alone."}</code></li><li><code>{"This package imports '…', which is outside the package folder; a package may only import its own files."}</code></li><li><code>{"'…' is a file of a package: import it by the name of the package, from Froglet."}</code></li><li><code>{"Package '…' includes \"…\", which is outside the package folder; a package may only include its own files."}</code></li></ul>
+            <p>{"Un paquet inclut un fichier pris hors de son propre dossier, ou un programme atteint un fichier d’un paquet par son chemin."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Dans un paquet, copiez le fichier à l’intérieur, ou dépendez du paquet qui le contient. Depuis un programme, importez le fichier par le nom du paquet."}</p>
+            <p>{"Voir "}<Xref page="security/supply-chain">{"Chaîne d’approvisionnement : ce qui arrête un mauvais paquet"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1739">
+            <h3><code>{"FLET1739"}</code></h3>
+            <p><code>{"…, but the project forbids it (…): …. No command-line option overrides a 'forbid'."}</code></p>
+            <p><code>{"project.pad"}</code>{" interdit ce module, ce paquet ou cette permission avec une ligne "}<code>{"forbid"}</code>{", et un fichier l’atteint. Le message donne tout le chemin."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez l’usage, ou la ligne "}<code>{"forbid"}</code>{". Aucune option de la ligne de commande ne passe outre."}</p>
+            <p>{"Voir "}<Xref page="book/26-capabilities">{"Les capacités : à qui donner les clés"}</Xref>{", "}<Xref page="security/forbid">{"forbid : refuser des droits à un projet et à ses dépendances"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1747">
+            <h3><code>{"FLET1747"}</code></h3>
+            <p><code>{"Package '…' … is installed, but … (…). Remove the dependency that brings it in ('frog list' shows the chain) and run 'frog install', or edit that line."}</code></p>
+            <p>{"Un paquet est installé, et le projet l’interdit."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez ce qui l’apporte ("}<code>{"frog list"}</code>{" le montre) et exécutez "}<code>{"frog install"}</code>{", ou retirez la ligne "}<code>{"forbid"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="tools/manifest/directives">{"Toutes les directives de project.pad"}</Xref>{", "}<Xref page="tools/packages/lock">{"frog.lock, l’installation et le cache"}</Xref>{"."}</p>
+        </section>
+        <h2>{"La syntaxe qu’une bibliothèque ajoute"}</h2>
+        <section id="FLET1707">
+            <h3><code>{"FLET1707"}</code></h3>
+            <ul><li><code>{"Syntax keyword '…' is declared by both '…' and '…' in the same category; deactivate one of the conflicting manifests."}</code></li><li><code>{"Annotation '@…' is declared by both '…' and '…'; deactivate one of the conflicting manifests."}</code></li></ul>
+            <p>{"Deux paquets ajoutent au langage le même mot ou la même annotation, et les deux sont actifs."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Désactivez l’un des deux."}</p>
+        </section>
+        <section id="FLET1709">
+            <h3><code>{"FLET1709"}</code></h3>
+            <ul><li><code>{"Syntax '…' is provided by the installed feature '…' and is not enabled here (its library offers it as …). Enable it with …."}</code></li><li><code>{"Syntax '…' of '…' is declined in this file by 'without syntax' on line …. Remove 'without syntax' to write it here."}</code></li><li><code>{"Syntax '…' is provided by the library '…' and is not enabled here (it is optional). Enable it with 'syntax = […]' in project.pad (the whole project), or 'import ….* with syntax' (this file)."}</code></li></ul>
+            <p><code>{"requires"}</code>{", "}<code>{"contract"}</code>{" ou un autre mot d’une bibliothèque est écrit là où cette bibliothèque n’est pas activée."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Activez-la pour tout le projet, "}<code>{"syntax = [contracts]"}</code>{" dans "}<code>{"project.pad"}</code>{", ou pour un fichier, "}<code>{"import std.contracts.* with syntax;"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1709/wrong"/>
+            <Example id="reference/diagnostics/flet1709/fixed"/>
+            <p>{"Voir "}<Xref page="reference/library-syntax">{"Activer et refuser des mots"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1710">
+            <h3><code>{"FLET1710"}</code></h3>
+            <ul><li><code>{"'…' of '…' is declared at module scope, beside the functions: move it out of this block."}</code></li><li><code>{"'…' of '…' is a member of a class body."}</code></li></ul>
+            <p>{"Un mot qu’une bibliothèque ajoute n’est pas à sa place : sa place est au premier niveau d’un fichier, ou dans le corps d’une classe."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Déplacez-le à l’endroit que donne le message."}</p>
+        </section>
+        <section id="FLET1711">
+            <h3><code>{"FLET1711"}</code></h3>
+            <ul><li><code>{"Extension lowering exceeded the maximum expansion depth of …."}</code></li><li><code>{"Extension constructs are nested more than … levels deep."}</code></li></ul>
+            <p>{"Des constructions ajoutées par des paquets sont écrites l’une dans l’autre, sur une trop grande profondeur."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Sortez-en une, dans une fonction ou une variable à elle."}</p>
+        </section>
+        <section id="FLET1712">
+            <h3><code>{"FLET1712"}</code></h3>
+            <p><code>{"Annotation '@…' is not declared by any active feature manifest; check the spelling and the corresponding 'use' activation."}</code></p>
+            <p>{"Aucun paquet du projet ne déclare cette annotation. Froglet lui-même en a peu."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le nom, ou retirez la ligne. "}<Xref page="reference/items/attributes">{"Attributs et annotations"}</Xref>{" donne la liste de celles qui existent."}</p>
+            <Example id="reference/items/attributes/unknown"/>
+            <p>{"Voir "}<Xref page="reference/items/attributes">{"Attributs et annotations"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1713">
+            <h3><code>{"FLET1713"}</code></h3>
+            <ul><li><code>{"Annotation '@…' is not followed by a declaration it can target."}</code></li><li><code>{"Annotation '@…' cannot target this declaration kind."}</code></li><li><code>{"Annotation '@…' requires a class or struct target for its handler."}</code></li></ul>
+            <p>{"Une annotation est suivie d’une chose à laquelle elle ne peut pas s’appliquer."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Mettez-la juste avant la fonction, la classe ou le champ qu’elle vise."}</p>
+            <p>{"Voir "}<Xref page="reference/items/attributes">{"Attributs et annotations"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1714">
+            <h3><code>{"FLET1714"}</code></h3>
+            <ul><li><code>{"Annotation '@…' is not repeatable on one declaration."}</code></li><li><code>{"Annotation '@…' has no parameter '…'."}</code></li><li><code>{"Annotation argument '…' is supplied more than once."}</code></li><li><code>{"Annotation argument '…' must be a literal of type …."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 2"}</summary><ul><li><code>{"Annotation '@…' requires the argument '…'."}</code></li><li><code>{"'…' already declares equals or hashCode; remove the handwritten hooks or the generating annotation."}</code></li></ul></details>
+            <p>{"Une annotation a un paramètre qu’elle ne prend pas, il lui en manque un, ou elle se trouve deux fois sur la même déclaration."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Suivez le message, et la documentation du paquet qui apporte l’annotation."}</p>
+            <p>{"Voir "}<Xref page="reference/items/attributes">{"Attributs et annotations"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1715">
+            <h3><code>{"FLET1715"}</code></h3>
+            <ul><li><code>{"Feature '…' references the lowering handler '…', which is not registered by any installed plugin."}</code></li><li><code>{"Lowering handler '…' version … is not compatible with the requested version …."}</code></li><li><code>{"Lowering handler '…' requires the 'compiler' permission, which 'project.pad' does not grant to feature '…'."}</code></li></ul>
+            <p>{"La syntaxe d’un paquet a besoin d’un outil qui n’est pas installé, ou qui a une autre version."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Installez la version que nomme le message, ou désactivez la syntaxe."}</p>
+        </section>
+        <section id="FLET1716">
+            <h3><code>{"FLET1716"}</code></h3>
+            <ul><li><code>{"The enum '…' generated by '…' has the variant '…' twice."}</code></li><li><code>{"Generated declaration name '…' collides with an existing declaration."}</code></li></ul>
+            <p>{"Ce qu’un paquet écrit pour vous porte le nom d’une chose que le fichier a déjà."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Renommez la vôtre."}</p>
+        </section>
+        <section id="FLET1718">
+            <h3><code>{"FLET1718"}</code></h3>
+            <ul><li><code>{"Syntax '…' from feature 'std.parallel.pool' expects '(' and its closing ')' here."}</code></li><li><code>{"Syntax '…' from feature '…' expects … here."}</code></li></ul>
+            <p>{"Ce qui suit un mot qu’un paquet ajoute n’a pas la forme que le paquet demande."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Suivez le message, et la documentation du paquet."}</p>
+        </section>
+        <section id="FLET1745">
+            <h3><code>{"FLET1745"}</code></h3>
+            <p><code>{"… is claimed by package '…' (feature '…') and by package '…' (feature '…'), and both are on here; turn one of them off (drop its use, its 'with syntax' or its name in the project's syntax list, or deny it with syntax.deny)."}</code></p>
+            <p>{"Deux paquets veulent le même mot, et les deux sont actifs dans ce fichier."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Désactivez l’un des deux : retirez son "}<code>{"use"}</code>{", ou son nom dans "}<code>{"syntax"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1745/wrong"/>
+            <Example id="reference/diagnostics/flet1745/fixed"/>
+            <p>{"Voir "}<Xref page="workbench/extension-packages">{"Ajouter un mot à Froglet"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1746">
+            <h3><code>{"FLET1746"}</code></h3>
+            <ul><li><code>{"Extension lowering exceeded its expansion budget of … units for this module: an extension copies what it captures too many times."}</code></li><li><code>{"The lowering of syntax '…' from feature '…' generates … longer than … characters."}</code></li><li><code>{"The library syntax of this file was lowered to a text with a different number of lines; the lines after it would be misnumbered."}</code></li><li><code>{"The lowering of '…' (…) answered … line breaks for a text of …: a lowering keeps the line count, so that the lines after it keep their numbers."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 1"}</summary><ul><li><code>{"… writes a token of … characters, longer than this file: write it shorter."}</code></li></ul></details>
+            <p>{"La syntaxe qu’une bibliothèque ajoute a été traduite en un texte beaucoup trop long, ou qui a un autre nombre de lignes, ce qui décalerait la place de toutes les erreurs situées plus bas. C’est une faute de cette bibliothèque."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Signalez-le à l’auteur de la bibliothèque. Si elle est à vous, laissez chaque ligne là où elle était, et copiez chaque partie une seule fois."}</p>
+        </section>
+        <section id="FLET1750">
+            <h3><code>{"FLET1750"}</code></h3>
+            <ul><li><code>{"Syntax '…' of feature '…' is lowered by the package's own Froglet (froglet), which runs only where the project allows it: write 'features { … = [lowering-code] }' in its manifest, or generate the code instead."}</code></li><li><code>{"Syntax '…' of feature '…' is lowered by the package's own Froglet (froglet), which this host does not run."}</code></li><li><code>{"'….kernel' needs a single lowering-code grant"}</code></li><li><code>{"kernel '…' requires 'features { ….kernel = [lowering-code] }' in the project"}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 1"}</summary><ul><li><code>{"this host does not allow kernel '…' for this grammar; check the workspace and saved lowering-code grant"}</code></li></ul></details>
+            <p>{"La syntaxe d’un paquet est traduite par du code de ce paquet, qui s’exécute quand vous compilez. Le projet doit l’autoriser."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"features { name = [lowering-code] }"}</code>{" dans "}<code>{"project.pad"}</code>{", si vous faites confiance au paquet."}</p>
+            <p>{"Voir "}<Xref page="reference/library-syntax">{"Activer et refuser des mots"}</Xref>{", "}<Xref page="workbench/extension-packages">{"Ajouter un mot à Froglet"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1751">
+            <h3><code>{"FLET1751"}</code></h3>
+            <ul><li><code>{"Syntax '…' of feature '…' could not be lowered: …."}</code></li><li><code>{"Syntax '…' of feature '…' is an expression: its Froglet lowering must answer one expression."}</code></li><li><code>{"kernel '…':"}</code></li></ul>
+            <p>{"Un paquet écrit plusieurs instructions là où une valeur est attendue."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Signalez-le à l’auteur du paquet."}</p>
+        </section>
+        <section id="FLET1752">
+            <h3><code>{"FLET1752"}</code></h3>
+            <ul><li><code>{"'pool' is followed by 'for (x in xs) { ... }' or 'together { ... }'. (feature 'std.parallel.pool')"}</code></li><li><code>{"'pool for' is followed by '(name in values)'. (feature 'std.parallel.pool')"}</code></li><li><code>{"'pool together' runs the statements of its block side by side: write at least one. (feature 'std.parallel.pool')"}</code></li></ul>
+            <p><code>{"pool"}</code>{" est suivi d’une chose qu’il n’accepte pas. Il exécute une boucle sur plusieurs cœurs, ou quelques instructions côte à côte."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"await pool for (x in list) { … }"}</code>{", ou "}<code>{"await pool together { var a = first(); var b = second(); }"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="reference/concurrency/pools">{"pool : boucles parallèles"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Activer ou désactiver une syntaxe"}</h2>
+        <section id="FLET1756">
+            <h3><code>{"FLET1756"}</code></h3>
+            <ul><li><code>{"'contracts { checks = … }' is not a choice: write all (every check runs), requires (only the entry checks) or off (none)."}</code></li><li><code>{"'contracts { inputs = ... }' is a whole number above 0: how many inputs frog test --contracts draws for each function (100 when not written)."}</code></li><li><code>{"'…' is not a contracts setting: write checks, inputs or prove (DESIGN-CONTRACTS-LIB.md §6), or solver, solverTimeout and solverPath for the package contracts.z3."}</code></li><li><code>{"A project has one engine for its shaders: engine = rules.frog."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 4"}</summary><ul><li><code>{"'…' is not a dew setting: write targets, engine or slang."}</code></li><li><code>{"'…' is not a target of a shader: …."}</code></li><li><code>{"'…' is not a syntax name: write a package, feature, library or keyword name, bare (… = [acme.units])."}</code></li><li><code>{"'…' is already in …, at line …."}</code></li></ul></details>
+            <p>{"Dans "}<code>{"project.pad"}</code>{", un réglage de "}<code>{"syntax"}</code>{", "}<code>{"contracts"}</code>{" ou "}<code>{"dew"}</code>{" a une valeur qui n’est pas l’un de ses choix. Les noms s’écrivent sans guillemets."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Prenez une des valeurs que le message énumère."}</p>
+            <Example id="reference/diagnostics/flet1756/wrong"/>
+            <p>{"Voir "}<Xref page="reference/library-syntax">{"Activer et refuser des mots"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1757">
+            <h3><code>{"FLET1757"}</code></h3>
+            <p><code>{"'…' in … names no installed syntax: write a library, package, feature or keyword name (installed: …, … (…), …)."}</code></p>
+            <p><code>{"syntax"}</code>{" nomme une bibliothèque qui n’est pas là : rien ne serait donc activé."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le nom ; le message donne la liste de celles qui peuvent l’être."}</p>
+            <p>{"Voir "}<Xref page="reference/library-syntax">{"Activer et refuser des mots"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1758">
+            <h3><code>{"FLET1758"}</code> <small>{"avertissement"}</small></h3>
+            <p><code>{"'…' in … names no installed syntax yet; it will refuse one that a library brings under this name."}</code></p>
+            <p>{"Un avertissement : "}<code>{"syntax.deny"}</code>{" refuse une chose qu’aucune bibliothèque n’apporte."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le nom si c’est une faute de frappe. Laissez-le si vous voulez la refuser d’avance."}</p>
+            <Example id="reference/diagnostics/flet1758/wrong"/>
+            <p>{"Voir "}<Xref page="reference/library-syntax">{"Activer et refuser des mots"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1759">
+            <h3><code>{"FLET1759"}</code></h3>
+            <ul><li><code>{"Language '…' is disabled for this include."}</code></li><li><code>{"'…' is disabled by …."}</code></li><li><code>{"'…' is disabled in this block."}</code></li><li><code>{"Language '…' is disabled by the project."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 3"}</summary><ul><li><code>{"Syntax '…' of '…' is denied by …. Write it in plain Froglet or change the restriction."}</code></li><li><code>{"Syntax '…' of '…' is denied by …. Write it in plain Froglet, or change the restriction."}</code></li><li><code>{"language '…' is disabled by the project."}</code></li></ul></details>
+            <p><code>{"syntax.deny"}</code>{", dans "}<code>{"project.pad"}</code>{", refuse cette façon d’écrire. Le message nomme la ligne."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez la forme que le message propose, ou retirez le nom de "}<code>{"syntax.deny"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1759/wrong"/>
+            <p>{"Voir "}<Xref page="reference/library-syntax">{"Activer et refuser des mots"}</Xref>{", "}<Xref page="workbench/modular">{"Renommer un mot, remplacer un module"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1760">
+            <h3><code>{"FLET1760"}</code></h3>
+            <ul><li><code>{"Cannot select '…' for '…' because of …."}</code></li><li><code>{"The syntax of '…' is denied by …. … or change the restriction."}</code></li><li><code>{"The syntax of '…' is denied by …. Remove this use or change the restriction."}</code></li><li><code>{"The syntax of '…' is denied by …. Drop 'with syntax' (its contracts stay callable) or change the restriction."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 1"}</summary><ul><li><code>{"The syntax of '…' is denied by …. Drop 'with syntax' or change the restriction."}</code></li></ul></details>
+            <p>{"Un fichier active une syntaxe que "}<code>{"project.pad"}</code>{" refuse. Le projet a le dernier mot."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez "}<code>{"with syntax"}</code>{" de la ligne, ou le nom de "}<code>{"syntax.deny"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="reference/library-syntax">{"Activer et refuser des mots"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1761">
+            <h3><code>{"FLET1761"}</code></h3>
+            <p><code>{"'…' belongs to no installed library that brings syntax, so 'with syntax' has nothing to turn on. Remove it, or install the library whose syntax you want."}</code></p>
+            <p><code>{"with syntax"}</code>{" se trouve après un module qui n’ajoute rien au langage."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez "}<code>{"with syntax"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1761/wrong"/>
+            <p>{"Voir "}<Xref page="reference/library-syntax">{"Activer et refuser des mots"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1762">
+            <h3><code>{"FLET1762"}</code> <small>{"avertissement"}</small></h3>
+            <p><code>{"'…' is both enabled and denied; … wins, so it stays off."}</code></p>
+            <p>{"Un avertissement : le même nom est à la fois activé et refusé dans "}<code>{"project.pad"}</code>{". Le refus l’emporte."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Gardez l’un des deux."}</p>
+            <Example id="reference/diagnostics/flet1762/wrong"/>
+            <p>{"Voir "}<Xref page="reference/library-syntax">{"Activer et refuser des mots"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Écrire un paquet qui ajoute une syntaxe ou des règles"}</h2>
+        <section id="FLET1701">
+            <h3><code>{"FLET1701"}</code></h3>
+            <ul><li><code>{"….syntaxes must be an array"}</code></li><li><code>{"… declares syntax id '…' more than once"}</code></li><li><code>{"….syntaxes entries must be objects"}</code></li><li><code>{"… has unknown category '…'"}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 42"}</summary><ul><li><code>{"… must declare a non-empty pattern"}</code></li><li><code>{"… must start with a literal keyword element"}</code></li><li><code>{"….… must be an array"}</code></li><li><code>{"… pattern elements must be objects"}</code></li><li><code>{"… has unknown pattern element kind '…'"}</code></li><li><code>{"… '…' elements require a literal 'text'"}</code></li><li><code>{"… '…' elements require child 'elements'"}</code></li><li><code>{"… 'repeat' elements require child 'elements'"}</code></li><li><code>{"… 'repeat' elements require a bounded 'maxCount' between 1 and …"}</code></li><li><code>{"… '…' elements require a 'capture' name"}</code></li><li><code>{"… must declare 'lowering.declarations'"}</code></li><li><code>{"… lowering must produce at least one declaration"}</code></li><li><code>{"… lowering declarations must be objects"}</code></li><li><code>{"… has unknown lowering declaration kind '…'"}</code></li><li><code>{"… module '…' must be a … file of the package: a relative path without '.' or '..'"}</code></li><li><code>{"….handlers must be an array"}</code></li><li><code>{"… handler references must be objects with 'id' and 'version'"}</code></li><li><code>{"'…' has invalid version '…'"}</code></li><li><code>{"….fields must be an array"}</code></li><li><code>{"….fields entries must be objects"}</code></li><li><code>{"Validation feature '…' has an invalid rule definition."}</code></li><li><code>{"invalid JSON: …"}</code></li><li><code>{"the package document must be a JSON object"}</code></li><li><code>{"'schemaVersion' is required"}</code></li><li><code>{"'schemaVersion' must be an integer"}</code></li><li><code>{"schemaVersion … is not supported; expected 1"}</code></li><li><code>{"'version' has invalid SemVer version '…'"}</code></li><li><code>{"'froglet' must be an object"}</code></li><li><code>{"'dependencies' must be an array"}</code></li><li><code>{"'features' must be an array"}</code></li><li><code>{"feature '…' is declared more than once"}</code></li><li><code>{"a package must declare at least one feature"}</code></li><li><code>{"every feature must be a JSON object"}</code></li><li><code>{"….permissions must be an array of permission names"}</code></li><li><code>{"….permissions contains an unknown permission '…'"}</code></li><li><code>{"…: a '…' syntax needs a 'keyword', a lower-case word"}</code></li><li><code>{"…: validation rules and syntax restrictions must not contain duplicates"}</code></li><li><code>{"…: validation features must be separate from syntax and annotation features"}</code></li><li><code>{"….… must be an array of strings"}</code></li><li><code>{"….… must contain only non-empty strings"}</code></li><li><code>{"'…' is required"}</code></li><li><code>{"'…' must be a non-empty string"}</code></li></ul></details>
+            <p>{"La description d’un paquet ("}<code>{"froglet-package.json"}</code>{", ou un fichier de règles) n’est pas complète, ou ne suit pas sa forme. Le message dit quelle partie."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez cette partie. "}<code>{"schemaVersion"}</code>{", "}<code>{"id"}</code>{", "}<code>{"version"}</code>{" et au moins une fonctionnalité sont obligatoires."}</p>
+            <Example id="reference/diagnostics/flet1701/wrong"/>
+            <p>{"Voir "}<Xref page="tools/manifest/directives">{"Toutes les directives de project.pad"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1705">
+            <h3><code>{"FLET1705"}</code></h3>
+            <ul><li><code>{"Package '…' is installed more than once (from '…' and '…')."}</code></li><li><code>{"Feature '…' is declared by packages '…' and '…'."}</code></li></ul>
+            <p>{"Deux paquets du projet déclarent la même fonctionnalité, ou un paquet est listé deux fois."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Gardez l’un des deux dans "}<code>{"extensions"}</code>{"."}</p>
+        </section>
+        <section id="FLET1706">
+            <h3><code>{"FLET1706"}</code></h3>
+            <ul><li><code>{"Package path '…' must be a project-relative path without '.' or '..' segments."}</code></li><li><code>{"Package file '…' is unsafe or could not be read: …"}</code></li></ul>
+            <p>{"Un fichier listé dans "}<code>{"extensions"}</code>{" ne peut pas être lu, ou son chemin sort du projet."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez le chemin depuis le dossier de "}<code>{"project.pad"}</code>{", sans "}<code>{".."}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1706/wrong"/>
+            <p>{"Voir "}<Xref page="security/untrusted-folders">{"Ouvrir du code que vous n’avez pas écrit"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1708">
+            <h3><code>{"FLET1708"}</code></h3>
+            <ul><li><code>{"The lowering of syntax '…' from feature '…' is invalid: it requires …."}</code></li><li><code>{"The lowering of expression syntax '…' from feature '…' must declare one 'expressionStatement' expression."}</code></li></ul>
+            <p>{"Le paquet dit comment traduire sa syntaxe, et ce qu’il dit ne peut pas fonctionner."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Signalez-le à l’auteur du paquet. S’il est à vous, suivez le message."}</p>
+        </section>
+        <section id="FLET1741">
+            <h3><code>{"FLET1741"}</code></h3>
+            <ul><li><code>{"… nests optional, repeat and choice elements deeper than … levels"}</code></li><li><code>{"… nests expression templates deeper than … levels"}</code></li></ul>
+            <p>{"La syntaxe que décrit un paquet est imbriquée plus profondément que frog ne l’accepte."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Si le paquet est à vous, coupez la forme en plusieurs."}</p>
+            <Example id="reference/diagnostics/flet1741/wrong"/>
+            <Example id="reference/diagnostics/flet1741/fixed"/>
+        </section>
+        <section id="FLET1742">
+            <h3><code>{"FLET1742"}</code></h3>
+            <ul><li><code>{"… has … pattern elements; at most … are allowed"}</code></li><li><code>{"… 'repeat' maxCount … is over the limit of …"}</code></li><li><code>{"… parameter '…' has a default longer than … characters"}</code></li><li><code>{"….metadata has more than … entries"}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 3"}</summary><ul><li><code>{"….metadata['…'] is longer than … characters"}</code></li><li><code>{"… has … entries; at most … are allowed"}</code></li><li><code>{"'…' is longer than … characters"}</code></li></ul></details>
+            <p>{"La description d’un paquet a plus de parties que frog n’en accepte."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Si le paquet est à vous, raccourcissez-la."}</p>
+            <Example id="reference/diagnostics/flet1742/wrong"/>
+            <Example id="reference/diagnostics/flet1742/fixed"/>
+        </section>
+        <section id="FLET1743">
+            <h3><code>{"FLET1743"}</code></h3>
+            <ul><li><code>{"… syntax id '…' is not valid; syntax ids use [a-z0-9._-]"}</code></li><li><code>{"… capture '…' must be an ASCII identifier"}</code></li><li><code>{"… separator '…' must be one to three ASCII punctuation characters"}</code></li><li><code>{"… keyword '…' must be an ASCII identifier"}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 13"}</summary><ul><li><code>{"… punctuation '…' must be one to three ASCII punctuation characters"}</code></li><li><code>{"… function '…' must be an ASCII identifier"}</code></li><li><code>{"… passthroughCapture '…' must be an ASCII identifier"}</code></li><li><code>{"… … '…' must be an ASCII identifier"}</code></li><li><code>{"… handler id '…' is not valid; handler ids use ASCII letters, digits, '.', '_' and '-'"}</code></li><li><code>{"….… capture '…' must be an ASCII identifier"}</code></li><li><code>{"….… template '…' may only contain identifier characters, '?', '.', '<', '>', ',' and {capture} placeholders"}</code></li><li><code>{"… annotation name '…' must be an ASCII identifier"}</code></li><li><code>{"… parameter name '…' must be an ASCII identifier"}</code></li><li><code>{"….metadata key '…' must use ASCII letters, digits, '.', '_' and '-'"}</code></li><li><code>{"….… entry '…' is not …"}</code></li><li><code>{"id '…' is not a valid package id; ids use [a-z0-9._-]"}</code></li><li><code>{"feature name '…' must be a dotted lower-case name such as 'vendor.feature' ([a-z0-9_] segments)"}</code></li></ul></details>
+            <p>{"Un nom dans la description d’un paquet n’est pas de ceux que frog connaît, ou a un caractère qu’il n’accepte pas : les noms s’écrivent en minuscules, chiffres, "}<code>{"."}</code>{", "}<code>{"_"}</code>{" et "}<code>{"-"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le nom que donne le message."}</p>
+            <Example id="reference/diagnostics/flet1743/wrong"/>
+            <p>{"Voir "}<Xref page="workbench/extension-packages">{"Ajouter un mot à Froglet"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1744">
+            <h3><code>{"FLET1744"}</code></h3>
+            <ul><li><code>{"… starts with '…', a core Froglet keyword; a package may not redefine or shadow it"}</code></li><li><code>{"… annotation '@…' would shadow a core Froglet keyword or built-in annotation"}</code></li></ul>
+            <p>{"Un paquet donne un nouveau sens à un mot de Froglet. Il ne peut qu’ajouter des mots à lui."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Si le paquet est à vous, choisissez un autre mot."}</p>
+            <Example id="reference/diagnostics/flet1744/wrong"/>
+            <Example id="reference/diagnostics/flet1744/fixed"/>
+            <p>{"Voir "}<Xref page="reference/items/attributes">{"Attributs et annotations"}</Xref>{", "}<Xref page="reference/platforms">{"Conditions de plateforme : @platform et when platform"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Remplacer des parties du langage"}</h2>
+        <section id="FLET1763">
+            <h3><code>{"FLET1763"}</code></h3>
+            <ul><li><code>{"Dataset '…' requires a mapped data language."}</code></li><li><code>{"Unknown language '…'. Expected one that is called, such as interop.c, or one of data, such as interop.yaml."}</code></li><li><code>{"Conflicting language selections for '…'."}</code></li><li><code>{"Unknown language '…'. Expected one that is called, such as interop.c."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 11"}</summary><ul><li><code>{"Ambiguous module '…': …."}</code></li><li><code>{"Invalid or duplicate provider for '…'."}</code></li><li><code>{"Write disable followed by a feature or keyword."}</code></li><li><code>{"'replace { ... }' at the head of a file is for the test file that frog test runs (*_test.flet). For the whole project, write it in project.pad; for one file, write 'use mailer fake_mailer;'."}</code></li><li><code>{"Write replace { mailer = fake_mailer }: each module once, then the one that stands for it."}</code></li><li><code>{"Write replace { mailer = fake_mailer }: its '}' is missing."}</code></li><li><code>{"'…' is replaced here, but no file of the project that these tests reach includes it."}</code></li><li><code>{"Write with disable(keyword) { ... }."}</code></li><li><code>{"Expected a provider module after 'from'."}</code></li><li><code>{"Invalid or duplicate 'languages' setting. Use an extension, \"*.calc\", \"src/**/*.calc\" or \"src/file.calc\" followed by = \"calc.fgram\"."}</code></li><li><code>{"Invalid or duplicate '…' setting. Use languages { calc = \"calc.fgram\" }, datasets { stock = \"items.csv\" }, rename { si = if }, replace { allocator = arena } or profile = shader."}</code></li></ul></details>
+            <p>{"Une règle qui remplace un module, un mot ou un langage nomme une chose qui n’existe pas, ou est écrite dans la mauvaise forme. Ce code est aussi celui d’un import dont la fin, "}<code>{"using interop.…"}</code>{", nomme un langage que Froglet ne connaît pas."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Suivez le message. "}<Xref page="workbench/modular">{"Remplacer des parties du langage"}</Xref>{" montre les formes."}</p>
+            <p>{"Voir "}<Xref page="tools/manifest/directives">{"Toutes les directives de project.pad"}</Xref>{", "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1764">
+            <h3><code>{"FLET1764"}</code></h3>
+            <ul><li><code>{"…both sides must resolve to source modules."}</code></li><li><code>{"…'…' declares no public '…'."}</code></li><li><code>{"…'…' must have the signature …."}</code></li></ul>
+            <p>{"Un module est remplacé par un autre qui n’a pas les mêmes fonctions, avec les mêmes paramètres et les mêmes résultats."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ajoutez au nouveau module ce que nomme le message."}</p>
+            <p>{"Voir "}<Xref page="workbench/modular">{"Renommer un mot, remplacer un module"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1765">
+            <h3><code>{"FLET1765"}</code></h3>
+            <p><code>{"The profile forbids allocation: …."}</code></p>
+            <p>{"Le projet, ou le fichier, interdit de créer quoi que ce soit de neuf dans ce code, et une ligne crée une liste, un objet ou une chaîne. Le code d’un shader est dans ce cas."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Créez-le avant, hors de ce code, et contentez-vous de le lire ici."}</p>
+            <p>{"Voir "}<Xref page="workbench/modular">{"Renommer un mot, remplacer un module"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1766">
+            <h3><code>{"FLET1766"}</code></h3>
+            <p><code>{"The profile forbids …: …."}</code></p>
+            <p>{"Le projet, ou le fichier, interdit une chose dans ce code, et une ligne la fait : une fonction qui s’appelle elle-même, par exemple."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez-le d’une autre façon, ou hors de ce code."}</p>
+            <p>{"Voir "}<Xref page="workbench/modular">{"Renommer un mot, remplacer un module"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Les fichiers HTML inclus"}</h2>
+        <section id="FLET1770">
+            <h3><code>{"FLET1770"}</code></h3>
+            <ul><li><code>{"The element <…> opened here is never closed: write </…>."}</code></li><li><code>{"This comment is never closed: end it with -->."}</code></li><li><code>{"This declaration is never closed: end it with >."}</code></li><li><code>{"The end tag </…> is never closed: end it with >."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 4"}</summary><ul><li><code>{"The element <…> opened here is closed by </…> at line …: write </…> before it."}</code></li><li><code>{"The tag <…> is never closed: end it with >."}</code></li><li><code>{"The tag <…> is never closed: end it with > before the next <."}</code></li><li><code>{"The value of the attribute '…' is never closed: end it with …."}</code></li></ul></details>
+            <p>{"Un fichier HTML que le programme inclut ne peut pas être lu : une balise, un guillemet ou un commentaire n’est pas fermé, ou des balises sont fermées dans le mauvais ordre. L’endroit donné est dans le fichier HTML."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Fermez-le à cet endroit : "}<code>{"<div><span>1</span></div>"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1770/wrong"/>
+            <p>{"Voir "}<Xref page="web/include-html">{"Inclure une page HTML"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1771">
+            <h3><code>{"FLET1771"}</code></h3>
+            <p><code>{"The page '…' has no element with the id '…' (…)."}</code></p>
+            <p>{"La page incluse n’a aucun élément avec cet "}<code>{"id"}</code>{". Chaque "}<code>{"id"}</code>{" est un membre : "}<code>{"page.more"}</code>{" est l’élément qui a "}<code>{"id=\"more\""}</code>{", et "}<code>{"main-title"}</code>{" donne "}<code>{"page.mainTitle"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Prenez le plus proche dans le message, ou ajoutez l’"}<code>{"id"}</code>{" au fichier HTML."}</p>
+            <Example id="reference/diagnostics/flet1771/wrong"/>
+            <p>{"Voir "}<Xref page="web/include-html">{"Inclure une page HTML"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1772">
+            <h3><code>{"FLET1772"}</code></h3>
+            <ul><li><code>{"The id '…' is given twice in this page, at … and …: an id names one element."}</code></li><li><code>{"The id '…' at … cannot be a member of the page (…): rename it."}</code></li><li><code>{"The id '…' at … gives the member '…', the name of a handle type: rename it."}</code></li><li><code>{"The ids '…' at … and '…' at … both give the member '…': rename one."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 3"}</summary><ul><li><code>{"A fragment has one unnamed <slot> at most: this one is the second."}</code></li><li><code>{"The … '…' at … cannot be a parameter of the component (…): rename it."}</code></li><li><code>{"The parameter '…' is given twice, at … and …: rename one."}</code></li></ul></details>
+            <p>{"Deux noms du fichier HTML donnent le même nom en Froglet, ou l’un donne un nom que Froglet garde pour lui."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Renommez l’un des deux dans le fichier HTML : un "}<code>{"id"}</code>{" nomme un seul élément."}</p>
+            <Example id="reference/diagnostics/flet1772/wrong"/>
+            <p>{"Voir "}<Xref page="web/include-html">{"Inclure une page HTML"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1773">
+            <h3><code>{"FLET1773"}</code></h3>
+            <p><code>{"The component '…' ('…') has no parameter '…' (…)."}</code></p>
+            <p>{"Un morceau de HTML inclus comme composant n’a pas ce paramètre. Ses paramètres sont ses "}<code>{"<slot>"}</code>{" nommés et les attributs "}<code>{"data-"}</code>{" de son premier élément."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Prenez un de ceux que le message énumère, ou ajoutez un "}<code>{"<slot name=\"…\">"}</code>{" au fichier HTML."}</p>
+            <Example id="reference/diagnostics/flet1773/wrong"/>
+            <p>{"Voir "}<Xref page="web/include-html">{"Inclure une page HTML"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1774">
+            <h3><code>{"FLET1774"}</code></h3>
+            <ul><li><code>{"This fragment cannot be a component: as .fletx markup, …: …"}</code></li><li><code>{"This HTML file is neither a page (no doctype, <html> or <body>) nor a fragment with one root element: it has …."}</code></li><li><code>{"A fragment is markup a component returns: <…> cannot be in it, as in a .fletx file."}</code></li></ul>
+            <p>{"Le fichier HTML n’est ni une page ni un morceau qui puisse être un composant. Une page a un doctype, un "}<code>{"<html>"}</code>{" ou un "}<code>{"<body>"}</code>{" ; un morceau a un seul élément au sommet, et aucun "}<code>{"<script>"}</code>{", "}<code>{"<style>"}</code>{" ni "}<code>{"<template>"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Mettez les éléments dans un seul, ou faites du fichier une page."}</p>
+            <Example id="reference/diagnostics/flet1774/wrong"/>
+            <p>{"Voir "}<Xref page="web/include-html">{"Inclure une page HTML"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1775">
+            <h3><code>{"FLET1775"}</code></h3>
+            <ul><li><code>{"A handle's '…' is written with …(…): Froglet has no property setters."}</code></li><li><code>{"A handle's '…' is read with …(): Froglet has no property getters."}</code></li></ul>
+            <p>{"Le texte ou l’état d’un élément se lit et s’écrit avec des méthodes, pas avec "}<code>{"="}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"page.line.setText(\"Hi\")"}</code>{" et "}<code>{"page.line.text()"}</code>{". "}<code>{"frog fix"}</code>{" récrit la ligne."}</p>
+            <Example id="reference/diagnostics/flet1775/wrong"/>
+            <p>{"Voir "}<Xref page="web/include-html">{"Inclure une page HTML"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1776">
+            <h3><code>{"FLET1776"}</code></h3>
+            <p><code>{"'…' includes the page '…', whose elements exist in a browser only: build it with `frog build --target web … -o out` and open out/…."}</code></p>
+            <p>{"Le programme utilise une page HTML, dont les éléments n’existent que dans un navigateur, et il est lancé dans le terminal."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Construisez-le, "}<code>{"frog build --target web main.flet -o out"}</code>{", et ouvrez la page de "}<code>{"out"}</code>{" dans un navigateur."}</p>
+            <p>{"Voir "}<Xref page="web/include-html">{"Inclure une page HTML"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1777">
+            <h3><code>{"FLET1777"}</code></h3>
+            <p><code>{"The component '…' ('…') sets … on .…, which '…' styles for …: '…' is none of them…."}</code></p>
+            <p>{"Un composant reçoit une valeur que sa feuille de style ne connaît pas : le fichier CSS donne un style à "}<code>{"[data-tone=\"green\"]"}</code>{", et la valeur est "}<code>{"gren"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Prenez une des valeurs que le message énumère, ou ajoutez la règle au fichier CSS."}</p>
+            <Example id="reference/diagnostics/flet1777/wrong"/>
+            <p>{"Voir "}<Xref page="web/include-html">{"Inclure une page HTML"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1778">
+            <h3><code>{"FLET1778"}</code> <small>{"avertissement"}</small></h3>
+            <p><code>{"The class '…' is defined by none of the stylesheets this page links (…); they define '…'."}</code></p>
+            <p>{"Un avertissement : un élément de la page a une classe qu’aucune de ses feuilles de style ne définit, et l’une d’elles a une classe qui n’en diffère que d’une lettre."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez la classe dans le fichier HTML."}</p>
+            <Example id="reference/diagnostics/flet1778/wrong"/>
+            <p>{"Voir "}<Xref page="web/include-html">{"Inclure une page HTML"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Une faute de frog"}</h2>
+        <section id="FLET1717">
+            <h3><code>{"FLET1717"}</code></h3>
+            <p><code>{"Internal error: an extension syntax node survived the lowering boundary."}</code></p>
+            <p>{"Une faute de frog : une chose ajoutée par un paquet n’a pas été traduite."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Votre programme n’a rien. Signalez-la, avec le fichier."}</p>
+        </section>
+    </Page>;
+}

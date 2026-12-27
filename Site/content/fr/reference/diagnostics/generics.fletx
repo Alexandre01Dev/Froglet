@@ -1,0 +1,139 @@
+// from: a529481e
+// Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.fr.jsonl or diagnostics-pages.fr.jsonl, never this page.
+// covers: toolchain-cli.diagnostics.18
+include std.dom;
+import site.{Example, Page, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/diagnostics/reading"]}>
+        <p>{"Trois sujets se rencontrent ici : les fichiers qui demandent les règles strictes, les fonctions qui viennent d’une bibliothèque C, et ce que l’on prend à d’autres langages."}</p>
+        <h2>{"Les fichiers stricts"}</h2>
+        <section id="FLET1801">
+            <h3><code>{"FLET1801"}</code></h3>
+            <p><code>{"An if expression condition must be Bool in strict code, but found '…'."}</code></p>
+            <p>{"Le fichier est strict ("}<code>{"strict;"}</code>{" en tête, ou dans le projet), et une condition n’est pas un "}<code>{"Bool"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Comparez : "}<code>{"if (count > 0)"}</code>{", "}<code>{"if (name != \"\")"}</code>{", "}<code>{"if (user != null)"}</code>{"."}</p>
+            <Example id="reference/lexical/source-files/strict"/>
+            <p>{"Voir "}<Xref page="reference/editions">{"Éditions"}</Xref>{", "}<Xref page="reference/lexical/source-files">{"Fichiers source et encodage"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Les fonctions d’une bibliothèque C"}</h2>
+        <section id="FLET1851">
+            <h3><code>{"FLET1851"}</code></h3>
+            <ul><li><code>{"Package '…' binds native library '…' without declaring it; its … needs the line 'native …'."}</code></li><li><code>{"Native library '…' is not authorized by …; add the line 'native …' to allow it."}</code></li></ul>
+            <p>{"Une fonction vient d’une bibliothèque C, et "}<code>{"project.pad"}</code>{" ne dit pas que le projet peut l’appeler. Un programme sans "}<code>{"project.pad"}</code>{" n’a pas besoin de cette ligne."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ajoutez à "}<code>{"project.pad"}</code>{" la ligne "}<code>{"native m"}</code>{", avec le nom de la bibliothèque."}</p>
+            <Example id="reference/items/extern/not-listed"/>
+            <p>{"Voir "}<Xref page="reference/items/extern">{"Blocs extern"}</Xref>{", "}<Xref page="tools/packages/native">{"Paquets avec des bibliothèques natives"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1852">
+            <h3><code>{"FLET1852"}</code></h3>
+            <ul><li><code>{"Extern parameter '…' has type '…', which has no C representation; declare Bool, an Int or Float type, String, Pointer, or a List of a number type or Bool."}</code></li><li><code>{"Extern parameter '…' is a '…'; a list crosses the C ABI as a pointer to its own storage, which exists for a List of Bool or of a number type."}</code></li><li><code>{"The count of extern parameter '…' has type '…'; a count is an integer type, such as UInt32, Int32, CULong or CLong, as the C header declares it."}</code></li><li><code>{"Extern function '…' returns '…', which has no C representation; declare Void, Bool, an Int or Float type, String, Pointer, or a record of number fields."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 3"}</summary><ul><li><code>{"Record '…' cannot cross the C ABI: its field '…' is '…', and a record passes as a C struct only when every field is a Bool or a number type, such as Int32, UInt8 or Float32."}</code></li><li><code>{"Record '…' has no fields, and C has no empty struct."}</code></li><li><code>{"Extern parameter '…' cannot take 'count': only a list passed with its element count has one, and a ref list crosses as its elements alone."}</code></li></ul></details>
+            <p>{"Un type de la déclaration n’a pas d’équivalent en C. Les nombres, "}<code>{"Bool"}</code>{", "}<code>{"String"}</code>{", "}<code>{"Pointer"}</code>{", les listes de nombres et les records de nombres en ont un."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Passez les parties de la valeur une par une, ou une liste de nombres. "}<Xref page="ffi/types">{"Les types qui traversent"}</Xref>{" sont énumérés avec leur nom en C."}</p>
+            <Example id="reference/items/extern/untyped"/>
+            <p>{"Voir "}<Xref page="reference/items/extern">{"Blocs extern"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1853">
+            <h3><code>{"FLET1853"}</code></h3>
+            <ul><li><code>{"Extern function '…' needs a library name, for example extern \"m\"."}</code></li><li><code>{"'…' is not a class name: extern \"java:java.lang.Math\" names the class whose static method is called."}</code></li><li><code>{"'…' is not a class name: extern \"kotlin:com.example.Haptics\" names the class whose static method is called."}</code></li><li><code>{"'…' is not a type name: extern \"swift:Haptics\" names the type whose static function is called."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 3"}</summary><ul><li><code>{"'…' is not a C symbol name; an extern binds to an identifier of letters, digits and underscores."}</code></li><li><code>{"'…' is not a C symbol name; 'free' names a function of letters, digits and underscores."}</code></li><li><code>{"'…': …"}</code></li></ul></details>
+            <p>{"Le nom de la bibliothèque, ou de la fonction dans la bibliothèque, manque ou n’est pas un nom C."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"extern \"m\" fun cos(x: Float): Float;"}</code>{" : la bibliothèque d’abord, puis la fonction, nommée comme dans l’en-tête C."}</p>
+            <Example id="reference/items/extern/symbol-name"/>
+            <p>{"Voir "}<Xref page="reference/items/extern">{"Blocs extern"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1854">
+            <h3><code>{"FLET1854"}</code></h3>
+            <ul><li><code>{"An extern block (extern \"…\" { ... }) must be declared at module scope, not inside a function or block."}</code></li><li><code>{"Extern function '…' must be declared at module scope, not inside a function or block."}</code></li><li><code>{"Extern function '…' cannot have a body: its implementation is the native symbol."}</code></li></ul>
+            <p>{"Un "}<code>{"extern"}</code>{" se trouve dans une fonction, ou a un corps."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Déplacez-le au premier niveau du fichier, et finissez-le avec sa ligne : son code est dans la bibliothèque."}</p>
+            <Example id="reference/items/extern/body"/>
+            <p>{"Voir "}<Xref page="reference/items/extern">{"Blocs extern"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1855">
+            <h3><code>{"FLET1855"}</code></h3>
+            <ul><li><code>{"Extern parameter '…' cannot be a ref to the record '…': a record crosses the C ABI by value, and a struct by pointer is not supported yet."}</code></li><li><code>{"Extern parameter '…' cannot be a ref String: a string written back through 'char **' has an owner the declaration cannot name. Return the string instead, or receive it as a Pointer."}</code></li></ul>
+            <p><code>{"ref"}</code>{" est écrit devant un record ou une chaîne d’un "}<code>{"extern"}</code>{". C recevrait une adresse que Froglet ne peut pas suivre."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Recevez la valeur comme résultat de la fonction, ou déclarez le paramètre comme un "}<code>{"Pointer"}</code>{"."}</p>
+            <Example id="reference/items/extern/ref-string"/>
+            <p>{"Voir "}<Xref page="reference/items/extern">{"Blocs extern"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1856">
+            <h3><code>{"FLET1856"}</code></h3>
+            <ul><li><code>{"Extern function '…' declares symbol '…' as '…', but '…' already declares it as '…'."}</code></li><li><code>{"Symbol '…' is declared as '…', but a 'free' clause releases strings with it, which needs 'void …(void *)': declare it taking one Pointer (or Pointer?) and returning Void."}</code></li></ul>
+            <p>{"Une fonction de la bibliothèque est déclarée deux fois, sous deux formes, ou une fonction qui libère de la mémoire ne prend pas un seul "}<code>{"Pointer"}</code>{" sans rien renvoyer."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Gardez la déclaration qui correspond à l’en-tête C."}</p>
+            <Example id="reference/items/extern/one-symbol"/>
+            <p>{"Voir "}<Xref page="reference/items/extern">{"Blocs extern"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1857">
+            <h3><code>{"FLET1857"}</code></h3>
+            <p><code>{"Extern function '…' names a release function with 'free', which only a String result takes: the string is copied and the library's pointer released at once. A Pointer is released by calling the library's own function when the program is done with it."}</code></p>
+            <p><code>{"free"}</code>{" se trouve après une fonction qui ne renvoie pas de "}<code>{"String"}</code>{". Il dit comment libérer un texte que la bibliothèque a créé."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez "}<code>{"free"}</code>{". Pour un "}<code>{"Pointer"}</code>{", déclarez la fonction de la bibliothèque qui le libère, et appelez-la."}</p>
+            <Example id="reference/items/extern/free-clause"/>
+            <p>{"Voir "}<Xref page="reference/items/extern">{"Blocs extern"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1860">
+            <h3><code>{"FLET1860"}</code></h3>
+            <ul><li><code>{"'…' is a name of the compiler's handle code: names starting with '…' are reserved, and a handle is used only through its externs and dispose()."}</code></li><li><code>{"Handle '…' is already declared in this module."}</code></li><li><code>{"'…' is a built-in type and cannot name a handle."}</code></li></ul>
+            <p>{"Le nom d’un "}<code>{"handle"}</code>{" est déjà pris, ou appartient à Froglet, ou le programme utilise un nom qui commence par "}<code>{"__ffi_"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez à la poignée un nom à elle, et ne l’utilisez qu’à travers ses fonctions et "}<code>{"dispose()"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1860/wrong"/>
+            <p>{"Voir "}<Xref page="reference/items/extern">{"Blocs extern"}</Xref>{", "}<Xref page="ffi/handles">{"Handles"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1861">
+            <h3><code>{"FLET1861"}</code></h3>
+            <p><code>{"Extern constant '…' conflicts with an existing declaration."}</code></p>
+            <p>{"Une constante d’un bloc "}<code>{"extern"}</code>{" n’a pas de valeur simple, ou son nom est pris."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez le nombre ou le texte lui-même, tel que l’en-tête C le donne : "}<code>{"const EOF: Int32 = -1;"}</code>{"."}</p>
+            <Example id="reference/items/extern/const-literal"/>
+            <p>{"Voir "}<Xref page="reference/items/extern">{"Blocs extern"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Les fonctions de Java, Kotlin et Swift"}</h2>
+        <section id="FLET1858">
+            <h3><code>{"FLET1858"}</code></h3>
+            <ul><li><code>{"Parameter '…' cannot cross to …: the generated glue carries Bool, Int32, Int64 (Int), Float32, Float64 (Float) and String, by value."}</code></li><li><code>{"'…' cannot return '…' from …: the generated glue returns Void, Bool, Int32, Int64 (Int), Float32, Float64 (Float) or String."}</code></li><li><code>{"A … function's string is released by the generated glue: drop the 'free' clause."}</code></li></ul>
+            <p>{"Une fonction de Java, Kotlin ou Swift est déclarée avec un type qui ne peut pas lui être passé."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Utilisez "}<code>{"Bool"}</code>{", "}<code>{"Int32"}</code>{", "}<code>{"Int"}</code>{", "}<code>{"Float32"}</code>{", "}<code>{"Float"}</code>{" ou "}<code>{"String"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="ffi/swift-kotlin">{"Le code de liaison pour Swift et Kotlin"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1859">
+            <h3><code>{"FLET1859"}</code></h3>
+            <p><code>{"A … function exists only in the program of …: put '…' before '…', or declare it in a …."}</code></p>
+            <p>{"Une fonction de Java, Kotlin ou Swift est déclarée dans un fichier que d’autres programmes partagent, là où ce langage n’existe pas."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Mettez-la dans un fichier pour cette plateforme, ou écrivez devant elle la ligne que donne le message."}</p>
+            <Example id="reference/diagnostics/flet1859/wrong"/>
+            <p>{"Voir "}<Xref page="ffi/swift-kotlin">{"Le code de liaison pour Swift et Kotlin"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Les fichiers d’autres langages"}</h2>
+        <section id="FLET1870">
+            <h3><code>{"FLET1870"}</code></h3>
+            <ul><li><code>{"A … file is a module like a .flet one: write import cart.{total}, or include \"cart…\" as cart."}</code></li><li><code>{"Froglet imports from no language named '…': it knows …."}</code></li><li><code>{"'…' is no language that Froglet calls: using interop.c, interop.rust, interop.python, interop.java, interop.csharp or interop.typescript."}</code></li></ul>
+            <p>{"Après "}<code>{"using interop.…"}</code>{", le mot n’est pas un langage que Froglet connaît : un autre langage, ou une faute de frappe. Une ligne peut aussi nommer TypeScript à sa fin, "}<code>{"using interop.typescript"}</code>{", là où rien n’est nécessaire : un fichier "}<code>{".ts"}</code>{" s’importe comme un "}<code>{".flet"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"c"}</code>{", qui vaut aussi pour C++, "}<code>{"rust"}</code>{", "}<code>{"python"}</code>{", "}<code>{"java"}</code>{", "}<code>{"csharp"}</code>{" ou "}<code>{"typescript"}</code>{". Go, Zig, Nim, Swift et beaucoup d’autres font des bibliothèques C : Froglet les appelle comme du C."}</p>
+            <Example id="reference/diagnostics/flet1870/wrong"/>
+            <p>{"Voir "}<Xref page="tools/manifest/project-pad">{"project.pad"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1873">
+            <h3><code>{"FLET1873"}</code></h3>
+            <p><code>{"'…' heads a file: move it above the file's first import, include or declaration."}</code></p>
+            <p>{"La ligne qui nomme un autre langage, "}<code>{"using interop.python;"}</code>{", se trouve après d’autres lignes."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Déplacez-la en tête du fichier, au-dessus du premier "}<code>{"import"}</code>{" ou "}<code>{"include"}</code>{"."}</p>
+        </section>
+        <section id="FLET1874">
+            <h3><code>{"FLET1874"}</code></h3>
+            <p><code>{"This frog does not call …'s '…' yet."}</code></p>
+            <p>{"Le langage est de ceux que Froglet appelle, et frog ne comprend pas le nom qui suit. En C, c’est le plus souvent le nom d’une bibliothèque là où l’on attend celui de son en-tête."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Nommez l’en-tête : "}<code>{"import c \"sqlite3.h\" as sqlite;"}</code>{"."}</p>
+        </section>
+        <section id="FLET1875">
+            <h3><code>{"FLET1875"}</code></h3>
+            <ul><li><code>{"'…' is not a type a Python module gives or takes: Int, Float, Bool, String, Any, PyObject, a List, a Set or a Map of them, each possibly `?`; Void and Result<T, Error> as a result."}</code></li><li><code>{"This file gives types to the Python module '…', and says 'module …;'."}</code></li><li><code>{"A line of python/….fleti is 'module …;', a '///' comment, 'native fun f(a: T): R;' or 'native let name: T;'."}</code></li><li><code>{"'…' is a function every Python module has: give this one another name, with '/// @python …' above it."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 2"}</summary><ul><li><code>{"'…' is declared twice."}</code></li><li><code>{"'…' is not a parameter: 'name: Type'."}</code></li></ul></details>
+            <p>{"Le fichier "}<code>{"python/<module>.fleti"}</code>{" donne des types à un module Python qui n’en a pas, et frog ne comprend pas une de ses lignes."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Commencez par "}<code>{"module math;"}</code>{", puis écrivez une ligne par nom : "}<code>{"native fun sqrt(x: Float): Float;"}</code>{" pour une fonction, "}<code>{"native let pi: Float;"}</code>{" pour une variable."}</p>
+        </section>
+    </Page>;
+}

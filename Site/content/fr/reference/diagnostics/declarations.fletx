@@ -1,0 +1,408 @@
+// from: f52704d2
+// Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.fr.jsonl or diagnostics-pages.fr.jsonl, never this page.
+// covers: toolchain-cli.diagnostics.14
+include std.dom;
+import site.{Diag, Example, Page, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/diagnostics/reading"]}>
+        <p>{"Ces codes portent sur ce qu’un fichier déclare : classes, structs, interfaces, fonctions. Les derniers portent sur les transtypages et sur les noms d’un "}<code>{"for"}</code>{"."}</p>
+        <h2>{"Les classes et leur contenu"}</h2>
+        <section id="FLET1401">
+            <h3><code>{"FLET1401"}</code></h3>
+            <ul><li><code>{"A class can contain only fields, a constructor, and methods."}</code></li><li><code>{"An interface can contain only methods."}</code></li><li><code>{"Classes are only allowed at module scope."}</code></li><li><code>{"Interfaces are only allowed at module scope."}</code></li></ul>
+            <p>{"Une classe ou une interface est déclarée dans une fonction, ou contient une chose qu’elle ne peut pas contenir."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Déclarez-le au premier niveau du fichier."}</p>
+            <Example id="reference/diagnostics/flet1401/wrong"/>
+        </section>
+        <section id="FLET1402">
+            <h3><code>{"FLET1402"}</code></h3>
+            <ul><li><code>{"Type '…' is already declared."}</code></li><li><code>{"Class member '…' is already declared."}</code></li><li><code>{"Static member '…' is already declared."}</code></li><li><code>{"Class member '….…' is already declared with these parameter types (line …)."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 2"}</summary><ul><li><code>{"Constructor '…' is already declared with these parameter types (line …)."}</code></li><li><code>{"Named constructor '….…' conflicts with a member of the same name; named constructors share the class's static namespace."}</code></li></ul></details>
+            <p>{"Deux classes du fichier portent le même nom, ou deux membres d’une classe."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Renommez l’un des deux. Deux méthodes peuvent partager un nom quand les types de leurs paramètres diffèrent."}</p>
+            <Example id="reference/items/classes/constructor-clash"/>
+            <p>{"Voir "}<Xref page="reference/items/classes">{"Classes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1403">
+            <h3><code>{"FLET1403"}</code></h3>
+            <ul><li><code>{"Class '…' has no field '…'."}</code></li><li><code>{"Class '…' has no field '…'. It is read by a call: `…()`."}</code></li><li><code>{"Class '…' has no field '…'. It is changed by a call: `set_…(...)`."}</code></li><li><code>{"Class '…' has no field '…' (`…` is not narrowed here: a var field can change behind the compiler's back, in another method or an event handler…). It is read by a call: `…()`."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 7"}</summary><ul><li><code>{"Class '…' has no field '…' (`…` is not narrowed here: a var field can change behind the compiler's back, in another method or an event handler…). It is changed by a call: `set_…(...)`."}</code></li><li><code>{"Class '…' has no field '…' (`…` is not narrowed here: …). It is read by a call: `…()`."}</code></li><li><code>{"Class '…' has no field '…' (`…` is not narrowed here: …). It is changed by a call: `set_…(...)`."}</code></li><li><code>{"Class '…' has no method '…' (`…` is not narrowed here: a var field can change behind the compiler's back, in another method or an event handler…). It is read by a call: `…()`."}</code></li><li><code>{"Class '…' has no method '…' (`…` is not narrowed here: a var field can change behind the compiler's back, in another method or an event handler…). It is changed by a call: `set_…(...)`."}</code></li><li><code>{"Class '…' has no method '…' (`…` is not narrowed here: …). It is read by a call: `…()`."}</code></li><li><code>{"Class '…' has no method '…' (`…` is not narrowed here: …). It is changed by a call: `set_…(...)`."}</code></li></ul></details>
+            <p>{"La classe n’a ni champ ni méthode de ce nom. Quand le message dit qu’une chose « is not narrowed here », un test comme "}<code>{"is"}</code>{" a porté sur un champ d’un objet, et ne vaut pas pour les lignes qui suivent : un autre code a pu changer le champ."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le nom. Pour un champ qui a été testé, donnez un nom à la valeur dans le test : "}<code>{"if (this.guest is Dog dog) { print(dog.name); }"}</code>{"."}</p>
+            <Example id="reference/items/classes/static-through-instance"/>
+            <p>{"Voir "}<Xref page="reference/expressions/casts">{"Conversions et is"}</Xref>{", "}<Xref page="reference/items/classes">{"Classes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1404">
+            <h3><code>{"FLET1404"}</code></h3>
+            <ul><li><code>{"Cannot assign to static field '….…'."}</code></li><li><code>{"Cannot assign to constant field '…'."}</code></li></ul>
+            <p>{"Un champ déclaré avec "}<code>{"const"}</code>{" reçoit une affectation."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Déclarez-le avec "}<code>{"var"}</code>{", ou avec "}<code>{"readonly"}</code>{" si seule la classe peut le changer."}</p>
+            <Example id="reference/items/classes/const-field"/>
+            <p>{"Voir "}<Xref page="reference/items/classes">{"Classes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1405">
+            <h3><code>{"FLET1405"}</code></h3>
+            <p><code>{"Class field defaults must be literals or empty collection expressions."}</code></p>
+            <p>{"La valeur écrite à côté d’un champ doit être connue sans rien exécuter : un nombre, une chaîne, "}<code>{"true"}</code>{", "}<code>{"false"}</code>{", "}<code>{"null"}</code>{", ou une collection vide. Pas un appel."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Déclarez le champ avec son type seul, et donnez-lui sa valeur dans "}<code>{"init() { this.guests = load(); }"}</code>{"."}</p>
+            <Example id="reference/items/classes/field-default"/>
+            <p>{"Voir "}<Xref page="reference/items/classes">{"Classes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1407">
+            <h3><code>{"FLET1407"}</code></h3>
+            <p><code>{"Constructors are only allowed directly inside a class."}</code></p>
+            <p>{"Un "}<code>{"init"}</code>{" se trouve hors d’une classe."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Déplacez-le dans la classe qu’il construit. Pour une fonction ordinaire, écrivez "}<code>{"fun"}</code>{" et un nom."}</p>
+            <Example id="reference/diagnostics/flet1407/wrong"/>
+            <p>{"Voir "}<Xref page="reference/grammar">{"Grammaire"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1408">
+            <h3><code>{"FLET1408"}</code></h3>
+            <p><code>{"A constructor cannot return an explicit value."}</code></p>
+            <p>{"Un "}<code>{"init"}</code>{" renvoie une valeur. Il construit l’objet que donne l’appel, et n’a rien d’autre à renvoyer."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"return;"}</code>{" seul, ou utilisez une méthode statique : "}<code>{"static fun load(): Config { … }"}</code>{"."}</p>
+            <Example id="reference/statements/return/constructor-value"/>
+            <p>{"Voir "}<Xref page="reference/items/classes">{"Classes"}</Xref>{", "}<Xref page="reference/statements/return">{"return"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1411">
+            <h3><code>{"FLET1411"}</code></h3>
+            <ul><li><code>{"Field '…' is private to class '…'."}</code></li><li><code>{"Static field '…' is private to type '…'."}</code></li></ul>
+            <p>{"Le champ est "}<code>{"private"}</code>{" : seul le code de sa classe le voit."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ajoutez à la classe une méthode qui donne la valeur, ou retirez "}<code>{"private"}</code>{"."}</p>
+            <Example id="reference/items/classes/private-outside"/>
+            <p>{"Voir "}<Xref page="reference/items/classes">{"Classes"}</Xref>{", "}<Xref page="notes/classes">{"Classes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1412">
+            <h3><code>{"FLET1412"}</code></h3>
+            <ul><li><code>{"Readonly field '…' can be referenced only inside class '…'."}</code></li><li><code>{"Readonly field '…' can be written only inside class '…'."}</code></li></ul>
+            <p>{"Un champ "}<code>{"readonly"}</code>{" est écrit, ou prêté avec "}<code>{"ref"}</code>{", depuis l’extérieur de sa classe."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Changez-le dans une méthode de la classe."}</p>
+            <Example id="reference/items/classes/readonly-outside"/>
+            <p>{"Voir "}<Xref page="reference/items/classes">{"Classes"}</Xref>{", "}<Xref page="notes/classes">{"Classes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1413">
+            <h3><code>{"FLET1413"}</code></h3>
+            <p><code>{"Field '…' cannot be both const and readonly."}</code></p>
+            <p>{"Un champ est marqué à la fois "}<code>{"readonly"}</code>{" et "}<code>{"const"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Gardez-en un : "}<code>{"const"}</code>{" ne change jamais, "}<code>{"readonly"}</code>{" n’est changé que par sa classe."}</p>
+            <Example id="reference/diagnostics/flet1413/wrong"/>
+        </section>
+        <section id="FLET1433">
+            <h3><code>{"FLET1433"}</code></h3>
+            <ul><li><code>{"Field '….…' requires an initializer or an init() assignment."}</code></li><li><code>{"Constructor '…' must initialize field '…' on every path."}</code></li><li><code>{"Cannot call abstract inherited method '…' through super."}</code></li></ul>
+            <p>{"Un champ ne reçoit jamais de valeur, ou n’en reçoit que sur certains chemins de "}<code>{"init"}</code>{". Ce code signale aussi "}<code>{"super.area()"}</code>{" quand le parent n’a pas de corps pour "}<code>{"area"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez au champ une valeur là où il est déclaré, ou dans chaque branche de "}<code>{"init"}</code>{". S’il peut manquer, écrivez un type qui admet null : "}<code>{"var name: String? = null;"}</code>{"."}</p>
+            <Example id="reference/items/structs/field-default"/>
+            <p>{"Voir "}<Xref page="reference/items/classes">{"Classes"}</Xref>{", "}<Xref page="reference/items/structs">{"Structs"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1438">
+            <h3><code>{"FLET1438"}</code></h3>
+            <ul><li><code>{"Type '…' has no static field '…'."}</code></li><li><code>{"Type '…' has no static method or named constructor '…'."}</code></li></ul>
+            <p>{"La classe n’a aucun membre statique de ce nom."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le nom. Un champ ou une méthode qui n’est pas "}<code>{"static"}</code>{" s’atteint à travers un objet : "}<code>{"counter.total"}</code>{"."}</p>
+            <Example id="book/20-generics-and-interfaces/not-inherited"/>
+            <p>{"Voir "}<Xref page="reference/items/classes">{"Classes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1446">
+            <h3><code>{"FLET1446"}</code></h3>
+            <ul><li><code>{"'…' can only be the first statement of a constructor."}</code></li><li><code>{"'…' needs a base class: class '…' does not extend a user class."}</code></li></ul>
+            <p><code>{"super(…)"}</code>{" construit la partie de l’objet qui appartient au parent. Il vient en premier dans "}<code>{"init"}</code>{", dans une classe qui en étend une autre."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Déplacez-le à la première ligne de "}<code>{"init"}</code>{", ou retirez-le."}</p>
+            <Example id="reference/diagnostics/flet1446/wrong"/>
+            <Example id="reference/diagnostics/flet1446/fixed"/>
+            <p>{"Voir "}<Xref page="reference/items/classes">{"Classes"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Parents et interfaces"}</h2>
+        <section id="FLET1414">
+            <h3><code>{"FLET1414"}</code></h3>
+            <p><code>{"Interface '…' cannot declare fields."}</code></p>
+            <p>{"Une interface a un champ. Une interface ne contient que des méthodes ; frog le dit le plus souvent avec "}<Diag code="FLET1106"/>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez une méthode, "}<code>{"fun name(): String;"}</code>{", et donnez-lui un corps dans chaque classe."}</p>
+        </section>
+        <section id="FLET1415">
+            <h3><code>{"FLET1415"}</code></h3>
+            <p><code>{"Abstract method '….…' cannot declare a body."}</code></p>
+            <p>{"Une méthode marquée "}<code>{"abstract"}</code>{" a un corps. Elle existe pour être écrite par les classes qui étendent celle-ci."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez le corps, ou retirez "}<code>{"abstract"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1415/wrong"/>
+        </section>
+        <section id="FLET1416">
+            <h3><code>{"FLET1416"}</code></h3>
+            <p><code>{"Interface method '….…' cannot declare a body."}</code></p>
+            <p>{"Une méthode d’une interface a un corps. Une interface dit ce qu’une classe doit avoir, pas comment elle le fait."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez le corps. Pour partager du code entre des classes, utilisez une "}<code>{"abstract class"}</code>{"."}</p>
+            <Example id="reference/items/interfaces/body"/>
+            <p>{"Voir "}<Xref page="reference/items/interfaces">{"Interfaces"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1418">
+            <h3><code>{"FLET1418"}</code></h3>
+            <ul><li><code>{"Function '…' can be abstract only in an abstract class or interface."}</code></li><li><code>{"Method '….…' can be abstract only in an abstract class."}</code></li></ul>
+            <p>{"Une méthode "}<code>{"abstract"}</code>{" se trouve dans une classe qui n’est pas abstraite, ou hors de toute classe."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"abstract class"}</code>{", ou donnez un corps à la méthode."}</p>
+            <Example id="reference/items/classes/abstract"/>
+            <p>{"Voir "}<Xref page="reference/items/classes">{"Classes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1419">
+            <h3><code>{"FLET1419"}</code></h3>
+            <p><code>{"Interface '…' cannot declare a constructor."}</code></p>
+            <p>{"Une interface a un "}<code>{"init"}</code>{". Une interface ne se construit jamais ; frog le dit le plus souvent avec "}<Diag code="FLET1106"/>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Déplacez le "}<code>{"init"}</code>{" dans les classes qui implémentent l’interface."}</p>
+        </section>
+        <section id="FLET1420">
+            <h3><code>{"FLET1420"}</code></h3>
+            <p><code>{"Type '…' participates in an inheritance cycle."}</code></p>
+            <p>{"Une classe s’étend elle-même, à travers d’autres classes."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Rompez le cercle : l’une des classes ne doit pas étendre les autres."}</p>
+            <Example id="reference/diagnostics/flet1420/wrong"/>
+        </section>
+        <section id="FLET1421">
+            <h3><code>{"FLET1421"}</code></h3>
+            <p><code>{"Unknown base class '…'."}</code></p>
+            <p>{"Aucune classe du nom écrit après "}<code>{"extends"}</code>{" n’est visible d’ici."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le nom, ou importez la classe : "}<code>{"import animals.{Animal};"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1421/wrong"/>
+        </section>
+        <section id="FLET1422">
+            <h3><code>{"FLET1422"}</code></h3>
+            <p><code>{"Type '…' is an interface and cannot be extended as a class."}</code></p>
+            <p>{"Le nom après "}<code>{"extends"}</code>{" est une interface."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez deux-points : "}<code>{"class Dog : Pet"}</code>{". "}<code>{"extends"}</code>{" sert pour une classe."}</p>
+            <Example id="reference/diagnostics/flet1422/wrong"/>
+        </section>
+        <section id="FLET1423">
+            <h3><code>{"FLET1423"}</code></h3>
+            <p><code>{"Unknown interface '…'."}</code></p>
+            <p>{"Aucune interface du nom écrit après les deux-points n’est visible d’ici."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le nom, ou importez l’interface."}</p>
+            <Example id="reference/diagnostics/flet1423/wrong"/>
+        </section>
+        <section id="FLET1424">
+            <h3><code>{"FLET1424"}</code></h3>
+            <p><code>{"Type '…' is not an interface."}</code></p>
+            <p>{"Le nom après les deux-points est une classe."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"class Dog extends Animal"}</code>{". Les deux-points servent pour les interfaces."}</p>
+            <Example id="reference/diagnostics/flet1424/wrong"/>
+        </section>
+        <section id="FLET1425">
+            <h3><code>{"FLET1425"}</code></h3>
+            <ul><li><code>{"Method '….…' must match the inherited signature."}</code></li><li><code>{"Method '….…' must match the inherited signature: it is marked override, but no inherited overload has its parameter types (…)."}</code></li><li><code>{"Method '….…' must match the inherited signature of '….…' to override it, or differ from it in a parameter whose types cannot hold the same value to overload it."}</code></li></ul>
+            <p>{"Une méthode prend la place d’une méthode dont la classe hérite, et n’a pas les mêmes paramètres ou le même type de retour."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Recopiez la ligne de la méthode héritée. Pour une nouvelle méthode à côté de l’ancienne, retirez "}<code>{"override"}</code>{" et choisissez des types de paramètres différents."}</p>
+            <Example id="reference/items/classes/override-signature"/>
+            <p>{"Voir "}<Xref page="reference/items/classes">{"Classes"}</Xref>{", "}<Xref page="reference/items/interfaces">{"Interfaces"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1426">
+            <h3><code>{"FLET1426"}</code></h3>
+            <p><code>{"Class '…' must implement abstract method '…'. '….…' is a new overload, not an implementation, because its parameters differ from '…'."}</code></p>
+            <p>{"La classe n’a pas toutes les méthodes que demandent son interface ou son parent abstrait. Le message en nomme une."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez la méthode, ou rendez la classe "}<code>{"abstract"}</code>{"."}</p>
+            <Example id="reference/items/classes/missing-method"/>
+            <p>{"Voir "}<Xref page="reference/items/classes">{"Classes"}</Xref>{", "}<Xref page="reference/items/interfaces">{"Interfaces"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1427">
+            <h3><code>{"FLET1427"}</code></h3>
+            <p><code>{"Interface '…' cannot be instantiated."}</code></p>
+            <p>{"Une interface est appelée comme si l’on pouvait la construire."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Construisez une classe qui l’implémente : "}<code>{"Shape s = Circle(2.0);"}</code>{"."}</p>
+            <Example id="reference/items/interfaces/instantiate"/>
+            <p>{"Voir "}<Xref page="reference/items/interfaces">{"Interfaces"}</Xref>{", "}<Xref page="notes/interfaces">{"Interfaces"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1428">
+            <h3><code>{"FLET1428"}</code></h3>
+            <p><code>{"Abstract class '…' cannot be instantiated."}</code></p>
+            <p>{"Une classe "}<code>{"abstract"}</code>{" est appelée comme si l’on pouvait la construire."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Construisez une classe qui l’étend, ou retirez "}<code>{"abstract"}</code>{"."}</p>
+            <Example id="reference/items/classes/abstract-instance"/>
+            <p>{"Voir "}<Xref page="reference/items/classes">{"Classes"}</Xref>{", "}<Xref page="notes/abstract-classes">{"Classes abstraites"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1430">
+            <h3><code>{"FLET1430"}</code></h3>
+            <p><code>{"Method '….…' is marked override but no inherited method was found."}</code></p>
+            <p>{"La méthode est marquée "}<code>{"override"}</code>{", et aucun parent n’a de méthode de ce nom."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le nom, ou retirez "}<code>{"override"}</code>{"."}</p>
+            <Example id="reference/items/classes/override-nothing"/>
+            <p>{"Voir "}<Xref page="reference/items/classes">{"Classes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1431">
+            <h3><code>{"FLET1431"}</code></h3>
+            <p><code>{"Interface method '….…' cannot use the override modifier."}</code></p>
+            <p>{"Une méthode d’une interface est marquée "}<code>{"override"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez le mot. La classe qui écrit la méthode n’en a pas besoin non plus."}</p>
+            <Example id="reference/diagnostics/flet1431/wrong"/>
+        </section>
+        <section id="FLET1432">
+            <h3><code>{"FLET1432"}</code></h3>
+            <p><code>{"Method '…' marked override must be declared inside a class."}</code></p>
+            <p>{"Une fonction hors de toute classe est marquée "}<code>{"override"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez le mot, ou déplacez la fonction dans sa classe."}</p>
+            <Example id="reference/diagnostics/flet1432/wrong"/>
+        </section>
+        <section id="FLET1434">
+            <h3><code>{"FLET1434"}</code></h3>
+            <ul><li><code>{"No inherited method '…' is available through super."}</code></li><li><code>{"The super keyword is only valid inside an instance method."}</code></li></ul>
+            <p><code>{"super.eat()"}</code>{" appelle la méthode du parent, et aucun parent n’en a de ce nom."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le nom, ou appelez la méthode de cette classe : "}<code>{"this.eat()"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1434/wrong"/>
+        </section>
+        <section id="FLET1436">
+            <h3><code>{"FLET1436"}</code></h3>
+            <ul><li><code>{"Struct '…' cannot extend a class."}</code></li><li><code>{"Struct '…' cannot be abstract."}</code></li></ul>
+            <p>{"Un "}<code>{"struct"}</code>{" étend une classe, ou est marqué "}<code>{"abstract"}</code>{". Un struct est une valeur que l’on copie, sans parent."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Utilisez une "}<code>{"class"}</code>{", ou mettez les champs communs dans un struct que celui-ci contient."}</p>
+            <Example id="reference/items/structs/abstract"/>
+            <p>{"Voir "}<Xref page="reference/items/structs">{"Structs"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1437">
+            <h3><code>{"FLET1437"}</code></h3>
+            <p><code>{"Static method '….…' cannot be abstract or override."}</code></p>
+            <p>{"Une méthode "}<code>{"static"}</code>{" appartient à la classe, pas à un objet : elle ne peut donc être ni "}<code>{"abstract"}</code>{" ni "}<code>{"override"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez l’un des deux mots."}</p>
+            <Example id="reference/items/interfaces/static"/>
+            <p>{"Voir "}<Xref page="reference/items/interfaces">{"Interfaces"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Les fonctions, et celles qui partagent un nom"}</h2>
+        <section id="FLET1417">
+            <h3><code>{"FLET1417"}</code></h3>
+            <ul><li><code>{"Function '…' requires a body."}</code></li><li><code>{"Method '….…' requires a body."}</code></li></ul>
+            <p>{"Une fonction ou une méthode finit après ses paramètres. Seules les méthodes d’une interface, les méthodes "}<code>{"abstract"}</code>{" et les fonctions "}<code>{"extern"}</code>{" n’ont pas de corps."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez le corps entre des accolades."}</p>
+            <Example id="reference/diagnostics/flet1417/wrong"/>
+            <Example id="reference/diagnostics/flet1417/fixed"/>
+            <p>{"Voir "}<Xref page="reference/grammar">{"Grammaire"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1441">
+            <h3><code>{"FLET1441"}</code></h3>
+            <p><code>{"No overload of '…' accepts (…). The overloads are: …."}</code></p>
+            <p>{"Plusieurs fonctions portent ce nom, et aucune ne prend ces arguments. Le message les énumère toutes."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Passez ce que l’une d’elles prend, ou écrivez-en une de plus pour ces types."}</p>
+            <Example id="reference/diagnostics/flet1441/wrong"/>
+            <Example id="reference/diagnostics/flet1441/fixed"/>
+            <p>{"Voir "}<Xref page="reference/items/functions">{"Fonctions"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1442">
+            <h3><code>{"FLET1442"}</code></h3>
+            <p><code>{"… '…' overlaps '…' (line …): a call with … argument(s) can fit both. Overloads must differ in a parameter whose types cannot hold the same value (Any overlaps every type, and all numeric types overlap each other)."}</code></p>
+            <p>{"Deux fonctions du même nom pourraient toutes deux prendre le même appel. "}<code>{"Any"}</code>{" accepte tout, "}<code>{"Int"}</code>{" et "}<code>{"Float"}</code>{" s’acceptent l’un l’autre, et une classe accepte celles qui l’étendent."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez à l’une un autre nom, ou un paramètre dont le type ne peut pas se confondre."}</p>
+            <Example id="reference/diagnostics/flet1442/wrong"/>
+            <Example id="reference/diagnostics/flet1442/fixed"/>
+            <p>{"Voir "}<Xref page="reference/items/functions">{"Fonctions"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1443">
+            <h3><code>{"FLET1443"}</code></h3>
+            <p><code>{"'…' has several overloads, so a reference to it needs an expected function type that picks one by its parameter types, such as a typed variable or a parameter of function type. The overloads are: …."}</code></p>
+            <p>{"Le nom d’une fonction qui existe sous plusieurs formes est utilisé sans appel, et rien ne dit de quelle forme il s’agit."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Dites-le avec un type : "}<code>{"const show: fun(Int): String = describe;"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1443/wrong"/>
+            <Example id="reference/diagnostics/flet1443/fixed"/>
+            <p>{"Voir "}<Xref page="reference/items/functions">{"Fonctions"}</Xref>{", "}<Xref page="reference/types/functions">{"Types de fonctions"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1444">
+            <h3><code>{"FLET1444"}</code></h3>
+            <p><code>{"Method '….…' is a value hook the runtime finds by name, so it cannot be overloaded."}</code></p>
+            <p><code>{"toString"}</code>{", "}<code>{"equals"}</code>{", "}<code>{"hashCode"}</code>{" et "}<code>{"dispose"}</code>{" sont appelées par Froglet lui-même, par leur nom : une classe en a une de chaque."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez un autre nom à la seconde."}</p>
+            <Example id="reference/diagnostics/flet1444/wrong"/>
+            <Example id="reference/diagnostics/flet1444/fixed"/>
+            <p>{"Voir "}<Xref page="reference/items/classes">{"Classes"}</Xref>{", "}<Xref page="reference/items/functions">{"Fonctions"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1445">
+            <h3><code>{"FLET1445"}</code></h3>
+            <p><code>{"Function '…' is generic, so it cannot be overloaded yet: give the other declaration another name."}</code></p>
+            <p>{"Une fonction générique partage son nom avec une autre fonction. Froglet ne sait pas encore choisir entre elles."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez à l’une d’elles un autre nom."}</p>
+            <Example id="reference/diagnostics/flet1445/wrong"/>
+            <Example id="reference/diagnostics/flet1445/fixed"/>
+            <p>{"Voir "}<Xref page="reference/types/generics">{"Génériques et contraintes"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Comparer, montrer et fermer un objet"}</h2>
+        <section id="FLET1409">
+            <h3><code>{"FLET1409"}</code></h3>
+            <ul><li><code>{"Value method '….toString' must have signature toString(): String."}</code></li><li><code>{"Value method '….equals' must have signature equals(other: …): Bool."}</code></li><li><code>{"Value method '….hashCode' must have signature hashCode(): Int."}</code></li></ul>
+            <p><code>{"toString"}</code>{", "}<code>{"equals"}</code>{" et "}<code>{"hashCode"}</code>{" sont les méthodes que Froglet appelle lui-même pour montrer et comparer les objets : leur forme est donc fixée."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"fun toString(): String"}</code>{", "}<code>{"fun equals(other: Money): Bool"}</code>{" (avec le nom de la classe) et "}<code>{"fun hashCode(): Int"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="reference/items/classes">{"Classes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1410">
+            <h3><code>{"FLET1410"}</code></h3>
+            <p><code>{"Class '…' must declare equals and hashCode together."}</code></p>
+            <p>{"La classe a "}<code>{"equals"}</code>{" sans "}<code>{"hashCode"}</code>{", ou l’inverse. Deux objets égaux doivent se trouver à la même place d’un dictionnaire : les deux vont donc ensemble."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ajoutez celui qui manque."}</p>
+            <Example id="reference/items/classes/hooks-pair"/>
+            <p>{"Voir "}<Xref page="reference/items/classes">{"Classes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1435">
+            <h3><code>{"FLET1435"}</code></h3>
+            <p><code>{"Class '…' implements Disposable and must define dispose() with no parameters."}</code></p>
+            <p>{"La classe dit qu’elle est "}<code>{"Disposable"}</code>{", et n’a pas de "}<code>{"dispose()"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"fun dispose() { … }"}</code>{", sans paramètres. "}<code>{"using"}</code>{" l’appelle à la fin de son bloc."}</p>
+            <Example id="reference/diagnostics/flet1435/wrong"/>
+        </section>
+        <section id="FLET1439">
+            <h3><code>{"FLET1439"}</code></h3>
+            <p><code>{"Class '…' cannot redeclare value method '…'; equals and hashCode are final once declared by base class '…'."}</code></p>
+            <p>{"Le parent dit déjà quand deux objets sont égaux, et une classe qui l’étend ne peut pas dire autre chose : les deux mêmes objets seraient égaux d’un côté et pas de l’autre."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez ici "}<code>{"equals"}</code>{" et "}<code>{"hashCode"}</code>{", ou comparez avec une méthode d’un autre nom."}</p>
+            <Example id="reference/diagnostics/flet1439/wrong"/>
+            <p>{"Voir "}<Xref page="reference/items/classes">{"Classes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1440">
+            <h3><code>{"FLET1440"}</code></h3>
+            <p><code>{"Interface '…' cannot declare value method contract '…'; equals and hashCode belong to concrete classes and structs."}</code></p>
+            <p>{"Une interface demande "}<code>{"equals"}</code>{" ou "}<code>{"hashCode"}</code>{". Chaque classe décide elle-même comment ses objets se comparent."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez la ligne de l’interface."}</p>
+            <Example id="reference/items/interfaces/value-hooks"/>
+            <p>{"Voir "}<Xref page="reference/items/interfaces">{"Interfaces"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Les transtypages"}</h2>
+        <section id="FLET1470">
+            <h3><code>{"FLET1470"}</code></h3>
+            <ul><li><code>{"This cast can never succeed: null is never …, so it is always null."}</code></li><li><code>{"This cast can never succeed: null is never …. Cast to '…?' or use 'as?'."}</code></li><li><code>{"This cast can never succeed: … is never …. Read its value with '.value'."}</code></li><li><code>{"This cast can never succeed: … is never …, so it is always null."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 2"}</summary><ul><li><code>{"This cast can never succeed: … is never …."}</code></li><li><code>{"Type pattern '…' can never match a … of type '…': … is never …."}</code></li></ul></details>
+            <p>{"La valeur ne peut jamais être du type demandé : une "}<code>{"String"}</code>{" ne devient jamais un nombre, et deux classes dont aucune n’étend l’autre n’ont aucun objet en commun."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Convertissez la valeur au lieu de la transtyper. Pour une valeur qui peut être null, écrivez "}<code>{"as?"}</code>{". Un "}<code>{"type"}</code>{" à vous se lit par "}<code>{".value"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1470/wrong"/>
+            <Example id="reference/diagnostics/flet1470/fixed"/>
+            <p>{"Voir "}<Xref page="reference/expressions/casts">{"Conversions et is"}</Xref>{", "}<Xref page="reference/items/type-aliases">{"Alias de types et newtypes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1471">
+            <h3><code>{"FLET1471"}</code> <small>{"avertissement"}</small></h3>
+            <ul><li><code>{"This cast is redundant: the value is already …."}</code></li><li><code>{"This cast is redundant: … is always …, so the cast cannot fail. Remove it, or declare the variable with that type."}</code></li></ul>
+            <p>{"Un avertissement : la valeur a déjà ce type, le transtypage ne fait donc rien."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez-le. Pour voir un objet comme son parent, déclarez la variable : "}<code>{"Animal pet = dog;"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1471/wrong"/>
+            <Example id="reference/diagnostics/flet1471/fixed"/>
+            <p>{"Voir "}<Xref page="reference/expressions/casts">{"Conversions et is"}</Xref>{", "}<Xref page="notes/casts">{"Conversions de type"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1472">
+            <h3><code>{"FLET1472"}</code></h3>
+            <ul><li><code>{"'as' does not convert numbers: … never becomes … by a cast. Convert it with Int(x), which truncates toward zero."}</code></li><li><code>{"'as' does not convert numbers: … never becomes … by a cast. Convert it with Float(x)."}</code></li><li><code>{"'as' does not convert numbers: … never becomes … by a cast. Build … explicitly."}</code></li></ul>
+            <p><code>{"as"}</code>{" teste le type d’une valeur et ne change jamais un nombre."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"Int(x)"}</code>{", qui coupe ce qui suit la virgule, ou "}<code>{"Float(n)"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1472/wrong"/>
+            <Example id="reference/diagnostics/flet1472/fixed"/>
+            <p>{"Voir "}<Xref page="reference/expressions/casts">{"Conversions et is"}</Xref>{", "}<Xref page="reference/types/conversions">{"Conversions"}</Xref>{"."}</p>
+        </section>
+        <h2>{"for"}</h2>
+        <section id="FLET1473">
+            <h3><code>{"FLET1473"}</code></h3>
+            <ul><li><code>{"'…' yields one item per step, so its for-in names one variable. Only a Map, SortedMap or PersistentMap yields a key and a value: for (key, value in map)."}</code></li><li><code>{"'for await' yields one item per step, so it names one variable: for await (item in source)."}</code></li><li><code>{"A range yields one Int per step, so its for-in names one variable: for (i in start..end)."}</code></li><li><code>{"This for-in names … variables. A for-in names one variable, or two over a Map, SortedMap or PersistentMap: for (key, value in map)."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 1"}</summary><ul><li><code>{"The key and the value of a for-in need two names; '…' names both."}</code></li></ul></details>
+            <p>{"Un "}<code>{"for"}</code>{" nomme deux choses, et sa source en donne une à chaque pas. Seul un dictionnaire en donne deux, une clé et une valeur."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Pour une position et une valeur : "}<code>{"for (i, name in names.enumerate())"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1473/wrong"/>
+            <Example id="reference/diagnostics/flet1473/fixed"/>
+            <p>{"Voir "}<Xref page="reference/statements/loops">{"while, for, break et continue"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1474">
+            <h3><code>{"FLET1474"}</code></h3>
+            <ul><li><code>{"A for source written 'null?' never runs: null is always null. Iterate a collection, or remove the loop."}</code></li><li><code>{"… is never null here ('…'): remove the '?'. In a for source, 'x?' skips the loop when a nullable x is null."}</code></li></ul>
+            <p>{"Un "}<code>{"for"}</code>{" saute sa boucle quand la liste est null, grâce à un "}<code>{"?"}</code>{" placé après elle. Cette liste ne peut jamais être null."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez le "}<code>{"?"}</code>{" : "}<code>{"for (item in items)"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1474/wrong"/>
+            <Example id="reference/diagnostics/flet1474/fixed"/>
+            <p>{"Voir "}<Xref page="reference/statements/loops">{"while, for, break et continue"}</Xref>{"."}</p>
+        </section>
+    </Page>;
+}

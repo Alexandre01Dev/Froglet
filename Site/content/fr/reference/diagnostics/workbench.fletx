@@ -1,0 +1,86 @@
+// from: c6735f65
+// Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.fr.jsonl or diagnostics-pages.fr.jsonl, never this page.
+// covers:
+include std.dom;
+import site.{Example, Page, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/diagnostics/reading"]}>
+        <p>{"Un projet peut avoir un langage à lui : une grammaire, dans un fichier "}<code>{".fgram"}</code>{", dit comment il s’écrit et ce que chaque forme devient en Froglet. Ces codes portent sur la grammaire, ou sur un fichier écrit dans ce langage."}</p>
+        <h2>{"Un fichier écrit dans votre propre langage"}</h2>
+        <section id="FLW1000">
+            <h3><code>{"FLW1000"}</code></h3>
+            <p><code>{"The declaration of the '…' language is refused: …"}</code></p>
+            <p>{"La grammaire d’un langage ("}<code>{".fgram"}</code>{") ne peut pas être utilisée. Le message dit quelle règle."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez la grammaire à l’endroit donné."}</p>
+        </section>
+        <section id="FLW1001">
+            <h3><code>{"FLW1001"}</code></h3>
+            <ul><li><code>{"expected a signed 64-bit integer or a finite decimal with a point"}</code></li><li><code>{"expected a finite decimal number"}</code></li><li><code>{"mode groups nest deeper than …"}</code></li><li><code>{"modes nest deeper than …"}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 3"}</summary><ul><li><code>{"'…' is not a token of this language here (mode …)"}</code></li><li><code>{"the Froglet opened by '…' is not closed by '…'"}</code></li><li><code>{"a Froglet expression is expected here"}</code></li></ul></details>
+            <p>{"Un fichier de votre propre langage a un signe que sa grammaire ne connaît pas à cet endroit, un nombre écrit d’une façon qu’elle ne lit pas, ou un morceau de Froglet qui n’est pas fermé."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le fichier, ou ajoutez le signe à la grammaire."}</p>
+        </section>
+        <section id="FLW1002">
+            <h3><code>{"FLW1002"}</code></h3>
+            <p><code>{"unexpected …; expected …"}</code></p>
+            <p>{"Le fichier ne suit pas la grammaire de son langage."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Le message dit ce que la grammaire attend à cet endroit."}</p>
+            <p>{"Voir "}<Xref page="std/data">{"Formats de données : CSV, INI, TOML, YAML, XML, KDL"}</Xref>{", "}<Xref page="workbench/grammars">{"Des grammaires en .fgram"}</Xref>{"."}</p>
+        </section>
+        <section id="FLW1101">
+            <h3><code>{"FLW1101"}</code></h3>
+            <p><code>{"no … is named '…'; did you mean '…'?"}</code></p>
+            <p>{"Le fichier nomme une chose que rien ne déclare. Le message propose le nom le plus proche."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le nom, ou déclarez-le."}</p>
+            <p>{"Voir "}<Xref page="workbench/grammars">{"Des grammaires en .fgram"}</Xref>{"."}</p>
+        </section>
+        <section id="FLW1102">
+            <h3><code>{"FLW1102"}</code></h3>
+            <p><code>{"… '…' is already defined (line …)"}</code></p>
+            <p>{"Deux choses portent le même nom, et la grammaire veut que chacun soit unique."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Renommez l’un des deux."}</p>
+        </section>
+        <section id="FLW1103">
+            <h3><code>{"FLW1103"}</code></h3>
+            <ul><li><code>{"'…' cannot be used as a name here: it is a Froglet keyword"}</code></li><li><code>{"'…' cannot be used as a name here: names starting with __ belong to the lowering"}</code></li></ul>
+            <p>{"Un nom du fichier deviendrait un nom de Froglet, et ne le peut pas : c’est un mot du langage, ou il commence par "}<code>{"__"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Choisissez un autre nom."}</p>
+        </section>
+        <section id="FLW1201">
+            <h3><code>{"FLW1201"}</code></h3>
+            <ul><li><code>{"the lowering does more than … steps: a template splices the same part of the file too many times"}</code></li><li><code>{"the lowering writes more than … characters"}</code></li><li><code>{"the lowering of '…' splices '…', which it is inside of: a template may splice what its node holds, not a node it is part of"}</code></li></ul>
+            <p>{"La traduction du fichier dure trop longtemps, ou écrit trop : une règle copie la même partie encore et encore."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ne copiez chaque partie qu’une fois dans les règles de la grammaire."}</p>
+        </section>
+        <h2>{"Les vérifications d’une grammaire"}</h2>
+        <p>{"Une grammaire peut porter un bloc "}<code>{"checks"}</code>{", avec des règles qu’un fichier du langage doit suivre."}</p>
+        <section id="FLINT1008">
+            <h3><code>{"FLINT1008"}</code></h3>
+            <p>{"Le message est la phrase que la grammaire écrit après sa vérification, ou bien l’une de celles-ci."}</p>
+            <ul><li><code>{"….…: expected at least …, found …"}</code></li><li><code>{"….…: expected at most …"}</code></li><li><code>{"….… is forbidden"}</code></li><li><code>{"… is forbidden"}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 2"}</summary><ul><li><code>{"… must start with …"}</code></li><li><code>{"… must end with …"}</code></li></ul></details>
+            <p>{"Un fichier écrit dans votre propre langage enfreint une règle sur sa forme, l’un des "}<code>{"checks"}</code>{" de sa grammaire : trop peu ou trop d’une chose, ou une chose interdite à cet endroit."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le fichier à l’endroit montré. Une vérification peut porter sa propre phrase, qui devient alors le message."}</p>
+            <Example id="reference/diagnostics/flint1008/wrong"/>
+            <Example id="reference/diagnostics/flint1008/fixed"/>
+        </section>
+        <section id="FLINT1009">
+            <h3><code>{"FLINT1009"}</code></h3>
+            <p>{"Le message est la phrase que la grammaire écrit après sa vérification, ou bien l’une de celles-ci."}</p>
+            <ul><li><code>{"….…: expected …, found …"}</code></li><li><code>{"….… has no declared type"}</code></li><li><code>{"…: expected a typed element (…)"}</code></li></ul>
+            <p>{"Un fichier écrit dans votre propre langage enfreint une règle sur les types, l’un des "}<code>{"checks"}</code>{" de sa grammaire : des mètres ajoutés à des secondes, par exemple. La vérification a lieu avant que le fichier devienne du Froglet."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez le type que le message attend. S’il manque un type, la grammaire a besoin d’une ligne "}<code>{"type"}</code>{" pour cette règle."}</p>
+            <Example id="reference/diagnostics/flint1009/wrong"/>
+            <Example id="reference/diagnostics/flint1009/fixed"/>
+        </section>
+        <h2>{"Écrire un fichier dans un autre langage"}</h2>
+        <section id="FLW1202">
+            <h3><code>{"FLW1202"}</code></h3>
+            <ul><li><code>{"translation requires a grammar with a syntax tree"}</code></li><li><code>{"the file has no core operation"}</code></li><li><code>{"cannot translate a Froglet hole or a rewritten token"}</code></li><li><code>{"translation exceeds 128 nested nodes"}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 17"}</summary><ul><li><code>{"no identifiable core operation for '…'"}</code></li><li><code>{"unlabelled rule in '…'"}</code></li><li><code>{"'…' leaves a token without a core argument"}</code></li><li><code>{"cannot identify the arguments of '…' uniquely"}</code></li><li><code>{"'…' leaves '…' untranslated"}</code></li><li><code>{"translation exceeded its work limit"}</code></li><li><code>{"no matching form for … in '…': …"}</code></li><li><code>{"cannot represent this comment in '…'"}</code></li><li><code>{"target '…' changes the core operations at …"}</code></li><li><code>{"target '…' changes the Froglet lowering"}</code></li><li><code>{"target '…': …"}</code></li><li><code>{"target '…' changes a leading comment"}</code></li><li><code>{"target '…' changes a trailing comment"}</code></li><li><code>{"expected a separate comment after the program"}</code></li><li><code>{"expected a leading comment before a statement"}</code></li><li><code>{"cannot discard skipped text; declare comments with 'as comment'"}</code></li><li><code>{"no complete … demo could be translated faithfully into …."}</code></li></ul></details>
+            <p><code>{"frog translate"}</code>{" écrit un fichier d’un langage dans un autre. Il s’arrête quand il ne peut pas être sûr que le nouveau texte fait la même chose : une forme n’a pas d’équivalent dans la cible, ou ne peut pas être récrite."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez aux deux grammaires des règles qui mènent à la même opération de base, avec une étiquette pour chaque argument. "}<Xref page="workbench/index">{"Les grammaires"}</Xref>{" les explique."}</p>
+        </section>
+    </Page>;
+}

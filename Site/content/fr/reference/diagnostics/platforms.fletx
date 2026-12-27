@@ -1,0 +1,264 @@
+// from: 2d1eb64e
+// Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.fr.jsonl or diagnostics-pages.fr.jsonl, never this page.
+// covers: toolchain-cli.diagnostics.40 toolchain-cli.diagnostics.41 toolchain-cli.diagnostics.42
+include std.dom;
+import site.{Diag, Example, Page, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/diagnostics/reading"]}>
+        <p>{"Les premiers codes mettent fin à un programme qui a lancé quelque chose de son fait. Les autres portent sur les programmes faits pour plusieurs systèmes, et sur ce qu’un projet permet à ses programmes d’atteindre."}</p>
+        <h2>{"Ce que le programme a lancé"}</h2>
+        <section id="FLET4000">
+            <h3><code>{"FLET4000"}</code> <small>{"à la compilation, à l’exécution"}</small></h3>
+            <p>{"Le message est le texte de ce qui a été lancé."}</p>
+            <p>{"Le programme a lancé une chose qui n’est pas une "}<code>{"Error"}</code>{", comme une chaîne, et rien ne l’a attrapée. Le message est ce qui a été lancé. Une "}<code>{"Error"}</code>{" que personne n’attrape montre à la place son propre code : "}<code>{"throw Error(\"LOAD\", \"no file\")"}</code>{" finit par "}<code>{"LOAD: no file"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Attrapez-la là où le programme peut y faire quelque chose, ou corrigez ce qui l’a fait lancer."}</p>
+            <Example id="reference/diagnostics/flet4000/wrong"/>
+            <Example id="reference/diagnostics/flet4000/fixed"/>
+            <p>{"Voir "}<Xref page="reference/items/events">{"Événements et gestionnaires"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4001">
+            <h3><code>{"FLET4001"}</code> <small>{"à l’exécution"}</small></h3>
+            <p><code>{"Assertion failed."}</code></p>
+            <p>{"Une condition donnée à "}<code>{"assert"}</code>{" était fausse, et "}<code>{"assert"}</code>{" a été appelé à travers une variable ou un paramètre. Appelé par son nom, il donne "}<Diag code="FLET2011"/>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Regardez les valeurs qui y mènent."}</p>
+        </section>
+        <section id="FLET4002">
+            <h3><code>{"FLET4002"}</code> <small>{"à la compilation, à l’exécution"}</small></h3>
+            <p><code>{"Panic."}</code></p>
+            <p>{"Le programme s’est arrêté lui-même avec "}<code>{"panic"}</code>{", appelé à travers une variable ou un paramètre. Appelé par son nom, il donne "}<Diag code="FLET2010"/>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Lisez le message : la personne qui a écrit le programme l’y a mis."}</p>
+        </section>
+        <h2>{"Là où le programme commence"}</h2>
+        <section id="FLET4008">
+            <h3><code>{"FLET4008"}</code></h3>
+            <p><code>{"there is no function '…' to start from: --entry or project.pad's 'startup' names it, and this program does not declare it."}</code></p>
+            <p>{"Le programme devrait commencer par une fonction qu’il n’a pas. "}<code>{"--entry"}</code>{", ou "}<code>{"startup"}</code>{" dans "}<code>{"project.pad"}</code>{", donne son nom."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le nom."}</p>
+            <p>{"Voir "}<Xref page="reference/runtime/startup">{"Démarrage d’un programme et point d’entrée"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4009">
+            <h3><code>{"FLET4009"}</code></h3>
+            <p><code>{"Function name '…' is ambiguous: this program has … of them, in …. Give the one to start from a name of its own."}</code></p>
+            <p>{"Plusieurs fichiers ont une fonction du nom par laquelle le programme devrait commencer."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez à celle-ci un nom à elle."}</p>
+        </section>
+        <section id="FLET4010">
+            <h3><code>{"FLET4010"}</code></h3>
+            <p><code>{"the entry function takes parameters: '…' is called without arguments."}</code></p>
+            <p>{"La fonction qui lance le programme a des paramètres, et rien ne leur donne de valeur."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez-les, ou donnez à chacun une valeur par défaut."}</p>
+            <p>{"Voir "}<Xref page="reference/runtime/startup">{"Démarrage d’un programme et point d’entrée"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Les plateformes d’un projet"}</h2>
+        <section id="FLET4101">
+            <h3><code>{"FLET4101"}</code></h3>
+            <ul><li><code>{"'…' is not a target name: use native, web or jvm."}</code></li><li><code>{"'…' is not a target name; did you mean '…'?"}</code></li></ul>
+            <p>{"On nomme une plateforme que Froglet ne connaît pas."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Prenez la plus proche dans le message. Les plateformes sont "}<code>{"windows"}</code>{", "}<code>{"macos"}</code>{", "}<code>{"linux"}</code>{", "}<code>{"android"}</code>{", "}<code>{"ios"}</code>{" et "}<code>{"web"}</code>{", et certaines ont un nom de famille, comme "}<code>{"pc"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="reference/lexical/source-files">{"Fichiers source et encodage"}</Xref>{", "}<Xref page="reference/platforms">{"Conditions de plateforme : @platform et when platform"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4102">
+            <h3><code>{"FLET4102"}</code></h3>
+            <ul><li><code>{"A project has one 'platforms' line: list every platform on the first one."}</code></li><li><code>{"'platforms' lists the platforms the project ships on: platforms windows macos linux android ios web, or families (pc, phone) and native."}</code></li></ul>
+            <p>{"La ligne "}<code>{"platforms"}</code>{" de "}<code>{"project.pad"}</code>{" se trouve deux fois, ou ne nomme aucune plateforme."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez une seule ligne : "}<code>{"platforms windows macos linux"}</code>{"."}</p>
+        </section>
+        <section id="FLET4103">
+            <h3><code>{"FLET4103"}</code></h3>
+            <p><code>{"This compilation is for …, which the 'platforms' line does not list (…): add it, or build for a listed platform."}</code></p>
+            <p>{"Le programme est compilé pour une plateforme que le projet ne liste pas."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ajoutez-la à la ligne "}<code>{"platforms"}</code>{", ou construisez pour une autre."}</p>
+            <p>{"Voir "}<Xref page="reference/platforms">{"Conditions de plateforme : @platform et when platform"}</Xref>{", "}<Xref page="platforms/when-platform">{"when platform"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4110">
+            <h3><code>{"FLET4110"}</code> <small>{"avertissement"}</small></h3>
+            <ul><li><code>{"This file is for …, which the project does not target ('targets' and 'platforms' lines): it is not checked and not compiled."}</code></li><li><code>{"This declaration is for …, which the project does not target ('targets' and 'platforms' lines): it is not checked and not compiled."}</code></li><li><code>{"This arm is for …, which the project does not target ('targets' and 'platforms' lines): it is not checked and not compiled."}</code></li><li><code>{"This file is for …, which the project does not target ('platforms' line): it is not checked and not compiled."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 3"}</summary><ul><li><code>{"The project does not target … ('platforms' line): this line is not checked and not used."}</code></li><li><code>{"'…' is headed '…', and this … is for …: nothing of it is compiled."}</code></li><li><code>{"This file is headed '…': nothing of it is checked here."}</code></li></ul></details>
+            <p>{"Un avertissement : ce fichier, cette déclaration ou cette branche vise une plateforme que le projet ne liste pas. Rien ne le vérifie."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ajoutez la plateforme à "}<code>{"platforms"}</code>{", ou retirez le code."}</p>
+            <p>{"Voir "}<Xref page="reference/items/attributes">{"Attributs et annotations"}</Xref>{", "}<Xref page="reference/lexical/source-files">{"Fichiers source et encodage"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4111">
+            <h3><code>{"FLET4111"}</code></h3>
+            <p><code>{"'…' is already covered by '…' on this line."}</code></p>
+            <p>{"Une plateforme est nommée à côté d’une famille qui la contient déjà, comme "}<code>{"pc windows"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez l’une des deux."}</p>
+            <p>{"Voir "}<Xref page="reference/platforms">{"Conditions de plateforme : @platform et when platform"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Une version pour chaque plateforme"}</h2>
+        <section id="FLET4120">
+            <h3><code>{"FLET4120"}</code></h3>
+            <ul><li><code>{"'…' is '…' here and '…' in …: every file of a module exports the same declarations."}</code></li><li><code>{"… does not export '…', which …, the module's contract, exports."}</code></li></ul>
+            <p>{"Les fichiers qu’un module a pour chaque plateforme n’exportent pas les mêmes choses."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez à chacun les mêmes fonctions, avec les mêmes paramètres et les mêmes résultats."}</p>
+            <p>{"Voir "}<Xref page="reference/platforms">{"Conditions de plateforme : @platform et when platform"}</Xref>{", "}<Xref page="platforms/expect-actual">{"@platform : une version par plateforme"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4121">
+            <h3><code>{"FLET4121"}</code></h3>
+            <p><code>{"Module '…' has no file for this platform: add ….….flet (or a file for its family, ….native.flet, ….flet), or remove … from 'platforms'."}</code></p>
+            <p>{"Un module n’existe qu’en versions pour certaines plateformes, "}<code>{"sound.windows.flet"}</code>{" par exemple, et aucune ne convient à la plateforme de ce programme."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ajoutez le fichier que nomme le message, ou un "}<code>{"sound.flet"}</code>{" ordinaire qui sert à toutes les autres."}</p>
+            <p>{"Voir "}<Xref page="reference/platforms">{"Conditions de plateforme : @platform et when platform"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4122">
+            <h3><code>{"FLET4122"}</code></h3>
+            <p><code>{"'…' has no implementation for …: add a variant '…', a per-platform file, or remove … from the 'targets' or 'platforms' line."}</code></p>
+            <p>{"Une fonction a une version pour certaines plateformes, et aucune pour celle-ci."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez la version que nomme le message, ou retirez la plateforme de la liste."}</p>
+            <p>{"Voir "}<Xref page="reference/platforms">{"Conditions de plateforme : @platform et when platform"}</Xref>{", "}<Xref page="notes/several-platforms">{"Écrire pour plusieurs plateformes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4123">
+            <h3><code>{"FLET4123"}</code></h3>
+            <ul><li><code>{"'…' is not available here: it is declared for … (…:…). Reach it through an abstract function, a per-platform file or a 'when platform' arm."}</code></li><li><code>{"Module '…' is not available here: it exists on …. Use it from a 'when platform' arm, a per-platform file or an abstract function's variant."}</code></li><li><code>{"Package '…' is not available here: it works on … ('platforms' line of its manifest). Use it from a per-platform file, or a 'when platform' arm's code in one."}</code></li></ul>
+            <p>{"Le programme utilise un paquet, un module ou une déclaration faits pour d’autres plateformes que celle-ci."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ne l’utilisez que dans un fichier fait pour ses plateformes, comme "}<code>{"sound.ios.flet"}</code>{", ou dans la branche d’un "}<code>{"when platform"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="reference/platforms">{"Conditions de plateforme : @platform et when platform"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4124">
+            <h3><code>{"FLET4124"}</code></h3>
+            <p><code>{"'…' has two variants for … at the same level: the one at line … and this one. Name the platform in one of them only."}</code></p>
+            <p>{"Deux versions d’une même fonction visent la même plateforme."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ne nommez cette plateforme que dans l’une d’elles."}</p>
+            <p>{"Voir "}<Xref page="reference/platforms">{"Conditions de plateforme : @platform et when platform"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4125">
+            <h3><code>{"FLET4125"}</code></h3>
+            <ul><li><code>{"This variant of '…' matches none of its overloads by parameter types (…)."}</code></li><li><code>{"A variant has its group's … exactly: '…' is '…' at line …, and '…' here."}</code></li></ul>
+            <p>{"La version d’une fonction pour une plateforme n’a pas les paramètres ou le résultat des autres."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Recopiez la ligne de la première."}</p>
+            <p>{"Voir "}<Xref page="reference/platforms">{"Conditions de plateforme : @platform et when platform"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4126">
+            <h3><code>{"FLET4126"}</code></h3>
+            <ul><li><code>{"'@…' goes before a function, an extern, a variable or a type at module scope."}</code></li><li><code>{"A declaration has one '@…': list every name in it."}</code></li><li><code>{"'@…' goes before a declaration at module scope, not inside a class, a function or a block: use 'when …' there."}</code></li></ul>
+            <p><code>{"@platform"}</code>{" se trouve dans une fonction ou une classe, ou deux fois sur une même déclaration."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Mettez-le devant une déclaration au premier niveau du fichier, une seule fois. Dans une fonction, écrivez "}<code>{"when platform { … }"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="reference/items/attributes">{"Attributs et annotations"}</Xref>{", "}<Xref page="reference/platforms">{"Conditions de plateforme : @platform et when platform"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4127">
+            <h3><code>{"FLET4127"}</code></h3>
+            <ul><li><code>{"Only the base of a group is abstract: a variant with '@platform' or '@target' implements it, with a body."}</code></li><li><code>{"'abstract fun …' at module scope declares the contract its '@platform' and '@target' variants implement: it has no body. Remove 'abstract' to give a default."}</code></li></ul>
+            <p>{"Parmi les versions d’une fonction, seule la version commune est "}<code>{"abstract"}</code>{", sans corps. Ici, une version pour une plateforme l’est, ou la version commune a un corps de trop."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Gardez "}<code>{"abstract fun"}</code>{" pour la ligne commune, et écrivez un corps dans chaque version."}</p>
+            <p>{"Voir "}<Xref page="reference/platforms">{"Conditions de plateforme : @platform et when platform"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4128">
+            <h3><code>{"FLET4128"}</code></h3>
+            <ul><li><code>{"'…' has two variants for … and neither is more precise: … at line … and … here. Add a variant for … itself, or name it in only one of them."}</code></li><li><code>{"Module '…' has two files for this platform and neither is more precise: ….….flet and ….….flet. Add ….….flet, or remove one of them."}</code></li></ul>
+            <p>{"Deux fichiers du module, ou deux versions "}<code>{"@platform"}</code>{" d’une fonction, conviennent à cette plateforme, et aucun n’est plus précis que l’autre."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ajoutez celui que nomme le message, ou retirez l’un des deux."}</p>
+            <p>{"Voir "}<Xref page="reference/platforms">{"Conditions de plateforme : @platform et when platform"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4129">
+            <h3><code>{"FLET4129"}</code></h3>
+            <p><code>{"This '@target' names a target the file's 'target' line leaves out: a declaration narrows its file, never widens it."}</code></p>
+            <p>{"Une déclaration vise une cible que le fichier lui-même laisse de côté."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Nommez aussi cette cible en tête du fichier, ou déplacez la déclaration dans un autre fichier."}</p>
+            <p>{"Voir "}<Xref page="reference/platforms">{"Conditions de plateforme : @platform et when platform"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4131">
+            <h3><code>{"FLET4131"}</code></h3>
+            <p><code>{"A file has one '…' line: list every name in the first one."}</code></p>
+            <p>{"Un fichier dit deux fois pour quoi il est fait."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez tous les noms sur la première ligne."}</p>
+            <p>{"Voir "}<Xref page="reference/lexical/source-files">{"Fichiers source et encodage"}</Xref>{"."}</p>
+        </section>
+        <h2>{"when platform"}</h2>
+        <section id="FLET4140">
+            <h3><code>{"FLET4140"}</code></h3>
+            <p><code>{"'when …' has no arm for …: add one, or '_'."}</code></p>
+            <p>{"Un "}<code>{"when platform"}</code>{" ne dit pas quoi faire sur une des plateformes du projet."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ajoutez une branche pour elle, ou "}<code>{"_"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="reference/platforms">{"Conditions de plateforme : @platform et when platform"}</Xref>{", "}<Xref page="notes/platforms">{"Ce qui change d’un système à l’autre"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4141">
+            <h3><code>{"FLET4141"}</code></h3>
+            <p><code>{"… is already covered by an earlier arm: the arms of 'when …' do not overlap."}</code></p>
+            <p>{"Une plateforme a deux branches dans un "}<code>{"when platform"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez-la de l’une d’elles."}</p>
+            <p>{"Voir "}<Xref page="reference/platforms">{"Conditions de plateforme : @platform et when platform"}</Xref>{", "}<Xref page="notes/platforms">{"Ce qui change d’un système à l’autre"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4142">
+            <h3><code>{"FLET4142"}</code></h3>
+            <p><code>{"'_' covers no targeted platform: every one has an arm of its own."}</code></p>
+            <p>{"La branche "}<code>{"_"}</code>{" d’un "}<code>{"when platform"}</code>{" ne sert à aucune plateforme : chacune a déjà une branche."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez-la."}</p>
+            <p>{"Voir "}<Xref page="reference/platforms">{"Conditions de plateforme : @platform et when platform"}</Xref>{", "}<Xref page="notes/platforms">{"Ce qui change d’un système à l’autre"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Les permissions"}</h2>
+        <section id="FLET4201">
+            <h3><code>{"FLET4201"}</code></h3>
+            <ul><li><code>{"'…' is not a capability: neither a device capability nor one this host registers."}</code></li><li><code>{"'…' is not a capability; did you mean '…'?"}</code></li></ul>
+            <p>{"Aucune permission ne porte ce nom."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Prenez le plus proche dans le message. "}<Xref page="std/permissions">{"Les permissions"}</Xref>{" les énumère."}</p>
+            <p>{"Voir "}<Xref page="security/capabilities">{"Capacités"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4202">
+            <h3><code>{"FLET4202"}</code></h3>
+            <ul><li><code>{"'listen' of std.http needs the 'net' capability (network access: servers, sockets, HTTP), which … does not grant, so it fails when it runs (FLET3006): add … to …."}</code></li><li><code>{"'…' needs the '…' capability (…), which … does not grant, so …: add … to …."}</code></li><li><code>{"'…' uses …: add 'capability … \"<why your app uses it>\"' to …."}</code></li></ul>
+            <p>{"Le programme utilise des fichiers, d’autres programmes ou des variables du système, et "}<code>{"project.pad"}</code>{" ne le permet pas. Chacun de ces appels échouerait pendant l’exécution."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ajoutez la ligne que donne le message, par exemple "}<code>{"capability fs \"data\""}</code>{" pour le dossier "}<code>{"data"}</code>{", ou "}<code>{"capability fs-read \"data\""}</code>{" pour seulement lire."}</p>
+            <Example id="notes/files/no-grant-oops"/>
+            <p>{"Voir "}<Xref page="std/process">{"std.process"}</Xref>{", "}<Xref page="book/26-capabilities">{"Les capacités : à qui donner les clés"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4203">
+            <h3><code>{"FLET4203"}</code></h3>
+            <p><code>{"'capability …' is requested, but no module the programs use reaches …: remove the line, or it will be shown to users and stores for nothing."}</code></p>
+            <p><code>{"project.pad"}</code>{" demande une permission que le programme n’utilise jamais. Elle serait montrée aux utilisateurs et aux boutiques pour rien."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez la ligne."}</p>
+            <p>{"Voir "}<Xref page="security/capabilities">{"Capacités"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4204">
+            <h3><code>{"FLET4204"}</code></h3>
+            <p><code>{"'capability …' needs the reason … shows when it asks the user: capability … \"<why your app uses …>\". An app that asks without one is terminated."}</code></p>
+            <p>{"Un téléphone montre à son propriétaire pourquoi une application veut une chose, et la ligne ne le dit pas."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez la raison après le nom : "}<code>{"capability camera \"to scan the code of a ticket\""}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="platforms/manifest">{"La ligne platforms et les réglages par plateforme"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4205">
+            <h3><code>{"FLET4205"}</code></h3>
+            <ul><li><code>{"A std.permissions call names its capability with a string literal, so that what the program may ask is written in its manifest."}</code></li><li><code>{"'…' is not requested by project.pad: add 'capability … \"<why your app uses it>\"'."}</code></li><li><code>{"'…' is not a device capability."}</code></li></ul>
+            <p>{"Le programme demande à son utilisateur une permission que "}<code>{"project.pad"}</code>{" ne nomme pas, ou la nomme avec une variable."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez le nom comme une chaîne dans l’appel, et ajoutez la ligne "}<code>{"capability"}</code>{" à "}<code>{"project.pad"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="std/permissions">{"std.permissions et std.platform"}</Xref>{", "}<Xref page="notes/platforms">{"Ce qui change d’un système à l’autre"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4206">
+            <h3><code>{"FLET4206"}</code></h3>
+            <ul><li><code>{"Expected 'capability <name> [\"<why the application uses it>\"] [options]'."}</code></li><li><code>{"'capability …' is already requested by an earlier line; withdraw it with 'capability … off' or keep one line."}</code></li><li><code>{"The reason comes right after the name: capability … \"<why>\" [options]."}</code></li><li><code>{"A reason says why the application uses the capability; it cannot be empty."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 3"}</summary><ul><li><code>{"A reason is at most 1000 characters: the system shows it in one dialog."}</code></li><li><code>{"'…' is not an option of 'capability …', which takes …."}</code></li><li><code>{"The capability statements of … cannot be granted:\n  …\nFix them: 'capability net \"host:port\"', 'capability fs \"<folder>\"', 'capability fs-read \"<folder>\"', 'capability env NAME'."}</code></li></ul></details>
+            <p>{"Une ligne "}<code>{"capability"}</code>{" de "}<code>{"project.pad"}</code>{" n’a pas sa forme, ou se trouve deux fois."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"capability fs \"data\""}</code>{" : le nom, puis à quoi elle sert."}</p>
+            <p>{"Voir "}<Xref page="platforms/manifest">{"La ligne platforms et les réglages par plateforme"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4207">
+            <h3><code>{"FLET4207"}</code></h3>
+            <p><code>{"A Flatpak manifest has no way to declare '…': ask for it through a fragment in platforms/linux/flatpak.yml."}</code></p>
+            <p>{"Flatpak n’a aucun moyen de demander cette permission."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez-la dans "}<code>{"platforms/linux/flatpak.yml"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="platforms/manifest">{"La ligne platforms et les réglages par plateforme"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Les réglages d’une plateforme"}</h2>
+        <section id="FLET4210">
+            <h3><code>{"FLET4210"}</code></h3>
+            <ul><li><code>{"Expected '… <key> <value>': its keys are …."}</code></li><li><code>{"'…' is not a key of …: it is a key of …."}</code></li><li><code>{"'…' is not a key of …: its keys are …."}</code></li><li><code>{"'…' is not a key of …; did you mean '…'?"}</code></li></ul>
+            <p>{"Une ligne pour une plateforme a un réglage que cette plateforme n’a pas."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Prenez le plus proche dans le message."}</p>
+            <p>{"Voir "}<Xref page="platforms/manifest">{"La ligne platforms et les réglages par plateforme"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4211">
+            <h3><code>{"FLET4211"}</code></h3>
+            <ul><li><code>{"'… …' needs a value: …."}</code></li><li><code>{"'…' is not a value of '… …', which takes …."}</code></li></ul>
+            <p>{"Un réglage d’une plateforme a une valeur qu’il n’accepte pas."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Prenez une des valeurs que le message énumère."}</p>
+            <p>{"Voir "}<Xref page="platforms/manifest">{"La ligne platforms et les réglages par plateforme"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET4212">
+            <h3><code>{"FLET4212"}</code></h3>
+            <p><code>{"'…' is already set by an earlier line."}</code></p>
+            <p>{"Un réglage d’une plateforme est écrit deux fois."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Gardez une seule ligne."}</p>
+            <p>{"Voir "}<Xref page="platforms/manifest">{"La ligne platforms et les réglages par plateforme"}</Xref>{"."}</p>
+        </section>
+    </Page>;
+}

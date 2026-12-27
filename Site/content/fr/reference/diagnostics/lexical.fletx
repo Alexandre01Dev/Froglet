@@ -1,0 +1,198 @@
+// from: c4804f97
+// Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.fr.jsonl or diagnostics-pages.fr.jsonl, never this page.
+// covers: toolchain-cli.diagnostics.10 toolchain-cli.diagnostics.11
+include std.dom;
+import site.{Example, Page, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/diagnostics/reading"]}>
+        <p>{"frog lit d’abord un fichier signe par signe, puis assemble en instructions ce qu’il a lu. Ces codes disent que l’une des deux choses n’a pas marché. Commencez par la première erreur du fichier : un seul signe qui manque cause souvent toutes les autres, et il cache les fautes de noms et de types tant qu’il est là."}</p>
+        <h2>{"Chaînes, nombres et commentaires"}</h2>
+        <section id="FLET1001">
+            <h3><code>{"FLET1001"}</code></h3>
+            <p><code>{"Unexpected character '…'."}</code></p>
+            <p>{"Le fichier contient un caractère que Froglet n’emploie pas. Les plus courants arrivent quand on colle un texte d’une page web ou d’un document : un guillemet courbe, un accent grave seul."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez les chaînes entre des guillemets droits doubles : "}<code>{"\"Hello\""}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1001/wrong"/>
+            <Example id="reference/diagnostics/flet1001/fixed"/>
+            <p>{"Voir "}<Xref page="reference/lexical/source-files">{"Fichiers source et encodage"}</Xref>{", "}<Xref page="reference/lexical/strings">{"Chaînes littérales et interpolation"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1002">
+            <h3><code>{"FLET1002"}</code></h3>
+            <ul><li><code>{"Invalid numeric literal '…'."}</code></li><li><code>{"Invalid numeric literal '…': normalized value is out of range."}</code></li></ul>
+            <p>{"Le nombre ne peut pas être contenu. Un "}<code>{"Int"}</code>{" s’arrête à 9223372036854775807 ; un nombre avec une unité doit encore tenir après sa conversion."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Pour un nombre aussi grand, écrivez un "}<code>{"Float"}</code>{" : "}<code>{"99999999999999999999.0"}</code>{"."}</p>
+            <Example id="reference/lexical/literals/too-large"/>
+            <p>{"Voir "}<Xref page="reference/lexical/literals">{"Littéraux"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1003">
+            <h3><code>{"FLET1003"}</code> <small>{"erreur ou avertissement"}</small></h3>
+            <ul><li><code>{"'\$…' prints as it is: Froglet interpolates with braces only, so the value of '…' is not put there."}</code></li><li><code>{"Unknown escape sequence '\\…'."}</code></li><li><code>{"Unterminated escape sequence."}</code></li><li><code>{"A \\u{...} escape takes 1 to 6 hexadecimal digits naming a Unicode scalar value."}</code></li></ul>
+            <p>{"Dans une chaîne, la barre oblique inverse est suivie d’une chose qui n’a pas de sens à cet endroit. Froglet connaît "}<code>{"\\n"}</code>{", "}<code>{"\\t"}</code>{", "}<code>{"\\r"}</code>{", "}<code>{"\\\""}</code>{", "}<code>{"\\\\"}</code>{" et "}<code>{"\\\$"}</code>{". Ce code est aussi un avertissement, à propos d’une autre habitude : "}<code>{"\"Hello \$name\""}</code>{" affiche "}<code>{"\$name"}</code>{" tel quel, car seules des accolades mettent une valeur dans une chaîne."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Doublez une barre oblique inverse qui doit rester telle quelle : "}<code>{"\"C:\\\\files\""}</code>{". Pour une valeur, écrivez "}<code>{"\"Hello \${name}\""}</code>{", et "}<code>{"\\\$name"}</code>{" pour un signe dollar devant un mot."}</p>
+            <Example id="reference/lexical/strings/unknown-escape"/>
+            <p>{"Voir "}<Xref page="reference/lexical/strings">{"Chaînes littérales et interpolation"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1004">
+            <h3><code>{"FLET1004"}</code></h3>
+            <p><code>{"Unterminated string literal."}</code></p>
+            <p>{"Une chaîne ouverte par "}<code>{"\""}</code>{" n’est pas fermée sur sa ligne. Une chaîne ne continue jamais à la ligne suivante."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ajoutez le guillemet fermant. Pour un texte de plusieurs lignes, écrivez "}<code>{"\\n"}</code>{" là où une ligne finit, ou assemblez des chaînes avec "}<code>{"+"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1004/wrong"/>
+            <Example id="reference/diagnostics/flet1004/fixed"/>
+            <p>{"Voir "}<Xref page="reference/lexical/strings">{"Chaînes littérales et interpolation"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1005">
+            <h3><code>{"FLET1005"}</code></h3>
+            <p><code>{"Unterminated multi-line comment."}</code></p>
+            <p>{"Un commentaire ouvert par "}<code>{"/*"}</code>{" n’est jamais fermé : tout le reste du fichier en fait partie."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"*/"}</code>{" là où il finit, ou commencez chacune de ses lignes par "}<code>{"//"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1005/wrong"/>
+            <Example id="reference/diagnostics/flet1005/fixed"/>
+            <p>{"Voir "}<Xref page="reference/lexical/comments">{"Commentaires"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1006">
+            <h3><code>{"FLET1006"}</code></h3>
+            <p><code>{"Unterminated string interpolation; expected '}'."}</code></p>
+            <p>{"Dans une chaîne, "}<code>{"\${"}</code>{" ouvre une valeur, et le "}<code>{"}"}</code>{" qui la ferme manque."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"\"Hello \${name}\""}</code>{". Pour montrer les deux signes eux-mêmes, écrivez "}<code>{"\\\${"}</code>{"."}</p>
+            <Example id="reference/lexical/strings/unclosed-interpolation"/>
+            <p>{"Voir "}<Xref page="reference/lexical/strings">{"Chaînes littérales et interpolation"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1007">
+            <h3><code>{"FLET1007"}</code></h3>
+            <p><code>{"String interpolations nest more than … levels deep."}</code></p>
+            <p>{"Une chaîne contient une valeur qui contient une chaîne qui contient une valeur, et ainsi de suite, sur plus de huit niveaux."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez d’abord un nom à l’une des chaînes intérieures, "}<code>{"const label = \"…\";"}</code>{", puis utilisez "}<code>{"\${label}"}</code>{"."}</p>
+            <p>{"Voir "}<Xref page="reference/lexical/strings">{"Chaînes littérales et interpolation"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1109">
+            <h3><code>{"FLET1109"}</code></h3>
+            <p><code>{"A string interpolation requires an expression between '\${' and '}'."}</code></p>
+            <p>{"Les accolades de "}<code>{"\${}"}</code>{" sont vides."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Mettez une valeur entre elles. Pour montrer les signes eux-mêmes, écrivez "}<code>{"\\\${}"}</code>{"."}</p>
+            <Example id="reference/lexical/strings/empty-interpolation"/>
+            <p>{"Voir "}<Xref page="reference/lexical/strings">{"Chaînes littérales et interpolation"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Il manque quelque chose"}</h2>
+        <section id="FLET1101">
+            <h3><code>{"FLET1101"}</code></h3>
+            <ul><li><code>{"Expected ';' or a line break between statements."}</code></li><li><code>{"A '…' header lists names separated by commas, then ends its line."}</code></li><li><code>{"Expected ';' or a line break between class members."}</code></li><li><code>{"'…' is a keyword and cannot name a record field."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 11"}</summary><ul><li><code>{"Expected a record field, found …."}</code></li><li><code>{"Expected a comma or line break between record fields."}</code></li><li><code>{"Expected a comma, ';', or a line break between enum variants."}</code></li><li><code>{"Expected an enum variant, found '…'."}</code></li><li><code>{"Expected ';' or a line break between interface members."}</code></li><li><code>{"Expected ';' or a line break between declarations."}</code></li><li><code>{"Expected a comma or line break between record updates."}</code></li><li><code>{"Optional indexing '?[' cannot be used with a slice."}</code></li><li><code>{"A type parameter list requires at least one name."}</code></li><li><code>{"Expected a comma, ';', or a line break between match arms."}</code></li><li><code>{"Expected a comma, ';', or a line break between 'when platform' arms."}</code></li></ul></details>
+            <p>{"Deux choses se suivent sans rien entre elles : deux instructions sur une ligne, deux champs, deux cas d’un enum ou d’un "}<code>{"match"}</code>{". Un champ de record qui porte le nom d’un mot-clé, comme "}<code>{"class"}</code>{", donne le même code."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Mettez chacune sur sa ligne, ou séparez-les : "}<code>{";"}</code>{" entre des instructions, "}<code>{","}</code>{" entre des champs et des cas."}</p>
+            <Example id="reference/diagnostics/flet1101/wrong"/>
+            <Example id="reference/diagnostics/flet1101/fixed"/>
+            <p>{"Voir "}<Xref page="reference/expressions/operators">{"Opérateurs et priorités"}</Xref>{", "}<Xref page="reference/expressions/overview">{"Expressions"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1102">
+            <h3><code>{"FLET1102"}</code></h3>
+            <ul><li><code>{"Expected an expression before the block of a bare condition."}</code></li><li><code>{"Expected an expression, found '…'."}</code></li><li><code>{"Expected the end of the string interpolation expression."}</code></li><li><code>{"Expected … in the if expression."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 1"}</summary><ul><li><code>{"Expected an expression, found '<'."}</code></li></ul></details>
+            <p>{"Une valeur était attendue ici (après "}<code>{"="}</code>{", entre des parenthèses, dans "}<code>{"\${…}"}</code>{") et autre chose est venu."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez la valeur qui manque. Quand cette ligne paraît bonne, regardez la fin de la ligne précédente. Si la forme vient d’un autre langage, la ligne "}<code>{"help"}</code>{" donne celle de Froglet."}</p>
+            <Example id="reference/diagnostics/flet1102/wrong"/>
+            <Example id="reference/diagnostics/flet1102/fixed"/>
+            <p>{"Voir "}<Xref page="reference/expressions/operators">{"Opérateurs et priorités"}</Xref>{", "}<Xref page="reference/expressions/overview">{"Expressions"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1103">
+            <h3><code>{"FLET1103"}</code></h3>
+            <ul><li><code>{"Expected 'close' and the release function after 'handle …': handle … close library_release_function."}</code></li><li><code>{"Expected 'fun', 'handle' or 'const' in an extern block, found '…'. A member is written without 'extern \"library\"': the block gives every member its library."}</code></li><li><code>{"Expected …, found …."}</code></li></ul>
+            <p>{"Un signe était attendu et un autre est venu. Le plus souvent, une parenthèse, un crochet ou une accolade n’a pas été fermé. Le message nomme les signes avec les mots du compilateur : "}<code>{"CloseParenthesisToken"}</code>{" est "}<code>{")"}</code>{", "}<code>{"CloseBraceToken"}</code>{" est "}<code>{"}"}</code>{", "}<code>{"IdentifierToken"}</code>{" est un nom."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Comptez ce qui ouvre et ce qui ferme, en remontant de l’endroit montré jusqu’au début de l’instruction."}</p>
+            <Example id="reference/diagnostics/flet1103/wrong"/>
+            <Example id="reference/diagnostics/flet1103/fixed"/>
+            <p>{"Voir "}<Xref page="reference/grammar">{"Grammaire"}</Xref>{", "}<Xref page="reference/items/classes">{"Classes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1104">
+            <h3><code>{"FLET1104"}</code></h3>
+            <p><code>{"Expected a block after '…'."}</code></p>
+            <p>{"Le corps d’une boucle, d’un "}<code>{"try"}</code>{" ou d’un "}<code>{"using"}</code>{" est un bloc entre accolades, même quand il ne contient qu’une instruction."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"for (i in 0..3) { print(i); }"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1104/wrong"/>
+            <Example id="reference/diagnostics/flet1104/fixed"/>
+            <p>{"Voir "}<Xref page="reference/grammar">{"Grammaire"}</Xref>{", "}<Xref page="reference/items/events">{"Événements et gestionnaires"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1110">
+            <h3><code>{"FLET1110"}</code></h3>
+            <ul><li><code>{"A child block permits only expressions, initialized local var/const, if, and for statements."}</code></li><li><code>{"An if expression requires an 'else' branch."}</code></li></ul>
+            <p>{"Un "}<code>{"if"}</code>{" utilisé comme valeur n’a pas de "}<code>{"else"}</code>{" : il n’y aurait rien quand la condition est fausse. Un "}<code>{"if"}</code>{" dont le corps n’a pas d’accolades est lu lui aussi comme une valeur, et reçoit ce message. Ce code signale aussi une instruction que le bloc enfant d’un appel n’accepte pas, comme "}<code>{"while"}</code>{" ou "}<code>{"return"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ajoutez l’autre valeur : "}<code>{"if (n > 2) \"big\" else \"small\""}</code>{". Pour une instruction, ajoutez des accolades : "}<code>{"if (n > 2) { print(\"big\"); }"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1110/wrong"/>
+            <Example id="reference/diagnostics/flet1110/fixed"/>
+            <p>{"Voir "}<Xref page="reference/expressions/calls">{"Appels, arguments nommés et par défaut"}</Xref>{", "}<Xref page="reference/statements/if">{"if et else"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Une forme que Froglet n’a pas"}</h2>
+        <section id="FLET1106">
+            <h3><code>{"FLET1106"}</code></h3>
+            <ul><li><code>{"A class body can contain only fields, a constructor, and methods."}</code></li><li><code>{"An interface body can contain only methods."}</code></li><li><code>{"Expected a cleanup expression after 'defer'."}</code></li></ul>
+            <p>{"Une instruction se trouve directement dans le corps d’une classe, qui contient des champs, "}<code>{"init"}</code>{" et des méthodes, ou un champ se trouve dans une interface, qui ne contient que des méthodes. Ce code signale aussi un "}<code>{"defer"}</code>{" qui n’est suivi d’aucun appel."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Déplacez l’instruction dans "}<code>{"init() { … }"}</code>{" ou dans une méthode. Dans une interface, écrivez "}<code>{"fun name(): String;"}</code>{" à la place du champ. Après "}<code>{"defer"}</code>{", écrivez l’appel sur la même ligne."}</p>
+            <Example id="reference/statements/using/defer-empty"/>
+            <p>{"Voir "}<Xref page="reference/items/classes">{"Classes"}</Xref>{", "}<Xref page="reference/items/interfaces">{"Interfaces"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1107">
+            <h3><code>{"FLET1107"}</code></h3>
+            <ul><li><code>{"A using declaration requires an initialized resource."}</code></li><li><code>{"The left side of an assignment must be a variable, field, or index."}</code></li></ul>
+            <p>{"On ne peut pas écrire dans ce qui se trouve à gauche du "}<code>{"="}</code>{" : seuls une variable, un champ ou un élément de collection le permettent. Ce code signale aussi un "}<code>{"using"}</code>{" dont la ressource n’a pas de valeur."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez la valeur à une variable, un champ ou un élément. Écrivez la ressource en entier : "}<code>{"using Gate gate = Gate() { … }"}</code>{"."}</p>
+            <Example id="reference/expressions/operators/assignment-target"/>
+            <p>{"Voir "}<Xref page="reference/expressions/operators">{"Opérateurs et priorités"}</Xref>{", "}<Xref page="reference/lexical/tokens">{"Mots, identificateurs et mots-clés"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1108">
+            <h3><code>{"FLET1108"}</code></h3>
+            <ul><li><code>{"A try statement requires at least one catch or a finally block."}</code></li><li><code>{"A field can have '…' only once."}</code></li><li><code>{"A type can have only one nullable suffix."}</code></li></ul>
+            <p>{"Un "}<code>{"try"}</code>{" sans "}<code>{"catch"}</code>{" ni "}<code>{"finally"}</code>{" ne change rien : il est refusé. Un type avec deux points d’interrogation l’est aussi."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ajoutez "}<code>{"catch (e: Error) { … }"}</code>{" ou "}<code>{"finally { … }"}</code>{". Écrivez "}<code>{"String?"}</code>{" avec un seul point d’interrogation."}</p>
+            <Example id="reference/statements/try/try-alone"/>
+            <p>{"Voir "}<Xref page="reference/statements/try">{"try, catch, finally et throw"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1111">
+            <h3><code>{"FLET1111"}</code></h3>
+            <ul><li><code>{"A bare identifier is not a match pattern for this subject type."}</code></li><li><code>{"A match pattern must be a literal, enum variant, record pattern, type pattern, or '_'."}</code></li><li><code>{"Expected a binding, literal, nested variant pattern, record pattern, or type pattern."}</code></li><li><code>{"A type pattern names a type without '?': match null with a 'null' arm of its own."}</code></li></ul>
+            <p>{"Une branche d’un "}<code>{"match"}</code>{" ne commence pas par un motif. Un motif est un littéral, un cas d’un enum, un record, un type avec un nom, ou "}<code>{"_"}</code>{" ; le nom d’une variable n’en est pas un."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"_"}</code>{" pour tout le reste, et un "}<code>{"if"}</code>{" pour comparer avec une variable. Écrivez un type sans "}<code>{"?"}</code>{" : null a sa propre branche, "}<code>{"null => …"}</code>{"."}</p>
+            <Example id="reference/patterns/type-nullable"/>
+            <p>{"Voir "}<Xref page="reference/patterns">{"Motifs"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1112">
+            <h3><code>{"FLET1112"}</code></h3>
+            <p><code>{"Expected ',' or '}' between record pattern fields."}</code></p>
+            <p>{"Les champs d’un motif de record ne sont pas séparés par des virgules."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"Point { x: 1, y }"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1112/wrong"/>
+        </section>
+        <section id="FLET1113">
+            <h3><code>{"FLET1113"}</code></h3>
+            <ul><li><code>{"Froglet has no C-style cast: write Int(…): a conversion, which fails instead of wrapping."}</code></li><li><code>{"Froglet has no C-style cast: write Float(…): a conversion."}</code></li><li><code>{"Froglet has no C-style cast: write '… as …', or 'if (… is … …)' to test first."}</code></li></ul>
+            <p><code>{"(Int) x"}</code>{" convertit une valeur en C et en Java. Froglet n’a pas cette forme."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Pour un nombre, écrivez "}<code>{"Int(x)"}</code>{". Pour un objet, "}<code>{"thing as Enemy"}</code>{" échoue quand c’est autre chose, "}<code>{"thing as? Enemy"}</code>{" donne null, et "}<code>{"if (thing is Enemy enemy)"}</code>{" teste d’abord."}</p>
+            <Example id="reference/diagnostics/flet1113/wrong"/>
+            <Example id="reference/diagnostics/flet1113/fixed"/>
+            <p>{"Voir "}<Xref page="reference/expressions/casts">{"Conversions et is"}</Xref>{", "}<Xref page="reference/grammar">{"Grammaire"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1114">
+            <h3><code>{"FLET1114"}</code></h3>
+            <p><code>{"An extern block takes no annotation: '@…' would apply to its first member only. Write the declarations it is for as 'extern \"library\" fun ...', each with its own annotation, or move them to a file of the platform."}</code></p>
+            <p>{"Une annotation précède un bloc "}<code>{"extern"}</code>{" entier. Elle ne s’appliquerait qu’à la première déclaration."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Sortez du bloc la déclaration qu’elle vise, "}<code>{"extern \"library\" fun …"}</code>{", et annotez-la là."}</p>
+            <Example id="reference/diagnostics/flet1114/wrong"/>
+        </section>
+        <h2>{"import et include"}</h2>
+        <section id="FLET1105">
+            <h3><code>{"FLET1105"}</code></h3>
+            <p><code>{"A grouped import must contain at least one symbol."}</code></p>
+            <p>{"Les accolades d’un import ne nomment rien."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Nommez ce que le fichier utilise, "}<code>{"import std.math.{sqrt};"}</code>{", ou prenez tout le module : "}<code>{"include std.math as math;"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1105/wrong"/>
+        </section>
+        <section id="FLET1190">
+            <h3><code>{"FLET1190"}</code></h3>
+            <p><code>{"An include path must be a non-empty relative file path."}</code></p>
+            <p>{"Le chemin après "}<code>{"include"}</code>{" est vide ou absolu. Il se lit depuis le dossier du fichier qui inclut."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez un chemin relatif : "}<code>{"include \"theme.css\" as theme;"}</code>{" ou "}<code>{"include \"../shared/theme.css\" as theme;"}</code>{"."}</p>
+            <Example id="reference/names/modules/path-include-empty"/>
+            <p>{"Voir "}<Xref page="reference/names/modules">{"Modules, import et include"}</Xref>{"."}</p>
+        </section>
+    </Page>;
+}

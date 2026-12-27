@@ -1,0 +1,813 @@
+// from: 81691853
+// Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.fr.jsonl or diagnostics-pages.fr.jsonl, never this page.
+// covers: toolchain-cli.diagnostics.12
+include std.dom;
+import site.{Example, Page, Xref};
+
+export fun App(): Node {
+    return <Page needs={["reference/diagnostics/reading"]}>
+        <p>{"Le compilateur sait ce qu’est chaque nom et ce que peut être chaque valeur. Ces codes disent qu’un nom ne mène nulle part, ou qu’une valeur va là où elle ne convient pas. Un programme qui en a un ne démarre pas."}</p>
+        <p>{"Le compilateur compare les types qu’il connaît. Une variable déclarée sans type, "}<code>{"var count = 3"}</code>{", peut contenir plus tard une chaîne : une erreur avec elle n’est donc parfois trouvée que pendant l’exécution. Écrivez le type, "}<code>{"var count: Int = 3"}</code>{", pour qu’elle soit vérifiée avant."}</p>
+        <h2>{"Les noms"}</h2>
+        <section id="FLET1201">
+            <h3><code>{"FLET1201"}</code></h3>
+            <ul><li><code>{"Variable '…' is already declared."}</code></li><li><code>{"Pattern binding '…' is already declared."}</code></li></ul>
+            <p>{"Une variable est déclarée deux fois dans le même bloc, ou un nom vient deux fois dans un même motif."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez un autre nom à la seconde. Pour changer la première, écrivez "}<code>{"name = value;"}</code>{" sans "}<code>{"var"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1201/wrong"/>
+            <Example id="reference/diagnostics/flet1201/fixed"/>
+            <p>{"Voir "}<Xref page="reference/items/variables">{"Variables et constantes"}</Xref>{", "}<Xref page="reference/names/scopes">{"Noms et portées"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1202">
+            <h3><code>{"FLET1202"}</code></h3>
+            <p><code>{"Undefined name '…'."}</code></p>
+            <p>{"Rien de ce que cette ligne peut voir ne porte ce nom : une faute de frappe, une variable déclarée dans un autre bloc, ou un nom d’un module que le fichier n’importe pas."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez-le, déclarez-le avant cette ligne, ou importez-le : "}<code>{"import std.math.{sqrt};"}</code>{". Dans une méthode, un champ se lit à travers "}<code>{"this."}</code>{" : "}<code>{"this.count"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1202/wrong"/>
+            <Example id="reference/diagnostics/flet1202/fixed"/>
+            <p>{"Voir "}<Xref page="reference/items/attributes">{"Attributs et annotations"}</Xref>{", "}<Xref page="reference/items/classes">{"Classes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1204">
+            <h3><code>{"FLET1204"}</code></h3>
+            <ul><li><code>{"String interpolation requires the standard 'str' conversion function."}</code></li><li><code>{"Undefined function '…'."}</code></li><li><code>{"WorkerChannel needs the std module, which this host does not register."}</code></li><li><code>{"Worker.spawn needs the std module, which this host does not register."}</code></li></ul>
+            <p>{"Aucune fonction de ce nom n’est visible d’ici. Quelques fonctionnalités ont aussi besoin de la bibliothèque standard, et le disent avec ce code."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le nom, ou importez-le depuis son module. Si "}<code>{"project.pad"}</code>{" n’a pas "}<code>{"include std"}</code>{", ajoutez-le : "}<code>{"print"}</code>{", "}<code>{"str"}</code>{" et les autres viennent de là."}</p>
+            <Example id="reference/diagnostics/flet1204/wrong"/>
+            <Example id="reference/diagnostics/flet1204/fixed"/>
+            <p>{"Voir "}<Xref page="reference/items/extern">{"Blocs extern"}</Xref>{", "}<Xref page="reference/items/functions">{"Fonctions"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1207">
+            <h3><code>{"FLET1207"}</code></h3>
+            <ul><li><code>{"Function '…' conflicts with an existing function or type."}</code></li><li><code>{"Function '…' is already declared with these parameter types (line …)."}</code></li></ul>
+            <p>{"Deux fonctions, ou une fonction et un type, portent le même nom avec les mêmes types de paramètres : un appel ne pourrait pas les distinguer."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Renommez l’une des deux. Deux fonctions peuvent partager un nom quand les types de leurs paramètres diffèrent."}</p>
+            <Example id="book/20-generics-and-interfaces/return-type"/>
+            <p>{"Voir "}<Xref page="reference/items/extern">{"Blocs extern"}</Xref>{", "}<Xref page="reference/items/functions">{"Fonctions"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1209">
+            <h3><code>{"FLET1209"}</code></h3>
+            <p><code>{"Parameter '…' is already declared."}</code></p>
+            <p>{"Deux paramètres d’une fonction portent le même nom."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Renommez l’un des deux."}</p>
+            <Example id="reference/diagnostics/flet1209/wrong"/>
+            <p>{"Voir "}<Xref page="reference/names/scopes">{"Noms et portées"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1213">
+            <h3><code>{"FLET1213"}</code></h3>
+            <p><code>{"Undefined native … '…'."}</code></p>
+            <p>{"La valeur n’a aucun membre de ce nom. Froglet la fournit lui-même (une chaîne, une liste, un élément d’une page, un module de "}<code>{"std"}</code>{"), ou frog ne connaît pas son type ici : c’est un "}<code>{"Any"}</code>{", un paramètre sans type, ou un objet d’une classe que ce fichier n’importe pas."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Lisez la ligne "}<code>{"help"}</code>{" : elle donne le nom à écrire, ou les plus proches. Tous les membres sont énumérés avec leur type ou leur module, par exemple "}<Xref page="reference/types/text">{"String"}</Xref>{" et "}<Xref page="reference/types/collections">{"les collections"}</Xref>{". Pour une classe d’un autre fichier, importez-la : "}<code>{"import pond.{Frog};"}</code>{". Mettez d’abord un "}<code>{"Any"}</code>{" dans une variable qui a un type."}</p>
+            <Example id="reference/types/optional-result/no-helpers"/>
+            <p>{"Voir "}<Xref page="reference/items/enums">{"Enums"}</Xref>{", "}<Xref page="reference/types/optional-result">{"Optional et Result"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1214">
+            <h3><code>{"FLET1214"}</code></h3>
+            <p><code>{"Unknown type '…'."}</code></p>
+            <p>{"Aucun type ne porte ce nom : une faute de frappe, un type d’un autre langage, ou un type d’un autre module que le fichier n’importe pas."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Les types propres à Froglet sont "}<code>{"Int"}</code>{", "}<code>{"Float"}</code>{", "}<code>{"Bool"}</code>{", "}<code>{"String"}</code>{", "}<code>{"List"}</code>{", "}<code>{"Map"}</code>{", "}<code>{"Set"}</code>{" et quelques autres. Importez les vôtres : "}<code>{"import shapes.{Circle};"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1214/wrong"/>
+            <Example id="reference/diagnostics/flet1214/fixed"/>
+            <p>{"Voir "}<Xref page="reference/names/qualified">{"Noms qualifiés et modules de types"}</Xref>{", "}<Xref page="reference/types/collections">{"List, Map, Set et les autres collections"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1218">
+            <h3><code>{"FLET1218"}</code></h3>
+            <ul><li><code>{"Type 'Length' has no property '…'."}</code></li><li><code>{"Type '…' has no … '…' (`…` is not narrowed here: a var field can change behind the compiler's back, in another method or an event handler…)."}</code></li><li><code>{"Type '…' has no … '…' (`…` is not narrowed here: …)."}</code></li></ul>
+            <p>{"Ce type n’a pas ce membre. Quand le message dit qu’une chose « is not narrowed here », un test comme "}<code>{"is"}</code>{" ou "}<code>{"!= null"}</code>{" a porté sur un champ d’un objet. Il ne vaut pas pour les lignes qui suivent, car un autre code a pu changer le champ."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le nom ; la ligne "}<code>{"help"}</code>{" le donne souvent. Pour un champ, copiez-le dans un "}<code>{"const"}</code>{", testez la copie et utilisez la copie."}</p>
+            <Example id="reference/types/generics/opaque-member"/>
+            <p>{"Voir "}<Xref page="reference/items/type-aliases">{"Alias de types et newtypes"}</Xref>{", "}<Xref page="reference/types/generics">{"Génériques et contraintes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1252">
+            <h3><code>{"FLET1252"}</code></h3>
+            <ul><li><code>{"Type '…' is already declared."}</code></li><li><code>{"Enum '…' must declare at least one variant."}</code></li><li><code>{"Enum '…' declares variant '…' more than once."}</code></li></ul>
+            <p>{"Deux types du fichier portent le même nom, ou un "}<code>{"enum"}</code>{" n’a aucun cas, ou a deux fois le même."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Renommez l’un des deux."}</p>
+            <Example id="reference/items/enums/empty"/>
+            <p>{"Voir "}<Xref page="reference/items/enums">{"Enums"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1257">
+            <h3><code>{"FLET1257"}</code></h3>
+            <p><code>{"Result is a built-in type and cannot be declared by user code."}</code></p>
+            <p><code>{"Result"}</code>{" est un des types propres à Froglet : un programme ne peut pas en déclarer un autre."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Choisissez un autre nom pour le vôtre."}</p>
+            <Example id="reference/types/optional-result/reserved"/>
+            <p>{"Voir "}<Xref page="reference/types/optional-result">{"Optional et Result"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Une valeur du mauvais type"}</h2>
+        <section id="FLET1215">
+            <h3><code>{"FLET1215"}</code></h3>
+            <ul><li><code>{"Cannot assign a value of type '…' to … '…' of type '…'."}</code></li><li><code>{"The fallback of '??' must be assignable to '…', but found '…'."}</code></li><li><code>{"A … is built from a List, Set, Deque or PersistentList, not '…'."}</code></li><li><code>{"A … is built from a Map or PersistentMap, not '…'."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 1"}</summary><ul><li><code>{"A … cannot be built from '…': keys must match and values must fit."}</code></li></ul></details>
+            <p>{"Une valeur d’un type va là où un autre type est déclaré : dans une variable, un champ, ou après "}<code>{"??"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Convertissez-la ("}<code>{"Int(x)"}</code>{", "}<code>{"Float(x)"}</code>{", "}<code>{"str(x)"}</code>{"), ou changez le type de la déclaration."}</p>
+            <Example id="reference/diagnostics/flet1215/wrong"/>
+            <Example id="reference/diagnostics/flet1215/fixed"/>
+            <p>{"Voir "}<Xref page="reference/expressions/null-operators">{"?. ?? et ??="}</Xref>{", "}<Xref page="reference/items/enums">{"Enums"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1216">
+            <h3><code>{"FLET1216"}</code></h3>
+            <ul><li><code>{"Ref parameter '…' expects exactly '…', but received '…'."}</code></li><li><code>{"Argument for parameter '…' expects '…', but received '…'."}</code></li><li><code>{"Argument for native parameter '…' expects '…', but received '…'."}</code></li><li><code>{"Ref member parameter '…' expects exactly '…', but received '…'."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 14"}</summary><ul><li><code>{"Argument for member parameter '…' expects '…', but received '…'."}</code></li><li><code>{"Argument for member parameter 'compare' expects 'fun(…, …): Int', but received '…'."}</code></li><li><code>{"Default value for parameter '…' expects '…', but received '…'."}</code></li><li><code>{"json.decode reads a String or a Json, but received '…' (check it for null first)."}</code></li><li><code>{"json.decode reads a String or a Json, but received '…'."}</code></li><li><code>{"len expects a String or a collection, but received '…'."}</code></li><li><code>{"… expects two numbers, but received '…'."}</code></li><li><code>{"… with one argument expects a List, Set or Deque of numbers, but received '…'."}</code></li><li><code>{"This WorkerChannel carries '…', but the value sent is '…'."}</code></li><li><code>{"Worker.spawn's affinity is an Affinity (import std.workers.{ Affinity }), not '…'."}</code></li><li><code>{"Parameter … of the worker's function expects '…', but received '…'."}</code></li><li><code>{"… expects '…', but '…' is '…'."}</code></li><li><code>{"Parameter '…' expects '…', but this chain gives it '…'."}</code></li><li><code>{"A chain's function argument must be a function, but this is '…'."}</code></li></ul></details>
+            <p>{"Un argument, ou la valeur par défaut d’un paramètre, n’a pas le type que le paramètre déclare."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Convertissez la valeur avant l’appel. Quand elle peut être null, donnez une valeur de remplacement : "}<code>{"greet(name ?? \"you\")"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1216/wrong"/>
+            <Example id="reference/diagnostics/flet1216/fixed"/>
+            <p>{"Voir "}<Xref page="reference/expressions/lambdas">{"Lambdas et fermetures"}</Xref>{", "}<Xref page="reference/items/type-aliases">{"Alias de types et newtypes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1217">
+            <h3><code>{"FLET1217"}</code></h3>
+            <p><code>{"Function '…' returns '…', but this expression is '…'."}</code></p>
+            <p>{"La valeur après "}<code>{"return"}</code>{" n’a pas le type que la fonction annonce."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Renvoyez une valeur de ce type, ou changez le type après les parenthèses : "}<code>{"fun size(): Int"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1217/wrong"/>
+            <Example id="reference/diagnostics/flet1217/fixed"/>
+            <p>{"Voir "}<Xref page="reference/items/functions">{"Fonctions"}</Xref>{", "}<Xref page="reference/statements/return">{"return"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1224">
+            <h3><code>{"FLET1224"}</code></h3>
+            <ul><li><code>{"Operator '+' requires two numbers or two Strings, but found '…' and '…'."}</code></li><li><code>{"Operator '+' requires two numbers or two Strings, but found …: the var … never holds a String, so this fails whenever the program runs."}</code></li><li><code>{"Operator '…' requires numeric operands, but found '…' and '…'."}</code></li><li><code>{"Unary '-' requires a numeric operand, but found '…'."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 1"}</summary><ul><li><code>{"Unary '-' cannot be applied to unsigned type '…'."}</code></li></ul></details>
+            <p>{"L’opérateur ne prend pas de valeurs de ces types. "}<code>{"+"}</code>{" additionne deux nombres ou assemble deux chaînes, jamais l’un avec l’autre, et "}<code>{"<"}</code>{" ne compare pas des chaînes."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Mettez la valeur dans la chaîne : "}<code>{"\"Total: \${n}\""}</code>{". "}<code>{"str(n)"}</code>{" change aussi n’importe quelle valeur en chaîne."}</p>
+            <Example id="reference/types/bool/no-ordering"/>
+            <p>{"Voir "}<Xref page="reference/expressions/operators">{"Opérateurs et priorités"}</Xref>{", "}<Xref page="reference/items/type-aliases">{"Alias de types et newtypes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1226">
+            <h3><code>{"FLET1226"}</code></h3>
+            <ul><li><code>{"List element expects '…', but received '…'."}</code></li><li><code>{"PersistentList element expects '…', but the source holds '…'."}</code></li><li><code>{"… element expects '…', but received '…'."}</code></li></ul>
+            <p>{"Une liste ou un dictionnaire annonce son contenu, et cette valeur est autre chose."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Convertissez la valeur, ou déclarez la collection avec un type qui accepte les deux : une interface, ou "}<code>{"Any"}</code>{"."}</p>
+            <Example id="reference/types/collections/element-check"/>
+            <p>{"Voir "}<Xref page="reference/expressions/collections">{"Collections littérales et indexation"}</Xref>{", "}<Xref page="reference/types/collections">{"List, Map, Set et les autres collections"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1227">
+            <h3><code>{"FLET1227"}</code></h3>
+            <ul><li><code>{"List index expects 'Int', but received '…'."}</code></li><li><code>{"List slice bounds expect 'Int', but received '…'."}</code></li><li><code>{"… … expects 'Int', but received '…'."}</code></li></ul>
+            <p>{"Une liste est lue à une position qui n’est pas un "}<code>{"Int"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Convertissez-la, "}<code>{"list[Int(x)]"}</code>{". Pour chercher une chose par un nom, utilisez une "}<code>{"Map"}</code>{"."}</p>
+            <Example id="reference/expressions/collections/index-type"/>
+            <p>{"Voir "}<Xref page="reference/expressions/collections">{"Collections littérales et indexation"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1251">
+            <h3><code>{"FLET1251"}</code></h3>
+            <p><code>{"Match expression arms have incompatible types '…' and '…'."}</code></p>
+            <p>{"Les branches d’un "}<code>{"match"}</code>{" donnent des valeurs qui n’ont aucun type en commun, comme une "}<code>{"String"}</code>{" et un "}<code>{"Int"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez partout le même type : "}<code>{"str(n)"}</code>{", "}<code>{"null"}</code>{", une valeur de la même classe."}</p>
+            <Example id="reference/statements/match/arm-types-wrong"/>
+            <p>{"Voir "}<Xref page="reference/statements/match">{"match"}</Xref>{", "}<Xref page="notes/match">{"match et motifs"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1299">
+            <h3><code>{"FLET1299"}</code></h3>
+            <ul><li><code>{"If expression branches have incompatible types '…' and '…'. Both branches must produce a common type."}</code></li><li><code>{"The arms of a 'when platform' value have one type: '…' at line …, '…' here."}</code></li></ul>
+            <p>{"Les deux côtés d’un "}<code>{"if"}</code>{" utilisé comme valeur, ou les branches d’un "}<code>{"when platform"}</code>{", n’ont aucun type en commun."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez aux deux le même type : "}<code>{"if (n > 0) str(n) else \"none\""}</code>{"."}</p>
+            <Example id="reference/statements/if/branch-types-wrong"/>
+            <p>{"Voir "}<Xref page="reference/platforms">{"Conditions de plateforme : @platform et when platform"}</Xref>{", "}<Xref page="reference/statements/if">{"if et else"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Les appels et leurs arguments"}</h2>
+        <section id="FLET1203">
+            <h3><code>{"FLET1203"}</code></h3>
+            <p><code>{"The called expression is not a function value."}</code></p>
+            <p>{"Ce qui précède les parenthèses donne une valeur qui n’est pas une fonction, par exemple le résultat d’un autre appel."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez les parenthèses. Une variable qui contient autre chose qu’une fonction n’est pas repérée ici : le programme s’arrête quand il atteint l’appel."}</p>
+            <Example id="reference/diagnostics/flet1203/wrong"/>
+        </section>
+        <section id="FLET1205">
+            <h3><code>{"FLET1205"}</code></h3>
+            <ul><li><code>{"… expects at most … argument(s), but received …."}</code></li><li><code>{"Error expects a message or code and message."}</code></li><li><code>{"Function '…' expects … argument(s), but received …."}</code></li><li><code>{"… expects … argument(s), but received …."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 19"}</summary><ul><li><code>{"Error constructor '…' expects … argument(s), but received …."}</code></li><li><code>{"Method 'orElse' expects 1 argument(s), but received …."}</code></li><li><code>{"Method '…' expects … argument(s), but received …."}</code></li><li><code>{"Static method '….…' expects … argument(s), but received …."}</code></li><li><code>{"Function value expects … argument(s), but received …."}</code></li><li><code>{"… expects 0 argument(s), but received …."}</code></li><li><code>{"Future.… takes …."}</code></li><li><code>{"Future.… expects exactly one argument, but received …."}</code></li><li><code>{"then expects exactly one callback, '…', but received … argument(s)."}</code></li><li><code>{"bind takes an element and a value: dom.bind(row, item)."}</code></li><li><code>{"list takes a parent, the items, a key and a render: dom.list(parent, items, key, render)."}</code></li><li><code>{"measure takes a name and a block: trace.measure(\"phase\", fun() { ... })."}</code></li><li><code>{"WorkerChannel takes its capacity and 'closeWhenIdle:': WorkerChannel<T>(capacity: 8, closeWhenIdle: true)."}</code></li><li><code>{"Method '…' expects 1 argument, the value to send."}</code></li><li><code>{"Worker.spawn takes the entry, its arguments in order, and 'affinity:'; not '…:'."}</code></li><li><code>{"Worker.spawn needs the function the worker runs: Worker.spawn(render, 0, 64)."}</code></li><li><code>{"Worker.spawn passes at most 62 arguments; group them in a record."}</code></li><li><code>{"The worker's function expects … argument(s), but Worker.spawn passes …."}</code></li><li><code>{"'…' expects … argument(s), but received …."}</code></li></ul></details>
+            <p>{"L’appel donne plus d’arguments que la fonction n’en prend, ou moins."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez les arguments que sa déclaration énumère. Un paramètre que l’on omet souvent peut avoir une valeur par défaut : "}<code>{"fun greet(name: String = \"you\")"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1205/wrong"/>
+            <Example id="reference/diagnostics/flet1205/fixed"/>
+            <p>{"Voir "}<Xref page="reference/expressions/calls">{"Appels, arguments nommés et par défaut"}</Xref>{", "}<Xref page="reference/items/classes">{"Classes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1249">
+            <h3><code>{"FLET1249"}</code></h3>
+            <ul><li><code>{"sort() orders numbers or Strings, so it cannot order the '…' values of this List; give it a comparator: sort(fun(a: …, b: …): Int { ... })."}</code></li><li><code>{"A … keeps its keys in order, so its key type must be a number type or String, not '…'."}</code></li><li><code>{"…() orders numbers or Strings, so it cannot order the '…' values of this chain; map them to a key first, or fold them."}</code></li></ul>
+            <p><code>{"sort()"}</code>{", un "}<code>{"SortedSet"}</code>{" et une "}<code>{"SortedMap"}</code>{" savent ordonner les nombres et les chaînes, rien d’autre."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Dites comment comparer : "}<code>{"players.sort((a: Player, b: Player) -> b.score - a.score)"}</code>{". Pour une collection triée, prenez un nombre ou une chaîne comme clé."}</p>
+            <Example id="reference/types/collections/sorted-key"/>
+            <p>{"Voir "}<Xref page="reference/types/collections">{"List, Map, Set et les autres collections"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1290">
+            <h3><code>{"FLET1290"}</code></h3>
+            <p><code>{"… has no parameter named '…'. Did you mean '…'?"}</code></p>
+            <p>{"La fonction n’a aucun paramètre de ce nom. Le message propose le plus proche."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Suivez les noms de la déclaration."}</p>
+            <Example id="book/07-structs/no-field-arguments"/>
+            <p>{"Voir "}<Xref page="reference/expressions/calls">{"Appels, arguments nommés et par défaut"}</Xref>{", "}<Xref page="reference/items/functions">{"Fonctions"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1291">
+            <h3><code>{"FLET1291"}</code></h3>
+            <p><code>{"Parameter '…' of … receives more than one argument."}</code></p>
+            <p>{"Un paramètre reçoit deux valeurs : l’une par sa place, l’autre par son nom."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez l’une des deux."}</p>
+            <Example id="reference/diagnostics/flet1291/wrong"/>
+            <p>{"Voir "}<Xref page="reference/expressions/calls">{"Appels, arguments nommés et par défaut"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1292">
+            <h3><code>{"FLET1292"}</code></h3>
+            <p><code>{"A positional argument cannot follow a named argument."}</code></p>
+            <p>{"Après un argument qui a un nom, les suivants en ont besoin aussi."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Mettez d’abord les arguments sans nom : "}<code>{"move(x, y, speed: 2)"}</code>{"."}</p>
+            <Example id="reference/items/functions/positional-after-named"/>
+            <p>{"Voir "}<Xref page="reference/expressions/calls">{"Appels, arguments nommés et par défaut"}</Xref>{", "}<Xref page="reference/items/functions">{"Fonctions"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1293">
+            <h3><code>{"FLET1293"}</code></h3>
+            <p><code>{"… is missing an argument for parameter '…'."}</code></p>
+            <p>{"Un paramètre sans valeur par défaut ne reçoit rien."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez-le, ou écrivez une valeur par défaut dans la déclaration."}</p>
+            <Example id="reference/diagnostics/flet1293/wrong"/>
+            <p>{"Voir "}<Xref page="reference/expressions/calls">{"Appels, arguments nommés et par défaut"}</Xref>{", "}<Xref page="reference/items/functions">{"Fonctions"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1294">
+            <h3><code>{"FLET1294"}</code></h3>
+            <p><code>{"Named argument '…' is not supported: …"}</code></p>
+            <p>{"Un argument a un nom, et ce que l’on appelle prend ses arguments par leur seule place : une fonction que frog fournit, comme "}<code>{"max"}</code>{", ou une fonction gardée dans une variable."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez les noms, et suivez l’ordre des paramètres."}</p>
+            <Example id="reference/runtime/errors/named-arguments"/>
+            <p>{"Voir "}<Xref page="reference/expressions/calls">{"Appels, arguments nommés et par défaut"}</Xref>{", "}<Xref page="reference/items/functions">{"Fonctions"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1295">
+            <h3><code>{"FLET1295"}</code></h3>
+            <p><code>{"The default value of parameter '…' must be a constant expression (a literal, null, or a list or map of literals)."}</code></p>
+            <p>{"La valeur par défaut d’un paramètre s’écrit une fois, avant que le programme tourne. Ce peut être un nombre, un texte, "}<code>{"true"}</code>{", "}<code>{"false"}</code>{", "}<code>{"null"}</code>{", ou une liste ou un dictionnaire de ceux-là, pas un appel."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Prenez "}<code>{"null"}</code>{" comme valeur par défaut, et calculez la valeur dans la fonction : "}<code>{"const limit = given ?? largest();"}</code>{"."}</p>
+            <Example id="reference/items/functions/default-constant"/>
+            <p>{"Voir "}<Xref page="reference/items/functions">{"Fonctions"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1296">
+            <h3><code>{"FLET1296"}</code></h3>
+            <p><code>{"Required parameter '…' cannot follow a parameter with a default value."}</code></p>
+            <p>{"Un paramètre sans valeur par défaut vient après un paramètre qui en a une."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Mettez d’abord les paramètres que tout le monde doit donner."}</p>
+            <Example id="reference/diagnostics/flet1296/wrong"/>
+            <Example id="reference/diagnostics/flet1296/fixed"/>
+            <p>{"Voir "}<Xref page="reference/items/functions">{"Fonctions"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1297">
+            <h3><code>{"FLET1297"}</code></h3>
+            <p><code>{"Named argument '…' cannot be used here: only calls to Froglet functions, methods and constructors accept named arguments."}</code></p>
+            <p>{"Un argument a un nom, et la méthode est une de celles de frog, comme "}<code>{"substring"}</code>{". Seuls les fonctions, les méthodes et les constructeurs écrits en Froglet acceptent les noms."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez les noms, et suivez l’ordre des paramètres."}</p>
+            <Example id="reference/items/events/named-emit"/>
+            <p>{"Voir "}<Xref page="reference/expressions/calls">{"Appels, arguments nommés et par défaut"}</Xref>{", "}<Xref page="reference/items/events">{"Événements et gestionnaires"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1298">
+            <h3><code>{"FLET1298"}</code></h3>
+            <ul><li><code>{"Event handler parameters cannot declare default values."}</code></li><li><code>{"Ref parameter '…' cannot declare a default value."}</code></li></ul>
+            <p>{"Le paramètre du gestionnaire d’un événement, ou un paramètre "}<code>{"ref"}</code>{", a une valeur par défaut."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez-la : la valeur vient toujours de l’appel."}</p>
+            <Example id="reference/expressions/lambdas/no-default"/>
+            <p>{"Voir "}<Xref page="reference/memory/safety">{"Sûreté des références"}</Xref>{", "}<Xref page="notes/closures">{"Fermetures"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Les valeurs qui peuvent être null"}</h2>
+        <section id="FLET1235">
+            <h3><code>{"FLET1235"}</code></h3>
+            <ul><li><code>{"Type '…' has an invalid or redundant optional form."}</code></li><li><code>{"Optional value type '…' is already optional or cannot contain a value."}</code></li></ul>
+            <p>{"Un type est rendu optionnel deux fois, comme "}<code>{"Optional<Int?>"}</code>{", ou l’on rend optionnelle une chose qui ne contient aucune valeur."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Gardez l’un des deux : "}<code>{"Int?"}</code>{"."}</p>
+            <Example id="reference/types/nullable/redundant"/>
+            <p>{"Voir "}<Xref page="reference/types/nullable">{"Types qui acceptent null"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1236">
+            <h3><code>{"FLET1236"}</code></h3>
+            <ul><li><code>{"The '??=' operator does not support ref aliases."}</code></li><li><code>{"The '??=' operator requires an optional variable, but '…' is '…'."}</code></li><li><code>{"The left side of '??' must be optional, but found '…'."}</code></li><li><code>{"The '??=' operator supports optional variables, fields, and indexed targets only."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 2"}</summary><ul><li><code>{"The '??=' operator requires an optional …, but '…' is '…'."}</code></li><li><code>{"The '??=' operator requires an optional element type, but found '…'."}</code></li></ul></details>
+            <p><code>{"??"}</code>{" et "}<code>{"??="}</code>{" répondent au cas null, et la valeur à leur gauche ne peut jamais être null."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez-les, ou déclarez la variable avec un type qui peut être null : "}<code>{"var name: String? = null;"}</code>{"."}</p>
+            <Example id="reference/expressions/null-operators/assign-if-null-wrong"/>
+            <p>{"Voir "}<Xref page="reference/expressions/null-operators">{"?. ?? et ??="}</Xref>{", "}<Xref page="reference/expressions/operators">{"Opérateurs et priorités"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1244">
+            <h3><code>{"FLET1244"}</code></h3>
+            <ul><li><code>{"A safe member access cannot be used as a ref target."}</code></li><li><code>{"A safe index access cannot be used as a ref target."}</code></li><li><code>{"A safe member access cannot be assigned."}</code></li><li><code>{"A safe index access cannot be assigned."}</code></li></ul>
+            <p><code>{"?."}</code>{" et "}<code>{"?["}</code>{" lisent une valeur qui peut manquer. On ne peut ni y écrire, ni les prêter avec "}<code>{"ref"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Testez d’abord : "}<code>{"if (user != null) { user.name = \"Ada\"; }"}</code>{"."}</p>
+            <Example id="notes/nullability/safe-assign-oops"/>
+            <p>{"Voir "}<Xref page="notes/nullability">{"Null et valeurs par défaut"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1245">
+            <h3><code>{"FLET1245"}</code></h3>
+            <p><code>{"Optional receiver '…' requires '…' or a non-null check."}</code></p>
+            <p>{"La valeur peut être null (son type finit par "}<code>{"?"}</code>{"), et l’on lit un de ses membres comme si elle ne le pouvait pas. Quand la valeur est un "}<code>{"const"}</code>{" dont le type n’est pas écrit, ce n’est encore qu’un avertissement, que "}<code>{"frog check --warnings"}</code>{" montre."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"user?.name ?? \"nobody\""}</code>{", ou testez-la avant : "}<code>{"if (user != null) { … }"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1245/wrong"/>
+            <Example id="reference/diagnostics/flet1245/fixed"/>
+            <p>{"Voir "}<Xref page="reference/expressions/null-operators">{"?. ?? et ??="}</Xref>{", "}<Xref page="reference/types/bool">{"Bool"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Variables et constantes"}</h2>
+        <section id="FLET1206">
+            <h3><code>{"FLET1206"}</code></h3>
+            <p><code>{"Cannot assign to constant '…'."}</code></p>
+            <p>{"Un "}<code>{"const"}</code>{" reçoit sa valeur une seule fois, là où il est déclaré."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Déclarez-la avec "}<code>{"var"}</code>{" si elle doit changer."}</p>
+            <Example id="reference/diagnostics/flet1206/wrong"/>
+            <Example id="reference/diagnostics/flet1206/fixed"/>
+            <p>{"Voir "}<Xref page="reference/expressions/operators">{"Opérateurs et priorités"}</Xref>{", "}<Xref page="reference/items/extern">{"Blocs extern"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1234">
+            <h3><code>{"FLET1234"}</code></h3>
+            <ul><li><code>{"Constant '…' requires an initializer."}</code></li><li><code>{"Variable '…' requires a type when it has no initializer."}</code></li><li><code>{"… '…' of type '…' requires an initializer or an optional type."}</code></li><li><code>{"Numeric literal '…' is outside the range of … '…' with type '…' (…)."}</code></li></ul>
+            <p>{"Un "}<code>{"const"}</code>{" ou une variable n’a pas de valeur, et aucune ne peut être devinée ; ou un nombre ne tient pas dans le type de sa déclaration."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez-lui une valeur là où on la déclare, "}<code>{"var total = 0;"}</code>{", ou un type qui peut être null : "}<code>{"var name: String? = null;"}</code>{". Pour un nombre trop grand, prenez un type plus large."}</p>
+            <Example id="reference/items/variables/const-uninitialized"/>
+            <p>{"Voir "}<Xref page="reference/items/variables">{"Variables et constantes"}</Xref>{", "}<Xref page="reference/lexical/literals">{"Littéraux"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1285">
+            <h3><code>{"FLET1285"}</code></h3>
+            <p><code>{"'…' is a constant module value and cannot be …."}</code></p>
+            <p>{"Une constante qu’un autre module exporte est affectée ou appelée."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Copiez-la dans une variable à vous, "}<code>{"var most = limits.most;"}</code>{", et changez la variable."}</p>
+            <Example id="reference/diagnostics/flet1285/wrong"/>
+        </section>
+        <h2>{"Boucles et intervalles"}</h2>
+        <section id="FLET1219">
+            <h3><code>{"FLET1219"}</code></h3>
+            <ul><li><code>{"Cannot iterate over '…'. A for-in collection must be a non-null List, Map, Set or Deque."}</code></li><li><code>{"Cannot iterate over '…'. A for-in collection must be a List, Map, Set or Deque."}</code></li></ul>
+            <p><code>{"for (x in …)"}</code>{" parcourt une "}<code>{"List"}</code>{", une "}<code>{"Map"}</code>{", un "}<code>{"Set"}</code>{", un "}<code>{"Deque"}</code>{" ou un intervalle. Cette valeur est autre chose, ou elle peut être null."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez-lui un intervalle, "}<code>{"0..n"}</code>{", ou une collection. Pour les lettres d’un texte, "}<code>{"for (i in 0..word.length)"}</code>{" avec "}<code>{"word.substring(i, 1)"}</code>{". Quand une liste peut être null, "}<code>{"for (x in items?)"}</code>{" saute la boucle."}</p>
+            <Example id="reference/diagnostics/flet1219/wrong"/>
+            <Example id="reference/diagnostics/flet1219/fixed"/>
+            <p>{"Voir "}<Xref page="reference/statements/loops">{"while, for, break et continue"}</Xref>{", "}<Xref page="reference/types/collections">{"List, Map, Set et les autres collections"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1220">
+            <h3><code>{"FLET1220"}</code></h3>
+            <p><code>{"A range … must be an Int, but this expression is '…'."}</code></p>
+            <p>{"Le début, la fin ou le pas d’un intervalle n’est pas un "}<code>{"Int"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Convertissez-le : "}<code>{"0..Int(width)"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1220/wrong"/>
+            <p>{"Voir "}<Xref page="reference/statements/loops">{"while, for, break et continue"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1221">
+            <h3><code>{"FLET1221"}</code></h3>
+            <p><code>{"A range step cannot be zero."}</code></p>
+            <p>{"Un intervalle au pas de zéro ne finirait jamais."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez un pas qui avance : "}<code>{"0..10 step 2"}</code>{", ou "}<code>{"10..0 step -1"}</code>{" pour descendre."}</p>
+            <Example id="book/05-deciding-and-repeating/zero-step"/>
+            <p>{"Voir "}<Xref page="reference/statements/loops">{"while, for, break et continue"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1222">
+            <h3><code>{"FLET1222"}</code></h3>
+            <p><code>{"A break statement can only be used inside a loop."}</code></p>
+            <p>{"Un "}<code>{"break"}</code>{" se trouve hors de toute boucle."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Mettez-le dans la boucle, ou utilisez "}<code>{"return"}</code>{" pour sortir d’une fonction."}</p>
+            <Example id="reference/diagnostics/flet1222/wrong"/>
+            <Example id="reference/diagnostics/flet1222/fixed"/>
+            <p>{"Voir "}<Xref page="reference/statements/loops">{"while, for, break et continue"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1223">
+            <h3><code>{"FLET1223"}</code></h3>
+            <p><code>{"A continue statement can only be used inside a loop."}</code></p>
+            <p>{"Un "}<code>{"continue"}</code>{" se trouve hors de toute boucle."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Mettez-le dans la boucle. Pour sortir tôt d’une fonction, utilisez "}<code>{"return"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1223/wrong"/>
+        </section>
+        <h2>{"return, throw, catch et using"}</h2>
+        <section id="FLET1210">
+            <h3><code>{"FLET1210"}</code></h3>
+            <p><code>{"A return statement can only be used inside a function."}</code></p>
+            <p>{"Un "}<code>{"return"}</code>{" se trouve hors de toute fonction, au premier niveau du fichier."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez-le, ou mettez ces lignes dans une fonction et appelez-la."}</p>
+            <Example id="reference/diagnostics/flet1210/wrong"/>
+            <Example id="reference/diagnostics/flet1210/fixed"/>
+            <p>{"Voir "}<Xref page="reference/statements/return">{"return"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1237">
+            <h3><code>{"FLET1237"}</code></h3>
+            <p><code>{"A catch parameter cannot use ref."}</code></p>
+            <p>{"Le paramètre d’un "}<code>{"catch"}</code>{" est marqué "}<code>{"ref"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"catch (e: Error)"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1237/wrong"/>
+        </section>
+        <section id="FLET1238">
+            <h3><code>{"FLET1238"}</code></h3>
+            <p><code>{"A catch parameter must have type Error or an Error subclass."}</code></p>
+            <p>{"Seuls une "}<code>{"Error"}</code>{", ou une classe qui en hérite, peuvent être lancées et attrapées."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"catch (e: Error)"}</code>{", et lisez "}<code>{"e.code"}</code>{" et "}<code>{"e.message"}</code>{". Pour une erreur à vous : "}<code>{"class NotFound extends Error { … }"}</code>{"."}</p>
+            <Example id="reference/statements/try/catch-type"/>
+            <p>{"Voir "}<Xref page="reference/statements/try">{"try, catch, finally et throw"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1240">
+            <h3><code>{"FLET1240"}</code></h3>
+            <p><code>{"A bare throw can only be used inside a catch block."}</code></p>
+            <p><code>{"throw;"}</code>{" seul relance l’erreur qu’un "}<code>{"catch"}</code>{" tient. Il n’y en a pas ici."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Dites quoi lancer : "}<code>{"throw Error(\"INPUT\", \"the file is empty\");"}</code>{"."}</p>
+            <Example id="reference/statements/try/bare-throw-outside"/>
+            <p>{"Voir "}<Xref page="reference/statements/try">{"try, catch, finally et throw"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1243">
+            <h3><code>{"FLET1243"}</code></h3>
+            <p><code>{"A using resource must implement Disposable; '…' does not."}</code></p>
+            <p><code>{"using"}</code>{" ferme ce qu’il ouvre : sa classe doit donc avoir une méthode "}<code>{"dispose()"}</code>{" et dire qu’elle est "}<code>{"Disposable"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"class Gate : Disposable { fun dispose() { … } }"}</code>{", ou utilisez une variable ordinaire."}</p>
+            <Example id="reference/statements/using/not-disposable"/>
+            <p>{"Voir "}<Xref page="reference/statements/using">{"using"}</Xref>{", "}<Xref page="notes/resources">{"Libérer des ressources avec using"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Result et le ? après un appel"}</h2>
+        <section id="FLET1258">
+            <h3><code>{"FLET1258"}</code></h3>
+            <p><code>{"Result requires exactly two type arguments: Result<T, E>."}</code></p>
+            <p><code>{"Result"}</code>{" a deux types : ce que contient une réussite, et ce que contient un échec."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez les deux : "}<code>{"Result<Int, String>"}</code>{"."}</p>
+            <Example id="reference/types/optional-result/two-arguments"/>
+            <p>{"Voir "}<Xref page="reference/types/optional-result">{"Optional et Result"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1268">
+            <h3><code>{"FLET1268"}</code></h3>
+            <ul><li><code>{"Postfix '?' requires an enclosing function with an explicit Result<T, E> return type."}</code></li><li><code>{"Postfix '?' requires a Result<T, E> operand, but found '…'."}</code></li></ul>
+            <p><code>{"value?"}</code>{" donne ce que contient un "}<code>{"Ok"}</code>{", ou renvoie aussitôt le "}<code>{"Err"}</code>{". Il s’emploie sur un "}<code>{"Result"}</code>{", dans une fonction qui annonce renvoyer un "}<code>{"Result"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Déclarez le type de retour : "}<code>{"fun total(): Result<Int, String>"}</code>{". Partout ailleurs, lisez le "}<code>{"Result"}</code>{" avec "}<code>{"match"}</code>{"."}</p>
+            <Example id="reference/types/optional-result/question-not-result"/>
+            <p>{"Voir "}<Xref page="reference/types/optional-result">{"Optional et Result"}</Xref>{", "}<Xref page="book/17-errors">{"Erreurs, Result et ?"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1269">
+            <h3><code>{"FLET1269"}</code></h3>
+            <p><code>{"Cannot propagate error type '…' into enclosing Result error type '…'."}</code></p>
+            <p><code>{"value?"}</code>{" renverrait un "}<code>{"Err"}</code>{" d’un autre type que celui que la fonction annonce."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez aux deux fonctions le même type d’erreur, ou changez l’erreur avec un "}<code>{"match"}</code>{"."}</p>
+            <Example id="reference/types/optional-result/question-error-type"/>
+            <p>{"Voir "}<Xref page="reference/types/optional-result">{"Optional et Result"}</Xref>{"."}</p>
+        </section>
+        <h2>{"match et les enums"}</h2>
+        <section id="FLET1242">
+            <h3><code>{"FLET1242"}</code></h3>
+            <p><code>{"An 'is' binding is only available as a direct if or while condition."}</code></p>
+            <p><code>{"if (x is Dog d)"}</code>{" teste une valeur et la nomme. Le nom n’existe que si le test est toute la condition d’un "}<code>{"if"}</code>{" ou d’un "}<code>{"while"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Testez dans la condition même, et mettez l’autre condition dans un second "}<code>{"if"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1242/wrong"/>
+            <Example id="reference/diagnostics/flet1242/fixed"/>
+        </section>
+        <section id="FLET1248">
+            <h3><code>{"FLET1248"}</code></h3>
+            <ul><li><code>{"'…' is not a record type, so it cannot be a record pattern."}</code></li><li><code>{"Record pattern '…' cannot match a … of type '…'."}</code></li><li><code>{"Record '…' has no field '…'."}</code></li><li><code>{"Record pattern field '…' is listed more than once."}</code></li></ul>
+            <p>{"Le motif nomme un record que cette valeur ne peut pas être, un champ que le record n’a pas, ou deux fois le même champ."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Suivez la déclaration du record. Les champs sans importance peuvent être omis : "}<code>{"Point { x }"}</code>{"."}</p>
+            <Example id="reference/patterns/record-errors"/>
+            <p>{"Voir "}<Xref page="reference/patterns">{"Motifs"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1250">
+            <h3><code>{"FLET1250"}</code></h3>
+            <ul><li><code>{"A match on types requires '_': Froglet classes are open, with no sealed hierarchy, so arms cannot list every subclass. Add a '_' arm, or use an enum for a closed set of cases."}</code></li><li><code>{"A match requires '_' unless a Bool subject covers both true and false."}</code></li></ul>
+            <p>{"Les branches ne couvrent pas tout ce que la valeur peut être. Rien ne dit combien de sous-classes a une classe, ni combien de textes ou de nombres il y a."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ajoutez une branche "}<code>{"_ => …"}</code>{" pour le reste. Pour une liste de cas fixée, utilisez un "}<code>{"enum"}</code>{" : le compilateur les vérifie alors un par un."}</p>
+            <Example id="reference/statements/match/needs-wildcard"/>
+            <p>{"Voir "}<Xref page="reference/patterns">{"Motifs"}</Xref>{", "}<Xref page="reference/statements/match">{"match"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1253">
+            <h3><code>{"FLET1253"}</code></h3>
+            <ul><li><code>{"Enum variant '….…' requires … payload argument(s)."}</code></li><li><code>{"Use the unqualified Ok(value) or Err(error) Result constructor."}</code></li><li><code>{"Enum variant '….…' expects … payload argument(s), but received …."}</code></li><li><code>{"Contextual enum member '.…' requires a known expected enum type."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 6"}</summary><ul><li><code>{"The match pattern does not name a variant of the subject enum."}</code></li><li><code>{"Enum '…' is not the subject type '…'."}</code></li><li><code>{"A variant pattern requires an explicit or inferred enum type."}</code></li><li><code>{"Enum '…' has no variant '…'."}</code></li><li><code>{"Nested enum pattern does not match the payload type."}</code></li><li><code>{"… expects exactly one payload argument, but received …."}</code></li></ul></details>
+            <p>{"Un cas d’un "}<code>{"enum"}</code>{" est écrit avec un mauvais nombre de valeurs, ou avec un nom que l’"}<code>{"enum"}</code>{" n’a pas, ou "}<code>{".Name"}</code>{" se trouve là où rien ne dit de quel "}<code>{"enum"}</code>{" il s’agit."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez le cas en entier, avec ses valeurs : "}<code>{"Shape.Rect(3.0, 2.0)"}</code>{"."}</p>
+            <Example id="reference/items/enums/contextual-unknown"/>
+            <p>{"Voir "}<Xref page="reference/items/enums">{"Enums"}</Xref>{", "}<Xref page="reference/patterns">{"Motifs"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1254">
+            <h3><code>{"FLET1254"}</code></h3>
+            <ul><li><code>{"Match on '…' is not exhaustive; missing: …."}</code></li><li><code>{"Match on '…' is not exhaustive; missing: null."}</code></li></ul>
+            <p>{"Un "}<code>{"match"}</code>{" sur un "}<code>{"enum"}</code>{" doit avoir une branche pour chaque cas, et une pour null quand la valeur peut être null. Le message nomme celles qui manquent."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Ajoutez-les, ou une seule branche "}<code>{"_ => …"}</code>{" pour tous les autres."}</p>
+            <Example id="reference/types/optional-result/exhaustive"/>
+            <p>{"Voir "}<Xref page="reference/concurrency/actors">{"Acteurs et messages"}</Xref>{", "}<Xref page="reference/items/enums">{"Enums"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1255">
+            <h3><code>{"FLET1255"}</code></h3>
+            <ul><li><code>{"This match arm is unreachable after '_'."}</code></li><li><code>{"This match arm is unreachable after a record pattern that matches every value."}</code></li><li><code>{"This match arm is unreachable after a type pattern that matches every value."}</code></li><li><code>{"Duplicate wildcard match arm."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 6"}</summary><ul><li><code>{"This literal arm is unreachable after complete Bool coverage."}</code></li><li><code>{"Duplicate literal match arm."}</code></li><li><code>{"Duplicate record pattern match arm."}</code></li><li><code>{"Type '…' is matched by an earlier arm already."}</code></li><li><code>{"This arm is unreachable: every '…' is a '…', which an earlier arm matches. Put the more specific type first."}</code></li><li><code>{"Enum variant '….…' is matched more than once or is unreachable after a covering arm."}</code></li></ul></details>
+            <p>{"Une branche ne peut jamais être atteinte : une branche précédente prend déjà tout ce qu’elle prend."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez-la, ou mettez d’abord la branche la plus précise : "}<code>{"Boss b"}</code>{" avant "}<code>{"Enemy e"}</code>{", et "}<code>{"_"}</code>{" en dernier."}</p>
+            <Example id="reference/statements/match/unreachable"/>
+            <p>{"Voir "}<Xref page="reference/patterns">{"Motifs"}</Xref>{", "}<Xref page="reference/spec-differences">{"Où frog s’écarte de la spécification"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1256">
+            <h3><code>{"FLET1256"}</code></h3>
+            <p><code>{"Pattern '…' expects … payload pattern(s), but received …."}</code></p>
+            <p>{"Le motif d’un cas a plus ou moins de noms que le cas n’a de valeurs."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez un nom par valeur, et "}<code>{"_"}</code>{" pour celles qui ne comptent pas : "}<code>{".Rect(width, _)"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1256/wrong"/>
+            <p>{"Voir "}<Xref page="reference/patterns">{"Motifs"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Les records"}</h2>
+        <section id="FLET1270">
+            <h3><code>{"FLET1270"}</code></h3>
+            <ul><li><code>{"Record declarations are only allowed at module scope."}</code></li><li><code>{"Type '…' is already declared."}</code></li><li><code>{"Record '…' declares field '…' more than once."}</code></li></ul>
+            <p>{"Un "}<code>{"record"}</code>{" est déclaré dans une fonction ou une classe, ou son nom est déjà pris, ou deux de ses champs portent le même nom."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Déclarez-le au premier niveau du fichier, et donnez à chaque chose son propre nom."}</p>
+            <Example id="reference/items/records/duplicate-field"/>
+            <p>{"Voir "}<Xref page="reference/items/records">{"Records"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1271">
+            <h3><code>{"FLET1271"}</code></h3>
+            <p><code>{"Record '…' has no field '…'."}</code></p>
+            <p>{"Le record n’a aucun champ de ce nom."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Suivez la déclaration du record."}</p>
+            <Example id="reference/items/records/with-unknown"/>
+            <p>{"Voir "}<Xref page="reference/expressions/with">{"Expressions with"}</Xref>{", "}<Xref page="reference/items/records">{"Records"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1272">
+            <h3><code>{"FLET1272"}</code></h3>
+            <ul><li><code>{"Record field '…' is supplied more than once."}</code></li><li><code>{"Record field '…' is updated more than once."}</code></li></ul>
+            <p>{"Le même champ d’un record est donné deux fois."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Gardez l’un des deux."}</p>
+            <Example id="reference/diagnostics/flet1272/wrong"/>
+            <p>{"Voir "}<Xref page="reference/expressions/with">{"Expressions with"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1273">
+            <h3><code>{"FLET1273"}</code></h3>
+            <ul><li><code>{"A copy-with update requires a non-nullable record value."}</code></li><li><code>{"The 'with' update target must be an immutable record value."}</code></li></ul>
+            <p><code>{"with"}</code>{" fait une copie modifiée d’un record. La valeur à sa gauche n’est pas un record, ou peut être null."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Testez d’abord qu’elle n’est pas null. Pour un objet, écrivez dans ses champs : "}<code>{"hero.level = 2;"}</code>{"."}</p>
+            <Example id="reference/expressions/with/not-a-record"/>
+            <p>{"Voir "}<Xref page="reference/expressions/with">{"Expressions with"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1274">
+            <h3><code>{"FLET1274"}</code></h3>
+            <ul><li><code>{"Immutable record fields cannot be passed by ref."}</code></li><li><code>{"Record field '…' is immutable; use 'with' to copy-update it."}</code></li></ul>
+            <p>{"Les champs d’un record ne changent jamais une fois qu’il est construit."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Faites une copie modifiée : "}<code>{"hero = hero with { level: 2 };"}</code>{". Si la valeur doit changer sur place, utilisez une "}<code>{"class"}</code>{" ou un "}<code>{"struct"}</code>{"."}</p>
+            <Example id="reference/memory/value-semantics/record-field"/>
+            <p>{"Voir "}<Xref page="reference/expressions/operators">{"Opérateurs et priorités"}</Xref>{", "}<Xref page="reference/items/records">{"Records"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1275">
+            <h3><code>{"FLET1275"}</code></h3>
+            <p><code>{"Record field '…' expects '…', but received '…'."}</code></p>
+            <p>{"La valeur donnée à un champ du record n’a pas le type de ce champ."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Convertissez-la, ou changez le type dans la déclaration du record."}</p>
+            <Example id="book/06-records/field-type"/>
+            <p>{"Voir "}<Xref page="reference/expressions/with">{"Expressions with"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1276">
+            <h3><code>{"FLET1276"}</code></h3>
+            <ul><li><code>{"Record '…' construction requires named values for every field."}</code></li><li><code>{"Record '…' is missing required field '…'."}</code></li></ul>
+            <p>{"Un record se construit avec tous ses champs, chacun nommé. Le message nomme celui qui manque."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"Book(title: \"Dune\", pages: 412)"}</code>{"."}</p>
+            <Example id="reference/items/records/missing-field"/>
+            <p>{"Voir "}<Xref page="reference/items/records">{"Records"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Les listes et les dictionnaires qui ne changent pas"}</h2>
+        <section id="FLET1259">
+            <h3><code>{"FLET1259"}</code></h3>
+            <ul><li><code>{"'…' is immutable: an indexed write cannot change it. Keep the new value instead: …."}</code></li><li><code>{"'…' returns a new … and leaves this one unchanged, so dropping its result does nothing. Keep it: value = value.…(...)."}</code></li></ul>
+            <p>{"Une "}<code>{"PersistentList"}</code>{", une "}<code>{"PersistentMap"}</code>{" ou un "}<code>{"PersistentSet"}</code>{" ne change jamais. Y écrire est refusé, tout comme un appel tel que "}<code>{"list.add(4)"}</code>{" dont le résultat est perdu, car il ne ferait rien."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Gardez la nouvelle collection : "}<code>{"list = list.add(4);"}</code>{"."}</p>
+            <Example id="reference/types/persistent/dropped-update"/>
+            <p>{"Voir "}<Xref page="reference/types/persistent">{"Collections persistantes"}</Xref>{", "}<Xref page="std/collections">{"Collections"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1289">
+            <h3><code>{"FLET1289"}</code></h3>
+            <ul><li><code>{"'…' is a read-only view, so its field '…' cannot be assigned through it; copy it with deepClone() to get one of your own."}</code></li><li><code>{"'…' is a read-only view, so '…' cannot change it; mutate the List it views, or copy it with view[:] to get a List of your own."}</code></li><li><code>{"'…' is a read-only view, so '…' cannot change it; mutate the Map it views."}</code></li><li><code>{"'…' is a read-only view, so its elements cannot be assigned through it."}</code></li></ul>
+            <p>{"La fonction a reçu une "}<code>{"ReadList"}</code>{" ou une "}<code>{"ReadMap"}</code>{", une vue qui lui permet de lire une collection et pas de la changer."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Copiez-la d’abord : "}<code>{"const mine = view[:];"}</code>{". Ou prenez une "}<code>{"List"}</code>{" en paramètre, pour que la personne qui appelle sache que la fonction la change."}</p>
+            <Example id="reference/types/collections/read-view-write"/>
+            <p>{"Voir "}<Xref page="reference/memory/copies">{"Copies et vues en lecture seule"}</Xref>{", "}<Xref page="reference/types/collections">{"List, Map, Set et les autres collections"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Types génériques et types à vous"}</h2>
+        <section id="FLET1225">
+            <h3><code>{"FLET1225"}</code></h3>
+            <ul><li><code>{"Generic construction is supported for List<T>, Map<K, V>, Optional<T>, Set<T>, Deque<T>, and PriorityQueue<T>, not '…'."}</code></li><li><code>{"The read-only view '…' needs its type arguments: ReadList<T>."}</code></li><li><code>{"The read-only view '…' needs its type arguments: ReadMap<K, V>."}</code></li><li><code>{"Type '…' does not accept … type argument(s)."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 1"}</summary><ul><li><code>{"Generic construction builds a value, so '…' cannot be nullable."}</code></li></ul></details>
+            <p>{"Un type est écrit avec un mauvais nombre de types entre "}<code>{"<"}</code>{" et "}<code>{">"}</code>{", ou l’on en donne à un type qui n’en prend pas."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"List<Int>"}</code>{", "}<code>{"Map<String, Int>"}</code>{", "}<code>{"Optional<Int>"}</code>{". Une vue en lecture seule a aussi besoin de son type : "}<code>{"ReadList<Int>"}</code>{"."}</p>
+            <Example id="reference/types/overview/type-arguments"/>
+            <p>{"Voir "}<Xref page="reference/items/type-aliases">{"Alias de types et newtypes"}</Xref>{", "}<Xref page="reference/types/collections">{"List, Map, Set et les autres collections"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1277">
+            <h3><code>{"FLET1277"}</code></h3>
+            <ul><li><code>{"Type parameter '…' is declared more than once on …."}</code></li><li><code>{"Type parameter '…' of … has the name of an existing type; choose another name."}</code></li><li><code>{"… cannot declare type parameters; only module-level functions, records and enums are generic."}</code></li></ul>
+            <p>{"Un paramètre de type est déclaré deux fois, ou porte le nom d’un type qui existe, ou se trouve sur une méthode. Seules les fonctions d’un module, les records et les enums en prennent."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez à chacun son propre nom, "}<code>{"fun pair<A, B>(a: A, b: B)"}</code>{", et sortez une méthode générique de sa classe."}</p>
+            <Example id="reference/types/generics/parameter-names"/>
+            <p>{"Voir "}<Xref page="reference/types/generics">{"Génériques et contraintes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1278">
+            <h3><code>{"FLET1278"}</code></h3>
+            <ul><li><code>{"Type parameter '…' does not take type arguments."}</code></li><li><code>{"Generic type '…' requires … type argument(s): …<…>."}</code></li><li><code>{"Generic function '…' requires … type argument(s): …<…>."}</code></li><li><code>{"Native function '…' requires … type argument(s): …<…>."}</code></li></ul>
+            <p>{"Un type ou une fonction générique est utilisé sans ses types, ou avec trop de types."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez ce que montre le message, par exemple "}<code>{"Box<Int>"}</code>{"."}</p>
+            <Example id="reference/types/generics/argument-count"/>
+            <p>{"Voir "}<Xref page="reference/types/generics">{"Génériques et contraintes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1279">
+            <h3><code>{"FLET1279"}</code></h3>
+            <ul><li><code>{"… cannot check '…': generic type arguments, type parameters and newtypes are erased at runtime."}</code></li><li><code>{"Generic function '…' cannot be used as a value; call it, or wrap the call in a non-generic function."}</code></li></ul>
+            <p>{"Une fois le programme lancé, certains types ont disparu : un paramètre de type, un "}<code>{"type"}</code>{" à vous, le "}<code>{"<Int>"}</code>{" d’un record générique comme "}<code>{"Box<Int>"}</code>{". On ne peut pas tester une valeur contre eux. On ne peut pas non plus garder une fonction générique dans une variable, puisque rien ne dirait avec quels types."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Faites correspondre la forme de la valeur : "}<code>{"match (value) { Box { item } => item, _ => 0 }"}</code>{". Pour passer une fonction générique, enveloppez-la : "}<code>{"fun(n: Int): Int => first(n)"}</code>{"."}</p>
+            <Example id="reference/types/generics/erased-parameter"/>
+            <p>{"Voir "}<Xref page="reference/expressions/casts">{"Conversions et is"}</Xref>{", "}<Xref page="reference/items/type-aliases">{"Alias de types et newtypes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1288">
+            <h3><code>{"FLET1288"}</code></h3>
+            <ul><li><code>{"Newtype declarations are only allowed at module scope."}</code></li><li><code>{"'…' is a built-in type and cannot be redeclared as a newtype."}</code></li><li><code>{"Type '…' is already declared."}</code></li><li><code>{"Newtype '…' needs a non-nullable underlying type, but '…' is not; declare it over the value type and write '…?' where absence is allowed."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 4"}</summary><ul><li><code>{"Newtype '…' is defined in terms of itself."}</code></li><li><code>{"Newtype '…' is built from exactly one value: …(value), but received … argument(s)."}</code></li><li><code>{"Newtype '…' has a single member, 'value'; '…' belongs to its underlying type, so read it through '.value'."}</code></li><li><code>{"A newtype value is immutable; build a new one with …(value)."}</code></li></ul></details>
+            <p><code>{"type UserId = Int;"}</code>{" crée un type à part, qui contient une valeur. Il se déclare au premier niveau, sur un type qui ne peut pas être null ; il se construit avec exactement une valeur, se lit par "}<code>{".value"}</code>{", et ne change jamais."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"UserId(3)"}</code>{", "}<code>{"id.value"}</code>{", et construisez-en un nouveau pour le changer : "}<code>{"id = UserId(id.value + 1);"}</code>{"."}</p>
+            <Example id="reference/items/type-aliases/self"/>
+            <p>{"Voir "}<Xref page="reference/items/type-aliases">{"Alias de types et newtypes"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Les nombres avec une unité"}</h2>
+        <section id="FLET1246">
+            <h3><code>{"FLET1246"}</code></h3>
+            <ul><li><code>{"Operator '…' cannot mix dimensional types '…' and '…'."}</code></li><li><code>{"Length operations require matching units, but found '…' and '…'."}</code></li></ul>
+            <p>{"On compare deux unités qui ne mesurent pas la même chose, comme une durée et une longueur, ou deux longueurs qui ne sont pas dans la même unité."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez les deux côtés dans la même unité."}</p>
+            <Example id="reference/types/units/length-units"/>
+            <p>{"Voir "}<Xref page="reference/types/units">{"Unités et newtypes"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1247">
+            <h3><code>{"FLET1247"}</code></h3>
+            <p><code>{"Operator '…' requires …; found '…' and '…'."}</code></p>
+            <p>{"Cet opérateur ne prend pas ces unités. Une longueur s’ajoute à une longueur, et se multiplie par un nombre ; deux longueurs ne se multiplient pas entre elles."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Mettez un nombre ordinaire d’un côté : "}<code>{"3px * 2"}</code>{"."}</p>
+            <Example id="reference/types/units/mixed-dimensions"/>
+            <p>{"Voir "}<Xref page="reference/types/units">{"Unités et newtypes"}</Xref>{", "}<Xref page="notes/time">{"Horloges et minuteries"}</Xref>{"."}</p>
+        </section>
+        <h2>{"ref"}</h2>
+        <section id="FLET1211">
+            <h3><code>{"FLET1211"}</code></h3>
+            <ul><li><code>{"A ref cannot be returned: the reference would outlive the call that lent it."}</code></li><li><code>{"A ref cannot be stored in variable '…': a variable holds a value, not a reference."}</code></li><li><code>{"A ref cannot be stored in global '…': a global outlives every call."}</code></li><li><code>{"A ref cannot be stored in field '…': an object outlives the call that lent the reference."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 2"}</summary><ul><li><code>{"A ref cannot be stored by assignment: '…' holds a value, and the reference would outlive the call that lent it."}</code></li><li><code>{"A ref cannot be stored in a collection: an element outlives the call that lent the reference."}</code></li></ul></details>
+            <p>{"Un "}<code>{"ref"}</code>{" prête une variable le temps d’un appel. On ne peut ni le renvoyer, ni le garder dans une variable, un champ ou une collection, car il survivrait à cet appel."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Renvoyez ou rangez la valeur elle-même. Dans la fonction, "}<code>{"ref var item = list[0];"}</code>{" donne un second nom à l’emplacement."}</p>
+            <Example id="reference/expressions/collections/no-ref-element"/>
+            <p>{"Voir "}<Xref page="reference/expressions/collections">{"Collections littérales et indexation"}</Xref>{", "}<Xref page="reference/memory/safety">{"Sûreté des références"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1228">
+            <h3><code>{"FLET1228"}</code></h3>
+            <ul><li><code>{"A ref alias requires an initializer."}</code></li><li><code>{"A ref alias can only be declared inside a function or event."}</code></li><li><code>{"A ref alias cannot be declared const."}</code></li></ul>
+            <p><code>{"ref var"}</code>{" donne un second nom à un emplacement qui existe : une variable, un champ ou un élément. Il a besoin de cet emplacement, dans une fonction, et ne peut pas être "}<code>{"const"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez-le dans une fonction, avec sa cible : "}<code>{"ref var first = scores[0];"}</code>{"."}</p>
+            <Example id="reference/memory/safety/alias-top-level"/>
+            <p>{"Voir "}<Xref page="reference/items/variables">{"Variables et constantes"}</Xref>{", "}<Xref page="reference/memory/safety">{"Sûreté des références"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1230">
+            <h3><code>{"FLET1230"}</code></h3>
+            <p><code>{"Ref alias '…' expects exactly '…', but its target is '…'."}</code></p>
+            <p><code>{"ref"}</code>{" prête un emplacement tel qu’il est : les deux côtés doivent avoir exactement le même type. Un emplacement qui contient un "}<code>{"Int"}</code>{" ne peut pas être prêté comme un "}<code>{"Float"}</code>{"."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez à l’alias ou au paramètre le type de la cible."}</p>
+            <Example id="reference/memory/safety/invariant"/>
+            <p>{"Voir "}<Xref page="reference/memory/safety">{"Sûreté des références"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1231">
+            <h3><code>{"FLET1231"}</code></h3>
+            <ul><li><code>{"Cannot reference constant '…'."}</code></li><li><code>{"Cannot reference static field '….…'."}</code></li><li><code>{"Cannot reference constant field '…'."}</code></li><li><code>{"Property '….…' is not writable by ref."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 3"}</summary><ul><li><code>{"A ref target must be a variable, field, index, or writable native property."}</code></li><li><code>{"Property '…' cannot be read, so it cannot be updated."}</code></li><li><code>{"Property '….…' is not writable."}</code></li></ul></details>
+            <p>{"Un "}<code>{"ref"}</code>{" a besoin d’un emplacement où l’on peut écrire. Un "}<code>{"const"}</code>{", une valeur que l’on peut seulement lire comme "}<code>{"list.length"}</code>{", ou le résultat d’un appel n’en sont pas."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Passez une variable, un champ ou un élément de collection. Pour tout le reste, donnez la valeur et reprenez la nouvelle que la fonction renvoie."}</p>
+            <Example id="reference/memory/safety/read-only"/>
+            <p>{"Voir "}<Xref page="reference/memory/safety">{"Sûreté des références"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1232">
+            <h3><code>{"FLET1232"}</code></h3>
+            <ul><li><code>{"'…' is passed twice: a call cannot receive two references to the same storage."}</code></li><li><code>{"'…' and '…' both refer to '…': a call cannot receive two references to the same storage."}</code></li><li><code>{"'…' and '…' may refer to the same element: their indices are not distinct constants, and a call cannot receive two references that may alias."}</code></li></ul>
+            <p>{"Le même emplacement est prêté deux fois à un même appel : la fonction y écrirait sous deux noms."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Passez l’un des deux par valeur, ou copiez-le dans une variable, faites l’appel, puis réécrivez la copie à sa place."}</p>
+            <Example id="reference/memory/safety/aliasing"/>
+            <p>{"Voir "}<Xref page="reference/memory/safety">{"Sûreté des références"}</Xref>{", "}<Xref page="notes/functions">{"Fonctions"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1233">
+            <h3><code>{"FLET1233"}</code></h3>
+            <ul><li><code>{"Parameter '…' requires a ref argument."}</code></li><li><code>{"A ref argument can only be passed to a ref parameter."}</code></li><li><code>{"Native parameter '…' requires a ref argument."}</code></li><li><code>{"The 'ref' modifier is only valid for a ref function argument."}</code></li></ul>
+            <p>{"Il manque "}<code>{"ref"}</code>{" devant un argument, ou bien il est là et le paramètre n’en prend pas. Il s’écrit des deux côtés, pour que la personne qui lit l’appel voie que la variable peut changer."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"swap(ref a, ref b)"}</code>{" pour "}<code>{"fun swap(ref a: Int, ref b: Int)"}</code>{"."}</p>
+            <Example id="reference/items/functions/ref-missing"/>
+            <p>{"Voir "}<Xref page="reference/items/functions">{"Fonctions"}</Xref>{", "}<Xref page="reference/memory/safety">{"Sûreté des références"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1239">
+            <h3><code>{"FLET1239"}</code></h3>
+            <ul><li><code>{"'…' points into '…', which this call also receives by ref: the callee could replace it and leave the reference pointing at stale storage."}</code></li><li><code>{"'…' points into …: the callee could resize or replace what the reference points into and leave it pointing at stale storage."}</code></li></ul>
+            <p>{"Un argument prête un élément, et un autre prête la collection qui le contient. La fonction pourrait vider la collection alors qu’elle écrit encore dans l’élément."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Passez l’indice ou la clé à la place de l’élément. Ou copiez l’élément dans une variable, faites l’appel, puis réécrivez-le à sa place."}</p>
+            <Example id="reference/memory/safety/container"/>
+            <p>{"Voir "}<Xref page="reference/memory/safety">{"Sûreté des références"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1241">
+            <h3><code>{"FLET1241"}</code></h3>
+            <p><code>{"… while the ref alias '…' still points into it, and '…' is used again on line …."}</code></p>
+            <p>{"Un alias "}<code>{"ref"}</code>{" désigne une place dans une collection qui a changé de taille depuis, et l’alias est réutilisé. Il pourrait désigner un autre élément."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Utilisez l’alias avant le changement, ou déclarez-le de nouveau après."}</p>
+            <Example id="reference/memory/safety/after-resize"/>
+            <p>{"Voir "}<Xref page="reference/memory/safety">{"Sûreté des références"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1287">
+            <h3><code>{"FLET1287"}</code></h3>
+            <ul><li><code>{"A ref alias or ref parameter cannot be captured by a closure."}</code></li><li><code>{"A closure may not capture the ref parameter '…'."}</code></li></ul>
+            <p>{"Une fonction écrite dans une autre utilise un "}<code>{"ref"}</code>{" de la fonction extérieure. Elle pourrait s’exécuter après la fin de l’appel qui a prêté la variable."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Copiez la valeur dans une variable avant la fonction intérieure, et utilisez la copie."}</p>
+            <Example id="reference/expressions/lambdas/no-ref-capture"/>
+            <p>{"Voir "}<Xref page="reference/expressions/lambdas">{"Lambdas et fermetures"}</Xref>{", "}<Xref page="reference/memory/safety">{"Sûreté des références"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Les événements"}</h2>
+        <section id="FLET1212">
+            <h3><code>{"FLET1212"}</code></h3>
+            <ul><li><code>{"Event contracts are only allowed at module scope."}</code></li><li><code>{"Event declarations are only allowed at module scope."}</code></li></ul>
+            <p>{"Un "}<code>{"event"}</code>{" est déclaré dans une fonction ou une classe."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Déclarez-le au premier niveau du fichier."}</p>
+            <Example id="reference/items/events/handler-in-function"/>
+            <p>{"Voir "}<Xref page="reference/items/events">{"Événements et gestionnaires"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1229">
+            <h3><code>{"FLET1229"}</code></h3>
+            <ul><li><code>{"Event parameters cannot use ref."}</code></li><li><code>{"Event parameters cannot use ref because the host supplies event values."}</code></li></ul>
+            <p>{"Le paramètre d’un "}<code>{"event"}</code>{" est marqué "}<code>{"ref"}</code>{". Qui émet l’événement donne des valeurs, pas des emplacements."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez "}<code>{"ref"}</code>{"."}</p>
+            <Example id="reference/memory/safety/event-parameter"/>
+            <p>{"Voir "}<Xref page="reference/items/events">{"Événements et gestionnaires"}</Xref>{", "}<Xref page="reference/memory/safety">{"Sûreté des références"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1260">
+            <h3><code>{"FLET1260"}</code></h3>
+            <p><code>{"Event contract '…' is already declared."}</code></p>
+            <p>{"Deux événements portent le même nom."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Renommez l’un des deux."}</p>
+            <Example id="reference/items/events/duplicate"/>
+            <p>{"Voir "}<Xref page="reference/items/events">{"Événements et gestionnaires"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1261">
+            <h3><code>{"FLET1261"}</code></h3>
+            <p><code>{"Event parameter '…' requires a type."}</code></p>
+            <p>{"Un paramètre d’un "}<code>{"event"}</code>{" n’a pas de type, et qui écoute l’événement doit le connaître."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez-le : "}<code>{"event scored(points: Int);"}</code>{"."}</p>
+            <Example id="reference/items/events/untyped-parameter"/>
+            <p>{"Voir "}<Xref page="reference/items/events">{"Événements et gestionnaires"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1262">
+            <h3><code>{"FLET1262"}</code></h3>
+            <ul><li><code>{"Event '…' is not declared by Froglet source or an enabled native module."}</code></li><li><code>{"Event '…' is not declared."}</code></li></ul>
+            <p>{"Aucun événement de ce nom n’est déclaré, ni dans ce programme ni par celui qui l’exécute."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le nom, ou déclarez l’événement : "}<code>{"event scored(points: Int);"}</code>{"."}</p>
+            <Example id="reference/items/events/native-event"/>
+            <p>{"Voir "}<Xref page="reference/items/events">{"Événements et gestionnaires"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1263">
+            <h3><code>{"FLET1263"}</code></h3>
+            <ul><li><code>{"Event '…' expects … parameter(s), but the handler declares …."}</code></li><li><code>{"Event '…' expects … argument(s), but received …."}</code></li></ul>
+            <p>{"L’événement est émis, ou écouté, avec un mauvais nombre de valeurs."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Suivez la déclaration de l’événement."}</p>
+            <Example id="reference/items/events/arity"/>
+            <p>{"Voir "}<Xref page="reference/items/events">{"Événements et gestionnaires"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1264">
+            <h3><code>{"FLET1264"}</code></h3>
+            <p><code>{"Event parameter '…' expects '…', but the handler declares '…'."}</code></p>
+            <p>{"Le gestionnaire donne à un paramètre un autre type que celui de l’événement."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez le type de la déclaration de l’événement."}</p>
+            <Example id="reference/items/events/handler-type"/>
+            <p>{"Voir "}<Xref page="reference/items/events">{"Événements et gestionnaires"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1265">
+            <h3><code>{"FLET1265"}</code></h3>
+            <p><code>{"Native event '…' can only be emitted by its host module."}</code></p>
+            <p>{"Cet événement appartient au programme qui exécute Froglet, et lui seul peut l’émettre."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Déclarez un événement à vous, sous un autre nom."}</p>
+            <Example id="book/12-lambdas/host-events"/>
+        </section>
+        <section id="FLET1266">
+            <h3><code>{"FLET1266"}</code></h3>
+            <p><code>{"An event handler cannot return a value."}</code></p>
+            <p>{"Un gestionnaire renvoie une valeur, et personne ne la recevrait."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Écrivez "}<code>{"return;"}</code>{" seul, ou gardez la valeur dans une variable."}</p>
+            <Example id="reference/diagnostics/flet1266/wrong"/>
+        </section>
+        <section id="FLET1267">
+            <h3><code>{"FLET1267"}</code></h3>
+            <p><code>{"Event '…' can only be emitted by its declaring module."}</code></p>
+            <p>{"Un événement est émis depuis un autre module que celui qui le déclare."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Dans le module de l’événement, exportez une fonction qui l’émet, et appelez cette fonction."}</p>
+            <Example id="reference/names/qualified/emit-elsewhere"/>
+            <p>{"Voir "}<Xref page="reference/items/events">{"Événements et gestionnaires"}</Xref>{", "}<Xref page="reference/names/qualified">{"Noms qualifiés et modules de types"}</Xref>{"."}</p>
+        </section>
+        <h2>{"Les fichiers inclus"}</h2>
+        <section id="FLET1280">
+            <h3><code>{"FLET1280"}</code></h3>
+            <ul><li><code>{"No source module provider handles '…' files (claimed extensions: …)."}</code></li><li><code>{"No source module provider handles '…' files (…)."}</code></li></ul>
+            <p>{"Aucune partie de frog ne lit un fichier qui a cette extension. "}<code>{"include"}</code>{" prend un module de Froglet par son nom, ou un fichier qui finit par "}<code>{".moss"}</code>{", "}<code>{".css"}</code>{" ou "}<code>{".html"}</code>{", ou dans un langage que le projet déclare."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Corrigez le nom du fichier. Pour lire des données, comme du JSON, ouvrez le fichier pendant que le programme tourne."}</p>
+            <Example id="reference/names/modules/path-include-provider"/>
+            <p>{"Voir "}<Xref page="reference/names/modules">{"Modules, import et include"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1281">
+            <h3><code>{"FLET1281"}</code></h3>
+            <p><code>{"A constant module needs an alias: include \"…\" as name."}</code></p>
+            <p>{"Une feuille de style donne ses styles sous un seul nom, et l’"}<code>{"include"}</code>{" ne dit pas lequel."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Donnez-lui un nom : "}<code>{"include \"theme.moss\" as theme;"}</code>{"."}</p>
+            <Example id="reference/diagnostics/flet1281/wrong"/>
+            <p>{"Voir "}<Xref page="reference/names/modules">{"Modules, import et include"}</Xref>{"."}</p>
+        </section>
+        <section id="FLET1283">
+            <h3><code>{"FLET1283"}</code></h3>
+            <ul><li><code>{"Export name '…' is not a Froglet identifier."}</code></li><li><code>{"Export '…' is declared more than once."}</code></li><li><code>{"Export '…' contains itself."}</code></li><li><code>{"The … '…' cannot be named in Froglet ('…' is not a name): rename it."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 3"}</summary><ul><li><code>{"Two styles are named '…' in Froglet ('…' is one): rename one."}</code></li><li><code>{"The variant '…' of '…' is '…' in Froglet, a name already taken: rename it."}</code></li><li><code>{"Two tokens are named '…' in Froglet ('…' is one): rename one."}</code></li></ul></details>
+            <p>{"Les noms d’une feuille de style deviennent des noms de Froglet, et l’un d’eux ne le peut pas : ce n’est pas un nom valide, ou deux d’entre eux donnent le même ("}<code>{"big-card"}</code>{" et "}<code>{"bigCard"}</code>{")."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Renommez l’un d’eux dans la feuille de style."}</p>
+            <Example id="reference/diagnostics/flet1283/wrong"/>
+        </section>
+        <section id="FLET1286">
+            <h3><code>{"FLET1286"}</code></h3>
+            <p><code>{"The MOSS file could not be compiled."}</code></p>
+            <p>{"La feuille de style n’a pas pu être lue, et rien de plus précis n’a été trouvé."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Cherchez une accolade qui n’est pas fermée. Si le fichier paraît correct, c’est une faute de frog : signalez-la, avec le fichier."}</p>
+        </section>
+    </Page>;
+}

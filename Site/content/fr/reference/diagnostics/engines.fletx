@@ -1,0 +1,123 @@
+// from: 66039e78
+// Written by Site/tools/diagnostics.mjs. Change coverage/diagnostics-text.fr.jsonl or diagnostics-pages.fr.jsonl, never this page.
+// covers: toolchain-cli.diagnostics.engines
+include std.dom;
+import site.{Page};
+
+export fun App(): Node {
+    return <Page needs={["reference/diagnostics/reading"]}>
+        <p>{"Voici les codes de trois parties de Froglet : la machine virtuelle, que "}<code>{"frog debug"}</code>{" utilise pour exécuter un programme pas à pas, la partie qui écrit le code natif, et celle qui fait les programmes pour Java. Vous les rencontrerez rarement : ils sont énumérés pour qu’une recherche les trouve. La plupart sont des fautes de ces parties, ou d’un fichier abîmé : signalez-les avec le programme."}</p>
+        <h2>{"La machine virtuelle"}</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Ce qu’il dit</th><th>Que faire</th></tr></thead>
+            <tbody>
+                <tr id="FLET2007"><td><code>{"FLET2007"}</code></td><td><div><code>{"Parameter '…' requires a ref argument."}</code></div><div><code>{"Parameter '…' does not accept a ref argument."}</code></div></td><td></td></tr>
+                <tr id="FLET2008"><td><code>{"FLET2008"}</code></td><td><div><code>{"A local ref is no longer valid."}</code></div><div><code>{"A global ref is no longer valid."}</code></div><div><code>{"An object field ref is no longer valid."}</code></div></td><td></td></tr>
+                <tr id="FLET2402"><td><code>{"FLET2402"}</code></td><td><div><code>{"Cannot assign to constant field '…'."}</code></div><div><code>{"Cannot reference constant field '…'."}</code></div></td><td></td></tr>
+                <tr id="FLET2403"><td><code>{"FLET2403"}</code></td><td><div><code>{"Field '…' expects '…', but received '…'."}</code></div></td><td>{"Testez la valeur avant de la ranger : "}<code>{"if (input is Int n) { this.count = n; }"}</code>{"."}</td></tr>
+                <tr id="FLET2405"><td><code>{"FLET2405"}</code></td><td><div><code>{"Abstract method '….…' has no implementation."}</code></div></td><td>{"Écrivez la méthode dans la classe de l’objet."}</td></tr>
+                <tr id="FLET2509"><td><code>{"FLET2509"}</code></td><td><div><code>{"SlotMap has no live value for handle '…': it was removed, or never issued."}</code></div></td><td>{"Demandez avec "}<code>{"get"}</code>{", qui donne null, ou testez d’abord "}<code>{"contains"}</code>{"."}</td></tr>
+                <tr id="FLET2601"><td><code>{"FLET2601"}</code></td><td><div><code>{"Value method '….…' called itself recursively."}</code></div></td><td>{"Utilisez les champs : "}<code>{"return \"Dog \${this.name}\";"}</code>{"."}</td></tr>
+                <tr id="FLETVM01"><td><code>{"FLETVM01"}</code></td><td><div><code>{"The opcode '…' is not supported by this virtual machine."}</code></div></td><td></td></tr>
+                <tr id="FLETVM02"><td><code>{"FLETVM02"}</code></td><td><div><code>{"Native function … is not supported by the debugger."}</code></div><div><code>{"Unknown Json member '…'."}</code></div></td><td></td></tr>
+                <tr id="FLETVM03"><td><code>{"FLETVM03"}</code></td><td><div><code>{"The field '….…' defaults to a collection this virtual machine does not support."}</code></div></td><td></td></tr>
+                <tr id="FLETVM04"><td><code>{"FLETVM04"}</code></td><td><div><code>{"Native function '…' is not available in this virtual machine."}</code></div></td><td></td></tr>
+                <tr id="FLETVM05"><td><code>{"FLETVM05"}</code></td><td><div><code>{"no page script is open (…)"}</code></div><div><code>{"the page's logic failed"}</code></div><div><code>{"the page's function failed"}</code></div></td><td></td></tr>
+                <tr id="FLETVM90"><td><code>{"FLETVM90"}</code></td><td><div><code>{"The debugger ended the program."}</code></div></td><td></td></tr>
+            </tbody>
+        </table>
+        <h2>{"Un fichier compilé qu’elle ne sait pas lire"}</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Ce qu’il dit</th></tr></thead>
+            <tbody>
+                <tr id="FLET6001"><td><code>{"FLET6001"}</code></td><td><div><code>{"the file ends in the middle of a value."}</code></div><div><code>{"… unread byte(s) at the end of a section."}</code></div><div><code>{"a boolean byte of …."}</code></div><div><code>{"an integer with a needless trailing byte."}</code></div><div>{"et 31 de plus"}</div></td></tr>
+                <tr id="FLET6002"><td><code>{"FLET6002"}</code></td><td><div><code>{"the file is bytecode format ….…; …"}</code></div></td></tr>
+            </tbody>
+        </table>
+        <h2>{"Les fautes de la machine virtuelle"}</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Ce qu’il dit</th><th>Que faire</th></tr></thead>
+            <tbody>
+                <tr id="FLET9004"><td><code>{"FLET9004"}</code></td><td><div><code>{"Unknown opcode '…'."}</code></div></td><td></td></tr>
+                <tr id="FLET9005"><td><code>{"FLET9005"}</code></td><td><div><code>{"Invalid bytecode state."}</code></div><div><code>{"Invalid bytecode state: …"}</code></div></td><td></td></tr>
+                <tr id="FLET9006"><td><code>{"FLET9006"}</code></td><td><div><code>{"Bytecode ended without HALT."}</code></div></td><td></td></tr>
+                <tr id="FLET9007"><td><code>{"FLET9007"}</code></td><td><div><code>{"Native call requires more arguments than the stack contains."}</code></div><div><code>{"Native member call requires more values than the stack contains."}</code></div></td><td></td></tr>
+                <tr id="FLET9008"><td><code>{"FLET9008"}</code></td><td><div><code>{"Unknown Froglet function id '…'."}</code></div><div><code>{"Closure references an unknown function."}</code></div></td><td></td></tr>
+                <tr id="FLET9009"><td><code>{"FLET9009"}</code></td><td><div><code>{"Function '…' expected … argument(s), but bytecode supplied …."}</code></div></td><td></td></tr>
+                <tr id="FLET9010"><td><code>{"FLET9010"}</code></td><td><div><code>{"Function call requires more arguments than the stack contains."}</code></div><div><code>{"Method call requires more values than the stack contains."}</code></div><div><code>{"Function call is missing a target or arguments."}</code></div></td><td></td></tr>
+                <tr id="FLET9011"><td><code>{"FLET9011"}</code></td><td><div><code>{"RETURN was executed without an active call frame."}</code></div></td><td></td></tr>
+                <tr id="FLET9012"><td><code>{"FLET9012"}</code></td><td><div><code>{"Function '…' has fewer local slots than parameters."}</code></div><div><code>{"A closure requires its captured environment."}</code></div><div><code>{"A captured local slot is invalid."}</code></div><div><code>{"Invalid closure capture metadata."}</code></div></td><td></td></tr>
+                <tr id="FLET9013"><td><code>{"FLET9013"}</code></td><td><div><code>{"Function '…' has an invalid entry point."}</code></div></td><td></td></tr>
+                <tr id="FLET9014"><td><code>{"FLET9014"}</code></td><td><div><code>{"Native member bytecode contains an invalid member name."}</code></div></td><td></td></tr>
+                <tr id="FLET9015"><td><code>{"FLET9015"}</code></td><td><div><code>{"Native member 'std.http.….…' received an invalid argument count."}</code></div><div><code>{"Native member 'std.json.Json.…' received an invalid argument count."}</code></div><div><code>{"Native member '…' received an invalid argument count."}</code></div></td><td></td></tr>
+                <tr id="FLET9016"><td><code>{"FLET9016"}</code></td><td><div><code>{"CreateCollection names a kind (…) that no collection has."}</code></div></td><td></td></tr>
+                <tr id="FLET9017"><td><code>{"FLET9017"}</code></td><td><div><code>{"Method-call bytecode contains an invalid member name."}</code></div></td><td></td></tr>
+                <tr id="FLET9020"><td><code>{"FLET9020"}</code></td><td><div><code>{"Child accumulator must be a List."}</code></div></td><td>{"Signalez-la, avec le programme."}</td></tr>
+                <tr id="FLET9021"><td><code>{"FLET9021"}</code></td><td><div><code>{"Map bytecode contains an invalid entry count."}</code></div></td><td></td></tr>
+                <tr id="FLET9022"><td><code>{"FLET9022"}</code></td><td><div><code>{"Collection bytecode contains an invalid iteration index."}</code></div></td><td>{"Signalez-la, avec le programme."}</td></tr>
+                <tr id="FLET9023"><td><code>{"FLET9023"}</code></td><td><div><code>{"Range bytecode contains a non-integer step."}</code></div></td><td></td></tr>
+                <tr id="FLET9024"><td><code>{"FLET9024"}</code></td><td><div><code>{"LEAVE_TRY was executed without an active handler."}</code></div><div><code>{"ENTER_TRY contains an invalid catch type."}</code></div><div><code>{"Reference bytecode contains an invalid global slot."}</code></div><div><code>{"Reference bytecode contains an invalid target kind."}</code></div></td><td></td></tr>
+                <tr id="FLET9025"><td><code>{"FLET9025"}</code></td><td><div><code>{"LEAVE_CATCH was executed without an active caught error."}</code></div></td><td>{"Signalez-la, avec le programme."}</td></tr>
+                <tr id="FLET9027"><td><code>{"FLET9027"}</code></td><td><div><code>{"Error construction has invalid argument metadata."}</code></div></td><td></td></tr>
+                <tr id="FLET9028"><td><code>{"FLET9028"}</code></td><td><div><code>{"TYPE_IS contains an invalid type name."}</code></div><div><code>{"CAST_TYPE contains an invalid type name."}</code></div></td><td></td></tr>
+            </tbody>
+        </table>
+        <h2>{"Java, appelé depuis la machine virtuelle"}</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Ce qu’il dit</th></tr></thead>
+            <tbody>
+                <tr id="FLETJ1003"><td><code>{"FLETJ1003"}</code></td><td><div><code>{"cannot read …"}</code></div></td></tr>
+                <tr id="FLETJ1004"><td><code>{"FLETJ1004"}</code></td><td><div><code>{"… is not a Froglet bytecode file"}</code></div></td></tr>
+                <tr id="FLETJ1005"><td><code>{"FLETJ1005"}</code></td><td><div><code>{"no module … is open"}</code></div><div><code>{"module … was unloaded"}</code></div></td></tr>
+                <tr id="FLETJ2000"><td><code>{"FLETJ2000"}</code></td><td><div><code>{"the Froglet code failed"}</code></div></td></tr>
+                <tr id="FLETJ2001"><td><code>{"FLETJ2001"}</code></td><td><div><code>{"this value was made by code that was reloaded since: make it again"}</code></div></td></tr>
+                <tr id="FLETJ2002"><td><code>{"FLETJ2002"}</code></td><td><div><code>{"module … has no function …"}</code></div></td></tr>
+                <tr id="FLETJ2003"><td><code>{"FLETJ2003"}</code></td><td><div><code>{"… takes … arguments, not …"}</code></div></td></tr>
+                <tr id="FLETJ2004"><td><code>{"FLETJ2004"}</code></td><td><div><code>{"no value has the handle …"}</code></div><div><code>{"the handle … was released"}</code></div></td></tr>
+                <tr id="FLETJ2005"><td><code>{"FLETJ2005"}</code></td><td><div><code>{"the handle … is not a list"}</code></div></td></tr>
+                <tr id="FLETJ2006"><td><code>{"FLETJ2006"}</code></td><td><div><code>{"index … is outside the list of … items"}</code></div></td></tr>
+            </tbody>
+        </table>
+        <h2>{"Les programmes pour Java : frog build --target jvm"}</h2>
+        <section id="FLETJVM1001">
+            <h3><code>{"FLETJVM1001"}</code></h3>
+            <ul><li><code>{"an instruction this back end does not know (…) in …"}</code></li><li><code>{"…, in …"}</code></li></ul>
+            <p>{"Un jar ne contient rien de natif. Le programme appelle une fonction d’une bibliothèque C ou Rust, ou utilise "}<code>{"std.json"}</code>{", "}<code>{"std.http"}</code>{" ou "}<code>{"std.trace"}</code>{", qu’un jar n’a pas encore."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Retirez "}<code>{"--target jvm"}</code>{" et faites un programme natif. Pour une seule fonction, appelez à la place une méthode de Java : "}<code>{"extern \"java:java.lang.Math\" fun cbrt(x: Float): Float"}</code>{"."}</p>
+        </section>
+        <section id="FLETJVM1003">
+            <h3><code>{"FLETJVM1003"}</code></h3>
+            <ul><li><code>{"a class file field of …, more than 16 bits hold (a method or a constant pool too large)."}</code></li><li><code>{"more than 65535 constants in one class."}</code></li><li><code>{"a String of more than 65535 bytes in the constant pool."}</code></li><li><code>{"a branch of … bytes, more than a 16-bit offset reaches (a function too large)."}</code></li></ul>
+            <details><summary>{"Autres messages avec ce code : 1"}</summary><ul><li><code>{"a method of … bytes, more than the JVM's 65535."}</code></li></ul></details>
+            <p>{"Une fonction du programme est trop grande pour Java, où une méthode prend 65 535 octets au plus : quelques milliers de lignes, ou une très longue liste écrite dans le code."}</p>
+            <p><strong>{"Que faire."}</strong>{" "}{"Découpez la fonction, ou lisez la liste dans un fichier."}</p>
+        </section>
+        <h2>{"Les fautes de la partie qui fait les programmes pour Java"}</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Ce qu’il dit</th></tr></thead>
+            <tbody>
+                <tr id="FLETJVM1004"><td><code>{"FLETJVM1004"}</code></td><td><div><code>{"the types of the program do not settle"}</code></div></td></tr>
+                <tr id="FLETJVM1005"><td><code>{"FLETJVM1005"}</code></td><td><div><code>{"two functions are the JVM method … at function …"}</code></div><div><code>{"two constructors are the JVM method … at class …"}</code></div></td></tr>
+                <tr id="FLETJVM2001"><td><code>{"FLETJVM2001"}</code></td><td><div><code>{"FLETJVM_FILE (the .fletbc to read) and FLETJVM_OUT (the output folder) must be set."}</code></div></td></tr>
+                <tr id="FLETJVM2002"><td><code>{"FLETJVM2002"}</code></td><td><div><code>{"cannot read …."}</code></div></td></tr>
+                <tr id="FLETJVM2003"><td><code>{"FLETJVM2003"}</code></td><td><div><code>{"cannot write …."}</code></div></td></tr>
+                <tr id="FLETJVM2004"><td><code>{"FLETJVM2004"}</code></td><td><div><code>{"FLETJVM_RELEASE is …; FletJvm writes Java 17 (17) or Java 8 (8) class files."}</code></div></td></tr>
+                <tr id="FLETJVM6001"><td><code>{"FLETJVM6001"}</code></td><td><div><code>{"… (at byte …)"}</code></div></td></tr>
+                <tr id="FLETJVM9001"><td><code>{"FLETJVM9001"}</code></td><td><div><code>{"a byte of …."}</code></div></td></tr>
+                <tr id="FLETJVM9002"><td><code>{"FLETJVM9002"}</code></td><td><div><code>{"the operand stack goes below zero at byte …."}</code></div></td></tr>
+                <tr id="FLETJVM9003"><td><code>{"FLETJVM9003"}</code></td><td><div><code>{"a branch to a label never bound."}</code></div></td></tr>
+                <tr id="FLETJVM9004"><td><code>{"FLETJVM9004"}</code></td><td><div><code>{"the bytecode takes a value from an empty stack in …"}</code></div><div><code>{"a jump leaves …"}</code></div><div><code>{"different stack depths at a join in …"}</code></div><div><code>{"field … of class … in …"}</code></div></td></tr>
+            </tbody>
+        </table>
+        <h2>{"L’outil qui produit le code natif"}</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Ce qu’il dit</th></tr></thead>
+            <tbody>
+                <tr id="FLETLLVM1001"><td><code>{"FLETLLVM1001"}</code></td><td><div><code>{"…, instruction …: …"}</code></div></td></tr>
+                <tr id="FLETLLVM1002"><td><code>{"FLETLLVM1002"}</code></td><td><div><code>{"the type analysis does not settle."}</code></div></td></tr>
+                <tr id="FLETLLVM6001"><td><code>{"FLETLLVM6001"}</code></td><td><div><code>{"… (at byte …)"}</code></div></td></tr>
+                <tr id="FLETLLVM9000"><td><code>{"FLETLLVM9000"}</code></td><td><div><code>{"Unknown failure."}</code></div></td></tr>
+            </tbody>
+        </table>
+    </Page>;
+}
