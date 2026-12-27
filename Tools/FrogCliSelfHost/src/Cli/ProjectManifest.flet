@@ -44,8 +44,8 @@ export class ProjectManifest {
     var siteFolder: String? = null;
     /// The folder whose files a site is given as they are.
     var publicFolder: String? = null;
-    /// How the site's files are made lighter: `optimize = "off"`, `budget = "900 KB"`, `trust = "a.html, b.html"` and
-    /// `join-sheets = "on"`, by their key (Cli/Weight/Lighten.flet).
+    /// How the site's files are made lighter: `optimize = "off"`, `budget = "900 KB"`, `trust = "a.html, b.html"`,
+    /// `join-sheets = "on"` (Cli/Weight/Lighten.flet) and `direct-js = "off"` (Cli/Commands.flet, wantsDirect), by their key.
     var weight: Map<String, String> = {};
     /// What is wrong with a `site` or a `public` line (FLET1526), whose folder is then not taken; null when both are right.
     var folderProblem: String? = null;
@@ -203,7 +203,7 @@ export fun parseProjectManifest(text: String, filePath: String, rootDir: String)
             else if (key == "allocator") { m.allocator = val; }
             else if (key == "site") { m.siteFolder = projectFolder(m, key, val); }
             else if (key == "public") { m.publicFolder = projectFolder(m, key, val); }
-            else if (key == "optimize" || key == "budget" || key == "trust" || key == "join-sheets") { m.weight[key] = val; }
+            else if (key == "optimize" || key == "budget" || key == "trust" || key == "join-sheets" || key == "direct-js") { m.weight[key] = val; }
             else if (key == "startup") {
                 if (val.endsWith(".flet") || defaultHost().languageOf(val) != null) { m.startupFile = val; }
                 else { m.startupFunction = val; }

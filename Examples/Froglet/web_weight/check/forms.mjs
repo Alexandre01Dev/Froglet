@@ -31,7 +31,7 @@ if (!frogPath || !workPath) { console.error("usage: node forms.mjs <frog> <work 
 const examples = path.resolve(flags.get("examples") ?? path.join(REPO, "Site/examples")), work = path.resolve(workPath), copy = path.join(work, "examples");
 const STACK = 1 + 152 / 1024; // what a browser gives a page, 984 KB: Node keeps 192 of a thread's
 const LIMIT = Number(flags.get("limit") ?? 10) * 1000, MOST = 4000;
-const FORMS = { machine: [], direct: ["--direct-js"] };
+const FORMS = { machine: ["--no-direct-js"], direct: [] };
 if (!existsSync(examples)) { console.error(`no examples at ${examples}: --examples=<folder>`); process.exit(2); }
 
 // ---- The programs

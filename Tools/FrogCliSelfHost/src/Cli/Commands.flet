@@ -335,11 +335,19 @@ fun diagnosticFormat(args: CliArguments): String {
     return "human";
 }
 
-/// The module of a page without its machine (--direct-js), or null: without the option, or where a step does not know all of
-/// it, and the build then says why. The page has bytecode and froglet-vm.js in that case.
-fun directOf(args: CliArguments, manifest: ProjectManifest?, res: FrontendResult, file: String, showsScreen: Bool, asked: PageUsage): String? {
+/// Whether the module of a page is written as JavaScript. It is, unless the build is asked for the machine (--no-direct-js, or
+/// `direct-js = "off"` in project.pad, which --direct-js wins over), for a page to look into (--dev), or for one that nothing
+/// makes lighter (--keep-all, --no-optimize, `optimize = "off"`).
+fun wantsDirect(args: CliArguments, manifest: ProjectManifest?): Bool {
     const settings = if (manifest == null) Map<String, String>() else manifest.weight;
-    if (!args.hasFlag("direct-js") || args.hasFlag("keep-all") || args.hasFlag("no-optimize") || (settings.get("optimize") ?? "on") == "off") { return null; }
+    if (args.hasFlag("no-direct-js") || args.hasFlag("keep-all") || args.hasFlag("no-optimize") || (settings.get("optimize") ?? "on") == "off") { return false; }
+    return args.hasFlag("direct-js") || (!args.hasFlag("dev") && (settings.get("direct-js") ?? "on") != "off");
+}
+
+/// The module of a page without its machine, or null: where none is wanted, or where a step does not know all of it, and the
+/// build then says why. The page has bytecode and froglet-vm.js in that case.
+fun directOf(args: CliArguments, manifest: ProjectManifest?, res: FrontendResult, file: String, showsScreen: Bool, asked: PageUsage): String? {
+    if (!wantsDirect(args, manifest)) { return null; }
     DirectModule written = directModuleOf(res.module as BytecodeModule, res.host, showsScreen, asked);
     if (written.text == null && !args.hasFlag("quiet")) { print("${getFileName(file)} keeps froglet-vm.js: ${written.reason}."); }
     return written.text;
@@ -1284,10 +1292,7 @@ fun cmdBuild(args: CliArguments): Int {
         // froglet-vm.js, the runtime of a screen's page too.
         String? page = findIncludedPage(target.entryPath);
         String? direct = null;
-        if (page == null && args.hasFlag("direct-js") && !args.hasFlag("keep-all") && !args.hasFlag("no-optimize")) {
-            const settings = if (proj == null) Map<String, String>() else proj.weight;
-            if ((settings.get("optimize") ?? "on") != "off") { direct = directPrintModule(mod, res.host); }
-        }
+        if (page == null && wantsDirect(args, proj)) { direct = directPrintModule(mod, res.host); }
         PageUsage asked = PageUsage(false);
         if (direct == null) { direct = directOf(args, proj, res, target.entryPath, false, asked); }
         if (direct != null) { warnOfMissing(asked); }

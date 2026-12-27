@@ -801,7 +801,8 @@ class FletManifestLowering {
         if (FletManifestLowering.isLeftOut(key)) {
             return;
         }
-        if (["version", "froglet", "description", "license", "repository", "homepage", "registry", "sources", "site", "public"].contains(key)) {
+        if (["version", "froglet", "description", "license", "repository", "homepage", "registry", "sources", "site", "public",
+            "optimize", "budget", "trust", "join-sheets", "direct-js"].contains(key)) {
             FletManifestValue? value = this.requireProperty(entry, "${key} = \"…\"");
             FletManifestWord? text = if (value == null) null else this.requireString(value, key);
             if (value != null && text != null) {

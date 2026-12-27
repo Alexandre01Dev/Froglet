@@ -1,15 +1,15 @@
 // check.mjs: is anything lost? Builds the programs of the check with a frog, runs each page without a browser (page.mjs) and
 // compares what it does with what is kept in expected/.
 //
-//   node check.mjs <frog> <work folder> [<name>...] [--keep-all | --direct-js] [--build-only | --run-only]
+//   node check.mjs <frog> <work folder> [<name>...] [--keep-all | --no-direct-js] [--build-only | --run-only]
 //   node check.mjs <frog> <work folder> [<name>...] --write[=<suffix>]
 //
 // <frog>         the native frog, or the folder of the command line as JavaScript (../frog.mjs).
 // <work folder>  where the pages go: <work>/<name>/ and what the frog said, <work>/<name>.log. Nothing else is written.
 // <name>         only these programs.
 // --keep-all     the pages built without any cut (`frog build --keep-all`): they must do the same.
-// --direct-js    each page's module written as JavaScript, without the machine (`frog build --direct-js`): the same again. Says
-//                which pages keep froglet-vm.js.
+// --no-direct-js each page's module as bytecode, with the machine cut to what it uses: the same again. Without it, the module
+//                is JavaScript alone, and the check says which pages keep froglet-vm.js. (--direct-js is the same as nothing.)
 // --write        keeps what the pages do as the expected result, expected/<name>.txt (--write=x: expected/<name>.x.txt).
 //
 // A program is what cases.mjs lists. Each line it prints must be the line of expected/<name>.txt, or that of another file
@@ -25,7 +25,7 @@ import { CASES, layOut } from "./cases.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), EXPECTED = path.join(HERE, "expected");
 const flags = process.argv.slice(2).filter((a) => a.startsWith("--")), [frogPath, workPath, ...names] = process.argv.slice(2).filter((a) => !a.startsWith("--"));
-if (!frogPath || !workPath) { console.error("usage: node check.mjs <frog> <work folder> [<name>...] [--keep-all | --direct-js] [--build-only | --run-only] [--write[=<suffix>]]"); process.exit(2); }
+if (!frogPath || !workPath) { console.error("usage: node check.mjs <frog> <work folder> [<name>...] [--keep-all | --no-direct-js] [--build-only | --run-only] [--write[=<suffix>]]"); process.exit(2); }
 const write = flags.find((f) => f.startsWith("--write")), suffix = write?.split("=")[1];
 const work = path.resolve(workPath), sources = path.join(work, "src");
 const cases = CASES.filter((c) => names.length === 0 || names.includes(c.name));
@@ -43,7 +43,7 @@ if (!flags.includes("--run-only")) {
         const folder = path.join(work, c.name);
         rmSync(folder, { recursive: true, force: true });
         const input = path.join(sources, c.name, c.input ?? "");
-        const { code, text } = await frog.run(["build", "--target", "web", input, "-o", folder, ...flags.filter((f) => f === "--keep-all" || f === "--direct-js")], { cwd: path.join(sources, c.name) });
+        const { code, text } = await frog.run(["build", "--target", "web", input, "-o", folder, ...flags.filter((f) => ["--keep-all", "--direct-js", "--no-direct-js"].includes(f))], { cwd: path.join(sources, c.name) });
         writeFileSync(path.join(work, `${c.name}.log`), text);
         built.set(c.name, { code, said: said(text) });
     };
@@ -51,7 +51,7 @@ if (!flags.includes("--run-only")) {
     await frog.close();
 }
 const buildSeconds = seconds();
-if (flags.includes("--direct-js")) { const kept = cases.filter((c) => existsSync(path.join(work, c.name, "froglet-vm.js"))); console.log(kept.length ? `pages that keep froglet-vm.js: ${kept.map((c) => c.name).join(" ")}` : "no page keeps froglet-vm.js"); }
+if (!["--keep-all", "--no-direct-js", "--run-only"].some((f) => flags.includes(f))) { const kept = cases.filter((c) => existsSync(path.join(work, c.name, "froglet-vm.js"))); console.log(kept.length ? `pages that keep froglet-vm.js: ${kept.map((c) => c.name).join(" ")}` : "no page keeps froglet-vm.js"); }
 if (flags.includes("--build-only")) {
     const wrong = cases.filter((c) => (built.get(c.name).code !== 0) !== Boolean(c.refused));
     for (const c of wrong) console.log(`${c.name}: ${built.get(c.name).said.join(" / ") || "built, and it should be refused"}`);

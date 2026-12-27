@@ -182,9 +182,9 @@ check "check: frog check takes a .fletx file" exits check-plain 0
 check "check: a .fletx including a .moss checks (MOSS in Froglet)" exits check-moss 0
 check "screen-build-file: frog build --target web app.fletx exits 0" exits build-file 0
 check "screen-build-file: it says where the page is" has build-file "Built the screens for the web: $p/screen/web-file"
-check "screen-build-file: the page, its module, its runtime and its CSS are there" test -f "$p/screen/web-file/app.html" -a -f "$p/screen/web-file/app.js" -a -f "$p/screen/web-file/froglet-vm.js" -a -f "$p/screen/web-file/app.css"
+check "screen-build-file: the page, its module and its CSS are there, and no machine" test -f "$p/screen/web-file/app.html" -a -f "$p/screen/web-file/app.js" -a ! -e "$p/screen/web-file/froglet-vm.js" -a -f "$p/screen/web-file/app.css"
 check "screen-build-folder: frog build --target web <folder> exits 0" exits build-folder 0
-check "screen-build-folder: the page and its files are in -o" test -f "$p/screen/web/app.html" -a -f "$p/screen/web/app.js" -a -f "$p/screen/web/froglet-vm.js" -a -f "$p/screen/web/app.css"
+check "screen-build-folder: the page and its files are in -o" test -f "$p/screen/web/app.html" -a -f "$p/screen/web/app.js" -a -f "$p/screen/web/app.css"
 check "screen-build-broken: a screen with a compile error exits 1" exits build-broken 1
 check "screen-build-broken: no half result on disk" test ! -e "$p/screen/web-broken"
 check "ai skills: exits 0" exits ai-skills 0

@@ -70,7 +70,7 @@ fun isKnownFlag(name: String): Bool {
            name == "check" || name == "declarations" || name == "hook" || name == "no-agent-files" || name == "strict" || name == "update" ||
            name == "watch" || name == "map" || name == "replay-check" || name == "no-cache" || name == "clang" ||
            name == "targets" || name == "slang" || name == "allow-new" || name == "frozen" || name == "offline" ||
-           name == "frogpkg" || name == "no-optimize" || name == "join-sheets" || name == "direct-js";
+           name == "frogpkg" || name == "no-optimize" || name == "join-sheets" || name == "direct-js" || name == "no-direct-js";
 }
 
 fun remember(parsed: CliArguments, name: String, value: String) {

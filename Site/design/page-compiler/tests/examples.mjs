@@ -62,7 +62,7 @@ for (const folder of roots.flatMap(examples)) {
     }
     if (options.frog) {
       const out = mkdtempSync("/private/tmp/claude-501/s/111398923007/scratchpad/page-compiler/x-");
-      const native = spawnSync(options.frog, ["build", "--target", "web", path.join(folder, entry), "-o", out], { encoding: "utf8", env: { ...process.env, USERPROFILE: options.home ?? process.env.USERPROFILE, FROG_NO_CACHE: "1" } });
+      const native = spawnSync(options.frog, ["build", "--target", "web", path.join(folder, entry), "-o", out, "--no-direct-js"], { encoding: "utf8", env: { ...process.env, USERPROFILE: options.home ?? process.env.USERPROFILE, FROG_NO_CACHE: "1" } });
       if (native.status === 0) {
         const js = readdirSync(out).filter((f) => f.endsWith(".js") && f != "froglet-vm.js").map((f) => readFileSync(path.join(out, f), "utf8"))[0] ?? "";
         row.frog = answer.slice(10, answer.indexOf(',"screen":')) === js.slice(js.indexOf("run(") + 4, js.lastIndexOf(");")) ? "same" : r.module ? "other bytes" : "frog builds it";

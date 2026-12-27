@@ -22,9 +22,11 @@ if [ "$commit" = here ]; then tar -c -C "$ribbit" ribbit styles/ribbit.moss; els
 if [ -f "$here/ribbit.patch" ]; then patch -s -p1 -d "$stage/src/frogengine" < "$here/ribbit.patch"; fi
 cp "$here/app/project.pad" "$stage/"
 cp "$here"/app/src/*.flet "$here"/app/src/*.fletx "$here/app/src/index.html" "$stage/src/"
-(cd "$stage" && FROG_NO_CACHE=1 "$frog" build --target web src -o "$stage/out")
+# dist/ carries froglet-vm.js, and lists its files by name. A frog that has no --no-direct-js writes that form by itself.
+machine=; if "$frog" help build 2>/dev/null | grep -q -- --no-direct-js; then machine=--no-direct-js; fi
+(cd "$stage" && FROG_NO_CACHE=1 "$frog" build --target web src -o "$stage/out" $machine)
 cp "$here/app/small/index.html" "$here/app/small/small.fletx" "$stage/src/"
-(cd "$stage" && FROG_NO_CACHE=1 "$frog" build --target web src -o "$stage/small")
+(cd "$stage" && FROG_NO_CACHE=1 "$frog" build --target web src -o "$stage/small" $machine)
 
 rm -rf "$stage/dist"; mkdir "$stage/dist"
 cp "$stage/out/index.html" "$stage/out/ide.js" "$stage/out/froglet-vm.js" "$stage/out/ribbit.css" "$here/app/src/frame.js" "$here/app/src/ide.css" "$stage/dist/"
