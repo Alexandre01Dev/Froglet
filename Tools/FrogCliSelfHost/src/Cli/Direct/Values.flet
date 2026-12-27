@@ -89,6 +89,8 @@ export class Known {
     }
 }
 
+/// The instructions that leave the locals and the stack as they are.
+const STILL: List<String> = ["CopyValue", "CopyRecord", "Jump", "EnterTry", "LeaveTry", "LeaveCatch", "CheckRangeStep", "FreshLocalCell", "FreshGlobalCell", "Halt"];
 const SMALLEST: Int = 2147483648;
 const COLLECTIONS: List<String> = collectionNames();
 
@@ -1688,7 +1690,7 @@ class FlowRun {
             s.truncate(s.length - (if (x.a != 0) 2 else 1));
             if (g != null) { for (a in g) { if (a.k == "F") { for (q in 0..p.funcs[a.n].params) { flow.learn("p${a.n}.${q}", flow.top); } } } }
         }
-        // CopyValue, CopyRecord, Jump, EnterTry, LeaveTry, LeaveCatch, CheckRangeStep, FreshLocalCell, FreshGlobalCell, Halt: nothing moves.
+        else if (!STILL.contains(o)) { throw Error("DIRECT", "no other form of " + o); }
     }
 
     /// What a test says on each side of its jump: `x == null`, `x is T`, and the value kept on the stack by `??`.

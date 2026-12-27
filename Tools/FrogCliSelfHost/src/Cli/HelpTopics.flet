@@ -828,7 +828,7 @@ fun helpBesides(name: String): List<String> {
             "--target web <folder> a site, its files made lighter where the result is surely the same, and a report of what was done and",
             "                      kept: --report <file> writes it whole, --no-optimize leaves the files as they are, --budget 900KB",
             "                      fails over it, --trust <pages> and --join-sheets say what frog cannot know. Docs/froglet/web.md",
-            "--direct-js           web experiment: emit literal print programs directly, use the normal runtime otherwise",
+            "--direct-js           a page's module as JavaScript, without froglet-vm.js; the usual form, and why, when something is not known",
             "--lib --for <language>  the C library and a package of that language (python, java, csharp, javascript, go, swift…; several",
             "                      with commas, or all); --python: the same for Python. Docs/froglet/libraries.md",
             "--for python|javascript  a program, a file that exports nothing, as a package whose command pip or npm installs",

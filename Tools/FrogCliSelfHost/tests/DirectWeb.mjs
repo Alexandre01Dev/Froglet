@@ -1,6 +1,7 @@
 // node Tools/FrogCliSelfHost/tests/DirectWeb.mjs /path/to/frog
-// Check observable output, including a fallback, and refusal to optimise
-// when the caller wants the complete runtime. Use fresh output folders.
+// Check observable output with --direct-js, and refusal to optimise when the
+// caller wants the complete runtime. What the option itself refuses is in
+// DirectRefusals.sh. Use fresh output folders.
 import { strict as assert } from 'node:assert'
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, statSync, rmSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -35,7 +36,17 @@ try{
  assert.equal(run(string,'strings',flag,true).result,run(string,'original',[],false).result)
  for(const option of ['--keep-all','--no-optimize'])assert.equal(run(code,'with'+option,[...flag,option],false).result,old.result)
  const more='print("first");\nprint(12);\nprint("last");'
- assert.equal(run(more,'fallback',flag,false).result,run(more,'untouched',[],false).result)
+ assert.equal(run(more,'numbers',flag,true).result,run(more,'untouched',[],false).result)
  const long='print("'+ 'x'.repeat(16400) +'");'
- assert.equal(run(long,'long',flag,false).result,run(long,'cut',[],false).result)
+ assert.equal(run(long,'long',flag,true).result,run(long,'cut',[],false).result)
+ // What a program does, what it refuses, and the error that ends it.
+ const program=`class Pad { var name: String = "lily"; var seen: Int = 0; fun hop(): Int { this.seen += 1; return this.seen; } }
+fun twice(f: fun(): Int): Int { return f() + f(); }
+Pad pad = Pad();
+print(twice(fun(): Int { return pad.hop(); }), pad.name, pad.seen, 7 / 2, 7.5 / 2.5);
+List<Int> all = [3, 1, 2]; all.sort(); print(all);
+for (n in all) { if (n == 2) { break; }; print(n); }
+try { print(all[9]); } catch (error: Error) { print(error.code, error.message); }
+Map<String, Int> ages = {"Lily": 3}; print(ages.get("Moss") ?? 0, ages);`
+ assert.equal(run(program,'program',flag,true).result,run(program,'program-machine',[],false).result)
 }finally{rmSync(root,{recursive:true,force:true})}

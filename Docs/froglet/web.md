@@ -439,32 +439,42 @@ Open this build over HTTP and exercise every example. For a page taken from a
 larger site, keep the same neighbouring folders for shared styles, scripts and
 fonts. A successful weight check cannot detect a missing file fetched at runtime.
 
-### Direct JavaScript for literal output
+### A page without its machine
 
-To try the first compiler pass on a program that prints literal strings, use a
-fresh directory. For example, put `print("Hello");`
-in `hello.flet` and run the following command.
+`--direct-js` writes a page's module as JavaScript, instead of bytecode and the
+machine that runs it (`froglet-vm.js`). It is an option for now.
 
 ```sh
-frog build --target web hello.flet -o web-hello --direct-js --budget 1KB
+frog build --target web app.fletx -o out --direct-js
 ```
 
-The compiler recognises the instructions for a sequence of literal print calls.
-It writes the page and the JavaScript module with the usual `call` export. The
-page loads no virtual machine. If the compiler finds a function, an included
-page, other instructions, or a string that may need truncation, it uses the
-standard writer for the entire module. Screens and directory builds also keep
-their existing writer. The flag is opt-in. `--keep-all`, `--no-optimize` and
-the project setting that disables optimisation take precedence. Existing files
-belonging to other pages in the same directory are left alone.
+The compiler follows the values through the whole program. It leaves out the
+checks that cannot fail, puts short functions where they are called, and takes
+of the runtime what something names. The results, the texts and codes of the
+errors, the order of the events and what a page refuses (elements, addresses,
+attributes) stay the same. `call(name, ...)` still answers for every named
+function of the program that the module holds.
 
-Run `node Tools/FrogCliSelfHost/tests/DirectWeb.mjs /path/to/frog` to check
-the generated modules, console output, budget and fallback behaviour.
+A module that has something a step does not know keeps bytecode and
+`froglet-vm.js`, all of it, and the build says why. `--keep-all`,
+`--no-optimize` and the project setting that disables optimisation win over the
+option.
 
-The direct JavaScript prototype in `Examples/Froglet/web_weight/lab/apply.mjs`
-works on a separate build. A single converted module can run without preloading
-`froglet-vm.js`. Other entry points may still require that file. Compare the
-DOM, text input and pictures for both versions before using a converted page.
+Small pages gain the most: the machine was most of their weight. In a large one
+most of what is left is the application itself.
+
+`Tools/FrogCliSelfHost/src/Cli/Direct/` holds the steps; `DirectPage.flet` says
+their order. To check them:
+
+```sh
+node Tools/FrogCliSelfHost/tests/DirectWeb.mjs /path/to/frog
+bash Tools/FrogCliSelfHost/tests/DirectRefusals.sh
+node Examples/Froglet/web_weight/check/check.mjs <frog> <work folder> --direct-js
+```
+
+`Examples/Froglet/web_weight/lab/apply.mjs` is the prototype of the same steps:
+it writes the same text from a build already made, and `check/proofs.mjs` breaks
+each of its proofs in turn to see that a program notices.
 
 ### Lossless image trials
 
