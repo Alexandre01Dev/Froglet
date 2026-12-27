@@ -1,0 +1,30 @@
+// Where the list is kept. The server knows only the contract, Shelf: a database would be one more class here.
+include std.fs as fs;
+import list.{Listing, emptyList, listingText, listingFrom};
+
+export interface Shelf {
+    fun read(): Listing;
+    fun write(list: Listing): Void;
+}
+
+/// Forgets everything when the program stops: for the tests, and to try the app.
+export class MemoryShelf : Shelf {
+    var kept: Listing;
+
+    init() { this.kept = emptyList(); }
+
+    fun read(): Listing { return this.kept; }
+    fun write(list: Listing): Void { this.kept = list; }
+}
+
+/// One JSON file, written again at each change.
+export class FileShelf : Shelf {
+    var path: String;
+
+    init(path: String) { this.path = path; }
+
+    fun read(): Listing {
+        return if (fs.exists(this.path)) listingFrom(fs.readText(this.path)) else emptyList();
+    }
+    fun write(list: Listing): Void { fs.writeText(this.path, listingText(list)); }
+}

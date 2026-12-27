@@ -1,0 +1,27 @@
+// From a request to one of the server's functions, and back. No network here: a test calls `answer` directly.
+import list.{Listing, newItemFrom, tickFrom, numberFrom, listingText};
+import keeper.{Keeper};
+
+export record Asked { method: String, path: String, body: String, json: Bool }
+export record Reply { status: Int, text: String }
+
+export fun answer(keeper: Keeper, asked: Asked): Reply {
+    if (!asked.path.startsWith("/call/")) { return Reply(status: 404, text: "Nothing answers here."); }
+    // A form of another site cannot send JSON without asking first, so it cannot change the list.
+    if (asked.method != "POST" || !asked.json) { return Reply(status: 415, text: "Send a POST with JSON."); }
+    try {
+        return match (asked.path.substring(6)) {
+            "changes" => shown(keeper.changes(numberFrom(asked.body))),
+            "add" => shown(keeper.add(newItemFrom(asked.body))),
+            "tick" => shown(keeper.tick(tickFrom(asked.body))),
+            "remove" => shown(keeper.remove(numberFrom(asked.body))),
+            _ => Reply(status: 404, text: "The server has no such function.")
+        };
+    } catch (e: Error) {
+        return Reply(status: 400, text: e.message);
+    }
+}
+
+fun shown(list: Listing?): Reply {
+    return if (list == null) Reply(status: 204, text: "") else Reply(status: 200, text: listingText(list));
+}

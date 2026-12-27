@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en" data-server="">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>For the party</title>
+<link rel="stylesheet" href="app.css">
+<script>
+// What Froglet has no words for yet: one request for each call of a server's function (party.web.flet).
+// data-server, on <html>, is the address of the server; empty when the server is the one that gave this page.
+globalThis.froglet = {
+    async send(channel, payload) {
+        const [, number, name, body] = /^(\d+) (\w+) ([^]*)$/.exec(payload);
+        let answer;
+        try {
+            const url = document.documentElement.dataset.server + "/call/" + name;
+            const got = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+            answer = got.status + " " + await got.text();
+        } catch {
+            answer = "503 The server does not answer.";
+        }
+        dispatchEvent(new MessageEvent("answer", { data: number + " " + answer }));
+    },
+};
+</script>
+</head>
+<body>
+<script type="application/froglet" src="app.fletx"></script>
+</body>
+</html>

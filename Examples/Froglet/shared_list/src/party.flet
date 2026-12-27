@@ -1,0 +1,12 @@
+// The server's functions as the page calls them, when both are in the same program: a plain call, no network.
+// In a browser party.web.flet takes the place of this file. The page is the same in both cases.
+import list.{Listing, NewItem, Tick};
+import keeper.{Keeper};
+import shelf.{MemoryShelf};
+
+const keeper = Keeper(MemoryShelf());
+
+export async fun changes(version: Int): Listing? { return keeper.changes(version); }
+export async fun add(item: NewItem): Listing { return keeper.add(item); }
+export async fun tick(tick: Tick): Listing { return keeper.tick(tick); }
+export async fun remove(id: Int): Listing { return keeper.remove(id); }

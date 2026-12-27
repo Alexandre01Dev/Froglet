@@ -1,0 +1,75 @@
+// What the list is, and its rules. The page and the server both import this file: an item is described nowhere else.
+include std.json as json;
+
+/// One thing to bring. `id` is the version of the list that the item arrived with, so no two items ever share one.
+export record Item { id: Int, name: String, quantity: Int, done: Bool, addedBy: String }
+
+/// What somebody fills in to add an item.
+export record NewItem { name: String, quantity: Int, addedBy: String }
+
+/// The whole list. `version` goes up at each change.
+export record Listing { version: Int, items: List<Item> }
+
+/// Which item somebody checks or unchecks.
+export record Tick { id: Int, done: Bool }
+
+/// Why an item cannot be added, or null when it can. The page asks before it sends, the server before it keeps.
+export fun mistakeIn(item: NewItem): String? {
+    if (item.name.trim() == "") { return "Give the item a name."; }
+    if (item.name.length > 80) { return "Use a shorter name, 80 letters at most."; }
+    if (item.quantity < 1) { return "The quantity starts at 1."; }
+    if (item.addedBy.trim() == "") { return "Say who adds the item."; }
+    return null;
+}
+
+export fun emptyList(): Listing {
+    List<Item> none = [];
+    return Listing(version: 0, items: none);
+}
+
+export fun withItem(list: Listing, item: NewItem): Listing {
+    Int next = list.version + 1;
+    List<Item> items = list.items[:];
+    items.add(Item(id: next, name: item.name.trim(), quantity: item.quantity, done: false, addedBy: item.addedBy.trim()));
+    return Listing(version: next, items: items);
+}
+
+export fun withTick(list: Listing, tick: Tick): Listing {
+    List<Item> items = [];
+    for (item in list.items) {
+        items.add(if (item.id == tick.id) Item(id: item.id, name: item.name, quantity: item.quantity, done: tick.done, addedBy: item.addedBy) else item);
+    }
+    return Listing(version: list.version + 1, items: items);
+}
+
+export fun without(list: Listing, id: Int): Listing {
+    List<Item> items = [];
+    for (item in list.items) {
+        if (item.id != id) { items.add(item); }
+    }
+    return Listing(version: list.version + 1, items: items);
+}
+
+/// How many items are still to bring.
+export fun leftIn(list: Listing): Int {
+    var left = 0;
+    for (item in list.items) {
+        if (!item.done) { left += 1; }
+    }
+    return left;
+}
+
+// The records as JSON text and back. A text that does not fit the record is an Error that says where.
+export fun listingText(list: Listing): String { return json.encode<Listing>(list); }
+export fun listingFrom(text: String): Listing { return json.decode<Listing>(text); }
+export fun newItemText(item: NewItem): String { return json.encode<NewItem>(item); }
+export fun newItemFrom(text: String): NewItem { return json.decode<NewItem>(text); }
+export fun tickText(tick: Tick): String { return json.encode<Tick>(tick); }
+export fun tickFrom(text: String): Tick { return json.decode<Tick>(text); }
+export fun numberFrom(text: String): Int { return json.decode<Int>(text); }
+
+/// The whole number that somebody typed, or 0 when it is not one: the rules refuse 0.
+export fun typedNumber(text: String): Int {
+    const typed = json.tryParse(text.trim());
+    return if (typed == null || !typed.isNumber || str(typed.int) != typed.text) 0 else typed.int;
+}

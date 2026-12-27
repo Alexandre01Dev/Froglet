@@ -1,0 +1,70 @@
+// The server: it gives the page, and answers its calls. Its settings are variables of the environment:
+//   SHARED_LIST_PORT    the port, 8830 unless given
+//   SHARED_LIST_SHELF   "file" keeps the list in data/list.json, "memory" forgets it at the end
+//   SHARED_LIST_PAGE    "out", the folder of the page, unless given; "none" for a server without a page
+//   SHARED_LIST_ALLOW   the address of a page that is served elsewhere and may call this server
+include std.http;
+include std.env as env;
+include std.fs as fs;
+import list.{typedNumber};
+import keeper.{Keeper};
+import shelf.{Shelf, FileShelf, MemoryShelf};
+import routes.{Asked, Reply, answer};
+
+fun shelfNamed(name: String): Shelf {
+    if (name == "memory") { return MemoryShelf(); }
+    if (name != "file") { throw Error("SETTING", "SHARED_LIST_SHELF is file or memory, not '${name}'."); }
+    fs.createFolder("data");
+    return FileShelf("data/list.json");
+}
+
+fun typeOfFile(name: String): String {
+    if (name.endsWith(".html")) { return "text/html; charset=utf-8"; }
+    if (name.endsWith(".css")) { return "text/css; charset=utf-8"; }
+    if (name.endsWith(".js")) { return "text/javascript; charset=utf-8"; }
+    return "text/plain; charset=utf-8";
+}
+
+const keeper = Keeper(shelfNamed(env.get("SHARED_LIST_SHELF") ?? "file"));
+const allowed = env.get("SHARED_LIST_ALLOW") ?? "";
+const server = HttpServer();
+
+/// Lets the page of another address read the answer, when it is the one that SHARED_LIST_ALLOW names.
+fun allow(request: HttpRequest, response: HttpResponse) {
+    if (allowed != "" && request.header("Origin") == allowed) {
+        response.header("Access-Control-Allow-Origin", allowed).header("Vary", "Origin");
+    }
+}
+
+server.post("/call/{name}", fun(request: HttpRequest, response: HttpResponse) {
+    const type = request.header("Content-Type") ?? "";
+    const reply = answer(keeper, Asked(method: request.method, path: request.path, body: request.body, json: type.startsWith("application/json")));
+    allow(request, response);
+    response.status(reply.status);
+    if (reply.status != 204) { response.text(reply.text); }
+    if (reply.status == 200) { response.header("Content-Type", "application/json; charset=utf-8"); }
+});
+// A browser asks this before the page of another address may send JSON.
+server.route("OPTIONS", "/call/{name}", fun(request: HttpRequest, response: HttpResponse) {
+    allow(request, response);
+    response.header("Access-Control-Allow-Headers", "Content-Type").header("Access-Control-Max-Age", "86400").status(204);
+});
+
+// The files of the page, read once.
+const pageFolder = env.get("SHARED_LIST_PAGE") ?? "out";
+if (pageFolder != "none") {
+    for (name in fs.list(pageFolder)) {
+        const text = fs.readText("${pageFolder}/${name}");
+        const type = typeOfFile(name);
+        for (path in if (name == "index.html") ["/", "/index.html"] else ["/" + name]) {
+            server.get(path, fun(request: HttpRequest, response: HttpResponse) {
+                response.text(text);
+                response.header("Content-Type", type).header("Cache-Control", "no-cache");
+            });
+        }
+    }
+}
+
+const port = typedNumber(env.get("SHARED_LIST_PORT") ?? "8830");
+server.listen(port);
+print("The shared list is at http://localhost:${port}/");
