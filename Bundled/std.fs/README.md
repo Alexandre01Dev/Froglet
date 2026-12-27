@@ -37,7 +37,8 @@ print(fs.list("saves"));                   // [slot1.txt]
 
 Paths:
 
-- A relative path is taken from the folder of the project's manifest, not from wherever the program was started.
+- A relative path is taken from the folder of the project's manifest, not from wherever the program was started. In a native
+  program that `frog build` made, it is taken from the folder the program is in: move the program with its files.
 - Links and junctions are resolved before the check, so a link inside a granted folder that leads outside it is
   refused. Device and share paths are never granted (`/dev`, `/proc`, `/sys`; `NUL`, `COM1` and `\\server\share` on
   Windows).

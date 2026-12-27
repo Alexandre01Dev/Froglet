@@ -1383,7 +1383,7 @@ fun cmdBuild(args: CliArguments): Int {
         warnOfRuntime(mod, res.host, entryFn);
         String workDir = workFolder(tc, "work", baseName, target.entryPath);
         var converted = now();
-        Module? made = nativeModuleOrNull(mod, res.host);
+        Module? made = nativeModuleOrNull(mod, res.host, true);
         if (made == null) {
             return 1;
         }
@@ -1447,9 +1447,9 @@ fun packageProgram(args: CliArguments, proj: ProjectManifest?, program: String):
 
 /// The module the native back end reads (Cli/NativeModule.flet), or null once the `capability` lines of project.pad that
 /// cannot be granted are said.
-fun nativeModuleOrNull(module: BytecodeModule, host: FletHost): Module? {
+fun nativeModuleOrNull(module: BytecodeModule, host: FletHost, moves: Bool): Module? {
     try {
-        return nativeModuleOf(module, host);
+        return nativeModuleOf(module, host, moves);
     } catch (error: Error) {
         if (error.code != "FLET4206") {
             throw error;
@@ -1668,7 +1668,8 @@ fun cmdRun(args: CliArguments): Int {
         return 1;
     }
     warnOfRuntime(res.module as BytecodeModule, res.host, entry.name, true);
-    Module? native = nativeModuleOrNull(res.module as BytecodeModule, res.host);
+    // What --native-out keeps leaves the project, as what frog build makes.
+    Module? native = nativeModuleOrNull(res.module as BytecodeModule, res.host, args.getValue("native-out") != null);
     if (native == null) {
         return 1;
     }

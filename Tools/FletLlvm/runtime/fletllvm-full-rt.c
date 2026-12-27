@@ -23,6 +23,9 @@
 #include <string.h>
 #ifndef _WIN32
 #include <dlfcn.h>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 #endif
 #include "fletllvm-process.h"
 #include "fletllvm-case-tables.h"
@@ -401,9 +404,46 @@ static struct {
     const char *manifest;
 } fletllvm_net_grants;
 
+static const char *fletllvm_own_folder(void);
+
+/* The folder that a program `frog build` made is in, its file's links followed, or the one a library is in: its relative
+ * paths start there, so that it can be moved with its files. It is the file the system runs, never the name the program was
+ * started under. On the heap; NULL when it cannot be told. */
+FROGLET_SMALL static char *fletllvm_home_folder(void) {
+    char file[4096] = "";
+#if defined(FLETLLVM_NO_MAIN)
+    snprintf(file, sizeof file, "%s", fletllvm_own_folder());
+    return file[0] == '\0' ? NULL : froglet_grants_folder(file, NULL);
+#else
+#if defined(_WIN32)
+    wchar_t wide[2048];
+    DWORD length = GetModuleFileNameW(NULL, wide, 2048);
+    if (length > 0 && length < 2048)
+        WideCharToMultiByte(CP_UTF8, 0, wide, -1, file, (int)sizeof file, NULL, NULL);
+#elif defined(__APPLE__)
+    uint32_t size = sizeof file;
+    if (_NSGetExecutablePath(file, &size) != 0)
+        file[0] = '\0';
+#elif defined(__linux__)
+    ssize_t length = readlink("/proc/self/exe", file, sizeof file - 1);
+    file[length > 0 ? length : 0] = '\0';
+#endif
+    char *folder = file[0] == '\0' ? NULL : froglet_grants_folder(file, NULL);
+    size_t end = folder == NULL ? 0 : strlen(folder);
+    while (end > 0 && folder[end - 1] != '/' && folder[end - 1] != '\\')
+        end--;
+    /* The separator of a root stays: "/", "C:\". */
+    if (end > 1 && folder[end - 2] != ':')
+        end--;
+    if (folder != NULL)
+        folder[end] = '\0';
+    return folder;
+#endif
+}
+
 /* What this program may reach of the files, the environment and the network, as whoever built it wrote it
  * (Tools/FrogCliSelfHost/src/Cli/RuntimeGrants.flet): fields that end with a zero, each a letter and a text. B: the
- * folder relative paths start from; M: the manifest's name, which a refusal gives; W, R: a folder to read and write, or
+ * folder relative paths start from, or nothing for the program's own (fletllvm_home_folder); M: the manifest's name, which a refusal gives; W, R: a folder to read and write, or
  * to read; E: the environment, every variable of it unless V names some; N: the network, every endpoint of it unless H
  * names some. The program does not start when a folder is a device's. */
 void fletllvm_program_grants(const char *text, int64_t length, FrogletStatus *status) {
@@ -428,11 +468,16 @@ void fletllvm_program_grants(const char *text, int64_t length, FrogletStatus *st
             fletllvm_net_grants.granted = true;
         else if (field[0] == 'H')
             fletllvm_net_grants.endpoints[fletllvm_net_grants.count++] = value;
-        else if (field[0] == 'B')
-            grants.base_directory = value;
         else if (field[0] == 'M')
             grants.manifest_name = value;
-        else if (field[0] == 'E')
+        else if (field[0] == 'B') {
+            grants.base_directory = value[0] != '\0' ? value : fletllvm_home_folder();
+            if (grants.base_directory == NULL) {
+                free(lists);
+                froglet_fail(status, "FLET3005", "The folder this program is in cannot be told, and its files are looked for there.");
+                return;
+            }
+        } else if (field[0] == 'E')
             grants.env_granted = true;
         else if (field[0] == 'V')
             variables[grants.env_pattern_count++] = value;
