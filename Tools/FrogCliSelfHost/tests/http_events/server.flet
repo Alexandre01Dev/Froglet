@@ -1,0 +1,47 @@
+// What HttpEvents.sh asks (requests.py): answers that stay open for events.
+include std.http;
+
+List<HttpEvents> followers = [];
+List<HttpEvents> kept = [];
+
+HttpServer server = HttpServer();
+server.get("/follow", fun(request: HttpRequest, response: HttpResponse) {
+    HttpEvents follower = response.header("X-Frog", "1").events();
+    follower.send("hello");
+    followers.add(follower);
+});
+// Everybody hears it; those who left are let go.
+server.post("/say", fun(request: HttpRequest, response: HttpResponse) {
+    var heard = 0;
+    for (follower in followers) {
+        if (if (request.query.containsKey("event")) follower.send(request.body, str(request.query["event"])) else follower.send(request.body)) { heard += 1; }
+    }
+    followers = followers.filter(fun(follower: HttpEvents): Bool => follower.open);
+    response.text("${heard} ${followers.length}");
+});
+server.post("/close", fun(request: HttpRequest, response: HttpResponse) {
+    for (follower in followers) { follower.send("bye"); follower.close(); follower.close(); }
+    response.text("${followers.filter(fun(follower: HttpEvents): Bool => follower.open).length} ${followers[0].send("late")}");
+    followers.clear();
+});
+// Nobody keeps what it gives.
+server.get("/dropped", fun(request: HttpRequest, response: HttpResponse) { response.events().send("only this"); });
+server.get("/fails", fun(request: HttpRequest, response: HttpResponse) {
+    kept.add(response.events());
+    kept[0].send("before");
+    throw Error("OOPS", "after its head");
+});
+server.get("/after", fun(request: HttpRequest, response: HttpResponse) {
+    HttpEvents follower = response.events();
+    for (one in [fun(): Void { response.status(404); }, fun(): Void { response.header("X-Late", "1"); }, fun(): Void { response.text("late"); }]) {
+        try { one(); } catch (e: Error) { follower.send("${e.code} ${e.message}"); }
+    }
+    follower.send("${response.events().send("the same")}");
+    try { follower.send("x", "two\nlines"); } catch (e: Error) { follower.send("${e.code} ${e.message}"); }
+    try { follower.send("x".repeat(1048577)); } catch (e: Error) { follower.send("${e.code} ${e.message}"); }
+    follower.close();
+});
+server.get("/many", fun(request: HttpRequest, response: HttpResponse) { kept.add(response.events()); });
+server.get("/plain", fun(request: HttpRequest, response: HttpResponse) { response.text("plain"); });
+server.listen(0);
+print(server.url);
