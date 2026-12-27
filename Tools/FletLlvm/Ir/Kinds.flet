@@ -23,7 +23,7 @@
 //
 // Where the code keeps a value follows from the facts (Facts, typed): what a list holds, a record or an enum value by its
 // parts, a function value whose functions are all known, a reference that is an address.
-import Bytecode.Module.{ShimDef, Module, isFloatName, Constant, Function, Capture, ClassDef, ClassConstructor, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef, Parameter};
+import Bytecode.Module.{ShimDef, Module, isFloatName, isShimHandle, Constant, Function, Capture, ClassDef, ClassConstructor, ClassField, ClassMethod, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, EventHandlerDef, ExternDef, Parameter};
 import Ir.Constructors.{Constructors};
 import Ir.StackEffects.{enumVariantArity, opPops, opPushes};
 
@@ -208,13 +208,15 @@ export class Kinds {
     var lists: List<Int> = [];
     /// For an instruction that can take Strings, which of its operands are such or as plain (textUse).
     var texts: List<Int> = [];
-    /// Whether a place is that of the elements of a list of bytes (std.fs.readBytes), or was merged with one.
+    /// Whether a place may hold bytes (std.fs.readBytes or an extern byte array), including through an alias.
     var cellBytes: List<Bool> = [];
     /// The fact of an Int that is never below 0: 2, with the number after the last constant's.
     var natural: Int = 0;
     /// The next index above natural joins distinct positive powers of two.
     /// It is not a constant and must never index the constant table.
     var powerOfTwo: Int = 0;
+    /// An integer proved in 0..255, or 0 when there are no eligible calls.
+    var octet: Int = 0;
     /// Whether the index instruction `ip` takes, or both numbers it divides, are such.
     var naturals: List<Bool> = [];
     /// Whether something looks, by its version, for a change of a list whose elements are in a place: a loop over it, a sort
@@ -381,6 +383,14 @@ export class Kinds {
         this.conditionLocal = -1;
         this.natural = 2 + 64 * (module.constants.length + 1);
         this.powerOfTwo = this.natural + 64;
+        if (module.directMemoryState && module.shims.length == 0) {
+            for (definition in module.externs) {
+                if (this.byteParameter(definition, definition.takes.length) >= 0) {
+                    this.octet = this.powerOfTwo + 64;
+                    break;
+                }
+            }
+        }
         Int size = module.ops.length;
         for (ip in 0..size) {
             this.kinds.add(0);
@@ -1221,9 +1231,15 @@ export class Kinds {
         return n == 1;
     }
 
+    fun isOctet(fact: Int): Bool {
+        return this.octet != 0 && (fact == this.octet || (this.isConstant(fact) &&
+            this.constantInt(fact) >= 0 && this.constantInt(fact) < 256));
+    }
+
     /// `fact` in a local that is assigned more than once: not which Bool or Int it is, which each turn of a loop would change,
     /// but whether the Int can be below 0.
     fun unsettled(fact: Int): Int {
+        if (this.isOctet(fact)) { return this.octet; }
         return if (this.isNatural(fact)) this.natural - 2 + fact % 64 else if (fact % 32 <= 2) fact % 64 else fact;
     }
 
@@ -1265,6 +1281,7 @@ export class Kinds {
                 if (this.isPowerOfTwo(withoutNull(x)) && this.isPowerOfTwo(withoutNull(y))) {
                     return this.powerOfTwo + none;
                 }
+                if (this.isOctet(x) && this.isOctet(y)) { return this.octet; }
                 return this.natural + none;
             }
             if (bx == 13) {
@@ -3089,10 +3106,19 @@ export class Kinds {
             this.pushFact(fact);
             return true;
         }
-        // Everything else takes its operands where they are not followed.
         Int pops = popsOf(op, a, b);
+        var bytes = -1;
+        var byRef = false;
+        if (op == 74 && this.octet != 0 && a >= 0 && a < module.externs.length) {
+            ExternDef definition = module.externs[a];
+            bytes = this.byteParameter(definition, pops);
+            byRef = bytes >= 0 && definition.parameters.substring(bytes, 1) == "&";
+        }
         for (k in 0..pops) {
-            this.escape(this.popFact());
+            Int value = this.popFact();
+            if (pops - k - 1 != bytes || !this.lendBytes(value, byRef)) {
+                this.escape(value);
+            }
         }
         if (op == 59 || op == 77 || op == 79) {
             this.set(ip, 0);
@@ -3108,6 +3134,42 @@ export class Kinds {
         Int fact = if (op == 37) CAUGHT() else if (op == 75 || op == 76 || op == 78) SOME() else ANY();
         this.set(ip, fact);
         this.pushFact(fact);
+        return true;
+    }
+
+    /// One byte array and otherwise only scalars. No second crossing that could
+    /// alias it with another layout, no pointer result and no shim.
+    fun byteParameter(definition: ExternDef, count: Int): Int {
+        String s = definition.parameters;
+        String scalars = "basilhtjmfd";
+        if (isShimHandle(definition.handle) || count < 1 || s.length != count + 2 ||
+                definition.returns.length != 1 || !(scalars + "v").contains(definition.returns)) { return -1; }
+        Int open = s.indexOf("[h");
+        if (open < 0) { return -1; }
+        Int index = if (open > 0 && s.substring(open - 1, 1) == "&") open - 1 else open;
+        if (index >= count || (index == open && s.substring(open + 2, 1) != "m")) { return -1; }
+        for (k in 0..s.length) {
+            if ((k < index || k >= index + 3) && !scalars.contains(s.substring(k, 1))) { return -1; }
+        }
+        return index;
+    }
+
+    /// fletllvm_take_back never rebinds a ref list. The runtime still needs
+    /// the reference object. A non-byte write through any alias defeats packing.
+    fun lendBytes(value: Int, byRef: Bool): Bool {
+        var list = value;
+        if (byRef) {
+            if (value % 64 != 25 || value < 64) { return false; }
+            Int place = this.find(value / 64 - 1);
+            this.cellReferred[place] = true;
+            list = this.readCell(place);
+            if (list == 0) { return true; }
+        }
+        if (list % 32 != 5 || list < 64) { return false; }
+        Int cell = this.find(list / 64 - 1);
+        this.cellBytes[cell] = true;
+        this.watch(cell);
+        this.joinCell(cell, this.octet);
         return true;
     }
 
@@ -3359,7 +3421,11 @@ export class Kinds {
             this.from[top] = -1;
         }
         Int before = this.stack[top];
-        Int after = this.refine(before, type, op == 13);
+        var after = this.refine(before, type, op == 13);
+        if (this.octet != 0 && op == 13 && (after == 2 || after == this.natural) && type >= 0 && type < this.module.constants.length) {
+            String name = this.module.constants[type].text;
+            if (name == "UInt8" || name == "Byte") { after = this.octet; }
+        }
         this.set(ip, after);
         this.stack[top] = after;
         Int wanted = if (type >= 0 && type < this.typeFacts.length) this.typeFact(type) else ANY();
@@ -4491,6 +4557,12 @@ export fun factsFrom(kinds: Kinds): Facts {
             Int list = kinds.lists[ip];
             if (list >= 0 && !kinds.cellBytes[kinds.find(list)]) {
                 facts.flags[ip] = 1;
+            } else if (list >= 0 && (op == 43 || op == 44 || op == 48 || op == 55) &&
+                    kinds.octet != 0 && kinds.cellFact[kinds.find(list)] == kinds.octet) {
+                facts.flags[ip] = 2;
+            } else if (op == 41 && kinds.octet != 0 && module.operands[ip] == 0 && facts.flags[ip] == 1 && kinds.wholes[ip] >= 64) {
+                Int at = kinds.find(kinds.wholes[ip] / 64 - 1);
+                if (kinds.cellBytes[at] && kinds.cellFact[at] == kinds.octet) { facts.flags[ip] = 3; }
             }
             if (kinds.naturals[ip]) {
                 facts.flags[ip] += 16;
