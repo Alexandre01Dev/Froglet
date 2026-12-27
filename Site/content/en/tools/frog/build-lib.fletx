@@ -64,7 +64,7 @@ export fun App(): Node {
             <li>clang runs with <code>-std=c11 -O2 -fvisibility=hidden</code>, and
                 with <code>-fPIC</code> except on Windows.</li>
             <li>macOS: the install name is <code>@rpath/…</code> and local symbols are stripped
-                (<code>-Wl,-x</code>). Linux: a soname, and <code>-s</code>.</li>
+                (<code>-Wl,-x</code>), as is what no exported function reaches (<code>-Wl,-dead_strip</code>). Linux: a soname, and <code>-s</code>.</li>
             <li>Without clang, the command says how to install it and exits with 1.</li>
         </ul>
 
@@ -72,7 +72,7 @@ export fun App(): Node {
         <Code text={"FROG_LIB_OPT=z frog build --lib scoring.flet --shared"}/>
         <p>
             With the variable <code>FROG_LIB_OPT=z</code>, clang compiles for size. The shared library of a module with one
-            function goes from 387 to 86 kilobytes (macOS, Apple M2, 24 December 2026), with the same header and the same
+            function goes from 120 to 103 kilobytes (macOS, Apple M2, 24 December 2026), with the same header and the same
             functions. It may run slower: measure it on your own code.
         </p>
 

@@ -1,2 +1,2 @@
-as texts: 68 bytes for each frog
-as an enum: 20 bytes for each frog
+as texts: 42 bytes for each frog
+as an enum: 10 bytes for each frog

@@ -96,13 +96,9 @@ export fun App(): Node {
             refuse une <code>ref</code> qui pourrait durer plus longtemps que ce qu’elle désigne
             (<Xref page="reference/memory/safety">Sûreté des références</Xref>). Le code que frog produit, et la partie
             écrite en C qui s’occupe de la mémoire, sont testés. Personne n’a prouvé qu’ils sont justes. Dans un
-            programme natif, on connaît deux limites :
+            programme natif, on connaît une limite : une fonction qui s’appelle elle-même sans fin est arrêtée par le
+            système, sans erreur de Froglet.
         </p>
-        <ul>
-            <li>des objets qui se tiennent l’un l’autre à travers <Xref page="reference/types/persistent">une liste ou
-                un dictionnaire persistant</Xref> ne sont jamais rendus ;</li>
-            <li>une fonction qui s’appelle elle-même sans fin est arrêtée par le système, sans erreur de Froglet.</li>
-        </ul>
 
         <h2>Ce qu’on croit sur parole</h2>
         <ul>

@@ -82,11 +82,6 @@ export fun App(): Node {
             donc rester un moment. Un programme peut demander cette recherche à un moment calme,
             avec <Xref page="std/memory"><code>memory.collect()</code></Xref>.
         </p>
-        <p>
-            Il ne les trouve pas encore quand les amis sont dans une <code>PersistentList</code> ou
-            une <code>PersistentMap</code> : un tel groupe reste jusqu’à la fin du programme. Gardez-les dans
-            une <code>List</code>, ou videz l’une des deux avant de les oublier.
-        </p>
 
         <h2>Essayez avec moins de mémoire</h2>
         <p>

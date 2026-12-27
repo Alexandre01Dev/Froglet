@@ -12,10 +12,10 @@ export fun App(): Node {
 
         <h2>Dans nos quatre lignes</h2>
         <p>
-            Pour écrire <code>Kero jumps 40 cm</code>, le programme fait un texte avec le nombre 40. Ce texte ne sert que pour une
-            ligne. Dans le <Xref page="internals/08-native">code natif</Xref>, frog le rend juste après :
+            La fonction <code>jump</code> fait un texte, <code>Kero jumps 40 cm</code>. Il ne sert que pour une ligne, celle qui
+            l’affiche. Dans le <Xref page="internals/08-native">code natif</Xref>, frog le rend juste après :
         </p>
-        <Code text={"  %t9 = call i64 @fletllvm_text_of_int(i64 %p1, ptr %status)\n  %t12 = call i64 @fletllvm_text_append(i64 %t6, i64 %t9, i64 0, ptr %status)\n  call void @fl_drop_text(i64 %t9)"}/>
+        <Code text={"  %t6 = call i64 @flcall_flet_fn_0(ptr %mod, ptr %status, i64 %t5, i64 40)\n  call void @fletllvm_native_std_print_plain(ptr %mod, i32 0, ptr %s0, i32 1, ptr %tmp, ptr %status)\n  call void @fl_drop_text(i64 %t6)"}/>
         <p>
             Les lignes de ce genre, frog les écrit toutes quand il construit le programme. Pendant que le programme tourne, personne
             n’a donc à fouiller la mémoire pour trouver ce qui ne sert plus, sauf dans le cas qui suit.
@@ -38,17 +38,15 @@ export fun App(): Node {
         <h2>Qui regarder</h2>
         <p>
             Tout regarder serait lent. Une boucle ne peut être abandonnée que lorsqu’un nombre baisse sans atteindre zéro. La valeur
-            est alors notée, et la liste des notes est regardée plus tard : quand elle est assez longue, ou quand le programme le
-            demande avec <Xref page="std/memory"><code>memory.collect()</code></Xref>. Beaucoup de valeurs ne sont jamais notées :
+            est alors notée, et la liste des notes est regardée plus tard : quand elle est assez longue, quand le programme tient
+            deux fois plus de mémoire qu’après le dernier passage, ou quand il le demande
+            avec <Xref page="std/memory"><code>memory.collect()</code></Xref>. Beaucoup de valeurs ne sont jamais notées :
         </p>
         <ul>
             <li>un texte ou un nombre, qui ne tient rien ;</li>
             <li>un objet, une liste courte ou un dictionnaire où rien, à ce moment, ne peut faire partie d’une boucle ;</li>
-            <li>
-                une <code>PersistentList</code> ou une <code>PersistentMap</code>. Plusieurs versions se partagent les mêmes
-                morceaux, et les nombres à l’intérieur ne disent donc pas combien les tiennent. Si l’un de vos objets est dans une
-                boucle qui passe par une telle collection, il n’est jamais rendu.
-            </li>
+            <li>un objet qui ne tient que ce qu’il a reçu à sa création : pour faire une boucle, il faut que quelque chose
+                change ensuite.</li>
         </ul>
         <p>
             Si un tour libère peu, le suivant attend une liste plus longue. Le ramasseur garde sa propre mémoire prête depuis le
@@ -68,7 +66,7 @@ export fun App(): Node {
             <thead><tr><th>Fichier</th><th>Ce qu’il fait</th></tr></thead>
             <tbody>
                 <tr><td><code>Tools/FletLlvm/Ir/FullEmitter.flet</code></td><td>écrit <code>fl_keep</code> et <code>fl_drop</code> là où il en faut</td></tr>
-                <tr><td><code>Froglet/Native/froglet-rt.c</code></td><td><code>froglet_holds_cyclic</code> dit qui noter, <code>froglet_scan</code> regarde</td></tr>
+                <tr><td><code>Froglet/Native/froglet-rt.c</code></td><td><code>froglet_holds_cyclic</code> dit qui noter, <code>froglet_collect_some</code> regarde</td></tr>
                 <tr><td><code>Froglet/Native/froglet-rt-mem.h</code></td><td>la mémoire d’un thread, et ses limites</td></tr>
                 <tr><td><code>Froglet/Native/froglet-rt-collections.h</code></td><td>les ensembles, les files, les collections triées et persistantes</td></tr>
             </tbody>
