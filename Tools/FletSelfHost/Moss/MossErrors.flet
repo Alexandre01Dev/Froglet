@@ -32,7 +32,7 @@ export fun recoverMoss(language: LanguageDeclaration, source: SourceText, proble
         }
         if (parser.farthest < 0 || parser.farthest >= tokens.length) { return null; }
         parser.reportFarthest(0);
-        if (!MossFailure(parser, problems).report()) { return null; }
+        if (!MossFailure(parser, problems).reportMossFailure()) { return null; }
     }
     return null;
 }
@@ -188,7 +188,8 @@ class MossFailure {
         }
     }
 
-    fun report(): Bool {
+    // Keep recovery-specific method names out of unrelated dynamic dispatch sets.
+    fun reportMossFailure(): Bool {
         var open = -1;
         var block = "";
         for (name in ["MossStyleBlock", "MossStateBlock", "MossElementBlock", "MossQualifierBlock", "MossPageRuleBlock",
@@ -203,7 +204,7 @@ class MossFailure {
                 else { this.expected("a keyframe selector (`from`, `to` or a percentage)"); }
                 return false;
             }
-            return this.item();
+            return this.failedMossItem();
         }
         if (this.tokens[this.at].name == "EOF" && this.span.length == 0) {
             this.missingBraces();
@@ -232,10 +233,10 @@ class MossFailure {
         if (block == "MossBlock") {
             this.context = if (this.lastFailure("MossKeyframe") > this.lastFailure("MossItem")) "a keyframe" else if (this.tokens[this.previous(open)].text == "breakpoints") "`breakpoints`" else "`tokens`";
         }
-        return this.member(block);
+        return this.failedMossMember(block);
     }
 
-    fun item(): Bool {
+    fun failedMossItem(): Bool {
         this.start = this.lastFailure("MossItem");
         if (this.start < 0) { return false; }
         WorkbenchToken first = this.tokens[this.start];
@@ -269,7 +270,7 @@ class MossFailure {
         return false;
     }
 
-    fun member(block: String): Bool {
+    fun failedMossMember(block: String): Bool {
         WorkbenchToken first = this.tokens[this.start];
         Int second = this.next(this.start);
         WorkbenchToken following = this.tokens[second];
