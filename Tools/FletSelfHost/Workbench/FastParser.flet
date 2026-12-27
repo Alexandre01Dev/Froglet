@@ -83,14 +83,17 @@ export class FastParser {
     /// Cells below this are used by what is remembered.
     var kept: Int = 0;
 
-    init(grammar: CompiledGrammar, tokens: FastTokens) {
+    init(grammar: CompiledGrammar, tokens: FastTokens, storage: List<Int>? = null, frames: List<Int>? = null) {
         this.grammar = grammar;
         this.kinds = tokens.kinds;
         this.count = tokens.count();
-        // The compiler omits token leaves and transparent rules. Denser trees grow on demand.
-        Int initial = if (grammar.nodesOnly) this.count + this.count / 2 else this.count * 6;
-        this.cells.resize(initial + 256, 0);
-        this.stack.resize(4096, 0);
+        // Only cells below top and frames below sp are live. Memo entries and
+        // the parser state are always new, even when reusing the numeric arrays.
+        if (storage != null) { this.cells = storage; }
+        if (frames != null) { this.stack = frames; }
+        Int size = (if (grammar.nodesOnly) this.count + this.count / 2 else this.count * 6) + 256;
+        if (this.cells.length < size) { this.cells.resize(size, 0); }
+        if (this.stack.length < 4096) { this.stack.resize(4096, 0); }
         this.memory.resize(4, 0);
         this.safe = 4 * min(grammar.maximumDepth, grammar.maximumFrames / grammar.mostFrames);
     }

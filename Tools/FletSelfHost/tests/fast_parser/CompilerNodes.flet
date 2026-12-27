@@ -67,9 +67,14 @@ export fun sameFlags(left: SyntaxNode, right: SyntaxNode): Bool {
 
 fun compare(syntax: FrogletSyntax, path: String, text: String): Bool {
     SourceText source = SourceText.from(text, path);
-    var tree = parseFast(syntax.vocabulary.grammar, source);
-    if (tree == null) { throw Error("Parity", "grammar refused " + path); }
-    CompilationUnitSyntax? made = syntax.build(tree);
+    CompilationUnitSyntax? made = null;
+    if (syntax.vocabulary.grammar.nodesOnly && path.toLower().endsWith(".flet")) {
+        made = syntax.read(source);
+    } else {
+        var tree = parseFast(syntax.vocabulary.grammar, source);
+        if (tree == null) { throw Error("Parity", "grammar refused " + path); }
+        made = syntax.build(tree);
+    }
     if (made == null) { return false; }
     var reference = SyntaxTree.parse(source);
     if (reference.diagnostics.length != 0) { throw Error("Parity", "parser refused " + path); }
@@ -162,6 +167,16 @@ export fun checkCompilerNodes(grammar: CompiledGrammar, folder: String) {
     // Both cold and learned shapes must preserve every compiler action. A compact
     // tree cannot be reused for highlighting, lowering or source maps.
     var sample = SourceText.from("print(2 * 3 + 4)\n".repeat(64), "compact.flet");
+    CompilationUnitSyntax? saved = shipped.read(sample);
+    if (saved == null) { throw Error("Parity", "missing compact tree"); }
+    String savedDump = dumpTree(saved, []);
+    for (bad in ["print(1)\n\"unfinished", "print(2)\nvar n = )", "print(9223372036854775808)"]) {
+        if (shipped.read(SourceText.from(bad, "bad.flet")) != null ||
+            !compare(shipped, "empty.flet", "") || !compare(shipped, "retry.flet", "// note\nprint(42)")) {
+            throw Error("Parity", "failed to recover after " + bad);
+        }
+    }
+    if (dumpTree(saved, []) != savedDump) { throw Error("Parity", "a later read changed a saved tree"); }
     for (pass in 0..2) {
         FlatTree? full = parseFast(grammar, sample);
         FlatTree? compact = parseFast(shipped.vocabulary.grammar, sample);
