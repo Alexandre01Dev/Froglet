@@ -252,11 +252,14 @@ export class FletModulePolicy {
 
     /// Each renamed keyword put back in its core spelling, and FLET1759 on each keyword that is off where it stands.
     fun checkWords(source: SourceText, errors: DiagnosticBag, edits: List<PolicyEdit>, tokens: List<SyntaxToken>, first: Int) {
+        // applyScopes has already resolved imports and recorded restricted blocks.
+        List<FletSyntaxSetting> denied = this.denials(source.filePath);
+        Bool restricted = this.blocks.containsKey(source.filePath);
+        if (this.modularity.keywords.length == 0 && denied.length == 0 && !restricted) { return; }
         Map<Int, Int> removed = {};
         for (edit in edits) {
             if (edit.text.length == 0) { removed[edit.span.start] = edit.span.end(); }
         }
-        List<FletSyntaxSetting> denied = this.denials(source.filePath);
         var i = first;
         while (i < tokens.length) {
             SyntaxToken token = tokens[i];
@@ -281,6 +284,7 @@ export class FletModulePolicy {
                 errors.report(FletSyntaxPolicy.deniedKeywordCode, "'${word}' is disabled by ${(deny as FletSyntaxSetting).origin()}.", source, token.span());
                 continue;
             }
+            if (!restricted) { continue; }
             for (name in this.disabledAt(source.filePath, token.position)) {
                 if (name == word || name == token.text || (name == "async" && word == "await")) {
                     errors.report(FletSyntaxPolicy.deniedKeywordCode, "'${word}' is disabled in this block.", source, token.span());
