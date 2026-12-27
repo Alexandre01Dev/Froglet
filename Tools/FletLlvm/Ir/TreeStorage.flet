@@ -1,0 +1,85 @@
+// Inline the last four levels of recursive calls. Emit the same postorder
+// writes as the general constructor, with a different identity for each
+// child. The cursor is dynamic, including within a larger tree.
+fun inlineTreeRows(out: List<String>, cursor: Int, depth: Int): Int {
+    Int left = 0;
+    Int right = 0;
+    if (depth > 0) {
+        left = inlineTreeRows(out, cursor, depth - 1);
+        right = inlineTreeRows(out, left, depth - 1);
+        cursor = right;
+    }
+    Int id = cursor + 1;
+    out.add("  %row${id} = add nuw nsw i32 %cursor, ${id}");
+    out.add("  %slot${id} = getelementptr inbounds i64, ptr %rows, i32 %row${id}");
+    String pair = "0";
+    if (depth > 0) {
+        out.add("  %lo${id} = zext i32 %row${left} to i64");
+        out.add("  %hi${id} = zext i32 %row${right} to i64");
+        out.add("  %upper${id} = shl nuw i64 %hi${id}, 32");
+        out.add("  %pair${id} = or i64 %upper${id}, %lo${id}");
+        pair = "%pair${id}";
+    }
+    out.add("  store i64 ${pair}, ptr %slot${id}, align 8");
+    return id;
+}
+
+// The private arena has one eight-byte row per node. A zero link denotes
+// null. Append in postorder: the cursor returned by a child is also its
+// identity, so no mutable global or separate allocation cursor is needed.
+export fun emitTreeStorage(out: List<String>) {
+    out.add("declare ptr @froglet_mem_alloc(i64)");
+    out.add("declare void @froglet_mem_free(ptr)");
+    out.add("define internal fastcc i32 @fl_tree_make(ptr nocapture %rows, i32 %cursor, i32 %depth) noinline nounwind {");
+    out.add("entry:");
+    out.add("  %small = icmp eq i32 %depth, 4");
+    out.add("  br i1 %small, label %inline, label %normal");
+    out.add("inline:");
+    Int last = inlineTreeRows(out, 0, 4);
+    out.add("  ret i32 %row${last}");
+    out.add("normal:");
+    out.add("  %leaf = icmp eq i32 %depth, 0");
+    out.add("  br i1 %leaf, label %append, label %children");
+    out.add("children:");
+    out.add("  %next = sub nuw nsw i32 %depth, 1");
+    out.add("  %left = call fastcc i32 @fl_tree_make(ptr %rows, i32 %cursor, i32 %next)");
+    out.add("  %right = call fastcc i32 @fl_tree_make(ptr %rows, i32 %left, i32 %next)");
+    out.add("  %lo = zext i32 %left to i64");
+    out.add("  %hi = zext i32 %right to i64");
+    out.add("  %shift = shl nuw i64 %hi, 32");
+    out.add("  %pair = or i64 %lo, %shift");
+    out.add("  br label %append");
+    out.add("append:");
+    out.add("  %last = phi i32 [ %cursor, %normal ], [ %right, %children ]");
+    out.add("  %links = phi i64 [ 0, %normal ], [ %pair, %children ]");
+    out.add("  %id = add nuw nsw i32 %last, 1");
+    out.add("  %slot = getelementptr inbounds i64, ptr %rows, i32 %id");
+    out.add("  store i64 %links, ptr %slot, align 8");
+    out.add("  ret i32 %id");
+    out.add("}");
+}
+
+// Each admitted constructor stores either two nulls or two non-null
+// children. The reader needs no depth or capacity. At depth <= 22 there
+// are fewer than 2^24 contributions, each between zero and 2^31 - 1.
+// Thus every partial sum, in the original evaluation order, fits in Int.
+export fun emitTreeReader(out: List<String>, reader: String, weight: Int, empty: Int) {
+    out.add("define internal fastcc i64 @${reader}(ptr nocapture readonly %rows, i32 %id) noinline nounwind {");
+    out.add("entry:");
+    out.add("  %slot = getelementptr inbounds i64, ptr %rows, i32 %id");
+    out.add("  %links = load i64, ptr %slot, align 8");
+    out.add("  %leaf = icmp eq i64 %links, 0");
+    out.add("  br i1 %leaf, label %base, label %children");
+    out.add("base:");
+    out.add("  ret i64 ${weight + empty + empty}");
+    out.add("children:");
+    out.add("  %left = trunc i64 %links to i32");
+    out.add("  %a = call fastcc i64 @${reader}(ptr %rows, i32 %left)");
+    out.add("  %partial = add nuw nsw i64 ${weight}, %a");
+    out.add("  %hi = lshr i64 %links, 32");
+    out.add("  %right = trunc i64 %hi to i32");
+    out.add("  %b = call fastcc i64 @${reader}(ptr %rows, i32 %right)");
+    out.add("  %sum = add nuw nsw i64 %partial, %b");
+    out.add("  ret i64 %sum");
+    out.add("}");
+}

@@ -26,8 +26,11 @@ import Ir.Handlers.{keepCaught};
 import Ir.PairedProducts.{pairedCoefficient, productAxes, emitProducts};
 import Ir.IntegerExtrema.{emitIntegerExtreme};
 import Ir.Utf8Bytes.{emitUtf8Bytes};
-import Ir.LocalGraphs.{LocalGraph, GraphWord, localGraph, graphProblem};
-import Ir.GraphRegions.{GraphRegion, graphRegion};
+import Ir.LocalGraphs.{LocalGraph, GraphWord, localGraph, conditionalGraph, loopGraph, graphProblem, cycleSites, omittedExterns, libraryGraph, privatePrefix};
+import Ir.GraphRegions.{GraphRegion, graphRegion, graphLoopShape};
+import Ir.LoopShapes.{LoopShape, countdownShape};
+import Ir.TreeRegions.{TreeRegion, treeRegion, RetainedTree, retainedTree};
+import Ir.TreeStorage.{emitTreeStorage, emitTreeReader};
 
 class StringPool {
     var literals: List<String> = [];
@@ -791,6 +794,40 @@ fun operandTable(op: Int, second: Bool): String {
     };
 }
 
+// A worker sees just its share of a module. Only the coordinator can
+// establish these conditions and inspect a callee in a different unit.
+// 1: complete analysis. 2: whole, straight-line local graphs only. A real
+// foreign call can change process state, even with no pointer arguments.
+// In particular never move the first world lookup across such a call.
+fun graphWorld(m: Module, facts: Facts, ends: List<Int>): Int {
+    if (!m.givenKnown || !m.directMemoryState || m.graphMode == "reference" || meetsOthers(m) ||
+            m.ops.contains(50)) { return -1; }
+    for (name in m.nativeNames) {
+        if (name.startsWith("nativememory.")) { return -1; }
+    }
+    if (m.externs.length == 0) { return 1; }
+    if (m.events.length != 0) { return -1; }
+    for (foreign in m.externs) {
+        if (isShimHandle(foreign.handle)) { return -1; }
+    }
+    var omitted = omittedExterns(m, facts, ends);
+    String integers = "basilhtjm";
+    Int scope = 1;
+    for (ip in 0..m.ops.length) {
+        if (m.ops[ip] != 74 || omitted.contains(ip)) { continue; }
+        Int id = m.operands[ip];
+        if (id < 0 || id >= m.externs.length) { return -1; }
+        ExternDef x = m.externs[id];
+        if (x.symbol.startsWith("froglet_") || x.symbol.startsWith("fletllvm_") ||
+                x.returns.length != 1 || (x.returns != "v" && !integers.contains(x.returns))) { return -1; }
+        for (p in 0..x.parameters.length) {
+            if (!integers.contains(x.parameters.substring(p, 1))) { return -1; }
+        }
+        scope = 2;
+    }
+    return scope;
+}
+
 class FullWriter {
     var module: Module;
     var pool: StringPool;
@@ -812,6 +849,8 @@ class FullWriter {
     var called: Map<Int, Bool> = {};
     var calledDirect: Map<Int, Bool> = {};
     var readsMemoryState: Bool = false;
+    var treeReaders: Set<String>;
+    var heldTree: RetainedTree? = null;
     var hasByteList: Bool = false;
     var hasUtf8Encoder: Bool = false;
     // Only the whole module can rule out a memory observer in another function.
@@ -828,7 +867,16 @@ class FullWriter {
     var hasCheckedPrefix: Bool = false;
     var limitedBody: Bool = false;
     var projected: Bool = false;
+    var libraryGraphs: Bool = false;
+    var libraryEntry: Int = 0;
+    var readsLibraryState: Bool = false;
+    var readsGraphWorld: Bool = false;
+    var libraryOwners: Int = 0;
     var projectsReads: Bool = false;
+    // A partially projected branch can select the ordinary body on every
+    // call. Test its input first and do not mark that body cold.
+    var ordinaryTest: String = "";
+    var ordinaryBody: Bool = false;
     var graphPolicy: Int = 0;
     var closedGraphs: Set<Int>;
     var graphFactories: Set<Int>;
@@ -979,6 +1027,7 @@ class FullWriter {
     init(module: Module, pool: StringPool) {
         this.module = module;
         this.pool = pool;
+        this.treeReaders = Set<String>();
         this.function = -1;
         this.ownEquals = declaresEquals(this.module);
     }
@@ -2565,15 +2614,25 @@ class FullWriter {
 
     fun emitBody(fnName: String, funcId: Int, start: Int, end: Int, localCount: Int, paramCount: Int, capturedLocals: List<Int>) {
         this.limitedBody = false;
+        this.ordinaryBody = false;
         this.plainLoop = false;
         this.bodyWithCounts(fnName, funcId, start, end, localCount, paramCount, capturedLocals);
+        // A partial proof is a dispatch, not a reason to disable independent
+        // optimizations in the other arm. Any such optimization emits its own
+        // guarded fallback, including for a quota on the projected arm.
+        String baseName = fnName;
+        if (this.ordinaryTest != "") {
+            this.ordinaryBody = true;
+            baseName = ".ordinary." + fnName;
+            this.bodyWithCounts(baseName, funcId, start, end, localCount, paramCount, capturedLocals);
+        }
         if (this.reuseBase >= 0) {
             this.plainLoop = true;
-            this.bodyWithCounts(".plain." + fnName, funcId, start, end, localCount, paramCount, capturedLocals);
+            this.bodyWithCounts(".plain." + baseName, funcId, start, end, localCount, paramCount, capturedLocals);
         }
         if (this.projected) {
             this.limitedBody = true;
-            this.bodyWithCounts(".limited." + fnName, funcId, start, end, localCount, paramCount, capturedLocals);
+            this.bodyWithCounts(".limited." + baseName, funcId, start, end, localCount, paramCount, capturedLocals);
         }
     }
 
@@ -2591,10 +2650,12 @@ class FullWriter {
 
     fun writeBody(fnName: String, funcId: Int, start: Int, end: Int, localCount: Int, paramCount: Int, capturedLocals: List<Int>) {
         this.bodyEnd = end;
+        this.heldTree = null;
         this.reuseBase = -1;
         this.reuseSpan = -1;
         this.projected = false;
         this.projectsReads = false;
+        this.ordinaryTest = "";
         Facts? facts = this.facts;
         if (funcId >= 0 && facts != null && !(facts as Facts).reached[funcId]) {
             // Nothing calls it: the module's table has fletllvm_unreached_fn in its place (emitModuleInit).
@@ -2700,7 +2761,15 @@ class FullWriter {
                 this.newCell(k);
             }
         }
-        if (runsFor || paramCount != 1 || cells.length != 1 || this.paramKind[0] != 2 ||
+        if (this.libraryGraphs) {
+            // This entry belongs only to the C bridge. Nothing in the
+            // program's function table may dispatch to it.
+            if (!this.emitPrivateGraph(flow, start, end)) {
+                this.out = unit;
+                return;
+            }
+            this.module.libraryEntries.add(this.libraryEntry);
+        } else if (runsFor || paramCount != 1 || cells.length != 1 || this.paramKind[0] != 2 ||
             this.resultFact != 2 || !this.borrowedParam[0] || this.resultFloat || !this.emitRecurrence(start, end, unit)) {
             this.emitCode(flow, start, end);
         }
@@ -2711,14 +2780,14 @@ class FullWriter {
 
         this.out = unit;
         if (direct) {
-            if (!typed && !this.limitedBody) {
+            if (!typed && !this.limitedBody && !this.ordinaryBody) {
                 this.emitCommonEntry(fnName, paramCount);
             }
             // A body of thousands of lines stays one function: for a constant argument that picks one way of a long `match`,
             // clang writes all of it at every call before it takes the rest away.
             String apart = if (code.length + this.cold.length > 4000) "noinline " else "";
             if (this.limitedBody) { apart = "cold noinline "; }
-            this.out.add("define ${if (this.plainLoop || this.limitedBody || this.staysInFile(funcId)) "internal " else ""}${resultType(this.resultWords())} @${directSymbolOf(fnName)}(ptr %mod, ${if (runsFor) "ptr %env, " else ""}${statusParameter()}${this.parameterNames(shape, paramCount)}) ${this.quiet()}${apart}{");
+            this.out.add("define ${if (this.plainLoop || this.limitedBody || this.ordinaryBody || this.staysInFile(funcId)) "internal " else ""}${resultType(this.resultWords())} @${directSymbolOf(fnName)}(ptr %mod, ${if (runsFor) "ptr %env, " else ""}${statusParameter()}${this.parameterNames(shape, paramCount)}) ${this.quiet()}${apart}{");
         } else {
             this.out.add("define void @${fnName}(ptr %mod, ptr %env, ptr %args, i32 %argc, ptr %ret, ${statusParameter()}) ${this.quiet()}{");
         }
@@ -2735,22 +2804,40 @@ class FullWriter {
             this.line("br i1 ${worth}, label %remember, label %ordinary");
             this.label("ordinary");
             String value = this.op("call i64 @${directSymbolOf(".plain." + fnName)}(ptr %mod, ptr %status${this.parameterNames(shape, paramCount)})");
-            this.line("ret i64 ${value}");
+            this.line("ret i64 ${value}, !either !2");
             this.label("remember");
         }
         if (this.projected) {
             // A quota or an injected failure makes allocation observable.
             // Choose the ordinary body before taking ownership of any argument.
-            this.readsMemoryState = true;
-            this.unlikely(this.needsAllocations(), "limited", "unlimited");
+            if (this.ordinaryTest != "") {
+                String ordinary = this.op(this.ordinaryTest);
+                this.line("br i1 ${ordinary}, label %limited, label %graph.check");
+                this.label("graph.check");
+            }
+            if (this.libraryGraphs && facts == null) {
+                // A library entry has a tagged, dynamically supplied argument.
+                // A failed tag test must run the complete original function.
+                this.unlikely(this.op("icmp ne i64 %p0.1, 2"), "limited", "graph.domain");
+                this.label("graph.domain");
+                this.line("%graph.storage = call i32 @fletllvm_lib_graph_storage(ptr %mod, i32 ${this.module.operands[start]}, i32 ${this.libraryOwners})");
+                this.unlikely(this.op("icmp slt i32 %graph.storage, 0"), "limited", "unlimited");
+            } else {
+                this.readsMemoryState = true;
+                this.unlikely(this.needsAllocations(), "limited", "unlimited");
+            }
             this.label("limited");
             String type = resultType(this.resultWords());
-            String call = "call ${type} @${directSymbolOf(".limited." + fnName)}(ptr %mod, ${if (runsFor) "ptr %env, " else ""}ptr %status${this.parameterNames(shape, paramCount)})";
+            String fallback = if (this.libraryGraphs) "flet_fn_${this.libraryEntry}" else
+                (if (this.ordinaryTest != "") ".ordinary." else ".limited.") + fnName;
+            String call = "call ${type} @${directSymbolOf(fallback)}(ptr %mod, ${if (runsFor) "ptr %env, " else ""}ptr %status${this.parameterNames(shape, paramCount)})";
+            // The delegated body owns the status. Its failures must still
+            // reach the caller if the object writer inlines this wrapper.
             if (type == "void") {
                 this.line(call);
-                this.line("ret void");
+                this.line("ret void, !either !2");
             } else {
-                this.line("ret ${type} ${this.op(call)}");
+                this.line("ret ${type} ${this.op(call)}, !either !2");
             }
             this.label("unlimited");
         }
@@ -2969,10 +3056,15 @@ class FullWriter {
         VEntry given = this.takenParameter(p);
         if (this.homes[p] >= 2) {
             VEntry e = this.shaped(given, 47);
-            this.ownCount(e);
             if (this.homes[p] == 3 && !this.homeStays[p]) {
+                // A failed cell allocation has no place to release the
+                // argument from. Leave a borrowed argument with its caller
+                // and expose any newly boxed value to the failure path.
+                this.push(e);
                 this.newCell(p);
+                this.forget(1);
             }
+            this.ownCount(e);
             String place = this.homeAt(p);
             this.toMemory(e, place, this.at(place, 8), memoryNote(9));
             return;
@@ -3156,6 +3248,13 @@ class FullWriter {
 
     /// Returns the words of the result: nothing, the only one, or the first two, the others where the caller wants them.
     fun giveBackCount(types: List<String>, words: List<String>, said: String) {
+        // All ordinary and failed returns of a retained-tree caller meet
+        // here. The runtime accepts null before acquisition, on fallback
+        // and after the reader has already released the rows.
+        if (this.heldTree != null) {
+            String rows = this.op("load ptr, ptr %tree.rows");
+            this.line("call void @froglet_mem_free(ptr ${rows})");
+        }
         if (types.length == 0) {
             this.line("ret void" + said);
             return;
@@ -3301,18 +3400,11 @@ class FullWriter {
 
     // This requires a whole program. Check allocation observers once per
     // writer, including handlers outside the function under consideration.
-    fun allowsGraphs(): Bool {
+    fun allowsGraphs(local: Bool = false): Bool {
         Module m = this.module;
-        if (this.graphPolicy < 0 || this.refs != null || !m.directMemoryState || this.limitedBody ||
+        if (!(this.graphPolicy == 1 || (local && this.graphPolicy == 2)) ||
+                !m.directMemoryState || this.limitedBody ||
                 this.function < 0 || this.facts == null || this.checks() || m.graphMode == "reference") { return false; }
-        if (this.graphPolicy == 0) {
-            this.graphPolicy = -1;
-            if (meetsOthers(m) || m.externs.length != 0 || m.ops.contains(50)) { return false; }
-            for (name in m.nativeNames) {
-                if (name.startsWith("nativememory.")) { return false; }
-            }
-            this.graphPolicy = 1;
-        }
         for (home in this.homes) { if (home != 0) { return false; } }
         return true;
     }
@@ -3344,7 +3436,7 @@ class FullWriter {
         }
         if (owner < 0) { return null; }
         LocalGraph? graph = localGraph(m, facts, this.function, start, end, this.refSites, null, calls, owner);
-        if (graph != null && m.graphMode == "static") {
+        if (graph != null && (m.graphMode == "static" || m.inspectCycles)) {
             for (ip in calls) {
                 this.graphFactories.add(m.operands[ip]);
                 this.graphReads.add(ip);
@@ -3356,25 +3448,201 @@ class FullWriter {
     fun emitLocalGraph(start: Int, end: Int): Bool {
         Module m = this.module;
         if (start >= end || end - start > 256 || m.classes.length == 0 || this.resultFact != 2 ||
-                this.resultFloat || !this.allowsGraphs()) { return false; }
+                this.resultFloat || !this.allowsGraphs(true)) { return false; }
         LocalGraph? graph = null;
         if (m.ops[start] == 36 && this.refSites.length > 0) {
             graph = localGraph(m, this.facts as Facts, this.function, start, end, this.refSites);
+            if (graph == null && this.graphPolicy == 1) {
+                for (ip in start..end) {
+                    if (m.ops[ip] == 49) {
+                        if (this.emitLoopGraph(start, end, graphLoopShape(m, this.function, start, end, ip - 7))) { return true; }
+                        break;
+                    }
+                    if (m.ops[ip] == 32) {
+                        if (this.emitLoopGraph(start, end, countdownShape(m, start, end, ip - 3))) { return true; }
+                        if (!this.ordinaryBody && this.emitConditionalGraph(start, end)) { return true; }
+                        break;
+                    }
+                }
+            }
         }
-        if (graph == null) { graph = this.composedGraph(start, end, this.facts as Facts); }
+        if (graph == null && this.graphPolicy == 1) { graph = this.composedGraph(start, end, this.facts as Facts); }
         if (graph == null) { return false; }
-        if (m.graphMode == "static") { this.closedGraphs.add(this.function); }
+        if (m.graphMode == "static" || m.inspectCycles) { this.closedGraphs.add(this.function); }
         // The ordinary body still runs under a quota or failure injection.
         this.projected = true;
         this.filledNow = 0;
-        var words = graph.words;
-        for (word in words) {
-            if (word.ip >= 0) {
-                this.current = word.ip;
-                word.bits = this.integers(m.ops[word.ip], words[word.left].bits, words[word.right].bits);
+        this.emitGraphWords(graph);
+        return true;
+    }
+
+    fun emitGraphWords(graph: LocalGraph) {
+        this.emitGraphSegment(graph.words, 0, graph.words.length);
+        this.line("ret i64 ${graph.words[graph.result].bits}");
+    }
+
+    // Keep the original allocation sequence whenever the host can observe
+    // admission or failure. Each successful create pushes a single owner;
+    // failure() releases just that prefix, including on arithmetic overflow.
+    // No edge is installed in memory. All aliases live in the proof's
+    // field tables, so the final release cannot leave a cycle candidate.
+    fun emitPrivateCells(graph: LocalGraph, start: Int, tagged: Bool) {
+        this.filledNow = 0;
+        Int owner = this.module.operands[start];
+        for (i in 0..graph.nodes.length) {
+            this.current = start + 2 * i;
+            if (!this.create(this.current, 36, owner, 0, 9)) {
+                throw Error("FLET2005", "FletLlvm: missing private object layout.");
             }
         }
+        this.emitGraphSegment(graph.words, 0, graph.words.length);
+        this.releaseHeld(0);
+        this.forget(graph.nodes.length);
+        String bits = graph.words[graph.result].bits;
+        if (tagged) { this.returnWords(bits, "2", ""); }
+        else { this.line("ret i64 ${bits}"); }
+    }
+
+    fun emitPrivateGraph(flow: RegionFlow, start: Int, end: Int): Bool {
+        Module m = this.module;
+        if (this.function < 0 || start >= end || end - start > 256 || m.ops[start] != 36 ||
+                this.refSites.length == 0 || this.resultFloat || this.vs.length != 0 ||
+                newInstance(m, m.operands[start]) == "") { return false; }
+        for (home in this.homes) { if (home != 0) { return false; } }
+        Facts? facts = this.facts;
+        if (facts != null) {
+            if (!this.limitedBody || this.graphPolicy <= 0 || !m.graphWorldAdapter || this.resultFact != 2 || this.checks()) { return false; }
+            LocalGraph? graph = localGraph(m, facts as Facts, this.function, start, end, this.refSites);
+            if (graph == null || !privatePrefix(m, facts, graph, start, end) || !graph.privateRing()) { return false; }
+            this.readsGraphWorld = true;
+            m.needsGraphWorld = true;
+            String immediate = this.op("call i32 @fletllvm_graph_immediate(i32 ${if (this.graphPolicy == 1) 1 else 0})");
+            this.line("br i1 ${this.op("icmp ne i32 ${immediate}, 0")}, label %graph.cells, label %graph.original");
+            this.label("graph.cells");
+            this.emitPrivateCells(graph, start, false);
+            this.label("graph.original");
+            // Continue with the unchanged allocation and release sequence.
+            return false;
+        }
+        if (!this.libraryGraphs || this.limitedBody || this.resultFact != 47 ||
+                this.borrowedParam.length == 0 || !this.borrowedParam[0]) { return false; }
+        LocalGraph? graph = libraryGraph(m, this.function, start, end, this.refSites, flow.depthAt);
+        if (graph == null || !privatePrefix(m, null, graph, start, end)) { return false; }
+        this.projected = true;
+        this.readsLibraryState = true;
+        this.libraryOwners = graph.nodes.length;
+        this.filledNow = 0;
+        this.unlikely(this.op("icmp ne i32 %graph.storage, 0"), "graph.cells", "graph.values");
+        this.label("graph.cells");
+        this.emitPrivateCells(graph, start, true);
+        this.label("graph.values");
+        this.emitGraphSegment(graph.words, 0, graph.words.length);
+        this.returnWords(graph.words[graph.result].bits, "2", "");
+        return true;
+    }
+
+    fun emitGraphSegment(words: List<GraphWord>, first: Int, last: Int) {
+        Module m = this.module;
+        for (i in first..last) {
+            var word = words[i];
+            if (word.ip >= 0) {
+                this.current = word.ip;
+                // instantiate imports literals and arguments only. An arithmetic
+                // word still has the original operands and instruction here.
+                Int op = m.ops[word.ip];
+                String x = words[word.left].bits;
+                String y = words[word.right].bits;
+                word.bits = if (this.fitsInteger(op)) this.naturalArithmetic(op, x, y) else this.integers(op, x, y);
+            }
+        }
+    }
+
+    // At every header the reachable graph has the same named roots and
+    // ordered links. Move only the integers, simultaneously, via SSA phis.
+    fun emitLoopGraph(start: Int, end: Int, plan: LoopShape?): Bool {
+        if (plan == null) { return false; }
+        var shape = plan as LoopShape;
+        LocalGraph? graph = loopGraph(this.module, this.facts as Facts, this.function, start, end, this.refSites, shape);
+        if (graph == null) { return false; }
+        if (this.module.graphMode == "static" || this.module.inspectCycles) { this.closedGraphs.add(this.function); }
+        this.projected = true;
+        this.filledNow = 0;
+        var words = graph.words;
+        this.emitGraphSegment(words, 0, shape.before);
+        // Checked operations in the prefix and body can split basic blocks.
+        String from = this.block;
+        this.line("br label %shape.test");
+        this.label("shape.test");
+        this.line("%shape.index = phi i64 [ 0, %${from} ], [ %shape.step, %shape.latch ]");
+        for (i in 0..shape.initial.length) {
+            String initial = words[shape.initial[i]].bits;
+            this.line("%shape.value.${i} = phi i64 [ ${initial}, %${from} ], [ %shape.next.${i}, %shape.latch ]");
+        }
+        String more = this.op("icmp slt i64 %shape.index, ${words[shape.limit].bits}");
+        this.line("br i1 ${more}, label %shape.body, label %shape.exit");
+        this.label("shape.body");
+        this.emitGraphSegment(words, shape.body, shape.suffix);
+        this.line("br label %shape.latch");
+        this.label("shape.latch");
+        for (i in 0..shape.next.length) {
+            this.line("%shape.next.${i} = add i64 ${words[shape.next[i]].bits}, 0");
+        }
+        this.line("%shape.step = add nuw nsw i64 %shape.index, 1");
+        this.line("br label %shape.test");
+        this.label("shape.exit");
+        this.emitGraphSegment(words, shape.suffix, words.length);
         this.line("ret i64 ${words[graph.result].bits}");
+        return true;
+    }
+
+    // The test itself only reads scalar inputs and constants. Route a
+    // publishing or otherwise unproved path to the original body. Keep
+    // checked operations (even overwritten values) on their own path.
+    fun emitConditionalGraph(start: Int, end: Int): Bool {
+        Facts facts = this.facts as Facts;
+        LocalGraph? yes = conditionalGraph(this.module, facts, this.function, start, end, this.refSites, true);
+        LocalGraph? no = conditionalGraph(this.module, facts, this.function, start, end, this.refSites, false);
+        if (yes == null && no == null) { return false; }
+        if (yes == null || no == null) {
+            if (this.module.graphMode == "static") { return false; }
+            // A while header can look like an if whose only proven path
+            // skips the loop. Leave the entire loop to the regular emitter.
+            for (ip in start..end) {
+                Int op = this.module.ops[ip];
+                if ((op == 31 || op == 32) && this.module.operands[ip] <= ip) { return false; }
+            }
+        }
+        LocalGraph test = if (yes != null) yes as LocalGraph else no as LocalGraph;
+        if (no != null && (no.comparison != test.comparison || no.testLeft != test.testLeft ||
+                no.testRight != test.testRight)) { return false; }
+        if (yes != null && no != null && (this.module.graphMode == "static" || this.module.inspectCycles)) {
+            this.closedGraphs.add(this.function);
+        }
+        String predicate = match (test.comparison) {
+            24 => "eq", 25 => "ne", 26 => "slt", 27 => "sle", 28 => "sgt", _ => "sge"
+        };
+        this.projected = true;
+        this.filledNow = 0;
+        String a = if (yes == null) "limited" else "graph.yes";
+        String b = if (no == null) "limited" else "graph.no";
+        if (yes == null || no == null) {
+            String inverse = match (test.comparison) {
+                24 => "ne", 25 => "eq", 26 => "sge", 27 => "sgt", 28 => "sle", _ => "slt"
+            };
+            this.ordinaryTest = "icmp ${if (yes == null) predicate else inverse} i64 ${test.testLeft}, ${test.testRight}";
+            this.line("br label %${if (yes == null) b else a}");
+        } else {
+            String take = this.op("icmp ${predicate} i64 ${test.testLeft}, ${test.testRight}");
+            this.line("br i1 ${take}, label %${a}, label %${b}");
+        }
+        if (yes != null) {
+            this.label(a);
+            this.emitGraphWords(yes);
+        }
+        if (no != null) {
+            this.label(b);
+            this.emitGraphWords(no);
+        }
         return true;
     }
 
@@ -3402,7 +3670,7 @@ class FullWriter {
         var sites = virtualReferences(m, first, last, analyseFlow(m, first, last), blockLeaders(m, first, last));
         LocalGraph? graph = localGraph(m, facts, id, first, last, sites, args);
         if (graph == null || !graph.follow(m, facts, m.operands[first], ip, end, this.base, this.leaders)) { return ip; }
-        if (m.graphMode == "static") {
+        if (m.graphMode == "static" || m.inspectCycles) {
             this.graphFactories.add(id);
             this.graphReads.add(ip);
         }
@@ -3439,10 +3707,7 @@ class FullWriter {
     fun regionArithmetic(op: Int, x: String, y: String): String {
         // GraphRegion admits division only by a positive literal.
         if (op >= 20) { return this.integers(op, x, y); }
-        if ((op == 17 || op == 19) && this.flagAt(this.current) == 3) {
-            String plain = if (op == 17) "add" else "mul";
-            return this.op("${plain} nuw nsw i64 ${x}, ${y}");
-        }
+        if (this.fitsInteger(op)) { return this.naturalArithmetic(op, x, y); }
         String name = if (op == 17) "sadd" else if (op == 18) "ssub" else "smul";
         String pair = this.op("call { i64, i1 } @llvm.${name}.with.overflow.i64(i64 ${x}, i64 ${y})");
         String overflow = this.op("extractvalue { i64, i1 } ${pair}, 1");
@@ -3465,6 +3730,7 @@ class FullWriter {
         for (ip in r.steps) {
             if (!this.runs(ip) || (m.ops[ip] == 33 && !this.regionIdentity(m.operands[ip], facts))) { return false; }
         }
+        if (m.inspectCycles) { this.closedGraphs.add(this.function); }
         this.projected = true;
         this.filledNow = 0;
         var f = m.functions[this.function];
@@ -3527,7 +3793,7 @@ class FullWriter {
             } else if (op == 36) {
                 String index = this.op("load i64, ptr %region.slot.${r.creationIndex}");
                 for (field in 0..r.layout.links.length) {
-                    if (field == r.indexedField) { continue; }
+                    if (field == r.indexedField || r.overwritten.contains(field)) { continue; }
                     Int initial = r.layout.defaults[field];
                     String bits = if (initial == 0) "-1" else r.layout.words[-initial - 1].bits;
                     String width = r.fieldWidth(field);
@@ -3538,7 +3804,13 @@ class FullWriter {
             } else if (op == 43) {
                 String index = stack.pop();
                 stack.pop();
-                // Negative indexing and error formatting stay in the original body.
+                // Negative indices count from the end. Use a wrapping add:
+                // a positive input may be MAX even though the sum is unused.
+                if (!this.natural(ip)) {
+                    String negative = this.op("icmp slt i64 ${index}, 0");
+                    String relative = this.op("add i64 ${index}, ${r.count}");
+                    index = this.op("select i1 ${negative}, i64 ${relative}, i64 ${index}");
+                }
                 this.regionGuard(this.op("icmp ult i64 ${index}, ${r.count}"));
                 stack.add(index);
             } else if (op == 13 || op == 80) {
@@ -3578,11 +3850,122 @@ class FullWriter {
         return true;
     }
 
+    fun treeReaderName(r: TreeRegion): String {
+        String reader = "fl_tree_read_${r.weight}_${r.empty}";
+        if (this.treeReaders.length == 0) { emitTreeStorage(this.extraGlobals); }
+        if (!this.treeReaders.contains(reader)) {
+            this.treeReaders.add(reader);
+            emitTreeReader(this.extraGlobals, reader, r.weight, r.empty);
+        }
+        return reader;
+    }
+
+    // Only the consumer of a private tree changes representation. Other
+    // users of the same constructor or reader still see ordinary records.
+    fun emitTreeRegion(start: Int, end: Int): Bool {
+        Module m = this.module;
+        if (m.records.length == 0 || m.graphMode != "auto" || this.resultFact != 2 || this.resultFloat ||
+                start >= end || m.ops[start] != 3 || !this.allowsGraphs()) { return false; }
+        TreeRegion? proof = treeRegion(m, this.facts as Facts, this.function, start, end);
+        if (proof == null) { return false; }
+        var r = proof as TreeRegion;
+        if (r.weight < 0 || r.empty < 0 || r.weight > 2147483647 || r.empty > 2147483647) { return false; }
+        String reader = this.treeReaderName(r);
+        this.projected = true;
+        this.filledNow = 0;
+        // The unsigned check rejects negative arguments. The reserved row
+        // at zero keeps indexing one-based. Never shift before the guard.
+        this.regionGuard(this.op("icmp ule i64 %p0.0, 22"));
+        String bytes = this.op("shl nuw nsw i64 16, %p0.0");
+        String rows = this.op("call ptr @froglet_mem_alloc(i64 ${bytes})");
+        // A contiguous reservation can fail even when individual records
+        // would fit. No source effect has happened yet; try the original.
+        this.regionGuard(this.op("icmp ne ptr ${rows}, null"));
+        String depth = this.op("trunc i64 %p0.0 to i32");
+        String root = this.op("call fastcc i32 @fl_tree_make(ptr ${rows}, i32 0, i32 ${depth})");
+        String sum = this.op("call fastcc i64 @${reader}(ptr ${rows}, i32 ${root})");
+        this.line("call void @froglet_mem_free(ptr ${rows})");
+        this.line("ret i64 ${sum}");
+        return true;
+    }
+
+    // Keep the ordinary record local null on the fast path. The private
+    // pointer is never tagged as a record. Row zero holds the actual root.
+    fun prepareHeldTree(flow: RegionFlow, start: Int, end: Int) {
+        Module m = this.module;
+        // A program entry returns a tagged value even when it declares
+        // Int. The replacement affects only the two inner direct calls.
+        if (m.records.length == 0 || m.graphMode != "auto" || end - start > 512 ||
+                !this.allowsGraphs() || m.functions[this.function].returnTypeName != "Int") { return; }
+        RetainedTree? found = retainedTree(m, this.facts as Facts, this.function, start, end, flow.depthAt);
+        if (found == null) { return; }
+        Int slot = m.operands[(found as RetainedTree).make + 2];
+        if (!this.isPlainLocal(slot) || this.localFlat[slot] != 0 || this.localCounted[slot] != 36) { return; }
+        this.heldTree = found;
+        this.projected = true;
+        this.framePlaces.add("%tree.rows = alloca ptr");
+        this.framePlaces.add("store ptr null, ptr %tree.rows");
+    }
+
+    // Refusal must not restart the caller: it may already have printed,
+    // mutated a global or consumed input. Emit just the original span at
+    // its original instruction numbers, with the usual status edges.
+    fun originalTreeSpan(start: Int, end: Int) {
+        Module m = this.module;
+        for (ip in start..end) {
+            this.current = ip;
+            this.filledNow = this.filled[ip - this.base];
+            this.emitInstruction(ip, m.ops[ip], m.operands[ip], m.operands2[ip]);
+        }
+        this.arrive(-1, false);
+    }
+
+    fun makeHeldTree(ip: Int) {
+        String arg = this.entryAt(0).bits;
+        this.likely(this.op("icmp ule i64 ${arg}, 22"), "tree.reserve", "tree.original");
+        this.label("tree.reserve");
+        String bytes = this.op("shl nuw nsw i64 16, ${arg}");
+        String rows = this.op("call ptr @froglet_mem_alloc(i64 ${bytes})");
+        this.likely(this.op("icmp ne ptr ${rows}, null"), "tree.build", "tree.original");
+        this.label("tree.build");
+        String depth = this.op("trunc i64 ${arg} to i32");
+        String root = this.op("call fastcc i32 @fl_tree_make(ptr ${rows}, i32 0, i32 ${depth})");
+        this.line("store i32 ${root}, ptr ${rows}, align 8");
+        this.line("store ptr ${rows}, ptr %tree.rows");
+        this.line("br label %tree.ready");
+        this.label("tree.original");
+        this.originalTreeSpan(ip, ip + 3);
+        this.line("br label %tree.ready");
+        this.label("tree.ready");
+    }
+
+    fun readHeldTree(ip: Int, score: TreeRegion) {
+        String reader = this.treeReaderName(score);
+        String rows = this.op("load ptr, ptr %tree.rows");
+        this.likely(this.op("icmp ne ptr ${rows}, null"), "tree.visit", "tree.record");
+        this.label("tree.visit");
+        String root = this.op("load i32, ptr ${rows}, align 8");
+        String sum = this.op("call fastcc i64 @${reader}(ptr ${rows}, i32 ${root})");
+        this.line("call void @froglet_mem_free(ptr ${rows})");
+        this.line("store ptr null, ptr %tree.rows");
+        this.line("br label %tree.done");
+        this.label("tree.record");
+        this.originalTreeSpan(ip, ip + 2);
+        String old = this.entryAt(0).bits;
+        this.forget(1);
+        String from = this.block;
+        this.line("br label %tree.done");
+        this.label("tree.done");
+        this.push(this.intEntry(this.op("phi i64 [ ${sum}, %tree.visit ], [ ${old}, %${from} ]")));
+    }
+
     /// The code in [start, end): each block the program reaches, its operand stack in registers.
     fun emitCode(flow: RegionFlow, start: Int, end: Int) {
-        if (this.emitLocalGraph(start, end) || this.emitGraphRegion(start, end)) { return; }
-        if (this.compactExtrema) { this.findExtrema(flow, start, end); }
-        if (end == start + 12 && this.function >= 0 && this.facts != null && this.module.ops[start + 3] == 33) {
+        if (this.limitedBody) { this.emitPrivateGraph(flow, start, end); }
+        if (this.emitLocalGraph(start, end) || this.emitGraphRegion(start, end) || this.emitTreeRegion(start, end)) { return; }
+        this.prepareHeldTree(flow, start, end);
+        if (this.heldTree == null && this.compactExtrema) { this.findExtrema(flow, start, end); }
+        if (this.heldTree == null && end == start + 12 && this.function >= 0 && this.facts != null && this.module.ops[start + 3] == 33) {
             this.pairedProducts(start);
         }
         // Whether the code before the instruction goes on to it.
@@ -3649,7 +4032,22 @@ class FullWriter {
             }
             Int op = this.module.ops[ip];
             Int a = this.module.operands[ip];
-            if (op == 33 && ip + 1 < end && this.module.ops[ip + 1] == 38 && this.refs == null &&
+            // No competing multi-instruction rewrite may skip either site.
+            if (this.heldTree != null) {
+                var tree = this.heldTree as RetainedTree;
+                if (ip == tree.make) {
+                    this.makeHeldTree(ip);
+                    resume = ip + 3;
+                } else if (ip == tree.read) {
+                    this.readHeldTree(ip, tree.score);
+                    resume = ip + 2;
+                } else {
+                    open = !this.emitInstruction(ip, op, a, this.module.operands2[ip]);
+                }
+                continue;
+            }
+            if (op == 33 && ip + 1 < end && this.module.ops[ip + 1] == 38 &&
+                    (this.refs == null || this.graphPolicy == 1) &&
                     !this.limitedBody && iteration < 0 && view < 0 && repeatAt < 0 &&
                     (!this.projected || this.projectsReads)) {
                 resume = this.readGraph(ip, end, a);
@@ -6259,6 +6657,17 @@ class FullWriter {
 
     // ── Arithmetic ─────────────────────────────────────────────────────────────────────────────────────────────
 
+    // Flag 3 is the bound from Kinds.fitsNatural only for Add and Multiply.
+    fun fitsInteger(op: Int): Bool {
+        return (op == 17 || op == 19) && this.module.ops[this.current] == op &&
+            this.flagAt(this.current) == 3 && !this.checks();
+    }
+
+    fun naturalArithmetic(op: Int, x: String, y: String): String {
+        String name = if (op == 17) "add" else "mul";
+        return this.op("${name} nuw nsw i64 ${x}, ${y}");
+    }
+
     /// `x` op `y` as Ints, checked: an overflow, a zero divisor and MIN / -1 fail.
     fun integers(op: Int, x: String, y: String): String {
         if (op <= 19) {
@@ -6363,9 +6772,8 @@ class FullWriter {
         VEntry a = this.top(1);
         VEntry b = this.top(0);
         if (a.kind == 2 && b.kind == 2) {
-            if ((op == 17 || op == 19) && this.flagAt(this.current) == 3 && !this.checks()) {
-                String name = if (op == 17) "add" else "mul";
-                this.finish(2, this.intEntry(this.op("${name} nuw nsw i64 ${a.bits}, ${b.bits}")));
+            if (this.fitsInteger(op)) {
+                this.finish(2, this.intEntry(this.naturalArithmetic(op, a.bits, b.bits)));
                 return;
             }
             String r = this.integers(op, a.bits, b.bits);
@@ -12229,17 +12637,44 @@ fun memoryStateDeclarations(out: List<String>) {
     out.add("@froglet_oom_catchable = external global i8");
 }
 
+// The C bridge calls glue compiled in the exporting module, so two modules
+// may export different functions of the same name. Follow only a transparent
+// Int -> Int forwarding body, by resolved ID. A shadowing parameter can
+// require a second forwarder. Anything else keeps the original entry.
+fun libraryGraphTarget(m: Module, entry: Int, ends: List<Int>): Int {
+    Int id = entry;
+    for (depth in 0..3) {
+        if (id < 0 || id >= m.functions.length) { return -1; }
+        Function f = m.functions[id];
+        Int ip = f.entryPoint;
+        if (ip < 0 || ip >= ends[id] || f.parameters.length != 1) { return -1; }
+        if (m.ops[ip] == 36) { return id; }
+        if (f.localCount != 1 || f.parameters[0].isReference || f.llvmParameterType(0) != "Int" ||
+                f.returnTypeName != "Int" || f.runtimeReturnTypeName != null ||
+                f.captureCount != 0 || f.capturedLocalCount != 0 || f.captures.length != 0 ||
+                f.capturedLocals.length != 0 || f.cellTypeSlots.length != 0 ||
+                ip + 3 > ends[id] || m.ops[ip] != 3 || m.operands[ip] != 0 ||
+                m.ops[ip + 1] != 33 || m.operands2[ip + 1] != 1 ||
+                m.ops[ip + 2] != 56 || m.operands[ip + 2] >= 0 ||
+                m.given.containsKey(ip) || m.given.containsKey(ip + 1) || m.given.containsKey(ip + 2)) { return -1; }
+        id = m.operands[ip + 1];
+    }
+    return -1;
+}
+
 /// Emits the entire module as one standalone LLVM IR (.ll) translation unit supporting all 82 opcodes. A `library` is
 /// called by code that is not in the module: nothing is taken for granted of its values. With `check`, each value whose
 /// kind is taken for granted is checked when it is loaded (fletllvm_check_fact). `collector`: the program's own threshold
 /// of the cycle collector, in candidates; 0: the runtime's. `unwinds`: each function keeps the table that says how to unwind it.
-export fun emitFullModule(module: Module, entryFuncName: String? = null, library: Bool = false, check: Bool = false, collector: Int = 0, unwinds: Bool = false): String {
+export fun emitFullModule(module: Module, entryFuncName: String? = null, library: Bool = false, check: Bool = false, collector: Int = 0, unwinds: Bool = false, exports: Set<Int>? = null): String {
     keepCaught(module);
     StringPool pool = StringPool();
     FullWriter w = FullWriter(module, pool);
-    nameResults(module, functionRegionEnds(module));
-    Facts? facts = if (library) null else factsOf(module, functionRegionEnds(module), entryFunctions(module, entryFuncName));
+    List<Int> ends = functionRegionEnds(module);
+    nameResults(module, ends);
+    Facts? facts = if (library) null else factsOf(module, ends, entryFunctions(module, entryFuncName));
     if (facts != null) {
+        w.graphPolicy = graphWorld(module, facts as Facts, ends);
         (facts as Facts).check = check;
         (facts as Facts).collectorThreshold = collector;
         (facts as Facts).unwinds = unwinds;
@@ -12256,13 +12691,36 @@ export fun emitFullModule(module: Module, entryFuncName: String? = null, library
     }
     List<Int> emptyCaps = [];
     w.emitBody("flet_top", -1, 0, regionEnd(module, 0), 0, 0, emptyCaps);
-    List<Int> ends = functionRegionEnds(module);
     for (fi in 0..module.functions.length) {
         Function f = module.functions[fi];
         w.emitBody("flet_fn_${fi}", fi, f.entryPoint, ends[fi], f.localCount, f.parameters.length, f.capturedLocals);
     }
-    if (module.graphMode == "static") {
-        module.graphProblem = graphProblem(module, entryFunctions(module, entryFuncName), ends,
+    if (library) { module.libraryEntries.clear(); }
+    if (library && exports != null && module.givenKnown && module.graphMode == "auto" &&
+            !check && !meetsOthers(module) && module.events.length == 0 && module.externs.length == 0) {
+        w.libraryGraphs = true;
+        for (name in module.nativeNames) {
+            if (name.startsWith("nativememory.")) { w.libraryGraphs = false; break; }
+        }
+        if (w.libraryGraphs) {
+            for (entry in 0..module.functions.length) {
+                if (!(exports as Set<Int>).contains(entry)) { continue; }
+                Int fi = libraryGraphTarget(module, entry, ends);
+                if (fi < 0) { continue; }
+                Function f = module.functions[fi];
+                w.libraryEntry = entry;
+                w.bodyWithCounts("flet_abi_${entry}", fi, f.entryPoint, ends[fi], f.localCount, 1, f.capturedLocals);
+            }
+        }
+    }
+    module.graphProven = false;
+    if (module.graphMode == "static" || (module.inspectCycles && facts != null)) {
+        module.graphProblem = graphProblem(module, facts, entryFunctions(module, entryFuncName), ends,
+            w.closedGraphs, w.graphFactories, w.graphReads);
+        module.graphProven = module.graphProblem == "";
+    }
+    if (module.inspectCycles && facts != null) {
+        module.cycleNote = cycleSites(module, facts as Facts, entryFunctions(module, entryFuncName), ends,
             w.closedGraphs, w.graphFactories, w.graphReads);
     }
     List<String> initOut = [];
@@ -12275,6 +12733,8 @@ export fun emitFullModule(module: Module, entryFuncName: String? = null, library
     out.add("");
     emitRuntimeDecls(out);
     if (w.readsMemoryState) { memoryStateDeclarations(out); }
+    if (w.readsLibraryState) { out.add("declare i32 @fletllvm_lib_graph_storage(ptr, i32, i32) nounwind"); }
+    if (w.readsGraphWorld) { out.add("declare i32 @fletllvm_graph_immediate(i32) nounwind"); }
     programMainDeclarations(module, entryFuncName, out);
     pool.emitGlobals(out);
     for (g in w.extraGlobals) {
@@ -12464,7 +12924,9 @@ fun stableSymbols(module: Module, ends: List<Int>): List<String> {
         }
     }
     List<String> symbols = [];
-    Map<String, Bool> used = {};
+    // No symbol is ever removed. Every smaller suffix was already taken,
+    // possibly by a different name that escaped to the same spelling.
+    Map<String, Int> nextSuffix = {};
     for (fi in 0..n) {
         String name = module.functions[fi].name;
         var base = "";
@@ -12475,12 +12937,16 @@ fun stableSymbols(module: Module, ends: List<Int>): List<String> {
             base = "flet_f_" + symbolText(name);
         }
         var symbol = base;
-        var again = 1;
-        while (used.containsKey(symbol)) {
+        var again = nextSuffix.get(base) ?? 0;
+        if (again > 0) {
             symbol = "${base}.${again}";
-            again += 1;
+            while (nextSuffix.containsKey(symbol)) {
+                again += 1;
+                symbol = "${base}.${again}";
+            }
+            nextSuffix[base] = again + 1;
         }
-        used[symbol] = true;
+        nextSuffix[symbol] = 1;
         symbols.add(symbol);
     }
     return symbols;
@@ -12705,6 +13171,15 @@ export class FullUnits {
     var facts: Facts;
 
     var ownEquals: Bool = false;
+    // The full module stays on the coordinator. Keep the proof results
+    // together until all the function units have been written.
+    var inspectGraphs: Bool = false;
+    var graphPolicy: Int = 0;
+    var graphLayouts: Set<Int>;
+    var graphUnits: Set<Int>;
+    var closedGraphs: Set<Int>;
+    var graphFactories: Set<Int>;
+    var graphReads: Set<Int>;
 
     init(module: Module, funcsPerUnit: Int, entryFuncName: String?) {
         keepCaught(module);
@@ -12716,6 +13191,15 @@ export class FullUnits {
         this.symbols = stableSymbols(module, this.ends);
         nameResults(module, this.ends);
         this.facts = factsOf(module, this.ends, entryFunctions(module, entryFuncName));
+        if (module.classes.length > 0 || module.records.length > 0) {
+            this.graphPolicy = graphWorld(module, this.facts, this.ends);
+        }
+        this.inspectGraphs = this.graphPolicy > 0;
+        if (this.inspectGraphs) {
+            for (id in 0..module.classes.length) {
+                if (LocalGraph().layout(module.classes[id])) { this.graphLayouts.add(id); }
+            }
+        }
         UnitRefs top = UnitRefs("@flet_refs_top");
         scanRefs(module, top, -1, 0, regionEnd(module, 0), this.facts);
         this.tables.add(top);
@@ -12835,8 +13319,58 @@ export class FullUnits {
         UnitRefs table = UnitRefs("@flet_refs_" + name.substring(5));
         for (fi in functions) {
             scanRefs(this.module, table, fi, this.module.functions[fi].entryPoint, this.ends[fi], this.facts);
+            if (this.inspectGraphs && !this.graphUnits.contains(this.members.length) && this.graphCandidate(fi)) {
+                this.graphUnits.add(this.members.length);
+            }
         }
         this.tables.add(table);
+    }
+
+    // Overestimate the set of users. A unit containing a call can depend
+    // on fields, constants or instructions absent from its local key.
+    fun graphCandidate(fi: Int): Bool {
+        Module m = this.module;
+        Int first = m.functions[fi].entryPoint;
+        Int end = this.ends[fi];
+        if (first < 0 || first >= end) { return false; }
+        // Every object proof (including a projected callee) passes layout().
+        // Preserve the usual worker and cache path for unrelated classes.
+        if (m.ops[first] == 36 && this.graphLayouts.contains(m.operands[first])) { return true; }
+        if (this.graphPolicy == 2) { return false; }
+        if (m.ops[first] == 41 && this.graphLayouts.length > 0) { return true; }
+        for (ip in first..end) {
+            if (m.ops[ip] != 33) { continue; }
+            Int id = m.operands[ip];
+            if (id < 0 || id >= m.functions.length) { continue; }
+            Int target = m.functions[id].entryPoint;
+            if (target >= 0 && target < m.ops.length && m.ops[target] == 36 &&
+                    this.graphLayouts.contains(m.operands[target])) { return true; }
+            if (m.records.length > 0 && this.facts.kinds[ip] == 68 && end - first <= 512) { return true; }
+        }
+        return false;
+    }
+
+    fun needsGraphModule(i: Int): Bool {
+        return this.inspectGraphs && !this.facts.check && this.graphUnits.contains(i);
+    }
+
+    // Diagnostic oracle for the selection above. Give the writer every
+    // available callee even for units sent to a worker in production.
+    // Use a separate FullUnits: this also records the writer's proofs.
+    fun withGraphModule(i: Int): String {
+        if (!this.holdsFunctions(i) || !this.inspectGraphs || this.facts.check) { return this.unitIr(i); }
+        return functionUnitIr(this.module, this.unitName(i), this.tables[i], this.members[i - 1],
+            this.symbols, this.ends, this.facts, this);
+    }
+
+    fun graphFailure(): String {
+        return graphProblem(this.module, this.facts, entryFunctions(this.module, this.entryFuncName), this.ends,
+            this.closedGraphs, this.graphFactories, this.graphReads);
+    }
+
+    fun cycleNotice(): String {
+        return cycleSites(this.module, this.facts, entryFunctions(this.module, this.entryFuncName), this.ends,
+            this.closedGraphs, this.graphFactories, this.graphReads);
     }
 
     /// The code checks each value whose kind it takes for granted (FROG_CHECK_KINDS).
@@ -12887,7 +13421,8 @@ export class FullUnits {
         return w;
     }
 
-    /// Everything the IR of function unit `i` is written from: its table's size, and for each of its functions, its
+    /// For units requiring the full graph module the exact IR is the key.
+    /// Everything the IR of an ordinary function unit `i` is written from: its table's size, and for each of its functions, its
     /// symbol, its size, its locals, parameters and captured locals, and each instruction (opcode and operands, a module
     /// index as its slot in the unit's table, a jump's target relative to the function, a call's callee by symbol),
     /// with the two things an instruction reads elsewhere in the module: the arity of an enum variant (MakeEnum, and
@@ -12898,8 +13433,9 @@ export class FullUnits {
     /// the same key give it the same IR from the same emitter: the key of a cache entry also holds the emitter's
     /// identity.
     fun key(i: Int): String {
+        if (this.needsGraphModule(i)) { return this.unitIr(i); }
         UnitRefs table = this.tables[i];
-        List<String> parts = ["fletllvm unit key 45 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
+        List<String> parts = ["fletllvm unit key 58 check ${this.facts.check}", "${this.unitName(i)}${if (this.module.places == null) "" else " places"}${if (meetsOthers(this.module)) " others" else ""} table ${table.values.length}"];
         for (slot in 0..table.values.length) {
             if (table.kinds[slot] == "r" || table.kinds[slot] == "e") {
                 parts.add("${table.kinds[slot]}${slot} ${this.typeText(table, table.kinds[slot] == "r", table.values[slot])}");
@@ -13155,7 +13691,8 @@ export class FullUnits {
             }
             return u.join("\n");
         }
-        return functionUnitIr(module, this.unitName(i), this.tables[i], this.members[i - 1], this.symbols, this.ends, this.facts);
+        return functionUnitIr(module, this.unitName(i), this.tables[i], this.members[i - 1], this.symbols, this.ends, this.facts,
+            if (this.needsGraphModule(i)) this else null);
     }
 
     /// The instructions of function unit `i`, a measure of the time its IR takes to write.
@@ -13184,11 +13721,18 @@ fun tellOthers(module: Module, out: List<String>) {
 /// The IR of the function unit `name`: the functions `functions` of `module`, whose table is `table`, `symbols` and
 /// `ends` holding every function's symbol and the end of its code. It reads of the module only what FullUnits.key holds
 /// (a thread gives it a module, and facts, with nothing else: UnitShares.flet).
-export fun functionUnitIr(module: Module, name: String, table: UnitRefs, functions: List<Int>, symbols: List<String>, ends: List<Int>, facts: Facts): String {
+/// Only the coordinator supplies `whole` for units with interprocedural proofs.
+export fun functionUnitIr(module: Module, name: String, table: UnitRefs, functions: List<Int>, symbols: List<String>, ends: List<Int>, facts: Facts, whole: FullUnits? = null): String {
     FullWriter w = FullWriter(module, StringPool());
     w.symbols = symbols;
     w.refs = table;
     w.know(facts);
+    if (whole != null) {
+        w.graphPolicy = whole.graphPolicy;
+        w.closedGraphs = whole.closedGraphs;
+        w.graphFactories = whole.graphFactories;
+        w.graphReads = whole.graphReads;
+    }
     Map<Int, Bool> defined = {};
     for (fi in functions) {
         Function f = module.functions[fi];
@@ -13201,6 +13745,7 @@ export fun functionUnitIr(module: Module, name: String, table: UnitRefs, functio
     u.add("");
     emitRuntimeDecls(u);
     if (w.readsMemoryState) { memoryStateDeclarations(u); }
+    if (w.readsGraphWorld) { u.add("declare i32 @fletllvm_graph_immediate(i32) nounwind"); }
     calledDeclarations(w, defined, u);
     refTableDeclaration(table, u);
     u.add("");

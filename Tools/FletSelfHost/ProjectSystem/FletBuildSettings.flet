@@ -16,6 +16,8 @@ export class FletBuildSettings {
     /// What each setting says, null without a line.
     var parallel: Bool? = null;
     var allocator: String? = null;
+    var gcWarning: String? = null;
+    var gcPreallocate: String? = null;
     var hybrid: String? = null;
     var targets: List<String>? = null;
     var warnings: List<Diagnostic> = [];
@@ -38,6 +40,14 @@ export class FletBuildSettings {
             this.allocator = this.readWord(entry, this.allocator, "FLET1530", ["auto", "malloc", "mimalloc"],
                 "The project already declares an allocator.", "is not an allocator", "No allocator is named",
                 "the allocator of native builds is auto, malloc or mimalloc (allocator = mimalloc).");
+        } else if (keyword == "gc-warning") {
+            this.gcWarning = this.readWord(entry, this.gcWarning, "FLET1534", ["on", "off"],
+                "The project already declares gc-warning.", "is not a gc-warning setting", "Missing gc-warning setting",
+                "use gc-warning = on or gc-warning = off.");
+        } else if (keyword == "gc-preallocate") {
+            this.gcPreallocate = this.readWord(entry, this.gcPreallocate, "FLET1535", ["auto", "on"],
+                "The project already declares gc-preallocate.", "is not a gc-preallocate setting", "Missing gc-preallocate setting",
+                "use gc-preallocate = auto or gc-preallocate = on.");
         } else if (keyword == "hybrid") {
             this.hybrid = this.readWord(entry, this.hybrid, "FLET1532", ["off", "on", "llvm"],
                 "The project already declares its hybrid mode.", "is not a hybrid mode", "No hybrid mode is named",

@@ -424,6 +424,33 @@ static bool fletllvm_lib_do(FletLibErrand run, void *with) {
 #define FLET_LIB_WALK 16u
 static uint64_t fletllvm_lib_owed;
 
+/* Private to this library, under the entry lock. Only the outermost call
+ * can rely on a complete release at return. An earlier call may have left
+ * work pending or requested that collection be deferred. In either case
+ * the original body (-1) preserves the next admissions and their order. */
+int32_t fletllvm_lib_graph_storage(FletLlvmModule *mod, int32_t class_id, int32_t count) {
+    const FrogletWorld *world = froglet_world_now;
+    if (world == NULL || world != fletllvm_lib.world || fletllvm_lib.running != 1 ||
+        world->roots.count != 0 || world->collecting || world->releasing ||
+        world->gc_idle_only || world->gc_budget_ns != 0 || fletllvm_lib_owed > FLET_LIB_WALK ||
+        world->gc_last_walked > FROGLET_GC_CALL_WALK)
+        return -1;
+    /* A walk triggered by growth can change the next threshold even if
+     * the call leaves no roots. Stay away from the boundary. */
+    if (world->gc_bytes_next <= world->bytes || world->gc_bytes_next - world->bytes <= (uint64_t)count * 4096u)
+        return -1;
+    if (froglet_oom_catchable)
+        return 1;
+    /* A later memory_configure can change the quota or enable injection.
+     * Warm a pool or drain one whose capacity was reduced. Otherwise a
+     * balanced take/return leaves its depth unchanged. */
+    int32_t slot = froglet_pool_class(mod->classes[class_id].rt_def.cell_size);
+    if (slot >= FROGLET_POOL_CLASSES)
+        return 0;
+    int32_t depth = froglet_pool_depth[slot];
+    return depth > froglet_pool_capacity || (froglet_pool_capacity > 0 && depth < count);
+}
+
 static void fletllvm_lib_ends(void) {
     const FrogletWorld *world = fletllvm_lib.world;
     if (froglet_cycle_root_count == 0) {
@@ -1599,10 +1626,11 @@ static FrogletValue fletllvm_lib_read_list(FletLibBytes *from, const FletLlvmLib
     FrogletStatus status = FROGLET_OK;
     int64_t count = fletllvm_lib_read_count(from);
     const FletLlvmLibType *item = type->shape == FLETLLVM_LIB_LIST ? type->parts[0] : NULL;
-    bool plain = item == NULL || item->shape == FLETLLVM_LIB_NUMBER || item->shape == FLETLLVM_LIB_TEXT;
     if (from->wrong != NULL)
         return froglet_null();
-    FrogletValue made = froglet_list_new(plain ? &fletllvm_plain_list_def : &fletllvm_any_list_def, count, &status);
+    /* The wire shape describes the initial contents only. An alias through
+     * Any can later add an object that points back to this same list. */
+    FrogletValue made = froglet_list_new(&fletllvm_any_list_def, count, &status);
     if (status.code == NULL) {
         /* Of values, for bytes too: what a program adds to a list is one. */
         FrogletList *list = froglet_as_list(made);
@@ -1844,17 +1872,19 @@ int32_t fletllvm_lib_function_in(void *runtime, uint32_t magic, const FletLlvmLi
     FletHeld *holder = (FletHeld *)(void *)froglet_as_object(held);
     holder->address = kept;
     holder->release = fletllvm_lib_let_given;
+    /* A foreign function has one immutable capture, ending at the caller's
+     * context. Any handles the context owns are external roots. Transfer the
+     * two initial counts: a retain/release pair would register the capture as
+     * a cycle candidate. It stays dynamic so its holder is released normally. */
     FrogletCell *cell = froglet_cell_new(true, &status);
-    FrogletValue made = froglet_failed(&status) ? froglet_null() : froglet_closure_new(fletllvm_lib_taker(type->count - type->index), true, &status);
-    if (cell != NULL)
-        froglet_cell_assign(cell, held);
-    if (made.kind == FROGLET_FUNCTION)
-        froglet_closure_capture(made, 0, cell);
-    if (cell != NULL)
+    FrogletValue made = froglet_failed(&status) ? froglet_null() : froglet_closure_new(fletllvm_lib_taker(type->count - type->index), false, &status);
+    if (froglet_failed(&status)) {
         froglet_cell_release(&cell);
-    froglet_release(&held);
-    if (froglet_failed(&status))
+        froglet_release(&held);
         return froglet_lib_failed(state, &status);
+    }
+    froglet_move(&cell->as.value, held);
+    froglet_as_closure(made)->captures[0] = cell;
     froglet_move(out, made);
     return FROGLET_LIB_OK;
 }

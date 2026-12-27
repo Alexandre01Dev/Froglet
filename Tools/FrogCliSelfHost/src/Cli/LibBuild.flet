@@ -187,7 +187,7 @@ fun holdsRust(mod: Module): Bool {
 /// project's or the file's name the library is named after without it. `forLanguages`: what --for names, "" for nothing but C;
 /// `version`: the packages'; `asked`: the options that one language has (BindingTarget.asked). `place`: the page of the
 /// entry's application, written beside the library; null when it has none.
-export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, givenName: String?, baseName: String, outDir: String, wantStatic: Bool, wantShared: Bool, forLanguages: String, version: String, asked: Map<String, String>, devMode: Bool, quiet: Bool, place: PagePlace? = null): Bool {
+export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, givenName: String?, baseName: String, outDir: String, wantStatic: Bool, wantShared: Bool, forLanguages: String, version: String, asked: Map<String, String>, devMode: Bool, quiet: Bool, place: PagePlace? = null, graphMode: String = "auto"): Bool {
     String file = getFileName(entryPath);
     List<BindingLanguage> languages = [];
     try {
@@ -268,7 +268,7 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     String bridgePath = combine(srcDir, "${name}_lib.c");
     String llPath = combine(srcDir, "${name}.ll");
     if (!writeAllText(headerPath, header) || !writeAllText(combine(srcDir, "${name}.h"), header) ||
-        !writeAllText(bridgePath, renderSource(writer)) || !writeAllText(combine(outDir, "${name}.api.json"), description)) {
+        !writeAllText(combine(outDir, "${name}.api.json"), description)) {
         cli.eprint("error: failed writing the library's files in ${outDir}");
         return false;
     }
@@ -302,7 +302,20 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     if (!cache.scheduleRuntime(libRtObj, libRtCmd, sources, cmds)) {
         return false;
     }
-    String ir = emitFullModule(mod, null, true);
+    mod.graphMode = graphMode;
+    Bool graphs = !workers && !needs.page && sources != null &&
+        (sources as String).contains("int32_t fletllvm_lib_graph_storage(");
+    Set<Int> entries = Set<Int>();
+    if (graphs && graphMode == "auto") {
+        for (fn in writer.functions) {
+            if (fn.id >= 0 && fn.ownerName() == "") { entries.add(fn.id); }
+        }
+    }
+    String ir = emitFullModule(mod, null, true, false, 0, false, if (entries.length > 0) entries else null);
+    if (!writeAllText(bridgePath, renderSource(writer))) {
+        cli.eprint("error: failed writing the library's files in ${outDir}");
+        return false;
+    }
     if (!cache.schedule(tc, optFlag + pic, llPath, modObj, hiddenFunctions(ir), cmds)) {
         return false;
     }

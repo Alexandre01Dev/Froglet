@@ -1,0 +1,121 @@
+import Bytecode.Module.{Module, Constant};
+
+// A private countdown is equivalent to [0, initial). A positive Int can
+// always lose one; the increasing index only steps below the signed limit.
+// The prefix proof checks the initializing store, including its slot and type.
+export fun countdownShape(m: Module, start: Int, end: Int, h: Int): LoopShape? {
+    var ops = m.ops;
+    var a = m.operands;
+    if (h <= start || h + 9 >= end || ops[h - 1] != 4 ||
+            ops[h] != 3 || ops[h + 1] != 0 || ops[h + 2] != 28 || ops[h + 3] != 32 ||
+            ops[h + 4] != 3 || ops[h + 5] != 0 || ops[h + 6] != 18 || ops[h + 7] != 4) { return null; }
+    Int slot = a[h];
+    Int after = a[h + 3];
+    if (a[h - 1] != slot || a[h + 4] != slot || a[h + 7] != slot ||
+            after < h + 9 || after >= end || ops[after - 1] != 31 || a[after - 1] != h) { return null; }
+    var zero = m.constants[a[h + 1]];
+    var one = m.constants[a[h + 5]];
+    if (zero.kind != 3 || zero.intValue != 0 || one.kind != 3 || one.intValue != 1) { return null; }
+    for (ip in h..end) {
+        if (m.given.containsKey(ip) && ops[ip] != 12) { return null; }
+        if (ip >= h + 8 && (ops[ip] == 3 || ops[ip] == 4) && a[ip] == slot) { return null; }
+    }
+    var shape = LoopShape(h, after, slot);
+    shape.countdown = true;
+    return shape;
+}
+
+// A loop must preserve the graph reachable from its local roots, up to a
+// bijective renaming of identities. No test of reachability survives into
+// the executable. Values use LocalGraph's encoding: 0 null, 1..32 objects,
+// 33 undefined, negative values integer words.
+export class LoopShape {
+    var header: Int;
+    var after: Int;
+    var item: Int;
+    var countdown: Bool = false;
+    var limit: Int;
+    var before: Int = 0;
+    var body: Int = 0;
+    var suffix: Int = 0;
+    var initial: List<Int> = [];
+    var next: List<Int> = [];
+    var roots: List<Int> = [];
+    var fields: List<List<Int>> = [];
+    var forward: List<Int> = [];
+    var reverse: List<Int> = [];
+    var queue: List<Int> = [];
+
+    init(header: Int, after: Int, item: Int) {
+        this.header = header;
+        this.after = after;
+        this.item = item;
+        this.limit = -1;
+    }
+
+    // Each scalar place needs its own phi, even if several places start
+    // with the same literal. References have no runtime representation.
+    fun carry(value: Int): Int {
+        if (value >= 0) { return value; }
+        this.initial.add(-value - 1);
+        return -(this.before + this.initial.length);
+    }
+
+    fun enterShape(locals: List<Int>, nodes: List<List<Int>>, first: Int): Bool {
+        if (nodes.length == 0) { return false; }
+        this.before = first;
+        for (i in 0..locals.length) {
+            locals[i] = this.carry(locals[i]);
+            this.roots.add(locals[i]);
+        }
+        for (row in nodes) {
+            List<Int> snapshot = [];
+            for (i in 0..row.length) {
+                row[i] = this.carry(row[i]);
+                snapshot.add(row[i]);
+            }
+            this.fields.add(snapshot);
+        }
+        return this.initial.length <= 64;
+    }
+
+    fun matchPlace(old: Int, value: Int): Bool {
+        if (old < 0) {
+            if (value >= 0) { return false; }
+            this.next[-old - 1 - this.before] = -value - 1;
+            return true;
+        }
+        if (old == 0) { return value == 0; }
+        if (value <= 0 || value >= this.reverse.length) { return false; }
+        if (this.forward[old] != 0) { return this.forward[old] == value; }
+        if (this.reverse[value] != 0) { return false; }
+        this.forward[old] = value;
+        this.reverse[value] = old;
+        this.queue.add(old);
+        return true;
+    }
+
+    fun closeShape(locals: List<Int>, nodes: List<List<Int>>, last: Int): Bool {
+        this.suffix = last;
+        this.forward.resize(this.fields.length + 1, 0);
+        this.reverse.resize(nodes.length + 1, 0);
+        this.next.resize(this.initial.length, -1);
+        for (i in 0..locals.length) {
+            Int old = this.roots[i];
+            if (old != 33 && !this.matchPlace(old, locals[i])) { return false; }
+        }
+        Int cursor = 0;
+        while (cursor < this.queue.length) {
+            Int id = this.queue[cursor];
+            cursor += 1;
+            var old = this.fields[id - 1];
+            var now = nodes[this.forward[id] - 1];
+            for (k in 0..old.length) {
+                if (!this.matchPlace(old[k], now[k])) { return false; }
+            }
+        }
+        // Be conservative for an already unreachable allocation in the
+        // prefix. The body may abandon any number of its own temporaries.
+        return this.queue.length == this.fields.length && !this.next.contains(-1);
+    }
+}

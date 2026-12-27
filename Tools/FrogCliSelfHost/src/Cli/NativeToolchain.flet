@@ -30,6 +30,8 @@ export class ToolchainPaths {
     var clangAsked: Bool = false;
     // The folder of mimalloc's sources when the build is to have it (Cli/Allocator.flet), else "".
     var mimalloc: String = "";
+    var gcPreallocate: Bool = false;
+    var knownReserveLayout: Bool = false;
 
     /// What the runtime is compiled with to take its memory from mimalloc, after a space; "" when it does not.
     fun mimallocFlags(): String {
@@ -432,7 +434,7 @@ export fun nativeCacheKey(tc: ToolchainPaths, devMode: Bool): String {
     String linkLine = if (lldBesideClang(tc)) "link lld" else "link default";
     // Added and not interpolated: where frog runs on the C# frog, a text that long is cut by an interpolation.
     String sources = runtimeSources(tc) ?? "";
-    return "${devLine}\n${linkLine}\ncheck kinds ${factsChecked()}\nclang ${tc.clang}\nclang version ${version}\n${gcLine}mimalloc ${tc.mimalloc}\nruntime\n" + sources;
+    return "${devLine}\n${linkLine}\ncheck kinds ${factsChecked()}\nclang ${tc.clang}\nclang version ${version}\n${gcLine}gc preallocate ${tc.gcPreallocate}\nmimalloc ${tc.mimalloc}\nruntime\n" + sources;
 }
 
 /// The batch lines that set the environment vcvars64.bat makes, from its saved copy (2.5 s less a build), else by
@@ -993,7 +995,7 @@ fun shareUnits(units: FullUnits, which: List<Int>): List<List<Int>> {
     List<Int> loads = [];
     var total = 0;
     for (i in which) {
-        if (units.holdsFunctions(i)) {
+        if (units.holdsFunctions(i) && !units.needsGraphModule(i)) {
             total += units.size(i);
         }
     }
@@ -1013,7 +1015,7 @@ fun shareUnits(units: FullUnits, which: List<Int>): List<List<Int>> {
         loads.add(0);
     }
     for (i in which) {
-        if (!units.holdsFunctions(i)) {
+        if (!units.holdsFunctions(i) || units.needsGraphModule(i)) {
             continue;
         }
         var lightest = 0;
@@ -1204,7 +1206,8 @@ export class IrObjectCache {
     /// frog's identity is unknown: such a unit's IR is always written and compared with the last one (schedule).
     fun unitKey(units: FullUnits, i: Int): String? {
         String? identity = emitterIdentity(this.dev);
-        if (identity == null || !units.holdsFunctions(i) || this.compiler == "" || cachesDisabled()) {
+        if (identity == null || !units.holdsFunctions(i) || units.needsGraphModule(i) ||
+                this.compiler == "" || cachesDisabled()) {
             return null;
         }
         return "frog ${identity}\n" + units.key(i);
@@ -1711,24 +1714,35 @@ fun quotedWords(line: String): List<String> {
 /// each as its name and its text, sorted by name. Null when a folder or a file cannot be read.
 fun runtimeSources(tc: ToolchainPaths): String? {
     List<String> parts = [];
+    tc.knownReserveLayout = false;
+    var audited = 0;
     try {
         for (dir in [tc.nativeRtDir, tc.llvmRtDir]) {
             List<String> names = [];
             for (entry in fs.list(dir)) {
                 String name = getFileName(entry);
-                if (name.endsWith(".h") || name == "froglet-rt.c" || name == "fletllvm-full-rt.c" || name == "fletllvm-inline.c") {
+                if (name.endsWith(".h") || name == "froglet-rt.c" || name == "fletllvm-full-rt.c" ||
+                        name == "fletllvm-graph-world.c" || name == "fletllvm-inline.c") {
                     names.add(name);
                 }
             }
             names.sort();
             for (name in names) {
                 parts.add(name);
-                parts.add(fs.readText(combine(dir, name)));
+                String text = fs.readText(combine(dir, name));
+                if (dir == tc.nativeRtDir) {
+                    // Private world settings, releases and pool layout must agree.
+                    if (name == "froglet-rt.c" && text.utf8Length == 375078 && textTag(text) == "12df35337c6200a0") { audited += 1; }
+                    if (name == "froglet-rt.h" && text.utf8Length == 276761 && textTag(text) == "372df84c3cee4255") { audited += 1; }
+                    if (name == "froglet-rt-mem.h" && text.utf8Length == 16657 && textTag(text) == "6309122b6c3605b4") { audited += 1; }
+                }
+                parts.add(text);
             }
         }
     } catch (e: Error) {
         return null;
     }
+    tc.knownReserveLayout = audited == 3;
     return parts.join("\n");
 }
 
@@ -1919,6 +1933,7 @@ export fun buildNativeFromBytecode(tc: ToolchainPaths, bytecodeBytes: List<UInt8
 /// module.fletbc. The LLVM units are kept in `workDir` for the next build; two builds of the same program at once do
 /// not share it: the second one works in a folder of its own, removed after, and reuses nothing.
 export fun buildNativeFromModule(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outputExePath: String, entryFuncName: String?, devMode: Bool, chunksPerUnit: Int, workDir: String, verbose: Bool): Bool {
+    mod.graphProblemIp = -1;
     String pid = ownProcessId();
     if (lockWorkDir(workDir, pid)) {
         Bool built = false;
@@ -2016,15 +2031,30 @@ fun inlineUnit(tc: ToolchainPaths, cache: IrObjectCache, flags: String, sources:
     return if (works) path else "";
 }
 
+/// In the audited runtime, world_apply resolves profiles, quotas and fault injection before
+/// opening the five buffers. Keep their usual capacity on all limited paths, and during
+/// trimming after a collection. A zero initial capacity still allows growth on first use.
+/// Other runtimes and prebuilt objects keep their own defaults.
+fun reserveFlags(tc: ToolchainPaths, mod: Module): String {
+    if (tc.gcPreallocate || !mod.graphProven || !mod.directMemoryState || mod.graphMode == "reference" ||
+            !tc.knownReserveLayout || tc.clang == "" || isWindowsHost()) {
+        return "";
+    }
+    return " " + shellWord("-DFROGLET_GC_RESERVE_ENTRIES=((world->quota||world->fail_at||world->fail_one_in||world->collecting)?1024u:0u)");
+}
+
 /// The two runtime objects of these flags, fletllvm-full-rt then froglet-rt, then mimalloc's when the build has it: the install's (runtimeGiven), else the
 /// cache's, named after a hash of their sources and flags, so that a frog of another version with the same runtime, a
 /// --dev build and a release build all link the same ones, and a changed runtime is compiled again by itself (`cmds`;
 /// scheduleRuntime checks the whole key, not the hash). Null when one cannot be prepared.
-fun runtimeObjects(tc: ToolchainPaths, cache: IrObjectCache, common: String, sources: String?, tag: String?, cmds: List<String>): List<String>? {
+fun runtimeObjects(tc: ToolchainPaths, cache: IrObjectCache, common: String, reserve: String, sources: String?, tag: String?, cmds: List<String>, graphWorld: Bool = false): List<String>? {
     List<String> objects = [];
     for (name in ["fletllvm-full-rt", "froglet-rt"]) {
         // On a Mac the jump tables of a file are one block, which a program that reaches one of them holds whole: 27 KB.
         String flags = if (name == "fletllvm-full-rt" && hostPlatform.name() == "macos") common + " -fno-jump-tables" else common;
+        if (name == "froglet-rt") { flags = flags + reserve; }
+        Bool adapter = name == "froglet-rt" && graphWorld;
+        if (adapter) { flags += " -DFLETLLVM_GRAPH_WORLD=1"; }
         String? given = runtimeGiven(tc, name, tag, flags);
         if (given != null) {
             cache.runtimeReused += 1;
@@ -2033,6 +2063,7 @@ fun runtimeObjects(tc: ToolchainPaths, cache: IrObjectCache, common: String, sou
         }
         String object = runtimeInCache(tc, name, tag, flags);
         String source = combine(if (name == "froglet-rt") tc.nativeRtDir else tc.llvmRtDir, "${name}.c");
+        if (adapter) { source = combine(tc.llvmRtDir, "fletllvm-graph-world.c"); }
         if (!cache.scheduleRuntime(object, "${shellWord(tc.clang)} ${flags} -I${shellWord(tc.nativeRtDir)} -c ${shellWord(source)}", sources, cmds)) {
             return null;
         }
@@ -2268,8 +2299,12 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     Bool linksItself = cache.writer != "" && isWindowsHost();
     Bool workers = usesWorkers(mod);
     mod.directMemoryState = !workers && cache.writer == "" && !factsChecked();
-    if (mod.graphMode == "static" && (!mod.directMemoryState || mod.functions.length > chunksPerUnit)) {
-        cli.eprint("error: --gc static requires one unchecked native clang unit without workers.");
+    mod.needsGraphWorld = false;
+    mod.graphWorldAdapter = mod.directMemoryState && tc.knownReserveLayout && !isWindowsHost() &&
+        rtSources != null && (rtSources as String).contains("int32_t fletllvm_graph_immediate(int32_t closed)") &&
+        fileExists(combine(tc.llvmRtDir, "fletllvm-graph-world.c"));
+    if (mod.graphMode == "static" && !mod.directMemoryState) {
+        cli.eprint("error: --gc static requires an unchecked native clang build without workers.");
         return false;
     }
     mod.checkedVectorAdds = false;
@@ -2288,11 +2323,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         }
     }
     String rtFlags = runtimeFlags(linksItself, workers, tc.mimallocFlags());
-    List<String>? runtime = runtimeObjects(tc, cache, rtFlags, rtSources, rtTag, cmds);
-    if (runtime == null) {
-        return false;
-    }
-    List<String> rtObjs = runtime as List<String>;
+    mod.graphProven = false;
     if (optFlag == "-O2") {
         cache.inlined = inlineUnit(tc, cache, rtFlags, rtSources, workDir);
     }
@@ -2387,8 +2418,27 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         if (!cache.writeIr(tc, optFlag, units, left, llPaths, objFiles, keys, trusted, verbose, cmds)) {
             return false;
         }
+        if (mod.graphMode == "static" || mod.inspectCycles) {
+            mod.graphProblem = units.graphFailure();
+            mod.graphProven = mod.graphProblem == "";
+            if (mod.graphMode == "static" && !mod.graphProven) {
+                cli.eprint("error: --gc static cannot prove this program: ${mod.graphProblem}. Use --gc auto.");
+                return false;
+            }
+        }
+        if (mod.inspectCycles) {
+            mod.cycleNote = units.cycleNotice();
+        }
     }
 
+    // Decide only after checking the final set of graph reads across all units.
+    String reserve = if (rtSources == null) "" else reserveFlags(tc, mod);
+    List<String>? runtime = runtimeObjects(tc, cache, rtFlags, reserve, rtSources, rtTag, cmds, mod.needsGraphWorld);
+    if (runtime == null) { return false; }
+    List<String> rtObjs = runtime as List<String>;
+    if (verbose) {
+        print(if (reserve == "") "  GC buffers: preallocated" else "  GC buffers: on demand unless limited");
+    }
     if (!scheduleShims(tc, cache, mod.shims, calledShims, workDir, rtTag, externObjects, cmds)) {
         return false;
     }
@@ -2489,7 +2539,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
         }
         // lld takes the C library from its files: it links the runtime objects made for that.
         List<String> more = [];
-        List<String>? other = runtimeObjects(tc, cache, runtimeFlags(false, true, ""), rtSources, rtTag, more);
+        List<String>? other = runtimeObjects(tc, cache, runtimeFlags(false, true, ""), "", rtSources, rtTag, more);
         if (other == null) {
             return false;
         }
@@ -2563,7 +2613,7 @@ fun buildNativeIn(tc: ToolchainPaths, mod: Module, bytecode: List<UInt8>?, outpu
     Map<String, String> compiled = {};
     if (rtTag != null && cache.linked) {
         compiled[runtimePrebuiltName("fletllvm-full-rt", rtTag as String, rtFlags)] = rtObjs[0];
-        compiled[runtimePrebuiltName("froglet-rt", rtTag as String, rtFlags)] = rtObjs[1];
+        compiled[runtimePrebuiltName("froglet-rt", rtTag as String, rtFlags + reserve)] = rtObjs[1];
     }
     if (cache.writer != "") {
         compiled[getFileName(cache.writer)] = cache.writer;

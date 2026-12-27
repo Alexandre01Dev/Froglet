@@ -32,7 +32,7 @@ import Cli.TestRunner.{runTests, testFilesUnder};
 import Cli.Diagnostics.{printDiagnostics, humanDiagnostics, explainDiagnostic, hintedDiagnostics, noteUndone, agentDiagnostics, printAgentReport, withoutRepeats};
 import Cli.CompileFailure.{compilationFailureLines};
 import Cli.NativeNames.{missingFromRuntime};
-import Cli.Places.{placesOf};
+import Cli.Places.{placesOf, instructionPlace};
 import Cli.NativeToolchain.{ToolchainPaths, resolveToolchain, workFolder, buildNativeFromModule, isWindowsHost, hostIsWindowsX64, runtimeShipped, toolchainCacheDir, nativeCacheKey, usesWorkers, factsChecked};
 import Cli.NativeModule.{nativeModuleOf, entryRefusal};
 import Llvm.Bytecode.Module.{Module, readModule};
@@ -559,6 +559,10 @@ fun readHeader(args: CliArguments, entryPath: String) {
 
 /// The Java the jar is for, once the options of the command agree with `--target jvm`; 0, the reason printed, when they do not.
 fun jvmRelease(args: CliArguments): Int {
+    if (graphOptions(args)) {
+        cli.eprint("error: --gc options require a standalone native executable, including when the file selects target jvm.");
+        return 0;
+    }
     for (flag in ["native", "llvm", "ccmel", "bytecode", "static", "shared", "compare"]) {
         if (args.hasFlag(flag)) {
             cli.eprint("error: --${flag} is not for --target jvm, which makes a jar.");
@@ -1036,15 +1040,38 @@ fun buildScreens(args: CliArguments, input: String): Int {
     return 0;
 }
 
+fun graphOptions(args: CliArguments): Bool {
+    return args.getValue("gc") != null || args.getValue("gc-warning") != null || args.getValue("gc-preallocate") != null;
+}
+
+fun graphOptionProblem(args: CliArguments): String? {
+    if (args.getValue("gc") != null &&
+            (args.getValues("gc").length != 1 || !["auto", "reference", "static"].contains(args.getValue("gc") ?? ""))) {
+        return "--gc requires exactly one of auto, reference or static.";
+    }
+    if (args.getValues("gc-warning").length > 1 || !["on", "off"].contains(args.getValue("gc-warning") ?? "on")) {
+        return "--gc-warning requires exactly one of on or off.";
+    }
+    if (args.getValues("gc-preallocate").length > 1 || !["auto", "on"].contains(args.getValue("gc-preallocate") ?? "auto")) {
+        return "--gc-preallocate requires exactly one of auto or on.";
+    }
+    return null;
+}
+
 fun cmdBuild(args: CliArguments): Int {
     if (!knowsTarget(args)) { return sayUsage("build", Refused.message); }
-    if (args.getValue("gc") != null) {
-        if (args.getValues("gc").length != 1 || !["auto", "reference", "static"].contains(args.getValue("gc") ?? "")) {
-            return sayUsage("build", "--gc requires exactly one of auto, reference or static.");
-        }
-        if (!args.hasFlag("native") || args.hasFlag("lib") || args.hasFlag("bytecode") ||
+    if (graphOptions(args)) {
+        String? problem = graphOptionProblem(args);
+        if (problem != null) { return sayUsage("build", problem as String); }
+        if ((args.hasFlag("lib") || args.hasFlag("python") || args.getValue("for") != null) &&
+                !args.hasFlag("native") && !args.hasFlag("bytecode") && !args.hasFlag("vm") &&
+                args.getValue("target") == null && !args.hasFlag("java")) {
+            if (args.getValue("gc") == "static" || args.getValue("gc-warning") != null || args.getValue("gc-preallocate") != null) {
+                return sayUsage("build", "--lib supports only --gc auto or --gc reference; library entry points are not certified.");
+            }
+        } else if ((args.getValue("gc") != null && !args.hasFlag("native")) || args.hasFlag("lib") || args.hasFlag("bytecode") || args.hasFlag("vm") ||
                 args.getValue("target") != null || args.getValue("for") != null || args.hasFlag("java") || args.hasFlag("python")) {
-            return sayUsage("build", "--gc requires a standalone --native executable.");
+            return sayUsage("build", "--gc options require a standalone --native executable or a C library (--lib --gc auto|reference).");
         }
     }
     // Everything the build reads from here on is recorded, for the build cache (Cli/BuildCache.flet).
@@ -1053,7 +1080,7 @@ fun cmdBuild(args: CliArguments): Int {
     Bool wantWeb = targetOpt != null && targetOpt == "web";
     SiteProject? site = siteProjectOf(args);
     if (site != null) {
-        if (args.getValue("gc") != null) { return sayUsage("build", "--gc does not apply to a site."); }
+        if (graphOptions(args)) { return sayUsage("build", "--gc options do not apply to a site."); }
         return buildSite(args, site as SiteProject);
     }
     String? screen = args.firstPositional();
@@ -1090,6 +1117,7 @@ fun cmdBuild(args: CliArguments): Int {
     // `--for python`: the library as Python expects one (Cli/Bindings/); of a file that exports nothing, or with --native, the
     // program as pip installs one (Cli/Bindings/Programs.flet).
     Bool forProgram = args.getValue("for") != null && !args.hasFlag("lib") && (args.hasFlag("native") || exportsNothing(target.entryPath));
+    if (forProgram && graphOptions(args)) { return sayUsage("build", "--gc options are not supported for packaged programs."); }
     Bool wantLib = args.hasFlag("lib") || (args.getValue("for") != null && !forProgram);
     Bool wantNative = args.hasFlag("native") || args.hasFlag("ccmel") || args.hasFlag("llvm") || (!wantWeb && !wantBytecode && !wantLib);
     if (wantLib) { target.entryPath = nativeEntry(target.entryPath); }
@@ -1129,6 +1157,7 @@ fun cmdBuild(args: CliArguments): Int {
             print("  nothing the last build read has changed: its result reused in ${now() - started}");
         }
         if (!args.hasFlag("quiet")) {
+            if (!wantBytecode) { warnOfCycles(cache.cycleNote, args, proj); }
             print(if (wantBytecode) "Built bytecode: ${cachedOut} (reused)" else "Built native executable: ${cachedOut} (reused)${exeAdded}${placed}");
         }
         return if (forProgram) packageProgram(args, proj, cachedOut) else 0;
@@ -1248,7 +1277,7 @@ fun cmdBuild(args: CliArguments): Int {
         for (option in ["java-package", "class"]) {
             if (args.getValue(option) != null) { asked[option] = args.getValue(option) ?? ""; }
         }
-        if (!buildCLibrary(tc, target.entryPath, res.host, args.getValue("name"), libraryName, outDir, wantStatic, wantShared, args.getValue("for") ?? "", version, asked, args.hasFlag("dev"), args.hasFlag("quiet"), place)) {
+        if (!buildCLibrary(tc, target.entryPath, res.host, args.getValue("name"), libraryName, outDir, wantStatic, wantShared, args.getValue("for") ?? "", version, asked, args.hasFlag("dev"), args.hasFlag("quiet"), place, args.getValue("gc") ?? "auto")) {
             return 1;
         }
         String placed = placeLibraries(inputLogIndex(), combine(outDir, "library"));
@@ -1276,6 +1305,7 @@ fun cmdBuild(args: CliArguments): Int {
         }
         Module native = made;
         native.graphMode = args.getValue("gc") ?? "auto";
+        native.inspectCycles = native.graphMode == "auto";
         if (args.hasFlag("verbose")) {
             print("  native module made in ${now() - converted}");
         }
@@ -1285,18 +1315,27 @@ fun cmdBuild(args: CliArguments): Int {
         List<UInt8>? kept = if (keepBytecode) bcBytes else null;
         Bool ok = buildNativeFromModule(tc, native, kept, outPath, entryFn, args.hasFlag("dev"), chunks, workDir, args.hasFlag("verbose"));
         if (!ok) {
+            showGraphRefusal(native, mod);
             return 1;
         }
+        cache.cycleNote = native.cycleNote;
         if (!placesLibrary(mod)) {
             cache.store(outPath);
         }
         String placed = placeLibraries(inputLogIndex(), outPath);
         if (!args.hasFlag("quiet")) {
+            warnOfCycles(cache.cycleNote, args, proj);
             print("Built native executable: ${outPath}${exeAdded}${placed}");
         }
         return if (forProgram) packageProgram(args, proj, outPath) else 0;
     }
     return 0;
+}
+
+fun showGraphRefusal(native: Module, original: BytecodeModule) {
+    if (native.graphMode != "static" || native.graphProblemIp < 0) { return; }
+    String place = instructionPlace(original, native.graphProblemIp);
+    if (place != "") { cli.eprint("  at ${place}"); }
 }
 
 /// Whether nothing of the file at `path` is `export`: it is a program, no library.
@@ -1334,6 +1373,20 @@ fun nativeModuleOrNull(module: BytecodeModule, host: FletHost): Module? {
         cli.eprint("error ${error.code}: ${error.message}");
         return null;
     }
+}
+
+/// A possible cycle on the ordinary path is a build warning, never a runtime measurement.
+fun warnOfCycles(note: String, args: CliArguments, project: ProjectManifest?) {
+    if (note == "") { return; }
+    String? asked = args.getValue("gc-warning");
+    if (asked == "off" || (asked == null && project != null && !project.gcWarning)) { return; }
+    // Both names from programmable languages and cached text are data.
+    // Keep diagnostics on one line and never replay terminal controls.
+    String detail = if (note.utf8Length > 512) "" else note;
+    for (byte in toUtf8(detail)) {
+        if (byte < 32 || byte == 127) { detail = ""; break; }
+    }
+    cli.eprint("warning: cycle collection may be needed${if (detail == "") "" else " (${detail})"}.");
 }
 
 /// Says, without `--warnings` too, what the program may ask of the runtime of native code and that it does not have.
@@ -1386,10 +1439,16 @@ fun nativeModuleChecked(native: Module, mod: BytecodeModule, host: FletHost, chu
     read.grants = native.grants;
     read.places = native.places;
     read.given = native.given;
+    read.givenKnown = native.givenKnown;
     read.graphMode = native.graphMode;
+    read.inspectCycles = native.inspectCycles;
     Bool check = factsChecked();
     native.directMemoryState = !usesWorkers(native) && !check;
     read.directMemoryState = native.directMemoryState;
+    // Exercise both arms of the limited allocation path in the comparison.
+    // The real build separately checks the installed runtime before use.
+    native.graphWorldAdapter = native.directMemoryState;
+    read.graphWorldAdapter = native.graphWorldAdapter;
     if (emitFullModule(native, entryFn, false, check) != emitFullModule(read, entryFn, false, check)) {
         cli.eprint("native module check: the whole module's IR differs from the bytecode's");
         return false;
@@ -1405,12 +1464,19 @@ fun nativeModuleChecked(native: Module, mod: BytecodeModule, host: FletHost, chu
         return false;
     }
     for (i in 0..made.count()) {
-        if (made.holdsFunctions(i) && made.key(i) != written.key(i)) {
+        if (made.needsGraphModule(i) != written.needsGraphModule(i) ||
+                (made.holdsFunctions(i) && !made.needsGraphModule(i) && made.key(i) != written.key(i))) {
             cli.eprint("native module check: the key of unit ${i} differs from the bytecode's");
             return false;
         }
-        if (made.unitIr(i) != written.unitIr(i)) {
+        String actual = made.unitIr(i);
+        if (actual != written.unitIr(i)) {
             cli.eprint("native module check: the IR of unit ${i} differs from the bytecode's");
+            return false;
+        }
+        if (made.holdsFunctions(i) && !made.needsGraphModule(i) && written.inspectGraphs && !check &&
+                actual != written.withGraphModule(i)) {
+            cli.eprint("native module check: the IR of unit ${i} depends on an unrecorded graph proof");
             return false;
         }
     }
@@ -1418,7 +1484,7 @@ fun nativeModuleChecked(native: Module, mod: BytecodeModule, host: FletHost, chu
     for (part in 0..3) {
         List<Int> which = [];
         for (i in 0..made.count()) {
-            if (made.holdsFunctions(i) && i % 3 == part) {
+            if (made.holdsFunctions(i) && !made.needsGraphModule(i) && i % 3 == part) {
                 which.add(i);
             }
         }
@@ -1446,6 +1512,13 @@ fun chunksFor(args: CliArguments, functionCount: Int): Int {
 }
 
 fun cmdRun(args: CliArguments): Int {
+    if (graphOptions(args)) {
+        String? problem = graphOptionProblem(args);
+        if (problem != null) { return sayUsage("run", problem as String); }
+        if (args.getValue("target") != null || args.hasFlag("vm") || args.hasFlag("bytecode")) {
+            return sayUsage("run", "--gc options require a standalone native executable.");
+        }
+    }
     String? port = args.getValue("port");
     Int wanted = if (port == null) 0 else if (port.length > 5) -1 else tryParseInt(port) ?? -1;
     if (wanted < 0 || wanted > 65535) {
@@ -1458,6 +1531,7 @@ fun cmdRun(args: CliArguments): Int {
     beginBuildObservation();
     SiteProject? site = siteProjectOf(args);
     if (site != null) {
+        if (graphOptions(args)) { return sayUsage("run", "--gc options do not apply to a site."); }
         // A site has no program to run: frog run builds its pages and names the one to open.
         Int built = buildSite(args, site as SiteProject);
         if (built == 0 && !args.hasFlag("quiet")) {
@@ -1484,6 +1558,7 @@ fun cmdRun(args: CliArguments): Int {
         cache.artifactName = "${baseName}${ext}";
         if (cache.unchanged() != null) {
             endBuildObservation();
+            if (!args.hasFlag("quiet")) { warnOfCycles(cache.cycleNote, args, target.project); }
             return runOrKeep(cache.artifactPath(), args);
         }
     }
@@ -1514,16 +1589,21 @@ fun cmdRun(args: CliArguments): Int {
         return 1;
     }
     native.places = placesOf(res.module as BytecodeModule);
+    native.graphMode = args.getValue("gc") ?? "auto";
+    native.inspectCycles = native.graphMode == "auto";
     String workDir = workFolder(tc, "run", baseName, target.entryPath);
     String binPath = if (cache.claim()) cache.artifactPath() else combine(workDir, "${baseName}${ext}");
     Int chunks = chunksFor(args, (res.module as BytecodeModule).functions.length);
     // --dev (NativeToolchain: the fast build) unless --release was requested.
     if (!buildNativeFromModule(tc, native, null, binPath, entry.name, dev, chunks, workDir, args.hasFlag("verbose"))) {
+        showGraphRefusal(native, res.module as BytecodeModule);
         return 1;
     }
+    cache.cycleNote = native.cycleNote;
     if (!placesLibrary(res.module as BytecodeModule)) {
         cache.store(binPath);
     }
+    if (!args.hasFlag("quiet")) { warnOfCycles(cache.cycleNote, args, target.project); }
     return runOrKeep(binPath, args);
 }
 
@@ -1791,7 +1871,10 @@ fun dispatch(args: CliArguments): Int {
         return 1;
     }
     if (args.command == "test" && args.hasFlag("contracts")) { return runContractTests(args, loadHost(args)); }
-    if (args.command == "run" && args.hasFlag("compare")) { return runCompared(args, loadHost(args)); }
+    if (args.command == "run" && args.hasFlag("compare")) {
+        if (graphOptions(args)) { return sayUsage("run", "--gc options do not apply to --compare."); }
+        return runCompared(args, loadHost(args));
+    }
     if ((args.command == "check" || args.command == "build" || args.command == "run") && !projectInstalled(args)) {
         return 1;
     }

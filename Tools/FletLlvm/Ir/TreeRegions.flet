@@ -1,0 +1,412 @@
+// Prove a private lifetime at one call site. Other callers keep ordinary records.
+// The two child calls run in order, and each MakeRecord gets a fresh row.
+// The reader follows the two links in that same order. Only an Int escapes.
+import Bytecode.Module.{Module, Function, Parameter, Constant, RecordDef, RecordFieldDef, regionEnd};
+import Ir.Kinds.{Facts, Layout, layoutWith, resultMark, runtimeName};
+
+export class TreeRegion {
+    var weight: Int;
+    var empty: Int;
+
+    init(weight: Int, empty: Int) {
+        this.weight = weight;
+        this.empty = empty;
+    }
+}
+
+// A single private local may outlive other calls and loop iterations.
+// The producer replaces Call/CheckType/StoreLocal, the consumer replaces
+// LoadLocal/Call. The original instructions remain the local fallback.
+export class RetainedTree {
+    var make: Int;
+    var read: Int;
+    var score: TreeRegion;
+
+    init(make: Int, read: Int, score: TreeRegion) {
+        this.make = make;
+        this.read = read;
+        this.score = score;
+    }
+}
+
+// Require the nominal record key, including its source and definition IDs.
+// A spelling alone could denote a built-in or a different module's record.
+fun treeRecordKey(r: RecordDef): Bool {
+    List<UInt8> mark = [31];
+    String prefix = fromUtf8(mark) + "record:";
+    String suffix = ":${r.id}";
+    if (!r.key.startsWith(prefix) || !r.key.endsWith(suffix) ||
+            r.key.length <= prefix.length + suffix.length) { return false; }
+    String source = r.key.substring(prefix.length, r.key.length - prefix.length - suffix.length);
+    if (source.length > 1 && source.startsWith("0")) { return false; }
+    for (b in toUtf8(source)) { if (b < 48 || b > 57) { return false; } }
+    String name = r.name;
+    if (name == "" || runtimeName(name) ||
+            ["Any", "Void", "Never", "Optional", "Result", "Worker", "WorkerChannel", "WorkerStep",
+             "Shared", "Step", "Pointer", "Disposable", "Read", "ReadList", "ReadMap"].contains(name)) { return false; }
+    // A single identifier: no type arguments, qualification or control bytes.
+    var first = true;
+    for (b in toUtf8(name)) {
+        if (b < 128 && b != 95 && !(b >= 65 && b <= 90) && !(b >= 97 && b <= 122) &&
+                (first || b < 48 || b > 57)) { return false; }
+        first = false;
+    }
+    return true;
+}
+
+class TreeProof {
+    var m: Module;
+    var facts: Facts;
+    var owner: Int;
+    var node: Int;
+    var named: String;
+    var onlyLeaf: Bool = false;
+
+    init(m: Module, facts: Facts, owner: Int) {
+        this.m = m;
+        this.facts = facts;
+        this.owner = owner;
+        this.node = 4 + 64 * (owner + 1);
+        List<UInt8> separator = [30];
+        this.named = m.records[owner].key + fromUtf8(separator) + m.records[owner].name;
+    }
+
+    fun treeLayout(): Bool {
+        RecordDef r = this.m.records[this.owner];
+        Int type = this.m.classes.length + this.owner;
+        var facts = this.facts;
+        if (r.id != this.owner || !treeRecordKey(r) || this.named.utf8Length + 1 >= 255 ||
+                r.fields.length != 2 || r.fields[0].name == r.fields[1].name ||
+                this.owner >= facts.recordParts.length ||
+                type >= facts.layouts.length || type >= facts.orders.length ||
+                facts.orders[type] % 33554432 < 16777216) { return false; }
+        // If zero is the only depth, Kinds can flatten the record: both
+        // fields are known null. Require the corresponding branch proof
+        // below. Even then the leaf itself is a fresh, non-null record.
+        List<Int>? parts = facts.recordParts[this.owner];
+        this.onlyLeaf = parts != null;
+        if (parts != null) {
+            List<Int> fields = parts as List<Int>;
+            if (fields.length != 2 || fields[0] != 32 || fields[1] != 32) { return false; }
+        }
+        // Layout includes the ordinary cell header. Null alone has no
+        // non-null tag; otherwise both slots must be acyclic record links.
+        Int tag = if (this.onlyLeaf) -1 else 4;
+        Layout expected = layoutWith([tag, tag]);
+        Layout layout = facts.layouts[type];
+        if (layout.tags.length != 2 || layout.tags[0] != tag || layout.tags[1] != tag ||
+                layout.size != expected.size || layout.offsets.length != 2 ||
+                layout.offsets[0] != expected.offsets[0] || layout.offsets[1] != expected.offsets[1]) { return false; }
+        for (field in r.fields) {
+            if (field.name == "" || field.typeName != r.name + "?" ||
+                    field.runtimeTypeName != this.named + "?") { return false; }
+        }
+        return true;
+    }
+
+    // Validate a whole function, including the unreachable implicit return:
+    // dead code can otherwise introduce a captured or addressable local.
+    // The caller has already checked each function index.
+    fun treeBody(id: Int, size: Int, locals: Int, input: Int, result: Int): Bool {
+        var m = this.m;
+        var facts = this.facts;
+        Function f = m.functions[id];
+        Int h = f.entryPoint;
+        if (h < 0 || h > m.ops.length - size || regionEnd(m, h) != h + size ||
+                f.parameters.length != 1 || f.parameters[0].isReference || f.localCount != locals ||
+                f.captureCount != 0 || f.capturedLocalCount != 0 || f.captures.length != 0 ||
+                f.capturedLocals.length != 0 || f.cellTypeSlots.length != 0 || f.cellTypeNames.length != 0 ||
+                f.localTypeSlots.length != f.localTypeNames.length || f.localTypeSlots.length > locals ||
+                !facts.reached[id] || facts.valued[id] || facts.upvalues[id].length != 0 ||
+                facts.shapes[id].length != 2 || facts.shapes[id][0] != input ||
+                facts.shapes[id][1] != result) { return false; }
+        String name = m.records[this.owner].name;
+        String shown = if (result == 2) "Int" else name;
+        String actual = if (result == 2) "Int" else this.named;
+        Parameter p = f.parameters[0];
+        if (p.typeName != (if (input == 2) "Int" else name + "?") ||
+                p.runtimeTypeName != (if (input == 2) null else this.named + "?") ||
+                f.returnTypeName != shown || f.runtimeReturnTypeName != (if (result == 2) null else actual)) {
+            return false;
+        }
+        // Optional local type metadata uses runtime names. The named child
+        // locals hold non-null records, the hidden field temporaries allow null.
+        Int previous = -1;
+        for (i in 0..f.localTypeSlots.length) {
+            Int slot = f.localTypeSlots[i];
+            if (slot <= previous || slot >= locals) { return false; }
+            previous = slot;
+            Bool child = locals == 2 || (locals == 7 && (slot == 3 || slot == 4));
+            String expected = if (slot == 0) (if (input == 2) "Int" else this.named + "?")
+                else if (child) this.named else this.named + "?";
+            if (f.localTypeNames[i] != expected) { return false; }
+        }
+        for (slot in 0..locals) {
+            String key = "${id}.${slot}";
+            if (facts.cells.containsKey(key) || facts.frameCells.containsKey(key)) { return false; }
+        }
+        Int tail = h + size - 2;
+        // A proven zero depth removes exactly the recursive arm from the
+        // facts. Still check its entire bytecode, including both self calls.
+        Int firstDead = if (this.onlyLeaf && result == this.node) h + 14 else tail;
+        for (ip in h..h + size) {
+            // Both arms start with an empty stack. No dynamic dispatch,
+            // argument checks or previously folded calls may hide here.
+            if (m.given.containsKey(ip) || facts.stacks.containsKey(ip) || facts.targets.containsKey(ip) ||
+                    facts.choices.containsKey(ip) || facts.reductions.containsKey(ip)) { return false; }
+            if (ip < firstDead) {
+                if (facts.kinds[ip] == 0) { return false; }
+            } else if (facts.kinds[ip] != 0 || facts.types[ip] != 0 || facts.flags[ip] != 0) { return false; }
+            if ((m.ops[ip] == 33 || m.ops[ip] == 56) && facts.flags[ip] != 0) { return false; }
+        }
+        // FullEmitter.nameResults replaces explicit unchecked returns by -1,
+        // and the marked fallthrough by its complete diagnostic constant.
+        Int nil = m.operands[tail];
+        Int said = m.operands[tail + 1];
+        String mark = resultMark();
+        return m.ops[tail] == 0 && m.operands2[tail] == 0 && nil >= 0 && nil < m.constants.length &&
+            m.constants[nil].kind == 0 && m.ops[tail + 1] == 56 && m.operands2[tail + 1] == 0 &&
+            said >= 0 && said < m.constants.length && m.constants[said].kind == 5 &&
+            m.constants[said].text == "${actual}${mark}${shown}${mark}${f.name}";
+    }
+
+    // Each offset below is inside an exact-size body. Check both operands,
+    // including the arity of every direct call and the owner of every read.
+    // treeBody has already proved the exact range of unreachable instructions.
+    // Use both raw Facts fields: a live jump pushes nothing (64, 0),
+    // which instructionKind would conflate with an unknown value.
+    fun treeOp(ip: Int, op: Int, arg: Int, kind: Int, second: Int = 0): Bool {
+        return this.m.ops[ip] == op && this.m.operands[ip] == arg && this.m.operands2[ip] == second &&
+            (this.facts.kinds[ip] == 0 ||
+             (this.facts.kinds[ip] == 64 + kind % 64 && this.facts.types[ip] == kind / 64));
+    }
+
+    fun treeNull(ip: Int): Bool {
+        Int a = this.m.operands[ip];
+        return this.treeOp(ip, 0, a, 32) && a >= 0 && a < this.m.constants.length && this.m.constants[a].kind == 0;
+    }
+
+    fun treeInt(ip: Int): Int {
+        Int a = this.m.operands[ip];
+        if (!this.treeOp(ip, 0, a, 2) || a < 0 || a >= this.m.constants.length) { return -1; }
+        Constant c = this.m.constants[a];
+        return if (c.kind == 3 && c.intValue >= 0 && c.intValue <= 2147483647) c.intValue else -1;
+    }
+
+    fun treeCheck(ip: Int, nullable: Bool, value: Int): Bool {
+        Int a = this.m.operands[ip];
+        if (!this.treeOp(ip, 13, a, value) || a < 0 || a >= this.m.constants.length) { return false; }
+        Constant c = this.m.constants[a];
+        // Kinds.typeOfTest: a single record with this exact type number.
+        Int test = ((this.m.classes.length + this.owner + 1) * 65536 + 1) * 16 + 4;
+        if (c.kind != 5 || c.text != (if (nullable) this.named + "?" else this.named)) { return false; }
+        // Kinds records tests only for live instructions. The exact key
+        // still has to match on an unreachable child assignment.
+        if (this.facts.kinds[ip] == 0) { return (this.facts.tests.get(a) ?? test) == test; }
+        if ((this.facts.tests.get(a) ?? 0) != test) { return false; }
+        // Kinds does not set the "passes" flag for a bare null.
+        return if (value == 32) nullable && this.facts.flags[ip] == 0 else this.facts.flags[ip] == 1;
+    }
+
+    fun treeBranch(h: Int, input: Int, target: Int): Bool {
+        return this.treeOp(h, 3, 0, input) &&
+            (if (input == 2) this.treeInt(h + 1) == 0 else this.treeNull(h + 1)) &&
+            this.treeOp(h + 2, 24, 0, 1) && this.treeOp(h + 3, 32, target, 0) &&
+            this.facts.flags[h + 3] == (if (input == 2 && this.onlyLeaf) 2 else 0);
+    }
+
+    fun treeMake(ip: Int, slot: Int, value: Int): Bool {
+        return this.treeOp(ip, 3, slot, value) && this.treeOp(ip + 1, 3, slot + 1, value) &&
+            this.treeOp(ip + 2, 70, this.owner, this.node, 2) && this.treeOp(ip + 3, 56, -1, this.node);
+    }
+
+    // Every child is the result of a separate call on the same decremented
+    // parameter. A repeated load of one child cannot satisfy this pattern.
+    fun treeChild(ip: Int, id: Int, slot: Int, field: Bool): Bool {
+        return this.treeOp(ip, 3, 0, 2) && this.treeInt(ip + 1) == 1 &&
+            this.treeOp(ip + 2, 18, 0, 2) && this.treeOp(ip + 3, 33, id, this.node, 1) &&
+            this.treeCheck(ip + 4, field, this.node) && this.treeOp(ip + 5, 4, slot, this.node);
+    }
+
+    // Return the declared field containing the first child, or -1. Named
+    // arguments are evaluated in source order but loaded in declaration order.
+    fun treeBuilder(id: Int): Int {
+        Function f = this.m.functions[id];
+        Bool direct = f.localCount == 5;
+        if (!this.treeBody(id, if (direct) 32 else 38, if (direct) 5 else 7, 2, this.node)) { return -1; }
+        Int h = f.entryPoint;
+        var a = this.m.operands;
+        Int leaf = a[h + 6];
+        if (!this.treeBranch(h, 2, h + 14) || (leaf != 1 && leaf != 2) ||
+                !this.treeNull(h + 4) || !this.treeCheck(h + 5, true, 32) || !this.treeOp(h + 6, 4, leaf, 32) ||
+                !this.treeNull(h + 7) || !this.treeCheck(h + 8, true, 32) || !this.treeOp(h + 9, 4, 3 - leaf, 32) ||
+                !this.treeMake(h + 10, 1, 32)) { return -1; }
+        // With inline field expressions, the calls write the two field
+        // temporaries themselves. Otherwise slots 3 and 4 are named locals.
+        Int first = if (direct) a[h + 19] else 3;
+        if ((first != 3 && first != 4) || !this.treeChild(h + 14, id, first, direct) ||
+                !this.treeChild(h + 20, id, 7 - first, direct)) { return -1; }
+        if (direct) { return if (this.treeMake(h + 26, 3, this.node)) first - 3 else -1; }
+        Int from = a[h + 26];
+        Int to = a[h + 28];
+        if ((from != 3 && from != 4) || (to != 5 && to != 6) ||
+                !this.treeOp(h + 26, 3, from, this.node) || !this.treeCheck(h + 27, true, this.node) ||
+                !this.treeOp(h + 28, 4, to, this.node) || !this.treeOp(h + 29, 3, 7 - from, this.node) ||
+                !this.treeCheck(h + 30, true, this.node) || !this.treeOp(h + 31, 4, 11 - to, this.node) ||
+                !this.treeMake(h + 32, 5, this.node)) { return -1; }
+        return if (from == 3) to - 5 else 6 - to;
+    }
+
+    // Only the non-null arm may inspect the record. Require exactly one
+    // recursive read of each field and the original left-associated adds.
+    fun treeRead(ip: Int, id: Int, field: Int): Bool {
+        Int link = if (this.onlyLeaf) 32 else this.node + 32;
+        return this.treeOp(ip, 3, 0, this.node) && this.treeOp(ip + 1, 72, field, link, this.owner) &&
+            this.facts.flags[ip + 1] == 1 && this.treeOp(ip + 2, 33, id, 2, 1) &&
+            this.treeOp(ip + 3, 17, 0, 2);
+    }
+
+    fun treeReader(id: Int, first: Int): TreeRegion? {
+        if (!this.treeBody(id, 18, 1, this.node + 32, 2)) { return null; }
+        Int h = this.m.functions[id].entryPoint;
+        Int empty = this.treeInt(h + 4);
+        Int weight = this.treeInt(h + 6);
+        if (empty < 0 || weight < 0 || !this.treeBranch(h, this.node + 32, h + 6) ||
+                !this.treeOp(h + 5, 56, -1, 2) || !this.treeRead(h + 7, id, first) ||
+                !this.treeRead(h + 11, id, 1 - first) || !this.treeOp(h + 15, 56, -1, 2)) { return null; }
+        return TreeRegion(weight, empty);
+    }
+}
+
+// Both lifetime proofs run after nameResults and allowsGraphs.
+fun treeContext(m: Module, facts: Facts, id: Int, start: Int, end: Int): Bool {
+    Int count = m.functions.length;
+    Int n = m.ops.length;
+    return id >= 0 && id < count && start >= 0 && start < end && end <= n &&
+        m.functions[id].entryPoint == start && m.resultsNamed && m.directMemoryState &&
+        m.graphMode == "auto" && !facts.check && !facts.ownEquals &&
+        m.events.length == 0 && m.externs.length == 0 && m.shims.length == 0 &&
+        m.operands.length == n && m.operands2.length == n && facts.kinds.length == n &&
+        facts.types.length == n && facts.flags.length == n && facts.shapes.length == count &&
+        facts.reached.length == count && facts.valued.length == count && facts.upvalues.length == count;
+}
+
+// The emitter retains the original body under allocation limits, on
+// reservation failure and outside [0,22]. The bound makes every decrement
+// and sum safe: fewer than 2^24 contributions, each in [0,2^31).
+export fun treeRegion(m: Module, facts: Facts, id: Int, start: Int, end: Int): TreeRegion? {
+    if ((end - start != 9 && end - start != 6) || !treeContext(m, facts, id, start, end) ||
+            m.ops[start] != 3 || m.ops[start + 1] != 33 || m.ops[end - 4] != 33) { return null; }
+    Int count = m.functions.length;
+    Int builder = m.operands[start + 1];
+    Int reader = m.operands[end - 4];
+    Int number = facts.types[start + 1];
+    if (builder < 0 || builder >= count || reader < 0 || reader >= count ||
+            id == builder || id == reader || builder == reader || facts.kinds[start + 1] != 68 ||
+            number <= 0 || number > m.records.length) { return null; }
+    var proof = TreeProof(m, facts, number - 1);
+    Int node = proof.node;
+    Bool local = end - start == 9;
+    if (!proof.treeLayout() || !proof.treeBody(id, end - start, if (local) 2 else 1, 2, 2) ||
+            !proof.treeOp(start, 3, 0, 2) || !proof.treeOp(start + 1, 33, builder, node, 1) ||
+            !proof.treeOp(end - 4, 33, reader, 2, 1) || !proof.treeOp(end - 3, 56, -1, 2)) { return null; }
+    if (local && (!proof.treeCheck(start + 2, false, node) ||
+            !proof.treeOp(start + 3, 4, 1, node) || !proof.treeOp(start + 4, 3, 1, node))) { return null; }
+    Int first = proof.treeBuilder(builder);
+    if (first < 0) { return null; }
+    return proof.treeReader(reader, first);
+}
+
+// Partition the caller into prefix, live interval and suffix. Only
+// fallthrough may cross the producer or reader. A loop inside any one
+// part is harmless; a back edge across either site would repeat it.
+// Inspect even dead code for a second definition, alias or capture.
+fun soleTreeRead(m: Module, facts: Facts, start: Int, end: Int, make: Int, slot: Int): Int {
+    Int read = -1;
+    for (ip in start..end) {
+        Int op = m.ops[ip];
+        if (op < 0 || op > 81 || op == 5 || op == 60 || op == 65 ||
+                (op >= 50 && op <= 52)) { return -1; }
+        if (m.operands[ip] != slot) { continue; }
+        if (op == 4 && ip != make + 2) { return -1; }
+        if (op == 3) {
+            if (read >= 0 || ip < make + 3 || ip + 1 >= end || m.ops[ip + 1] != 33) { return -1; }
+            read = ip;
+        }
+    }
+    if (read < 0) { return -1; }
+    // Reserve the extra control flow and exit cleanup for trees kept
+    // across a loop. A short wrapper still needs the exact proof above.
+    Bool loop = false;
+    for (ip in start..end) {
+        if (m.ops[ip] != 31 && m.ops[ip] != 32) { continue; }
+        Int target = m.operands[ip];
+        if (target < start || target >= end) { return -1; }
+        if (ip < make) {
+            if (target >= make) { return -1; }
+        } else if (ip < read) {
+            if (target < make + 3 || target > read) { return -1; }
+            if (target < ip && facts.kinds[ip] != 0) { loop = true; }
+        } else if (target < read + 2) { return -1; }
+    }
+    return if (loop) read else -1;
+}
+
+fun retainedSite(m: Module, facts: Facts, id: Int, start: Int, end: Int, depths: List<Int>, make: Int): RetainedTree? {
+    Function f = m.functions[id];
+    Int slot = m.operands[make + 2];
+    Int number = facts.types[make];
+    Int builder = m.operands[make];
+    if (slot < f.parameters.length || slot >= f.localCount || number <= 0 || number > m.records.length ||
+            builder < 0 || builder >= m.functions.length || builder == id || facts.cells.containsKey("${id}.${slot}") ||
+            facts.frameCells.containsKey("${id}.${slot}") || regionEnd(m, start) != end) { return null; }
+    Int read = soleTreeRead(m, facts, start, end, make, slot);
+    if (read < 0) { return null; }
+    Int reader = m.operands[read + 1];
+    if (reader < 0 || reader >= m.functions.length || reader == id || reader == builder) { return null; }
+    // Both replaced spans start with no unrelated stack values. Their
+    // regular calls and type test need no dynamic dispatch or conversions.
+    for (ip in [make - 1, make, make + 1, make + 2, read, read + 1]) {
+        Int depth = if (ip == make - 1 || ip == read) 0 else 1;
+        if (depths[ip - start] != depth || facts.kinds[ip] == 0 ||
+                facts.flags[ip] != (if (ip == make + 1) 1 else 0) ||
+                m.given.containsKey(ip) || facts.targets.containsKey(ip) ||
+                facts.choices.containsKey(ip) || facts.reductions.containsKey(ip) ||
+                facts.stacks.containsKey(ip)) { return null; }
+    }
+    var proof = TreeProof(m, facts, number - 1);
+    Int node = proof.node;
+    String? declared = f.declaredLocalType(slot);
+    Int input = m.operands[make - 1];
+    if ((declared != null && declared != proof.named) || !proof.treeLayout() || proof.onlyLeaf ||
+            !(proof.treeInt(make - 1) >= 0 || (input >= 0 && input < f.localCount && proof.treeOp(make - 1, 3, input, 2))) ||
+            !proof.treeOp(make, 33, builder, node, 1) || !proof.treeCheck(make + 1, false, node) ||
+            !proof.treeOp(make + 2, 4, slot, node) || !proof.treeOp(read, 3, slot, node) ||
+            !proof.treeOp(read + 1, 33, reader, 2, 1)) { return null; }
+    Int first = proof.treeBuilder(builder);
+    if (first < 0) { return null; }
+    TreeRegion? score = proof.treeReader(reader, first);
+    return if (score == null) null else RetainedTree(make, read, score as TreeRegion);
+}
+
+// At most one private arena per frame. Bound the search even for a
+// function full of calls returning unrelated records.
+export fun retainedTree(m: Module, facts: Facts, id: Int, start: Int, end: Int, depths: List<Int>): RetainedTree? {
+    if (end - start < 7 || end - start > 512 || depths.length != end - start ||
+            !treeContext(m, facts, id, start, end)) { return null; }
+    Function f = m.functions[id];
+    if (!facts.reached[id] || facts.valued[id] || facts.upvalues[id].length != 0 ||
+            f.captureCount != 0 || f.capturedLocalCount != 0 || f.captures.length != 0 ||
+            f.capturedLocals.length != 0 || f.cellTypeSlots.length != 0 || f.cellTypeNames.length != 0 ||
+            f.localTypeSlots.length != f.localTypeNames.length || f.localTypeSlots.length > f.localCount) { return null; }
+    Int tries = 0;
+    for (ip in start + 1..end - 4) {
+        if (m.ops[ip] == 33 && facts.kinds[ip] == 68 && m.ops[ip + 1] == 13 && m.ops[ip + 2] == 4) {
+            RetainedTree? found = retainedSite(m, facts, id, start, end, depths, ip);
+            if (found != null) { return found; }
+            tries += 1;
+            if (tries == 4) { break; }
+        }
+    }
+    return null;
+}

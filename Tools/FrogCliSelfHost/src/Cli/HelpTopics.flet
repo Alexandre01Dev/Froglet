@@ -826,11 +826,18 @@ fun helpBesides(name: String): List<String> {
     if (name == "run") {
         return ["This frog runs programs natively, compiled by its own emitter: there is no virtual machine and no IL tier.",
             "--release   optimize as frog build does; --clang: have clang make the program",
+            "--gc reference|auto|static  debug native graph elimination; static checks the ordinary path.",
+            "--gc-warning on|off          show or hide only the possible cycle collection warning (default on).",
+            "--gc-preallocate auto|on     defer buffers when proven safe, or always reserve them at startup.",
             "--compare   run the program with two engines and compare what they print (DESIGN-CONTRACTS.md)"];
     }
     if (name == "build") {
         return ["--native [file]       a standalone executable (--dev: built faster; --chunks <n>; --keep-ir; --clang)",
             "--gc reference|auto|static  debug native graph elimination; static requires proof on the ordinary path.",
+            "                      A quota or injected failure can still require the original code and collector.",
+            "--lib --gc auto|reference  optimize proven private graphs (default) or keep the original functions.",
+            "--gc-warning on|off          show or hide only the possible cycle collection warning (default on).",
+            "--gc-preallocate auto|on     defer buffers when proven safe, or always reserve them at startup.",
             "--bytecode [file]     a .fletbc file; --target web --keep-all: a page with nothing cut",
             "--lib --for <language>  the C library and a package of that language (python, java, csharp, javascript, go, swift…; several",
             "                      with commas, or all); --python: the same for Python. Docs/froglet/libraries.md",

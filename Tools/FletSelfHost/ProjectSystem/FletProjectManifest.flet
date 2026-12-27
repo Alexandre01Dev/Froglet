@@ -205,6 +205,8 @@ export class FletProjectManifest {
     var interop: List<String> = [];
     /// Whether std.cpuCount answers for the machine: not with `parallel = off`, where it is 1.
     var isParallel: Bool = true;
+    var gcWarning: Bool = true;
+    var gcPreallocate: Bool = false;
     /// The span of the word `platforms`, when the line exists, and the manifest's text (FLET4103).
     var platformsWord: TextSpan;
     var source: SourceText? = null;

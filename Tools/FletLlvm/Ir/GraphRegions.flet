@@ -5,6 +5,37 @@
 import Bytecode.Module.{Module, Function, Constant, ClassDef, Parameter};
 import Ir.Kinds.{Facts};
 import Ir.LocalGraphs.{LocalGraph};
+import Ir.LoopShapes.{LoopShape};
+
+// Reuse the dense region's range verifier. A hidden counter must never
+// alias an input, an outer variable or a destination in the loop body.
+export fun graphLoopShape(m: Module, id: Int, start: Int, end: Int, h: Int): LoopShape? {
+    var f = m.functions[id];
+    if (h <= start || h + 28 >= end || f.localCount > 32 || f.localCount < f.parameters.length) { return null; }
+    var range = GraphRegion(LocalGraph(), m.operands[start], 0, -1);
+    range.kinds.resize(f.localCount, 0);
+    range.depths.resize(f.localCount, 0);
+    for (p in 0..f.parameters.length) { range.kinds[p] = 1; }
+    if (m.ops[h + 3] == 3) {
+        Int slot = m.operands[h + 3];
+        if (slot < 0 || slot >= f.localCount) { return null; }
+        range.kinds[slot] = 1;
+    }
+    Int after = range.rangeEnd(m, f, h, end, 1);
+    if (after < 0 || after >= end) { return null; }
+    for (ip in start..end) {
+        // The range instructions themselves must be unmarked. Body stores
+        // are checked against the exact field and source by proveGraphPath.
+        if (m.given.containsKey(ip) && m.ops[ip] != 12) { return null; }
+        if ((ip >= h && ip < h + 23) || (ip >= after - 5 && ip < after)) { continue; }
+        Int op = m.ops[ip];
+        if (op != 3 && op != 4) { continue; }
+        Int a = m.operands[ip];
+        if (a < 0 || a >= f.localCount || range.kinds[a] == 5 ||
+                (range.kinds[a] == 6 && (op == 4 || ip < h || ip >= after))) { return null; }
+    }
+    return LoopShape(h, after, m.operands[h + 22]);
+}
 
 export class GraphRegion {
     var layout: LocalGraph;
@@ -17,6 +48,7 @@ export class GraphRegion {
     var creationLoop: Int = 0;
     var indexedField: Int;
     var indexedBase: Int = 0;
+    var overwritten: Set<Int>;
     var phase: Int = 0; // 0 before construction, 1 filling, 2 complete, 3 cleared
     // Slot kind: 0 unassigned, 1 integer, 2 node or null, 3 root list,
     // 4 current new node, 5 hidden loop temporary, 6 induction variable.
@@ -31,6 +63,7 @@ export class GraphRegion {
         this.count = count;
         this.roots = roots;
         this.loops = Set<Int>();
+        this.overwritten = Set<Int>();
         this.creationIndex = -1;
         this.indexedField = -1;
         this.pending = -1;
@@ -170,6 +203,35 @@ export class GraphRegion {
         this.indexedField = field;
     }
 
+    // A second, immediately adjacent range can initialize a field on every
+    // node before the first read. Its receiver must come from roots[item]
+    // in the same iteration. The verified segment has no conditional jumps
+    // and each field reference has a matching store before the back edge.
+    fun findOverwrites(m: Module) {
+        var a = m.operands;
+        var ops = m.ops;
+        Int h = a[this.creationLoop + 20];
+        if (!this.loops.contains(h) || ops[h + 3] != 0 ||
+                m.constants[a[h + 3]].intValue != this.count) { return; }
+        Int first = h + 23;
+        Int stop = a[h + 20] - 5;
+        if (stop < first + 10 || ops[first] != 3 || a[first] != this.roots ||
+                ops[first + 1] != 3 || a[first + 1] != a[h + 22] || ops[first + 2] != 43 ||
+                ops[first + 3] != 80 || ops[first + 4] != 13 || ops[first + 5] != 4) { return; }
+        Int receiver = a[first + 5];
+        for (ip in first + 6..stop) {
+            if (this.loops.contains(ip) || (ops[ip] == 4 && a[ip] == receiver)) { break; }
+            if (ops[ip] == 7 && ops[ip - 1] == 3 && a[ip - 1] == receiver) {
+                this.overwritten.add(a[ip]);
+            }
+        }
+        // Even a read of another node in the filling loop could see a
+        // default. Keep the whole column initialized in that case.
+        for (ip in this.creationLoop + 23..stop) {
+            if (ops[ip] == 38) { this.overwritten.remove(a[ip]); }
+        }
+    }
+
     fun fieldWidth(field: Int): String {
         // A link is null (-1) or an index in [0,count). Signed loads keep
         // the sentinel distinct even at the 127/128 index boundary.
@@ -286,5 +348,6 @@ export fun graphRegion(m: Module, facts: Facts, id: Int, start: Int, end: Int): 
     r.endScope(1);
     if (!r.segment(m, f, start + 35, end - 2, 0) || r.phase < 2) { return null; }
     r.findIndexedField(m);
+    r.findOverwrites(m);
     return r;
 }

@@ -2,7 +2,7 @@
 // compiled, instead of writing the bytecode file (Ccmel/BytecodeWriter.flet) and reading it straight back
 // (readModule) in the same process: 3 to 4 s less on the compiler's own tree. It gives what readModule(writeBytecode(m))
 // gives, field for field, with the writer's conventions (string table aside: no reader of the native path uses it):
-// natives numbered in their order of first use, a class's fourth flag (`isError` to the reader) its isExported, a
+// natives numbered in their order of first use, a class's fourth flag its isExported, a
 // field's isReadOnly its isConst and its isMutable its isReadOnly. Two things are no part of a bytecode file: the externs,
 // which it cannot carry (CCMEL04) and a native program calls (Llvm/Ir/ExternCalls.flet), and what the program may reach
 // when it runs (Module.grants), read here from its project.pad.
@@ -38,6 +38,7 @@ export fun nativeModuleOf(module: BytecodeModule, host: FletHost): Module {
         out.constants.add(constantOf(value));
     }
     convertCode(module, host, out);
+    out.givenKnown = true;
     for (name in module.globalNames) {
         out.globalNames.add(name);
     }

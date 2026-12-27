@@ -166,6 +166,8 @@ export class FletProjectManifestLoader {
         manifest.startup = this.startup;
         manifest.interop = this.interop;
         manifest.isParallel = this.build.parallel ?? true;
+        manifest.gcWarning = this.build.gcWarning != "off";
+        manifest.gcPreallocate = this.build.gcPreallocate == "on";
         manifest.apiModules = api;
         manifest.forbids = FletProjectForbids(this.forbids);
         manifest.capabilityRequests = this.lines.requests;

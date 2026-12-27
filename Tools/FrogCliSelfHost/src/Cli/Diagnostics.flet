@@ -390,6 +390,15 @@ fun explainForeignDiagnostic(c: String): String? {
 
 export fun explainDiagnostic(code: String): String? {
     String c = code.trim().toUpper();
+    if (c == "FLET1533") {
+        return "FLET1533: Invalid or duplicate parallel setting in project.pad.\nUse parallel = on or parallel = off once in the project block.";
+    }
+    if (c == "FLET1534") {
+        return "FLET1534: Invalid or duplicate gc-warning setting in project.pad.\nUse gc-warning = on or gc-warning = off once in the project block. This only changes whether the cycle warning is shown.";
+    }
+    if (c == "FLET1535") {
+        return "FLET1535: Invalid or duplicate gc-preallocate setting in project.pad.\nUse gc-preallocate = auto or gc-preallocate = on once in the project block. Use on to reserve collector buffers at startup.";
+    }
     if (c == "FLW1202") {
         return "FLW1202: The source form has no verified translation.\nGive both grammars a lowering through the same core operation, with a label for each argument. Check that the target can group nested operators without changing the order of evaluation.";
     }
