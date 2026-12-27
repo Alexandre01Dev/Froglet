@@ -59,9 +59,10 @@ frog build --lib desktop/desktop.fletx --shared --name desktop -o app/.lily/frog
 froglight --site app --page desktop.html --app --grant froglet-native
 ```
 
-Three things keep the page from being written as one would like, because FrogLight (10 December 2026) does not have them:
-what follows an `await` never runs in a page's library, so the calls take functions (`show`, `refuse`); a form's `submit`
-is not sent, so the button has the listener; a checkbox does not send `change`, so it has `onClick`.
+Three things are missing there, seen with frog 0.1.2 and the FrogLight of 10 December 2026, and the page is written so that it
+needs none of them. In a page's library, what follows an `await` never runs, so the calls take functions (`show`, `refuse`).
+FrogLight sends no `submit` for a form, so the button has the listener. It sends no `change` for a checkbox, so the box has
+`onClick`.
 
 ## Settings of the server
 
