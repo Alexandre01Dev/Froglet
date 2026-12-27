@@ -1,0 +1,16 @@
+[
+  {"text": "#count"}, {"count": "#reset[disabled]"}, {"text": "#clock"},
+  {"click": "#increment"}, {"text": "#count"}, {"count": "#reset[disabled]"},
+  {"click": "#increment"}, {"click": "#increment"}, {"click": "#increment"}, {"click": "#increment"},
+  {"text": "#count"},
+  {"advance": 3500},
+  {"text": "#clock"},
+  {"dump": true},
+  {"click": "#reset"}, {"text": "#count"}, {"count": "#reset[disabled]"},
+  {"advance": 1000},
+  {"text": "#clock"},
+  {"call": "App"},
+  {"call": "nowhere"},
+  {"click": "#increment"}, {"text": "#count"},
+  {"dump": true}
+]

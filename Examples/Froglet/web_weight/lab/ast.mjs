@@ -132,7 +132,7 @@ export function squeeze(n) {
         if (x.type === "IfStatement") {
             const a = asExpr(x.consequent), b = x.alternate && asExpr(x.alternate), ra = asRet(x.consequent), rb = x.alternate && asRet(x.alternate);
             if (a && !x.alternate) return st(x.test.type === "UnaryExpression" && x.test.operator === "!" ? { type: "LogicalExpression", operator: "||", left: x.test.argument, right: a } : { type: "LogicalExpression", operator: "&&", left: x.test, right: a });
-            if (a && b) return st({ type: "ConditionalExpression", test: x.test, consequent: a, alternate: b });
+            if (a && b) return st(x.test.type === "UnaryExpression" && x.test.operator === "!" ? { type: "ConditionalExpression", test: x.test.argument, consequent: b, alternate: a } : { type: "ConditionalExpression", test: x.test, consequent: a, alternate: b });
             if (ra?.argument && rb?.argument) return { type: "ReturnStatement", argument: { type: "ConditionalExpression", test: x.test, consequent: ra.argument, alternate: rb.argument } };
         }
         if (x.type === "BlockStatement" || x.type === "Program" || x.type === "SwitchCase") {
@@ -220,7 +220,7 @@ export function print(ast) {
             case "EmptyStatement": return ";";
             case "SwitchStatement": return `switch(${e(n.discriminant)}){${n.cases.map((c) => (c.test ? `case${((t) => (word.test(t[0]) ? " " : "") + t)(e(c.test))}:` : "default:") + c.consequent.map(s).join("")).join("").replace(/;$/, "")}}`;
             case "TryStatement": return `try{${list(n.block.body)}}${n.handler ? `catch${n.handler.param ? `(${pat(n.handler.param)})` : ""}{${list(n.handler.body.body)}}` : ""}${n.finalizer ? `finally{${list(n.finalizer.body)}}` : ""}`;
-            case "ExportNamedDeclaration": return n.declaration ? `export ${s(n.declaration)}` : `export{${n.specifiers.map((y) => (y.local.name === y.exported.name ? y.local.name : `${y.local.name} as ${y.exported.name}`)).join(",")}}${n.source ? `from${n.source.raw}` : ""};`;
+            case "ExportNamedDeclaration": return n.declaration ? `export ${s(n.declaration)}` : `export{${n.specifiers.map((y) => { const as = y.exported.type === "Literal" ? (/^[A-Za-z_$][\w$]*$/.test(y.exported.value) ? y.exported.value : y.exported.raw) : y.exported.name; return y.local.name === as ? as : `${y.local.name} as ${as}`; }).join(",")}}${n.source ? `from${n.source.raw}` : ""};`;
             case "ImportDeclaration": return `import{${n.specifiers.map((y) => (y.local.name === y.imported.name ? y.local.name : `${y.imported.name} as ${y.local.name}`)).join(",")}}from${n.source.raw};`;
             default: throw new Error("print " + n.type);
         }

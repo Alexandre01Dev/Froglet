@@ -1,0 +1,23 @@
+// A variable of the module read before its declaration, by a function the top code calls first: it holds nothing yet. A
+// constant, a list or a function that is known when the page is built must not be there too soon.
+fun say(label: String, work: fun(): Any?) {
+    try { print("${label}: ${work()}"); } catch (e: Error) { print("${label}: ${e.code} ${e.message}"); }
+}
+fun peek(): String { return "${late} ${words} ${ready} ${count}"; }
+fun size(): Int { return words.length; }
+fun bump(): Int { return count + 1; }
+print("before", peek());
+say("the length of what is not there", fun(): Any? => size());
+say("one more than what is not there", fun(): Any? => bump());
+var late = "late";
+var words: List<String> = ["a", "b"];
+print("between", peek(), size());
+var ready = true;
+var count = 5;
+print("after", peek(), bump());
+fun setsEarly() { flagged = 7; }
+setsEarly();
+var flagged = 1;
+print(flagged);
+if (count > 100) { count = 0; }
+print(count);

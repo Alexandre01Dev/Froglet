@@ -1,0 +1,26 @@
+{1: [10, 11], 2: [20]} [10, 11] none [20]
+another key: FLET2502 Map does not contain key '7'.
+the next key: [20]
+the next key, not there: FLET2502 Map does not contain key '3'.
+either, kept: [10, 11]
+either, cleared: FLET2502 Map does not contain key '1'.
+forgotten since: FLET2502 Map does not contain key '1'.
+another map since: FLET2502 Map does not contain key '1'.
+set and cleared: FLET2502 Map does not contain key '4'.
+asked in a loop: 2
+asked by a closure: FLET2502 Map does not contain key '1'.
+by another name: FLET2502 Map does not contain key '1'.
+[1, 3] [1, 2, 3] []
+cleared since: FLET3002 removeAt index must be within the List bounds.
+not there: [1]
+not there, empty: FLET3002 removeAt index must be within the List bounds.
+the one after: [1]
+after the last: FLET3002 removeAt index must be within the List bounds.
+7 9
+8
+the last of none: FLET2501 List index must be an Int within bounds.
+the first of none: FLET2501 List index must be an Int within bounds.
+one of a new one: FLET2501 List index must be an Int within bounds.
+0 false false 0
+0 false -1
+a key of none: FLET2502 Map does not contain key 'a'.

@@ -40,6 +40,7 @@ export function* under(e) {
 
 const NUM = new Set(["Int", "Float"]), PLAIN = new Set(["String", "Int", "Bool", "Null", "Element", "Text", "Document", "Window", "DocumentFragment", "Event"]);
 const base = (t) => (t ?? "").replace(/\?$/, "");
+const PUSH = new Set(["LoadGlobal", "LoadLocal", "LoadUpvalue", "CallFlet", "CallObjectMethod", "CallNativeMethod", "GetNativeProperty", "CallNative", "CallValue", "GetObjectField", "GetRecordField", "GetEnumPayload", "GetIndex", "Equal", "NotEqual", "Less", "Not", "ToBoolean", "Add", "Subtract", "GetIterationCount", "GetIterationItem", "GetIterationValue"]);
 
 /** f: a function of ir.mjs with IN (types.mjs). X: what stands for the runtime and the module (js.mjs). Gives {body, vars, params}. */
 export function tree(f, X) {
@@ -52,7 +53,7 @@ export function tree(f, X) {
     for (const b of B) {
         const x = code[b.e - 1], fall = at.get(b.e);
         b.end = x.o;
-        b.next = x.o === "Jump" ? [at.get(x.a)] : x.o === "JumpIfFalse" ? [fall, at.get(x.a)] : x.o === "Return" || x.o === "Throw" || x.o === "Halt" ? [] : x.o === "EnterTry" ? [fall, at.get(x.a)] : [fall];
+        b.next = x.o === "Jump" ? [at.get(x.a)] : x.o === "JumpIfFalse" ? (x.known === true ? [fall] : x.known === false ? [at.get(x.a)] : [fall, at.get(x.a)]) : x.o === "Return" || x.o === "Throw" || x.o === "Halt" ? [] : x.o === "EnterTry" ? [fall, at.get(x.a)] : [fall];
         if (x.o === "EnterTry") b.type = K[x.b];
         if (b.next.some((t) => t === undefined)) b.next = b.next.filter((t) => t !== undefined);
     }
@@ -102,12 +103,19 @@ export function tree(f, X) {
             for (let i = 0; i <= last; i++) { const e = stack[i]; if (e.k !== "ref" && (e.c >= 2 || (v && reads(e, v)))) { const t = temp(); out.push({ s: "do", e: set(t, e) }); stack[i] = { ...read(t), bool: isBool(e) }; } }
         };
         const doit = (e) => { before(e.k === "set" && e.e.c < 3 ? e.v : null); out.push({ s: "do", e }); };
+        // What the instruction before left on the stack, when it can only be one value: that value.
+        const settle = (i) => {
+            const e = stack[stack.length - 1]; if (i === b.s || !e || e.k === "ref" || e.k === "lit" || !X.P.flow || !PUSH.has(code[i - 1].o)) return;
+            const known = X.P.flow.constant(f.sets[i]?.s.at(-1)); if (!known || (typeof known.v === "string" && known.v.length > 1)) return;
+            stack[stack.length - 1] = e.c === 3 ? { k: "seq", a: [e, lit(known.v)], c: 3 } : lit(known.v);
+        };
         const steady = (e) => { if (e.c <= 1 && (e.k === "lit" || e.k === "var")) return e; before(null); const t = temp(); out.push({ s: "do", e: set(t, e) }); return read(t); };
-        const refer = (r) => (r.kind === "var" ? read(r.v) : r.kind === "field" ? js(18, 2, [r.o, 18], `.f[${r.i}]`) : r.kind === "index" ? X.index(r.o, r.i, r.t, r.ti) : js(18, 2, [r.o, 18], `[${JSON.stringify(r.i)}]`));
-        const assign = (r, e) => (r.kind === "var" ? set(r.v, e) : r.kind === "field" ? js(2, 3, [r.o, 18], `.f[${r.i}]=`, [e, 2]) : r.kind === "index" ? X.setIndex(r.o, r.i, e, r.t, r.ti) : js(2, 3, [r.o, 18], `[${JSON.stringify(r.i)}]=`, [e, 2]));
+        const refer = (r) => (r.kind === "var" ? read(r.v) : r.kind === "field" ? X.getField(r.o, r.i, r.b, r.of) : r.kind === "index" ? X.index(r.o, r.i, r.t, r.ti) : js(18, 2, [r.o, 18], `[${JSON.stringify(r.i)}]`));
+        const assign = (r, e, v) => (r.kind === "var" ? set(r.v, e) : r.kind === "field" ? X.setField(r.o, r.i, r.b, e, r.of, v) : r.kind === "index" ? X.setIndex(r.o, r.i, e, r.t, r.ti, r.of) : js(2, 3, [r.o, 18], `[${JSON.stringify(r.i)}]=`, [e, 2]));
         for (let i = b.s; i < b.e; i++) {
+            settle(i);
             const { o, a, b: y } = code[i], T = f.IN[i]?.s ?? [], ty = (d) => T[T.length - 1 - d];
-            X.at = [f, i];
+            X.at = [f, i]; X.temp = temp;
             const args = (k) => stack.splice(stack.length - k, k).map((e) => (e.k === "ref" ? X.reference(e) : e));
             switch (o) {
                 case "LoadConstant": stack.push(X.constant(a)); break;
@@ -120,12 +128,12 @@ export function tree(f, X) {
                 case "CreateLocalReference": stack.push({ k: "ref", kind: "var", v: local(a), c: 0 }); break;
                 case "CreateGlobalReference": stack.push({ k: "ref", kind: "var", v: X.global(a), c: 0 }); break;
                 case "CreateUpvalueReference": stack.push({ k: "ref", kind: "var", v: upvalue(a), c: 0 }); break;
-                case "CreateObjectFieldReference": stack.push({ k: "ref", kind: "field", o: steady(pop()), i: a, c: 0 }); break;
+                case "CreateObjectFieldReference": stack.push({ k: "ref", kind: "field", o: steady(pop()), i: a, b: y, of: f.sets?.[i]?.s.at(-1), c: 0 }); break;
                 case "CreateNativePropertyReference": stack.push({ k: "ref", kind: "prop", o: steady(pop()), i: K[a], c: 0 }); break;
-                case "CreateIndexReference": { const t = ty(1), ti = ty(0), j = pop(), c = pop(); let c2, j2; if (j.c <= 1 && (j.k === "lit" || j.k === "var")) { c2 = steady(c); j2 = j; } else { stack.push(c); before(null); const t2 = temp(); if (stack[stack.length - 1].k !== "var") { out.push({ s: "do", e: set(t2, pop()) }); c2 = read(t2); } else c2 = pop(); j2 = steady(j); } stack.push({ k: "ref", kind: "index", o: c2, i: j2, t, ti, c: 0 }); break; }
+                case "CreateIndexReference": { const t = ty(1), ti = ty(0), j = pop(), c = pop(); let c2, j2; if (j.c <= 1 && (j.k === "lit" || j.k === "var")) { c2 = steady(c); j2 = j; } else { stack.push(c); before(null); const t2 = temp(); if (stack[stack.length - 1].k !== "var") { out.push({ s: "do", e: set(t2, pop()) }); c2 = read(t2); } else c2 = pop(); j2 = steady(j); } stack.push({ k: "ref", kind: "index", o: c2, i: j2, t, ti, of: f.sets?.[i]?.s.at(-2), c: 0 }); break; }
                 case "LoadReference": { const r = popRef(); stack.push(r.k === "ref" ? refer(r) : js(18, 3, [r, 18], ".g()")); break; }
-                case "StoreReference": { const e = pop(), r = popRef(); before(null); const v = steady(e); out.push({ s: "do", e: r.k === "ref" ? assign(r, v) : js(18, 3, [r, 18], ".s(", [v, 2], ")") }); stack.push(v); break; }
-                case "StoreReferenceDiscard": { const e = pop(), r = popRef(); doit(r.k === "ref" ? assign(r, e) : js(18, 3, [r, 18], ".s(", [e, 2], ")")); break; }
+                case "StoreReference": { const e = pop(), r = popRef(); before(null); const v = steady(e); out.push({ s: "do", e: r.k === "ref" ? assign(r, v, f.sets?.[i]?.s.at(-1)) : js(18, 3, [r, 18], ".s(", [v, 2], ")") }); stack.push(v); break; }
+                case "StoreReferenceDiscard": { const e = pop(), r = popRef(); doit(r.k === "ref" ? assign(r, e, f.sets?.[i]?.s.at(-1)) : js(18, 3, [r, 18], ".s(", [e, 2], ")")); break; }
                 case "CheckType": { const e = pop(); stack.push(passes(ty(0), K[a]) ? e : X.check(e, K[a], ty(0))); break; }
                 case "CastType": { const e = pop(); stack.push(passes(ty(0), K[a]) ? e : X.cast(e, K[a], ty(0))); break; }
                 case "TypeIs": stack.push({ ...X.is(pop(), K[a], ty(0)), bool: true }); break;
@@ -138,19 +146,19 @@ export function tree(f, X) {
                 case "Equal": case "NotEqual": { const r = pop(), l = pop(), e = X.equal(l, r, ty(1), ty(0)); stack.push(o === "Equal" ? e : not(e)); break; }
                 case "Less": case "LessOrEqual": case "Greater": case "GreaterOrEqual": { const r = pop(), l = pop(); stack.push(X.order({ Less: "<", LessOrEqual: "<=", Greater: ">", GreaterOrEqual: ">=" }[o], l, r, ty(1), ty(0))); break; }
                 case "Jump": break;
-                case "JumpIfFalse": { b.test = truth(pop(), ty(0)); stack.forEach((e, j) => { if (e.k === "ref" || e.k === "lit" || e.k === "var" && e.c <= 1) return; const t = temp(); out.push({ s: "do", e: set(t, e) }); stack[j] = { ...read(t), bool: isBool(e) }; }); break; }
+                case "JumpIfFalse": if (code[i].known !== undefined) { const e = pop(); if (e.c === 3) doit(e); break; } { b.test = truth(pop(), ty(0)); stack.forEach((e, j) => { if (e.k === "ref" || e.k === "lit" || e.k === "var" && e.c <= 1) return; const t = temp(); out.push({ s: "do", e: set(t, e) }); stack[j] = { ...read(t), bool: isBool(e) }; }); break; }
                 case "CallFlet": { const v = args(y); stack.push(X.callFunction(a, v, T.slice(T.length - y), code[i + 1]?.o === "Pop")); break; }
                 case "CallObjectMethod": case "CallNativeMethod": { const v = args(y), r = pop(); stack.push(X.method(r, K[a], v, T[T.length - 1 - y], T.slice(T.length - y), code[i + 1]?.o === "Pop")); break; }
                 case "GetNativeProperty": stack.push(X.property(pop(), K[a], ty(0))); break;
                 case "CallNative": { const v = args(y); stack.push(X.native(M.natives[a], v, T.slice(T.length - y), code[i + 1]?.o === "Pop")); break; }
                 case "CreateObject": stack.push(X.object(a)); break;
                 case "CreateError": { const m = pop(), c = a === 2 ? pop() : lit("FLET4000"); stack.push(X.error(c, m)); break; }
-                case "GetObjectField": stack.push(js(18, 2, [pop(), 18], `.f[${a}]`)); break;
-                case "SetObjectField": case "InitializeObjectField": { const v = pop(), r = pop(), e = js(2, 3, [r, 18], `.f[${a}]=`, [v, 2]); if (code[i + 1]?.o === "Pop" && i + 1 < b.e) { doit(e); i++; } else stack.push(e); break; }
+                case "GetObjectField": stack.push(X.getField(pop(), a, y, f.sets?.[i]?.s.at(-1))); break;
+                case "SetObjectField": case "InitializeObjectField": { const v = pop(), r = pop(), e = X.setField(r, a, y, v, f.sets?.[i]?.s.at(-2), f.sets?.[i]?.s.at(-1)); if (code[i + 1]?.o === "Pop" && i + 1 < b.e) { doit(e); i++; } else stack.push(e); break; }
                 case "CreateList": stack.push({ k: "arr", a: args(a), c: 3 }); stack[stack.length - 1].c = Math.max(1, top(...stack[stack.length - 1].a)); break;
                 case "CreateMap": stack.push(X.map(args(2 * a))); break;
                 case "GetIndex": { const j = pop(), c = pop(); stack.push(X.index(c, j, ty(1), ty(0))); break; }
-                case "SetIndex": { const v = pop(), j = pop(), c = pop(), e = X.setIndex(c, j, v, ty(2), ty(1)); if (code[i + 1]?.o === "Pop" && i + 1 < b.e) { doit(e); i++; } else stack.push(e); break; }
+                case "SetIndex": { const v = pop(), j = pop(), c = pop(), e = X.setIndex(c, j, v, ty(2), ty(1), f.sets?.[i]?.s.at(-3), !(code[i + 1]?.o === "Pop" && i + 1 < b.e)); if (code[i + 1]?.o === "Pop" && i + 1 < b.e) { doit(e); i++; } else stack.push(e); break; }
                 case "SliceList": stack.push(X.run("$ls", (([l, from, to, step]) => [l, from, to, step])(args(4)))); break;
                 case "GetIterationVersion": stack.push(X.iterate("version", args(1), ty(0))); break;
                 case "GetIterationCount": stack.push(X.iterate("count", args(2), ty(1))); break;
@@ -172,14 +180,14 @@ export function tree(f, X) {
                 case "IsEnumVariant": stack.push({ ...X.isVariant(pop(), a, y, ty(0)), bool: true }); break;
                 case "GetEnumPayload": stack.push(X.payload(pop(), a, ty(0))); break;
                 case "MakeRecord": stack.push(X.record(a, args(y))); break;
-                case "CopyRecord": stack.push(X.copyRecord(pop())); break;
-                case "GetRecordField": stack.push(X.field(pop(), a, y)); break;
-                case "UpdateRecordField": { const v = pop(), r = pop(); stack.push(X.update(r, a, y, v)); break; }
+                case "CopyRecord": stack.push(X.copyRecord(pop(), a, f.sets?.[i]?.s.at(-1))); break;
+                case "GetRecordField": stack.push(X.field(pop(), a, y, f.sets?.[i]?.s.at(-1))); break;
+                case "UpdateRecordField": { const v = pop(), r = pop(); stack.push(X.update(r, a, y, v, f.sets?.[i]?.s.at(-2))); break; }
                 case "CreateCollection": stack.push(X.collection(a, y === 1 ? pop() : null)); break;
                 case "CreateFuture": stack.push(X.future()); break;
                 case "CompleteFuture": { const r = pop(), w = pop(); doit(X.complete(w, r)); break; }
-                case "CompletedFuture": stack.push(X.completed(pop(), a)); break;
-                case "FutureThen": { const g = pop(), w = pop(); doit(X.run("$wa", [w, g])); break; }
+                case "CompletedFuture": if (a > 1) { const v = pop(), w = pop(); stack.push(X.waits(w, v, a)); break; } stack.push(X.completed(pop(), a)); break;
+                case "FutureThen": { const g = pop(), w = pop(), k = a ? pop() : NIL; doit(X.run("_wa", [w, g, k])); break; }
                 case "AppendChildren": { const v = pop(), l = pop(); doit(X.run("$kids", [l, v])); break; }
                 default: throw new Error(`tree: ${o}`);
             }

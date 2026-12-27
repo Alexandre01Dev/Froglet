@@ -1,0 +1,15 @@
+// A sleep that was cancelled stays so: its time coming later changes nothing of what an await of it gives.
+async fun told(label: String, f: Future<Void>) {
+    try { await f; print(label, "slept"); } catch (e: Error) { print(label, e.code); }
+}
+async fun main() {
+    const nap = sleep(10ms);
+    print(nap.cancel(), nap.cancel());
+    await told("at once", nap);
+    await sleep(30ms);
+    await told("after its time", nap);
+    const whole = sleep(5ms);
+    await told("another", whole);
+    print(whole.cancel());
+}
+main();

@@ -1,0 +1,21 @@
+// The counter the frameworks are weighed with (webw/zip/ports/webfx/main.fletx): two states, two buttons, a clock.
+include std.dom;
+
+export fun App(): Node {
+    state count = 0;
+    state seconds = 0;
+    setInterval(() -> { seconds += 1; }, 1000);
+    print("ready counter");
+    return <main>
+        <h1>Froglet counter</h1>
+        <div id="count">Count: {count}</div>
+        <div class="row">
+            <button id="increment" onClick={fun() {
+                count += 1;
+                if count % 5 == 0 { print("milestone", count); }
+            }}>Add one</button>
+            <button id="reset" disabled={count == 0} onClick={fun() { count = 0; print("reset"); }}>Reset</button>
+        </div>
+        <div class="meta"><span id="status">Froglet logic running</span><span id="clock">{seconds} s</span></div>
+    </main>;
+}

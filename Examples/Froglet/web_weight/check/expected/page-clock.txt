@@ -1,0 +1,67 @@
+ready counter
+#count: Count: 0
+#reset[disabled]: 1
+#clock: 0 s
+#count: Count: 1
+#reset[disabled]: 0
+milestone 5
+#count: Count: 5
+#clock: 3 s
+dump:
+<html data-form-factor="desktop" data-platform="web">
+  <head>
+    <meta charset="utf-8">
+    <meta content="width=device-width, initial-scale=1" name="viewport">
+    <title>
+      "app"
+  <body>
+    <main>
+      <h1>
+        "Froglet counter"
+      <div id="count">
+        "Count:"
+        "5"
+      <div class="row">
+        <button id="increment">
+          "Add one"
+        <button id="reset">
+          "Reset"
+      <div class="meta">
+        <span id="status">
+          "Froglet logic running"
+        <span id="clock">
+          "3"
+          "s"
+reset
+#count: Count: 0
+#reset[disabled]: 1
+#clock: 4 s
+ready counter
+App: <main>
+nowhere: undefined
+#count: Count: 1
+dump:
+<html data-form-factor="desktop" data-platform="web">
+  <head>
+    <meta charset="utf-8">
+    <meta content="width=device-width, initial-scale=1" name="viewport">
+    <title>
+      "app"
+  <body>
+    <main>
+      <h1>
+        "Froglet counter"
+      <div id="count">
+        "Count:"
+        "1"
+      <div class="row">
+        <button id="increment">
+          "Add one"
+        <button id="reset">
+          "Reset"
+      <div class="meta">
+        <span id="status">
+          "Froglet logic running"
+        <span id="clock">
+          "4"
+          "s"

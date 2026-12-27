@@ -1,0 +1,10 @@
+[
+  {"click": "#twice"},
+  {"event": "dblclick", "target": "#twice"},
+  {"click": "#twice"},
+  {"click": "#many"},
+  {"advance": 50},
+  {"click": "#many"},
+  {"advance": 50},
+  {"dump": true}
+]
