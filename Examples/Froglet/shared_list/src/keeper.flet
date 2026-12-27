@@ -2,13 +2,19 @@
 import list.{Listing, NewItem, Tick, mistakeIn, withItem, withTick, without};
 import shelf.{Shelf, MemoryShelf};
 
+/// For a list whose changes nobody follows.
+export fun nobody(list: Listing): Void {}
+
 export class Keeper {
     var shelf: Shelf;
     var list: Listing;
+    /// Told of the list at each change.
+    var told: fun(Listing): Void;
 
     init(shelf: Shelf) {
         this.shelf = shelf;
         this.list = shelf.read();
+        this.told = nobody;
     }
 
     /// The list when it is not at `version` any more, else null.
@@ -29,6 +35,7 @@ export class Keeper {
     fun keep(list: Listing): Listing {
         this.shelf.write(list);
         this.list = list;
+        this.told(list);
         return list;
     }
 }

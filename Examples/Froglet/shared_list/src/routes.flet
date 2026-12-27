@@ -22,6 +22,18 @@ export fun answer(keeper: Keeper, asked: Asked): Reply {
     }
 }
 
+/// Whether a browser that sends this Accept-Encoding takes gzip: "gzip, br" says yes, "gzip;q=0" says no.
+export fun takesGzip(accepted: String): Bool {
+    var rest = accepted.replace(" ", "").toLower() + ",";
+    while (rest != "") {
+        const end = rest.indexOf(",");
+        const one = rest.substring(0, end);
+        if (one == "gzip" || (one.startsWith("gzip;q=") && one.replace("0", "") != "gzip;q=" && one.replace("0", "") != "gzip;q=.")) { return true; }
+        rest = rest.substring(end + 1);
+    }
+    return false;
+}
+
 fun shown(list: Listing?): Reply {
     return if (list == null) Reply(status: 204, text: "") else Reply(status: 200, text: listingText(list));
 }

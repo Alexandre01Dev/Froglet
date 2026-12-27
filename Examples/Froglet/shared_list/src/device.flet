@@ -1,0 +1,11 @@
+// What this device keeps for the page, by name: a file of the folder `data`, beside the app. device.web.flet is a browser's.
+include std.fs as fs;
+
+/// The text kept under `name`, or null.
+export fun kept(name: String): String? {
+    return if (fs.exists("data/${name}.txt")) fs.readText("data/${name}.txt") else null;
+}
+export fun keep(name: String, text: String): Void {
+    fs.createFolder("data");
+    fs.writeText("data/${name}.txt", text);
+}

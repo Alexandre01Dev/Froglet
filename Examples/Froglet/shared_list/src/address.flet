@@ -1,0 +1,43 @@
+// The address of a server, as people write it and as a request needs it, and what a server says as it goes. No network here.
+import list.{typedNumber};
+
+/// "192.168.1.20:8830/" gives "http://192.168.1.20:8830": what a request begins with. Null when it is no address.
+export fun serverAt(typed: String): String? {
+    const text = typed.trim();
+    const scheme = if (text.startsWith("https://")) "https://" else "http://";
+    const rest = if (text.startsWith(scheme)) text.substring(scheme.length) else text;
+    const slash = rest.indexOf("/");
+    const server = if (slash < 0) rest else rest.substring(0, slash);
+    for (wrong in [" ", "@", "?", "#", "\\", "\"", "<"]) {
+        if (server.contains(wrong)) { return null; }
+    }
+    return if (server == "") null else scheme + server;
+}
+
+/// The address without what goes without saying.
+export fun shownAddress(server: String): String { return if (server.startsWith("http://")) server.substring(7) else server; }
+
+/// Where an address leads: `http://host:port/path`. The port is 0 when it is no such address.
+export record Place { host: String, port: Int, path: String }
+export fun placeOf(url: String): Place {
+    const rest = if (url.startsWith("http://")) url.substring(7) else "";
+    const slash = rest.indexOf("/");
+    const server = if (slash < 0) rest else rest.substring(0, slash);
+    const colon = server.indexOf(":");
+    return Place(host: if (colon < 0) server else server.substring(0, colon),
+        port: if (server == "") 0 else if (colon < 0) 80 else typedNumber(server.substring(colon + 1)),
+        path: if (slash < 0) "/" else rest.substring(slash));
+}
+
+/// The data of an event of a text/event-stream, or null for a comment, which has none.
+export fun dataOf(written: String): String? {
+    String? data = null;
+    var rest = written + "\n";
+    while (rest != "") {
+        const end = rest.indexOf("\n");
+        const line = rest.substring(0, end);
+        if (line.startsWith("data: ")) { data = if (data == null) line.substring(6) else data + "\n" + line.substring(6); }
+        rest = rest.substring(end + 1);
+    }
+    return data;
+}

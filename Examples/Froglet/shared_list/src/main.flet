@@ -1,16 +1,19 @@
-// The server: it gives the page, and answers its calls. Its settings are variables of the environment:
-//   SHARED_LIST_PORT    the port, 8830 unless given
-//   SHARED_LIST_SHELF   "file" keeps the list in data/list.json, "memory" forgets it at the end
-//   SHARED_LIST_PAGE    "out", the folder of the page, unless given; "none" for a server without a page
-//   SHARED_LIST_ALLOW   the address of a page that is served elsewhere and may call this server
+// The server: it gives the page, answers its calls, and tells everybody who follows the list what changes. Its settings are
+// variables of the environment:
+//   SHARED_LIST_PORT     the port, 8830 unless given
+//   SHARED_LIST_ADDRESS  127.0.0.1 unless given: this computer alone. 0.0.0.0 lets the whole network in
+//   SHARED_LIST_SHELF    "file" keeps the list in data/list.json, "memory" forgets it at the end
+//   SHARED_LIST_PAGE     "out", the folder of the page, unless given; "none" for a server without a page
+//   SHARED_LIST_ALLOW    the address of a page that is served elsewhere and may call this server
+// `data` and `out` are beside the program.
 include std.http;
 include std.env as env;
 include std.fs as fs;
-import list.{typedNumber};
+import list.{Listing, listingText, typedNumber};
 import keeper.{Keeper};
 import shelf.{Shelf, MemoryShelf};
 import fileshelf.{FileShelf};
-import routes.{Asked, Reply, answer};
+import routes.{Asked, Reply, answer, takesGzip};
 
 fun shelfNamed(name: String): Shelf {
     if (name == "memory") { return MemoryShelf(); }
@@ -23,7 +26,7 @@ fun typeOfFile(name: String): String {
     if (name.endsWith(".html")) { return "text/html; charset=utf-8"; }
     if (name.endsWith(".css")) { return "text/css; charset=utf-8"; }
     if (name.endsWith(".js")) { return "text/javascript; charset=utf-8"; }
-    return "text/plain; charset=utf-8";
+    return "application/octet-stream";
 }
 
 const keeper = Keeper(shelfNamed(env.get("SHARED_LIST_SHELF") ?? "file"));
@@ -51,21 +54,49 @@ server.route("OPTIONS", "/call/{name}", fun(request: HttpRequest, response: Http
     response.header("Access-Control-Allow-Headers", "Content-Type").header("Access-Control-Max-Age", "86400").status(204);
 });
 
-// The files of the page, read once.
+// Everybody who has the list open. Each hears the whole list, as they come and at each change.
+List<HttpEvents> followers = [];
+server.get("/follow", fun(request: HttpRequest, response: HttpResponse) {
+    allow(request, response);
+    const follower = response.events();
+    follower.send(listingText(keeper.list));
+    followers.add(follower);
+});
+keeper.told = fun(list: Listing): Void {
+    const text = listingText(list);
+    for (follower in followers) { follower.send(text); }
+    followers = followers.filter(fun(follower: HttpEvents): Bool => follower.open);
+};
+
+/// A file of the page, read once; `packed` is the same with gzip, when a file `<name>.gz` is beside it.
+record PageFile { type: String, plain: List<UInt8>, packed: List<UInt8>? }
+
+fun give(file: PageFile, request: HttpRequest, response: HttpResponse) {
+    response.header("Cache-Control", "no-cache").header("Vary", "Accept-Encoding");
+    const packed = file.packed;
+    if (packed != null && takesGzip(request.header("Accept-Encoding") ?? "")) {
+        response.header("Content-Encoding", "gzip").bytes(packed, file.type);
+    } else {
+        response.bytes(file.plain, file.type);
+    }
+}
+
 const pageFolder = env.get("SHARED_LIST_PAGE") ?? "out";
 if (pageFolder != "none") {
+    if (!fs.exists("${pageFolder}/index.html")) {
+        throw Error("SETTING", "The page is not there: put its folder, '${pageFolder}', beside the program, or set SHARED_LIST_PAGE to none.");
+    }
     for (name in fs.list(pageFolder)) {
-        const text = fs.readText("${pageFolder}/${name}");
-        const type = typeOfFile(name);
-        for (path in if (name == "index.html") ["/", "/index.html"] else ["/" + name]) {
-            server.get(path, fun(request: HttpRequest, response: HttpResponse) {
-                response.text(text);
-                response.header("Content-Type", type).header("Cache-Control", "no-cache");
-            });
+        if (name.endsWith(".gz")) { continue; }
+        const path = "${pageFolder}/${name}";
+        const packed = if (fs.exists(path + ".gz")) fs.readBytes(path + ".gz") else null;
+        const file = PageFile(type: typeOfFile(name), plain: fs.readBytes(path), packed: packed);
+        for (address in if (name == "index.html") ["/", "/index.html"] else ["/" + name]) {
+            server.get(address, fun(request: HttpRequest, response: HttpResponse) { give(file, request, response); });
         }
     }
 }
 
 const port = typedNumber(env.get("SHARED_LIST_PORT") ?? "8830");
-server.listen(port);
+server.listen(port, env.get("SHARED_LIST_ADDRESS") ?? "127.0.0.1");
 print("The shared list is at http://localhost:${port}/");

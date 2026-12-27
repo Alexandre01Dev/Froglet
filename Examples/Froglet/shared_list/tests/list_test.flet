@@ -2,7 +2,8 @@
 import list.{Item, NewItem, Tick, Listing, emptyList, mistakeIn, leftIn, listingFrom, listingText, newItemText, tickText, typedNumber};
 import shelf.{MemoryShelf};
 import keeper.{Keeper};
-import routes.{Asked, Reply, answer};
+import routes.{Asked, Reply, answer, takesGzip};
+import address.{serverAt, shownAddress, placeOf, dataOf, Place};
 
 fun bread(): NewItem { return NewItem(name: " Bread ", quantity: 2, addedBy: "Lily"); }
 
@@ -42,6 +43,39 @@ fun testChangesAreToldOnce() {
     assert(added.status == 200, "added");
     assert(call(keeper, "changes", "0").text == added.text, "somebody who has the old list gets the new one");
     assert(call(keeper, "changes", str(listingFrom(added.text).version)).status == 204, "and only once");
+}
+
+fun testWhoFollowsIsToldOfEachChange() {
+    const keeper = Keeper(MemoryShelf());
+    List<Int> told = [];
+    keeper.told = fun(list: Listing): Void { told.add(list.version); };
+    keeper.add(bread());
+    try { keeper.add(NewItem(name: "", quantity: 1, addedBy: "Moss")); } catch (e: Error) { told.add(-1); }
+    keeper.remove(1);
+    assert(str(told) == "[1, -1, 2]", "a change is told once, a refusal never: ${told}");
+}
+
+fun testAnAddressAsPeopleWriteIt() {
+    for (typed in ["192.168.1.20:8830", " http://192.168.1.20:8830/ ", "192.168.1.20:8830/any/page"]) {
+        assert(serverAt(typed) == "http://192.168.1.20:8830", typed);
+    }
+    assert(serverAt("https://list.example/") == "https://list.example", "a secure one stays so");
+    for (typed in ["", "  ", "http://", "not an address", "me@home", "/list"]) { assert(serverAt(typed) == null, "'${typed}'"); }
+    assert(shownAddress("http://localhost:8830") == "localhost:8830" && shownAddress("https://a.b") == "https://a.b", "shown");
+    assert(placeOf("http://localhost:8830/follow") == Place(host: "localhost", port: 8830, path: "/follow"), "with its port");
+    assert(placeOf("http://list.example") == Place(host: "list.example", port: 80, path: "/"), "without");
+    assert(placeOf("https://list.example/").port == 0, "the app has plain HTTP alone");
+}
+
+fun testWhatAServerSays() {
+    assert(dataOf("data: {}") == "{}", "one line");
+    assert(dataOf("event: news\ndata: a\ndata: b") == "a\nb", "two lines");
+    assert(dataOf(":") == null, "a comment");
+}
+
+fun testWhoTakesGzip() {
+    for (accepted in ["gzip", "gzip, deflate, br", "br;q=1.0, gzip;q=0.8", "GZIP"]) { assert(takesGzip(accepted), accepted); }
+    for (accepted in ["", "br", "gzip;q=0", "gzip;q=0.000", "xgzip"]) { assert(!takesGzip(accepted), accepted); }
 }
 
 fun testTheServerRefuses() {

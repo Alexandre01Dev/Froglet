@@ -50,7 +50,7 @@ export async function openBrowser() {
                 if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
                 return r.result.value;
             };
-            return { run, requests, go: (url) => on("Page.navigate", { url }), close: async () => { listeners.delete(listener); await send("Target.disposeBrowserContext", { browserContextId }); } };
+            return { run, on, requests, go: (url) => on("Page.navigate", { url }), close: async () => { listeners.delete(listener); await send("Target.disposeBrowserContext", { browserContextId }); } };
         },
         async close() { child.kill(); await new Promise((done) => child.on("exit", done)); rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); },
     };

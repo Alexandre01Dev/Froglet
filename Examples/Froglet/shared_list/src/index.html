@@ -6,22 +6,37 @@
 <title>For the party</title>
 <link rel="stylesheet" href="app.css">
 <script>
-// What Froglet has no words for yet: one request for each call of a server's function (party.web.flet).
-// data-server, on <html>, is the address of the server; empty when the server is the one that gave this page.
-globalThis.froglet = {
-    async send(channel, payload) {
-        const [, number, name, body] = /^(\d+) (\w+) ([^]*)$/.exec(payload);
-        let answer;
-        try {
-            const url = document.documentElement.dataset.server + "/call/" + name;
-            const got = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body });
-            answer = got.status + " " + await got.text();
-        } catch {
-            answer = "503 The server does not answer.";
-        }
-        dispatchEvent(new MessageEvent("answer", { data: number + " " + answer }));
-    },
-};
+// What Froglet has no words for yet: a request, what a server says by itself, and what the browser keeps.
+{
+    const tell = (name, data) => dispatchEvent(new MessageEvent(name, { data }));
+    for (const name of ["list", "place", "address"]) {
+        const text = localStorage.getItem(name);
+        if (text != null) document.documentElement.setAttribute("data-kept-" + name, text);
+    }
+    let source, again;
+    const does = {
+        keep(payload) { const at = payload.indexOf(" "); localStorage.setItem(payload.slice(0, at), payload.slice(at + 1)); },
+        async ask(payload) {
+            const [, number, url, body] = /^(\d+) (\S+) ([^]*)$/.exec(payload);
+            let answer;
+            try {
+                const got = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+                answer = got.status + " " + await got.text();
+            } catch { answer = "503 The server does not answer."; }
+            tell("answer", number + " " + answer);
+        },
+        listen(url) {
+            clearTimeout(again);
+            source?.close();
+            if (!url) return;
+            const mine = source = new EventSource(url);
+            mine.onopen = () => tell("reach", "true");
+            mine.onmessage = ({ data }) => tell("told", data);
+            mine.onerror = () => { mine.close(); tell("reach", "false"); again = setTimeout(() => does.listen(url), 1000); };
+        },
+    };
+    globalThis.froglet = { send: (channel, payload) => does[channel](payload) };
+}
 </script>
 </head>
 <body>

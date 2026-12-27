@@ -30,7 +30,7 @@ try {
         await first.go(address);
         note("the list is shown, ms", await until(first, "globalThis.shownAt"));
         await wait(300);
-        files ??= [...first.requests.values()].filter((r) => !r.url.endsWith("/favicon.ico") && !["XHR", "Fetch"].includes(r.type));
+        files ??= [...first.requests.values()].filter((r) => !r.url.endsWith("/favicon.ico") && !["XHR", "Fetch", "EventSource"].includes(r.type));
         const second = await browser.page(watchFirst);
         await second.go(address);
         await until(second, "globalThis.shownAt");

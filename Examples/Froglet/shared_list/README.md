@@ -1,80 +1,89 @@
 # A shared list: the page and its server in one project
 
-Several people open the same list, for a party. Each can add an item, check it or remove it, and the others see it
-a moment later. The list survives a restart of the server.
+Several people open the same list, for a party. Each can add an item, check it or remove it, and the others see it at once. The
+page has one setting: the list lives **on this device**, or **on my server**. The rules, the functions and the page are the
+same files in both cases, in a browser and in an app of the computer.
 
 | File | What it is |
 |---|---|
 | `src/list.flet` | the records and the rules. The page and the server import this same file |
-| `src/keeper.flet` | the server's functions: `changes`, `add`, `tick`, `remove`. They know nothing of HTTP |
-| `src/shelf.flet`, `src/fileshelf.flet` | where the list is kept: a contract, `Shelf`, with a maker in memory and one in a file |
+| `src/keeper.flet` | the functions of the list: `add`, `tick`, `remove`. They know nothing of HTTP |
+| `src/shelf.flet`, `src/fileshelf.flet`, `src/deviceshelf.flet` | where a list is kept: a contract, `Shelf`, with a maker in memory, one in a file, and one on the device of the page |
+| `src/party.flet` | the functions as the page awaits them: `Here` calls `keeper.flet` directly, `There` asks a server |
 | `src/app.fletx`, `src/app.moss` | the page |
-| `src/party.flet`, `src/party.web.flet` | the server's functions as the page calls them: directly, or by HTTP in a browser |
 | `src/routes.flet`, `src/main.flet` | from a request to a function, and the server itself (`std.http`) |
-| `desktop/desktop.fletx` | the page in a window of the computer |
+| `src/wire.web.flet`, `src/device.web.flet`, `src/index.html` | what the page asks of a browser: a request, a server's events, its storage |
+| `src/wire.native.flet`, `src/device.flet`, `desktop/` | the same in an app of the computer |
 
-The server needs a frog of 24 December 2026 or later (commit d6852faeb): `std.http` stops at once in the native programs
-of an older one. It was tried with the frog of 5117872db.
+It needs a frog built from this branch: a server that speaks first (`response.events()`), an answer in bytes, a program that can be
+moved and `await` in an app are all of 27 December 2026.
 
 ```bash
-frog test tests
+frog test tests                            # the rules, the answers, the addresses: no page and no network
+node tests/page.mjs <folder>               # the page and the program together, in a browser without a window (Node 22)
 ```
 
-The tests call the rules and the server's answers without a page and without a network.
+## Where the list lives
+
+| | On this device | On my server |
+|---|---|---|
+| In a browser | in its storage, for this page's address | at the address given, over HTTP |
+| In the app | in `data/`, beside the app's library | the same |
+| Who sees it | whoever uses this device | everybody who opens it, at once |
+| Without a network | it works | the page says that the server does not answer, and tries again each second |
+
+- **They are two lists.** Nothing is copied from one to the other, and the page always says which one it shows.
+- **The choice is kept**, with the address. A page that a server gave begins with that server's list, an app with its own.
+- **A click is shown at once**, before the server has answered: the page applies the rule of `list.flet` itself. When the
+  server refuses, or does not answer, the click is taken back and the page says why. An item that is added waits for its number.
 
 ## Three ways to deliver it
 
-The sources are the same in the three. What changes is an address, or the file that holds the calls.
+The sources are the same in the three.
 
 **Together.** One native program gives the page and answers its calls.
 
 ```bash
-frog build --target web src -o out
-frog build --native --release src/main.flet -o shared-list
-./shared-list                                      # http://localhost:8830/  (#Mint or #Moss: open it as somebody else)
+mkdir -p party
+frog build --target web src -o party/out
+gzip -9 -k -n party/out/*                          # sent to the browsers that take gzip; without them, the page goes as it is
+frog build --native --release src/main.flet -o party/shared-list
+party/shared-list                                  # http://localhost:8830/  (#Mint or #Moss: open it as somebody else)
 ```
 
-The program looks for `out` and `data` in the folder of the project where it was built, even when it is started from another
-one. Moved to a machine without that folder, it stops: `FLET3005: Folder cannot be listed.`
+`party` can be moved: the program has the `out` and the `data` that are beside it, wherever it is started from.
 
-**Apart.** The page is a folder of files on any host. It calls the server by its address, and the server lets that page
-alone read its answers.
+**Apart.** The page is a folder of files on any host. It begins with the server that `data-server` names, and the server lets that
+page alone read its answers.
 
 ```bash
-cp -R out page
+cp -R party/out page && rm page/*.gz
 sed -i '' 's#data-server=""#data-server="http://localhost:8832"#' page/index.html
 python3 -m http.server 8831 --bind 127.0.0.1 -d page &
-SHARED_LIST_PORT=8832 SHARED_LIST_PAGE=none SHARED_LIST_ALLOW=http://localhost:8831 ./shared-list
+SHARED_LIST_PORT=8832 SHARED_LIST_PAGE=none SHARED_LIST_ALLOW=http://localhost:8831 party/shared-list
 ```
 
-**Without a network.** The page is a native library in FrogLight, and the server's functions are in the same library:
-`party.flet` calls them directly. The list is in memory there.
+**In an app.** The page is a native library in FrogLight, with the functions of the list in it.
 
 ```bash
-mkdir -p app && cat > app/desktop.html <<'HTML'
-<!doctype html>
-<html lang="en">
-<head><meta charset="utf-8"><title>For the party</title><link rel="stylesheet" href="app.css"></head>
-<body><script type="application/froglet" src="desktop.fletx"></script></body>
-</html>
-HTML
+mkdir -p app && cp desktop/desktop.html app/
 frog build --lib desktop/desktop.fletx --shared --name desktop -o app/.lily/froglet --page app/desktop.html
 froglight --site app --page desktop.html --app --grant froglet-native
 ```
 
-Three things are missing there, and the page is written so that it needs none of them.
-
-- In a page's library, what follows an `await` never runs (frog of 5117872db), so the calls take functions (`show`, `refuse`).
-  The library runs the futures that are ready once, when it starts (`froglet_futures_settle` in
-  `Tools/FletLlvm/runtime/fletllvm-lib.c`), and not after an event, in `fletllvm_lib_run`.
-- FrogLight (10 December 2026) sends no `submit` for a form, so the button has the listener.
-- It sends no `change` for a checkbox, so the box has `onClick`.
+- Froglet has no HTTP client yet: `desktop/wire.c` holds the conversation with the server, on a thread of its own, and
+  `wire.native.flet` looks at what came twenty times a second. It speaks plain HTTP alone: an `https://` address does not answer
+  in the app. A browser takes both.
+- FrogLight sends no `submit` for a form and no `change` for a checkbox, so the button and the box have `onClick`.
+- A second window of the same app works on a copy of the library in the system's temporary folder: its list of this device is
+  another one, and goes with it.
 
 ## Settings of the server
 
 | Variable | Value |
 |---|---|
 | `SHARED_LIST_PORT` | the port, 8830 unless given |
+| `SHARED_LIST_ADDRESS` | `127.0.0.1` unless given: this computer alone. `0.0.0.0` lets in the whole network, where **anybody can change the list**: it asks for no password |
 | `SHARED_LIST_SHELF` | `file` (`data/list.json`, the default) or `memory` |
 | `SHARED_LIST_PAGE` | the folder of the page, `out` unless given; `none` for a server without a page |
 | `SHARED_LIST_ALLOW` | the address of a page served elsewhere that may call this server |
@@ -86,13 +95,12 @@ Every call is `POST /call/<name>` with `Content-Type: application/json`. The ans
 
 | Call | Body | Answer |
 |---|---|---|
-| `changes` | the version that the page has: `2` | 200 with the list, or 204 when it is still that version |
 | `add` | `{"name":"Bread","quantity":2,"addedBy":"Lily"}` | 200, or 400 with the rule that refuses, as text |
 | `tick` | `{"id":1,"done":true}` | 200 |
 | `remove` | the id: `1` | 200 |
+| `changes` | a version: `2` | 200 with the list, or 204 when it is still that version: for a program that asks, not for the page |
 
-A body of another type is a 415. The page asks `changes` every 200 ms: a handler of `std.http` ends with its answer, so the
-server cannot speak first.
+`GET /follow` stays open (`text/event-stream`): the whole list at once, then at each change. A body of another type is a 415.
 
 ## Measuring it, or the same app in something else
 
@@ -124,72 +132,31 @@ change the numbers above.
 
 ### What it gave
 
-MacBook with an M1 Pro, macOS 27, 27 December 2026, frog of 5117872db, the list in memory. The machine was in use: the load
-average was 8 to 10 for the server and 6 to 7 for the page, and both programs ran under `nice`. The median of five passes, then the smallest
-and the largest.
+MacBook with an M1 Pro, macOS 27, 27 December 2026. The machine was in use, with a load average of 7 to 14, so the two versions
+took turns: **before** is this app as it was in the morning (frog of 5117872db: a page that asks five times a second, a server that
+answers one request a turn), **now** is this one. The median of the passes, then the smallest and the largest.
 
-| The server | |
-|---|---|
-| Size of the program | 410,280 bytes; it links `libSystem` alone |
-| First answer | 9.8 ms (7.6 to 15.2) |
-| Memory at rest | 3.2 MB (1.1 to 3.2) |
-| Memory under load | 3.5 MB (2.7 to 3.9) |
+| The page, twice three passes | Before | Now |
+|---|---|---|
+| A click, until the other person sees it: median | 96 and 116 ms | 9 and 11 ms |
+| The same, 95th percentile | 203 and 201 ms | 18 and 29 ms |
+| Sent, headers included | 86,614 bytes | 35,915 bytes |
+| As written | 85,733 bytes | 120,841 bytes |
+| The list is shown | 50 and 55 ms | 67 and 65 ms |
+| Requests while nobody changes the list | 5 a second for each page | none |
 
-| Requests | Connections | A second | Median, ms | 95th percentile, ms |
-|---|---|---|---|---|
-| `GET /` | 10 | 23,174 (13,771 to 31,325) | 0.28 (0.26 to 0.41) | 0.90 (0.56 to 1.82) |
-| `GET /` | 100 | 24,136 (14,232 to 34,271) | 3.47 (2.73 to 4.88) | 6.48 (4.05 to 15.8) |
-| the whole list | 10 | 21,480 (17,201 to 27,005) | 0.35 (0.33 to 0.42) | 0.82 (0.57 to 1.13) |
-| the whole list | 100 | 19,685 (9,725 to 25,640) | 4.38 (3.54 to 6.91) | 8.18 (5.14 to 28.1) |
-| a check | 10 | 23,089 (7,074 to 27,854) | 0.38 (0.32 to 0.63) | 0.71 (0.51 to 4.41) |
-| a check | 100 | 20,633 (8,187 to 26,198) | 4.47 (3.62 to 8.89) | 6.90 (5.14 to 28.3) |
+The page has more to do than in the morning (the setting, the list on this device, the click shown at once): more code, which
+is why the first list comes a little later.
 
-No answer was wrong. The client used half a core.
+| The server, five passes of 3 s, the list in a file | Before | Now |
+|---|---|---|
+| `GET /`, 10 connections, a second | 42,551 (40,584 to 53,314) | 75,289 (71,868 to 81,780) |
+| `GET /`, 100 connections | 42,921 (41,343 to 46,883) | 85,891 (72,666 to 94,376) |
+| the whole list, 10 connections | 32,403 (31,237 to 34,317) | 47,052 (40,428 to 52,540) |
+| the whole list, 100 connections | 30,892 (29,987 to 36,629) | 53,407 (49,767 to 58,052) |
+| a check, 10 connections | 8,273 (7,922 to 8,759) | 8,881 (7,732 to 9,287) |
+| a check, 100 connections | 8,340 (7,409 to 8,823) | 8,209 (7,205 to 9,436) |
 
-| The page | |
-|---|---|
-| Size | 85,733 bytes; 26,721 with gzip at level 9; 86,614 sent, headers included |
-| The list is shown | 62 ms (54 to 133) |
-| A click, until the other person sees it: median | 109 ms (93 to 149) |
-| A click, until the other person sees it: 95th percentile | 204 ms (191 to 214) |
-
-The server sends the page as it is written: a body of `std.http` is a text, so it cannot be a compressed file.
-
-## What the compiler could write
-
-A third of this app only carries the calls: 107 of its 330 lines, without the styles and the tests. They are `party.flet` (14),
-`party.web.flet` (33), `routes.flet` (22), the script in `index.html` (14), the JSON of each record in `list.flet` (7), and the
-calls and the allowed address in `main.flet` (17). All of it follows from the type of four functions.
-
-**The idea.** A function marked `server` is an ordinary Froglet function in a shared file. The page calls it like any other,
-with `await`. One block of `project.pad` says where it runs. Nothing below exists yet.
-
-```froglet
-// src/party.flet
-server fun add(item: NewItem): Listing {
-    String? mistake = mistakeIn(item);
-    if (mistake != null) { throw Error("REFUSED", mistake); }
-    return keep(withItem(list, item));
-}
-```
-
-```froglet
-// the page, today                                   // the page, then
-add(item, show, refuse);                             try { show(await add(item)); } catch (e) { refuse(e.message); }
-```
-
-```text
-project shared_list {
-    server {
-        web     = "/"         // the server that gives the page; "https://list.example" for one that is elsewhere
-        desktop = here        // in the same program: a plain call, no network
-        allow   = "https://page.example"
-    }
-}
-```
-
-- The web build leaves the body out, with all that only the body uses, and puts a request in its place.
-- The server's build adds the route. An argument of the wrong type is a 400 before the function runs.
-- An Error thrown on the server is the same Error in the page. A call without `await` does not compile.
-- What cannot be written as JSON, in a parameter or in the result, is refused where the function is declared.
-- Where the list is kept stays what it is today: the contract `Shelf`, and a maker for each environment.
+This table is of the server of `std.http` alone: the app of the morning, built with each of the two. A check writes the file
+each time, which is all of its cost. No answer was wrong. Memory: 2.8 MB at rest, 3.7 MB under load, in both. The program has
+427,512 bytes, and links `libSystem` alone.

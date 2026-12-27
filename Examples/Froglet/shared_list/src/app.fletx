@@ -1,83 +1,194 @@
-// The page: the list, and what adds to it. It calls the server's functions like any others (party.flet).
+// The page: the list, where it lives, and what adds to it. It awaits the functions of the list like any others (party.flet).
 include std.dom;
 include "app.moss" as s;
-import list.{Item, NewItem, Tick, Listing, emptyList, leftIn, mistakeIn, typedNumber};
-import party.{changes, add, tick, remove};
+import list.{Item, NewItem, Tick, Listing, emptyList, leftIn, mistakeIn, withTick, without};
+import party.{Party, partyAt};
+import device.{kept, keep};
+import address.{serverAt, shownAddress};
 
 const people = ["Lily", "Mint", "Moss"];
 
+/// A change that the page shows before the list has answered: the same rule as the server's, applied here.
+record Wish { number: Int, change: fun(Listing): Listing }
+
+fun wished(list: Listing, wishes: List<Wish>): Listing {
+    var shown = list;
+    for (wish in wishes) { shown = wish.change(shown); }
+    return shown;
+}
+
+fun asIs(list: Listing): Listing { return list; }
+
+/// One of a few words to choose from, all of them in sight.
+fun Choice(words: List<String>, chosen: String, name: String, onChoose: fun(String): Void): Node {
+    return <div class={s.track} role="radiogroup" aria-label={name}>
+        {for (word in words) <button class={s.word(chosen: word == chosen)} type="button" role="radio"
+            aria-checked={if (word == chosen) "true" else "false"} onClick={fun(e: Event) { onChoose(word); }}>{word}</button>}
+    </div>;
+}
+
 fun Row(item: Item, onTick: fun(): Void, onRemove: fun(): Void): Node {
     return <li class={s.item} data-part="item">
-        <label class={s.name(done: item.done)}>
-            <input class={s.box} type="checkbox" checked={item.done} onClick={fun(e: Event) { onTick(); }}/>
-            <span>{item.name}</span>
+        <label class={s.name}>
+            <span class={s.mark(done: item.done)}>{if (item.done) "✓" else ""}
+                <input class={s.box} type="checkbox" checked={item.done} onClick={fun(e: Event) { onTick(); }}/>
+            </span>
+            <span class={s.words(done: item.done)}>{item.name}</span>
         </label>
         <span class={s.quantity}>{item.quantity}</span>
         <span class={s.who}>{item.addedBy}</span>
-        <button class={s.remove} type="button" aria-label={"Remove " + item.name} onClick={fun(e: Event) { onRemove(); }}>Remove</button>
+        <button class={s.remove} type="button" aria-label={"Remove " + item.name} onClick={fun(e: Event) { onRemove(); }}>×</button>
     </li>;
 }
 
-export fun App(): Node {
-    state list = emptyList();
-    state trouble = "";
-    state away = false;
-    state me = if (people.contains(location.hash.replace("#", ""))) location.hash.replace("#", "") else people[0];
-    derived left = leftIn(list);
+const here = "On this device";
+const there = "On my server";
 
-    // An older answer can arrive after a newer one: the list never goes back.
+/// The server of this page: the one that index.html names, else the one that gave the page, else this computer's.
+fun firstAddress(): String {
+    const named = document.documentElement.getAttribute("data-server") ?? "";
+    return serverAt(if (named != "") named else if (location.href.startsWith("http")) location.href else "localhost:8830") ?? "";
+}
+
+export fun App(): Node {
+    // The list as it was last given, and the changes that it has not answered yet.
+    state known = emptyList();
+    List<Wish> none = [];
+    state wishes = none;
+    derived list = wished(known, wishes);
+    derived left = leftIn(list);
+    state trouble = "";
+    state reached = true;
+    state me = if (people.contains(location.hash.replace("#", ""))) location.hash.replace("#", "") else people[0];
+    state quantity = 1;
+    state address = kept("address") ?? firstAddress();
+    // A page that a server gave begins with that server's list, an app with its own.
+    state place = if ((kept("place") ?? (if (location.href.startsWith("http")) "there" else "here")) == "there") there else here;
+
+    Party party = partyAt(null);
+    // How many times a place was chosen: what an earlier one still answers is not this list's.
+    var turn = 0;
+    var made = 0;
+    var begins = true;
+
+    // An older answer can arrive after a newer one: the list never goes back, but when it is given anew.
     fun show(next: Listing): Void {
-        trouble = "";
-        if (next.version > list.version) { list = next; }
+        if (begins || next.version > known.version) { known = next; }
+        begins = false;
     }
-    fun refuse(why: String): Void { trouble = why; }
+
+    fun open() {
+        party.leave();
+        turn += 1;
+        const mine = turn;
+        begins = true;
+        known = emptyList();
+        wishes = none;
+        trouble = "";
+        reached = place == here;
+        party = partyAt(if (place == here) null else address);
+        party.follow(fun(next: Listing): Void { if (mine == turn) { show(next); } }, fun(can: Bool): Void {
+            if (mine != turn) { return; }
+            reached = can;
+            begins = can;
+        });
+    }
+
+    fun choose(word: String): Void {
+        if (word == place) { return; }
+        place = word;
+        keep("place", if (word == there) "there" else "here");
+        open();
+    }
+
+    fun useAddress() {
+        const typed = document.getElementById("address");
+        const server = serverAt(typed.value);
+        if (server == null) {
+            trouble = "Write the address of your server, such as 192.168.1.20:8830.";
+            return;
+        }
+        address = server;
+        keep("address", server);
+        typed.value = shownAddress(server);
+        open();
+    }
+
+    // Shows `change` at once, then what the list answers. A refusal takes it back, and says why.
+    async fun act(change: fun(Listing): Listing, answer: Future<Listing>) {
+        const mine = turn;
+        made += 1;
+        const number = made;
+        wishes = wishes[:]; wishes.add(Wish(number: number, change: change));
+        var refused = "";
+        try {
+            const next = await answer;
+            if (mine == turn) { show(next); }
+        } catch (e: Error) {
+            refused = e.message;
+        }
+        if (mine != turn) { return; }
+        wishes = wishes.filter(fun(wish: Wish): Bool => wish.number != number);
+        trouble = refused;
+    }
 
     fun addTyped() {
         const name = document.getElementById("name");
-        const quantity = document.getElementById("quantity");
-        const item = NewItem(name: name.value, quantity: typedNumber(quantity.value), addedBy: me);
+        const item = NewItem(name: name.value, quantity: quantity, addedBy: me);
         const mistake = mistakeIn(item);
         if (mistake != null) {
-            refuse(mistake);
+            trouble = mistake;
             return;
         }
-        add(item, show, refuse);
+        // Its number is the list's to give: it is shown when it has one.
+        act(asIs, party.add(item)).detach();
         name.value = "";
-        quantity.value = "1";
+        quantity = 1;
         name.focus();
     }
 
-    // What the others changed, asked five times a second.
-    fun follow() {
-        changes(list.version, fun(next: Listing?): Void {
-            away = false;
-            if (next != null) { show(next); }
-        }, fun(why: String): Void { away = true; });
-    }
-    follow();
-    setInterval(follow, 200);
+    open();
 
     return <main class={s.sheet}>
         <div class={s.head}>
             <h1 class={s.title}>For the party</h1>
-            <select class={s.field} aria-label="Who are you?" onChange={fun(e: Event) { me = e.target.value; }}>
-                {for (name in people) <option value={name} selected={name == me}>{name}</option>}
-            </select>
+            <Choice words={people} chosen={me} name="Who are you?" onChoose={fun(word: String): Void { me = word; }}/>
         </div>
-        <p class={s.soft} data-part="left">{if (list.items.length == 0) "Nothing yet. Add the first item." else "${left} still to bring"}</p>
+        <section class={s.place} aria-label="Where the list lives">
+            <Choice words={[here, there]} chosen={place} name="Where the list lives" onChoose={choose}/>
+            <p class={s.where} role="status" data-part="where"><span class={s.dot(off: !reached)}></span><span>
+                {if (place == here) "You see the list of this device. The one on your server is another list."
+                else if (reached) "You see the list of ${shownAddress(address)}, with everybody who opens it. The one on this device is another list."
+                else "${shownAddress(address)} does not answer. Trying again."}</span></p>
+            {if (place == there) <form class={s.form}>
+                <input id="address" class={s.field(wide: true)} value={shownAddress(address)} aria-label="Address of your server" autocomplete="off" spellcheck="false"/>
+                <button class={s.button(quiet: true)} type="submit" onClick={fun(e: Event) {
+                    e.preventDefault();
+                    useAddress();
+                }}>Use it</button>
+            </form>}
+        </section>
         <form class={s.form}>
             <input id="name" class={s.field(wide: true)} placeholder="What do we need?" aria-label="Item" autocomplete="off"/>
-            <input id="quantity" class={s.field(short: true)} type="number" value="1" aria-label="Quantity"/>
+            <div class={s.track}>
+                <button class={s.step} type="button" aria-label="One less" onClick={fun(e: Event) { if (quantity > 1) { quantity -= 1; } }}>−</button>
+                <span class={s.count} aria-label="Quantity" data-part="quantity">{quantity}</span>
+                <button class={s.step} type="button" aria-label="One more" onClick={fun(e: Event) { quantity += 1; }}>+</button>
+            </div>
             <button class={s.button} type="submit" onClick={fun(e: Event) {
                 e.preventDefault();
                 addTyped();
             }}>Add</button>
         </form>
-        <p class={s.trouble} role="status">{if (away) "The server does not answer. Trying again." else trouble}</p>
+        <p class={s.trouble} role="alert">{trouble}</p>
+        <p class={s.soft} data-part="left">{if (list.items.length == 0) (if (reached) "Nothing yet. Add the first item." else "") else if (left == 0) "Everything is there." else "${left} still to bring"}</p>
         <ul class={s.items}>
             {for (item in list.items) key(item.id) <Row item={item}
-                onTick={fun(): Void { tick(Tick(id: item.id, done: !item.done), show, refuse); }}
-                onRemove={fun(): Void { remove(item.id, show, refuse); }}/>}
+                onTick={fun(): Void {
+                    const asked = Tick(id: item.id, done: !item.done);
+                    act(fun(shown: Listing): Listing => withTick(shown, asked), party.tick(asked)).detach();
+                }}
+                onRemove={fun(): Void { act(fun(shown: Listing): Listing => without(shown, item.id), party.remove(item.id)).detach(); }}/>}
         </ul>
     </main>;
 }
