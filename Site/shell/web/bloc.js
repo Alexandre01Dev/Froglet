@@ -18,7 +18,7 @@
     const desk = once(() => import(place(ribbit + "ribbit-ide.js")));
     const drawing = once(() => import(place(ribbit + "maker.js")));
     const colours = once(() => import(place(painter)));
-    const choices = once(() => import(place(home + "choix.js")));
+    const choices = once(() => import(place(home + "completion.js")));
     const pages = once(async () => (await fetch(place(codes))).json());
 
     /** The frog of each exercise: it comes when it is about to be seen. */
@@ -27,7 +27,7 @@
         for (const { target, isIntersecting } of places) {
             if (!isIntersecting) continue;
             nearby.unobserve(target);
-            import(place(home + "eleve.js")).then(({ eleve }) => {
+            import(place(home + "student.js")).then(({ eleve }) => {
                 const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
                 target.append(svg);
                 frogs.set(target.closest("[data-exercise]"), eleve(svg));
@@ -104,7 +104,7 @@
                 area.addEventListener("focus", () => { colours().catch(() => {}); this.propose(file); }, { once: true });
             }
         }
-        /** The list of what can be written at the caret (home/choix.js). */
+        /** The list of what can be written at the caret (home/completion.js). */
         async propose(file) {
             if (!home || file.list || !/\.(flet|fletx)$/.test(file.name)) return;
             file.list = {};
@@ -175,7 +175,7 @@
             this.figure.querySelector('[data-do="show"]').parentElement.after(box);
             this.shown.pane.after(board);
             const draw = async () => {
-                const { dessine } = await import(place(home + "noeuds.js"));
+                const { dessine } = await import(place(home + "nodes.js"));
                 dessine(board, this.shown.text, {
                     dit: words, survole: (step) => scenes.get(this.figure.closest("[data-scene]"))?.([step]),
                     ecrit: (text) => { this.put({ [this.shown.name]: text }); draw(); this.run(true); },

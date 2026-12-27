@@ -1,0 +1,17 @@
+// covers: history.changelog
+include std.dom;
+import site.{Page, Xref, Lead};
+
+export fun App(): Node {
+    return <Page>
+        <Lead>Check how your project refers to page elements before changing the compiler. This summary covers the changes recorded in the project’s release notes.</Lead>
+        <h2>In the source tree, awaiting release</h2>
+        <p>A generated CSS class name depends on its declarations. Give a part you test a stable <code>data-part</code> attribute and select it through that attribute. Likewise, a generated animation name now reflects its frames. Check the element that moves instead of comparing a generated name.</p>
+        <h2>0.1.2</h2>
+        <p>The project window handles project creation, configuration and installation with <code>--gui</code>. See <Xref page="tools/frog/new">creating a project</Xref>.</p>
+        <h2>0.1.1</h2>
+        <p><code>frog new --ui</code> creates a page and its style sheet. This version includes the MOSS provider for <Xref page="web/moss">page styles</Xref>.</p>
+        <h2>0.1.0</h2>
+        <p>First version in the release notes. For the edition used by an existing project, see <Xref page="book/appendix-e-versions">versions and editions</Xref>.</p>
+    </Page>;
+}

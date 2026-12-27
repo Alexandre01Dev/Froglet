@@ -1,0 +1,6 @@
+// The page sees only the files supplied to it and has no installed native toolchain.
+import Foreign.CPreprocessor.{CPlatform};
+
+export fun foreignMachine(): CPlatform {
+    return CPlatform("web", "wasm32");
+}

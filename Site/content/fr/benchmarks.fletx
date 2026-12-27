@@ -1,0 +1,15 @@
+// from: 4f20c843
+// covers:
+include std.dom;
+import site.{Page, Xref, Lead};
+
+export fun App(): Node {
+    return <Page>
+        <Lead>Une compilation lente, une première page qui tarde et une boucle coûteuse se mesurent séparément. Choisissez le cas que vous pouvez reproduire.</Lead>
+        <h2>Quand puis-je commencer à travailler ?</h2>
+        <p>Mesurez <Xref page="perf/compile-times">la compilation</Xref> une fois avec un cache vide, puis après une petite modification. Pour un <Xref page="web/build">export web</Xref>, relevez aussi le poids compressé des fichiers nécessaires avant la première interaction.</p>
+        <h2>À quelle vitesse tourne le programme ?</h2>
+        <p>Commencez par <Xref page="perf/profiling">un profil de votre programme</Xref>. Pour comparer, le <Xref page="perf/benchmarks">registre des mesures</Xref> distingue les mises à jour d’une page, les formats de données et le travail en parallèle. Les <Xref page="perf/tier-benchmarks">essais de FletVm</Xref> portent sur le moteur de code intermédiaire. Ils ne permettent pas de situer les programmes natifs actuels face à C ou à Rust.</p>
+        <p>Relevez la machine, le compilateur, la révision du code, les données et le nombre d’essais. Gardez le résultat le plus lent avec la médiane. Comparez les résultats du calcul avant de comparer les durées.</p>
+    </Page>;
+}

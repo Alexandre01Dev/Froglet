@@ -1,4 +1,4 @@
-// from: 6eb95ab4
+// from: 6a82760e
 // covers: ffi.foreign-files
 include std.dom;
 import site.{Page, Example, Code, Note, Diag, Xref};
@@ -20,7 +20,7 @@ fun File(name: String, text: String): Node {
 export fun App(): Node {
     return <Page>
         <p>
-            Posez un fichier Python, Java, Rust, C#, C ou C++ à côté de votre programme, dites dans quel langage il est
+            Posez un fichier Python, Java, Rust, TypeScript, C#, C ou C++ à côté de votre programme, dites dans quel langage il est
             écrit, et appelez ce qu’il contient. Vous ne déclarez aucune fonction et vous ne générez aucun code de
             liaison.
         </p>
@@ -163,12 +163,8 @@ export fun App(): Node {
                 peut s’en servir jusqu’à la fin de l’appel. Il peut la garder tant que le programme tourne si un mot du
                 nom de la fonction C le
                 dit : <code>on</code>, <code>set</code>, <code>add</code> ou <code>register</code>, par exemple.</li>
-            <li>Un <code>struct</code> que l’on ne connaît que par son pointeur est une classe. Le C ne dit pas qui
-                libère quoi, donc frog ne libère rien de lui-même : écrivez <code>using</code>, comme pour le sac de
-                mots plus bas, ou appelez <code>dispose()</code>.</li>
-            <li>Un <code>char *</code> est copié dans un String. frog ne libère l’original que si l’en-tête
-                (<code>__attribute__((malloc))</code>) ou la source montre qu’il est à vous. Sinon, cette mémoire est
-                perdue, comme en C.</li>
+            <li>Un <code>struct</code> connu seulement par son pointeur devient une classe. Si l’en-tête désigne la fonction qui libère le résultat avec <code>__attribute__((malloc(world_free, 1)))</code>, frog peut l’appeler après la dernière utilisation. Sinon, utilisez <code>using</code> comme pour le sac de mots ci-dessous ou appelez <code>dispose()</code>. Une utilisation après libération déclenche <Diag code="FLET3107"/>.</li>
+            <li>Froglet copie un <code>char *</code> dans une chaîne. Il peut libérer l’original quand l’en-tête l’attribue à l’appelant, quand le corps renvoie une allocation qui lui appartient ou quand une fonction de libération correspond au résultat. Le texte d’un littéral reste à la bibliothèque.</li>
         </ul>
         <p>
             Les fonctions avec <code>...</code>, les unions et les macros à paramètres sont laissées de côté. Une

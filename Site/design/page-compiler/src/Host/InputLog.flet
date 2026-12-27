@@ -1,0 +1,23 @@
+// All compiler input lives in one virtual workspace. Invalidate conservatively
+// whenever any path changes, including files discovered via an import.
+var revision = 0;
+
+export fun changed(): Void {
+    revision += 1;
+}
+
+export class Observation {
+    var version: Int;
+    var kind: String = "workspace";
+    var path: String = "";
+    init(version: Int) { this.version = version; }
+}
+
+export fun current(observation: Observation): Bool {
+    return observation.version == revision;
+}
+
+export fun observeInto(list: List<Observation>, reading: fun(): Void): Void {
+    list.add(Observation(revision));
+    reading();
+}

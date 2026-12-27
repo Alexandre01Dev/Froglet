@@ -39,7 +39,8 @@ export class Agent {
                 h("p", { class: "errand-asked" }, say.errand),
                 h("ol", { class: "errand-steps" }, ...this.buttons.map((button) => h("li", {}, button))),
                 this.got,
-                h("div", { class: "errand-read" }, this.lengths, h("p", {}, before, h("button", { type: "button", onclick: oncompiler }, link), after))),
+                h("div", { class: "errand-read" }, this.lengths, h("p", {}, before, h("button", { type: "button", onclick: oncompiler }, link), after),
+                    h("p", {}, h("a", { href: "#proposed" }, say.agentLink)))),
         ];
     }
     /** Shows a step: on the water, and what the agent received. Pressed by somebody, the others wait for them. */

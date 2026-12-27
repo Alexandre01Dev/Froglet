@@ -1,0 +1,13 @@
+// from: d48ae374
+// covers: ffi.c-abi-entry-points-low-level interop-dotnet.host-builder language.module-providers
+// covers: language.modules.generated-module-providers platforms.host-builder-for-platform
+include std.dom;
+import site.{Page, Xref};
+
+export fun App(): Node {
+    return <Page needs={["ffi/c-library"]}>
+        <p>Pour écrire une partie de votre application en Froglet, placez cette partie dans un fichier. Compilez-le en bibliothèque avec <code>frog build --lib</code>, puis appelez la bibliothèque depuis votre application.</p>
+        <p>Le <Xref page="ffi/foreign-files#every-language">tableau des langages</Xref> donne l’option à employer pour Python, Rust, Java, C#, Go, Swift, JavaScript et les autres langages. Pour le C et les langages qui savent appeler du C, consultez <Xref page="ffi/c-library">Créer une bibliothèque C en Froglet</Xref>.</p>
+        <p>La bibliothèque dispose des mêmes droits que votre application. Ne compilez en bibliothèque que du code auquel vous faites confiance.</p>
+    </Page>;
+}

@@ -1,0 +1,25 @@
+// from: 3b0f144e
+// covers: language.grammar.record-with
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/records"]}>
+        <p>Les champs d’un enregistrement sont immuables. L’expression <code>record with {"{ field: value }"}</code> crée un enregistrement du même type. Elle remplace les champs indiqués, recopie les autres et laisse l’original intact. Voir <Xref page="reference/items/records">Enregistrements</Xref>.</p>
+        <Code text={"recordWith = postfix 'with' \"{\" { NL } [ update { ( \",\" | SEP ) update } [ \",\" | SEP ] ] \"}\" ;\nupdate     = IDENT \":\" expression ;"}/>
+        <h2>Règles</h2>
+        <ul>
+            <li>L’opérateur postfixé <code>with</code> a la même priorité qu’un appel ou qu’un accès à un membre. Plusieurs opérations s’appliquent de gauche à droite. Le mot <code>with</code> a ce sens uniquement devant <code>{"{"}</code>. Ailleurs, vous pouvez l’utiliser comme nom.</li>
+            <li>Séparez les mises à jour par des virgules ou des retours à la ligne. Froglet évalue d’abord l’enregistrement puis les valeurs dans l’ordre où elles apparaissent. Ces expressions peuvent lire l’enregistrement.</li>
+            <li>Même sans mise à jour, <code>{"r with { }"}</code> crée un nouvel enregistrement. Comme la comparaison porte sur les champs, cette copie est égale à l’original.</li>
+            <li>Le compilateur vérifie le type de chaque valeur (<Diag code="FLET1275"/>). Pour une énumération, vous pouvez écrire <code>.Variant</code>.</li>
+            <li>Un champ inconnu produit le diagnostic <Diag code="FLET1271"/>. Un champ répété produit <Diag code="FLET1272"/>.</li>
+            <li>Le type statique de la valeur qui précède <code>with</code> doit être un enregistrement non nullable (<Diag code="FLET1273"/>). Une classe, une structure, le type <code>Any</code> ou un type <code>T?</code> ne conviennent pas. Au besoin, <Xref page="reference/expressions/casts">testez ou convertissez le type</Xref> au préalable.</li>
+        </ul>
+        <Example id="reference/expressions/with/copy"/>
+        <Example id="reference/expressions/with/chained"/>
+        <Example id="reference/expressions/with/errors"/>
+        <Example id="reference/expressions/with/not-a-record"/>
+        <Note>Chaque affectation copie la structure et vous pouvez ensuite modifier ses champs. Les <Xref page="reference/items/structs">structures</Xref> se passent donc de <code>with</code>.</Note>
+    </Page>;
+}

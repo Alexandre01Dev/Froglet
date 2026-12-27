@@ -1,26 +1,26 @@
-import { phrase, langue, maison, FROGLET, RIBBIT } from './mots.js'
-import { scene } from './marche.js'
+import { phrase, langue, maison, FROGLET, RIBBIT } from './words.js'
+import { scene } from './walk.js'
 import { tadpole, ENUMS } from './tadpole.js'
-import { danse } from './danse.js'
-import { coffre } from './coffre.js'
-import { lien, mot as mot_ } from './lien.js'
-import { filet } from './filet.js'
-import { DE } from './langues-du-de.js'
+import { danse } from './dance.js'
+import { coffre } from './chest.js'
+import { lien, mot as mot_ } from './stroke.js'
+import { filet } from './net.js'
+import { DE } from './dice-languages.js'
 import { REFLEXES } from './reflexes.js'
 import { robot } from './robot.js'
 import { terminal } from './terminal.js'
-import { magie } from './magie.js'
-import { rayon } from './rayon.js'
+import { magie } from './magic.js'
+import { rayon } from './library.js'
 import { sandbox } from './sandbox.js'
-import { SORTIES, LIVRES } from './sorties.js'
-import { joueFrog, range } from './livre-frog.js'
-import { etapes } from './etapes.js'
+import { SORTIES, LIVRES } from './outputs.js'
+import { joueFrog, range } from './frog-books.js'
+import { etapes } from './stages.js'
 import { languages } from './languages.js'
 import { ech, teinte, volet } from './code.js'
 import { menu } from './menu.js'
-import { execute, repare, compile, lance_, dis, charge, la } from './vrai.js'
-import { ressort } from './ressort.js'
-import { ligneDeau } from './ligne.js'
+import { execute, repare, compile, lance_, dis, charge, la } from './compiler.js'
+import { ressort } from './spring.js'
+import { ligneDeau } from './waterline.js'
 const $ = i => document.getElementById(i)
 // ---------- la roue
 const ROUE_ = phrase('wheelFile') + '.flet'
@@ -200,7 +200,7 @@ $('corrige').onclick = async () => {
 const machine = robot($('robot')); machine.fige(.9); machine.demarre()
 const questions = [...document.querySelectorAll('[data-commande]')]
 const term = terminal($('terminal'), {
-  module: vraiFrog, fichiers: { 'main.flet': 'let frogs = ["Kero", "Lily", "Moss"];\nfor (const frog of frogs) {\n    console.log("Coâ, " + frog);\n}\n' }, humeur: h => machine.est(h),
+  module: vraiFrog, fichiers: { 'main.flet': 'let frogs = ["Lily", "Mint", "Moss"];\nfor (const frog of frogs) {\n    console.log("Coâ, " + frog);\n}\n' }, humeur: h => machine.est(h),
   debut(cmd) { const q = questions.find(q => q.dataset.commande === cmd); q?.classList.remove('fait', 'rate'); q?.classList.add('court'); for (const x of questions) x.classList.remove('suivante') },
   fini(cmd, ok) {                                                                // une coche si frog a reussi, une croix sinon ; et ce qu'il vaut mieux demander ensuite
     const i = questions.findIndex(q => q.dataset.commande === cmd), q = questions[i]; q?.classList.remove('court'); q?.classList.add(ok ? 'fait' : 'rate')

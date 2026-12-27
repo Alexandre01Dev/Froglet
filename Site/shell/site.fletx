@@ -1,3 +1,4 @@
+// Keep named hooks used by web/site.css alongside the atomic classes emitted by MOSS.
 // What a page is written with. A page is a .fletx file under content/<language>/ that exports App() and returns
 // <Page>…</Page> (the home page returns its <Cover>). tools/build.mjs compiles it, runs it once and writes what it draws
 // into the page's HTML: nothing of this file runs in a reader's browser. What surrounds the text (the top bar, the rail,
@@ -53,9 +54,9 @@ fun marginWords(kind: String): String {
 // A note beside the text, under the paragraph it follows. kind: rust, python, js, csharp, cpp, kotlin (Coming from …),
 // hood (Under the hood), careful, style, new (New to programming).
 export fun Margin(kind: String, children: List<Node>): Node {
-    return <aside class={s.note(tone: if (kind == "careful") NoteTone.careful else NoteTone.note)} data-label={marginWords(kind)} data-name={comingFrom(kind)}>
+    return <aside class={s.note(tone: if (kind == "careful") NoteTone.careful else NoteTone.note)} data-ui={"note " + (if (kind == "careful") "note-tone-careful " else "")} data-label={marginWords(kind)} data-name={comingFrom(kind)}>
         <p class={s.noteLabel(tone: if (kind == "careful") NoteLabelTone.careful else NoteLabelTone.note)}><Words id={marginWords(kind)} name={comingFrom(kind)}/></p>
-        <div class={s.noteBody}>{children}</div>
+        <div class={s.noteBody} data-ui="noteBody">{children}</div>
     </aside>;
 }
 
@@ -63,12 +64,12 @@ export fun Margin(kind: String, children: List<Node>): Node {
 export fun Recap(children: List<Node>): Node {
     return <section class={s.recap} data-label="recap.title">
         <h2 class={s.recapTitle}><Words id="recap.title"/></h2>
-        <div class={s.recapBody}>{children}</div>
+        <div class={s.recapBody} data-ui="recapBody">{children}</div>
     </section>;
 }
 
 export fun Try(children: List<Node>): Node {
-    return <p class={s.tryIt}><strong class={s.tryLabel}><Words id="recap.try"/>{" "}</strong>{children}</p>;
+    return <p class={s.tryIt} data-ui="tryIt"><strong class={s.tryLabel}><Words id="recap.try"/>{" "}</strong>{children}</p>;
 }
 
 // An exercise that checks itself, in the place of a <Try>: the reader starts from the program of examples/<id>/, whose
@@ -76,12 +77,12 @@ export fun Try(children: List<Node>): Node {
 // beside it waits, wonders, and jumps when it is right (web/bloc.js).
 export fun Exercise(id: String, children: List<Node>): Node {
     return <section class={s.exercise} data-exercise="">
-        <div class={s.exerciseAsk}>
+        <div class={s.exerciseAsk} data-ui="exerciseAsk">
             <p><strong class={s.tryLabel}><Words id="recap.try"/>{" "}</strong>{children}</p>
             <p class={s.exerciseSays} data-exercise-says="" aria-live="polite"><Words id="exercise.wait"/></p>
         </div>
-        <div class={s.exerciseFrog} data-exercise-frog="" aria-hidden="true"></div>
-        <div class={s.exerciseCode}><Example id={id}/></div>
+        <div class={s.exerciseFrog} data-ui="exerciseFrog" data-exercise-frog="" aria-hidden="true"></div>
+        <div class={s.exerciseCode} data-ui="exerciseCode"><Example id={id}/></div>
     </section>;
 }
 
@@ -101,23 +102,23 @@ export fun Term(id: String, children: List<Node>): Node {
 }
 
 export fun Note(children: List<Node>): Node {
-    return <aside class={s.callout}>{children}</aside>;
+    return <aside class={s.callout} data-ui="callout">{children}</aside>;
 }
 
 export fun Warning(children: List<Node>): Node {
-    return <aside class={s.callout(tone: CalloutTone.warning)}><strong class={s.calloutLabel}><Words id="warning.label"/>{" "}</strong>{children}</aside>;
+    return <aside class={s.callout(tone: CalloutTone.warning)} data-ui={"callout " + "callout-tone-warning "}><strong class={s.calloutLabel}><Words id="warning.label"/>{" "}</strong>{children}</aside>;
 }
 
 // A feature pushed on a branch that main does not have yet (status branch:<name> in the coverage matrix).
 export fun Upcoming(branch: String, children: List<Node>): Node {
-    return <aside class={s.callout(tone: CalloutTone.upcoming)}>
+    return <aside class={s.callout(tone: CalloutTone.upcoming)} data-ui={"callout " + "callout-tone-upcoming "}>
         <span class={s.badge(tone: BadgeTone.upcoming)}><Words id="badge.upcoming"/>{" · " + branch}</span> <Words id="upcoming.note"/> {children}
     </aside>;
 }
 
 // Decided or designed, with no code yet.
 export fun Planned(children: List<Node>): Node {
-    return <aside class={s.callout(tone: CalloutTone.upcoming)}>
+    return <aside class={s.callout(tone: CalloutTone.upcoming)} data-ui={"callout " + "callout-tone-upcoming "}>
         <span class={s.badge(tone: BadgeTone.planned)}><Words id="badge.planned"/></span> {children}
     </aside>;
 }
@@ -128,7 +129,7 @@ export fun Example(id: String): Node {
     return <figure data-example={id}></figure>;
 }
 
-// The same example, that a reader can also see and change as nodes, as in Tadpole (home/noeuds.js). For a small program: enums,
+// The same example, that a reader can also see and change as nodes, as in Tadpole (home/nodes.js). For a small program: enums,
 // values and print.
 export fun Nodes(id: String): Node {
     return <div data-nodes=""><Example id={id}/></div>;
@@ -137,9 +138,9 @@ export fun Nodes(id: String): Node {
 // An example whose output is danced by the frog beside it: each line it prints is a step (Jump, Spin, Split, Wave, Moonwalk or
 // Robot). It has its nodes too.
 export fun Dance(id: String): Node {
-    return <div class={s.stage} data-nodes="" data-scene="dance">
+    return <div class={s.stage} data-ui="stage" data-nodes="" data-scene="dance">
         <Example id={id}/>
-        <div class={s.stagePlace} data-scene-place="" aria-hidden="true"></div>
+        <div class={s.stagePlace} data-ui="stagePlace" data-scene-place="" aria-hidden="true"></div>
     </div>;
 }
 
@@ -181,17 +182,17 @@ export fun Home(children: List<Node>): Node {
 // A text that its author signs, on a sheet alone on its page: the date, its title, its paragraphs, then who signs.
 export fun Letter(title: String, by: String, role: String, date: String, children: List<Node>): Node {
     return <div data-page="cover"><div class={s.letterDesk}>
-        <article class={s.letter}>
-            <p class={s.letterDate}>{date}</p>
+        <article class={s.letter} data-ui="letter">
+            <p class={s.letterDate} data-ui="letterDate">{date}</p>
             <h1 class={s.letterTitle}>{title}</h1>
             {children}
-            <p class={s.letterEnd}><span class={s.letterBy}>{by}</span><span>{role}</span></p>
+            <p class={s.letterEnd} data-ui="letterEnd"><span class={s.letterBy}>{by}</span><span>{role}</span></p>
         </article>
     </div></div>;
 }
 
 // The sentence of a letter that says the most, in larger letters.
-export fun Heart(children: List<Node>): Node { return <p class={s.letterHeart}>{children}</p>; }
+export fun Heart(children: List<Node>): Node { return <p class={s.letterHeart} data-ui="letterHeart">{children}</p>; }
 
 // The contents of the course, part by part: frame.fletx draws them, from coverage/parts.tsv.
 export fun BookContents(): Node {

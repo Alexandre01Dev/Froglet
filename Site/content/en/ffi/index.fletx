@@ -1,81 +1,41 @@
-// covers: ffi.not-yet
+// covers: ffi.not-yet ffi.ways
 include std.dom;
-import site.{Page, Note, Planned, Xref, Diag};
+import site.{Page, Code, Xref, Note, Lead};
 
 export fun App(): Node {
-    return <Page needs={["reference/items/extern", "book/25-calling-c"]}>
-        <p>
-            Froglet crosses the boundary to other languages in two directions. A Froglet program calls C, C++ or Rust
-            libraries through <code>extern</code> declarations, and a program in another language calls Froglet
-            through a library made by <code>frog build --lib</code>.
-            Every rule of the declaration syntax lives in <Xref page="reference/items/extern">extern blocks</Xref>; this
-            part explains how data, memory, errors and build steps work on both sides of the boundary.
-        </p>
-
-        <h2>Calling native libraries from Froglet</h2>
+    return <Page>
+        <Lead>Call a function in a neighbouring file, read a field from JSON, or make a Froglet package for another language.</Lead>
+        <h2>Which file should frog read?</h2>
+        <p>To use a C header for just one import, put the language at the end of that line. Other imports keep their own rules.</p>
+        <Code text={"import physics.{step} using interop.c;"}/>
+        <p>Put <code>using interop.c;</code> before the imports to apply it throughout this file. For a TypeScript file beside your program, use <code>using interop.typescript;</code>. Froglet compiles the supported TypeScript code itself.</p>
+        <table><thead><tr><th>Language</th><th>using</th><th>Required for the import</th><th>Build a library for it</th></tr></thead><tbody>
+            <tr><td>C, C++</td><td><code>interop.c</code></td><td>C header, C compiler or C++ compiler</td><td><code>--lib / --for cpp</code></td></tr>
+            <tr><td><Xref page="ffi/rust">Rust</Xref></td><td><code>interop.rust</code></td><td>Rust</td><td><code>--for rust</code></td></tr>
+            <tr><td><Xref page="ffi/python">Python</Xref></td><td><code>interop.python</code></td><td>Python 3.9+</td><td><code>--for python</code></td></tr>
+            <tr><td><Xref page="ffi/java">Java</Xref></td><td><code>interop.java</code></td><td>JDK 8+</td><td><code>--for java</code></td></tr>
+            <tr><td><Xref page="ffi/dotnet">C#</Xref></td><td><code>interop.csharp</code></td><td>.NET SDK 10</td><td><code>--for csharp</code></td></tr>
+            <tr><td>TypeScript</td><td><code>interop.typescript</code></td><td>Built into frog</td><td><code>--for javascript</code></td></tr>
+        </tbody></table>
+        <p>For a data file, let the compiler check the field names. For a message that arrives while the program runs, use <Xref page="notes/json">std.json</Xref>. CSV, TOML and YAML also have their own import modules.</p>
+        <Code text={"include \"settings.json\" using interop.json as settings;"}/>
+        <h2>Calling a library</h2>
         <ul>
-            <li><Xref page="ffi/foreign-files">Files of other languages</Xref> — a C, C++, Rust, Python, Java or C# file beside a
-                program is a module, once the program says which language it is in. Start here.</li>
-            <li><Xref page="ffi/foreign-packages">Packages of other languages</Xref> — a crate, a module of PyPI, a library of
-                Maven or of NuGet, found and added by <code>frog</code>.</li>
-            <li><Xref page="ffi/extern-blocks">extern blocks</Xref> — grouping a library's functions, constants and
-                handles, and renaming symbols with <code>as</code>.</li>
-            <li><Xref page="ffi/types">Type mapping across the boundary</Xref> — the complete table of Froglet types and
-                their C counterparts, including <code>List</code>, <code>ref</code> parameters, records and <code>Pointer</code>.</li>
-            <li><Xref page="ffi/ownership">Ownership across the boundary</Xref> — who allocates each value, who frees
-                it, and how long a pointer stays valid.</li>
-            <li><Xref page="ffi/strings-buffers">Strings, UTF-8 and buffers</Xref> — borrowed strings, <code>free</code> clauses, UTF-8 conversion and byte buffers.</li>
-            <li><Xref page="ffi/handles">Handles</Xref> — turning an opaque C pointer and its release function into a
-                typed <code>Disposable</code> class.</li>
-            <li><Xref page="ffi/callbacks">Callbacks</Xref> — what is planned for passing Froglet functions to C, and
-                what to do meanwhile.</li>
-            <li><Xref page="ffi/native-libraries">Linking native libraries</Xref> — the line of the manifest, library
-                search order and C++ shims.</li>
-            <li><Xref page="ffi/bind">Generating bindings with frog bind</Xref> — declarations written from the headers
-                of a C or C++ library.</li>
-            <li><Xref page="ffi/swift-kotlin">Swift and Kotlin glue</Xref> — declaring static Kotlin, Java and Swift
-                functions, for phones.</li>
-            <li><Xref page="ffi/foreign-files">Files in other languages beside your program</Xref> — a C, C++, Rust, C#, Java or Python file used without a declaration, then a page for each: <Xref page="ffi/rust">Rust</Xref>, <Xref page="ffi/python">Python</Xref>, <Xref page="ffi/java">Java</Xref>, <Xref page="ffi/dotnet">C#</Xref>.</li>
+            <li><Xref page="ffi/foreign-files">A file next to your program</Xref></li>
+            <li><Xref page="ffi/foreign-packages">Install a library and pin its version</Xref></li>
+            <li><Xref page="ffi/extern-blocks">Declare a function from a native library</Xref></li>
+            <li><Xref page="ffi/types">Match a parameter to its Froglet type</Xref></li>
+            <li><Xref page="ffi/strings-buffers">Pass a string or a buffer</Xref></li>
+            <li><Xref page="ffi/ownership">Check who releases the memory</Xref></li>
+            <li><Xref page="ffi/handles">Close a handle</Xref></li>
+            <li><Xref page="ffi/callbacks">Pass a function to C</Xref></li>
+            <li><Xref page="ffi/native-libraries">Locate a native library</Xref></li>
+            <li><Xref page="ffi/bind">Generate declarations from a header</Xref></li>
+            <li><Xref page="ffi/swift-kotlin">Use Swift or Kotlin on a phone</Xref></li>
+            <li><Xref page="ffi/what-can-go-wrong">Diagnose a failed call</Xref></li>
         </ul>
-
         <h2>Calling Froglet from another language</h2>
-        <ul>
-            <li><Xref page="ffi/packages-for">A library for other languages</Xref> — a package for Python, C#, Java,
-                JavaScript, Go, Rust or C++ that reads as if it had been written there.</li>
-            <li><Xref page="ffi/c-library">Building a C library from Froglet</Xref> — compiling a module with <code>frog build --lib</code> and calling it from C, C++, Python, Rust, Go and Swift.</li>
-            <li><Xref page="ffi/c-abi">The C ABI of a Froglet library</Xref> — the ABI version 2 contract: statuses,
-                strings, handles, classes, <code>@symbol</code>, runtime lifecycle and memory controls.</li>
-            <li><Xref page="ffi/dotnet">Froglet and C#</Xref> — a C# program that uses a Froglet library, and the other way round.</li>
-            <li><Xref page="ffi/what-can-go-wrong">What can go wrong</Xref> — crashes, leaks, exceptions across the
-                boundary, thread rules and how to catch mistakes early.</li>
-        </ul>
-
-        <h2>What extern cannot express yet</h2>
-        <p>
-            Some of these work when frog reads the C header itself, with <code>import c</code>: a function given to C, a
-            struct behind a pointer (<Xref page="ffi/foreign-files#c">C, in Files in other languages</Xref>).
-        </p>
-        <Planned>
-            <p>
-                What <code>extern</code> does not have yet:
-            </p>
-            <ul>
-                <li><strong>Callbacks</strong> — passing a Froglet function value as a C function pointer (such as <code>qsort</code> or <code>sqlite3_exec</code>); see <Xref page="ffi/callbacks">Callbacks</Xref>.</li>
-                <li><strong>Structs by pointer and non-scalar record fields</strong> — records cross by value only, and
-                    every field must be a scalar number or <code>Bool</code>; nested records, <code>Pointer</code> or <code>String</code> fields, and <code>ref</code> records are refused with <Diag code="FLET1852"/> or <Diag code="FLET1855"/>.</li>
-                <li><strong>Variadic C functions</strong> (<code>printf</code>, <code>curl_easy_setopt</code>) — their calling convention differs on arm64 macOS.</li>
-                <li><strong>Out-string parameters (<code>char **</code>)</strong> — receive them as <code>Pointer?</code> and free them with the library's release function; reading text back from an arbitrary pointer is not
-                    yet built in.</li>
-                <li><strong>Exported extern constants</strong> — a <code>const</code> inside an extern block is private
-                    to its module (<Diag code="FLET1861"/> on <code>export const</code>); export functions or ordinary
-                    constants from the facade instead.</li>
-                <li><strong>Non-platform calling conventions</strong> — every <code>extern</code> uses the target
-                    platform's default C ABI.</li>
-            </ul>
-        </Planned>
-        <Note>
-            <code>extern</code> calls work in native programs on macOS and Linux. A page, a bytecode file and a library made
-            by <code>frog build --lib</code> do not have them (<Xref page="backends/matrix">What runs where</Xref>).
-        </Note>
+        <p>Build <Xref page="ffi/packages-for">a package</Xref> with <code>frog build --lib --for python</code> for Python 3.10 or later. For a C caller, start with <Xref page="ffi/c-library">a library and its header</Xref>. Check <Xref page="ffi/c-abi">the C ABI</Xref> before <Xref page="ffi/embedding">embedding the runtime</Xref>.</p>
+        <Note>The manual <Xref page="reference/items/extern">extern declaration</Xref> has limits. It cannot describe variadic functions or a callback parameter. Importing the header directly supports some callbacks. Check the function signature before choosing the interface.</Note>
     </Page>;
 }

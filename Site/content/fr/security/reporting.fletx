@@ -1,0 +1,13 @@
+// from: 0a77b650
+// covers: security.reporting
+include std.dom;
+import site.{Page, Xref, Lead};
+
+export fun App(): Node {
+    return <Page>
+        <Lead>Le projet doit encore choisir une adresse privée pour les signalements et préciser le délai de réponse. Cette page ne reçoit aucun signalement.</Lead>
+        <h2>Préparer le signalement</h2>
+        <p>Gardez votre signalement privé. Relevez le composant concerné, sa version, le système, le comportement attendu et celui que vous avez constaté. Décrivez les conséquences sans joindre d’identifiants, de données personnelles ni de fichiers appartenant à des tiers.</p>
+        <p>Pour vérifier le comportement attendu, consultez <Xref page="security/guarantees">les garanties du compilateur</Xref> et <Xref page="security/grants">les autorisations du programme</Xref>. Gardez les détails sensibles hors des discussions publiques.</p>
+    </Page>;
+}

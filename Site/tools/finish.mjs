@@ -84,6 +84,12 @@ export async function finish(id, { html, facts }, { pages, frame, block, live, t
         for (const mark of ["data-fx", "data-key"]) element.removeAttribute(mark);
         const address = element.getAttribute("href");
         if (address === null || element.namespaceURI) continue;
+        // The local preview serves both projects at the same origin. Keep
+        // the canonical LilyFrame address when exporting the standalone site.
+        if (process.env.LILYFRAME_PREVIEW === "local" && /^https:\/\/lilyframe\.dev\/(en|fr)\/enterprise\.html$/.test(address)) {
+            element.setAttribute("href", "/lilyframe/site/" + address.slice("https://lilyframe.dev/".length));
+            continue;
+        }
         const to = way(address, element);
         if (to) element.setAttribute("href", to);
         else if (to === "") unlink(element);

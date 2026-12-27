@@ -1,5 +1,5 @@
 // Le bibliothecaire : une etagere de modules, une echelle a roulettes, et la grenouille qui glisse jusqu'au livre demande.
-import { pantin, el, met, mel, borne, doux } from './pantin.js'
+import { pantin, el, met, mel, borne, doux } from './puppet.js'
 const { sin: S, cos: C, PI, abs, max, min, exp } = Math
 export function rayon(boite) {                                                   // boite contient les livres (des boutons) ; la scene se pose par-dessus, a l'echelle des pixels
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'echelle'); svg.setAttribute('aria-hidden', 'true'); boite.append(svg); const E = .245, tout = el('g', svg), ech = el('g', tout), qui = el('g', tout)

@@ -1,0 +1,6 @@
+import Host.Files.{hasFile, readAllBytes, readTextAlone, listDir};
+
+export fun pageExists(path: String): Bool { return hasFile(path); }
+export fun pageNames(path: String): List<String> { return listDir(path) ?? List<String>(); }
+export fun pageText(path: String): String { return readTextAlone(path) ?? ""; }
+export fun pageBytes(path: String): List<UInt8> { return readAllBytes(path) ?? List<UInt8>(); }

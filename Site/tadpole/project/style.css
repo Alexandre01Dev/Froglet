@@ -131,7 +131,7 @@
 .tadpole .errand-code .c-k { color: #7440C2; } .tadpole .errand-code .c-t { color: #14679F; } .tadpole .errand-code .c-f { color: #8A5200; } .tadpole .errand-code .c-s { color: #1B7440; } .tadpole .errand-code .c-c { color: #5E7265; } .tadpole .errand-code .c-n { color: #A83B1C; }
 .tadpole .errand-read { margin-top: auto; padding-top: 16px; }
 .tadpole .errand-read p { margin-top: 10px; color: var(--soft); font-size: 15px; line-height: 1.45; }
-.tadpole .errand-read button { display: inline; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 750; text-decoration: underline; text-decoration-color: var(--frog); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.tadpole .errand-read a, .tadpole .errand-read button { display: inline; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 750; text-decoration: underline; text-decoration-color: var(--frog); text-decoration-thickness: 2px; text-underline-offset: 3px; }
 
 /* ---- Lengths, to one scale. */
 .tadpole .lengths { display: grid; gap: 9px; margin: 0; }
@@ -190,3 +190,6 @@
 
 @media (max-width: 480px) { .tadpole .water { --out: 11px; } }
 @media (prefers-reduced-motion: reduce) { .tadpole .seen-text.moves .seen-line { animation: none; } .tadpole .flower :is(path, circle) { transition: none; } }
+
+.tadpole #proposed { scroll-margin-top: 5rem; }
+.tadpole .errand-read a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }

@@ -1,8 +1,8 @@
 // A real sandbox. A script tells the frog what to build, one call at a time: it is compiled and run for good, by the compiler and the machine
 // of the page, then the scene plays its calls. The hourglass is the time the game gives it; the pinwheel is the game, which never stops.
-import { pantin, el, met as set, mel as mix, borne as clamp, doux as smooth } from './pantin.js'
-import { phrase, maison as home } from './mots.js'
-import { charge, la as ready, compile, lance_ as launch, dis as tell } from './vrai.js'
+import { pantin, el, met as set, mel as mix, borne as clamp, doux as smooth } from './puppet.js'
+import { phrase, maison as home } from './words.js'
+import { charge, la as ready, compile, lance_ as launch, dis as tell } from './compiler.js'
 import { volet as pane } from './code.js'
 const { sin, cos, PI, abs, max, min, exp, random } = Math, RAD = PI / 180
 const SAND = '#E9C48F', LIGHT = '#F6E0B8', WET = '#DDAF6E', DEEP = '#C08D4F', WOOD = '#BC7B42', DARK = '#A56935', EDGE = '#D08F52', INSIDE = '#8E5A2D'

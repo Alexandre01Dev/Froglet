@@ -1,0 +1,14 @@
+// from: e1067a17
+// covers:
+include std.dom;
+import site.{Page, Xref};
+
+export fun App(): Node {
+    return <Page>
+        <p>Froglet est né comme langage de script pour un moteur de jeu. Cet usage guide encore sa conception. Un script peut s’exécuter soixante fois par seconde aux côtés de code qui ne doit jamais s’interrompre. On le modifie en pleine partie. Son auteur veut essayer une idée en une minute, et d’autres devront la faire fonctionner pendant des années. Imposer un type à chaque ligne ralentirait les essais. Laisser passer une faute de frappe jusque chez le joueur serait tout aussi gênant.</p>
+        <p>La spécification résume ce choix en une phrase. <em>Dynamique sans magie, concis sans ambiguïté.</em> Vous pouvez omettre les types ou les préciser là où ils vous aident. Le compilateur vérifie les types déclarés avant le démarrage du programme. Une autre vérification a lieu à l’exécution lorsqu’une valeur passe du code non typé au code typé. La conversion d’un Float en Int reste explicite. Aucun <code>new</code> caché, aucun opérateur qui change de sens, aucune introspection de l’hôte. En cas d’erreur, vous obtenez un code stable, un emplacement et une commande pour en savoir plus.</p>
+        <p>Le même programme peut devenir un exécutable natif, une bibliothèque appelée depuis C, Rust ou Python, ou encore une page web. Le langage reste le même. Quand une cible ne prend pas encore en charge une construction, frog le signale par un code.</p>
+        <p>Les développeurs de métier disposent des vérifications du compilateur, d’un outil de test, d’un débogueur, de paquets versionnés et d’autorisations explicites. Les personnes qui ont quelques bases et qui programment avec une IA peuvent lui transmettre des vues précises de la structure du programme, des valeurs et des dépendances. Tous utilisent le même langage et les mêmes outils.</p>
+        <p>Ce livre prend le temps de parcourir le langage. Il suppose quelques notions de programmation, quel que soit votre premier langage. Chaque chapitre signale les limites connues, par exemple une fonction disponible uniquement en natif ou un écart entre la spécification et le compilateur.</p>
+    </Page>;
+}

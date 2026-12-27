@@ -1,0 +1,17 @@
+// from: 4380dad3
+// covers:
+include std.dom;
+import site.{Page, Xref, Lead};
+
+export fun App(): Node {
+    return <Page>
+        <Lead>Partez d’une tâche que vous connaissez. Voici trois façons d’essayer Froglet sur une petite partie d’un projet existant.</Lead>
+        <h2>Vous travaillez en JavaScript ou TypeScript</h2>
+        <p>Changez une valeur dans une <Xref page="web/state">page avec un état</Xref> et observez le texte. Si votre calcul est déjà écrit en TypeScript, voyez <Xref page="ffi/index">comment importer le fichier</Xref>. Vérifiez les fonctions prises en charge avant de déplacer un module plus grand.</p>
+        <h2>Vous avez un script Python ou une bibliothèque Java</h2>
+        <p>Gardez le calcul dans son langage d’origine. Essayez <Xref page="ffi/python">d’appeler une fonction Python</Xref> ou <Xref page="ffi/java">d’utiliser une classe Java</Xref>. Pour appeler Froglet depuis le programme existant, <Xref page="ffi/packages-for">créez un paquet pour lui</Xref>.</p>
+        <h2>Vous utilisez C ou Rust</h2>
+        <p>Placez un en-tête ou un fichier Rust à côté d’un <Xref page="ffi/foreign-files">petit programme Froglet</Xref>. Pour une ressource qui survit à l’appel, vérifiez <Xref page="ffi/ownership">qui doit la libérer</Xref>.</p>
+        <p>Les <Xref page="benchmarks">mesures</Xref> précisent quel programme et quel moteur ont servi à chaque comparaison. Elles ne donnent pas de classement des langages.</p>
+    </Page>;
+}

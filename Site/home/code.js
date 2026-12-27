@@ -1,6 +1,6 @@
 // Le code dans une page : la coloration de chaque langage, et le petit editeur de Ribbit
-import { phrase } from './mots.js'
-import { charge } from './vrai.js'
+import { phrase } from './words.js'
+import { charge } from './compiler.js'
 export const ech = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 // ---------- coloration : les mots de chaque langage, les couleurs du theme Etang de Ribbit
 const L = {
@@ -45,7 +45,7 @@ export function volet(el, texte, { langue = el.dataset.langue, change, propose, 
   const peins = t => { code.innerHTML = apres(teinte(t, langue)) + (t.endsWith('\n') ? ' ' : ''); num.textContent = t.split('\n').map((_, i) => i + 1).join('\n') }
   if (el.hasAttribute('data-modifiable')) {
     zone = document.createElement('textarea'); zone.spellcheck = false; zone.autocapitalize = 'off'; zone.setAttribute('aria-label', phrase('editable')); pre.append(zone)
-    if (propose && langue === 'froglet') zone.addEventListener('focus', () => import('./choix.js').then(({ suggestions }) => suggestions(zone, {   // les propositions du compilateur, comme dans un editeur
+    if (propose && langue === 'froglet') zone.addEventListener('focus', () => import('./completion.js').then(({ suggestions }) => suggestions(zone, {   // les propositions du compilateur, comme dans un editeur
       words: { choices: phrase('choices') }, ask: async (quoi, ou) => { const nom = propose.fichier || propose.nom; return (await charge()).ask(quoi, propose.fichiers(), nom, ou) }, place: ou => endroit(code, ou, zone.value.length) || zone.getBoundingClientRect() })).catch(() => {}), { once: true })
     zone.oninput = () => { peins(zone.value); change?.(zone.value) }
     zone.onkeydown = e => {                                                    // haut et bas changent le nombre sous le curseur

@@ -32,8 +32,8 @@ export fun App(): Node {
             <li><code>FROGLET_MEMORY_QUOTA</code> is a size: <code>512K</code>, <code>64M</code>, <code>1G</code>. Past
                 it, an allocation fails with <Diag code="FLET9030"/>. <code>catch</code> gets this error when a large
                 block was refused, such as that of a list that grows. When small objects have filled the quota, there
-                may be no room left to make the error: the program then ends there, without <code>catch</code>
-                nor <code>finally</code>. Without the variable, there is no quota.</li>
+                may be no room left to make the error: the program then ends there,
+                without running <code>catch</code> or <code>finally</code>. Without the variable, there is no quota.</li>
             <li><code>FROGLET_MEMORY_PRESSURE</code> is a percentage of the quota, 80 by default. When the program
                 crosses it, the cycle collector runs and <code>underPressure()</code> of <Xref page="std/memory">std.memory</Xref> answers <code>true</code> once.</li>
             <li><code>FROGLET_DEVICE_PROFILE</code> sets the quota from the name of a kind of device, when no quota is

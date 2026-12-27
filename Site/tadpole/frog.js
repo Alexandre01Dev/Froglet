@@ -1,5 +1,5 @@
 // The frog of the page. It stands on the wire of the examples and leads the run like a conductor: one beat of its baton for
-// each box the tadpole reaches, then a bow. The frog itself is the one of the home page (home/pantin.js).
+// each box the tadpole reaches, then a bow. The frog itself is the one of the home page (home/puppet.js).
 import { fromHome } from "./compiler.js";
 import { calm } from "./dom.js";
 
@@ -11,7 +11,7 @@ const AWAY = { hh: 222, lean: -9, tete: -9, ir: 1.14, px: -4, py: 4, m1x: 98, m1
 
 /** Draws it in an SVG. Answers what it can do: leads(true or false), beat(), oops(). */
 export async function conductor(svg) {
-    const { pantin, el, met, DEBOUT } = await fromHome("pantin.js");
+    const { pantin, el, met, DEBOUT } = await fromHome("puppet.js");
     svg.setAttribute("viewBox", "-520 30 790 800");
     const frog = pantin(svg, { sol: 800 }), baton = el("g", frog.objet);
     el("path", baton, { d: "M0,0L118,-60", stroke: "#15261D", "stroke-width": 11, "stroke-linecap": "round" });

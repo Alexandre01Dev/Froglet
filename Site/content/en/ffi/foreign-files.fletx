@@ -20,7 +20,7 @@ fun File(name: String, text: String): Node {
 export fun App(): Node {
     return <Page>
         <p>
-            Put a file written in Python, Java, Rust, C#, C or C++ beside your program, say which language it is in, and
+            Put a file written in Python, Java, Rust, TypeScript, C#, C or C++ beside your program, say which language it is in, and
             call what it holds. You declare no function and generate no binding.
         </p>
         <Pair>
@@ -161,12 +161,8 @@ export fun App(): Node {
                 until the call ends. It may keep it for as long as the program runs when the name of the C function has
                 a word that says so, such
                 as <code>on</code>, <code>set</code>, <code>add</code> or <code>register</code>.</li>
-            <li>A <code>struct</code> known only by its pointer is a class. C does not say who frees what, so frog frees
-                nothing by itself: write <code>using</code>, as with the bag of words below, or
-                call <code>dispose()</code>.</li>
-            <li>A <code>char *</code> is copied into a String. frog frees the original only when the header
-                (<code>__attribute__((malloc))</code>) or the source shows that it is yours. Otherwise it leaks, as it
-                does in C.</li>
+            <li>A <code>struct</code> known only by its pointer becomes a class. If the header names the release function with <code>__attribute__((malloc(world_free, 1)))</code>, frog can call it after the last use. Otherwise use <code>using</code>, as in the word bag below, or call <code>dispose()</code>. Using a released object raises <Diag code="FLET3107"/>.</li>
+            <li>Froglet copies a <code>char *</code> into a String. It can release the original if the header assigns it to the caller, the function returns a fresh allocation that belongs to the caller, or the library provides a matching release function. A string literal remains the library’s property.</li>
         </ul>
         <p>
             Functions with <code>...</code>, unions and macros with parameters are left out. A library that is installed

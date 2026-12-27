@@ -1,0 +1,19 @@
+// from: e8d6121e
+// covers: perf-memory.ecs perf-memory.froglet-page.measurements perf-memory.il-runtime perf-memory.package-speed perf-memory.serialization perf-memory.tiers-suite-2026-11-21 perf-memory.value-layout perf-memory.vm-speed-work perf-memory.vm-value-size perf-memory.web-bench-vs-frameworks perf-memory.workers-scaling perf.register
+include std.dom;
+import site.{Page, Xref, Lead};
+
+export fun App(): Node {
+    return <Page>
+        <Lead>Chaque résultat concerne un programme précis. Les rapports les plus anciens utilisent le compilateur écrit en C#. Le C qu’il produisait diffère du code natif que frog génère aujourd’hui.</Lead>
+        <h2>Deux compteurs, sur le web et sur ordinateur</h2>
+        <p>Pour le compteur web, la page et son JavaScript compressés pesaient 4 792 octets avec Froglet, 6 353 avec Preact, 23 244 avec Vue et 22 350 avec Svelte. Les deux essais de Froglet ont affiché le compteur après 12,7 et 16,1 ms. Le protocole de <code>Docs/froglet/web.md</code> concerne cet exemple seul. Voyez <Xref page="web/build">ce qui accompagne une page web</Xref>.</p>
+        <p>Dans un essai distinct de LilyFrame sous Windows 11, le délai médian entre le clic et la modification du DOM atteignait 3,9 microsecondes avec Froglet et 124 avec le pont JavaScript. Les trois séries de 20 000 clics s’arrêtent à la modification. Le dessin à l’écran demande un délai supplémentaire.</p>
+        <h2>Le coût de l’ancien moteur</h2>
+        <p>Sur un M1 Pro, les 31 programmes ont tourné en trois séries de trois échauffements et sept relevés. Dans l’essai séparé de 256 particules avec <Xref page="workbench/extension-packages">ECS</Xref>, la durée par rapport au C# était multipliée par 142 pour la machine virtuelle, 4,23 pour l’IL typé et 0,92 pour le C généré. Des essais incluaient des changements locaux. Consultez <code>Tools/FrogletBenchmarks/Reports</code> et <Xref page="internals/18-testing">la méthode de test</Xref>.</p>
+        <p>En passant de 72 à 24 octets par valeur, la machine virtuelle est passée de 22,10 à 11,68 nanosecondes par instruction dans une boucle sur des entiers. Le moteur IL a aussi changé le passage des arguments et l’accès aux collections. Pour <Xref page="perf/automatic">le travail sur registres</Xref> et <Xref page="perf/tier-benchmarks">les mesures récentes</Xref>, consultez les rapports distincts de FletVm.</p>
+        <h2>Données et calcul en parallèle</h2>
+        <p>Un enregistrement occupait 108 octets en JSON et 49 en binaire avec identifiants de types enregistrés sous .NET 10. Lors d’un essai unique en mode débogage sous charge, la machine virtuelle ajoutait 31 000 entiers par seconde à une <Xref page="perf/paged-collections">liste paginée</Xref>.</p>
+        <p>Sur une image de bruit de 256 pixels de côté, huit travailleurs calculaient 4,53 fois plus vite qu’un seul dans la machine virtuelle. Le rapport retient le meilleur de trois essais sous forte charge. Les grandes images et l’IL typé ont leurs propres résultats. Voir aussi les <Xref page="perf/compile-times">durées de compilation</Xref> et l’<Xref page="backends/wasm">essai WebAssembly</Xref>.</p>
+    </Page>;
+}

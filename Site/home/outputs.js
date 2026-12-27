@@ -42,8 +42,8 @@ export const LIVRES = [
  {
   "nom": "json",
   "dit": "bookJson",
-  "code": "include std.json as json;\n\nrecord Frog { name: String, jumps: Int }\n\nconst kero = json.decode<Frog>(\"{\\\"name\\\": \\\"Kero\\\", \\\"jumps\\\": 3}\");\nprint(\"${kero.name} jumps ${kero.jumps} times\");\nprint(json.encode<Frog>(Frog(name: \"Lily\", jumps: 5)));",
-  "sortie": "Kero jumps 3 times\n{\"name\":\"Lily\",\"jumps\":5}"
+  "code": "include std.json as json;\n\nrecord Frog { name: String, jumps: Int }\n\nconst lily = json.decode<Frog>(\"{\\\"name\\\": \\\"Lily\\\", \\\"jumps\\\": 3}\");\nprint(\"${lily.name} jumps ${lily.jumps} times\");\nprint(json.encode<Frog>(Frog(name: \"Mint\", jumps: 5)));",
+  "sortie": "Lily jumps 3 times\n{\"name\":\"Mint\",\"jumps\":5}"
  },
  {
   "nom": "list",
@@ -54,14 +54,14 @@ export const LIVRES = [
  {
   "nom": "text",
   "dit": "bookText",
-  "code": "const song = \"Coâ coâ, dit Kero\";\n\nprint(song.replace(\"coâ\", \"crac\"));\nprint(song.length, \"characters,\", song.utf8Length, \"bytes\");\nprint(song.substring(0, 3), song.indexOf(\"Kero\"), song.contains(\"dit\"));",
+  "code": "const song = \"Coâ coâ, dit Lily\";\n\nprint(song.replace(\"coâ\", \"crac\"));\nprint(song.length, \"characters,\", song.utf8Length, \"bytes\");\nprint(song.substring(0, 3), song.indexOf(\"Lily\"), song.contains(\"dit\"));",
   "sortie": ""
  },
  {
   "nom": "Set",
   "dit": "bookSet",
-  "code": "var seen = Set<String>();\nfor (name in [\"Kero\", \"Lily\", \"Kero\", \"Moss\", \"Lily\"]) {\n    if (!seen.add(name)) { print(\"${name} again!\"); }\n}\nprint(seen.length, \"different frogs\");",
-  "sortie": "Kero again!\nLily again!\n3 different frogs"
+  "code": "var seen = Set<String>();\nfor (name in [\"Lily\", \"Mint\", \"Lily\", \"Moss\", \"Mint\"]) {\n    if (!seen.add(name)) { print(\"${name} again!\"); }\n}\nprint(seen.length, \"different frogs\");",
+  "sortie": "Lily again!\nMint again!\n3 different frogs"
  },
  {
   "nom": "SortedMap",
@@ -141,11 +141,11 @@ export const LIVRES = [
    "run",
    "main.flet",
    "--",
-   "Kero",
-   "Lily"
+   "Lily",
+   "Mint"
   ],
   "code": "include std.cli as cli;\n\nfor (name in cli.args()) {\n    print(\"Hello, ${name}!\");\n}",
-  "sortie": "$ frog run main.flet -- Kero Lily\nHello, Kero!\nHello, Lily!"
+  "sortie": "$ frog run main.flet -- Lily Mint\nHello, Lily!\nHello, Mint!"
  },
  {
   "nom": "test",

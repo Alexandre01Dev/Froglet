@@ -61,7 +61,7 @@ export class Stage {
             open: act((node) => this.see(node.calls.file, node.calls.name, node)), pick: act((node) => this.pick(node)), hover: (node) => this.hover(node),
             remove: act((node) => this.remove(node)), rename: act((node, name) => this.rename(node, name)), add: act((place) => this.add(place)),
         } });
-        this.paper = new Paper(paper, { say, ask: (what, file, at) => ask(what, this.files, file, at), choices: () => fromHome("choix.js"), on: {
+        this.paper = new Paper(paper, { say, ask: (what, file, at) => ask(what, this.files, file, at), choices: () => fromHome("completion.js"), on: {
             type: act((file, text) => this.type(file, text)), caret: act((file, at) => this.caret(file, at)), tab: act((file) => this.tab(file)), run: () => { const was = this.playing; this.touch(); if (!was) this.play(); },
         } });
         // Undo by the keyboard, also when the mouse was here last and nothing has the focus.

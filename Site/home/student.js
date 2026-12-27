@@ -1,5 +1,5 @@
 // Celle qui regarde votre exercice : elle attend, elle hesite avec vous, et elle saute de joie quand c'est juste.
-import { pantin, el, met, borne } from './pantin.js'
+import { pantin, el, met, borne } from './puppet.js'
 const { sin: S, cos: C, PI, abs, min, max, random: alea } = Math
 export function eleve(svg) {
   const sol = el('ellipse', svg, { cy: 808, rx: 96, ry: 13, fill: '#E4EBDD' }), qui = el('g', svg), conf = el('g', svg), p = pantin(qui, { sol: 800 }); svg.setAttribute('viewBox', '-430 -80 860 900'); let t = 0, h = 9, etat = 'attend'

@@ -1,5 +1,5 @@
 // Une petite liste de choix, pour les enums : sous un noeud ou sous un mot du code. Fleches, Entree, Echap, ou un clic ailleurs.
-import { maison } from './mots.js'
+import { maison } from './words.js'
 let ouvert = null
 export const fermeMenu = () => { ouvert?.(); ouvert = null }
 export function menu(rect, options, actuel, { choisir, survole, titre = '' }) {

@@ -221,7 +221,7 @@
 .tadpole .printed.says { color: #A6A6AC; font-family: Nunito, system-ui, sans-serif; font-size: 14.5px; }
 .tadpole .printed .comes { display: inline-block; animation: tadpole-line .26s ease-out; }
 @keyframes tadpole-line { from { opacity: 0; translate: 0 7px; } }
-/* The list of what can be written, which the site hangs on the body (home/choix.js), stands over the stage. */
+/* The list of what can be written, which the site hangs on the body (home/completion.js), stands over the stage. */
 .choices { z-index: 60; }
 
 /* The frog that leads the run stands on the wire of the examples. */

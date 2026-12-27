@@ -1,3 +1,4 @@
+// Keep named hooks used by web/site.css alongside the atomic classes emitted by MOSS.
 // What surrounds the text of a page: the top bar, the rail, the title, the way to the next page, the footer. The build
 // (tools/build.mjs) compiles this file once, gives it the whole site (setSite), then asks it for the frame of each page
 // (drawFrame). It runs when the site is built, never in a reader's browser: what moves there is in web/site.js. A change
@@ -115,10 +116,10 @@ fun doors(): List<Door> {
 // reader's own language on a page that exists in it (data-offer).
 fun LanguageMenu(page: PageData): Node {
     return <details class={s.languageMenu} data-menu="">
-        <summary class={s.menuButton} aria-label={t.languageLabel()}>
-            <span class={s.languageName}>{t.languageName()}</span><span class={s.languageCode} aria-hidden="true">{t.locale()}</span><svg class={s.languageMark} viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5 6 8 9.5 4.5"/></svg>
+        <summary class={s.menuButton} data-ui="menuButton" aria-label={t.languageLabel()}>
+            <span class={s.languageName}>{t.languageName()}</span><span class={s.languageCode} aria-hidden="true">{t.locale()}</span><svg class={s.languageMark} data-ui="languageMark" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5 6 8 9.5 4.5"/></svg>
         </summary>
-        <nav class={s.menuList} aria-label={t.languageLabel()} data-languages="">
+        <nav class={s.menuList} data-ui="menuList" aria-label={t.languageLabel()} data-languages="">
             {for (one in page.languages) key(one.code) <a class={s.menuLink(current: one.code == t.locale())} href={"lang:" + one.code} hreflang={one.code} lang={one.code}
                 data-offer={if (one.offer != "") one.offer else null} aria-current={if (one.code == t.locale()) "true" else null}>{one.name}</a>}
         </nav>
@@ -132,25 +133,25 @@ fun Moon(): Node {
 }
 
 fun ThemeButton(): Node {
-    return <button class={s.menuButton} type="button" data-theme-turn="" aria-label={t.themeTurn()}><Moon/></button>;
+    return <button class={s.menuButton} data-ui="menuButton" type="button" data-theme-turn="" aria-label={t.themeTurn()}><Moon/></button>;
 }
 
 // The site's top: the brand, the entries, the way to the search, the languages, the theme.
 fun TopBar(page: PageData): Node {
-    return <header class={s.topbar}>
-        <div class={s.topbarInner}>
-            <a class={s.brand} href={href("index")} aria-label={t.homeLink()}></a>
-            <span class={s.experimental} title={t.siteStageNote()} data-version=""><b class={s.versionNumber}>{version}</b>{t.siteStage()}</span>
+    return <header class={s.topbar} data-ui="topbar">
+        <div class={s.topbarInner} data-ui="topbarInner">
+            <a class={s.brand} data-ui="brand" href={href("index")} aria-label={t.homeLink()}></a>
+            <span class={s.experimental} data-ui="experimental" title={t.siteStageNote()} data-version=""><b class={s.versionNumber}>{version}</b>{t.siteStage()}</span>
             <nav class={s.doors} aria-label={t.menuLabel()}>
                 {for (door in doors()) key(door.entry) <a class={s.door(current: door.entry == page.entry)} href={href(door.page)}>{door.title}</a>}
             </nav>
             <div class={s.spacer}></div>
-            <a class={s.search} href={href("search")} data-search-open="" aria-label={t.searchOpen()}><SearchMark/><span class={s.searchWord}>{t.searchOpen()}</span><kbd class={s.searchKey} aria-hidden="true">/</kbd></a>
+            <a class={s.search} data-ui="search" href={href("search")} data-search-open="" aria-label={t.searchOpen()}><SearchMark/><span class={s.searchWord}>{t.searchOpen()}</span><kbd class={s.searchKey} aria-hidden="true">/</kbd></a>
             <LanguageMenu page={page}/>
             <ThemeButton/>
             <details class={s.siteMenu} data-menu="">
-                <summary class={s.menuButton}>{t.menuButton()}</summary>
-                <nav class={s.menuList} aria-label={t.menuLabel()}>
+                <summary class={s.menuButton} data-ui="menuButton">{t.menuButton()}</summary>
+                <nav class={s.menuList} data-ui="menuList" aria-label={t.menuLabel()}>
                     {for (door in doors()) key(door.entry) <a class={s.menuLink(current: door.entry == page.entry)} href={href(door.page)}>{door.title}</a>}
                     <button class={s.menuLink} type="button" data-theme-turn=""><Moon/>{t.themeTurn()}</button>
                 </nav>
@@ -174,10 +175,10 @@ fun SearchPanel(closes: Bool): Node {
             <SearchMark/>
             <input class={s.searchField} type="text" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="search-hits" aria-label={t.searchOpen()}
                 placeholder={t.searchField()} autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" dir="auto"/>
-            {if (closes) <button class={s.menuButton} type="button" data-search-close="">{t.searchClose()}</button>}
+            {if (closes) <button class={s.menuButton} data-ui="menuButton" type="button" data-search-close="">{t.searchClose()}</button>}
         </div>
         <p class={s.searchSays} role="status" data-search-says=""></p>
-        <p class={s.searchTries} data-search-tries="">{t.searchTries()} {for (words in [t.searchTry1(), t.searchTry2(), t.searchTry3(), t.searchTry4()]) key(words) <button class={s.menuButton} type="button" dir="auto">{words}</button>}</p>
+        <p class={s.searchTries} data-search-tries="">{t.searchTries()} {for (words in [t.searchTry1(), t.searchTry2(), t.searchTry3(), t.searchTry4()]) key(words) <button class={s.menuButton} data-ui="menuButton" type="button" dir="auto">{words}</button>}</p>
         <div class={s.searchHits} id="search-hits" role="listbox" aria-label={t.searchOpen()}>
             <a class={s.searchHit} role="option" hidden="" data-search-model="" data-current={s.searchHit(current: true)}><span class={s.searchWhere}></span><span class={s.searchTitle}></span><span class={s.searchText}></span></a>
         </div>
@@ -218,15 +219,15 @@ fun entryOf(page: PageData): Entry? {
 }
 
 fun RailPages(page: PageData, pages: List<PageLink>): Node {
-    return <ol class={s.railList}>
-        {for (other in pages) key(other.id) <li><a class={s.railLink(current: other.id == page.id)} href={href(other.id)} aria-current={if (other.id == page.id) "page" else null}>{if (other.number != "") <span class={s.railNumber}>{other.number}</span>}{other.title}</a></li>}
+    return <ol class={s.railList} data-ui="railList">
+        {for (other in pages) key(other.id) <li><a class={s.railLink(current: other.id == page.id)} data-ui="railLink" href={href(other.id)} aria-current={if (other.id == page.id) "page" else null}>{if (other.number != "") <span class={s.railNumber} data-ui="railNumber">{other.number}</span>}{other.title}</a></li>}
     </ol>;
 }
 
 // A group of pages. The one that holds this page is open.
 fun RailGroup(page: PageData, title: String, pages: List<PageLink>, here: Bool): Node {
-    return <details class={s.railGroup} open={if (here) "" else null}>
-        <summary class={s.railSummary(current: here)}>{title}</summary>
+    return <details class={s.railGroup} data-ui="railGroup" open={if (here) "" else null}>
+        <summary class={s.railSummary(current: here)} data-ui="railSummary">{title}</summary>
         <RailPages page={page} pages={pages}/>
     </details>;
 }
@@ -238,8 +239,8 @@ fun ageAt(step: Int): Int { return if (step < 1) 1 else if (step > 8) 8 else ste
 // A part of the course is a step of the way: the line is drawn up to the one that holds this page, where the frog is as
 // old as the reader is far: an egg, a tadpole, a frog.
 fun RailStep(page: PageData, at: Int, now: Int, last: Int, group: Group): Node {
-    return <div class={s.railStep(done: at < now, current: at == now, last: at == last)}>
-        {if (at == now) <span class={s.railAge} data-age={str(ageAt(at))} aria-hidden="true"></span>}
+    return <div class={s.railStep(done: at < now, current: at == now, last: at == last)} data-ui={"railStep " + (if (at < now) "railStep-done " else if (at == now) "railStep-current " else "")}>
+        {if (at == now) <span class={s.railAge} data-ui="railAge" data-age={str(ageAt(at))} aria-hidden="true"></span>}
         <RailGroup page={page} title={group.title} pages={group.pages} here={at == now}/>
     </div>;
 }
@@ -279,9 +280,9 @@ fun RailPart(page: PageData, part: Part, alone: Bool): Node {
 
 fun Rail(page: PageData): Node {
     const entry: Entry? = entryOf(page);
-    if (entry == null) { return <div class={s.rail}></div>; }
+    if (entry == null) { return <div class={s.rail} data-ui="rail"></div>; }
     const parts: List<Part> = entry.parts;
-    return <nav class={s.rail} id="pages" aria-label={t.railLabel()}>
+    return <nav class={s.rail} data-ui="rail" id="pages" aria-label={t.railLabel()}>
         {for (part in parts) key(part.id) <RailPart page={page} part={part} alone={parts.length == 1}/>}
     </nav>;
 }
@@ -305,9 +306,9 @@ fun Where(page: PageData): Node {
 
 // The sections of the page, beside its text. web/site.js marks the one that is read.
 fun OnPage(page: PageData): Node {
-    return <nav class={s.onPageBox} aria-label={t.railSections()}>
+    return <nav class={s.onPageBox} data-ui="onPageBox" aria-label={t.railSections()}>
         <p class={s.onPageTitle}>{t.railSections()}</p>
-        <ol class={s.onPage} data-sections="">{for (h in page.headings) key(h.id) <li><a class={s.onPageLink} href={"#" + h.id}>{h.title}</a></li>}</ol>
+        <ol class={s.onPage} data-ui="onPage" data-sections="">{for (h in page.headings) key(h.id) <li><a class={s.onPageLink} data-ui="onPageLink" href={"#" + h.id}>{h.title}</a></li>}</ol>
     </nav>;
 }
 
@@ -349,7 +350,7 @@ fun levelWords(level: String): String {
 fun isForeign(page: PageData): Bool { return page.words != t.locale(); }
 
 fun LanguageNote(page: PageData): Node {
-    return <p class={s.callout} data-note="">
+    return <p class={s.callout} data-ui="callout" data-note="">
         {if (isForeign(page)) t.pageNotTranslated() else t.pageOutdated()} {if (!isForeign(page)) <a href="lang:">{t.pageEnglish()}</a>}
     </p>;
 }
@@ -390,7 +391,7 @@ export fun drawFrame(data: String, content: Element): Element {
                     {content}
                     <nav class={s.turn} aria-label={t.turnLabel()}>
                         {if (page.previous.id != "") <a class={s.turnLink} href={href(page.previous.id)} rel="prev"><span class={s.turnHint}>{t.turnPrevious()}</span><span class={s.turnTitle}>{label(page.previous)}</span></a>}
-                        {if (page.next.id != "") <a class={s.turnNext} href={href(page.next.id)} rel="next"><span class={s.turnHint}>{if (page.nextPart != "") t.turnNextPart(page.nextPart) else t.turnNext()}</span><span class={s.turnTitle}>{label(page.next)}</span></a>}
+                        {if (page.next.id != "") <a class={s.turnNext} data-ui="turnNext" href={href(page.next.id)} rel="next"><span class={s.turnHint}>{if (page.nextPart != "") t.turnNextPart(page.nextPart) else t.turnNext()}</span><span class={s.turnTitle}>{label(page.next)}</span></a>}
                     </nav>
                 </article>
             </main>
@@ -414,7 +415,7 @@ export fun drawBookContents(): Element {
                     <p class={s.partBlurb}>{part.blurb}</p>
                 </div>
             </div>
-            <ol class={s.tocList}>
+            <ol class={s.tocList} data-ui="tocList">
                 {for (chapter in part.chapters) key(chapter.page.id) <li><a class={s.tocRow} href={href(chapter.page.id)}>
                     <span class={s.tocNumber}>{chapter.page.number}</span>
                     <span class={s.tocTitle}>{chapter.page.title}</span>

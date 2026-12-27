@@ -35,7 +35,7 @@ cp "$here"/page/*.js "$here/page/index.html" "$out/"
 
 say "the command line, compiled by the page compiler"
 rm -rf "$work/tree" "$work/cli-src"; mkdir -p "$work/tree"
-git -C "$repo" archive "$commit" Tools/FrogCliSelfHost Tools/FletSelfHost Tools/Ccmel Tools/FletLlvm Tools/FletVm | tar -x -C "$work/tree"
+git -C "$repo" archive "$commit" Tools/FrogCliSelfHost Tools/FletSelfHost Tools/Ccmel Tools/FletLlvm Tools/FletJvm Tools/FletVm | tar -x -C "$work/tree"
 (cd "$work/tree" && bash Tools/FrogCliSelfHost/assemble.sh "$work/cli-src" > "$work/cli-src.txt" 2>&1) || { tail -20 "$work/cli-src.txt"; exit 1; }
 node "$here/cli/overlay.mjs" "$work/cli-src"
 node --stack-size=8000 "$here/cli/compile.mjs" "$work/compiler.mjs" "$work/cli-src" "$work/cli.json" | cut -c1-200
@@ -44,6 +44,8 @@ node "$here/cli/home.mjs" "$ai" "$out/frog-home.json"
 cp "$here/cli/frog-cli.js" "$out/frog-cli.js"; cp "$here/cli/worker.js" "$out/frog-worker.js"; cp "$here/cli/disk.js" "$out/frog-disk.js"; cp "$here/cli/terminal.html" "$out/terminal.html"
 
 say "a first try"
-mkdir -p "$work/try"; printf 'let frogs = ["Kero", "Lily"];\nfor (const frog of frogs) {\n    console.log("Hello, " + frog);\n}\n' > "$work/try/main.flet"
-node --stack-size=4000 "$here/tests/cli.mjs" "$out" --dir "$work/try" -- check main.flet -- run main.flet -- new pond | cut -c1-160
+mkdir -p "$work/try"; printf 'let frogs = ["Lily", "Mint"];\nfor (const frog of frogs) {\n    console.log("Hello, " + frog);\n}\n' > "$work/try/main.flet"
+node --stack-size=4000 "$here/tests/cli.mjs" "$out" --dir "$work/try" -- check main.flet -- run main.flet -- new pond | tee "$work/smoke.log" | cut -c1-160
+[ "$(grep -c '^(code 0,' "$work/smoke.log")" -eq 3 ] || { echo "A command failed"; exit 1; }
+node --stack-size=8000 "$here/tests/ask.mjs" "$out/compiler.js"
 say "done: $(du -sh "$out" | cut -f1) in $out"

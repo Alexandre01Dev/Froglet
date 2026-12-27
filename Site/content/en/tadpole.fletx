@@ -87,6 +87,7 @@ export fun App(): Node {
                  data-has-read="What the agent has read"
                  data-whole-inn="The whole inn"
                  data-bytes="[n] bytes"
+                 data-agent-link="See how an AI agent can try a change"
                  data-small="The inn is so small that reading all of it would be almost as quick. Look at [Froglet’s compiler]."
                  data-lake-map="The files of the compiler, folder by folder"
                  data-lake-pick="Choose a file"

@@ -30,7 +30,18 @@ perl -0pi -e 's/(    newAt\.add\(count\);\n)(    List<Int> newFunction)/$1    la
 #    A page has no std.cli: the one line PageWriter says on standard error, of a file this folder does not write, is a print.
 perl -0pi -e 's/\ninclude std\.cli as cli;// or die "PageWriter.flet: no std.cli\n"; s/\bcli\.eprint\(/print(/ or die "PageWriter.flet: no cli.eprint\n"; /\bcli\./ and die "PageWriter.flet: more of std.cli\n"' "$out/Cli/PageWriter.flet"
 #    What an editor asks about a place of the text (src/main.flet, pageAsk): the modules of `frog lsp` that answer it.
-for f in LspEditing LspSymbols LspNavigation LspDocuments LspJson Json; do cp "$raw/Tools/FrogCliSelfHost/src/Cli/$f.flet" "$out/Cli/"; done
+for f in LspEditing LspSymbols LspNavigation LspDocuments LspJson LspModules LspOverloads LspTypes LspNames Json; do cp "$raw/Tools/FrogCliSelfHost/src/Cli/$f.flet" "$out/Cli/"; done
+# Only the editor helpers used by the page. Native tool discovery and external processes are unavailable here.
+cli="$raw/Tools/FrogCliSelfHost/src/Cli"
+sed -n '/^export fun plural(/,/^}/p' "$cli/Install.flet" > "$out/Cli/Install.flet"
+{
+    echo 'import Diagnostics.FixTable.{isWordChar};'
+    echo 'import Host.InputLog.{Observation};'
+    echo 'import Host.Files.{observesTheSame};'
+    sed -n '/^export fun stillObserved(/,/^}/p; /^fun isWordAt(/,/^}/p; /^export fun wordIn(/,/^}/p' "$cli/LspForeign.flet"
+} > "$out/Cli/LspForeign.flet"
+# Virtual project files only, including metadata. The page has no access to the computer's file system.
+perl -0pi -e 's/include std\.fs as fs;/import Host.PageMetadata.{pageExists, pageBytes, pageNames, pageText};/ or die "CSharpMetadata: imports changed\n"; s/\bfs\.exists\(/pageExists(/g; s/\bfs\.readBytes\(/pageBytes(/g; s/\bfs\.readText\(/pageText(/g; s/\bfs\.list\(/pageNames(/g; /\bfs\./ and die "CSharpMetadata: unmatched read\n"' "$out/Foreign/CSharpMetadata.flet"
 # 3. This folder's own: the entry, files and paths in memory.
 cp -R "$here/src/." "$out/"
 echo "assembled $(git -C "$repo" rev-parse --short "$commit") into $out: $(find "$out" -name '*.flet' | wc -l | tr -d ' ') files, $(find "$out" -name '*.flet' -exec cat {} + | wc -c | tr -d ' ') bytes"
