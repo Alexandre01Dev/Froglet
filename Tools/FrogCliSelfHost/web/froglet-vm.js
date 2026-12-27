@@ -230,8 +230,8 @@ if(f.t&&f.t!==-1)$wq(f);f.a=4;$wc(f,r);if(typeof c=="function")c()}},
 c(f,r){const e=r.k==1&&$is(r.v[0],"Error")?r.v[0]:null,no=e&&(e.e===1?e.c:e.f[e.c.fn.indexOf("code")])=="Cancelled";if(f.o==2)f.o=no;
 for(const k of $wn(f))if(k&&k.a==3)k.a=no?2:f.a==1?1:0},
 a(k){if(k.a==2)k.a=0;else if(k.a==1&&k.c!==1){k.a=0;$wy.s(k)}}};
-const $ws=d=>{const s=$fn(d);if(s===undefined)$E("FLET3002","sleep needs a Duration such as 250ms.");if(!Number.isFinite(s))$E("FLET3002","sleep needs a finite Duration.");
-const f=new $W;SLEEPS++;f.t=setTimeout(()=>{SLEEPS--;f.t=0;$wc(f,$wd(true,null));if(LOST.length)setTimeout($wl)},Math.max(0,s*1000));return f};
+const $ws=d=>{const s=$fn(d);if(s===undefined)$E("FLET3002","sleep needs a Duration such as 250ms.");if(!Number.isFinite(s)||s>461168601842.73879)$E("FLET3002","sleep needs a finite Duration.");
+const f=new $W,now=()=>globalThis.performance?.now?.()??Date.now(),end=now()+Math.max(0,s*1000),step=()=>{if(f.t===-1)return;const left=end-now();if(left>0){f.t=setTimeout(step,Math.min(2147483647,Math.ceil(left)));return}SLEEPS--;f.t=0;$wc(f,$wd(true,null));if(LOST.length)setTimeout($wl)};SLEEPS++;f.t=setTimeout(step,Math.min(2147483647,Math.max(0,Math.ceil(s*1000))));return f};
 // The value a place of this type holds: an Int given to a Float place is a Float (the virtual machine's StoreAs).
 const $fa=(v,t)=>(typeof v=="number"||typeof v=="bigint")&&t.startsWith("Float")?new $F(Number(v)):v;
 // A value as the page writer writes it (PageWriter.flet's constantJson): a module constant, or a field's default value
