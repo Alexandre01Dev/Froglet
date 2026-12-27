@@ -1,0 +1,63 @@
+// A method or a function that reaches its value through Any, with an argument of another kind: an error the program can catch.
+// The bits of a number are no text, and those of a text are no number: none of them may be read as the other.
+include std.math as math;
+
+class Low { var name: String = "low"; }
+fun given(): List<Any> {
+    return [1, 1.5, true, "b", [1], {"b": 1}, Low(), fun(n: Int): Int => n];
+}
+
+fun tried(name: String, work: fun(Any): Any?) {
+    List<String> said = [];
+    for (value in given()) {
+        try {
+            said.add("${work(value)}");
+        } catch (e: Error) {
+            said.add(e.code);
+        }
+    }
+    print(name, said.join(" | "));
+}
+
+Any text = "abcabc";
+Any numbers = [3, 1, 2];
+Any words = ["b", "a"];
+tried("contains", fun(v: Any): Any? => text.contains(v));
+tried("startsWith", fun(v: Any): Any? => text.startsWith(v));
+tried("endsWith", fun(v: Any): Any? => text.endsWith(v));
+tried("indexOf", fun(v: Any): Any? => text.indexOf(v));
+tried("substring", fun(v: Any): Any? => text.substring(v));
+tried("substring of a length", fun(v: Any): Any? => text.substring(0, v));
+tried("replace this", fun(v: Any): Any? => text.replace(v, "z"));
+tried("replace by", fun(v: Any): Any? => text.replace("b", v));
+tried("repeat", fun(v: Any): Any? => text.repeat(v));
+tried("removeAt", fun(v: Any): Any? => numbers.removeAt(v));
+tried("truncate", fun(v: Any): Any? => numbers.truncate(v));
+tried("resize", fun(v: Any): Any? => numbers.resize(v, 0));
+tried("join", fun(v: Any): Any? => words.join(v));
+tried("sort", fun(v: Any): Any? => words.sort(v));
+Any half = 2.5;
+tried("toFixed", fun(v: Any): Any? => half.toFixed(v));
+tried("toUtf8", fun(v: Any): Any? => toUtf8(v));
+tried("fromUtf8", fun(v: Any): Any? => fromUtf8(v));
+
+// What a list may not hold as a byte, and lengths that no list has.
+Any mixed = [102, "r"];
+try { print(fromUtf8(mixed)); } catch (e: Error) { print(e.code, e.message); }
+Any large = [102, 256];
+try { print(fromUtf8(large)); } catch (e: Error) { print(e.code, e.message); }
+Any right = [102, 114, 111, 103];
+print(fromUtf8(right));
+Any far = 3000000000000;
+try { numbers.resize(far, 0); } catch (e: Error) { print(e.code, e.message); }
+try { numbers.truncate(far); } catch (e: Error) { print(e.code, e.message); }
+print(numbers);
+
+// std.math reads numbers, an Int or a Float, and nothing else.
+tried("sqrt", fun(v: Any): Any? => math.sqrt(v));
+tried("floor", fun(v: Any): Any? => math.floor(v));
+tried("isNaN", fun(v: Any): Any? => math.isNaN(v));
+tried("pow", fun(v: Any): Any? => math.pow(2, v));
+tried("atan2", fun(v: Any): Any? => math.atan2(v, 1));
+Any side = "b";
+try { print(math.atan2(side, 1)); } catch (e: Error) { print(e.code, e.message); }
