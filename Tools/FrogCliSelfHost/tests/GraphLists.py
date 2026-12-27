@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 
-from GraphLibProbe import LibraryProbe, closed
+from GraphLibProbe import LibraryProbe, PRESSURE, closed
 from GraphProbe import ROOT
 
 
@@ -382,7 +382,7 @@ def test(frog, folder):
         return p.stdout
 
     def build(mode, extra="", *flags):
-        source.write_text(SOURCE + extra + "\n")
+        source.write_text(SOURCE + PRESSURE + extra + "\n")
         run(frog, "build", "--lib", "--name", "rows", "--gc", mode, *flags, source, "-o", lib)
         return (lib / "src/fletllvm-lib.c").read_text().startswith("#define FLETLLVM_FLAT_LISTS 1\n")
 
@@ -399,16 +399,20 @@ def test(frog, folder):
         assert header == (lib / "rows.h").read_bytes()
         assert bridge == ordinary
         assert flat == (mode == "auto"), (mode, flat)
+        assert ("#define FLETLLVM_NONEMPTY 1\n" in (lib / "src/fletllvm-lib.c").read_text()) == flat
+        if flat:
+            probe.domain("rows", env)
         meter = probe.link("rows", "#define PROBE 1\n" + HOST)
         for first in ("wire", "handles", "slices"):
             for threshold in ("1", "4096"):
                 p = subprocess.run([meter, first], cwd=folder, capture_output=True, timeout=30,
-                                   env=dict(env, FROGLET_GC_THRESHOLD=threshold, FROGLET_POOL_CAPACITY="0"))
+                                    env=dict(env, FROGLET_GC_THRESHOLD=threshold, FROGLET_POOL_CAPACITY="0",
+                                             GRAPH_TRAP_EMPTY="1"))
                 if mode == "reference":
                     assert p.returncode == 83 and p.stderr.startswith(f"legacy collection during {first}:".encode()), p
                 else:
                     check = "deferred" if threshold == "4096" else True
-                    assert closed(p, storage=check)[:2] == (0, 0)
+                    assert closed(p, storage=check) == (0, 0, 0, 0, 0)
         for suffix in ("a", "dylib" if sys.platform == "darwin" else "so"):
             run(clang, "-std=c11", "-O2", "-I", lib, "host.c", lib / ("librows." + suffix),
                 "-lm", "-lpthread", "-ldl", "-Wl,-rpath," + str(lib), "-o", host)

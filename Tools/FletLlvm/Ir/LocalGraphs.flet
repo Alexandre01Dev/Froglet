@@ -428,14 +428,18 @@ export fun cycleSites(m: Module, facts: Facts, entries: List<Int>, ends: List<In
             }
         }
     }
-    return if (count == 0) "" else "${count} creation site${if (count == 1) "" else "s"} including ${example}";
+    if (count > 0) { return "${count} creation site${if (count == 1) "" else "s"} including ${example}"; }
+    // A native call can construct a tagged list without a CreateList in
+    // the guest. The absence of creation sites is not a proof. Preserve
+    // the first unverified operation for the CLI and its warm cache.
+    if (m.graphProven) { return ""; }
+    return if (m.graphProblem == "") "unverified module" else m.graphProblem;
 }
 
 // Describe the first outstanding obligation, without inferring that a
 // collection happened. Only the CLI has the original source spans.
 fun graphRefusal(m: Module, ip: Int, reason: String): String {
-    if (m.graphMode != "static") { return "${reason} at instruction ${ip}"; }
-    m.graphProblemIp = ip;
+    if (m.graphMode == "static") { m.graphProblemIp = ip; }
     Int op = m.ops[ip];
     Int id = m.operands[ip];
     String detail = opCodeName(op);
@@ -487,6 +491,13 @@ fun plainOperation(m: Module, facts: Facts, ip: Int): Bool {
     Int a = m.operands[ip];
     Int b = m.operands2[ip];
     Int flag = facts.flags[ip] % 8;
+    // Payload-free variants need no stack facts, even in an unused
+    // function. Check the descriptor of the entire enum nonetheless.
+    if (op == 67 && a >= 0 && a < m.enums.length) {
+        var variants = m.enums[a].variants;
+        return b >= 0 && b < variants.length && variants[b].payloadTypes.length == 0 &&
+            facts.orders[m.classes.length + m.records.length + a] % 33554432 >= 16777216;
+    }
     if (facts.kinds[ip] == 0) { return false; }
     if (op == 34) {
         Int target = facts.targets.get(ip) ?? -1;
@@ -494,25 +505,56 @@ fun plainOperation(m: Module, facts: Facts, ip: Int): Bool {
             m.functions[target].parameters.length == b + 1;
     }
     if (op == 35) {
-        return a >= 0 && a < m.nativeNames.length && m.nativeNames[a] == "std.str" && b == 1 &&
-            facts.instructionKind(ip) == 6;
+        if (a < 0 || a >= m.nativeNames.length || b != 1) { return false; }
+        String name = m.nativeNames[a];
+        Int result = facts.instructionKind(ip);
+        if (name == "std.str") { return result == 6; }
+        Int input = facts.graphInputs.get(ip) ?? 0;
+        if (name == "std.fromUtf8") { return result == 6 && (input == 69 || input == -1); }
+        // asHeld converts the temporary tagged list before it is shared.
+        // encodedList can also produce bytes, with asHeld(69) under limits.
+        // A generic result with no such conversion can still be a candidate.
+        return name == "std.toUtf8" && input == 6 &&
+            (result == 69 || (result == 5 && m.directUtf8 && flag == 2));
     }
     if (op == 36) { return plainInstance(m, facts, a); }
     if (op == 41) {
         return (flag == 1 || flag == 3 || flag == 5) && plainListFact(facts.instructionKind(ip));
     }
-    if (op == 43 || op == 46 || op == 48) { return flag == 1; }
+    if (op == 43 || op == 48) { return flag == 1 || (flag == 2 && facts.instructionKind(ip) == 2); }
+    if (op == 45) {
+        // Both a frame view and a copied slice preserve the source layout.
+        Int input = facts.graphInputs.get(ip) ?? 0;
+        Int result = facts.instructionKind(ip);
+        return (input == result && plainListFact(result)) || (input == -1 && result == 5);
+    }
+    if (op == 46) { return flag == 1; }
     if (op == 47) { return facts.instructionKind(ip) == 2; }
     if (op == 54 || op == 55) {
-        if (a < 0 || a >= m.constants.length || m.constants[a].kind != 5 || flag != 1) { return false; }
+        if (a < 0 || a >= m.constants.length || m.constants[a].kind != 5) { return false; }
         String member = m.constants[a].text;
-        if (op == 54) { return member == "length" && facts.instructionKind(ip) == 2; }
-        return (member == "add" || member == "push") && b == 1 && facts.instructionKind(ip) == 32;
-    }
-    if (op == 67 && a >= 0 && a < m.enums.length) {
-        var variants = m.enums[a].variants;
-        return b >= 0 && b < variants.length && variants[b].payloadTypes.length == 0 &&
-            facts.orders[m.classes.length + m.records.length + a] % 33554432 >= 16777216;
+        Int result = facts.instructionKind(ip);
+        Int input = facts.graphInputs.get(ip) ?? 0;
+        if (op == 54) {
+            if (b != 0) { return false; }
+            if (member == "length") { return result == 2 && (flag == 1 || input == 6 || input == -1); }
+            return member == "last" && flag == 1 && input == 1285 && result == 6;
+        }
+        if (input == 6) {
+            if (member == "endsWith" || member == "startsWith" || member == "contains") { return b == 1 && result == 1; }
+            if (member == "toLower" || member == "toUpper" || member == "trim") { return b == 0 && result == 6; }
+            if (member == "indexOf") { return b == 1 && result == 2; }
+            if (member == "substring") { return (b == 1 || b == 2) && result == 6; }
+            return member == "replace" && b == 2 && result == 6;
+        }
+        if (flag != 1) { return false; }
+        // List<String> uses address form 20. Joining arbitrary elements
+        // could call user-defined formatting.
+        if (member == "join") { return b == 1 && input == 1285 && result == 6; }
+        if (member == "pop") {
+            return b == 0 && ((input == 1285 && result == 6) || (input == 69 && result == 2));
+        }
+        return (member == "add" || member == "push") && b == 1 && result == 32;
     }
     return false;
 }

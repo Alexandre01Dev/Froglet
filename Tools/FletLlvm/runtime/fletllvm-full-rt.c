@@ -27,6 +27,12 @@
 #include "fletllvm-process.h"
 #include "fletllvm-case-tables.h"
 
+#ifdef FLETLLVM_CAPTURES
+/* A request from std.memory or the C host must reach the original collector.
+ * The library's worker threads have independent worlds and request scopes. */
+static FROGLET_RT_TLS bool fletllvm_collection_requested;
+#endif
+
 /* ── Runtime type descriptors ────────────────────────────────────────────────────────────────────────────── */
 
 typedef struct FletLlvmParamDesc {
@@ -3661,9 +3667,11 @@ int64_t fletllvm_new_record(FletLlvmModule *mod, int32_t record_id, FrogletStatu
 }
 
 int64_t fletllvm_new_variant(FletLlvmModule *mod, int32_t enum_id, int32_t variant_idx, int32_t payload_count, FrogletStatus *status) {
-    FrogletRecordDef *definition = &mod->enums[enum_id].variant_defs[variant_idx];
-    if (definition->field_count != payload_count)
-        definition->field_count = payload_count;
+    const FrogletRecordDef *definition = &mod->enums[enum_id].variant_defs[variant_idx];
+    if (FROGLET_UNLIKELY(definition->field_count != payload_count)) {
+        froglet_fail(status, "FLET2005", "An enum variant was given a wrong number of parts.");
+        return 0;
+    }
     return fletllvm_new_cell(froglet_cell_size(definition), definition, status);
 }
 
@@ -3981,8 +3989,10 @@ void fletllvm_make_enum(FletLlvmModule *mod, int32_t enum_id, int32_t variant_id
         froglet_fail(status, "FLET2005", "Unknown enum variant.");
         return;
     }
-    if (e->variant_defs[variant_idx].field_count != payload_count)
-        e->variant_defs[variant_idx].field_count = payload_count;
+    if (e->variant_defs[variant_idx].field_count != payload_count) {
+        froglet_fail(status, "FLET2005", "An enum variant was given a wrong number of parts.");
+        return;
+    }
     FrogletValue v = fletllvm_make_record_with_fields(&e->variant_defs[variant_idx], payloads, payload_count, status);
     if (!froglet_failed(status)) {
         v.kind = FROGLET_ENUM;
@@ -5136,6 +5146,10 @@ static inline __attribute__((always_inline)) void fletllvm_native(FletLlvmModule
     if (id == FLETLLVM_N_std_fromUtf8 && argc == 1 && args[0].kind == FROGLET_LIST) {
         FrogletList *l = froglet_as_list(args[0]);
         uint8_t *buf = (uint8_t *)malloc((size_t)(l->count > 0 ? l->count : 1));
+        if (buf == NULL) {
+            froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory decoding UTF-8.");
+            return;
+        }
         if (l->definition->element_kind == FROGLET_INTEGER && fletllvm_in_row(l)) {
             for (int64_t i = 0; i < l->count; i++)
                 buf[i] = (uint8_t)((const int64_t *)l->items)[i];
@@ -5174,17 +5188,21 @@ static inline __attribute__((always_inline)) void fletllvm_native(FletLlvmModule
         if (strcmp(m, "isFinite") == 0) { froglet_move(out, froglet_from_bool(isfinite(x))); return; }
     }
     /* std.memory's host module: the runtime's world and collector (froglet-rt-mem.h). */
-#ifdef FROGLET_TRACK_ALLOCATIONS
-    if (id == FLETLLVM_N_nativememory_collect) {
-        int64_t freed = froglet_memory_collect();
-        fletllvm_leak_report_on_collect();
-        froglet_move(out, froglet_from_i64(freed));
-        return;
-    }
+    if (id == FLETLLVM_N_nativememory_collect || (id == FLETLLVM_N_nativememory_collectFor && argc == 1)) {
+#ifdef FLETLLVM_CAPTURES
+        bool prior = fletllvm_collection_requested;
+        fletllvm_collection_requested = true;
 #endif
-    if (id == FLETLLVM_N_nativememory_collect) { froglet_move(out, froglet_from_i64(froglet_memory_collect())); return; }
-    if (id == FLETLLVM_N_nativememory_collectFor && argc == 1) {
-        froglet_move(out, froglet_from_i64(froglet_memory_collect_for(froglet_as_i64(args[0]))));
+        int64_t answer = id == FLETLLVM_N_nativememory_collect ? froglet_memory_collect() :
+            froglet_memory_collect_for(froglet_as_i64(args[0]));
+#ifdef FLETLLVM_CAPTURES
+        fletllvm_collection_requested = prior;
+#endif
+#ifdef FROGLET_TRACK_ALLOCATIONS
+        if (id == FLETLLVM_N_nativememory_collect)
+            fletllvm_leak_report_on_collect();
+#endif
+        froglet_move(out, froglet_from_i64(answer));
         return;
     }
     if (id == FLETLLVM_N_nativememory_bytes) { froglet_move(out, froglet_from_i64(froglet_memory_bytes())); return; }
@@ -7169,11 +7187,21 @@ FROGLET_SMALL void fletllvm_mod_load(FletLlvmModule *mod, const uint8_t *data, c
         const char *name = fletllvm_next_text(tables, &length);
         int32_t variants = fletllvm_next_int(tables);
         fletllvm_mod_set_enum(mod, i, id, name, variants);
+        const FletLlvmEnumDesc *e = &mod->enums[i];
+        if (variants > 0 && (e->variant_names == NULL || e->variant_defs == NULL)) {
+            froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory initializing module metadata.");
+            return;
+        }
         for (int32_t v = 0; v < variants; v++) {
             fletllvm_mod_set_enum_variant(mod, i, v, fletllvm_next_text(tables, &length));
             int32_t arity = fletllvm_next_int(tables);
-            if (arity > 0)
+            if (arity > 0) {
                 fletllvm_mod_set_enum_arity(mod, i, v, arity);
+                if (e->arities == NULL) {
+                    froglet_fail(status, FROGLET_OUT_OF_MEMORY, "Out of memory initializing module metadata.");
+                    return;
+                }
+            }
         }
     }
     for (int32_t i = 0; i < counts[5]; i++)

@@ -27,7 +27,16 @@ static unsigned denied;
 #define mmap(...) (++denied, MAP_FAILED)
 #endif
 #ifdef LIBRARY
+static size_t refuse_size;
+static void *take(size_t bytes) {
+    if (!refuse_size) return malloc(bytes);
+    if (refuse_size != bytes) abort();
+    refuse_size = 0;
+    return NULL;
+}
+#define malloc(bytes) take(bytes)
 #include "fletllvm-lib.c"
+#undef malloc
 #elif defined(GRAPH)
 #include "fletllvm-graph-world.c"
 #else
@@ -40,6 +49,39 @@ static void empty(void) {
     CHECK(world && !world->live_blocks && !world->bytes && !world->collections && !world->roots.count);
     CHECK(froglet_world_close(world, NULL, NULL) == 0);
 }
+#ifdef LIBRARY
+/* The decoding buffer comes from the system, outside the Froglet quota. */
+static void decoding(void) {
+    static const FrogletListDef integers = {"List<Int>", FROGLET_INTEGER, sizeof(int64_t), NULL, false, false};
+    const FrogletListDef *forms[] = {&integers, &fletllvm_any_list_def, &fletllvm_u8_list_def};
+    for (int k = 0; k < 3; ++k) {
+        FrogletStatus status = FROGLET_OK;
+        FrogletValue bytes = froglet_list_new(forms[k], 17, &status);
+        CHECK(!froglet_failed(&status));
+        FrogletList *list = froglet_as_list(bytes);
+        for (int n = 0; n <= 17; n += 17) {
+            for (int i = 0; i < n; ++i) {
+                if (!k) ((int64_t *)list->items)[i] = 'a';
+                else if (k == 1) ((FrogletValue *)list->items)[i] = froglet_from_i64('a');
+                else ((uint8_t *)list->items)[i] = 'a';
+            }
+            list->count = n;
+            FrogletValue text = froglet_null();
+            refuse_size = n ? n : 1;
+            fletllvm_native_std_fromUtf8(NULL, 0, &bytes, 1, &text, &status);
+            CHECK(!refuse_size && status.code && !strcmp(status.code, "FLET9030"));
+            CHECK(text.kind == FROGLET_NULL && list->count == n);
+            status = FROGLET_OK;
+            fletllvm_native_std_fromUtf8(NULL, 0, &bytes, 1, &text, &status);
+            CHECK(!froglet_failed(&status) && text.kind == FROGLET_STRING && froglet_as_text(text)->length == n);
+            froglet_release(&text);
+        }
+        froglet_release(&bytes);
+    }
+    froglet_pool_drain();
+    empty();
+}
+#endif
 static void large(size_t n, int zero, int shrink) {
     unsigned char *p = zero ? froglet_mem_calloc(n, 1) : froglet_mem_alloc(n);
     CHECK(p && froglet_world_now->live_blocks == 1 && froglet_world_now->bytes >= n);
@@ -121,6 +163,9 @@ int main(int argc, char **argv) {
     CHECK(fletllvm_original_range(low) && !fletllvm_is_small(low));
 #endif
     switch (argv[1][0]) {
+#ifdef LIBRARY
+    case 'd': decoding(); break;
+#endif
     case 'q': quota(); break;
     case 'r': refused_growth(atoi(argv[2])); break;
     case 'i': fault(atoi(argv[2])); break;
@@ -247,6 +292,9 @@ def test(frog, folder, sanitize):
             run(exe, "inject", str(k))
         if label == "full":
             run(exe, "exhaust")
+        if label == "distributed":
+            run(exe, "decode")
+            print("ok   UTF-8: six system allocation failures and retries on three list layouts", flush=True)
         if label == "workers":
             for _ in range(20):
                 run(exe, "workers")

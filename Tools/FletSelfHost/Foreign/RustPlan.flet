@@ -35,6 +35,8 @@ class RustGiven {
     var type: ForeignType;
     var isRef: Bool = false;
     var before: List<String> = [];
+    var prepare: String = "";
+    var commit: String = "";
     var value: String = "";
     var after: List<String> = [];
 
@@ -189,6 +191,17 @@ class RustPlanner {
         return "${value}.give(here)";
     }
 
+    /// A later argument or getter can panic. Keep each result owned until
+    /// the entire array is ready to pass to the consuming C entry.
+    fun givenParts(expressions: List<String>, keep: Bool = false): String {
+        List<String> protectedParts = [];
+        for (expression in expressions) {
+            protectedParts.add("flet::Owned(${expression})");
+        }
+        String array = "[${protectedParts.join(", ")}]";
+        return if (keep) array else "flet::parts(${array})";
+    }
+
     /// The record of a struct that borrows, made the first time a result is one; null when nothing of it crosses.
     fun planView(struct_: RustStruct): ForeignRecord? {
         ForeignRecord? known = this.views.get(struct_.name);
@@ -244,7 +257,9 @@ class RustPlanner {
         }
         this.out.add("impl<${lifetimes.join(", ")}> flet::Give for ${this.home}::${struct_.name}<${lifetimes.join(", ")}> {");
         this.out.add("    fn give(self, here: &Here) -> Value {");
-        this.out.add("        flet::give_record(here, records()[${this.recordNumber(name)}], &mut [${gives.join(", ")}])");
+        this.out.add("        let fields = ${this.givenParts(gives, true)};");
+        this.out.add("        #[allow(dropping_copy_types)] drop(self);");
+        this.out.add("        flet::give_record(here, records()[${this.recordNumber(name)}], &mut flet::parts(fields))");
         this.out.add("    }");
         this.out.add("}");
         return made;
@@ -467,7 +482,7 @@ class RustPlanner {
         function.doc = constant.doc;
         function.glue = "${this.prefix}_${constant.name}";
         this.openShim(function.glue, constant.name);
-        this.out.add("        Ok(${this.home}::${constant.name}.give(here))");
+        this.out.add("        Ok(flet::Owned(${this.home}::${constant.name}.give(here)))");
         this.out.add("    });");
         this.out.add("}");
         this.module.functions.add(function);
@@ -526,7 +541,7 @@ class RustPlanner {
             RustVariant variant = enumeration.variants[k];
             List<String> parts = [];
             for (p in 0..variant.fields.length) {
-                parts.add((if (variant.isNamed) "${variant.fields[p].name}: " else "") + "flet::field(here, value, ${p})?");
+                parts.add((if (variant.isNamed) "${rustName(variant.fields[p].name)}: " else "") + "flet::field(here, value, ${p})?");
             }
             this.out.add("            ${k} => Ok(${path}::${variant.name}${brackets(variant, parts)}),");
         }
@@ -541,7 +556,7 @@ class RustPlanner {
         for (variant in enumeration.variants) {
             List<String> blanks = [];
             for (field in variant.fields) {
-                blanks.add((if (variant.isNamed) "${field.name}: " else "") + "flet::Take::blank()?");
+                blanks.add((if (variant.isNamed) "${rustName(field.name)}: " else "") + "flet::Take::blank()?");
             }
             String value = "Some(${path}::${variant.name}${brackets(variant, blanks)})";
             if (blanks.length == 0) {
@@ -570,10 +585,10 @@ class RustPlanner {
             List<String> names = [];
             List<String> parts = [];
             for (p in 0..variant.fields.length) {
-                names.add(if (variant.isNamed) "${variant.fields[p].name}: p${p}" else "p${p}");
+                names.add(if (variant.isNamed) "${rustName(variant.fields[p].name)}: p${p}" else "p${p}");
                 parts.add("p${p}.give(here)");
             }
-            this.out.add("            ${path}::${variant.name}${brackets(variant, names)} => flet::give_variant(here, ${table}, ${k}, &mut [${parts.join(", ")}]),");
+            this.out.add("            ${path}::${variant.name}${brackets(variant, names)} => flet::give_variant(here, ${table}, ${k}, &mut ${this.givenParts(parts)}),");
         }
         this.out.add("            #[allow(unreachable_patterns)] _ => flet::null(),");
         this.out.add("        }");
@@ -587,7 +602,11 @@ class RustPlanner {
 
     fun giveOwned(path: String) {
         this.out.add("impl flet::Give for ${path} {");
-        this.out.add("    fn give(self, here: &Here) -> Value { (&self).give(here) }");
+        this.out.add("    fn give(self, here: &Here) -> Value {");
+        this.out.add("        let value = flet::Owned((&self).give(here));");
+        this.out.add("        #[allow(dropping_copy_types)] drop(self);");
+        this.out.add("        value.into()");
+        this.out.add("    }");
         this.out.add("}");
     }
 
@@ -619,7 +638,7 @@ class RustPlanner {
         this.out.add("}");
         this.out.add("impl flet::Give for &${path} {");
         this.out.add("    fn give(self, here: &Here) -> Value {");
-        this.out.add("        flet::give_record(here, ${table}, &mut [${gives.join(", ")}])");
+        this.out.add("        flet::give_record(here, ${table}, &mut ${this.givenParts(gives)})");
         this.out.add("    }");
         this.out.add("}");
         this.giveOwned(path);
@@ -660,7 +679,7 @@ class RustPlanner {
             shown.glue = "${this.prefix}_${struct_.name}_shown";
             this.openShim(shown.glue, "fmt");
             this.out.add("        let held = flet::shared::<${this.home}::${struct_.name}>(here, unsafe { &*args }, classes()[${this.classNumber(name)}])?;");
-            this.out.add("        Ok(format!(\"${shows}\", &*held).give(here))");
+            this.out.add("        Ok(flet::Owned(format!(\"${shows}\", &*held).give(here)))");
             this.out.add("    });");
             this.out.add("}");
             taken.add("toString");
@@ -678,7 +697,7 @@ class RustPlanner {
             reader.glue = "${this.prefix}_${struct_.name}_get_${field.name}";
             this.openShim(reader.glue, field.name);
             this.out.add("        let held = flet::shared::<${this.home}::${struct_.name}>(here, unsafe { &*args }, ${table})?;");
-            this.out.add("        Ok((&held.${rustName(field.name)}).give(here))");
+            this.out.add("        Ok(flet::Owned((&held.${rustName(field.name)}).give(here)))");
             this.out.add("    });");
             this.out.add("}");
             held.readers.add(reader);
@@ -689,7 +708,7 @@ class RustPlanner {
             this.openShim(writer.glue, field.name);
             this.out.add("        let value = flet::Take::take(here, unsafe { &*args.add(1) })?;");
             this.out.add("        flet::changed::<${this.home}::${struct_.name}>(here, unsafe { &*args }, ${table})?.${rustName(field.name)} = value;");
-            this.out.add("        Ok(flet::null())");
+            this.out.add("        Ok(flet::Owned(flet::null()))");
             this.out.add("    });");
             this.out.add("}");
             if (!taken.contains(writer.name)) {
@@ -714,6 +733,8 @@ class RustPlanner {
         made.doc = function.doc;
         made.glue = "${this.prefix}_${if (owner == "") "" else owner + "_"}${function.name}";
         List<String> before = [];
+        List<String> prepare = [];
+        List<String> commit = [];
         List<String> after = [];
         List<String> values = [];
         Int shift = if (function.receiver == "") 0 else 1;
@@ -725,9 +746,10 @@ class RustPlanner {
             };
             before.add("let ${if (borrow == "changed") "mut " else ""}held = flet::${borrow}::<${this.home}::${owner}>(here, unsafe { &*args }, classes()[${this.classNumber(held.name)}])?;");
         }
+        Map<String, String> makers = {};
         for (k in 0..function.parameters.length) {
             RustParameter parameter = function.parameters[k];
-            RustGiven? given = this.give(parameter.type, k, "unsafe { &*args.add(${k + shift}) }", owner);
+            RustGiven? given = this.give(parameter.type, k, "unsafe { &*args.add(${k + shift}) }", owner, makers);
             if (given == null) {
                 this.leaveOut(shown, "its parameter `${if (parameter.name == "") str(k + 1) else parameter.name}` is a `${parameter.type.written}`${this.advice(parameter.type)}", function.place);
                 return null;
@@ -735,6 +757,10 @@ class RustPlanner {
             made.parameters.add(ForeignParameter(frogletName(parameter.name, k), given.type, given.isRef));
             for (line in given.before) {
                 before.add(line);
+            }
+            if (given.prepare != "") {
+                prepare.add(given.prepare);
+                commit.add(given.commit);
             }
             for (line in given.after) {
                 after.add(line);
@@ -750,18 +776,23 @@ class RustPlanner {
         for (line in before) {
             this.out.add("        " + line);
         }
+        // A conversion may run arbitrary Rust code (e.g. Hash or Eq).
+        // Reserve numbers afterwards. The guards unwind in reverse order
+        // on failure. Rust can keep every copy once the call starts.
+        for (line in prepare) { this.out.add("        " + line); }
+        for (line in commit) { this.out.add("        " + line); }
         String target = if (function.receiver != "") (if (function.receiver == "self") "held.${rustName(function.name)}" else "held.${rustName(function.name)}")
             else if (owner == "") "${this.home}::${rustName(function.name)}" else "${this.home}::${owner}::${rustName(function.name)}";
         this.out.add("        let answer = ${target}(${values.join(", ")});");
         if (after.length > 0) {
             // What the call borrowed is read again: its answer must not hold it.
-            this.out.add("        let answer = ${gives};");
+            this.out.add("        let answer = flet::Owned(${gives});");
             for (line in after) {
                 this.out.add("        " + line);
             }
             this.out.add("        Ok(answer)");
         } else {
-            this.out.add("        Ok(${gives})");
+            this.out.add("        Ok(flet::Owned(${gives}))");
         }
         this.out.add("    });");
         this.out.add("}");
@@ -826,7 +857,7 @@ class RustPlanner {
         return if (type.kind == RustKind.Path && this.classes.containsKey(name)) name else "";
     }
 
-    fun give(type: RustType, k: Int, from: String, owner: String): RustGiven? {
+    fun give(type: RustType, k: Int, from: String, owner: String, makers: Map<String, String>): RustGiven? {
         String local = "a${k}";
         // An object: held, borrowed, or given away.
         RustType inner = if (type.kind == RustKind.Reference) type.parts[0] else type;
@@ -850,7 +881,7 @@ class RustPlanner {
         // A function of the program.
         RustType called = if (type.kind == RustKind.Reference) type.parts[0] else if (type.name == "Box" && type.parts.length == 1) type.parts[0] else type;
         if (called.kind == RustKind.Function) {
-            return this.giveFunction(type, called, local, from);
+            return this.giveFunction(type, called, local, from, makers);
         }
         if (type.kind == RustKind.Reference && type.isMutable) {
             RustType target = type.parts[0];
@@ -924,7 +955,7 @@ class RustPlanner {
 
     /// The closure holds the function of the program, which goes when Rust drops it. One that Rust cannot keep, since its type does not say
     /// `'static`, is lent to the call.
-    fun giveFunction(type: RustType, called: RustType, local: String, from: String): RustGiven? {
+    fun giveFunction(type: RustType, called: RustType, local: String, from: String, makers: Map<String, String>): RustGiven? {
         // A plain `fn` holds nothing, not even which function to call.
         if (called.name == "fn" || (type.kind == RustKind.Reference && type.isKept)) {
             return null;
@@ -950,10 +981,27 @@ class RustPlanner {
         shown.parts.add(answer);
         Bool boxed = type.name == "Box";
         RustGiven given = RustGiven(shown);
-        String kept = "flet::keep(here, ${from})?";
-        String held = if (!boxed && !called.isKept) "&${kept}" else if (called.isCopied) "&*Box::leak(Box::new(${kept}))" else kept;
-        given.before.add("let ${local} = ${held};");
-        String closure = "move |${names.join(", ")}| -> ${if (answer.kind == ForeignKind.Void) "()" else this.pathOf(result)} { ${local}.call(|here| { let _ = here; vec![${makes.join(", ")}] }) }";
+        Bool retained = called.isKept || (boxed && called.form == "dyn");
+        if (retained && called.isCopied) {
+            given.prepare = "let ${local} = flet::prepare(here, ${from})?;";
+            given.commit = "let ${local} = ${local}.commit();";
+        } else {
+            given.before.add("let ${local} = ${if (retained) "" else "&"}flet::keep(here, ${from})?;");
+        }
+        String closure = "move |${names.join(", ")}| -> ${if (answer.kind == ForeignKind.Void) "()" else this.pathOf(result)} { ${local}.call(|here| { let _ = here; ${this.givenParts(makes)} }) }";
+        // A separate closure expression has a different Rust type even with
+        // the same arguments. Share the expression, never the callback, and
+        // let rustc infer the common lifetime of any borrows at its calls.
+        if (called.parameterName != "") {
+            String maker = makers.get(called.parameterName) ?? "";
+            if (maker == "") {
+                maker = "make_${local}";
+                makers[called.parameterName] = maker;
+                String handle = if (!retained) "&flet::Callback" else if (called.isCopied) "flet::Number" else "flet::Callback";
+                given.before.add("let ${maker} = |handle| { let ${local}: ${handle} = handle; ${closure} };");
+            }
+            closure = "${maker}(${local})";
+        }
         given.value = if (boxed) "Box::new(${closure})" else if (type.kind == RustKind.Reference) "&${if (type.isMutable) "mut " else ""}(${closure})" else closure;
         return given;
     }
@@ -1104,7 +1152,7 @@ class RustPlanner {
         }
         this.module.records.add(record);
         made.result = ForeignType(ForeignKind.Record, name, type.written);
-        return "flet::give_record(here, records()[${this.recordNumber(name)}], &mut [${gives.join(", ")}])";
+        return "flet::give_record(here, records()[${this.recordNumber(name)}], &mut ${this.givenParts(gives)})";
     }
 }
 

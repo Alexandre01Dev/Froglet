@@ -142,6 +142,35 @@ def check_types(frog, folder, env):
     print("ok   private and exported classes, qualified names, homonyms, is Error and typed catches")
 
 
+def check_implicit(frog, folder, env):
+    # A default class operand of zero only works by accident for the
+    # first class. Exercise both initialization and the implicit copy
+    # from the first String field to the inherited message.
+    decoy = 'class Unit { var name: String = "seed"; }\n'
+    fault = ('class Broken extends Error { var index: Int = 0; var part: String = "wheel"; '
+             'var other: String = "other"; }\n')
+    caller = """\
+fun work(n: Int) {
+    try { throw Broken(n, "part " + str(n), "last"); }
+    catch (e: Broken) { print(e.index, e.part, e.message, e.other, Unit().name); }
+}
+work(3);
+work(4);
+"""
+    expected = "3 part 3 part 3 last seed\n4 part 4 part 4 last seed\n"
+    (folder / "imported.flet").write_text(decoy + "export " + fault, encoding="utf-8")
+    for name, declarations in (("first", fault + decoy), ("later", decoy + fault),
+                               ("remote", "import imported.{Broken};\n" + decoy)):
+        source = folder / (name + ".flet")
+        source.write_text(declarations + caller, encoding="utf-8")
+        p = subprocess.run([frog, "run", "--vm", "--quiet", source], cwd=folder, env=env,
+                           capture_output=True, text=True, timeout=60)
+        if (p.returncode, p.stdout, p.stderr) != (0, expected, ""):
+            raise AssertionError((name, "implicit Error", p))
+        build(frog, folder, env, name, "auto", expected)
+    print("ok   implicit Error fields and inherited messages in both declaration orders and across modules")
+
+
 def check_graphs(frog, folder, env):
     for exported in (False, True):
         for error in (False, True):
@@ -177,6 +206,7 @@ def main():
                     "FROGLET_FAIL_ALLOC_SEED"):
             env.pop(key, None)
         check_types(frog, Path(work), env)
+        check_implicit(frog, Path(work), env)
         check_graphs(frog, Path(work), env)
 
 

@@ -5,7 +5,8 @@ is removed here, unlike the projected graphs of the other suites: objects,
 lists and strings are built, shared and released while the collector's
 counters must stay at zero.
 
-Examples/Froglet/dialogue is built unchanged. The small programs in PLAIN
+Examples/Froglet/dialogue and Examples/canon/path use their original sources.
+The small programs in PLAIN
 isolate one producer each. Each is linked again with GraphProbe's counters
 and run with two collection thresholds, with and without the cell pool.
 
@@ -241,14 +242,7 @@ print(bag.items.length, hide(3) as Int);
 """, "1 3\n", "CreateObject Bag", 5),
     "derived": ("class Base { var n: Int = 1; }\nclass Child extends Base { var m: Int = 2; }\n"
                 "var child = Child();\nprint(child.n, child.m);\n", "1 2\n", "CreateObject Child", 3),
-    "nativeBytes": ('print(toUtf8("abc").length);\n', "3\n", "CallNative std.toUtf8", 1),
     "nativeRange": ("var items = range(0, 4);\nprint(items.length);\n", "4\n", "CallNative std.range", 1),
-    "nativeText": ('String text = "abcdef";\nprint(text.substring(1, 2));\n', "bc\n",
-                   "CallNativeMethod substring", 2),
-    "nativePop": ("List<Int> items = [1, 2];\nitems.pop();\nprint(items.length);\n", "1\n",
-                  "CallNativeMethod pop", 2),
-    "nativeSlice": ("List<Int> items = [1, 2, 3];\nvar part = items[0:2];\nprint(part.length);\n", "2\n",
-                    "SliceList", 2),
     "caught": ('List<Int> items = [1];\ntry { print(items[0]); } catch (e: Error) { print("no"); }\n', "1\n",
                "EnterTry", 2),
     # The proof covers functions that never run.
@@ -272,20 +266,20 @@ class Suite:
         self.probe = GraphProbe(folder)
         self.exe = folder / ("program" + (".exe" if os.name == "nt" else ""))
 
-    def build(self, source, mode, chunks=128):
+    def build(self, source, mode, chunks=128, extra=()):
         """Compile without any earlier build. The cached runtime objects stay."""
         cache = self.folder / ".frog/cache/selfhost-rt"
         for old in [*cache.glob("work_*"), *cache.glob("builds")]:
             shutil.rmtree(old)
         self.exe.unlink(missing_ok=True)
         return subprocess.run([self.frog, "build", "--native", "--release", "--clang", "--keep-ir", "--chunks",
-                               str(chunks), "--gc", mode, source, "-o", self.exe], cwd=self.folder, env=self.env,
+                               str(chunks), "--gc", mode, *extra, source, "-o", self.exe], cwd=self.folder, env=self.env,
                               capture_output=True, text=True, timeout=180)
 
-    def accept(self, source, mode, want, lazy, cyclic=False, chunks=128):
+    def accept(self, source, mode, want, lazy, cyclic=False, chunks=128, extra=()):
         """Build and run the ordinary executable, then return its native units."""
         label = source.stem, mode, chunks
-        p = self.build(source, mode, chunks)
+        p = self.build(source, mode, chunks, extra)
         check(p.returncode == 0, label, p.stdout[-500:], p.stderr[-1500:])
         check((WARNING in p.stderr) == cyclic, label, "cycle warning", p.stderr)
         run = subprocess.run([self.exe], cwd=self.folder, env=self.env, capture_output=True, timeout=30)
@@ -380,6 +374,171 @@ def dialogue(suite):
             check(path.read_bytes() == (copy / path.name).read_bytes(), "the example changed", path.name)
 
 
+def paths(suite):
+    """Resolve the same package locally; run both native unit layouts."""
+    project = suite.folder / "Examples/canon/path"
+    package = suite.folder / "Packages/canon/path"
+    shutil.copytree(ROOT / "Examples/canon/path", project)
+    shutil.copytree(ROOT / "Packages/canon/path", package)
+    pad = project / "project.pad"
+    local, changes = re.subn(r'canon\.path\s*=\s*"\^0\.1\.0"',
+                             'canon.path { path = "../../../Packages/canon/path" }', pad.read_text())
+    check(changes == 1, "unexpected canon.path dependency")
+    pad.write_text(local)
+    subprocess.run([suite.frog, "install"], cwd=project, env=suite.env, check=True, timeout=90)
+    want = (project / "expected.txt").read_bytes().replace(b"\r\n", b"\n")
+    for chunks in (1, 128):
+        for mode in ("reference", "auto", "static"):
+            lazy = LAZY and mode != "reference"
+            units = suite.accept(project / "main.flet", mode, want, lazy, chunks=chunks, extra=("--entry", "main"))
+            suite.balance(f"canon.path {mode} {len(units)} units", units, want, lazy)
+
+
+def limited_encoding(suite, mode, chunks, want, reference):
+    """Compare every injected allocation up to a successful run after startup."""
+    outputs = {}
+    for pool, threshold in ((0, 1), (256, 4096)):
+        env = dict(suite.env, FROGLET_POOL_CAPACITY=str(pool), FROGLET_GC_THRESHOLD=str(threshold),
+                   FROGLET_GC_IDLE_ONLY="0", FROGLET_LEAK_REPORT="1")
+        for key, limits in (("FROGLET_MEMORY_QUOTA", (1, 128, 512, 1024, 2048, 65536)),
+                            ("FROGLET_FAIL_ALLOC_AT", range(1, 33))):
+            errors = 0
+            for value in limits:
+                run = subprocess.run([suite.exe], env={**env, key: str(value)}, cwd=suite.folder,
+                                     capture_output=True, timeout=30)
+                index = pool, threshold, key, value
+                result = run.returncode, run.stdout, run.stderr
+                if reference is not None:
+                    check(result == reference[index], mode, chunks, index, result, reference[index])
+                check(b"still alive" not in run.stderr, "leak", mode, chunks, index, result)
+                if run.returncode:
+                    check(run.returncode > 0 and b"FLET9030" in run.stderr, mode, chunks, index, result)
+                    errors += 1
+                else:
+                    check(result == (0, want, b""), mode, chunks, index, result)
+                outputs[index] = result
+            check(errors and not run.returncode, mode, chunks, key, pool, errors, result)
+    print(f"ok   encoding {mode}, chunks={chunks}: {len(outputs)} quotas and injected failures", flush=True)
+    return outputs
+
+
+def native_lists(suite):
+    # A tagged list with more than 16 elements can become a candidate even
+    # if every item is an integer. Reassign an alias before the list dies.
+    cases = {
+        "nativeBytes": ('print(toUtf8("abc").length);\n', b"3\n"),
+        "nativeText": ('String text = "abcdef";\nprint(text.substring(1, 2));\n', b"bc\n"),
+        "nativeMethods": ("""\
+String text = "  abca  ";
+var t = text.trim().toUpper();
+print(t.substring(1), t.contains("BC"), t.startsWith("A"), t.indexOf("B"));
+""", b"BCA true true 1\n"),
+        "nativePop": ("List<Int> items = [1, 2];\nitems.pop();\nprint(items.length);\n", b"1\n"),
+        "nativeSlice": ("List<Int> items = [1, 2, 3];\nvar part = items[0:2];\nprint(part.length);\n", b"2\n"),
+    }
+    for name, (text, want) in cases.items():
+        source = suite.folder / (name + ".flet")
+        source.write_text(text)
+        for mode in ("auto", "static"):
+            suite.accept(source, mode, want, LAZY)
+    source = suite.folder / "encoding.flet"
+    source.write_text("""\
+fun encode(text: String): List<UInt8> { return toUtf8(text); }
+fun read(text: String): String {
+    var bytes = encode(text);
+    var alias = bytes;
+    var part = alias[1:alias.length];
+    alias = encode("short");
+    return fromUtf8(part) + fromUtf8(bytes[0:1]) + fromUtf8(alias);
+}
+print(read("abcdefghijklmnopqrstuvwxyz"));
+""")
+    want = b"bcdefghijklmnopqrstuvwxyzashort\n"
+    for chunks in (1, 128):
+        baseline = None
+        for mode in ("reference", "auto", "static"):
+            lazy = LAZY and mode != "reference"
+            units = suite.accept(source, mode, want, lazy, chunks=chunks)
+            suite.balance(f"encoding {mode} {len(units)} units", units, want, lazy)
+            results = limited_encoding(suite, mode, chunks, want, baseline)
+            if baseline is None:
+                baseline = results
+
+    # These are actual collections on acyclic data. Neither a source-level
+    # byte type nor the existence of a compact path proves the emitted layout.
+    (suite.folder / "letters.txt").write_bytes(b"abcdefghijklmnopqrstuvwxyz")
+    for name, text, failure, want in (
+        ("anyBytes", """\
+fun build(): Int {
+    Any opaque = toUtf8("abcdefghijklmnopqrstuvwxyz");
+    var items = opaque as List<Any>;
+    var alias = items;
+    alias.add("tail");
+    alias = [];
+    return items.length;
+}
+fun size(): Int { return build(); }
+print(size());
+""", "std.toUtf8", b"27\n"),
+        ("fileBytes", """\
+import std.fs as fs;
+fun more(n: Int): Int { return n + 1; }
+fun build(): Int {
+    var items = fs.readBytes("letters.txt");
+    var alias = items;
+    alias = [];
+    return more(items.length);
+}
+print(build());
+""", "std.fs.readBytes", b"27\n"),
+    ):
+        source = suite.folder / (name + ".flet")
+        source.write_text(text)
+        for chunks in (1, 128):
+            p = suite.build(source, "static", chunks)
+            check(p.returncode > 0 and not suite.exe.exists() and f"(CallNative {failure})" in p.stderr,
+                  name, chunks, p.stderr)
+            p = suite.build(source, "auto", chunks)
+            check(p.returncode == 0 and p.stderr.count(WARNING) == 1, name, chunks, p.stderr)
+            response, = suite.folder.glob(".frog/cache/selfhost-rt/work_*/link.rsp")
+            check(not deferred(response), name, chunks, "unproved list layout")
+            units = linked_units(response) if chunks == 1 else [response.with_name("module.ll")]
+            exe = suite.meter(units, False)
+            run = subprocess.run([exe], cwd=suite.folder, capture_output=True, timeout=30,
+                                 env=dict(suite.env, GRAPH_EXIT_REPORT="1", FROGLET_GC_THRESHOLD="1",
+                                          FROGLET_GC_IDLE_ONLY="0", FROGLET_POOL_CAPACITY="0"))
+            if name == "anyBytes" or chunks == 1:
+                check(run.returncode == 83 and b"legacy collection during program" in run.stderr, name, chunks, run)
+            run = subprocess.run([exe], cwd=suite.folder, capture_output=True, timeout=30,
+                                 env=dict(suite.env, GRAPH_EXIT_REPORT="1", GRAPH_REFERENCE="1",
+                                          FROGLET_GC_THRESHOLD="1", FROGLET_GC_IDLE_ONLY="0",
+                                          FROGLET_POOL_CAPACITY="0"))
+            check(run.returncode == 0 and run.stdout == want, name, chunks, run)
+            exit_rows(run, want, b"finished 0 " not in run.stderr, True, allow_allocations=True)
+        print(f"ok   {name}: both strict refusals; first collection intercepted with separate units", flush=True)
+
+
+def failed_join(suite):
+    """A toString method does not make an object a valid String for join."""
+    source = suite.folder / "joinObjects.flet"
+    source.write_text("""\
+class Leaf { fun toString(): String { return "leaf"; } }
+List<Leaf> items = [Leaf(), Leaf()];
+print(items.join(","));
+""", encoding="utf-8")
+    suite.refuse(source, "CallNativeMethod join", 3)
+    for mode in ("reference", "auto"):
+        p = suite.build(source, mode)
+        check(p.returncode == 0 and p.stderr.count(WARNING) == int(mode == "auto"), mode, p)
+        response, = suite.folder.glob(".frog/cache/selfhost-rt/work_*/link.rsp")
+        check(not deferred(response), mode, "unproved receiver of join")
+        run = subprocess.run([suite.exe], cwd=suite.folder, env=suite.env, capture_output=True,
+                             text=True, timeout=30)
+        check((run.returncode, run.stdout, run.stderr) ==
+              (2, "", "FLET3002: join expects a List of Strings.\n"), mode, run)
+    print("ok   joinObjects: strict refusal and identical FLET3002 in reference and auto", flush=True)
+
+
 def failed_cast(suite):
     """An uncaught cast error leaves the proved path but needs no collection."""
     source = suite.folder / "badCast.flet"
@@ -417,6 +576,8 @@ def main():
         folder = Path(work).resolve()
         suite = Suite(args.frog.resolve(), folder)
         dialogue(suite)
+        paths(suite)
+        native_lists(suite)
 
         def write(name, text):
             path = folder / (name + ".flet")
@@ -429,6 +590,7 @@ def main():
             units = suite.accept(source, "auto", want.encode(), LAZY)
             suite.balance(name, units, want.encode(), LAZY)
         failed_cast(suite)
+        failed_join(suite)
         for name, (text, want, operation, line) in CYCLES.items():
             source = write(name, text)
             suite.refuse(source, operation, line)
@@ -439,7 +601,7 @@ def main():
             source = write(name, text)
             suite.refuse(source, operation, line)
             p = suite.build(source, "auto")
-            check(p.returncode == 0, name, p.stderr[-1500:])
+            check(p.returncode == 0 and p.stderr.count(WARNING) == 1, name, p.stderr[-1500:])
             run = subprocess.run([suite.exe], cwd=folder, env=suite.env, capture_output=True, timeout=30)
             check((run.returncode, run.stdout, run.stderr) == (0, want.encode(), b""), name, run)
             response, = folder.glob(".frog/cache/selfhost-rt/work_*/link.rsp")

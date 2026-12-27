@@ -236,6 +236,10 @@ export class Kinds {
     var cellBytes: List<Bool> = [];
     /// Candidate toUtf8 calls, by the cell that owns their elements.
     var encodings: Map<Int, Int> = {};
+    /// Input of a native operation or slice, before its arguments are popped.
+    /// Resolve list storage only after all writes through aliases have joined.
+    var graphInputs: Map<Int, Int> = {};
+    var inspectInputs: Bool = false;
     /// The fact of an Int that is never below 0: 2, with the number after the last constant's.
     var natural: Int = 0;
     /// The next index above natural joins distinct positive powers of two.
@@ -418,6 +422,7 @@ export class Kinds {
 
     init(module: Module, ends: List<Int>, given: List<Bool>) {
         this.module = module;
+        this.inspectInputs = module.directMemoryState && (module.inspectCycles || module.graphMode == "static");
         this.constructors = Constructors(module, ends);
         this.ends = ends;
         this.region = CodeRegion();
@@ -3948,6 +3953,7 @@ export class Kinds {
             this.popFact();
             this.popFact();
             Int list = this.popFact();
+            if (this.inspectInputs) { this.graphInputs[ip] = list; }
             Int fact = if (list % 32 == 5) withoutNull(list) else if (this.foreign && this.mayAnswer(list)) ANY() else 5;
             this.set(ip, fact);
             this.pushFact(fact);
@@ -4304,6 +4310,9 @@ export class Kinds {
         List<Int> stack = this.stack;
         Int depth = stack.length;
         String name = if (native >= 0 && native < this.module.nativeNames.length) this.module.nativeNames[native] else "";
+        if (this.inspectInputs && count == 1 && (name == "std.toUtf8" || name == "std.fromUtf8")) {
+            this.graphInputs[ip] = stack[depth - 1];
+        }
         var fact = -1;
         if (name != "" && this.nativeFacts[native] < 0) {
             this.nativeFacts[native] = nativeResult(name);
@@ -4371,6 +4380,7 @@ export class Kinds {
 
     fun nativeProperty(ip: Int, name: Int): Bool {
         Int receiver = this.popFact();
+        if (this.inspectInputs) { this.graphInputs[ip] = receiver; }
         // A member marked for another language's objects (BytecodeCompiler.foreignMark) gives anything, whatever its name.
         Bool marked = this.module.constants[name].text.startsWith("\t");
         String text = if (marked) this.module.constants[name].text.substring(1) else this.module.constants[name].text;
@@ -4419,6 +4429,16 @@ export class Kinds {
         Int extra = receiver / 64;
         String text = this.module.constants[name].text;
         Int argument = if (count > 0) stack[depth - count] else 0;
+        if (this.inspectInputs) {
+            // A String result alone is insufficient: the fallback below also
+            // infers it for some methods on an unknown receiver.
+            Int expected = if (text == "substring") 2 else 6;
+            var input = receiver;
+            for (k in 0..count) {
+                if (stack[depth - count + k] % 64 != expected) { input = 0; break; }
+            }
+            this.graphInputs[ip] = input;
+        }
         this.noteList(ip, receiver);
         var fact = -1;
         if (base == 5 && extra > 0) {
@@ -4673,6 +4693,10 @@ export fun layoutWith(tags: List<Int>): Layout {
 
 /// What the emitter takes from Kinds, for a program that is entered by its entry function only.
 export class Facts {
+    /// Coordinator only. Typed receiver (or sole argument) for graph proofs.
+    /// -1 is an octet list that may use either byte or integer storage.
+    /// An untyped list (5) never implies that its elements are bytes.
+    var graphInputs: Map<Int, Int> = {};
     /// Kind and type of a live instruction, or the unknown fact (47).
     fun instructionKind(ip: Int): Int {
         Int kind = this.kinds[ip] % 64;
@@ -4766,6 +4790,17 @@ export fun factsFrom(kinds: Kinds): Facts {
     facts.reached = kinds.reached;
     facts.orders = kinds.orders;
     facts.ordered = kinds.everyOrdered();
+    for (ip in kinds.graphInputs) {
+        Int input = kinds.graphInputs[ip];
+        if (input == 6) {
+            facts.graphInputs[ip] = 6;
+        } else if (input % 64 == 5 && input >= 64) {
+            Int at = kinds.find(input / 64 - 1);
+            Bool octets = kinds.octet != 0 && kinds.cellBytes[at] && kinds.cellFact[at] == kinds.octet &&
+                !kinds.cellReferred[at];
+            facts.graphInputs[ip] = if (octets) -1 else kinds.typed(input);
+        }
+    }
     facts.layouts = kinds.layouts();
     Int records = module.records.length;
     for (t in 0..records + module.enums.length) {

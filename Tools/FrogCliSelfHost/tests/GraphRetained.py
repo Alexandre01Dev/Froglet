@@ -133,6 +133,9 @@ int main(void) {
             if (j < 64) CHECK(!events_test_oldSimple(rt, j, &value) && !value);
         }
         CHECK(!events_test_oldNumber(rt, i, &value) && value == i + 42);
+        FrogletMemoryStats final = {.size = sizeof final};
+        CHECK(!events_test_memory_stats(rt, &final));
+        CHECK(!final.collections && !final.candidates_dropped && !final.cycle_cells_freed);
         events_test_runtime_destroy(rt);
     }
     return 0;
@@ -145,8 +148,8 @@ def test(frog, folder):
     env.update(HOME=str(folder), USERPROFILE=str(folder), FROG_REPO_ROOT=str(ROOT),
                NO_COLOR="1", FROGLET_LEAK_REPORT="1")
 
-    def run(*cmd):
-        p = subprocess.run(cmd, cwd=folder, capture_output=True, timeout=120, env=env)
+    def run(*cmd, **settings):
+        p = subprocess.run(cmd, cwd=folder, capture_output=True, timeout=120, env=dict(env, **settings))
         if p.returncode:
             raise AssertionError((cmd, p.returncode, p.stdout[-500:], p.stderr[-2500:]))
         return p
@@ -164,9 +167,10 @@ def test(frog, folder):
             host = folder / "host"
             run(env.get("CLANG", "clang"), "-std=c11", "-O2", f"-DWITH_WORKERS={int(workers)}", "-I", lib, "host.c", archive,
                 "-lm", "-ldl", "-lpthread", "-Wl,-rpath," + str(lib), "-o", host)
-            p = run(host)
-            assert not p.stdout and not p.stderr, (p.stdout[:400], p.stderr[:800])
-            print(f"ok   {ext}, workers={workers}: 128 lives, 64 permanent slots, late calls and atexit")
+            for threshold in ("1", "2", "4096"):
+                p = run(host, FROGLET_GC_THRESHOLD=threshold)
+                assert not p.stdout and not p.stderr, (p.stdout[:400], p.stderr[:800])
+            print(f"ok   {ext}, workers={workers}: 3 thresholds x 128 lives, 64 permanent slots, late calls and atexit")
 
 
 if __name__ == "__main__":

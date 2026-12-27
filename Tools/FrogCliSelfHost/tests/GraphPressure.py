@@ -6,6 +6,7 @@ import sys
 import tempfile
 
 from GraphProbe import ROOT
+from GraphLibProbe import LibraryProbe, PRESSURE
 
 
 SOURCE = """\
@@ -144,9 +145,10 @@ def test(frog, folder):
     (folder / "host.c").write_text(HOST)
     for workers in (False, True):
         extra = "export fun threads(): Int { return cpuCount(); }\n" if workers else ""
-        (folder / "nest.flet").write_text(SOURCE + extra)
+        (folder / "nest.flet").write_text(SOURCE + PRESSURE + extra)
         run(frog, "build", "--lib", "--name", "nest", "nest.flet", "-o", lib)
         assert ("std.cpuCount" in (lib / "src/nest.ll").read_text()) == workers
+        LibraryProbe(lib, workers=workers).domain("nest", env)
         for suffix in ("a", "dylib" if sys.platform == "darwin" else "so"):
             run(env.get("CLANG", "clang"), "-std=c11", "-O2", "-I", lib, "host.c",
                 lib / ("libnest." + suffix), "-lm", "-lpthread", "-ldl", "-Wl,-rpath," + str(lib), "-o", host)
@@ -155,6 +157,12 @@ def test(frog, folder):
                     p = run(host, *args, timeout=20, FROGLET_GC_THRESHOLD=threshold)
                     assert not p.stdout and not p.stderr, p
             print(f"ok   .{suffix}, workers={workers}: pressure, destruction, restart and shared reentry")
+        page = folder / ("page-workers" if workers else "page")
+        (folder / "screen.flet").write_text("include std.dom;\n"
+            "export fun title(): String { return document.title; }\n" + PRESSURE + extra)
+        run(frog, "build", "--lib", "--name", "screen", "screen.flet", "-o", page)
+        assert "screen_dom_attach(" in (page / "screen.h").read_text()
+        LibraryProbe(page, workers=workers, page=True).domain("screen", env)
 
 
 if __name__ == "__main__":

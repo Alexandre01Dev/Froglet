@@ -48,9 +48,10 @@ def test(frog, folder):
                 assert re.search(rb"at instruction \d+ \([^)]+\)", p.stderr), p.stderr
                 assert re.search(rb"(?m)^  at .+test\.flet:[1-9]\d*:[1-9]\d*\r?$", p.stderr), p.stderr
             return
-        assert p.returncode == 0 and p.stderr.count(WARNING) == int(warn), p
+        assert p.returncode == 0 and p.stderr.count(WARNING) == int(bool(warn)), p
         if warn:
-            assert b"creation site" in p.stderr and p.stderr.count(b"\n") == 1, p
+            detail = b"creation site" if warn is True else warn
+            assert detail in p.stderr and p.stderr.count(b"\n") == 1, p
         if cmd == "build":
             if reused:
                 assert b"(reused)" in p.stdout, p
@@ -104,6 +105,21 @@ def test(frog, folder):
         invoke(cmd, "--gc", "static")
         source.write_text("List<Int> numbers = [7, 4]; print(numbers[0], numbers[1]);\n")
         invoke(cmd)
+        # A native producer has no corresponding list construction in
+        # bytecode. The first unverified operation must survive a cache hit.
+        source.write_text("fun count(): Int { var v = range(0, 7); return v.length; }\nprint(count(), 4);\n")
+        note = b"CallNative std.range"
+        invoke(cmd, "--quiet")
+        invoke(cmd, warn=note, reused=True)
+        invoke(cmd, "--gc-warning=off", reused=True)
+        invoke(cmd, "--gc", "static", reject=True)
+        settings("gc-warning = off")
+        invoke(cmd)
+        invoke(cmd, "--gc-warning=on", warn=note, reused=True)
+        pad.unlink()
+        source.write_text("print(7, 4);\n")
+        invoke(cmd)
+        invoke(cmd, reused=True)
         source.write_text(CAPTURE)
         invoke(cmd, warn=True)
         invoke(cmd, warn=True, reused=True)

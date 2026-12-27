@@ -98,7 +98,46 @@ static void fletllvm_crew_send(FrogletValue, FrogletValue, int64_t, FrogletStatu
 #define FLET_RESULT_worker fletllvm_crew_result(worker
 #define froglet_worker_take_result(a, ...) FLET_RESULT_##a, __VA_ARGS__)
 #endif
+#if defined(FLETLLVM_NONEMPTY) || defined(FLETLLVM_CAPTURES)
+/* Only callers in the audited private unit. Its declaration and definition
+ * start with FrogletWorld. An unknown first argument must fail the build. */
+#if defined(__clang__) || defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static uint64_t fletllvm_original_collect(FrogletWorld *, size_t);
+static uint64_t fletllvm_settle(FrogletWorld *, size_t);
+#define FLET_SETTLE_FrogletWorld fletllvm_original_collect(FrogletWorld
+#define FLET_SETTLE_world fletllvm_settle(world
+#define FLET_SETTLE_froglet_world_now fletllvm_settle(froglet_world_now
+#define froglet_collect_some(a, ...) FLET_SETTLE_##a, __VA_ARGS__)
+/* The worker's final request precedes the close of its domain. Preserve
+ * the function definition and check this call at its original position. */
+#define FLET_FINISH_void froglet_collect_cycles(void)
+#define FLET_FINISH_ ((void)fletllvm_settle(froglet_world_now, SIZE_MAX))
+#define froglet_collect_cycles(arg) FLET_FINISH_##arg
+#endif
 #include "fletllvm-allocator.h"
+#if defined(FLETLLVM_NONEMPTY) || defined(FLETLLVM_CAPTURES)
+#undef froglet_collect_cycles
+#undef FLET_FINISH_
+#undef FLET_FINISH_void
+#undef froglet_collect_some
+#undef FLET_SETTLE_FrogletWorld
+#undef FLET_SETTLE_world
+#undef FLET_SETTLE_froglet_world_now
+#ifdef FLETLLVM_CAPTURES
+#include "fletllvm-captures.h"
+#else
+/* Exactly the side-effect-free early return of froglet_collect_some.
+ * The TLS count can be temporarily suppressed while paying down the
+ * library's scheduling debt. Only the domain's actual queue is decisive. */
+static uint64_t fletllvm_settle(FrogletWorld *world, size_t limit) {
+    if (!world || world->collecting || world->releasing || !world->roots.count)
+        return 0;
+    return fletllvm_original_collect(world, limit);
+}
+#endif
+#endif
 #ifdef FROGLET_RT_WORKERS
 #undef froglet_thread_start
 #undef froglet_workers_wait
@@ -277,9 +316,7 @@ static void fletllvm_lib_end_view(FletLibView *view);
 
 /* Releases what the objects let go since the last time held. Before a call, and after it. */
 static void fletllvm_lib_sweep(void) {
-#ifndef FROGLET_RT_WORKERS
     flet_release_forgotten();
-#endif
     if (atomic_load_explicit(&fletllvm_lib_let_go, memory_order_relaxed) == 0)
         return;
     uint32_t next = atomic_exchange_explicit(&fletllvm_lib_let_go, 0, memory_order_acquire);
@@ -549,6 +586,14 @@ int32_t fletllvm_lib_graph_storage(FletLlvmModule *mod, int32_t class_id, int32_
     return depth > froglet_pool_capacity || (froglet_pool_capacity > 0 && depth < count);
 }
 
+static inline uint64_t fletllvm_lib_passes(const FrogletWorld *world) {
+#ifdef FLETLLVM_CAPTURES
+    return world->collections + fletllvm_capture_batches;
+#else
+    return world->collections;
+#endif
+}
+
 static void fletllvm_lib_ends(void) {
     const FrogletWorld *world = fletllvm_lib.world;
     uint64_t life = fletllvm_lib.life;
@@ -564,7 +609,7 @@ static void fletllvm_lib_ends(void) {
             froglet_cycle_root_count = world->roots.count;
         return;
     }
-    uint64_t collections = world->collections, freed = world->cycle_cells_freed, walked = 0;
+    uint64_t passes = fletllvm_lib_passes(world), freed = world->cycle_cells_freed, walked = 0;
     /* The collector counts the cells that can be on a cycle: what else a list or a map holds is walked too. */
     for (size_t k = 0; k < world->roots.count; k++) {
         FrogletNode root = world->roots.items[k];
@@ -576,7 +621,7 @@ static void fletllvm_lib_ends(void) {
     }
     froglet_lib_leave();
     /* A pressure handler can destroy the last view or even start a new life. */
-    if (fletllvm_lib.world != NULL && life == fletllvm_lib.life && world->collections != collections) {
+    if (fletllvm_lib.world != NULL && life == fletllvm_lib.life && fletllvm_lib_passes(world) != passes) {
         walked += world->gc_last_walked;
         fletllvm_lib_owed = (world->cycle_cells_freed - freed) * 4u < walked ? walked : 0;
     }
@@ -653,10 +698,17 @@ static void fletllvm_lib_free_module(FletLlvmModule *mod) {
         free(mod->classes[i].ref_offsets);
     }
     for (int32_t i = 0; mod->enums != NULL && i < mod->enum_count; i++) {
+        const FletLlvmEnumDesc *e = &mod->enums[i];
+        for (int32_t v = 0; e->types != NULL && v < e->variant_count; v++)
+            free(e->types[v]);
+        free(e->types);
+        free(e->arities);
         free((void *)mod->enums[i].variant_names);
         free(mod->enums[i].variant_defs);
     }
     for (int32_t i = 0; mod->records != NULL && i < mod->record_count; i++) {
+        free(mod->records[i].slots);
+        free(mod->records[i].types);
         free((void *)mod->records[i].field_names);
         free((void *)mod->records[i].field_types);
     }
@@ -1112,6 +1164,10 @@ static void fletllvm_lib_collect(void *with) {
     FletLibMemory *asked = (FletLibMemory *)with;
     if (!fletllvm_lib_memory_enter(asked, true))
         return;
+#ifdef FLETLLVM_CAPTURES
+    bool prior = fletllvm_collection_requested;
+    fletllvm_collection_requested = true;
+#endif
 #ifdef FLETLLVM_FLAT_LISTS
     if (fletllvm_list_storage.count != 0) {
         fletllvm_list_step(asked->amount);
@@ -1124,6 +1180,9 @@ static void fletllvm_lib_collect(void *with) {
     } else {
         asked->answer = froglet_gc_step(asked->amount);
     }
+#ifdef FLETLLVM_CAPTURES
+    fletllvm_collection_requested = prior;
+#endif
     if (fletllvm_lib.running == 1) {
 #ifdef FLETLLVM_FLAT_LISTS
         fletllvm_list_safe_point();

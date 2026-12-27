@@ -66,7 +66,10 @@ reusing an object. A local cache key alone cannot tell whether a factory
 in another unit changed its result.
 
 `frog build --native` and `frog run` in `auto` mode warn about potentially cyclic
-creation sites that remain after optimization. The warning also appears
+creation sites that remain after optimization. When no such site is visible
+but the ordinary path is unverified, the warning gives the first unresolved
+check instead. For example, a native function can create a list even if
+the module contains no list construction instruction. The warning also appears
 on a cache hit. `--gc-warning off` suppresses only this warning; `--quiet`
 also suppresses routine build output. The count describes creation
 sites in the code, not objects allocated or collections observed. Some

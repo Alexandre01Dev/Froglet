@@ -26,6 +26,20 @@ from GraphWarnings import KEEP, DROP, CAPTURE
 
 def fixtures(root, count):
     examples = ROOT / "Docs/benchmarks/graphs"
+    # The implicit constructor must write to the actual Error subclass
+    # even when class zero is unrelated. Exercise the serialized operands.
+    error = root / "implicitError.flet"
+    error.write_text("""\
+class Unit { var name: String = "seed"; }
+class Broken extends Error { var index: Int = 0; var part: String = "wheel"; }
+fun work(n: Int) {
+    try { throw Broken(n, "part " + str(n)); }
+    catch (e: Broken) { print(e.index, e.part, e.message, Unit().name); }
+}
+work(3);
+work(4);
+""", encoding="utf-8")
+    yield error, b"3 part 3 part 3 seed\n4 part 4 part 4 seed\n", False
     source = root / "slices.flet"
     source.write_text("""\
 record Pair { x: Int, y: Int }

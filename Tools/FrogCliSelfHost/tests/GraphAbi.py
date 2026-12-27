@@ -40,6 +40,11 @@ int main(int argc, char **argv) {
     int idle = argc == 2 && !strcmp(argv[1], "idle");
     FrogletWorldConfig cfg = {.size = sizeof cfg, .gc_idle_only = idle};
     if (cycle_runtime_create_with(&rt, &cfg) != CYCLE_OK) return 1;
+    if (argc == 2 && !strcmp(argv[1], "empty")) {
+        graph_phase("destruction", 0);
+        cycle_runtime_destroy(rt);
+        return 0;
+    }
     int64_t value = 0;
     graph_phase("call", 0);
     for (int i = 0; i < (idle ? 1 : 8192); ++i)
@@ -232,12 +237,16 @@ def test(frog, folder):
         run(*build, mode)
         ir = (lib / "src/cycle.ll").read_text()
         bridge = (lib / "src/cycle_lib.c").read_text()
+        guarded = (lib / "src/fletllvm-lib.c").read_text().startswith("#define FLETLLVM_NONEMPTY 1\n")
+        assert guarded == (mode == "auto")
         assert ir.count("call i32 @fletllvm_lib_graph_storage(") == int(mode == "auto")
         if mode == "reference":
             assert "flet_abi_" not in bridge + ir
             original = ir
-            diagnostic = LibraryProbe(lib)
+            reference = LibraryProbe(lib, label="original")
+            diagnostic = reference
         if mode == "auto":
+            diagnostic = LibraryProbe(lib)
             entry, = re.findall(r"^define hidden void @(flet_abi_\d+)\(", ir, re.M)
             assert ir.count("@" + entry + "(") == 1
             assert bridge.count(entry + "(") == 2 and "flet_abi_" not in (lib / "cycle.h").read_text()
@@ -253,19 +262,29 @@ def test(frog, folder):
             assert fast.count("call void @fletllvm_drop(") == 2
             assert "@fl_keep" not in fast and "@fletllvm_keep" not in fast
         measured = diagnostic.link("cycle", MEASURE)
+        # A reference adapter with the same auto IR must still enter the
+        # original collector once on close. Test both sides of the trap.
+        original_exe = reference.link("cycle", MEASURE)
+        p = subprocess.run([original_exe, "empty"], cwd=folder, capture_output=True, timeout=30,
+                           env=dict(env, GRAPH_TRAP_EMPTY="1"))
+        assert p.returncode == 84 and p.stderr == b"empty collector entry during destruction\n", p
+        if guarded:
+            assert closed(run(measured, "empty", GRAPH_TRAP_EMPTY="1")) == (0, 0, 0, 0, 0)
         for threshold in ("1", "4096"):
             for pool in ("0", "256"):
-                options = dict(env, FROGLET_GC_THRESHOLD=threshold, FROGLET_POOL_CAPACITY=pool)
+                options = dict(env, FROGLET_GC_THRESHOLD=threshold, FROGLET_POOL_CAPACITY=pool, GRAPH_TRAP_EMPTY="1")
                 p = subprocess.run([measured], cwd=folder, env=options, capture_output=True, timeout=30)
                 if mode == "reference":
                     assert p.returncode == 83 and p.stderr.startswith(b"legacy collection during call:"), p
                 else:
+                    old = run(original_exe, FROGLET_GC_THRESHOLD=threshold, FROGLET_POOL_CAPACITY=pool)
+                    assert closed(old, allow_empty=True) == (0, 0, 1, 1, 0)
                     offers, candidates, attempts, empty, asked = closed(p)
-                    assert offers == candidates == asked == 0, p
+                    assert offers == candidates == attempts == empty == asked == 0, p
                     print(f"ok   direct call: pool={pool} threshold={threshold} empty={empty} interventions=0")
         # This control deliberately retains a cycle until the C host asks.
         idle = run(measured, "idle", FROGLET_GC_THRESHOLD="4096", FROGLET_POOL_CAPACITY="0")
-        assert closed(idle, explicit=True)[4] == 1
+        assert closed(idle, explicit=True, allow_empty=not guarded)[4] == 1
         for suffix in ("a", "dylib" if sys.platform == "darwin" else "so"):
             archive = lib / ("libcycle." + suffix)
             host = folder / "host"

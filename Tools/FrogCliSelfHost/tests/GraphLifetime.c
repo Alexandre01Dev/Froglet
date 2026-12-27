@@ -227,6 +227,114 @@ static int32_t cancelled(void *view, FletLlvmModule *mod, void *with) {
     return 0;
 }
 
+static void *forget_from_host(void *number) {
+    flet_forget(number);
+    flet_forget(number);
+    return NULL;
+}
+
+static int32_t copy_number(void *view, FletLlvmModule *mod, void *address) {
+    FrogletStatus status = FROGLET_OK;
+    FletRegistration reg;
+    FletCall call;
+    flet_begin(&call, mod, &status, "copy");
+    FrogletValue f = froglet_closure_new(&mod->funcs[0].rt_def, false, &status);
+    FletCallback *n = flet_copy_callback(&call, (FletValue *)(void *)&f, &reg);
+    CHECK(n && !status.code);
+    *(FletCallback **)address = n;
+    froglet_release(&f);
+    flet_end(&call);
+    return 0;
+}
+
+static void *copy_on_host(void *address) {
+    CHECK(!fletllvm_lib_call(LIB, rt, copy_number, address));
+    return NULL;
+}
+
+static _Atomic int release_ready;
+static void *race_forget(void *numbers) {
+    FletCallback **list = numbers;
+    release_ready = 1;
+    while (release_ready == 1) sched_yield();
+    for (int i = 255; i >= 0; --i) flet_forget(list[i]);
+    return NULL;
+}
+
+static int32_t holds(void *view, FletLlvmModule *mod, void *numbers) {
+    FrogletStatus status = FROGLET_OK;
+    FletCall call;
+    flet_begin(&call, mod, &status, "hold");
+    FrogletValue f = froglet_closure_new(&mod->funcs[0].rt_def, false, &status);
+    FletCallback **list = numbers;
+    for (int i = 0; i < 256; ++i) {
+        list[i] = flet_hold_callback(&call, (FletValue *)(void *)&f);
+        CHECK(list[i] && !status.code);
+    }
+    froglet_release(&f);
+    flet_end(&call);
+    return 0;
+}
+
+static int32_t copied(void *view, FletLlvmModule *mod, void *unused) {
+    FrogletStatus status = FROGLET_OK;
+    FletCall call;
+    flet_begin(&call, mod, &status, "copied");
+    FletRegistration reg;
+    FletCallback *first = NULL;
+    for (int i = 0; i < 100000; ++i) {
+        FrogletValue f = froglet_closure_new(&mod->funcs[0].rt_def, false, &status);
+        FletCallback *n = flet_copy_callback(&call, (FletValue *)(void *)&f, &reg);
+        if (!i) first = n;
+        CHECK(n && n == first && reg.fresh == !i && flet_kept_live == 1);
+        if (i == 1) {
+            FletCallback *address = flet_keep_callback(&call, (FletValue *)(void *)&f, true);
+            CHECK(address && address != n);
+            flet_forget(address);
+        }
+        froglet_release(&f);
+    }
+    invoke(first);
+    flet_forget(first);
+    FrogletFunctionDef definition = mod->funcs[0].rt_def;
+    definition.capture_count = 1;
+    FrogletCell *cells[2] = {froglet_cell_new(true, &status), froglet_cell_new(true, &status)};
+    FletCallback *kept[2];
+    for (int i = 0; i < 10; ++i) {
+        FrogletValue f = froglet_closure_new(&definition, false, &status);
+        froglet_closure_capture(f, 0, cells[i % 2]);
+        FletCallback *n = flet_copy_callback(&call, (FletValue *)(void *)&f, &reg);
+        if (i < 2) kept[i] = n;
+        CHECK(n && n == kept[i % 2] && reg.fresh == (i < 2));
+        froglet_release(&f);
+    }
+    CHECK(kept[0] != kept[1] && flet_kept_live == 2);
+    for (int i = 0; i < 2; ++i) {
+        flet_forget(kept[i]);
+        froglet_cell_release(&cells[i]);
+    }
+    FrogletValue f = froglet_closure_new(&mod->funcs[0].rt_def, false, &status);
+    FletCallback *n = flet_hold_callback(&call, (FletValue *)(void *)&f);
+    CHECK(n && flet_kept_live == 1);
+    pthread_t thread;
+    CHECK(!pthread_create(&thread, NULL, forget_from_host, n));
+    CHECK(!pthread_join(thread, NULL));
+    CHECK(!flet_find_callback(n) && flet_kept_live == 1 && froglet_as_closure(f)->references == 2);
+    flet_release_forgotten();
+    CHECK(!flet_kept_live && froglet_as_closure(f)->references == 1);
+    FletCallback *other = flet_hold_callback(&call, (FletValue *)(void *)&f);
+    CHECK(other && other != n && flet_callback_at(n) == flet_callback_at(other));
+    CHECK(!pthread_create(&thread, NULL, forget_from_host, n));
+    CHECK(!pthread_join(thread, NULL));
+    flet_release_forgotten();
+    CHECK(flet_find_callback(other) && flet_kept_live == 1);
+    flet_forget(other);
+    froglet_release(&f);
+    flet_end(&call);
+    CHECK(!status.code && !flet_kept_live);
+    return 0;
+}
+
 /* Reach the final encodable place and generation without allocating
  * sixteen million entries. This isolated process has no active runtime. */
 static void last_slot(void) {
@@ -396,8 +504,36 @@ static void callbacks(void) {
     CHECK(!fletllvm_lib_runtime_create(LIB, &rt, NULL));
     CHECK(!fletllvm_lib_call(LIB, rt, generations, NULL));
     CHECK(!fletllvm_lib_call(LIB, rt, cancelled, NULL));
+    CHECK(!fletllvm_lib_call(LIB, rt, copied, NULL));
+    FletCallback *first, *second_copy, *repeat;
+    pthread_t sender;
+    CHECK(!fletllvm_lib_call(LIB, rt, copy_number, &first));
+    CHECK(!pthread_create(&sender, NULL, copy_on_host, &second_copy));
+    CHECK(!pthread_join(sender, NULL));
+    CHECK(!fletllvm_lib_call(LIB, rt, copy_number, &repeat) && first == repeat);
+#ifdef FROGLET_RT_WORKERS
+    CHECK(first == second_copy); /* Both registrations used the home thread. */
+#else
+    CHECK(first != second_copy && flet_find_callback(first) && !flet_find_callback(second_copy));
+    invoke(first);
+#endif
     fletllvm_lib_runtime_destroy(LIB, rt);
     closed();
+    revoked(first);
+    revoked(second_copy);
+    for (int round = 0; round < 8; ++round) {
+        FletCallback *list[256];
+        CHECK(!fletllvm_lib_runtime_create(LIB, &rt, NULL));
+        CHECK(!fletllvm_lib_call(LIB, rt, holds, list));
+        release_ready = 0;
+        CHECK(!pthread_create(&sender, NULL, race_forget, list));
+        while (!release_ready) sched_yield();
+        release_ready = 2;
+        fletllvm_lib_runtime_destroy(LIB, rt);
+        CHECK(!pthread_join(sender, NULL));
+        closed();
+        for (int i = 0; i < 256; ++i) revoked(list[i]);
+    }
 #ifndef FROGLET_RT_WORKERS
     CHECK(!fletllvm_lib_runtime_create(LIB, &rt, NULL));
     CHECK(!fletllvm_lib_call(LIB, rt, keep, NULL));

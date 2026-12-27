@@ -8,6 +8,14 @@
  * Keep the definition under a private name and route the callers to the
  * checked test below. A different argument must fail to compile instead
  * of silently bypassing the check. Keep these macros local to the include. */
+#ifndef FLETLLVM_RELEASE_H
+/* Match froglet-rt.c before the standalone unit's first system header. */
+#if !defined(_WIN32) && !defined(__APPLE__) && !defined(_POSIX_C_SOURCE) && !defined(_XOPEN_SOURCE)
+#define _XOPEN_SOURCE 700
+#endif
+#define FROGLET_RELEASE_APART 1
+#include "fletllvm-release.h"
+#endif
 static inline _Bool fletllvm_is_small(const void *block);
 #define FLETLLVM_RANGE_const fletllvm_original_range(const
 #define FLETLLVM_RANGE_block fletllvm_is_small(block

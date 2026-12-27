@@ -8061,7 +8061,10 @@ export class BytecodeCompiler {
                 "field",
                 field.name,
                 argument.span());
-            this.emitOp(OpCode.InitializeObjectField, field.slot, argument.span());
+            // Field instructions carry the receiver class as well as the slot.
+            // Class zero may belong to an unrelated declaration or module.
+            this.instructions.add(Instruction(OpCode.InitializeObjectField, field.slot, classBuilder.id,
+                this.mapGlueSpan(argument.span()), this.currentModule.source.sourceIndex));
             this.markStored(this.inferExpressionType(argument), field.typeName);
             this.emitOp(OpCode.Pop, argument.span());
         }
@@ -8085,8 +8088,10 @@ export class BytecodeCompiler {
         FieldBuilder resolvedSource = classBuilder.fields[messageSource.name];
         this.emitOp(OpCode.Duplicate, call.span());
         this.emitOp(OpCode.Duplicate, call.span());
-        this.emitOp(OpCode.GetObjectField, resolvedSource.slot, call.span());
-        this.emitOp(OpCode.InitializeObjectField, messageField.slot, call.span());
+        this.instructions.add(Instruction(OpCode.GetObjectField, resolvedSource.slot, classBuilder.id,
+            this.mapGlueSpan(call.span()), this.currentModule.source.sourceIndex));
+        this.instructions.add(Instruction(OpCode.InitializeObjectField, messageField.slot, classBuilder.id,
+            this.mapGlueSpan(call.span()), this.currentModule.source.sourceIndex));
         this.emitOp(OpCode.Pop, call.span());
     }
 

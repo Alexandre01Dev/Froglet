@@ -13,7 +13,7 @@ use std::hash::Hash;
 use std::io::Write;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -62,6 +62,9 @@ unsafe extern "C" {
     fn flet_load_ref(call: *mut Call, reference: *const Value) -> Value;
     fn flet_store_ref(call: *mut Call, reference: *const Value, value: *mut Value);
     fn flet_drop(value: *mut Value);
+    fn flet_hold_value(value: *const Value) -> Value;
+    fn flet_collection_state(value: *const Value, version: *mut i32) -> i64;
+    fn flet_fail_changed(call: *mut Call, value: *const Value);
     fn flet_give_null(to: *mut Value);
     fn flet_give_bool(to: *mut Value, value: bool);
     fn flet_give_int(to: *mut Value, value: i64);
@@ -78,7 +81,10 @@ unsafe extern "C" {
     fn flet_give_loose(call: *mut Call, to: *mut Value, address: *mut c_void, release: Release);
     fn flet_to_held(call: *mut Call, value: *const Value, class: i32) -> *mut c_void;
     fn flet_hold_callback(call: *mut Call, function: *const Value) -> *mut c_void;
+    fn flet_copy_callback(call: *mut Call, function: *const Value, registration: *mut Registration) -> *mut c_void;
+    fn flet_cancel_registration(registration: *mut Registration);
     fn flet_forget(kept: *mut c_void);
+    fn flet_release_forgotten();
     fn flet_enter(kept: *mut c_void, call: *mut Call, name: *const c_char) -> *mut Call;
     fn flet_call_back(call: *mut Call, kept: *mut c_void, given: *mut Value, count: i32, back: *mut Value);
     fn flet_leave(call: *mut Call, back: *mut Value);
@@ -115,6 +121,35 @@ pub fn null() -> Value {
     value
 }
 
+/// One reference owned by this conversion. Keep `Value` itself a plain
+/// ABI value: a borrowed argument must never be dropped by the shim.
+#[repr(transparent)]
+pub struct Owned(pub Value);
+
+impl Drop for Owned {
+    fn drop(&mut self) {
+        unsafe { flet_drop(&mut self.0) };
+    }
+}
+
+impl From<Owned> for Value {
+    fn from(value: Owned) -> Self {
+        std::mem::ManuallyDrop::new(value).0
+    }
+}
+
+/// Keep each field until all the others have been built. The C functions
+/// accepting arrays consume every element, including on failure.
+pub fn parts<const N: usize>(values: [Owned; N]) -> [Value; N] {
+    values.map(Value::from)
+}
+
+fn consume(mut made: Vec<Owned>, give: impl FnOnce(*mut Value, i64)) {
+    give(made.as_mut_ptr().cast(), made.len() as i64);
+    // The C call took all values. Keep the allocation for Vec to free.
+    unsafe { made.set_len(0) };
+}
+
 /// Whether a file of the program writes parts of lines, with `print!`: Rust holds them back until their line ends.
 static PRINTS: AtomicBool = AtomicBool::new(false);
 
@@ -126,19 +161,23 @@ fn show() {
 }
 
 /// Runs one function of the shim: `body` reads the arguments, calls, and gives the result. `prints`: its file has `print!`.
-pub fn run(module: *mut c_void, status: *mut c_void, result: *mut Value, name: &'static std::ffi::CStr, prints: bool, body: impl FnOnce(&Here) -> Taken<Value>) {
+pub fn run<T: Into<Value>>(module: *mut c_void, status: *mut c_void, result: *mut Value, name: &'static std::ffi::CStr, prints: bool, body: impl FnOnce(&Here) -> Taken<T>) {
     let mut state = Call { module, status, name: name.as_ptr(), lent: std::ptr::null_mut(), outer: std::ptr::null_mut(), uses: [std::ptr::null_mut(); 4], used: 0, stays: 0 };
     quiet();
-    forget_left();
+    unsafe { flet_release_forgotten() };
     if prints {
         PRINTS.store(true, Ordering::Relaxed);
     }
     let here = Here(unsafe { flet_begin(&mut state, module, status, name.as_ptr()) });
     match catch_unwind(AssertUnwindSafe(|| body(&here))) {
-        Ok(Ok(value)) => unsafe { *result = value },
+        Ok(Ok(value)) => unsafe { *result = value.into() },
         Ok(Err(Failed)) => unsafe { flet_give_null(result) },
         Err(panic) => {
-            if !panic.is::<Stopped>() {
+            if panic.is::<Stopped>() {
+                if !unsafe { flet_failed(here.0) } {
+                    here.fail("FLET3108", "The runtime that kept this callback has released it.");
+                }
+            } else {
                 here.fail("Panic", &said(&*panic));
             }
             unsafe { flet_give_null(result) };
@@ -178,6 +217,9 @@ fn quiet() {
 // ── Values read ──
 
 pub trait Take: Sized {
+    // A user implementation of Hash, Eq, Ord or Drop may call back into
+    // the program and remove this item from its parent during conversion.
+    const MAY_CALL: bool = true;
     fn take(here: &Here, value: &Value) -> Taken<Self>;
 
     /// What a function of the program that failed gives to a cleanup that Rust runs while it leaves a call: nothing may stop it.
@@ -188,6 +230,7 @@ pub trait Take: Sized {
 
 /// What a function that gives nothing gives.
 impl Take for () {
+    const MAY_CALL: bool = false;
     fn take(_: &Here, _: &Value) -> Taken<Self> {
         Ok(())
     }
@@ -206,6 +249,7 @@ macro_rules! blanks {
 macro_rules! integers {
     ($($type:ty, $letter:literal;)*) => {$(
         impl Take for $type {
+            const MAY_CALL: bool = false;
             fn take(here: &Here, value: &Value) -> Taken<Self> {
                 let taken = unsafe { flet_to_int(here.0, value, $letter as c_char) };
                 here.after(taken as $type)
@@ -217,6 +261,7 @@ macro_rules! integers {
 integers! { i8, b'a'; i16, b's'; i32, b'i'; i64, b'l'; isize, b'l'; u8, b'h'; u16, b't'; u32, b'j'; u64, b'm'; usize, b'm'; }
 
 impl Take for f64 {
+    const MAY_CALL: bool = false;
     fn take(here: &Here, value: &Value) -> Taken<Self> {
         let taken = unsafe { flet_to_real(here.0, value) };
         here.after(taken)
@@ -225,6 +270,7 @@ impl Take for f64 {
 }
 
 impl Take for f32 {
+    const MAY_CALL: bool = false;
     fn take(here: &Here, value: &Value) -> Taken<Self> {
         let taken = unsafe { flet_to_single(here.0, value) };
         here.after(taken)
@@ -233,6 +279,7 @@ impl Take for f32 {
 }
 
 impl Take for bool {
+    const MAY_CALL: bool = false;
     fn take(here: &Here, value: &Value) -> Taken<Self> {
         let taken = unsafe { flet_to_bool(here.0, value) };
         here.after(taken)
@@ -241,6 +288,7 @@ impl Take for bool {
 }
 
 impl Take for String {
+    const MAY_CALL: bool = false;
     fn take(here: &Here, value: &Value) -> Taken<Self> {
         let mut length = 0;
         let bytes = unsafe { flet_to_bytes(here.0, value, &mut length) };
@@ -255,6 +303,7 @@ impl Take for String {
 }
 
 impl Take for char {
+    const MAY_CALL: bool = false;
     fn take(here: &Here, value: &Value) -> Taken<Self> {
         let text = String::take(here, value)?;
         let mut letters = text.chars();
@@ -267,6 +316,7 @@ impl Take for char {
 }
 
 impl<T: Take> Take for Option<T> {
+    const MAY_CALL: bool = T::MAY_CALL;
     fn take(here: &Here, value: &Value) -> Taken<Self> {
         if unsafe { flet_is_null(value) } { Ok(None) } else { T::take(here, value).map(Some) }
     }
@@ -277,6 +327,7 @@ impl<T: Take> Take for Option<T> {
 }
 
 impl<T: Take> Take for Box<T> {
+    const MAY_CALL: bool = T::MAY_CALL;
     fn take(here: &Here, value: &Value) -> Taken<Self> {
         T::take(here, value).map(Box::new)
     }
@@ -286,14 +337,42 @@ impl<T: Take> Take for Box<T> {
     }
 }
 
+fn read_item<T: Take>(here: &Here, value: &Value) -> Taken<T> {
+    if T::MAY_CALL {
+        let held = Owned(unsafe { flet_hold_value(value) });
+        T::take(here, &held.0)
+    } else {
+        T::take(here, value)
+    }
+}
+
+fn collection_state(value: &Value) -> (i64, i32) {
+    let mut version = 0;
+    let count = unsafe { flet_collection_state(value, &mut version) };
+    (count, version)
+}
+
+fn unchanged(here: &Here, container: &Value, before: (i64, i32)) -> Taken<()> {
+    if collection_state(container) != before {
+        unsafe { flet_fail_changed(here.0, container) };
+        return Err(Failed);
+    }
+    here.after(())
+}
+
 impl<T: Take> Take for Vec<T> {
+    const MAY_CALL: bool = T::MAY_CALL;
     fn take(here: &Here, value: &Value) -> Taken<Self> {
         let count = unsafe { flet_count(here.0, value) };
         here.after(())?;
+        let before = T::MAY_CALL.then(|| collection_state(value));
         let mut items = Vec::with_capacity(count);
         for index in 0..count {
             let item = unsafe { flet_item(here.0, value, index as i64) };
-            items.push(T::take(here, &item)?);
+            items.push(read_item(here, &item)?);
+            if let Some(state) = before {
+                unchanged(here, value, state)?;
+            }
         }
         Ok(items)
     }
@@ -304,6 +383,7 @@ impl<T: Take> Take for Vec<T> {
 }
 
 impl<T: Take> Take for VecDeque<T> {
+    const MAY_CALL: bool = T::MAY_CALL;
     fn take(here: &Here, value: &Value) -> Taken<Self> {
         Vec::take(here, value).map(VecDeque::from)
     }
@@ -314,6 +394,7 @@ impl<T: Take> Take for VecDeque<T> {
 }
 
 impl<T: Take, const N: usize> Take for [T; N] {
+    const MAY_CALL: bool = T::MAY_CALL;
     fn take(here: &Here, value: &Value) -> Taken<Self> {
         let items = Vec::<T>::take(here, value)?;
         let count = items.len();
@@ -327,8 +408,17 @@ impl<T: Take, const N: usize> Take for [T; N] {
 
 fn entries<K: Take, V: Take>(here: &Here, value: &Value, mut keep: impl FnMut(K, V)) -> Taken<()> {
     let (mut at, mut key, mut held) = (0, null(), null());
+    let before = (K::MAY_CALL || V::MAY_CALL).then(|| collection_state(value));
     while unsafe { flet_next_entry(here.0, value, &mut at, &mut key, &mut held) } {
-        keep(K::take(here, &key)?, V::take(here, &held)?);
+        // A callback while reading the key may invalidate both borrows.
+        let item = (K::MAY_CALL || V::MAY_CALL).then(|| Owned(unsafe { flet_hold_value(&held) }));
+        let key = read_item(here, &key)?;
+        let taken = V::take(here, &held)?;
+        drop(item);
+        keep(key, taken);
+        if let Some(state) = before {
+            unchanged(here, value, state)?;
+        }
     }
     here.after(())
 }
@@ -352,11 +442,9 @@ impl<K: Take + Ord, V: Take> Take for BTreeMap<K, V> {
 }
 
 fn members<T: Take>(here: &Here, value: &Value) -> Taken<Vec<T>> {
-    let mut list = unsafe { flet_set_items(here.0, value) };
+    let list = Owned(unsafe { flet_set_items(here.0, value) });
     here.after(())?;
-    let items = Vec::take(here, &list);
-    unsafe { flet_drop(&mut list) };
-    items
+    Vec::take(here, &list.0)
 }
 
 impl<T: Take + Eq + Hash> Take for HashSet<T> {
@@ -388,7 +476,7 @@ pub fn variant(here: &Here, value: &Value, enumeration: i32) -> Taken<i32> {
 
 pub fn field<T: Take>(here: &Here, value: &Value, index: i32) -> Taken<T> {
     let field = unsafe { flet_field(value, index) };
-    T::take(here, &field)
+    read_item(here, &field)
 }
 
 pub fn unknown(here: &Here) -> Failed {
@@ -490,6 +578,7 @@ impl Give for &String {
 }
 
 impl Take for std::path::PathBuf {
+    const MAY_CALL: bool = false;
     fn take(here: &Here, value: &Value) -> Taken<Self> {
         String::take(here, value).map(std::path::PathBuf::from)
     }
@@ -561,27 +650,27 @@ impl<'a, T> Give for &'a Box<T> where &'a T: Give {
 }
 
 pub fn list<T: Give>(here: &Here, items: impl Iterator<Item = T>) -> Value {
-    let mut made: Vec<Value> = items.map(|item| item.give(here)).collect();
+    let made = items.map(|item| Owned(item.give(here))).collect();
     let mut value = null();
-    unsafe { flet_give_list(here.0, &mut value, made.as_mut_ptr(), made.len() as i64) };
+    consume(made, |items, count| unsafe { flet_give_list(here.0, &mut value, items, count) });
     value
 }
 
 fn set<T: Give>(here: &Here, items: impl Iterator<Item = T>) -> Value {
-    let mut made: Vec<Value> = items.map(|item| item.give(here)).collect();
+    let made = items.map(|item| Owned(item.give(here))).collect();
     let mut value = null();
-    unsafe { flet_give_set(here.0, &mut value, made.as_mut_ptr(), made.len() as i64) };
+    consume(made, |items, count| unsafe { flet_give_set(here.0, &mut value, items, count) });
     value
 }
 
 fn map<K: Give, V: Give>(here: &Here, entries: impl Iterator<Item = (K, V)>) -> Value {
     let mut made = Vec::new();
     for (key, held) in entries {
-        made.push(key.give(here));
-        made.push(held.give(here));
+        made.push(Owned(key.give(here)));
+        made.push(Owned(held.give(here)));
     }
     let mut value = null();
-    unsafe { flet_give_map(here.0, &mut value, made.as_mut_ptr(), (made.len() / 2) as i64) };
+    consume(made, |pairs, len| unsafe { flet_give_map(here.0, &mut value, pairs, len / 2) });
     value
 }
 
@@ -657,17 +746,15 @@ pub fn give_error(here: &Here, code: &str, message: &str) -> Value {
 
 /// Writes what Rust left in a list it was lent.
 pub fn refill<T: Give>(here: &Here, value: &Value, items: Vec<T>) {
-    let mut made: Vec<Value> = items.into_iter().map(|item| item.give(here)).collect();
-    unsafe { flet_refill_list(here.0, value, made.as_mut_ptr(), made.len() as i64) };
+    let made = items.into_iter().map(|item| Owned(item.give(here))).collect();
+    consume(made, |items, count| unsafe { flet_refill_list(here.0, value, items, count) });
 }
 
 /// A `ref` argument, read; and written back.
 pub fn load<T: Take>(here: &Here, reference: &Value) -> Taken<T> {
-    let mut held = unsafe { flet_load_ref(here.0, reference) };
+    let held = Owned(unsafe { flet_load_ref(here.0, reference) });
     here.after(())?;
-    let taken = T::take(here, &held);
-    unsafe { flet_drop(&mut held) };
-    taken
+    T::take(here, &held.0)
 }
 
 pub fn store<T: Give>(here: &Here, reference: &Value, value: T) {
@@ -735,66 +822,76 @@ fn gone(here: &Here) -> Failed {
 
 // ── Functions of the program ──
 
+/// An opaque number, never a pointer into the program. The name is the
+/// static C string passed by the generated shim to run().
+#[derive(Clone, Copy)]
+pub struct Number {
+    kept: usize,
+    name: &'static std::ffi::CStr,
+}
+
 /// A function of the program, kept until Rust drops what holds it.
-struct Kept {
-    kept: *mut c_void,
-    home: usize,
-}
-
-thread_local! { static HOME: u8 = const { 0 }; }
-
-/// What tells the threads that run from one another.
-fn home() -> usize {
-    HOME.with(|here| std::ptr::from_ref(here) as usize)
-}
-
-/// The functions that a thread which is not theirs dropped, each with its own: they go at the next call of that one.
-static LEFT: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
-static HAS_LEFT: AtomicBool = AtomicBool::new(false);
-
-fn forget_left() {
-    if !HAS_LEFT.load(Ordering::Relaxed) {
-        return;
-    }
-    let own: Vec<usize> = LEFT.lock().map_or_else(|_| Vec::new(), |mut left| {
-        let own = left.iter().filter(|each| each.0 == home()).map(|each| each.1).collect();
-        left.retain(|each| each.0 != home());
-        HAS_LEFT.store(!left.is_empty(), Ordering::Relaxed);
-        own
-    });
-    for kept in own {
-        unsafe { flet_forget(kept as *mut c_void) };
-    }
-}
+struct Kept(Number);
 
 impl Drop for Kept {
     fn drop(&mut self) {
-        if self.home == home() {
-            unsafe { flet_forget(self.kept) };
-        } else if let Ok(mut left) = LEFT.lock() {
-            left.push((self.home, self.kept as usize));
-            HAS_LEFT.store(true, Ordering::Relaxed);
-        }
+        unsafe { flet_forget(self.0.kept as *mut c_void) };
     }
 }
 
 #[derive(Clone)]
-pub struct Callback {
-    held: Arc<Kept>,
-    name: *const c_char,
+pub struct Callback(Arc<Kept>);
+
+impl Callback {
+    pub fn call<R: Take, A: AsMut<[Value]>>(&self, given: impl FnOnce(&Here) -> A) -> R {
+        self.0.0.call(given)
+    }
 }
 
-// The runtime stops the program when another thread calls: nothing is shared.
-unsafe impl Send for Callback {}
-unsafe impl Sync for Callback {}
-
-pub fn keep(here: &Here, value: &Value) -> Taken<Callback> {
-    let kept = unsafe { flet_hold_callback(here.0, value) };
+fn number(here: &Here, kept: *mut c_void) -> Taken<Number> {
     here.after(())?;
     if kept.is_null() {
         return Err(here.fail("FLET2005", "null was given where Rust takes a function."));
     }
-    Ok(Callback { held: Arc::new(Kept { kept, home: home() }), name: unsafe { (*here.0).name } })
+    Ok(Number { kept: kept as usize, name: unsafe { std::ffi::CStr::from_ptr((*here.0).name) } })
+}
+
+pub fn keep(here: &Here, value: &Value) -> Taken<Callback> {
+    let kept = unsafe { flet_hold_callback(here.0, value) };
+    Ok(Callback(Arc::new(Kept(number(here, kept)?))))
+}
+
+// FletRegistration in fletllvm-foreign.h. Only the C registry knows if a
+// failed conversion has a fresh entry to undo or reused an existing one.
+#[repr(C)]
+struct Registration {
+    number: *mut c_void,
+    slot: *mut *mut c_void,
+    previous_owner: usize,
+    index: i32,
+    fresh: bool,
+}
+
+pub struct Prepared(Number, Registration);
+
+impl Drop for Prepared {
+    fn drop(&mut self) {
+        unsafe { flet_cancel_registration(&mut self.1) }
+    }
+}
+
+impl Prepared {
+    pub fn commit(self) -> Number {
+        std::mem::ManuallyDrop::new(self).0
+    }
+}
+
+/// A Copy + 'static closure has no last-drop notification. Keep its
+/// callable in the runtime until shutdown, with no Rust heap allocation.
+pub fn prepare(here: &Here, value: &Value) -> Taken<Prepared> {
+    let mut reg = std::mem::MaybeUninit::uninit();
+    let kept = unsafe { flet_copy_callback(here.0, value, reg.as_mut_ptr()) };
+    Ok(Prepared(number(here, kept)?, unsafe { reg.assume_init() }))
 }
 
 // A conversion can unwind through the shim. In particular, never leave a
@@ -817,18 +914,18 @@ impl Drop for Entered {
     }
 }
 
-impl Callback {
+impl Number {
     /// Calls the program's function with what `given` makes, and reads what it returns. When it fails, the Rust code that
     /// called is left at once, and the program's failure goes on.
     ///
     /// Rust runs its cleanups, the `drop` of a guard for one, while it leaves a call that failed. A function of the program that one of
     /// them calls runs too, the first failure put aside; when it fails in its turn, it is answered with a blank, since Rust ends the
     /// process on a second panic, and its failure is the one that goes on, as that of a `finally` is.
-    pub fn call<R: Take>(&self, given: impl FnOnce(&Here) -> Vec<Value>) -> R {
-        let mut state = Call { module: std::ptr::null_mut(), status: std::ptr::null_mut(), name: self.name, lent: std::ptr::null_mut(), outer: std::ptr::null_mut(), uses: [std::ptr::null_mut(); 4], used: 0, stays: 0 };
+    pub fn call<R: Take, A: AsMut<[Value]>>(&self, given: impl FnOnce(&Here) -> A) -> R {
+        let mut state = Call { module: std::ptr::null_mut(), status: std::ptr::null_mut(), name: self.name.as_ptr(), lent: std::ptr::null_mut(), outer: std::ptr::null_mut(), uses: [std::ptr::null_mut(); 4], used: 0, stays: 0 };
         show();
-        let kept = self.held.kept;
-        let here = Here(unsafe { flet_enter(kept, &mut state, self.name) });
+        let kept = self.kept as *mut c_void;
+        let here = Here(unsafe { flet_enter(kept, &mut state, self.name.as_ptr()) });
         let mut entered = Entered { call: here.0, back: null(), before: null(), had_failed: false };
         if state.module.is_null() {
             drop(entered);
@@ -836,6 +933,7 @@ impl Callback {
         }
         entered.had_failed = unsafe { flet_take_error(here.0, &mut entered.before) };
         let mut values = given(&here);
+        let values = values.as_mut();
         unsafe { flet_call_back(here.0, kept, values.as_mut_ptr(), values.len() as i32, &mut entered.back) };
         let answer = here.after(()).and_then(|()| R::take(&here, &entered.back));
         // Without a call outside, an object is being let go: the runtime says what failed, and there is nothing to leave.
@@ -852,7 +950,7 @@ impl Callback {
         if !std::thread::panicking() {
             resume_unwind(Box::new(Stopped));
         }
-        let name = unsafe { std::ffi::CStr::from_ptr(self.name) }.to_string_lossy();
+        let name = self.name.to_string_lossy();
         eprintln!("FLET3108: '{name}' called a function of the program while it was left because of a failure, and that function failed too: Rust needs what it gives.");
         std::process::abort();
     }

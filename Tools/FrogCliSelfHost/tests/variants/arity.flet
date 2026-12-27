@@ -1,0 +1,62 @@
+/// Workers that build the variants of the same enums at the same time: each kind of construction the runtime has.
+include std.fory as fory;
+
+/// In a cell the code fills (fletllvm_new_variant). No thread builds one before the workers are let go.
+enum Step { Idle, Moved(Int), Named(String, Int), Failed(Error?), Loose(Any) }
+/// More parts than the code fills itself: the runtime makes the cell (fletllvm_make_enum).
+enum Wide { None, Row(Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int) }
+/// Read from bytes only (fletllvm_fory_new_enum).
+enum Sent { Nothing, Pair(Int, String) }
+record Point { x: Int, y: Int }
+export fun point(n: Int): Int { return Point(x: n, y: 1).x; }
+
+fun step(n: Int): Int {
+    var total = 0;
+    for (s in [Step.Idle, Step.Moved(n), Step.Named("a${n}", n), Step.Failed(null), Step.Loose([n, n])]) {
+        total += match (s) {
+            Step.Idle => 1, Step.Moved(by) => by, Step.Named(text, by) => text.length + by,
+            Step.Failed(why) => if (why == null) 10 else 0, Step.Loose(any) => (any as List<Int>).length
+        };
+    }
+    return total;
+}
+fun wide(n: Int): Int {
+    Wide w = Wide.Row(n, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, n);
+    return match (w) {
+        Wide.None => -1,
+        Wide.Row(a, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, z) => a + z
+    };
+}
+fun result(n: Int): Result<Int, Error> { return if (n % 2 == 0) Ok(n) else Err(Error("ODD", "${n}")); }
+fun results(n: Int): Int {
+    return match (result(n)) { Ok(v) => v, Err(e) => e.message.length } +
+        match (result(n + 1)) { Ok(v) => v, Err(e) => e.message.length };
+}
+fun sent(bytes: PersistentList<UInt8>): Int {
+    return match (fory.decode<Sent>(bytes.toList())) {
+        Ok(value) => match (value) { Sent.Nothing => 0, Sent.Pair(a, b) => a + b.length }, Err(error) => -1000
+    };
+}
+
+/// Waits at `gate`, then builds: nothing orders the first constructions of two workers.
+fun build(gate: WorkerChannel<Int>, which: Int, bytes: PersistentList<UInt8>): Int {
+    var n = gate.receiveBlocking();
+    return if (which == 0) step(n) else if (which == 1) wide(n) else if (which == 2) results(n) else sent(bytes);
+}
+/// What `count` workers make of kind `which`, in all. `bytes`: a Sent.Pair(5, "abc").
+fun together(which: Int, count: Int, bytes: PersistentList<UInt8>): Int {
+    var gate = WorkerChannel<Int>(capacity: 64);
+    List<Worker<Int>> workers = [];
+    for (k in 0..count) { workers.add(Worker.spawn(build, gate, which, bytes)); }
+    for (k in 0..count) { gate.sendBlocking(6); }
+    var total = 0;
+    for (worker in workers) { total += worker.joinBlocking(); }
+    return total;
+}
+export fun race(which: Int, count: Int): Int {
+    var bytes = PersistentList<UInt8>();
+    List<UInt8> pair = [1, 255, 35, 0, 0, 6, 3, 72, 141, 152, 1, 255, 22, 2, 0, 7, 10, 21, 14, 97, 98, 99];
+    for (b in pair) { bytes = bytes.add(b); }
+    return together(which, count, bytes);
+}

@@ -307,8 +307,20 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     Bool flat = graphs && graphMode == "auto" && tc.knownReserveLayout &&
         (sources as String).contains("#include \"fletllvm-list-storage.h\"") &&
         fileExists(combine(tc.llvmRtDir, "fletllvm-list-storage.h")) && writer.provesPlainLists();
+    // Foreign calls and closures select a runtime profile. Each slice must
+    // still prove its actual contents before it can return a single block.
+    Bool captures = !flat && !needs.page && graphMode == "auto" && tc.knownReserveLayout &&
+        mod.shims.length > 0 && mod.ops.contains(60) && sources != null &&
+        (sources as String).contains("#include \"fletllvm-captures.h\"") &&
+        fileExists(combine(tc.llvmRtDir, "fletllvm-captures.h"));
+    // Capture batches already check the queue. Other auto profiles can
+    // skip the empty request, including in each worker's private domain.
+    Bool nonempty = !captures && graphMode == "auto" && tc.knownReserveLayout && sources != null &&
+        (sources as String).contains("#if defined(FLETLLVM_NONEMPTY)");
     String profile = if (compact) "z" else if (devMode) "dev" else "rel";
     if (flat) { profile = profile + "-flat"; }
+    if (captures) { profile = profile + "-captures"; }
+    if (nonempty) { profile = profile + "-nonempty"; }
     String libRtObj = combine(tc.cacheDir, "fletllvm-lib${if (workers) "-workers" else ""}${if (needs.page) "-page" else ""}${if (tc.mimalloc == "") "" else "-mimalloc"}-${profile}.o");
     String modObj = combine(workDir, "${name}.o");
     String bridgeObj = combine(workDir, "${name}_lib.o");
@@ -317,6 +329,8 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     IrObjectCache cache = IrObjectCache(tc);
     String libRtCmd = "${shellWord(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden -DFROGLET_STANDALONE=1${if (workers) " -DFROGLET_RT_WORKERS=1" else ""}${if (needs.page) " -DFLETLLVM_PAGE=1" else ""}${tc.mimallocFlags()} -I${shellWord(tc.nativeRtDir)} -I${shellWord(tc.llvmRtDir)} -c ${shellWord(combine(tc.llvmRtDir, "fletllvm-lib.c"))}";
     if (flat) { libRtCmd = libRtCmd + " -DFLETLLVM_FLAT_LISTS=1"; }
+    if (captures) { libRtCmd = libRtCmd + " -DFLETLLVM_CAPTURES=1"; }
+    if (nonempty) { libRtCmd = libRtCmd + " -DFLETLLVM_NONEMPTY=1"; }
     if (!cache.scheduleRuntime(libRtObj, libRtCmd, sources, cmds)) {
         return false;
     }
@@ -392,10 +406,12 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     // build/src: what builds the library elsewhere, beside the module's IR and the wrappers. Every header of the runtime
     // goes, whichever its two C files include, but a page's to a library without one.
     for (runtimeFile in ["fletllvm-lib.c", "fletllvm-full-rt.c"]) {
-        if (flat && runtimeFile == "fletllvm-lib.c") {
+        if ((flat || captures || nonempty) && runtimeFile == "fletllvm-lib.c") {
             FileText? adapter = readAllText(combine(tc.llvmRtDir, runtimeFile));
-            if (adapter == null || !writeAllText(combine(srcDir, runtimeFile),
-                    "#define FLETLLVM_FLAT_LISTS 1\n" + (adapter as FileText).text)) {
+            String settings = if (flat) "#define FLETLLVM_FLAT_LISTS 1\n" else "";
+            if (captures) { settings += "#define FLETLLVM_CAPTURES 1\n"; }
+            if (nonempty) { settings += "#define FLETLLVM_NONEMPTY 1\n"; }
+            if (adapter == null || !writeAllText(combine(srcDir, runtimeFile), settings + (adapter as FileText).text)) {
                 cli.eprint("error: cannot write the library runtime in ${srcDir}");
                 return false;
             }

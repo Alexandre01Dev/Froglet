@@ -111,6 +111,9 @@ bool flet_next_entry(FletCall *call, const FletValue *map, int64_t *at, FletValu
  * holds each value it reads (flet_hold_value), and fails with flet_fail_changed when there are no longer as many: that code may have
  * called the program, which may have changed what was given. */
 int64_t flet_size(const FletValue *value);
+/* A callback can also replace items without changing the size. Read both
+ * fields in one call while the shim owns the domain. */
+int64_t flet_collection_state(const FletValue *value, int32_t *version);
 void flet_fail_changed(FletCall *call, const FletValue *value);
 /* What a list or a set was on the other side, which its type in the program does not say: a shim gives it back as that. */
 typedef enum FletOrigin { FLET_FROM_LIST, FLET_FROM_TUPLE, FLET_FROM_BYTES, FLET_FROM_FROZEN } FletOrigin;
@@ -242,11 +245,15 @@ typedef struct FletRegistration {
     bool fresh;
 } FletRegistration;
 FletCallback *flet_register_callback(FletCall *call, const FletValue *function, FletCallback **slots, FletRegistration *reg);
+/* Rust can copy a 'static closure without ever reporting its last use. */
+FletCallback *flet_copy_callback(FletCall *call, const FletValue *function, FletRegistration *reg);
 void flet_cancel_registration(FletRegistration *reg);
-/* Kept until flet_forget, by the same thread, for a language that says when it no longer needs one: each call gives a number of
- * its own. */
+/* Kept until flet_forget, for a language that says when it no longer needs
+ * one. A foreign finalizer can revoke a number on any thread; only the
+ * owner runs the destructors, on its next entry or at shutdown. */
 FletCallback *flet_hold_callback(FletCall *call, const FletValue *function);
 void flet_forget(FletCallback *kept);
+void flet_release_forgotten(void);
 /* For a C function that keeps a function and has no `void *` to hand back: C is given another function of the shim for each, whose
  * number is its slot. The slot of `kept`, taken once; none left fails (FLET2005). */
 #define FLET_SLOTS 64
