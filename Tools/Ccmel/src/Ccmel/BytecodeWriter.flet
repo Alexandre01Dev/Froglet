@@ -2,6 +2,7 @@
 // tables of FletBytecodeFile.cs (Froglet/Bytecode/Serialization). Byte for byte what the C# writer writes with its
 // default options (sources kept, paths as they are, debug information included): the bootstrap test compares the two.
 import Ccmel.ByteSink.{ByteSink};
+import std.memory as memory;
 import Runtime.FletValue.{FletValue, FletValueKind};
 import Hosting.FletHost.{FletHost, NativeFunctionDescriptor};
 import Text.TextSpan.{TextSpan};
@@ -204,6 +205,7 @@ export class BytecodeWriter {
         }
 
         ByteSink file = ByteSink();
+        print("heap sections ${memory.bytes()}");
         // "FLBC"
         file.byte(70);
         file.byte(76);
@@ -217,11 +219,13 @@ export class BytecodeWriter {
         file.uint(stringSize);
         Int start = file.bytes.length;
         this.writeStrings(file);
+        print("heap strings ${memory.bytes()} ${file.bytes.length}");
         if (file.bytes.length - start != stringSize) { throw Error("CCMEL03", "Unexpected UTF-8 string table length."); }
         file.byte(sectionSources());
         file.uint(sourceSize);
         start = file.bytes.length;
         this.writeSources(file);
+        print("heap sources ${memory.bytes()} ${file.bytes.length}");
         if (file.bytes.length - start != sourceSize) { throw Error("CCMEL03", "Unexpected UTF-8 source length."); }
         file.takeSection(sectionNatives(), nativeSection);
         file.takeSection(sectionConstants(), constants);
@@ -238,6 +242,7 @@ export class BytecodeWriter {
             file.takeSection(sectionCode(), code);
         }
         file.takeSection(sectionGlobals(), globals);
+        print("heap code ${memory.bytes()} ${file.bytes.length}");
         file.takeSection(sectionFunctions(), functions);
         file.takeSection(sectionClasses(), classes);
         file.takeSection(sectionEnums(), enums);

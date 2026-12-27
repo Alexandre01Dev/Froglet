@@ -2,6 +2,7 @@
 // bytecode parity tests in Tests/Froglet.Tests/SelfHost compile `runCompileList(...)` and `hostSurfaceSummary(...)`
 // against this module). Not a port of a C# file.
 import Extensions.FletBundledLowering.{FletBundledLowering};
+import std.memory as memory;
 import Extensions.LibrarySlotsPass.{LibrarySlotsPass};
 import Extensions.FletSyntaxPolicy.{FletSyntaxPolicy};
 import Extensions.FletValidationPolicy.{FletValidationPolicy};
@@ -464,6 +465,7 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
     }
     SourceModuleGraphResult graph = SourceModuleGraphBuilder.build(entryTree, host, settings, pipeline, selection, validationEntry, modules.isEntryWritten);
     phaseTimes.add("modules read, lowered and parsed (the module graph): ${now() - phaseStart}");
+    print("heap parsed ${memory.bytes()}");
     phaseStart = now();
     if (!graph.isSuccess()) {
         // A failed graph still says what the profiles find in the entry (FletCompilation.CompilePlatform).
@@ -537,7 +539,9 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
         return CompiledSource(null, pipeline.withAllows(insertedInOrder(diagnostics, screen)));
     }
     phaseTimes.add("checks of styles, pages and screens: ${now() - phaseStart}");
+    print("heap checked ${memory.bytes()}");
     CompiledSource compiled = CompiledSource(result.module, pipeline.withAllows(diagnostics));
+    compiler.releaseBindings();
     compiled.leftOut = leftOut;
     return compiled;
 }

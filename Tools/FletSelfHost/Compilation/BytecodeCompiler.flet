@@ -3,6 +3,7 @@
 // `// ==== Froglet/<path> ====`; the types C# nests in BytecodeCompiler follow the class.
 // Written one part per C# file and assembled once; this file is now the one to edit (COMPARISON.md, Porting rule).
 import Compilation.FletReflectionSynthesis.{typeInfoEntry};
+import std.memory as memory;
 import Bytecode.BytecodeModule.{BytecodeModule};
 import Bytecode.FletClass.{FletClass, FletConstructor, FletFieldDefaultKind, FletField, FletMethod, FletStaticField};
 import Bytecode.FletDebugInfo.{FletDebugInfo, FletLocalVariableInfo, FletSequencePoint, FletValuePointKind, FletValuePoint};
@@ -839,6 +840,49 @@ export class BytecodeCompiler {
         return this.modules[sourceModule.sourceIndex] as ModuleState;
     }
 
+    /// Break compiler-private cycles after the driver has consumed the result.
+    /// Keep the source graph and all tables exported to the bytecode module intact.
+    fun releaseBindings() {
+        this.recordsBySignatureName.clear();
+        for (key in this.modules) {
+            ModuleState state = this.modules[key];
+            state.functions.clear();
+            state.localFunctions.clear();
+            state.classes.clear();
+            state.localClasses.clear();
+            state.enums.clear();
+            state.localEnums.clear();
+            state.records.named.clear();
+            state.localRecords.clear();
+            state.newtypes.clear();
+            state.localNewtypes.clear();
+            state.eventContracts.clear();
+            state.localEventContracts.clear();
+            state.globalScope.clear();
+        }
+        for (owner in this.classBuilders) {
+            owner.declaredFields.clear();
+            owner.declaredStaticFields.clear();
+            owner.fields.clear();
+            owner.staticFields.clear();
+            owner.declaredMethods.clear();
+            owner.declaredStaticMethods.clear();
+            owner.declaredMethodGroups.clear();
+            owner.declaredStaticMethodGroups.clear();
+            owner.methods.clear();
+            owner.staticMethods.clear();
+            owner.methodNames = null;
+            owner.staticMethodNames = null;
+            owner.unnamedConstructors.clear();
+            owner.namedConstructors.clear();
+        }
+        for (function in this.functionBuilders) {
+            function.overloads = null;
+            function.enclosingScopes = null;
+            function.capturedSymbols.clear();
+        }
+    }
+
     fun report(code: String, message: String, span: TextSpan) {
         // An error that follows from one the module graph reported (an id the page does not have): kept quiet.
         for (quiet in this.currentModule.source.quietSpans) {
@@ -1148,6 +1192,7 @@ export class BytecodeCompiler {
         this.validateInheritedValueMethods();
         this.validateOverloadSets();
         this.phaseTimes.add("imports linked, hierarchies resolved: ${now() - stepStart}");
+        print("heap linked ${memory.bytes()}");
         stepStart = now();
 
         this.setCurrentModule(this.moduleStateOf(this.sourceGraph.entry));
@@ -1257,6 +1302,7 @@ export class BytecodeCompiler {
             }
         }
         this.phaseTimes.add("function bodies checked and emitted (${this.functionBuilders.length}): ${now() - stepStart}");
+        print("heap bodies ${memory.bytes()}");
         stepStart = now();
 
         this.checkPendingLambdaSignatures();
@@ -1304,6 +1350,7 @@ export class BytecodeCompiler {
         this.numberForeignUnits(module);
         this.analyzeWorkerStatics(module);
         this.phaseTimes.add("module assembled (functions, classes, debug information): ${now() - stepStart}");
+        print("heap module ${memory.bytes()}");
         this.phaseTimes.add("  functions and types ${typesSeconds}, debug information ${debugSeconds}, module and worker statics ${now() - partStart}");
         // The ten files whose bodies took longest.
         List<String> files = [];

@@ -1,5 +1,6 @@
 // Pure Froglet `frog` CLI command implementations.
 import Host.Files.{readAllText, readAllBytes, writeAllText, writeAllBytes, createFolder, listDir, environmentVariable, FileText};
+import std.memory as memory;
 import Host.FileSystem.{fileExists, isDirectory, getFullPath, getDirectoryName, getFileName, getFileNameWithoutExtension, getExtension, combine, currentDirectory};
 import Host.Numbers.{tryParseInt};
 import Text.SourceText.{SourceText};
@@ -1177,7 +1178,9 @@ fun cmdBuild(args: CliArguments): Int {
     }
     List<UInt8> bcBytes = [];
     if (keepBytecode) {
+        print("heap ready ${memory.bytes()} ${mod.instructions.length} ${mod.sources.length} ${mod.functions.length}");
         bcBytes = writeBytecode(mod, res.host);
+        print("heap encoded ${memory.bytes()} ${bcBytes.length}");
     }
     if (args.hasFlag("verbose")) {
         print(if (keepBytecode) "  compiled in ${compiled - started}, bytecode written in ${now() - compiled}" else "  compiled in ${compiled - started}");
@@ -1197,6 +1200,7 @@ fun cmdBuild(args: CliArguments): Int {
         // The screens' style sheets and templates, for whoever puts the program in a page. (Not kept: a build reused gives
         // one file.)
         String? parts = partsOfModule(mod);
+        print("heap saved ${memory.bytes()}");
         if (parts != null) {
             const beside = getFileNameWithoutExtension(fullOut) + ".templates.html";
             const written = if (parent == null) beside else combine(parent as String, beside);
