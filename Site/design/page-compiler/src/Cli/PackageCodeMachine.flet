@@ -1,0 +1,6 @@
+// The machine that runs the code of a package while compiling is not in the page: a syntax that needs it is refused (FLET1750).
+import Extensions.PackageCode.{PackageCodeCall, PackageCodeRunner};
+
+export class MachineOfPackageCode extends PackageCodeRunner {
+    fun acceptsKernel(call: PackageCodeCall): Bool { return false; }
+}

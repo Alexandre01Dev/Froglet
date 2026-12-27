@@ -86,6 +86,30 @@ export fun environmentVariable(name: String): String? {
     return null;
 }
 
+/// No editor holds a text beside these: the page gives the text it shows with addFile.
+export fun openTextOf(path: String): FileText? {
+    return null;
+}
+
+/// project.pad may read a file only in the folder that FROG_PAD_ROOT names, and a page has no such variable.
+export fun readManifestInput(path: String): String? {
+    return null;
+}
+
+/// The name of the file `path` as it was given, whatever capitals it is asked with; "" when its folder has none.
+export fun fileSpelling(path: String): String {
+    var at = path.length;
+    while (at > 0 && path.substring(at - 1, 1) != "/") { at -= 1; }
+    String name = path.substring(at);
+    List<String> names = listDir(path.substring(0, at)) ?? List<String>();
+    if (names.contains(name)) { return name; }
+    String wanted = name.toLower();
+    for (entry in names) {
+        if (entry.toLower() == wanted) { return entry; }
+    }
+    return "";
+}
+
 export fun readTextAlone(path: String): String? {
     FileText? file = files.get(path);
     return if (file == null) null else (file as FileText).text;

@@ -1,0 +1,7 @@
+// A page has no folder of installed languages: a file is of a language only when the project it was given with says so.
+import Hosting.FletHost.{LanguageFinder};
+import Workbench.Catalog.{WorkbenchLanguageEntry};
+
+export class InstalledLanguages extends LanguageFinder {
+    fun languagesSeenFrom(projectRoot: String?): List<WorkbenchLanguageEntry> { return List<WorkbenchLanguageEntry>(); }
+}

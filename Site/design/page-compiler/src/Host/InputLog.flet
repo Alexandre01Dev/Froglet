@@ -10,6 +10,7 @@ export class Observation {
     var version: Int;
     var kind: String = "workspace";
     var path: String = "";
+    var value: String = "";
     init(version: Int) { this.version = version; }
 }
 
@@ -20,4 +21,13 @@ export fun current(observation: Observation): Bool {
 export fun observeInto(list: List<Observation>, reading: fun(): Void): Void {
     list.add(Observation(revision));
     reading();
+}
+
+/// Nothing to note one by one: what is kept is made again as soon as any file of the workspace changes.
+export fun noteInput(kind: String, path: String, value: String): Void {
+}
+
+/// What is saved of a file beside the text an editor shows: nothing here, so "A" (absent), as the frog of a machine says it.
+export fun observedText(path: String): String {
+    return "A";
 }

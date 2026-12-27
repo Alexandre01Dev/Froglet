@@ -30,7 +30,8 @@ perl -0pi -e 's/(    newAt\.add\(count\);\n)(    List<Int> newFunction)/$1    la
 #    A page has no std.cli: the one line PageWriter says on standard error, of a file this folder does not write, is a print.
 perl -0pi -e 's/\ninclude std\.cli as cli;// or die "PageWriter.flet: no std.cli\n"; s/\bcli\.eprint\(/print(/ or die "PageWriter.flet: no cli.eprint\n"; /\bcli\./ and die "PageWriter.flet: more of std.cli\n"' "$out/Cli/PageWriter.flet"
 #    What an editor asks about a place of the text (src/main.flet, pageAsk): the modules of `frog lsp` that answer it.
-for f in LspEditing LspSymbols LspNavigation LspDocuments LspJson LspModules LspOverloads LspTypes LspNames Json; do cp "$raw/Tools/FrogCliSelfHost/src/Cli/$f.flet" "$out/Cli/"; done
+for f in LspEditing LspSymbols LspNavigation LspDocuments LspJson LspModules LspOverloads LspTypes LspNames LspReplacements \
+    LspLanguageFiles LspLowered DocTags Json; do cp "$raw/Tools/FrogCliSelfHost/src/Cli/$f.flet" "$out/Cli/"; done
 # Only the editor helpers used by the page. Native tool discovery and external processes are unavailable here.
 cli="$raw/Tools/FrogCliSelfHost/src/Cli"
 sed -n '/^export fun plural(/,/^}/p' "$cli/Install.flet" > "$out/Cli/Install.flet"
