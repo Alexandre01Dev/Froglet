@@ -1,6 +1,6 @@
 import canon.math.{gcd};
 
-// Kero packs flies and berries: how many boxes, all the same?
+// Lily packs flies and berries: how many boxes, all the same?
 Int flies = 12;
 Int berries = 18;
 Int boxes = gcd(flies, berries);

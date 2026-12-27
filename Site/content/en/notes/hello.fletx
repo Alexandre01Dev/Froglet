@@ -63,7 +63,7 @@ export fun App(): Node {
         </p>
 
         <p>
-            More: <Xref page="book/01-hello">Hello, world!</Xref> in the Book; <Xref page="reference/lexical/source-files">Source files</Xref> and <Xref page="reference/lexical/comments">Comments</Xref> in the Reference.
+            More: <Xref page="book/01-hello">Hello, world!</Xref> in Learn; <Xref page="reference/lexical/source-files">Source files</Xref> and <Xref page="reference/lexical/comments">Comments</Xref> in the Reference.
         </p>
     </Page>;
 }

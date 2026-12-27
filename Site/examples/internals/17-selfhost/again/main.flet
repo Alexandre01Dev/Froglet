@@ -3,7 +3,7 @@ fun build(text: String): String {
     return text.replace("hop", "jump 10");
 }
 
-const first = build("Kero hop, Lily hop");
+const first = build("Lily hop, Mint hop");
 const second = build(first);
 print(first);
 print(if (first == second) "same" else "different");

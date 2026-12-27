@@ -12,10 +12,10 @@ export fun App(): Node {
         </p>
         <Example id="canon/ws/both-ends"/>
         <p>
-            Lily envoie deux messages de suite, et personne n’avait demandé le second. L’autre onglet ouvre les deux bouts dans
+            Mint envoie deux messages de suite, et personne n’avait demandé le second. L’autre onglet ouvre les deux bouts dans
             un seul programme, comme dans un test. Un vrai client ouvre le sien :
         </p>
-        <Code text={"import canon.ws.{Message, WebSocket, WsError, describeError};\n\nfun chat(url: String): Result<String, WsError> {\n    using var line = WebSocket.connect(url)? {\n        line.send(\"hello from Kero\")?;\n        Message answer = line.receive()?;\n        line.close()?;\n        return Ok(answer.text());\n    }\n}\n\nmatch (chat(\"ws://127.0.0.1:4001/pond\")) {\n    Ok(answer) => print(answer),\n    Err(error) => print(describeError(error))\n}"}/>
+        <Code text={"import canon.ws.{Message, WebSocket, WsError, describeError};\n\nfun chat(url: String): Result<String, WsError> {\n    using var line = WebSocket.connect(url)? {\n        line.send(\"hello from Lily\")?;\n        Message answer = line.receive()?;\n        line.close()?;\n        return Ok(answer.text());\n    }\n}\n\nmatch (chat(\"ws://127.0.0.1:4001/pond\")) {\n    Ok(answer) => print(answer),\n    Err(error) => print(describeError(error))\n}"}/>
         <p>
             Ces programmes ne tournent pas
             encore : <Xref page="canon/index#what-does-not-run-yet">frog n’apporte pas la bibliothèque native</Xref> qui

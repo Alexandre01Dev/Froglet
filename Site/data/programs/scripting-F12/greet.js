@@ -4,4 +4,4 @@ function greet(name) {
     return "Hello " + nmae;
 }
 
-console.log(greet("Kero"));
+console.log(greet("Lily"));

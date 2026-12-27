@@ -7,7 +7,7 @@ fun find(names: List<String>, start: String): Optional<String> {
     return Optional<String>()
 }
 
-var names = ["Kat", "Mo", "Lily"]
+var names = ["Kat", "Mo", "Mint"]
 var found = find(names, "L")
 print(found.hasValue, found.value)
 var none = find(names, "Z")

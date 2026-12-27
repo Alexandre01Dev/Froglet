@@ -1,6 +1,6 @@
 {
   "id": "std/cli/hello",
   "run": false,
-  "reason": "it waits for what you type; the output shown is a run where Lily was typed",
-  "stdin": "Lily\n"
+  "reason": "it waits for what you type; the output shown is a run where Mint was typed",
+  "stdin": "Mint\n"
 }

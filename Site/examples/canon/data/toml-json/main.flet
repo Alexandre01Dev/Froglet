@@ -2,7 +2,7 @@ include canon.data.toml as toml;
 include canon.data.json as json;
 import canon.data.{Value, describeError};
 
-String text = "name = \"Lily pond\"\n\n[water]\ndepth = 3\nfish = [\"Nila\", \"Koi\"]\n";
+String text = "name = \"Mint pond\"\n\n[water]\ndepth = 3\nfish = [\"Nila\", \"Koi\"]\n";
 
 match (toml.parse(text)) {
     Ok(pond) => {

@@ -5,12 +5,12 @@ import site.{Page, Example, Code, Xref};
 export fun App(): Node {
     return <Page>
         <p>
-            You write four lines, and Kero jumps 40 cm. In between, frog reads your text, checks it, cuts it into small steps
+            You write four lines, and Lily jumps 40 cm. In between, frog reads your text, checks it, cuts it into small steps
             and gives them to the machine. These pages follow the same four lines from one end to the other.
         </p>
         <Example id="internals/index/jump"/>
         <p>
-            Change <code>40</code> to <code>"far"</code>. Kero no longer jumps: frog stops at the check, before the program
+            Change <code>40</code> to <code>"far"</code>. Lily no longer jumps: frog stops at the check, before the program
             starts.
         </p>
 
@@ -28,7 +28,7 @@ export fun App(): Node {
                 </tr>
                 <tr>
                     <td><Xref page="internals/04-checking">Checking</Xref></td>
-                    <td>a type for every expression: <code>jump("Kero", 40)</code> is a <code>String</code></td>
+                    <td>a type for every expression: <code>jump("Lily", 40)</code> is a <code>String</code></td>
                 </tr>
                 <tr>
                     <td><Xref page="internals/05-lowering">Lowering</Xref></td>

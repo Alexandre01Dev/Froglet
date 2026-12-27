@@ -5,7 +5,7 @@ import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref};
 export fun App(): Node {
     return <Page needs={["book/12-lambdas"]}>
         <Lead>
-            « Prends les sauts de Kero, garde les longs, compte dix points par centimètre, additionne le tout. » C’est ce que
+            « Prends les sauts de Lily, garde les longs, compte dix points par centimètre, additionne le tout. » C’est ce que
             vous diriez à un ami. Avec une boucle, il faut dire en plus comment parcourir la liste et où garder le total. En
             Froglet, on peut l’écrire presque comme on le dit.
         </Lead>

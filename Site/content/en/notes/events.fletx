@@ -65,7 +65,7 @@ export fun App(): Node {
         </p>
 
         <p>
-            More: <Xref page="book/12-lambdas">Events</Xref> in the Book; <Xref page="reference/items/events">Events</Xref> in the Reference.
+            More: <Xref page="book/12-lambdas">Events</Xref> in Learn; <Xref page="reference/items/events">Events</Xref> in the Reference.
         </p>
     </Page>;
 }

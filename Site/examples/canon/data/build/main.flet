@@ -1,10 +1,10 @@
 include canon.data.json as json;
 import canon.data.{Value};
 
-Value kero = Value.object();
-kero.set("name", Value.ofString("Kero")).set("jumps", Value.ofInt(60));
-kero.set("friends", Value.ofStrings(["Lily"]));
+Value lily = Value.object();
+lily.set("name", Value.ofString("Lily")).set("jumps", Value.ofInt(60));
+lily.set("friends", Value.ofStrings(["Mint"]));
 
-kero.get("friends")?.add(Value.ofString("Moss"));
-kero.set("jumps", Value.ofInt(61));
-print(json.stringify(kero));
+lily.get("friends")?.add(Value.ofString("Moss"));
+lily.set("jumps", Value.ofInt(61));
+print(json.stringify(lily));

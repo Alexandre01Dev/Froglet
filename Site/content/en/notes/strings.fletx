@@ -76,7 +76,7 @@ export fun App(): Node {
         </p>
 
         <p>
-            More: <Xref page="book/03-values">Strings</Xref> in the Book; <Xref page="reference/lexical/strings">String literals</Xref> and <Xref page="reference/types/text">Text</Xref> in the Reference; <Xref page="std/utf8">std.utf8</Xref>.
+            More: <Xref page="book/03-values">Strings</Xref> in Learn; <Xref page="reference/lexical/strings">String literals</Xref> and <Xref page="reference/types/text">Text</Xref> in the Reference; <Xref page="std/utf8">std.utf8</Xref>.
         </p>
     </Page>;
 }

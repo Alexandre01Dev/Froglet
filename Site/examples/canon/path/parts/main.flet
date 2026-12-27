@@ -1,6 +1,6 @@
 import canon.path.{fileName, stem, extension, parent, withExtension};
 
-const photo = "pond/photos/kero.png";
+const photo = "pond/photos/lily.png";
 print(fileName(photo));
 print(stem(photo), extension(photo));
 print(parent(photo) ?? "no folder");

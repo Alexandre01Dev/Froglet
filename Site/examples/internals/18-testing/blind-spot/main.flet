@@ -1,4 +1,4 @@
-// Kero can cross when the gap is 40 cm or less.
+// Lily can cross when the gap is 40 cm or less.
 fun canCross(gap: Int): Bool {
     return gap <= 40;
 }

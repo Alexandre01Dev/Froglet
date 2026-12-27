@@ -74,7 +74,7 @@ export fun App(): Node {
         <table>
             <thead><tr><th>In badge.html</th><th>In the tag</th></tr></thead>
             <tbody>
-                <tr><td><code>{"<slot name=\"name\">Somebody</slot>"}</code></td><td><code>{"name=\"Kero\""}</code>, or Somebody if you leave it out</td></tr>
+                <tr><td><code>{"<slot name=\"name\">Somebody</slot>"}</code></td><td><code>{"name=\"Lily\""}</code>, or Somebody if you leave it out</td></tr>
                 <tr><td><code>{"data-tone=\"plain\""}</code> on the outer element</td><td><code>{"tone=\"green\""}</code>, or plain</td></tr>
                 <tr><td><code>{"<slot></slot>"}</code>, without a name</td><td>what stands between the two tags</td></tr>
             </tbody>
@@ -85,7 +85,7 @@ export fun App(): Node {
         </p>
         <p>
             Add <code>{"<slot name=\"place\">here</slot>"}</code> to the badge, and <code>{"place=\"near the bank\""}</code> to
-            the tag of Kero.
+            the tag of Lily.
         </p>
 
         <h2>Limits</h2>

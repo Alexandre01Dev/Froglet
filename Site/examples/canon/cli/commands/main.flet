@@ -7,7 +7,7 @@ pond.command(welcome);
 pond.command(Cli("list", "Says who is there."));
 pond.requireCommand();
 
-for (typed in [["welcome", "Kero", "Lily"], ["list"], ["sleep"]]) {
+for (typed in [["welcome", "Lily", "Mint"], ["list"], ["sleep"]]) {
     match (pond.parse(typed)) {
         Ok(words) => {
             const names = words.commandArgs().rest("names");

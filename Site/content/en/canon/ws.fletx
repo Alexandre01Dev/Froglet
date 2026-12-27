@@ -10,10 +10,10 @@ export fun App(): Node {
         </p>
         <Example id="canon/ws/both-ends"/>
         <p>
-            Lily sends two messages in a row, and nobody asked for the second. The other tab opens both ends in one program,
+            Mint sends two messages in a row, and nobody asked for the second. The other tab opens both ends in one program,
             as you would in a test. A real client opens its own end:
         </p>
-        <Code text={"import canon.ws.{Message, WebSocket, WsError, describeError};\n\nfun chat(url: String): Result<String, WsError> {\n    using var line = WebSocket.connect(url)? {\n        line.send(\"hello from Kero\")?;\n        Message answer = line.receive()?;\n        line.close()?;\n        return Ok(answer.text());\n    }\n}\n\nmatch (chat(\"ws://127.0.0.1:4001/pond\")) {\n    Ok(answer) => print(answer),\n    Err(error) => print(describeError(error))\n}"}/>
+        <Code text={"import canon.ws.{Message, WebSocket, WsError, describeError};\n\nfun chat(url: String): Result<String, WsError> {\n    using var line = WebSocket.connect(url)? {\n        line.send(\"hello from Lily\")?;\n        Message answer = line.receive()?;\n        line.close()?;\n        return Ok(answer.text());\n    }\n}\n\nmatch (chat(\"ws://127.0.0.1:4001/pond\")) {\n    Ok(answer) => print(answer),\n    Err(error) => print(describeError(error))\n}"}/>
         <p>
             These programs do not run
             yet: <Xref page="canon/index#what-does-not-run-yet">frog does not bring the native library</Xref> that opens

@@ -4,7 +4,7 @@ fun jump(name: String, cm: Int): String {
 }
 
 fun show(): Void {
-    print(await jump("Kero", 40));
+    print(await jump("Lily", 40));
 }
 show();
 print("The pond is calm.");

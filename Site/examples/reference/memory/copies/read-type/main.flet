@@ -8,7 +8,7 @@ class Visitor {
     init(seen: Read<Frog>) { this.seen = seen; }
 }
 
-const lily = Frog("Lily");
-const visitor = Visitor(lily);
-lily.name = "Lily the curious";
+const mint = Frog("Mint");
+const visitor = Visitor(mint);
+mint.name = "Mint the curious";
 print(visitor.seen.name);

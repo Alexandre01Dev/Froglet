@@ -2,5 +2,5 @@ fun jump(name: String, meters: Int) {
     print("${name} jumps ${meters} m");
 }
 
-jump("Kero", 5);
+jump("Lily", 5);
 jump("Moss", 1);

@@ -49,11 +49,11 @@ export fun App(): Node {
 
         <h2>Tout ou rien</h2>
         <p>
-            Kero donne trois mouches à Lily, deux fois. Il en a cinq, et la table refuse un nombre au-dessous de zéro :
+            Lily donne trois mouches à Mint, deux fois. Il en a cinq, et la table refuse un nombre au-dessous de zéro :
         </p>
         <Example id="canon/db/transaction"/>
         <p>
-            La deuxième fois, Lily a déjà reçu ses mouches quand Kero n’en a plus assez. La transaction donne <code>Err</code>,
+            La deuxième fois, Mint a déjà reçu ses mouches quand Lily n’en a plus assez. La transaction donne <code>Err</code>,
             et les deux changements sont annulés. Sans elle, trois mouches sortiraient de nulle part.
         </p>
 

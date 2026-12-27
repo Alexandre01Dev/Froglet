@@ -6,7 +6,7 @@ import site.{Page, Example, Note, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["std/prelude"]}>
         <p>
-            Kero saute 30 cm en avant et 40 cm vers le haut. À quelle distance est-il de son point de
+            Lily saute 30 cm en avant et 40 cm vers le haut. À quelle distance est-il de son point de
             départ ? <code>std.math</code> a les fonctions d’une calculatrice de poche : racines, puissances, sinus,
             arrondis.
         </p>

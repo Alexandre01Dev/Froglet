@@ -4,4 +4,4 @@ fun greet(name: String): String {
     return "Hello " + nmae;
 }
 
-print(greet("Kero"));
+print(greet("Lily"));

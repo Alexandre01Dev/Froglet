@@ -1,7 +1,7 @@
 error FLET1274: Record field 'jump' is immutable; use 'with' to copy-update it.
   --> main.flet:4:6
   |
-4 | lily.jump = 4;
+4 | mint.jump = 4;
   |      ^^^^
 
 error: Compilation failed: 1 error(s)

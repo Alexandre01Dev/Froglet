@@ -2,6 +2,6 @@ include std.json as json;
 
 record Frog { name: String, jump: Int }
 
-const text = "[{\"name\": \"Kero\", \"jump\": 60}]";
+const text = "[{\"name\": \"Lily\", \"jump\": 60}]";
 const frogs = json.decode<List<Frog>>(text);
 print(frogs[0].name, frogs[0].jump);

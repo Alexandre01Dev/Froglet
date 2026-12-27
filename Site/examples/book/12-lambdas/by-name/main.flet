@@ -11,6 +11,6 @@ fun threeTimes(action: fun(): Void) {
     }
 }
 
-const kero = Frog();
-threeTimes(kero.jump);
-print(kero.jumps);
+const lily = Frog();
+threeTimes(lily.jump);
+print(lily.jumps);

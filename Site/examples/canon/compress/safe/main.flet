@@ -1,5 +1,5 @@
 import canon.compress.zip.{safePath};
 
-for (name in ["pond/song.txt", "../../home/kero/.zshrc", "/etc/hosts", "C:/pond.txt"]) {
+for (name in ["pond/song.txt", "../../home/lily/.zshrc", "/etc/hosts", "C:/pond.txt"]) {
     print(name, if (safePath(name)) "can be written" else "leaves the folder");
 }

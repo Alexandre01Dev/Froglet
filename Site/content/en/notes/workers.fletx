@@ -87,7 +87,7 @@ export fun App(): Node {
             attached to a worker is in <Xref page="perf/frog-memory">A memory budget</Xref>.
         </p>
         <p>
-            More: <Xref page="book/23-workers-and-actors">Workers, actors and threads</Xref> in the Book; <Xref page="std/workers">Workers</Xref> in std; <Xref page="reference/concurrency/workers">Workers</Xref> in the Reference; <Xref page="notes/concurrency">Do work in parallel</Xref>.
+            More: <Xref page="book/23-workers-and-actors">Workers, actors and threads</Xref> in Learn; <Xref page="std/workers">Workers</Xref> in std; <Xref page="reference/concurrency/workers">Workers</Xref> in the Reference; <Xref page="notes/concurrency">Do work in parallel</Xref>.
         </p>
     </Page>;
 }

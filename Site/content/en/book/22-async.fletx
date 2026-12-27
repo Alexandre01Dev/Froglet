@@ -17,8 +17,8 @@ export fun App(): Node {
         </p>
         <Example id="book/22-async/kettle"/>
         <p>
-            Read the three lines in order. The kettle goes on, Lily catches her fly, and a second later Moss has his tea.
-            Write <code>5s</code> in place of <code>1s</code>: the tea takes longer, and Lily's fly does not.
+            Read the three lines in order. The kettle goes on, Mint catches her fly, and a second later Moss has his tea.
+            Write <code>5s</code> in place of <code>1s</code>: the tea takes longer, and Mint's fly does not.
         </p>
         <p>
             A function with an <code>await</code> in it is an <Term id="async-function">async function</Term>. You may
@@ -55,7 +55,7 @@ export fun App(): Node {
 
         <h2>Everybody jumps in</h2>
         <p>
-            Three frogs cross the pond. Moss needs two seconds, Kero one, and Lily one and a half. How long does the race take?
+            Three frogs cross the pond. Moss needs two seconds, Lily one, and Mint one and a half. How long does the race take?
         </p>
         <Example id="book/22-async/race"/>
         <p>
@@ -63,7 +63,7 @@ export fun App(): Node {
             as <code>2s</code>. Each call of <code>swim</code> starts a frog, and none of them waits for the one
             before. <code>Future.all</code> waits for the whole list, and gives the answers in the order of the list,
             whoever arrives first. With <code>Future.any</code> in its place, the last line of <code>race</code> has the
-            first one to arrive, <code>Kero</code>, and the two others swim on.
+            first one to arrive, <code>Lily</code>, and the two others swim on.
         </p>
 
         <h2>One fly, two frogs</h2>
@@ -73,8 +73,8 @@ export fun App(): Node {
         </p>
         <Example id="book/22-async/last-fly"/>
         <p>
-            Both saw the fly, both waited, and Lily ate one that was gone. frog refuses nothing here, and the result is wrong.
-            Take the fly before you wait: move <code>flies -= 1;</code> above the <code>await</code>, and Lily finds none.
+            Both saw the fly, both waited, and Mint ate one that was gone. frog refuses nothing here, and the result is wrong.
+            Take the fly before you wait: move <code>flies -= 1;</code> above the <code>await</code>, and Mint finds none.
         </p>
         <p>
             Taking turns has another side. A long calculation without an <code>await</code> keeps everybody waiting. To
@@ -109,14 +109,14 @@ export fun App(): Node {
 
         <h2>A basket between two</h2>
         <p>
-            Kero fishes, Moss cooks, and there is room for two fish in the basket between them. In Froglet that basket is
+            Lily fishes, Moss cooks, and there is room for two fish in the basket between them. In Froglet that basket is
             a <code>Channel</code>: one function puts things in, another takes them out.
         </p>
         <Example id="book/22-async/basket"/>
         <p>
-            Kero brings three at once, for the first goes straight to Moss and two fit in the basket. With the fourth he has to
+            Lily brings three at once, for the first goes straight to Moss and two fit in the basket. With the fourth he has to
             wait for room. <code>for await</code> takes one fish after another, and ends once the basket
-            is closed and empty. Give it a <code>capacity</code> of 1, and see where Kero waits.
+            is closed and empty. Give it a <code>capacity</code> of 1, and see where Lily waits.
         </p>
         <p>
             The page on <Xref page="std/sync">std.sync</Xref> has the channel in full, and the <code>Semaphore</code>, which lets

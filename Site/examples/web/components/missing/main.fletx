@@ -8,6 +8,6 @@ fun Frog(name: String, cm: Int): Node {
 export fun App(): Node {
     return <main>
         <Frog cm={215}/>
-        <Frog name="Lily" cm={180} color="blue"/>
+        <Frog name="Mint" cm={180} color="blue"/>
     </main>;
 }

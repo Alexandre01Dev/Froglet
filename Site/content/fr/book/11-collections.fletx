@@ -70,7 +70,7 @@ export fun App(): Node {
 
         <h2>Garder une copie</h2>
         <p>
-            Lily veut se rappeler qui était dans l’équipe à midi. Avec <code>const atNoon = team;</code>, elle n’aurait
+            Mint veut se rappeler qui était dans l’équipe à midi. Avec <code>const atNoon = team;</code>, elle n’aurait
             qu’un deuxième nom pour la même liste, car une liste est un objet, comme les grenouilles
             du <Xref page="book/08-classes">chapitre sur les classes</Xref>. <code>team[:]</code> en fait une copie.
         </p>
@@ -88,7 +88,7 @@ export fun App(): Node {
 
         <h2>Retrouver par le nom</h2>
         <p>
-            Pour savoir ce que Kero a mangé, vous n’avez pas envie de passer tout le monde en revue.
+            Pour savoir ce que Lily a mangé, vous n’avez pas envie de passer tout le monde en revue.
             Un <Term id="map">dictionnaire</Term>, <code>Map</code> en Froglet, va droit d’une clé à sa valeur : ici, d’un nom à un
             nombre de mouches.
         </p>
@@ -96,7 +96,7 @@ export fun App(): Node {
         <p>
             <code>{"Map<String, Int>"}</code> donne le type des clés, puis celui des valeurs. La
             ligne <code>flies["Moss"] = 1;</code> ajoute une clé, ou lui donne une nouvelle valeur si elle y est déjà. Entre les
-            accolades, <code>Kero</code> se passe de guillemets. Une clé peut aussi être un nombre, un cas d’un enum ou
+            accolades, <code>Lily</code> se passe de guillemets. Une clé peut aussi être un nombre, un cas d’un enum ou
             un <Xref page="book/06-records">record</Xref>.
         </p>
 
@@ -133,7 +133,7 @@ export fun App(): Node {
         </p>
         <Example id="book/11-collections/came"/>
         <p>
-            <code>add</code> répond <code>false</code> la deuxième fois : Kero y était déjà. Un ensemble n’a ni crochets ni
+            <code>add</code> répond <code>false</code> la deuxième fois : Lily y était déjà. Un ensemble n’a ni crochets ni
             accolades à lui. Il commence vide, avec <code>{"Set<String>()"}</code>, et on y ajoute ce qu’on veut.
         </p>
 
@@ -157,7 +157,7 @@ export fun App(): Node {
             </ul>
         </Recap>
         <Exercise id="book/11-collections/try-total">
-            Kero a pris un petit déjeuner et un dîner. Faites en sorte que <code>total</code> additionne les mouches de chaque
+            Lily a pris un petit déjeuner et un dîner. Faites en sorte que <code>total</code> additionne les mouches de chaque
             grenouille, sur tous ses repas.
         </Exercise>
     </Page>;

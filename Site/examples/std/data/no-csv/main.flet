@@ -1,3 +1,3 @@
 include std.csv as csv;
 
-print(csv.parse("id,name\n1,Kero"));
+print(csv.parse("id,name\n1,Lily"));

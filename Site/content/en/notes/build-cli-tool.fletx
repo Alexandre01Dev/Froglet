@@ -5,7 +5,7 @@ import site.{Page, Example, Code, Note, Term, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["book/27-final-project", "book/17-errors", "book/18-testing"]}>
         <p>
-            <Xref page="book/27-final-project">The last chapter of the Book</Xref> built <code>seek</code>, a small line
+            <Xref page="book/27-final-project">The last chapter of Learn</Xref> built <code>seek</code>, a small line
             finder. This project goes further and builds <code>logstat</code>, a structured log analyser with
             subcommands (<code>summary</code>, <code>filter</code>, <code>slow</code>), named options
             (<code>--level</code>, <code>--service</code>, <code>--min-ms</code>, <code>--format</code>),

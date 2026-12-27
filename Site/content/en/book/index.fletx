@@ -18,7 +18,7 @@ export fun App(): Node {
             instead.
         </p>
         <p>
-            The book explains; the <Xref page="reference/index">Reference</Xref> is complete and terse, and <Xref page="notes/index">Field Notes</Xref> are short programs to copy. Before chapter 1: the <Xref page="book/foreword">Foreword</Xref> and <Xref page="book/introduction">who Froglet is for</Xref>.
+            Learn explains; the <Xref page="reference/index">Reference</Xref> is complete and terse, and <Xref page="notes/index">Field Notes</Xref> are short programs to copy. Before chapter 1: the <Xref page="book/foreword">Foreword</Xref> and <Xref page="book/introduction">who Froglet is for</Xref>.
         </p>
 
         <h2>Contents</h2>

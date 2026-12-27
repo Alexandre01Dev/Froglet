@@ -2,7 +2,7 @@ class Frog {
     var name: String;
     init() {
         this.hello();
-        this.name = "Kero";
+        this.name = "Lily";
     }
     fun hello() { print("name:", this.name); }
 }

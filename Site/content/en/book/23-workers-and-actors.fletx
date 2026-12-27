@@ -33,7 +33,7 @@ export fun App(): Node {
 
         <h2>No common notebook</h2>
         <p>
-            Kero and Lily each look at one corner, and want to add what they saw to the same number. frog refuses.
+            Lily and Mint each look at one corner, and want to add what they saw to the same number. frog refuses.
         </p>
         <Example id="book/23-workers-and-actors/one-notebook"/>
         <p>
@@ -105,7 +105,7 @@ export fun App(): Node {
 
         <h2>Moss keeps the jar</h2>
         <p>
-            Kero brings flies, Lily eats some, and in the last chapter two frogs ate the same one. So Moss sits down beside the
+            Lily brings flies, Mint eats some, and in the last chapter two frogs ate the same one. So Moss sits down beside the
             jar, and nobody else touches it. You tell him what you want, and he does one thing after the other. He is
             an <Term id="actor">actor</Term>.
         </p>
@@ -135,12 +135,12 @@ export fun App(): Node {
         <h2>He gets it wrong, and starts afresh</h2>
         <p>
             Somebody asks Moss for fifty flies, and he has six. His function throws an error. Without help, the program would
-            end there. But Lily is his <code>Supervisor</code>, and sets him going again.
+            end there. But Mint is his <code>Supervisor</code>, and sets him going again.
         </p>
         <Example id="book/23-workers-and-actors/afresh"/>
         <p>
             The wish that failed is dropped, and those behind it stay in line. Moss starts from the first number, 10, so one fly
-            less makes 9. After more than three failures in five seconds, Lily gives up, and the program ends with the error.
+            less makes 9. After more than three failures in five seconds, Mint gives up, and the program ends with the error.
         </p>
         <p>
             To wait for many things, <code>await</code> is enough. To calculate on several cores, take workers or a pool. When

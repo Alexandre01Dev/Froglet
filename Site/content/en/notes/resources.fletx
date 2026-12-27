@@ -61,7 +61,7 @@ export fun App(): Node {
         </p>
 
         <p>
-            More: <Xref page="book/17-errors">Errors, try and catch</Xref> in the Book; <Xref page="reference/statements/using">using and defer</Xref> in the Reference.
+            More: <Xref page="book/17-errors">Errors, try and catch</Xref> in Learn; <Xref page="reference/statements/using">using and defer</Xref> in the Reference.
         </p>
     </Page>;
 }

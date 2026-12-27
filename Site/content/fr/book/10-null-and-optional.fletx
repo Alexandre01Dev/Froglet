@@ -5,7 +5,7 @@ import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
 export fun App(): Node {
     return <Page needs={["book/08-classes", "book/09-enums-and-match"]}>
         <Lead>
-            Les amis de Kero l’appellent Springs, « ressorts ». Moss n’a pas de surnom, parce que personne ne lui en a encore
+            Les amis de Lily l’appellent Springs, « ressorts ». Moss n’a pas de surnom, parce que personne ne lui en a encore
             trouvé. Il faut que le programme puisse dire qu’il n’y a rien, et vous aimeriez qu’on vous prévienne quand vous
             oubliez que cela arrive. En Froglet, un point d’interrogation fait les deux.
         </Lead>
@@ -109,7 +109,7 @@ export fun App(): Node {
             </ul>
         </Recap>
         <Exercise id="book/10-null-and-optional/try-greet">
-            Lily salue tout le monde à la mare, même ceux qui ne disent pas leur nom. Changez <code>greet</code> pour qu’elle
+            Mint salue tout le monde à la mare, même ceux qui ne disent pas leur nom. Changez <code>greet</code> pour qu’elle
             accepte un nom ou rien. Quand il n’y a rien, elle répond <code>hello, you</code>.
         </Exercise>
     </Page>;

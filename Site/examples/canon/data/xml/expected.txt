@@ -1,7 +1,7 @@
-Kero 60
+Lily 60
 Moss 25
-<pond name="Lily">
-  <frog jumps="60">Kero</frog>
+<pond name="Mint">
+  <frog jumps="60">Lily</frog>
   <frog jumps="25">Moss</frog>
   <fish>Nila &amp; Koi</fish>
 </pond>

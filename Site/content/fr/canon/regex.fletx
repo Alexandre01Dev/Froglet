@@ -6,7 +6,7 @@ import site.{Page, Example, Note, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["canon/index"]}>
         <p>
-            Le journal de Kero est plein d’heures : <code>7:30</code>, <code>12:05</code>. Une expression régulière est un motif
+            Le journal de Lily est plein d’heures : <code>7:30</code>, <code>12:05</code>. Une expression régulière est un motif
             qui dit à quoi ressemble une heure, et <code>canon.regex</code> les trouve toutes.
         </p>
         <Example id="canon/regex/find"/>

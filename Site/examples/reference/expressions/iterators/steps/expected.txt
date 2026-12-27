@@ -2,5 +2,5 @@
 [50, 30]
 [80, 10, 90]
 [50, 51, 30, 31]
-[0 Kero, 1 Lily]
-[Kero 50, Lily 30]
+[0 Lily, 1 Mint]
+[Lily 50, Mint 30]

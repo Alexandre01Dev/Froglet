@@ -5,7 +5,7 @@ import site.{Page, Example, Code, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["internals/05-lowering", "workbench/index"]}>
         <p>
-            Somebody who counts the jumps at the pond would rather write <code>Kero jumps 40</code> than a program. With a grammar
+            Somebody who counts the jumps at the pond would rather write <code>Lily jumps 40</code> than a program. With a grammar
             of a few lines, frog reads such a file as a part of your program.
         </p>
         <Example id="internals/14-workbench/jumps"/>
@@ -14,7 +14,7 @@ export fun App(): Node {
         <p>
             It writes Froglet. You can see it with <Xref page="tools/frog/lower"><code>frog lower</code></Xref>:
         </p>
-        <Code text={"export fun show() {\n    print(\"Kero jumps 40 cm\");\n    print(\"Lily jumps 55 cm\");\n}"}/>
+        <Code text={"export fun show() {\n    print(\"Lily jumps 40 cm\");\n    print(\"Mint jumps 55 cm\");\n}"}/>
         <p>
             From here on, it is a file like any other, with the same checks and the same bytecode. Four steps lead to it.
         </p>
@@ -36,13 +36,13 @@ export fun App(): Node {
             </li>
         </ol>
         <p>
-            Write <code>Lily hops 55</code> in <code>pond.jumps</code>, and two steps answer. The first does not
+            Write <code>Mint hops 55</code> in <code>pond.jumps</code>, and two steps answer. The first does not
             know <code>hops</code>. The second meets the 55, and says that the rule wants <code>jumps</code> there.
         </p>
 
         <h2>The way back</h2>
         <p>
-            While it writes, frog notes where each part comes from. Here the four letters of <code>Kero</code> in the Froglet, at 31,
+            While it writes, frog notes where each part comes from. Here the four letters of <code>Lily</code> in the Froglet, at 31,
             are the first four letters of <code>pond.jumps</code>. An error found later in the Froglet can then be shown in the
             file that a person wrote.
         </p>

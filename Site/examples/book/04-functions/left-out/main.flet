@@ -2,7 +2,7 @@ fun jump(name: String, meters: Int = 2, times: Int = 1): String {
     return "${name}: ${meters * times} m";
 }
 
-print(jump("Lily"));
-print(jump("Kero", 5));
+print(jump("Mint"));
+print(jump("Lily", 5));
 print(jump("Moss", times: 3));
-print(jump(times: 2, meters: 4, name: "Kero"));
+print(jump(times: 2, meters: 4, name: "Lily"));

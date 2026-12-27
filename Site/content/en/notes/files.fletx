@@ -65,7 +65,7 @@ export fun App(): Node {
             More: <Xref page="notes/working-with-files">read line by line, save between runs, walk a
             folder</Xref>; <Xref page="std/fs">std.fs and std.env</Xref>, every function and every
             limit; <Xref page="book/26-capabilities">Capabilities</Xref> and <Xref page="book/27-final-project">a
-            command-line tool</Xref> in the Book.
+            command-line tool</Xref> in Learn.
         </p>
     </Page>;
 }

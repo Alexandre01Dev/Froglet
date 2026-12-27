@@ -101,7 +101,7 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Page</th><th>Its scripts</th><th>Compressed</th></tr></thead>
             <tbody>
-                <tr><td><code>print("Kero");</code></td><td>19.2 KB</td><td>7.8 KB</td></tr>
+                <tr><td><code>print("Lily");</code></td><td>19.2 KB</td><td>7.8 KB</td></tr>
                 <tr><td>The button of <Xref page="web/playground">the playground</Xref></td><td>42.7 KB</td><td>14.5 KB</td></tr>
                 <tr><td>The water of this page</td><td>56.7 KB</td><td>18.4 KB</td></tr>
                 <tr><td>The same water, built with <code>--keep-all</code></td><td>139.2 KB</td><td>39.2 KB</td></tr>

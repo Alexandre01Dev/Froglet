@@ -1,2 +1,2 @@
-now [Kero, Lily, Moss]
-at noon [Kero, Lily]
+now [Lily, Mint, Moss]
+at noon [Lily, Mint]

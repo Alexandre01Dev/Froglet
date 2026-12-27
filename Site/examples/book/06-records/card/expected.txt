@@ -1,2 +1,2 @@
-Frog(Kero, green, 5)
-Lily jumps 3 m
+Frog(Lily, green, 5)
+Mint jumps 3 m

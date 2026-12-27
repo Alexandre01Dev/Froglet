@@ -12,7 +12,7 @@ export fun App(): Node {
 
         <h2>Dans nos quatre lignes</h2>
         <p>
-            La fonction <code>jump</code> fait un texte, <code>Kero jumps 40 cm</code>. Il ne sert que pour une ligne, celle qui
+            La fonction <code>jump</code> fait un texte, <code>Lily jumps 40 cm</code>. Il ne sert que pour une ligne, celle qui
             l’affiche. Dans le <Xref page="internals/08-native">code natif</Xref>, frog le rend juste après :
         </p>
         <Code text={"  %t6 = call i64 @flcall_flet_fn_0(ptr %mod, ptr %status, i64 %t5, i64 40)\n  call void @fletllvm_native_std_print_plain(ptr %mod, i32 0, ptr %s0, i32 1, ptr %tmp, ptr %status)\n  call void @fl_drop_text(i64 %t6)"}/>
@@ -23,15 +23,15 @@ export fun App(): Node {
 
         <h2>Deux objets qui se tiennent l’un l’autre</h2>
         <p>
-            Compter laisse passer un cas. Kero tient Lily, Lily tient Kero, et plus rien d’autre ne les tient. Chaque nombre vaut
+            Compter laisse passer un cas. Lily tient Mint, Mint tient Lily, et plus rien d’autre ne les tient. Chaque nombre vaut
             encore 1, et aucun ne tombe à zéro. Il faut donc enlever les fois où ces objets se tiennent entre eux, et regarder ce
             qui reste.
         </p>
         <Example id="internals/10-memory/loop"/>
         <p>
-            Personne d’autre ne tient Kero ni Lily : les deux peuvent partir. Faites maintenant tenir Kero par le programme aussi,
-            avec <code>"Kero": 2</code>. Kero garde 1, et reste donc en mémoire. Lily est à 0, mais doit rester aussi, puisque Kero
-            tient Lily. C’est pourquoi le vrai ramasseur fait un tour de plus, à partir des objets qui restent, et rend leur nombre à
+            Personne d’autre ne tient Lily ni Mint : les deux peuvent partir. Faites maintenant tenir Lily par le programme aussi,
+            avec <code>"Lily": 2</code>. Lily garde 1, et reste donc en mémoire. Mint est à 0, mais doit rester aussi, puisque Lily
+            tient Mint. C’est pourquoi le vrai ramasseur fait un tour de plus, à partir des objets qui restent, et rend leur nombre à
             tous ceux qu’ils tiennent.
         </p>
 

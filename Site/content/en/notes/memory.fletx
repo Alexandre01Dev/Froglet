@@ -56,7 +56,7 @@ export fun App(): Node {
             threshold, leak reports) are in <Xref page="perf/memory">Memory in practice</Xref>.
         </p>
         <p>
-            More: <Xref page="book/14-shared-or-copied">Values, references and memory</Xref> in the Book; <Xref page="std/memory">std.memory</Xref>; <Xref page="reference/memory/model">The memory model</Xref>, <Xref page="reference/memory/reference-counting">Reference counting and cycles</Xref> and <Xref page="reference/runtime/budgets">Time and memory limits</Xref> in the Reference; <Xref page="perf/memory">Memory in practice</Xref>.
+            More: <Xref page="book/14-shared-or-copied">Values, references and memory</Xref> in Learn; <Xref page="std/memory">std.memory</Xref>; <Xref page="reference/memory/model">The memory model</Xref>, <Xref page="reference/memory/reference-counting">Reference counting and cycles</Xref> and <Xref page="reference/runtime/budgets">Time and memory limits</Xref> in the Reference; <Xref page="perf/memory">Memory in practice</Xref>.
         </p>
     </Page>;
 }

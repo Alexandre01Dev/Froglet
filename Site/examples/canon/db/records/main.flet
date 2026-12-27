@@ -17,7 +17,7 @@ fun load(pond: Database, atLeast: Int): Result<List<Frog>, DbError> {
 fun demo(): Result<List<Frog>, DbError> {
     using var pond = Database.memory()? {
         pond.executeScript("CREATE TABLE frogs (name TEXT, jumps INTEGER);" +
-            "INSERT INTO frogs VALUES ('Kero', 60), ('Lily', 25);")?;
+            "INSERT INTO frogs VALUES ('Lily', 60), ('Mint', 25);")?;
         return load(pond, 30);
     }
 }

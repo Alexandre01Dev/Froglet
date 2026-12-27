@@ -11,7 +11,7 @@ export fun App(): Node {
         </p>
         <Example id="reference/memory/copies/same-frog"/>
         <p>
-            <code>other</code> is Kero under another name, and <code>twin</code> is a frog of its own. An object, a
+            <code>other</code> is Lily under another name, and <code>twin</code> is a frog of its own. An object, a
             list or a map is never copied unless you ask.
         </p>
 
@@ -39,12 +39,12 @@ export fun App(): Node {
             Write <code>guests.toSet()</code> there, which makes a new set.
         </p>
         <p>
-            When two fields hold the same list, each has its own after <code>deepClone()</code>. If Kero is his own
+            When two fields hold the same list, each has its own after <code>deepClone()</code>. If Lily is his own
             friend, the copy would never end, and the program stops 1,000 levels down.
         </p>
         <Example id="reference/memory/copies/cycle"/>
         <p>
-            A class may have a <code>clone()</code> of its own, and <code>kero.clone()</code> then calls
+            A class may have a <code>clone()</code> of its own, and <code>lily.clone()</code> then calls
             it. <code>deepClone()</code> and the word <code>clone</code> below do not. Inside a
             loop, <code>deepClone()</code> gets the warning <Diag code="FLET1625"/>, because it copies everything at
             each turn.

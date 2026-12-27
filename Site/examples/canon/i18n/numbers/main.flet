@@ -8,7 +8,7 @@ fun show(tag: String): Result<List<String>, I18nError> {
         locale.formatInt(1234567),
         locale.formatDecimal(dec.parseOrZero("9.5"), 2, 2),
         locale.formatPercent(dec.parseOrZero("0.256")),
-        locale.formatList(["Kero", "Lily", "Moss"]),
+        locale.formatList(["Lily", "Mint", "Moss"]),
         locale.formatList(["tea", "coffee"], true)
     ]);
 }

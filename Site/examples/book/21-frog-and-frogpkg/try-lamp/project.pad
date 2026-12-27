@@ -1,4 +1,4 @@
-project kero.trip {
+project lily.trip {
     version = "0.1.0"
     include std
     dependencies {

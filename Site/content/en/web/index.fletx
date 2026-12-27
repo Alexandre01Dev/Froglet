@@ -13,7 +13,7 @@ export fun App(): Node {
             Such a file is called a <Term id="screen">screen</Term>, and its name ends in <code>.fletx</code>. It holds tags,
             as in HTML, and between braces you are back in Froglet. The function <code>App</code> gives what one
             sees. <code>jumps</code> is a <Xref page="web/state">state</Xref>: when it changes, the text that shows it
-            changes too. In the other file, let Kero jump three meters at a time.
+            changes too. In the other file, let Lily jump three meters at a time.
         </p>
 
         <h2>Make the files of the page</h2>

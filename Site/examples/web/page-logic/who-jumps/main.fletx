@@ -8,5 +8,5 @@ fun Frog(name: String): Node {
 
 export fun start() {
     document.body.append(<p>{question()}</p>);
-    document.body.append(<p><Frog name="Kero"/> <Frog name="Lily"/></p>);
+    document.body.append(<p><Frog name="Lily"/> <Frog name="Mint"/></p>);
 }

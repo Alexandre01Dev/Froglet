@@ -28,8 +28,8 @@ export fun App(): Node {
         </p>
         <Example id="book/14-shared-or-copied/coach"/>
         <p>
-            Kero trains twice, once under each name, and both sessions count. Write <code>const champion = Frog();</code> and
-            there are two frogs: Kero then has 3 jumps.
+            Lily trains twice, once under each name, and both sessions count. Write <code>const champion = Frog();</code> and
+            there are two frogs: Lily then has 3 jumps.
         </p>
 
         <h2>Your number stays yours</h2>
@@ -39,7 +39,7 @@ export fun App(): Node {
         </p>
         <Example id="book/14-shared-or-copied/your-number"/>
         <p>
-            In <code>grow</code>, <code>size</code> became 31, and <code>kero</code> is still 30. The mark on the door stayed,
+            In <code>grow</code>, <code>size</code> became 31, and <code>lily</code> is still 30. The mark on the door stayed,
             since <code>marks</code> and <code>door</code> are pinned to the same list. When a function should change your number,
             you say so with <Xref page="book/15-ref"><code>ref</code></Xref>, in the next chapter.
         </p>
@@ -65,12 +65,12 @@ export fun App(): Node {
 
         <h2>A record never changes</h2>
         <p>
-            Lily has trained and jumps farther. Her <Xref page="book/06-records">record</Xref> stays as it is.
+            Mint has trained and jumps farther. Her <Xref page="book/06-records">record</Xref> stays as it is.
             Use <code>with</code> to make a new one from it.
         </p>
         <Example id="book/14-shared-or-copied/record"/>
         <p>
-            <code>lily</code> and <code>same</code> still show 31. Since nothing can change a record, it does not matter
+            <code>mint</code> and <code>same</code> still show 31. Since nothing can change a record, it does not matter
             whether two names share it or each have a copy. A <code>String</code> and the value of
             an <Xref page="book/09-enums-and-match">enum</Xref> are the same in this.
         </p>

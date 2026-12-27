@@ -5,7 +5,7 @@ import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref};
 export fun App(): Node {
     return <Page needs={["book/04-functions"]}>
         <Lead>
-            In the morning Lily looks at the sky. If it rains, she stays under her leaf. If not, she hops from pad to pad
+            In the morning Mint looks at the sky. If it rains, she stays under her leaf. If not, she hops from pad to pad
             until she is hungry. A program decides and repeats in the same way, with a few short words.
         </Lead>
 
@@ -17,7 +17,7 @@ export fun App(): Node {
         <Example id="book/05-deciding-and-repeating/morning"/>
         <p>
             Change <code>degrees</code> to <code>3</code>, then to <code>20</code>. The questions are asked from the top, and
-            only the first block that fits runs. Three degrees is also less than fifteen, but Lily’s line is not printed.
+            only the first block that fits runs. Three degrees is also less than fifteen, but Mint’s line is not printed.
         </p>
 
         <Margin kind="python">
@@ -72,7 +72,7 @@ export fun App(): Node {
 
         <h2>Repeat while it is true</h2>
         <p>
-            The pond is ten meters wide, and Lily jumps three. How many jumps does she need? <code>while</code> runs its block,
+            The pond is ten meters wide, and Mint jumps three. How many jumps does she need? <code>while</code> runs its block,
             asks its question again, and stops when the answer is no.
         </p>
         <Example id="book/05-deciding-and-repeating/crossing"/>
@@ -105,7 +105,7 @@ export fun App(): Node {
         </p>
         <Example id="book/05-deciding-and-repeating/heron"/>
         <p>
-            Send the heron to pad 1, or let Lily go as far as 7. Both words act on the closest loop around them. To leave two
+            Send the heron to pad 1, or let Mint go as far as 7. Both words act on the closest loop around them. To leave two
             loops at once, put them in a function and use <code>return</code>.
         </p>
 
@@ -131,7 +131,7 @@ export fun App(): Node {
             </ul>
         </Recap>
         <Exercise id="book/05-deciding-and-repeating/try-rain">
-            Lily eats one fly on the first day, two on the second, and so on. On day 3 it rains, and she eats nothing. Leave
+            Mint eats one fly on the first day, two on the second, and so on. On day 3 it rains, and she eats nothing. Leave
             that day out of the total.
         </Exercise>
     </Page>;

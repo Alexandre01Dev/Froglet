@@ -7,6 +7,6 @@ fun hop(ref spot: Spot, far: Int) {
     spot.x += far;
 }
 
-var kero = Spot();
-hop(ref kero, 5);
-print(kero.x);
+var lily = Spot();
+hop(ref lily, 5);
+print(lily.x);

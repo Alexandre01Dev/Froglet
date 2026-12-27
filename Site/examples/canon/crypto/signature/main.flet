@@ -1,7 +1,7 @@
 import canon.crypto.{CryptoError, ed25519PublicKey, newKey, signEd25519, verifyEd25519};
 
 fun release(): Result<String, CryptoError> {
-    // Lily keeps the seed, and gives the public key to everybody.
+    // Mint keeps the seed, and gives the public key to everybody.
     List<UInt8> seed = newKey(32)?;
     List<UInt8> publicKey = ed25519PublicKey(seed)?;
     List<UInt8> songs = toUtf8("songs, version 2");

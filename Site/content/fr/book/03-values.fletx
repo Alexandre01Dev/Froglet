@@ -5,14 +5,14 @@ import site.{Page, Lead, Example, Nodes, Margin, Recap, Exercise, Diag, Xref, Te
 export fun App(): Node {
     return <Page needs={["book/02-guessing-game"]}>
         <Lead>
-            C’est jour de concours de saut à la mare, et Lily note tout : qui saute, jusqu’où, combien il y a de mouches à
+            C’est jour de concours de saut à la mare, et Mint note tout : qui saute, jusqu’où, combien il y a de mouches à
             partager, qui est tombé à l’eau. Un programme garde lui aussi ce genre de choses. Il donne un nom à chacune, pour
             la retrouver.
         </Lead>
 
         <h2>var peut changer, const non</h2>
         <p>
-            Kero garde son nom toute la journée : c’est un <code>const</code>. Le nombre de ses sauts, <code>jumps</code>,
+            Lily garde son nom toute la journée : c’est un <code>const</code>. Le nombre de ses sauts, <code>jumps</code>,
             augmente : c’est un <code>var</code>.
         </p>
         <Example id="book/03-values/change"/>
@@ -23,14 +23,14 @@ export fun App(): Node {
             l’autre est une constante.
         </p>
         <p>
-            Essayez <code>name = "Lily"</code> : c’est refusé (<Diag code="FLET1206"/>). Un nom mal tapé,
+            Essayez <code>name = "Mint"</code> : c’est refusé (<Diag code="FLET1206"/>). Un nom mal tapé,
             comme <code>jumsp = 5</code>, est refusé aussi (<Diag code="FLET1202"/>), et frog vous montre le nom le plus proche
             qu’il connaît.
         </p>
 
         <h2>Quatre sortes de valeurs</h2>
         <p>
-            Un nom, un nombre de mouches, une distance, un oui ou un non : presque tout ce que Lily note est de l’une de ces
+            Un nom, un nombre de mouches, une distance, un oui ou un non : presque tout ce que Mint note est de l’une de ces
             quatre sortes.
         </p>
         <Nodes id="book/03-values/kinds"/>
@@ -44,7 +44,7 @@ export fun App(): Node {
 
         <h2>Sept mouches pour deux</h2>
         <p>
-            Kero et Lily se partagent sept mouches. Chacun en a trois, et il en reste une.
+            Lily et Mint se partagent sept mouches. Chacun en a trois, et il en reste une.
         </p>
         <Example id="book/03-values/share"/>
         <p>
@@ -85,7 +85,7 @@ export fun App(): Node {
         <Example id="book/03-values/text-and-numbers"/>
         <p>
             Mettez le nombre dans le texte, avec un dollar et des
-            accolades : <code>{"print(\"Kero jumped \${meters} meters\");"}</code>. Entre ces accolades, on peut aussi écrire un
+            accolades : <code>{"print(\"Lily jumped \${meters} meters\");"}</code>. Entre ces accolades, on peut aussi écrire un
             calcul, comme <code>{"\${meters * 2}"}</code>.
         </p>
         <p>
@@ -142,9 +142,9 @@ export fun App(): Node {
         </p>
         <Example id="book/03-values/block"/>
         <p>
-            Kero a gagné une mouche, et à la fin elle est perdue. Le second <code>var</code> a créé un
+            Lily a gagné une mouche, et à la fin elle est perdue. Le second <code>var</code> a créé un
             autre <code>prize</code>, qui cache le premier jusqu’à l’accolade. Enlevez ce <code>var</code>, et la ligne change le
-            premier <code>prize</code> : Kero garde sa mouche.
+            premier <code>prize</code> : Lily garde sa mouche.
         </p>
 
         <h2>Pour plus tard</h2>
@@ -168,7 +168,7 @@ export fun App(): Node {
         </Recap>
         <Exercise id="book/03-values/try-sentence">
             Chaque grenouille saute deux fois. Faites en sorte que <code>result</code> rende une phrase
-            comme <code>Lily jumped 3.75 meters</code>, avec le nom de la grenouille et la somme de ses deux sauts.
+            comme <code>Mint jumped 3.75 meters</code>, avec le nom de la grenouille et la somme de ses deux sauts.
         </Exercise>
     </Page>;
 }

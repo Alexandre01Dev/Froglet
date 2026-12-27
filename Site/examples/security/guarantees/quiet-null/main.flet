@@ -6,5 +6,5 @@ fun sign(place: String): String {
     return "Gone to ${place}.";
 }
 
-const kero = find("Kero");
-print(sign(kero));
+const lily = find("Lily");
+print(sign(lily));

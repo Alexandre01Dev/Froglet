@@ -6549,7 +6549,7 @@
    ],
    "listed": "shared",
    "verdict": "shared",
-   "say": "`frog check` rewrites by itself some lines written out of habit from another language, and shows each change: `let name = \"Kero\"`, `console.log(name)` and `fn add(a: i64, b: i64) -> i64` became Froglet, and the file compiled. Rust and clang also apply their own corrections, when asked.",
+   "say": "`frog check` rewrites by itself some lines written out of habit from another language, and shows each change: `let name = \"Lily\"`, `console.log(name)` and `fn add(a: i64, b: i64) -> i64` became Froglet, and the file compiled. Rust and clang also apply their own corrections, when asked.",
    "limits": [
     "@repairs"
    ],
@@ -9473,7 +9473,7 @@
    "evidence": {
     "froglet": {
      "ran": true,
-     "what": "`let name = \"Kero\"` and `console.log(name)` became `var` and `print`. A file in the \"Python dialect\" compiled after nine repairs and printed the right results.",
+     "what": "`let name = \"Lily\"` and `console.log(name)` became `var` and `print`. A file in the \"Python dialect\" compiled after nine repairs and printed the right results.",
      "command": "frog check",
      "program": "Examples/Froglet/fix_foreign_syntax/python_dialect.flet",
      "read": [

@@ -3,6 +3,6 @@ include std.json as json;
 
 record Frog { name: String, jump: Int }
 
-const text = "name,jump\nKero,60\nLily,42";
+const text = "name,jump\nLily,60\nMint,42";
 const frogs = json.decode<List<Frog>>(csv.parse(text));
 print(frogs[0].name, frogs[0].jump);

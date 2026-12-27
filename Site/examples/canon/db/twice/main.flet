@@ -11,9 +11,9 @@ fun add(pond: Database, name: String): String {
 fun demo(): Result<Bool, DbError> {
     using var pond = Database.memory()? {
         pond.execute("CREATE TABLE frogs (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE)")?;
-        print(add(pond, "Kero"));
         print(add(pond, "Lily"));
-        print(add(pond, "Kero"));
+        print(add(pond, "Lily"));
+        print(add(pond, "Lily"));
         return Ok(true);
     }
 }

@@ -5,7 +5,7 @@ import site.{Page, Example, Code, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["internals/05-lowering", "workbench/index"]}>
         <p>
-            Quelqu’un qui compte les sauts au bord de la mare préfère écrire <code>Kero jumps 40</code> plutôt qu’un programme. Avec
+            Quelqu’un qui compte les sauts au bord de la mare préfère écrire <code>Lily jumps 40</code> plutôt qu’un programme. Avec
             une grammaire de quelques lignes, frog lit un tel fichier comme une partie de votre programme.
         </p>
         <Example id="internals/14-workbench/jumps"/>
@@ -14,7 +14,7 @@ export fun App(): Node {
         <p>
             Il écrit du Froglet. Vous pouvez le voir avec <Xref page="tools/frog/lower"><code>frog lower</code></Xref> :
         </p>
-        <Code text={"export fun show() {\n    print(\"Kero jumps 40 cm\");\n    print(\"Lily jumps 55 cm\");\n}"}/>
+        <Code text={"export fun show() {\n    print(\"Lily jumps 40 cm\");\n    print(\"Mint jumps 55 cm\");\n}"}/>
         <p>
             À partir de là, c’est un fichier comme les autres, avec les mêmes vérifications et le même bytecode. frog y arrive en
             quatre temps.
@@ -37,14 +37,14 @@ export fun App(): Node {
             </li>
         </ol>
         <p>
-            Écrivez <code>Lily hops 55</code> dans <code>pond.jumps</code>, et vous avez deux messages. Le premier vient des mots, qui
+            Écrivez <code>Mint hops 55</code> dans <code>pond.jumps</code>, et vous avez deux messages. Le premier vient des mots, qui
             ne connaissent pas <code>hops</code>. Le second vient de l’arbre : devant le 55, il dit que la règle voulait <code>jumps</code> à
             cet endroit.
         </p>
 
         <h2>Le chemin du retour</h2>
         <p>
-            Pendant qu’il écrit, frog note d’où vient chaque partie. Ici, les quatre lettres de <code>Kero</code>, à la place 31 du
+            Pendant qu’il écrit, frog note d’où vient chaque partie. Ici, les quatre lettres de <code>Lily</code>, à la place 31 du
             Froglet, sont les quatre premières lettres de <code>pond.jumps</code>. Une erreur trouvée plus tard dans le Froglet peut
             ainsi être montrée dans le fichier qu’une personne a écrit.
         </p>

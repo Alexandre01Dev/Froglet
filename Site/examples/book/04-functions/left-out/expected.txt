@@ -1,4 +1,4 @@
-Lily: 2 m
-Kero: 5 m
+Mint: 2 m
+Lily: 5 m
 Moss: 6 m
-Kero: 8 m
+Lily: 8 m

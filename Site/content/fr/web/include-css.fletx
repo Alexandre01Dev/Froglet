@@ -45,7 +45,7 @@ export fun App(): Node {
             pas : <code>{"class={css.leaf(size: LeafSize.big)}"}</code> écrit les mots <code>data-size=big</code> dans la
             classe, où le CSS ne les voit pas. Écrivez l’attribut à côté de la classe :
         </p>
-        <Code text={"<p class={css.leaf} data-size=\"big\">Kero sits here.</p>"}/>
+        <Code text={"<p class={css.leaf} data-size=\"big\">Lily sits here.</p>"}/>
 
         <h2>Des noms faux</h2>
         <p>

@@ -5,7 +5,7 @@ import site.{Page, Lead, Example, Margin, Note, Recap, Exercise, Diag, Xref};
 export fun App(): Node {
     return <Page needs={["book/11-collections"]}>
         <Lead>
-            There are five flies in the jar, and Lily wants nine. A program meets that kind of thing all day. It can stop and
+            There are five flies in the jar, and Mint wants nine. A program meets that kind of thing all day. It can stop and
             call for help, or it can answer no and say why.
         </Lead>
 
@@ -16,7 +16,7 @@ export fun App(): Node {
         </p>
         <Example id="book/17-errors/jar"/>
         <p>
-            Lily never gets to be full: the rest of the <code>try</code> block is skipped, and the program goes on after
+            Mint never gets to be full: the rest of the <code>try</code> block is skipped, and the program goes on after
             the <code>catch</code>. Change <code>9</code> to <code>4</code>, and nothing goes wrong any more.
         </p>
         <p>
@@ -131,7 +131,7 @@ export fun App(): Node {
             </ul>
         </Recap>
         <Exercise id="book/17-errors/try-splash">
-            Kero can jump over 80 cm of water, and no more. Make <code>jump</code> answer <code>Err("splash")</code> when the gap is
+            Lily can jump over 80 cm of water, and no more. Make <code>jump</code> answer <code>Err("splash")</code> when the gap is
             wider than that.
         </Exercise>
     </Page>;

@@ -13,7 +13,7 @@ var most = 9223372036854775807;
 Any word = "three";
 
 attempt("a List index", () -> flies[7]);
-attempt("a Map key", () -> weights["Kero"]);
+attempt("a Map key", () -> weights["Lily"]);
 attempt("a division", () -> 12 / frogs);
 attempt("an overflow", () -> most + 1);
 attempt("a cast", () -> word as Int);

@@ -5,8 +5,8 @@ import site.{Page, Lead, Example, Code, Margin, Recap, Exercise, Diag, Xref, Ter
 export fun App(): Node {
     return <Page needs={["book/06-records"]}>
         <Lead>
-            Lily note où elle est sur la mare : trois à droite, deux devant. Kero recopie sa note. Quand Lily saute, elle corrige
-            la sienne, et celle de Kero donne toujours l’ancienne place. Un struct est une note de ce genre : quelques valeurs
+            Mint note où elle est sur la mare : trois à droite, deux devant. Lily recopie sa note. Quand Mint saute, elle corrige
+            la sienne, et celle de Lily donne toujours l’ancienne place. Un struct est une note de ce genre : quelques valeurs
             que l’on peut corriger, et qui se copient quand elles passent à quelqu’un d’autre.
         </Lead>
 
@@ -19,7 +19,7 @@ export fun App(): Node {
         <p>
             <code>Spot()</code> en fait un nouveau, avec chaque champ à sa valeur de départ. Un champ
             de <Xref page="book/06-records">record</Xref> ne peut pas recevoir une autre valeur. Ceux-ci, si : donnez un autre
-            nombre à <code>lily.x</code>.
+            nombre à <code>mint.x</code>.
         </p>
 
         <h2>Chacun a sa copie</h2>
@@ -29,8 +29,8 @@ export fun App(): Node {
         </p>
         <Example id="book/07-structs/copies"/>
         <p>
-            Kero bouge, et Lily reste où elle était. <code>ahead</code>, « devant », avance sa propre copie, et la rend. La place
-            de Lily est la même qu’avant l’appel. Pour garder la nouvelle, écrivez <code>lily = ahead(lily);</code>.
+            Lily bouge, et Mint reste où elle était. <code>ahead</code>, « devant », avance sa propre copie, et la rend. La place
+            de Mint est la même qu’avant l’appel. Pour garder la nouvelle, écrivez <code>mint = ahead(mint);</code>.
         </p>
 
         <h2>Dire où il commence</h2>
@@ -57,8 +57,8 @@ export fun App(): Node {
         <Example id="book/07-structs/methods"/>
         <p>
             Dans une méthode, <code>this</code> est le struct qui est avant le point. <code>hop</code> le
-            change, <code>isHome</code> ne fait que le regarder. Ramenez Lily chez elle
-            avec <code>lily.hop(-3, -2);</code> et posez de nouveau la question.
+            change, <code>isHome</code> ne fait que le regarder. Ramenez Mint chez elle
+            avec <code>mint.hop(-3, -2);</code> et posez de nouveau la question.
         </p>
 
         <h2>Dans une liste, et dans une boucle</h2>

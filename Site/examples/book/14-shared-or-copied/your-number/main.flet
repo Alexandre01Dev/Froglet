@@ -3,7 +3,7 @@ fun grow(size: Int, marks: List<Int>) {
     marks.add(size);
 }
 
-const kero = 30;
+const lily = 30;
 List<Int> door = [30];
-grow(kero, door);
-print(kero, door);
+grow(lily, door);
+print(lily, door);

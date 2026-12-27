@@ -5,7 +5,7 @@ const basket = Channel(capacity: 2);
 fun fish() {
     for (number in 1..5) {
         await basket.send("fish ${number}");
-        print("Kero brings fish", number);
+        print("Lily brings fish", number);
     }
     basket.close();
 }

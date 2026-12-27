@@ -7,7 +7,7 @@ error FLET1293: Function 'Frog' is missing an argument for parameter 'name'.
 error FLET1290: Function 'Frog' has no parameter named 'color'.
   --> main.fletx:11:36
    |
-11 |         <Frog name="Lily" cm={180} color="blue"/>
+11 |         <Frog name="Mint" cm={180} color="blue"/>
    |                                    ^^^^^
 
 error: Compilation failed: 2 error(s)

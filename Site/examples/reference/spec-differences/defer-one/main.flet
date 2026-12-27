@@ -4,6 +4,6 @@ fun leave() {
 }
 fun visit() {
     defer leave();
-    print("feed Lily");
+    print("feed Mint");
 }
 visit();

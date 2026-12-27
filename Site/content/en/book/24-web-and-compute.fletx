@@ -5,7 +5,7 @@ import site.{Page, Lead, Example, Code, Margin, Recap, Exercise, Diag, Xref, Ter
 export fun App(): Node {
     return <Page needs={["book/12-lambdas", "book/21-frog-and-frogpkg"]}>
         <Lead>
-            Lily counts the flies she eats. On paper, she crosses out the old number and writes the new one, every time.
+            Mint counts the flies she eats. On paper, she crosses out the old number and writes the new one, every time.
             A web page has to do the same after each click. In Froglet you say once what the page shows, and the page
             crosses out and writes again by itself.
         </Lead>
@@ -137,7 +137,7 @@ export fun App(): Node {
             </ul>
         </Recap>
         <Exercise id="book/24-web-and-compute/try-words">
-            Lily has eaten one fly, and this page would say "1 flies". Repair <code>label</code> so that one fly
+            Mint has eaten one fly, and this page would say "1 flies". Repair <code>label</code> so that one fly
             is <code>1 fly</code>, and the other numbers stay as they are.
         </Exercise>
     </Page>;

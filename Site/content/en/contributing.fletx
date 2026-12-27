@@ -81,7 +81,7 @@ export fun App(): Node {
             A page is a program too. This one is <code>Site/content/en/contributing.fletx</code>, and its translation is under the
             same name in the folder of its language. Here is a whole page:
         </p>
-        <Code text={"include std.dom;\nimport site.{Page, Example};\n\nexport fun App(): Node {\n    return <Page>\n        <p>Kero jumps over the pond.</p>\n        <Example id=\"book/01-hello/hello\"/>\n    </Page>;\n}"}/>
+        <Code text={"include std.dom;\nimport site.{Page, Example};\n\nexport fun App(): Node {\n    return <Page>\n        <p>Lily jumps over the pond.</p>\n        <Example id=\"book/01-hello/hello\"/>\n    </Page>;\n}"}/>
         <p>
             An example is a folder in <code>Site/examples</code>: <code>main.flet</code>, <code>expected.txt</code> with what it
             prints, and <code>example.json</code> with its name. The build compiles the page. With <code>--check</code>, it also

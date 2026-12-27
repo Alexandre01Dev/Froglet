@@ -10,4 +10,4 @@ export fun best(jumps: List<Int>): Int {
     return most;
 }
 
-print("Kero is ready.");
+print("Lily is ready.");

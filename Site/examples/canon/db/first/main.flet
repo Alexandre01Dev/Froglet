@@ -4,9 +4,9 @@ fun best(): Result<String, DbError> {
     using var pond = Database.memory()? {
         pond.execute("CREATE TABLE frogs (name TEXT, jumps INTEGER)")?;
         pond.execute("INSERT INTO frogs VALUES (?, ?)",
-            [DbValue.text("Kero"), DbValue.integer(60)])?;
+            [DbValue.text("Lily"), DbValue.integer(60)])?;
         pond.execute("INSERT INTO frogs VALUES (?, ?)",
-            [DbValue.text("Lily"), DbValue.integer(25)])?;
+            [DbValue.text("Mint"), DbValue.integer(25)])?;
 
         for (row in pond.query("SELECT name, jumps FROM frogs ORDER BY name")?) {
             print(row.text("name"), row.integer("jumps"));

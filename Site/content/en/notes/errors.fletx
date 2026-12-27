@@ -110,7 +110,7 @@ export fun App(): Node {
         </p>
 
         <p>
-            More: <Xref page="book/17-errors">Errors</Xref> and <Xref page="book/17-errors">Result and Optional</Xref> in the Book; <Xref page="reference/statements/try">try</Xref>, <Xref page="reference/types/optional-result">Optional and Result</Xref> and <Xref page="reference/runtime/errors">Runtime errors</Xref> in the Reference.
+            More: <Xref page="book/17-errors">Errors</Xref> and <Xref page="book/17-errors">Result and Optional</Xref> in Learn; <Xref page="reference/statements/try">try</Xref>, <Xref page="reference/types/optional-result">Optional and Result</Xref> and <Xref page="reference/runtime/errors">Runtime errors</Xref> in the Reference.
         </p>
     </Page>;
 }

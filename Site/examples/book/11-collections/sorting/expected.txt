@@ -3,4 +3,4 @@
 [Fig, kiwi, pear, apple]
 Mo 28
 Kat 31
-Lily 31
+Mint 31

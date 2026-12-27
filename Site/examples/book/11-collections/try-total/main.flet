@@ -6,8 +6,8 @@ fun total(meals: List<Meal>): Map<String, Int> {
 }
 
 const monday = [
-    Meal(frog: "Kero", flies: 3),
-    Meal(frog: "Lily", flies: 5),
-    Meal(frog: "Kero", flies: 4),
+    Meal(frog: "Lily", flies: 3),
+    Meal(frog: "Mint", flies: 5),
+    Meal(frog: "Lily", flies: 4),
 ];
 print(total(monday));

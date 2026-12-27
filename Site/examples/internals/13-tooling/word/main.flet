@@ -1,5 +1,5 @@
 // Which word is at this place?
-const text = "print(jump(\"Kero\", 40));";
+const text = "print(jump(\"Lily\", 40));";
 const at = 8;
 
 fun inWord(i: Int): Bool {

@@ -9,7 +9,7 @@ export fun App(): Node {
         <p>
             Three commands make projects: <code>frog new</code> creates one in a new folder, <code>frog init</code> makes
             one of a folder that exists, and <code>frog new language</code> adds the files of a small language of your
-            own. The book's <Xref page="book/01-hello">Hello, project</Xref> walks through the first.
+            own. The page <Xref page="book/01-hello">Hello, project</Xref> walks through the first.
         </p>
 
         <h2>frog new</h2>

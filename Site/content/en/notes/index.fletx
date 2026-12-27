@@ -11,7 +11,7 @@ export fun App(): Node {
         </p>
         <p>
             Some programs are wrong on purpose. Under them is the
-            compiler's message, or the error that stopped the run. Each page ends with links to the Book chapter
+            compiler's message, or the error that stopped the run. Each page ends with links to the Learn chapter
             that teaches the topic and to the Reference pages that define it.
         </p>
         <p>
@@ -288,7 +288,7 @@ export fun App(): Node {
         <p>
             Each of these pages builds a project of several files, from start to end. Every step is a program that you can
             run before the next one. They go further than <Xref page="book/27-final-project">the last chapter</Xref> of
-            the Book, which builds a small one.
+            Learn, which builds a small one.
         </p>
         <ul>
             <li>

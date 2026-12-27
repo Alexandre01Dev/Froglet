@@ -2422,10 +2422,10 @@
     "reason/This is what a page made with frog build --target web says. A native program prints null instead.": [
         "a52707d5"
     ],
-    "reason/It waits for what you type; the output shown is a run where Lily was typed.": [
+    "reason/It waits for what you type; the output shown is a run where Mint was typed.": [
         "e7948724"
     ],
-    "reason/It waits for what you type; the output shown is a run where Kero, Lily and Moss were typed, one on each line.": [
+    "reason/It waits for what you type; the output shown is a run where Lily, Mint and Moss were typed, one on each line.": [
         "9bbf4188"
     ],
     "reason/In a page it stops, and a native program prints 10.": [

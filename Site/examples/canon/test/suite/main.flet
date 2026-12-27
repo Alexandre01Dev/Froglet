@@ -7,7 +7,7 @@ pond.test("reads a number", fun() {
     expectEqual(expectOk(parseInt("41")), 42, "the answer");
 });
 pond.test("splits", fun() {
-    expectStringsEqual(split("Kero,Lily", ","), ["Kero", "Moss"]);
+    expectStringsEqual(split("Lily,Mint", ","), ["Lily", "Moss"]);
 });
 
 Int failed = pond.run();

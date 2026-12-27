@@ -77,7 +77,7 @@ export fun App(): Node {
 
         <h2>Des objets qui se tiennent l’un l’autre</h2>
         <p>
-            La liste d’amis de Kero contient Lily, et celle de Lily contient Kero. Quand le reste du programme les oublie
+            La liste d’amis de Lily contient Mint, et celle de Mint contient Lily. Quand le reste du programme les oublie
             tous les deux, ils se tiennent encore. frog cherche ces groupes de temps en temps et les libère : ils peuvent
             donc rester un moment. Un programme peut demander cette recherche à un moment calme,
             avec <Xref page="std/memory"><code>memory.collect()</code></Xref>.

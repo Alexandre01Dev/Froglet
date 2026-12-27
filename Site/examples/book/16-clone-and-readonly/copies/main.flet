@@ -6,14 +6,14 @@ class Frog {
     }
 }
 
-var kero = Frog("Kero");
-kero.jumps.add(12);
+var lily = Frog("Lily");
+lily.jumps.add(12);
 
-var twin = kero.clone();
+var twin = lily.clone();
 twin.name = "Twin";
 twin.jumps.add(99);
-print(kero.name, kero.jumps);
+print(lily.name, lily.jumps);
 
-var apart = kero.deepClone();
+var apart = lily.deepClone();
 apart.jumps.add(7);
-print(kero.jumps, apart.jumps);
+print(lily.jumps, apart.jumps);

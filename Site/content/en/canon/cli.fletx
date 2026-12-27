@@ -5,7 +5,7 @@ import site.{Page, Example, Code, Note, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["canon/index", "std/cli"]}>
         <p>
-            You write a tool called <code>feed</code>, and people will type <code>feed Kero -c 3</code>. You say what the
+            You write a tool called <code>feed</code>, and people will type <code>feed Lily -c 3</code>. You say what the
             tool accepts, and <code>canon.cli</code> reads the words. It has an answer ready for a mistake, and
             for <code>--help</code>.
         </p>
@@ -21,7 +21,7 @@ export fun App(): Node {
             from <Xref page="std/cli">std.cli</Xref>, and a mistake goes to the error output, apart from the results:
         </p>
         <Code text={"include std.cli as cli;\nimport canon.cli.{Cli, Matches, describeError, isHelp};\n\n// the lines that declare tool, as above\n\nmatch (tool.parse(cli.args())) {\n    Ok(words) => {\n        const frog = words.positional(\"frog\") ?? \"\";\n        print(frog, \"eats\", words.value(\"count\") ?? \"\");\n    },\n    Err(error) => {\n        const said = describeError(error);\n        if (isHelp(error)) { print(said); } else { cli.eprint(said); }\n    }\n}"}/>
-        <Code text={"frog run main.flet -- Kero -c 3"}/>
+        <Code text={"frog run main.flet -- Lily -c 3"}/>
         <p>
             <code>isHelp</code> is true when the person asked for the help. This tool ends with 0 even after a mistake. If
             scripts will call it, make it end with <Xref page="tools/frog/exit-codes">another number</Xref>.
@@ -37,14 +37,14 @@ export fun App(): Node {
 
         <h2>Several commands in one tool</h2>
         <p>
-            In <code>pond welcome Kero Lily</code>, the first word chooses what to do. Each command is
+            In <code>pond welcome Lily Mint</code>, the first word chooses what to do. Each command is
             a <code>Cli</code> with its own options and its own help, and you give it to the main one:
         </p>
         <Example id="canon/cli/commands"/>
         <p>
             <code>restOf</code> takes all the words that remain. <code>words.command()</code> is the command that was typed,
             and <code>words.commandArgs()</code> has what came after it. The options of the main tool go before the
-            command: <code>pond --loud welcome Kero</code>.
+            command: <code>pond --loud welcome Lily</code>.
         </p>
 
         <h2>What people can type</h2>

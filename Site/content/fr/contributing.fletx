@@ -80,7 +80,7 @@ export fun App(): Node {
             Une page est elle aussi un programme. Celle-ci est <code>Site/content/fr/contributing.fletx</code>, et la page anglaise
             porte le même nom dans <code>Site/content/en</code>. Voici une page entière :
         </p>
-        <Code text={"include std.dom;\nimport site.{Page, Example};\n\nexport fun App(): Node {\n    return <Page>\n        <p>Kero jumps over the pond.</p>\n        <Example id=\"book/01-hello/hello\"/>\n    </Page>;\n}"}/>
+        <Code text={"include std.dom;\nimport site.{Page, Example};\n\nexport fun App(): Node {\n    return <Page>\n        <p>Lily jumps over the pond.</p>\n        <Example id=\"book/01-hello/hello\"/>\n    </Page>;\n}"}/>
         <p>
             Un exemple est un dossier dans <code>Site/examples</code> : <code>main.flet</code>, <code>expected.txt</code> avec ce qu’il
             affiche, et <code>example.json</code> avec son nom. La construction compile la page. Avec <code>--check</code>, elle lance

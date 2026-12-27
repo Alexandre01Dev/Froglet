@@ -10,8 +10,8 @@ export fun App(): Node {
         </p>
         <Example id="internals/16-shaders/jump"/>
         <p>
-            La fonction <code>height</code> sert deux fois : au shader, pour dessiner Kero à la bonne place, et à notre programme, pour
-            afficher la hauteur en centimètres. Changez son <code>PI</code> en <code>2.0 * PI</code>, et à 0.75 Kero est 40 cm sous
+            La fonction <code>height</code> sert deux fois : au shader, pour dessiner Lily à la bonne place, et à notre programme, pour
+            afficher la hauteur en centimètres. Changez son <code>PI</code> en <code>2.0 * PI</code>, et à 0.75 Lily est 40 cm sous
             l’eau.
         </p>
 
@@ -30,7 +30,7 @@ export fun App(): Node {
         <p>
             Pour <code>import pond.{"{height}"};</code>, frog fait du fichier un module Froglet. En voici les dernières lignes.
         </p>
-        <Code text={"fun dewheight_(time_: Float): Float {\n    const t1 = (time_ * 3.14159265);\n    return dewMath.sin(t1);\n}\n/// How high Kero is, from 0 to 1, while the time goes from 0 to 1.\nexport fun height(time: Float): Float {\n    const dewGiven1 = dewheight_(time);\n    return dewGiven1;\n}"}/>
+        <Code text={"fun dewheight_(time_: Float): Float {\n    const t1 = (time_ * 3.14159265);\n    return dewMath.sin(t1);\n}\n/// How high Lily is, from 0 to 1, while the time goes from 0 to 1.\nexport fun height(time: Float): Float {\n    const dewGiven1 = dewheight_(time);\n    return dewGiven1;\n}"}/>
         <p>
             Au-dessus d’elles, il y a une classe <code>Pond</code>, qui contient les textes pour les cartes. Une de ses lignes dit où
             écrire <code>time</code> : à l’octet 128, après deux matrices.

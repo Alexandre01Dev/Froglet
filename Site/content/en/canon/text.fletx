@@ -5,7 +5,7 @@ import site.{Page, Example, Note, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["canon/index"]}>
         <p>
-            You ask how many flies Kero ate, and someone types <code>three</code>. <code>canon.text</code> reads the
+            You ask how many flies Lily ate, and someone types <code>three</code>. <code>canon.text</code> reads the
             number in a text, and says what is wrong when there is none.
         </p>
         <Example id="canon/text/number"/>

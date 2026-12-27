@@ -1,5 +1,5 @@
-Kero 60
-Lily 42
+Lily 60
+Mint 42
 Moss 18
-Lily
+Mint
 60

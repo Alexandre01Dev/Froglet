@@ -43,7 +43,7 @@ export fun App(): Node {
             the words <code>data-size=big</code> in the class, and the sheet does not see them. Write the attribute beside
             the class:
         </p>
-        <Code text={"<p class={css.leaf} data-size=\"big\">Kero sits here.</p>"}/>
+        <Code text={"<p class={css.leaf} data-size=\"big\">Lily sits here.</p>"}/>
 
         <h2>Wrong names</h2>
         <p>

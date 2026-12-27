@@ -5,7 +5,7 @@ import site.{Page, Example, Note, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["canon/index"]}>
         <p>
-            Kero has a picture, <code>pond/photos/kero.png</code>, and makes a JPEG of it that should have the same
+            Lily has a picture, <code>pond/photos/lily.png</code>, and makes a JPEG of it that should have the same
             name. <code>canon.path</code> cuts a file path into its parts, and puts parts together into a path.
         </p>
         <Example id="canon/path/parts"/>
@@ -53,8 +53,8 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Function</th><th>What it gives</th></tr></thead>
             <tbody>
-                <tr><td><code>{"fileName(path: String): String"}</code></td><td>the last part: <code>kero.png</code></td></tr>
-                <tr><td><code>{"stem(path: String): String"}</code></td><td>the same without the extension: <code>kero</code></td></tr>
+                <tr><td><code>{"fileName(path: String): String"}</code></td><td>the last part: <code>lily.png</code></td></tr>
+                <tr><td><code>{"stem(path: String): String"}</code></td><td>the same without the extension: <code>lily</code></td></tr>
                 <tr><td><code>{"extension(path: String): String"}</code></td><td>the extension without its dot: <code>png</code>, and <code>gz</code> for <code>a.tar.gz</code>. A name such as <code>.gitignore</code> has none: <code>""</code></td></tr>
                 <tr><td><code>{"withExtension(path: String, ext: String): String"}</code></td><td>the path with another extension, written without a dot; <code>""</code> takes it away</td></tr>
                 <tr><td><code>{"parent(path: String): String?"}</code></td><td>the folder it is in, or <code>null</code> for a name alone and for a root</td></tr>

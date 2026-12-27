@@ -6,6 +6,6 @@ class Frog {
     }
 }
 
-const kero = Frog();
-kero.jump();
-print(kero.jumps);
+const lily = Frog();
+lily.jump();
+print(lily.jumps);

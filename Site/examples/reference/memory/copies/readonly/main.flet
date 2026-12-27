@@ -8,4 +8,4 @@ fun show(readonly frog: Frog) {
     print("${frog.name}: ${frog.jumps.length} jumps");
     frog.jumps.add(1);
 }
-show(Frog("Lily"));
+show(Frog("Mint"));

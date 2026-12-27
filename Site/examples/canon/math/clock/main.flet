@@ -1,6 +1,6 @@
 import canon.math.{floorMod, isqrt};
 
-// It is 2 o'clock on Kero's watch. What time was it 5 hours ago?
+// It is 2 o'clock on Lily's watch. What time was it 5 hours ago?
 print(floorMod(2 - 5, 12), "with floorMod,", (2 - 5) % 12, "with %");
 // 90 lily pads in a square: how many on a side?
 print(isqrt(90));

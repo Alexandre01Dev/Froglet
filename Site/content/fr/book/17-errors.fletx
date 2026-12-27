@@ -5,7 +5,7 @@ import site.{Page, Lead, Example, Margin, Note, Recap, Exercise, Diag, Xref};
 export fun App(): Node {
     return <Page needs={["book/11-collections"]}>
         <Lead>
-            Il y a cinq mouches dans le bocal, et Lily en veut neuf. Un programme rencontre ce genre de chose toute la
+            Il y a cinq mouches dans le bocal, et Mint en veut neuf. Un programme rencontre ce genre de chose toute la
             journée. Il peut s’arrêter et appeler à l’aide, ou répondre non et dire pourquoi.
         </Lead>
 
@@ -16,7 +16,7 @@ export fun App(): Node {
         </p>
         <Example id="book/17-errors/jar"/>
         <p>
-            Lily ne sera jamais rassasiée : la fin du bloc <code>try</code> est sautée, et le programme reprend après
+            Mint ne sera jamais rassasiée : la fin du bloc <code>try</code> est sautée, et le programme reprend après
             le <code>catch</code>. Remplacez <code>9</code> par <code>4</code>, et tout se passe bien.
         </p>
         <p>
@@ -143,7 +143,7 @@ export fun App(): Node {
             </ul>
         </Recap>
         <Exercise id="book/17-errors/try-splash">
-            Kero saute par-dessus 80 cm d’eau, pas plus. Faites
+            Lily saute par-dessus 80 cm d’eau, pas plus. Faites
             répondre <code>Err("splash")</code> à <code>jump</code> quand l’écart, <code>gap</code>, est plus grand.
         </Exercise>
     </Page>;

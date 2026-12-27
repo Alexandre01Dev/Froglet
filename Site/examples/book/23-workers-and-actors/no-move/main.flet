@@ -8,7 +8,7 @@ fun evening() {
     const jumps = [210, 180, 40];
     const judge = Worker.spawn(total, jumps);
     jumps.add(95);
-    print("Kero:", await judge.join());
+    print("Lily:", await judge.join());
 }
 
 evening().detach();

@@ -10,6 +10,6 @@ print(a.x, b.x);
 
 record Frog { name: String, jump: Int }
 
-var lily = Frog(name: "Lily", jump: 31);
-var stronger = lily with { jump: 40 };
-print(lily.jump, stronger.jump);
+var mint = Frog(name: "Mint", jump: 31);
+var stronger = mint with { jump: 40 };
+print(mint.jump, stronger.jump);

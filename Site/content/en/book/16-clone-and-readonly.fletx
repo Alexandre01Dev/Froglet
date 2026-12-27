@@ -23,12 +23,12 @@ export fun App(): Node {
 
         <h2>Make a copy</h2>
         <p>
-            You know <code>clone()</code> for a list. A map and an object made from a class have one as well. Here Kero
+            You know <code>clone()</code> for a list. A map and an object made from a class have one as well. Here Lily
             ends up with a twin.
         </p>
         <Example id="book/16-clone-and-readonly/clone"/>
         <p>
-            The twin gets another name and a shorter jump, and Kero stays as he was. The program announces one birth
+            The twin gets another name and a shorter jump, and Lily stays as he was. The program announces one birth
             only: the new object gets the same fields, and its <code>init</code> does not run.
             Take <code>.clone()</code> away, and both names lead to the same frog.
         </p>
@@ -48,7 +48,7 @@ export fun App(): Node {
             ponds of its own.
         </p>
         <Margin kind="careful">
-            If Kero's best friend is Lily, and Lily's is Kero, <code>deepClone()</code> goes round in circles. It gives up after
+            If Lily's best friend is Mint, and Mint's is Lily, <code>deepClone()</code> goes round in circles. It gives up after
             1000 levels, and the program stops with <Diag code="FLET2013"/>.
         </Margin>
 
@@ -117,7 +117,7 @@ export fun App(): Node {
             </ul>
         </Recap>
         <Exercise id="book/16-clone-and-readonly/try-first">
-            Moss arrived first, for once. The program says that it was Kero, because <code>inOrder</code> has sorted the list.
+            Moss arrived first, for once. The program says that it was Lily, because <code>inOrder</code> has sorted the list.
             Repair the function, so that Moss gets his medal.
         </Exercise>
     </Page>;

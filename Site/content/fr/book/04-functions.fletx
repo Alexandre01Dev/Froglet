@@ -5,7 +5,7 @@ import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
 export fun App(): Node {
     return <Page needs={["book/03-values"]}>
         <Lead>
-            Quand Kero dit « par le raccourci », toute la mare sait de quels trois sauts il parle. Personne ne les réexplique.
+            Quand Lily dit « par le raccourci », toute la mare sait de quels trois sauts il parle. Personne ne les réexplique.
             Dans un programme, c’est ce que fait une fonction : elle donne un nom à quelques lignes, et ensuite le nom suffit.
         </Lead>
 
@@ -23,7 +23,7 @@ export fun App(): Node {
 
         <h2>Lui dire avec quoi travailler</h2>
         <p>
-            Kero saute loin, Moss beaucoup moins. Ce qui change d’un appel à l’autre se met entre les parenthèses, avec son
+            Lily saute loin, Moss beaucoup moins. Ce qui change d’un appel à l’autre se met entre les parenthèses, avec son
             type.
         </p>
         <Example id="book/04-functions/jump"/>

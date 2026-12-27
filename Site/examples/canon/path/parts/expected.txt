@@ -1,4 +1,4 @@
-kero.png
-kero png
+lily.png
+lily png
 pond/photos
-pond/photos/kero.jpg
+pond/photos/lily.jpg

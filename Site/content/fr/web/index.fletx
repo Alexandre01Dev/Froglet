@@ -13,7 +13,7 @@ export fun App(): Node {
             Un tel fichier s’appelle un <Term id="screen">écran</Term>, et son nom finit par <code>.fletx</code>. On y écrit
             des balises, comme en HTML, et entre accolades on revient à Froglet. La fonction <code>App</code> rend ce qu’on
             voit. <code>jumps</code> est un <Xref page="web/state">état</Xref> : quand il change, le texte qui le montre
-            change aussi. Dans l’autre fichier, faites sauter Kero de trois mètres à la fois.
+            change aussi. Dans l’autre fichier, faites sauter Lily de trois mètres à la fois.
         </p>
 
         <h2>Fabriquer les fichiers de la page</h2>

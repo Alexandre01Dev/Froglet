@@ -134,7 +134,7 @@ export fun App(): Node {
             </tbody>
         </table>
         <p>
-            A project without dependencies needs no lock. <Xref page="book/21-frog-and-frogpkg">The book's chapter on
+            A project without dependencies needs no lock. <Xref page="book/21-frog-and-frogpkg">The chapter on
             frog</Xref> walks through one.
         </p>
     </Page>;

@@ -10,7 +10,7 @@ export fun App(): Node {
             parameter, a result or a field, and may be left out. Where types are written, the compiler checks them
             when the program compiles; where a value of unknown type reaches a written type, the check is made when
             the program runs. This page gives the rules shared by every type, the list of built-in types and the
-            grammar of a type. An introduction is in <Xref page="book/03-values">the Book's chapter on types</Xref>.
+            grammar of a type. An introduction is in <Xref page="book/03-values">the chapter on types</Xref>.
         </p>
 
         <h2>Type references</h2>

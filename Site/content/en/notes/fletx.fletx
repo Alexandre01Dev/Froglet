@@ -68,7 +68,7 @@ export fun App(): Node {
             in <Xref page="web/state">State</Xref>.
         </p>
         <p>
-            More: <Xref page="book/24-web-and-compute">Froglet on the web</Xref> in the Book; <Xref page="reference/expressions/markup">Markup expressions</Xref> in the Reference; <Xref page="std/ui">std.ui</Xref>.
+            More: <Xref page="book/24-web-and-compute">Froglet on the web</Xref> in Learn; <Xref page="reference/expressions/markup">Markup expressions</Xref> in the Reference; <Xref page="std/ui">std.ui</Xref>.
         </p>
     </Page>;
 }

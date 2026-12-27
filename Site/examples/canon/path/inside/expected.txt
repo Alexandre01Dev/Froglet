@@ -1,4 +1,4 @@
-fine: saves/kero.txt
+fine: saves/lily.txt
 fine: saves/lily.txt
 refused: ../secret.txt
 refused: /etc/hosts

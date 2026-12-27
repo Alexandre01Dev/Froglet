@@ -5,7 +5,7 @@ import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xre
 export fun App(): Node {
     return <Page needs={["book/introduction"]}>
         <Lead>
-            The pond wakes up, and Kero says hello. One line of Froglet is enough for that. You can write it here, in this
+            The pond wakes up, and Lily says hello. One line of Froglet is enough for that. You can write it here, in this
             page, and see what it does.
         </Lead>
 
@@ -30,7 +30,7 @@ export fun App(): Node {
         <Example id="book/01-hello/morning"/>
         <p>
             <code>print</code> takes several things, separated by commas, and leaves a space between them. A number has no
-            quotes, so Froglet can calculate with it: <code>*</code> multiplies, and Lily eats 42 flies. Now put quotes
+            quotes, so Froglet can calculate with it: <code>*</code> multiplies, and Mint eats 42 flies. Now put quotes
             around <code>6 * 7</code>. It is a text, and it is shown as you wrote it.
         </p>
         <p>

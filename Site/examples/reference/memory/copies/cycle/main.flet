@@ -2,6 +2,6 @@ class Frog {
     var friend: Frog? = null;
 }
 
-const kero = Frog();
-kero.friend = kero;
-kero.deepClone();
+const lily = Frog();
+lily.friend = lily;
+lily.deepClone();

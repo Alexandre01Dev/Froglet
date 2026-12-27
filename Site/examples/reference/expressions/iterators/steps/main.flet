@@ -4,6 +4,6 @@ print(jumps.takeWhile(cm -> cm != 80));
 print(jumps.skipWhile(cm -> cm != 80));
 print(jumps.take(2).flatMap(cm -> [cm, cm + 1]).toList());
 
-const names = ["Kero", "Lily"];
+const names = ["Lily", "Mint"];
 print(names.enumerate().map((place, name) -> "${place} ${name}").toList());
 print(names.zip(jumps).map((name, cm) -> "${name} ${cm}").toList());

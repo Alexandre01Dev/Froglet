@@ -42,17 +42,17 @@ export fun App(): Node {
         <h2>Ce qui passe quand même</h2>
         <p>
             Le compilateur suit <code>null</code> à travers les types que vous écrivez. Dans une variable sans type,
-            comme <code>kero</code>, il le perd de vue :
+            comme <code>lily</code>, il le perd de vue :
         </p>
         <Example id="security/guarantees/quiet-null"/>
         <p>
-            Écrivez <code>String? kero</code> à la place de <code>const kero</code>. Le compilateur refuse alors
+            Écrivez <code>String? lily</code> à la place de <code>const lily</code>. Le compilateur refuse alors
             l’appel, et propose une réparation. D’autres chemins, plus rares, laissent passer un <code>null</code> : ils
             sont dans <Xref page="reference/types/nullable">Types qui acceptent null</Xref>.
         </p>
         <p>
             Pendant que le programme tourne, le résultat d’une fonction n’est pas comparé à son type. La
-            fonction <code>weight</code> ne connaît pas Kero, et un <code>UInt8</code> ne va que jusqu’à 255 :
+            fonction <code>weight</code> ne connaît pas Lily, et un <code>UInt8</code> ne va que jusqu’à 255 :
         </p>
         <Example id="security/guarantees/no-return"/>
         <p>

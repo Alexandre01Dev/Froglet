@@ -5,14 +5,14 @@ import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xre
 export fun App(): Node {
     return <Page needs={["book/19-modules-and-projects"]}>
         <Lead>
-            Kero is getting ready for a night trip. He has no bag, and Moss has a good one, so he borrows it. Programs borrow
+            Lily is getting ready for a night trip. He has no bag, and Moss has a good one, so he borrows it. Programs borrow
             too. When somebody has already written what you need, you say so in your project, and frog brings it.
         </Lead>
 
         <h2>Borrow a project from a folder</h2>
         <p>
             Moss's bag is a project like yours: a <code>project.pad</code> with a name and a version, and a module that exports
-            what others may use. A project that others use is a <Term id="package">package</Term>. Kero names it
+            what others may use. A project that others use is a <Term id="package">package</Term>. Lily names it
             under <code>dependencies</code>, with the folder where it is.
         </p>
         <Example id="book/21-frog-and-frogpkg/bag"/>
@@ -40,13 +40,13 @@ export fun App(): Node {
 
         <h2>You may use what you named</h2>
         <p>
-            Moss's lamp needs a battery, which belongs to Lily. Kero borrowed the lamp, and now he wants to look at the
+            Moss's lamp needs a battery, which belongs to Mint. Lily borrowed the lamp, and now he wants to look at the
             battery too.
         </p>
         <Example id="book/21-frog-and-frogpkg/battery"/>
         <p>
             The battery is there, because the lamp needs it. But it is Moss who asked for it. If he changes his lamp for one
-            without a battery, Kero's program breaks, and nothing in his project says why. So frog wants him to name it. In
+            without a battery, Lily's program breaks, and nothing in his project says why. So frog wants him to name it. In
             the <code>project.pad</code> of the trip, the one beside <code>main.flet</code>, add the battery:
         </p>
         <Code text={"dependencies {\n    moss.lamp { path = \"lamp\" }\n    lily.battery { path = \"battery\" }\n}"}/>
@@ -54,7 +54,7 @@ export fun App(): Node {
             The message speaks of <code>frog add</code>, which will write that line for you. It is not
             in <code>frog</code> yet. <code>frog list</code> is there, and shows who borrows what:
         </p>
-        <Code text={"frog list\nkero.trip 0.1.0\n└── moss.lamp 1.0.0\n    └── lily.battery 0.3.0\n1 direct dependency, 1 indirect"}/>
+        <Code text={"frog list\nmint.trip 0.1.0\n└── moss.lamp 1.0.0\n    └── lily.battery 0.3.0\n1 direct dependency, 1 indirect"}/>
 
         <h2>Borrow from a stranger</h2>
         <p>

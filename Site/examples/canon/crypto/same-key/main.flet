@@ -3,9 +3,9 @@ import canon.crypto.{HashAlgorithm, hmac, hmacVerify};
 // The shop and the pond both have this key.
 // A real one comes from newKey(32), and is in no program.
 List<UInt8> key = toUtf8("a key for this page only");
-List<UInt8> order = toUtf8("3 flies for Kero");
+List<UInt8> order = toUtf8("3 flies for Lily");
 List<UInt8> tag = hmac(HashAlgorithm.Sha256, key, order);
-List<UInt8> other = toUtf8("9 flies for Kero");
+List<UInt8> other = toUtf8("9 flies for Lily");
 
 print("as it was sent:", hmacVerify(HashAlgorithm.Sha256, key, order, tag));
 print("changed on the way:", hmacVerify(HashAlgorithm.Sha256, key, other, tag));

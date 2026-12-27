@@ -2,7 +2,7 @@ type Points = Int;
 type Flies = Int;
 
 fun lunch(flies: Flies): String {
-    return "${flies.value} flies for Lily";
+    return "${flies.value} flies for Mint";
 }
 
 const score = Points(12);

@@ -22,14 +22,14 @@ export fun App(): Node {
             With <code>canon.http</code>, a program can ask a web server for something, or be the server itself. This one asks
             for an address and prints the answer:
         </p>
-        <Code text={"import canon.http.{Client, HttpError, Response, describeError};\n\nmatch (Client().get(\"http://127.0.0.1:4000/frogs/Kero\")) {\n    Ok(answer) => print(answer.status, answer.text().trim()),\n    Err(error) => print(describeError(error))\n}"}/>
+        <Code text={"import canon.http.{Client, HttpError, Response, describeError};\n\nmatch (Client().get(\"http://127.0.0.1:4000/frogs/Lily\")) {\n    Ok(answer) => print(answer.status, answer.text().trim()),\n    Err(error) => print(describeError(error))\n}"}/>
         <p>
             Two short texts travel. The first line says what is asked, or how it went. The headers come next, one a line, then
             an empty line, and the body when there is one:
         </p>
         <Pair>
-            <File name="The request" text={"GET /frogs/Kero HTTP/1.1\nHost: 127.0.0.1:4000\nUser-Agent: froglet-canon-http/0.1\nAccept: */*\nConnection: close"}/>
-            <File name="The answer" text={"HTTP/1.1 200 OK\nServer: froglet-canon\nContent-Type: text/plain; charset=utf-8\nConnection: close\nContent-Length: 17\n\nKero says ribbit"}/>
+            <File name="The request" text={"GET /frogs/Lily HTTP/1.1\nHost: 127.0.0.1:4000\nUser-Agent: froglet-canon-http/0.1\nAccept: */*\nConnection: close"}/>
+            <File name="The answer" text={"HTTP/1.1 200 OK\nServer: froglet-canon\nContent-Type: text/plain; charset=utf-8\nConnection: close\nContent-Length: 17\n\nLily says ribbit"}/>
         </Pair>
         <p>
             The answer comes from this server. A route is a path and a function that fills in the answer:
@@ -64,7 +64,7 @@ export fun App(): Node {
             <code>client.post(url, body, contentType)</code> sends a text. For another method, or for headers,
             use <code>send</code>. This one takes its token from the environment, where no one who reads the program finds it:
         </p>
-        <Code text={"include std.env as env;\nimport canon.http.{Client, Fields, Response, describeError};\n\nClient client = Client();\nclient.timeoutMs = 5000;\n\nFields headers = Fields.headers();\nheaders.set(\"Authorization\", \"Bearer \${env.get(\"POND_TOKEN\") ?? \"\"}\");\nheaders.set(\"Content-Type\", \"application/json\");\n\nList<UInt8> body = toUtf8(\"{\\\"jumps\\\":61}\");\nmatch (client.send(\"PUT\", \"https://pond.example/frogs/Kero\", headers, body)) {\n    Ok(answer) => print(answer.status, answer.headers.get(\"Content-Type\") ?? \"no type\"),\n    Err(error) => print(describeError(error))\n}"}/>
+        <Code text={"include std.env as env;\nimport canon.http.{Client, Fields, Response, describeError};\n\nClient client = Client();\nclient.timeoutMs = 5000;\n\nFields headers = Fields.headers();\nheaders.set(\"Authorization\", \"Bearer \${env.get(\"POND_TOKEN\") ?? \"\"}\");\nheaders.set(\"Content-Type\", \"application/json\");\n\nList<UInt8> body = toUtf8(\"{\\\"jumps\\\":61}\");\nmatch (client.send(\"PUT\", \"https://pond.example/frogs/Lily\", headers, body)) {\n    Ok(answer) => print(answer.status, answer.headers.get(\"Content-Type\") ?? \"no type\"),\n    Err(error) => print(describeError(error))\n}"}/>
         <p>
             When the server answers that the page has moved, the client goes there, ten times at most. The token and the cookies
             go along only when the new address begins in the same way, with <code>https://pond.example</code> here.
@@ -161,7 +161,7 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Member</th><th>What it gives</th></tr></thead>
             <tbody>
-                <tr><td><code>method: String</code><br/><code>path(): String</code><br/><code>headers: Fields</code></td><td><code>GET</code>, <code>/frogs/Kero</code>, and the headers</td></tr>
+                <tr><td><code>method: String</code><br/><code>path(): String</code><br/><code>headers: Fields</code></td><td><code>GET</code>, <code>/frogs/Lily</code>, and the headers</td></tr>
                 <tr><td><code>params: Fields</code><br/><code>query(): Fields</code><br/><code>form(): Fields</code></td><td>the values in the path, after the <code>?</code>, and in the body</td></tr>
                 <tr><td><code>text(): String</code><br/><code>{"body: List<UInt8>"}</code></td><td>the body</td></tr>
                 <tr><td><code>Request.of(method: String, target: String): Request</code></td><td>a request for a test; <code>withText(text, contentType)</code> and <code>withHeader(name, value)</code> complete it</td></tr>
@@ -206,7 +206,7 @@ export fun App(): Node {
         <table>
             <thead><tr><th>Function</th><th>What it gives</th></tr></thead>
             <tbody>
-                <tr><td><code>formatQuery(parameters: Fields): String</code><br/><code>parseQuery(query: String): Fields</code></td><td><code>name=Kero&jumps=60</code> from the values, and back</td></tr>
+                <tr><td><code>formatQuery(parameters: Fields): String</code><br/><code>parseQuery(query: String): Fields</code></td><td><code>name=Lily&jumps=60</code> from the values, and back</td></tr>
                 <tr><td><code>percentEncode(text: String): String</code><br/><code>percentDecode(text: String, plusIsSpace: Bool = false): String</code></td><td><code>tree%20frog</code> from <code>tree frog</code>, and back</td></tr>
                 <tr><td><code>reasonPhrase(status: Int): String</code></td><td><code>Not Found</code> for 404</td></tr>
                 <tr><td><code>describeError(error: HttpError): String</code></td><td>one line for a person</td></tr>

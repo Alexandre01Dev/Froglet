@@ -52,14 +52,14 @@ export fun App(): Node {
 
         <h2>Each one has its own memory</h2>
         <p>
-            A <Xref page="web/state">state</Xref> inside a component belongs to one use of it. When Kero jumps, Lily's
+            A <Xref page="web/state">state</Xref> inside a component belongs to one use of it. When Lily jumps, Mint's
             number does not move.
         </p>
         <Example id="web/components/counters"/>
 
         <h2>An argument that changes</h2>
         <p>
-            Let both frogs jump, then press <strong>More rain</strong>. Kero is back at 0.
+            Let both frogs jump, then press <strong>More rain</strong>. Lily is back at 0.
         </p>
         <Example id="web/components/kept"/>
         <p>

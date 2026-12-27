@@ -24,8 +24,8 @@ export fun App(): Node {
             <thead><tr><th>With <code>{"page { }"}</code></th><th>Without it</th></tr></thead>
             <tbody>
                 <tr>
-                    <td><strong style={{"font-size": "1.9em"}}>The pond</strong><br/><br/>Two frogs live here:<br/><br/>• Kero<br/>• Lily</td>
-                    <td>The pond<br/>Two frogs live here:<br/>KeroLily</td>
+                    <td><strong style={{"font-size": "1.9em"}}>The pond</strong><br/><br/>Two frogs live here:<br/><br/>• Lily<br/>• Mint</td>
+                    <td>The pond<br/>Two frogs live here:<br/>LilyMint</td>
                 </tr>
             </tbody>
         </table>
@@ -110,7 +110,7 @@ export fun App(): Node {
             as <code>lf-19d733a4080d</code>, and another name when you change the line. Never write one yourself. When a test
             or a script has to find an element, give the element a name of its own:
         </p>
-        <Code text={"<p class={s.pad} data-part=\"leaf\">Kero sits on the leaf.</p>"}/>
+        <Code text={"<p class={s.pad} data-part=\"leaf\">Lily sits on the leaf.</p>"}/>
         <p>
             <code>document.querySelector("[data-part=leaf]")</code> then finds it.
         </p>

@@ -4,4 +4,4 @@ fun train(frog: Frog): Frog {
     return frog;
 }
 
-print(train(Frog(name: "Lily", jump: 3)));
+print(train(Frog(name: "Mint", jump: 3)));

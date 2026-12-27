@@ -12,9 +12,9 @@ fun give(pond: Database, from: String, to: String, count: Int): Result<Bool, DbE
 fun demo(): Result<Int, DbError> {
     using var pond = Database.memory()? {
         pond.execute("CREATE TABLE flies (frog TEXT, count INTEGER CHECK (count >= 0))")?;
-        pond.execute("INSERT INTO flies VALUES ('Kero', 5), ('Lily', 0)")?;
+        pond.execute("INSERT INTO flies VALUES ('Lily', 5), ('Mint', 0)")?;
         for (i in 0..2) {
-            match (give(pond, "Kero", "Lily", 3)) {
+            match (give(pond, "Lily", "Mint", 3)) {
                 Ok(_) => print("three flies given"),
                 Err(error) => print(describeError(error))
             }

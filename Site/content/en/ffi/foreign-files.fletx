@@ -304,11 +304,11 @@ export fun App(): Node {
             reads the JSON text it prints.
         </p>
         <File name="score.mjs" text={"// What this program is given, and what it answers, are JSON texts.\nconst { player, jumps } = JSON.parse(process.argv[2]);\nconst best = Math.max(...jumps);\n\nconsole.log(JSON.stringify({ player, best, last: jumps.at(-1) }));"}/>
-        <File name="main.flet" text={"include std.json as json;\ninclude std.process as process;\n\nrecord Game { player: String, jumps: List<Int> }\nrecord Score { player: String, best: Int, last: Int }\n\nconst game = Game(player: \"Kero\", jumps: [120, 145, 90]);\nconst answer = process.output(\"node\", [\"score.mjs\", json.encode(game)]);\nconst score = json.decode<Score>(answer);\nprint(\"\${score.player}: best \${score.best} cm, last \${score.last} cm\");"}/>
-        <Code text={"$ frog run main.flet\nKero: best 145 cm, last 90 cm"}/>
+        <File name="main.flet" text={"include std.json as json;\ninclude std.process as process;\n\nrecord Game { player: String, jumps: List<Int> }\nrecord Score { player: String, best: Int, last: Int }\n\nconst game = Game(player: \"Lily\", jumps: [120, 145, 90]);\nconst answer = process.output(\"node\", [\"score.mjs\", json.encode(game)]);\nconst score = json.decode<Score>(answer);\nprint(\"\${score.player}: best \${score.best} cm, last \${score.last} cm\");"}/>
+        <Code text={"$ frog run main.flet\nLily: best 145 cm, last 90 cm"}/>
         <table>
             <thead><tr><th>What goes</th><th>What comes back</th></tr></thead>
-            <tbody><tr><td><code>{"{\"player\":\"Kero\",\"jumps\":[120,145,90]}"}</code></td><td><code>{"{\"player\":\"Kero\",\"best\":145,\"last\":90}"}</code></td></tr></tbody>
+            <tbody><tr><td><code>{"{\"player\":\"Lily\",\"jumps\":[120,145,90]}"}</code></td><td><code>{"{\"player\":\"Lily\",\"best\":145,\"last\":90}"}</code></td></tr></tbody>
         </table>
         <p>
             If the script leaves out <code>best</code>, <code>json.decode</code> answers "$.best is missing (expected an

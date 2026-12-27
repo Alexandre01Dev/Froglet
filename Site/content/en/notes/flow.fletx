@@ -85,7 +85,7 @@ export fun App(): Node {
         </p>
 
         <p>
-            More: <Xref page="book/05-deciding-and-repeating">Control flow</Xref> in the Book; <Xref page="reference/statements/if">if</Xref> and <Xref page="reference/statements/loops">Loops</Xref> in the Reference.
+            More: <Xref page="book/05-deciding-and-repeating">Control flow</Xref> in Learn; <Xref page="reference/statements/if">if</Xref> and <Xref page="reference/statements/loops">Loops</Xref> in the Reference.
         </p>
     </Page>;
 }

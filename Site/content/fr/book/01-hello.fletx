@@ -5,7 +5,7 @@ import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xre
 export fun App(): Node {
     return <Page needs={["book/introduction"]}>
         <Lead>
-            La mare se réveille, et Kero dit bonjour. En Froglet, une ligne suffit. Vous pouvez l’écrire ici, dans cette page,
+            La mare se réveille, et Lily dit bonjour. En Froglet, une ligne suffit. Vous pouvez l’écrire ici, dans cette page,
             et voir ce qu’elle fait.
         </Lead>
 
@@ -33,7 +33,7 @@ export fun App(): Node {
         <p>
             On peut donner plusieurs choses à <code>print</code>, séparées par des virgules. Il les affiche en
             laissant un espace entre elles. Un nombre s’écrit sans guillemets, et Froglet peut alors calculer avec : <code>*</code> multiplie, et
-            Lily mange 42 mouches. Mettez maintenant des guillemets autour de <code>6 * 7</code> : c’est devenu un texte, qui
+            Mint mange 42 mouches. Mettez maintenant des guillemets autour de <code>6 * 7</code> : c’est devenu un texte, qui
             s’affiche comme vous l’avez écrit.
         </p>
         <p>

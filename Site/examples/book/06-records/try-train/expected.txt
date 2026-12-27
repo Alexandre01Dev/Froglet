@@ -1,1 +1,1 @@
-Frog(Lily, 3)
+Frog(Mint, 3)

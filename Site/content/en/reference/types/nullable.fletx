@@ -10,7 +10,7 @@ export fun App(): Node {
             values, with members to test and read them. The operators that work on nullable values are
             in <Xref page="reference/expressions/null-operators">?. ?? and ??=</Xref>, the tests that narrow them
             in <Xref page="reference/expressions/casts">Casts and is</Xref>; an introduction is
-            in <Xref page="book/10-null-and-optional">the Book</Xref>.
+            in <Xref page="book/10-null-and-optional">Learn</Xref>.
         </p>
         <Code text={"nullableType = qualifiedName [ typeArguments ] \"?\" ;\noptionalType = \"Optional\" \"<\" typeRef \">\" ;"}/>
 

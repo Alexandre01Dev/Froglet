@@ -1,1 +1,1 @@
-{"name":"Kero","jumps":61,"friends":["Lily","Moss"]}
+{"name":"Lily","jumps":61,"friends":["Mint","Moss"]}

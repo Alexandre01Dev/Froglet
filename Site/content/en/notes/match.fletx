@@ -77,7 +77,7 @@ export fun App(): Node {
         </p>
 
         <p>
-            More: <Xref page="book/09-enums-and-match">match</Xref> in the Book; <Xref page="reference/statements/match">match</Xref> and <Xref page="reference/patterns">Patterns</Xref> in the Reference.
+            More: <Xref page="book/09-enums-and-match">match</Xref> in Learn; <Xref page="reference/statements/match">match</Xref> and <Xref page="reference/patterns">Patterns</Xref> in the Reference.
         </p>
     </Page>;
 }

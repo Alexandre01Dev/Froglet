@@ -153,7 +153,7 @@ export fun App(): Node {
                 <li><code>frog build --lib</code> makes a C library out of a Froglet module.</li>
             </ul>
             <Try>
-                Kero jumps 3 meters along and 4 meters up. The
+                Lily jumps 3 meters along and 4 meters up. The
                 library <code>m</code> has <code>double hypot(double x, double y)</code>, which gives the length of the
                 straight line. Write its declaration, and the <code>project.pad</code> that lets it in,
                 until <code>frog check</code> has nothing to say.

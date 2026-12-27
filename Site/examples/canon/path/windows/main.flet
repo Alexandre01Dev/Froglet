@@ -1,6 +1,6 @@
 import canon.path.{PathStyle, fileName, segments, join, toPortable};
 
-const path = "C:\\pond\\kero.png";
+const path = "C:\\pond\\lily.png";
 print(fileName(path, PathStyle.Windows));
 print(segments(path, PathStyle.Windows));
 print(join("C:\\pond", "lily.png", PathStyle.Windows));

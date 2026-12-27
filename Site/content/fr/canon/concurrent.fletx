@@ -6,7 +6,7 @@ import site.{Page, Example, Note, Xref};
 export fun App(): Node {
     return <Page needs={["canon/index", "reference/concurrency/async"]}>
         <p>
-            Kero pose une question à Moss, et Moss met du temps à répondre. <code>canon.concurrent</code> arrête d’attendre quand
+            Lily pose une question à Moss, et Moss met du temps à répondre. <code>canon.concurrent</code> arrête d’attendre quand
             vous le dites. Il recommence aussi après un échec, et attend plusieurs choses à la fois.
         </p>
         <Example id="canon/concurrent/limit"/>
@@ -29,7 +29,7 @@ export fun App(): Node {
         <h2>Avoir des nouvelles de tout le monde</h2>
         <p>
             <code>settleAll</code> attend toute la liste et donne une réponse pour chacun, dans l’ordre de la liste. Un échec est
-            une réponse aussi : vous avez donc des nouvelles de Kero et de Lily même si Moss dort.
+            une réponse aussi : vous avez donc des nouvelles de Lily et de Mint même si Moss dort.
         </p>
         <Example id="canon/concurrent/several"/>
 

@@ -3,10 +3,10 @@ import canon.crypto.{
 };
 
 fun letters(): Result<String, CryptoError> {
-    // Kero and Lily both have the key.
+    // Lily and Mint both have the key.
     // Everybody can read the header, and nobody can change it.
     List<UInt8> key = newKey(32)?;
-    List<UInt8> header = toUtf8("to: Lily");
+    List<UInt8> header = toUtf8("to: Mint");
     List<UInt8> note = toUtf8("meet me at noon");
     SealedMessage letter = sealMessage(Cipher.Aes256Gcm, key, note, header)?;
 

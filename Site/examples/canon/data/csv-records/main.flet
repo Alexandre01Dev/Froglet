@@ -17,7 +17,7 @@ fun frogsOf(table: Table): List<Frog> {
     return frogs;
 }
 
-match (csv.parseWithHeader("name,jumps\nKero,60\n\"Lily, the small\",25\n")) {
+match (csv.parseWithHeader("name,jumps\nLily,60\n\"Mint, the small\",25\n")) {
     Ok(table) => print(frogsOf(table)),
     Err(error) => print(describeError(error))
 }

@@ -160,7 +160,7 @@ export fun App(): Node {
                 <li><code>frog build --lib</code> fait d’un module Froglet une bibliothèque C.</li>
             </ul>
             <Try>
-                Kero saute 3 mètres en longueur et 4 mètres en hauteur. La
+                Lily saute 3 mètres en longueur et 4 mètres en hauteur. La
                 bibliothèque <code>m</code> a <code>double hypot(double x, double y)</code>, qui donne la longueur en
                 ligne droite. Écrivez sa déclaration, et le <code>project.pad</code> qui la laisse entrer, jusqu’à ce
                 que <code>frog check</code> n’ait plus rien à dire.

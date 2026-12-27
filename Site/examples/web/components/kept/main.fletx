@@ -18,8 +18,8 @@ fun CalmFrog(name: String, rain: fun(): Int): Node {
 export fun App(): Node {
     state rain = 0;
     return <main>
-        <Frog name="Kero" rain={rain}/>
-        <CalmFrog name="Lily" rain={fun(): Int { return rain; }}/>
+        <Frog name="Lily" rain={rain}/>
+        <CalmFrog name="Mint" rain={fun(): Int { return rain; }}/>
         <button onClick={fun() { rain += 1; }}>More rain</button>
     </main>;
 }

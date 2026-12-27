@@ -18,7 +18,7 @@ export fun App(): Node {
         <Example id="book/12-lambdas/short"/>
         <p>
             Kept in a variable, it is called like any other <Xref page="book/04-functions">function</Xref>. Make
-            Kero stretch by 10, or jump twice as far with <code>jump * 2</code>.
+            Lily stretch by 10, or jump twice as far with <code>jump * 2</code>.
         </p>
         <Margin kind="js">
             This is the arrow function of JavaScript, with <code>{"->"}</code>. Froglet accepts <code>{"=>"}</code> too.
@@ -26,13 +26,13 @@ export fun App(): Node {
 
         <h2>Hand it to a function</h2>
         <p>
-            Moss trains Kero, and every exercise is done twice. The function <code>train</code> does not know which exercise
+            Moss trains Lily, and every exercise is done twice. The function <code>train</code> does not know which exercise
             it will get, so it asks for one. The type <code>{"fun(Int): Int"}</code> says what fits: a function that takes
             an <code>Int</code> and gives back an <code>Int</code>.
         </p>
         <Example id="book/12-lambdas/train"/>
         <p>
-            Hand over a third exercise, <code>{"(jump: Int) -> jump - 1"}</code>, for a day when Kero is tired.
+            Hand over a third exercise, <code>{"(jump: Int) -> jump - 1"}</code>, for a day when Lily is tired.
         </p>
         <p>
             In the last line, <code>filter</code> calls the lambda once for each jump and keeps those for which the answer is
@@ -64,10 +64,10 @@ export fun App(): Node {
         </p>
         <Example id="book/12-lambdas/counter"/>
         <p>
-            <code>makeCounter</code> has finished long ago, and Kero's <code>count</code> is still there, because his lambda
-            holds it. Lily's lambda holds another one. Nothing else in the program can reach either of them. A function that
-            keeps variables this way is called a <Term id="closure">closure</Term>. Call <code>lily()</code> a few times before
-            the last line: Kero's number stays the same.
+            <code>makeCounter</code> has finished long ago, and Lily's <code>count</code> is still there, because his lambda
+            holds it. Mint's lambda holds another one. Nothing else in the program can reach either of them. A function that
+            keeps variables this way is called a <Term id="closure">closure</Term>. Call <code>mint()</code> a few times before
+            the last line: Lily's number stays the same.
         </p>
 
         <h2>It reads the variable when it runs</h2>
@@ -89,12 +89,12 @@ export fun App(): Node {
 
         <h2>Handing over a method</h2>
         <p>
-            Kero should jump three times. This program hands over <code>kero.jump</code>, and frog refuses it.
+            Lily should jump three times. This program hands over <code>lily.jump</code>, and frog refuses it.
         </p>
         <Example id="book/12-lambdas/by-name"/>
         <p>
-            Without its parentheses, <code>kero.jump</code> asks for a field called <code>jump</code>, and a frog has
-            none. Write a lambda that makes the call: <code>{"threeTimes(() -> kero.jump());"}</code>. One of your own
+            Without its parentheses, <code>lily.jump</code> asks for a field called <code>jump</code>, and a frog has
+            none. Write a lambda that makes the call: <code>{"threeTimes(() -> lily.jump());"}</code>. One of your own
             functions, outside a class, can be handed over by its name alone.
             In <code>{"fun(): Void"}</code>, <code>Void</code> says that the action gives nothing back.
         </p>
@@ -109,7 +109,7 @@ export fun App(): Node {
         <p>
             Every <code>on</code> of that event runs, in the order of the file, and <code>emit</code> waits until the last one
             has finished. They are all ready before the first line of the program: move the first <code>emit</code> to the
-            top, and Lily still jumps.
+            top, and Mint still jumps.
         </p>
         <p>
             If one of them stops with an <Xref page="book/17-errors">error</Xref>, those after it do not run, and the error
@@ -132,8 +132,8 @@ export fun App(): Node {
             </ul>
         </Recap>
         <Exercise id="book/12-lambdas/try-counter">
-            Lily eats flies by the handful. Give <code>makeCounter</code> a parameter <code>step</code>, an <code>Int</code>, and
-            make each call add <code>step</code> in place of 1. Kero then counts with <code>makeCounter(1)</code>.
+            Mint eats flies by the handful. Give <code>makeCounter</code> a parameter <code>step</code>, an <code>Int</code>, and
+            make each call add <code>step</code> in place of 1. Lily then counts with <code>makeCounter(1)</code>.
         </Exercise>
     </Page>;
 }

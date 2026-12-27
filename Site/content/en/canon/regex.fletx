@@ -5,7 +5,7 @@ import site.{Page, Example, Note, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["canon/index"]}>
         <p>
-            Kero's diary is full of times: <code>7:30</code>, <code>12:05</code>. A regular expression is a pattern that
+            Lily's diary is full of times: <code>7:30</code>, <code>12:05</code>. A regular expression is a pattern that
             says what a time looks like, and <code>canon.regex</code> finds every one of them.
         </p>
         <Example id="canon/regex/find"/>

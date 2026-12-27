@@ -1,4 +1,4 @@
-var guests = ["Kero", "Lily"];
+var guests = ["Lily", "Mint"];
 guests.add("Moss");
 
 print(guests);

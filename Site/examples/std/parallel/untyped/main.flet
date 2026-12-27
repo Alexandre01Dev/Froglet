@@ -2,5 +2,5 @@ include std.parallel as parallel;
 
 record Jump { frog: String, cm: Int }
 
-const jumps = [Jump(frog: "Kero", cm: 60), Jump(frog: "Lily", cm: 42)];
+const jumps = [Jump(frog: "Lily", cm: 60), Jump(frog: "Mint", cm: 42)];
 print(parallel.mapBlocking(jumps, j -> j.cm * 10));

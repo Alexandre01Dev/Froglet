@@ -4,7 +4,7 @@ class Frog {
     fun croak(): String { return this.name + "!" }
 }
 Pond? none = null
-Pond? some = Pond(name: "lily", depth: 3)
+Pond? some = Pond(name: "mint", depth: 3)
 Frog? nobody = null
 print("${none?.name} ${some?.name} ${some?.depth}")
 print("${nobody?.croak()} ${Frog()?.croak()}")

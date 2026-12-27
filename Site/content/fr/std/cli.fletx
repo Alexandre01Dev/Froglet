@@ -32,10 +32,10 @@ export fun App(): Node {
         <p>
             Écrivez deux tirets, puis vos mots.
         </p>
-        <Code text={"frog run main.flet -- Lily 3"}/>
+        <Code text={"frog run main.flet -- Mint 3"}/>
         <Example id="std/cli/args"/>
         <p>
-            Avec <code>Lily</code>, il dirait bonjour. Ici, il n’y avait aucun mot, et <code>args()</code> est
+            Avec <code>Mint</code>, il dirait bonjour. Ici, il n’y avait aucun mot, et <code>args()</code> est
             vide. <code>eprint</code> écrit son message sur la sortie d’erreur, à part des résultats : si quelqu’un
             envoie dans un fichier ce que vous affichez, le message se voit quand même à l’écran.
         </p>

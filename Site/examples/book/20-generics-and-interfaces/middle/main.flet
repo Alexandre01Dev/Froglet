@@ -2,7 +2,7 @@ fun middle<T>(things: List<T>): T {
     return things[things.length / 2];
 }
 
-const frogs = ["Kero", "Lily", "Moss"];
+const frogs = ["Lily", "Mint", "Moss"];
 const jumps = [210, 180, 40];
 
 print(middle(frogs).toUpper());

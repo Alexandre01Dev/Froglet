@@ -34,7 +34,7 @@ export fun App(): Node {
 
         <h2>Pas de carnet commun</h2>
         <p>
-            Kero et Lily regardent chacun un coin, et veulent ajouter ce qu’ils ont vu au même nombre. frog refuse.
+            Lily et Mint regardent chacun un coin, et veulent ajouter ce qu’ils ont vu au même nombre. frog refuse.
         </p>
         <Example id="book/23-workers-and-actors/one-notebook"/>
         <p>
@@ -107,7 +107,7 @@ export fun App(): Node {
 
         <h2>Moss garde le bocal</h2>
         <p>
-            Kero apporte des mouches, Lily en mange, et au chapitre précédent, deux grenouilles ont mangé la même. Alors Moss
+            Lily apporte des mouches, Mint en mange, et au chapitre précédent, deux grenouilles ont mangé la même. Alors Moss
             s’assied à côté du bocal, et personne d’autre n’y touche. Vous lui dites ce que vous voulez, et il fait une chose
             après l’autre. C’est un <Term id="actor">acteur</Term>.
         </p>
@@ -138,12 +138,12 @@ export fun App(): Node {
         <h2>Il se trompe, et recommence</h2>
         <p>
             Quelqu’un demande cinquante mouches à Moss, qui en a six. Sa fonction lance une erreur. Sans aide, le programme
-            s’arrêterait là. Mais Lily est son <code>Supervisor</code>, et elle le remet en route.
+            s’arrêterait là. Mais Mint est son <code>Supervisor</code>, et elle le remet en route.
         </p>
         <Example id="book/23-workers-and-actors/afresh"/>
         <p>
             Le souhait qui a échoué est abandonné, et ceux qui le suivent restent dans la file. Moss repart du nombre de départ,
-            10, et une mouche de moins, cela fait 9. Après plus de trois échecs en cinq secondes, Lily renonce, et le programme
+            10, et une mouche de moins, cela fait 9. Après plus de trois échecs en cinq secondes, Mint renonce, et le programme
             se termine sur l’erreur.
         </p>
         <p>

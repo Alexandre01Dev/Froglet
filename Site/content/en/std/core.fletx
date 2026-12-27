@@ -54,7 +54,7 @@ export fun App(): Node {
         <Example id="std/core/length-units"/>
         <p>
             Strings have no <code>split</code> and no parsing of numbers yet: loop with <code>indexOf</code> and <code>substring</code>,
-            as <Xref page="book/03-values">the Book's chapter on strings</Xref> shows.
+            as <Xref page="book/03-values">the chapter on strings</Xref> shows.
         </p>
 
         <h2>toFixed</h2>

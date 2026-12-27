@@ -14,7 +14,7 @@ export fun App(): Node {
             Everything is in the folder <code>repeat</code>. The JSON file says that the word starts a statement, and
             what follows it: an expression, then the rest up to the closing brace. The file <code>repeat.fgram</code>, a
             small <Xref page="workbench/grammars">grammar</Xref>, says what this becomes. In its last block,
-            write <code>{"{count} + 1"}</code> in place of <code>{"{count}"}</code>, and Kero jumps once more.
+            write <code>{"{count} + 1"}</code> in place of <code>{"{count}"}</code>, and Lily jumps once more.
         </p>
         <p>
             frog puts this Froglet in place of your lines, then compiles it like the rest. The word stays free

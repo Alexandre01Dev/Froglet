@@ -5,7 +5,7 @@ import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xre
 export fun App(): Node {
     return <Page needs={["book/19-modules-and-projects"]}>
         <Lead>
-            Kero prépare un voyage de nuit. Il n’a pas de sac, Moss en a un bon : il le lui emprunte. Les programmes empruntent
+            Lily prépare un voyage de nuit. Il n’a pas de sac, Moss en a un bon : il le lui emprunte. Les programmes empruntent
             aussi. Quand quelqu’un a déjà écrit ce qu’il vous faut, vous le dites dans votre projet, et frog l’apporte.
         </Lead>
 
@@ -13,7 +13,7 @@ export fun App(): Node {
         <p>
             Le sac de Moss est un projet comme le vôtre : un <code>project.pad</code> avec un nom et une version, et un module
             qui exporte ce que les autres peuvent utiliser. Un projet dont d’autres se servent est
-            un <Term id="package">paquet</Term>. Kero l’inscrit sous <code>dependencies</code>, avec le dossier où il se trouve.
+            un <Term id="package">paquet</Term>. Lily l’inscrit sous <code>dependencies</code>, avec le dossier où il se trouve.
         </p>
         <Example id="book/21-frog-and-frogpkg/bag"/>
         <p>
@@ -41,13 +41,13 @@ export fun App(): Node {
 
         <h2>Vous utilisez ce que vous avez inscrit</h2>
         <p>
-            La lampe de Moss a besoin d’une pile, qui est à Lily. Kero a emprunté la lampe, et il voudrait maintenant regarder
+            La lampe de Moss a besoin d’une pile, qui est à Mint. Lily a emprunté la lampe, et il voudrait maintenant regarder
             aussi la pile.
         </p>
         <Example id="book/21-frog-and-frogpkg/battery"/>
         <p>
             La pile est bien là, puisque la lampe en a besoin. Mais c’est Moss qui l’a demandée. S’il change sa lampe pour une
-            autre sans pile, le programme de Kero casse, et rien dans son projet ne dit pourquoi. frog veut donc qu’il
+            autre sans pile, le programme de Lily casse, et rien dans son projet ne dit pourquoi. frog veut donc qu’il
             l’inscrive. Dans le <code>project.pad</code> du voyage, celui qui est à côté de <code>main.flet</code>, ajoutez la
             pile :
         </p>
@@ -56,7 +56,7 @@ export fun App(): Node {
             Le message parle de <code>frog add</code>, qui écrira cette ligne pour vous. Cette commande n’est pas encore
             dans <code>frog</code>. <code>frog list</code> y est, et montre qui emprunte quoi :
         </p>
-        <Code text={"frog list\nkero.trip 0.1.0\n└── moss.lamp 1.0.0\n    └── lily.battery 0.3.0\n1 direct dependency, 1 indirect"}/>
+        <Code text={"frog list\nmint.trip 0.1.0\n└── moss.lamp 1.0.0\n    └── lily.battery 0.3.0\n1 direct dependency, 1 indirect"}/>
 
         <h2>Emprunter à un inconnu</h2>
         <p>

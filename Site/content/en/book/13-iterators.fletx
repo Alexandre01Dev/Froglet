@@ -5,7 +5,7 @@ import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref};
 export fun App(): Node {
     return <Page needs={["book/12-lambdas"]}>
         <Lead>
-            Take Kero's jumps, keep the long ones, count ten points per centimeter, add it all up. That is how you would tell
+            Take Lily's jumps, keep the long ones, count ten points per centimeter, add it all up. That is how you would tell
             a friend. With a loop you also have to say how to walk through the list and where to keep the total. In Froglet
             you can write it almost as you say it.
         </Lead>

@@ -2,4 +2,4 @@ fun result(frog: String, first: Float, second: Float): String {
     return "?";
 }
 
-print(result("Lily", 1.5, 2.25));
+print(result("Mint", 1.5, 2.25));

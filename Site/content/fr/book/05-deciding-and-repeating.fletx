@@ -5,7 +5,7 @@ import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref};
 export fun App(): Node {
     return <Page needs={["book/04-functions"]}>
         <Lead>
-            Le matin, Lily regarde le ciel. S’il pleut, elle reste sous sa feuille. Sinon, elle saute de nénuphar en nénuphar
+            Le matin, Mint regarde le ciel. S’il pleut, elle reste sous sa feuille. Sinon, elle saute de nénuphar en nénuphar
             jusqu’à ce qu’elle ait faim. Un programme décide et répète de la même façon, avec quelques mots courts.
         </Lead>
 
@@ -19,7 +19,7 @@ export fun App(): Node {
         <p>
             Changez <code>degrees</code> pour <code>3</code>, puis pour <code>20</code>. Les questions sont posées de haut en
             bas, et seul le premier bloc qui convient s’exécute. Trois degrés, c’est aussi moins de quinze, et pourtant la ligne
-            de Lily ne s’affiche pas.
+            de Mint ne s’affiche pas.
         </p>
 
         <Margin kind="python">
@@ -75,7 +75,7 @@ export fun App(): Node {
 
         <h2>Répéter tant que c’est vrai</h2>
         <p>
-            La mare fait dix mètres de large, et Lily saute trois mètres. Combien de sauts lui faut-il ? <code>while</code>, « tant
+            La mare fait dix mètres de large, et Mint saute trois mètres. Combien de sauts lui faut-il ? <code>while</code>, « tant
             que », exécute son bloc, repose sa question, et s’arrête quand la réponse est non.
         </p>
         <Example id="book/05-deciding-and-repeating/crossing"/>
@@ -108,7 +108,7 @@ export fun App(): Node {
         </p>
         <Example id="book/05-deciding-and-repeating/heron"/>
         <p>
-            Un héron se tient sur le nénuphar 3. Envoyez-le sur le 1, ou laissez Lily aller jusqu’au 7. Ces deux mots agissent
+            Un héron se tient sur le nénuphar 3. Envoyez-le sur le 1, ou laissez Mint aller jusqu’au 7. Ces deux mots agissent
             sur la boucle la plus proche autour d’eux. Pour quitter deux boucles d’un coup, mettez-les dans une fonction et
             utilisez <code>return</code>.
         </p>
@@ -135,7 +135,7 @@ export fun App(): Node {
             </ul>
         </Recap>
         <Exercise id="book/05-deciding-and-repeating/try-rain">
-            Lily mange une mouche le premier jour, deux le deuxième, et ainsi de suite. Le jour 3, il pleut, et elle ne mange
+            Mint mange une mouche le premier jour, deux le deuxième, et ainsi de suite. Le jour 3, il pleut, et elle ne mange
             rien. Ne comptez pas ce jour-là dans le total.
         </Exercise>
     </Page>;

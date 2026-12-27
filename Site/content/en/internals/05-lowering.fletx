@@ -9,12 +9,12 @@ export fun App(): Node {
             a function, so frog rewrites the function with pieces that every machine has. This is called lowering.
         </p>
         <p>
-            <Xref page="internals/index">Our four lines</Xref> have nothing to lower. Let Kero take a breath before the jump, and
+            <Xref page="internals/index">Our four lines</Xref> have nothing to lower. Let Lily take a breath before the jump, and
             there is work.
         </p>
         <Example id="internals/05-lowering/with-await"/>
         <p>
-            The line about the pond is written last, and it is printed first: while Kero waits, the program goes on.
+            The line about the pond is written last, and it is printed first: while Lily waits, the program goes on.
             Write <code>0ms</code>, and it is still first. What follows an <code>await</code> never runs at once, so the order does
             not depend on how fast the answer comes.
         </p>

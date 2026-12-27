@@ -6,6 +6,6 @@ fun makeCounter(): fun(): Int {
     };
 }
 
-const kero = makeCounter();
-kero();
-print(kero());
+const lily = makeCounter();
+lily();
+print(lily());

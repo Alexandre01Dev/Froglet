@@ -2,8 +2,8 @@ record Jump { frog: String, length: Int }
 
 const contest = [
     Jump(frog: "Moss", length: 40),
-    Jump(frog: "Kero", length: 210),
-    Jump(frog: "Lily", length: 180),
+    Jump(frog: "Lily", length: 210),
+    Jump(frog: "Mint", length: 180),
 ];
 
 contest.sort(fun(a: Jump, b: Jump): Int { return b.length - a.length; });

@@ -5,7 +5,7 @@ import site.{Page, Example, Warning, Xref};
 export fun App(): Node {
     return <Page needs={["canon/index"]}>
         <p>
-            <code>canon.crypto</code> is for passwords, for letters that only Lily can read, and for making sure that a file is
+            <code>canon.crypto</code> is for passwords, for letters that only Mint can read, and for making sure that a file is
             the one that was sent. Its simplest function gives the fingerprint of a text:
         </p>
         <Example id="canon/crypto/fingerprint"/>
@@ -73,7 +73,7 @@ export fun App(): Node {
 
         <h2>Agree on a key</h2>
         <p>
-            Kero and Lily have no key yet, and everybody can hear them. Each sends a public key, and both compute the same
+            Lily and Mint have no key yet, and everybody can hear them. Each sends a public key, and both compute the same
             secret:
         </p>
         <Example id="canon/crypto/agree"/>
@@ -82,7 +82,7 @@ export fun App(): Node {
             of <code>"chat"</code>, it makes another key. A <code>KeyExchange</code> serves once.
         </p>
         <Warning>
-            Nothing here tells Kero that the answer comes from Lily. Have each public key signed with a key that the other one
+            Nothing here tells Lily that the answer comes from Mint. Have each public key signed with a key that the other one
             already knows, or somebody in between can agree with both.
         </Warning>
 

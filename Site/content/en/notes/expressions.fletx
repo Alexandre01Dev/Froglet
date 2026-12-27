@@ -73,7 +73,7 @@ export fun App(): Node {
         </p>
 
         <p>
-            More: <Xref page="book/appendix-b-operators">Appendix B: operators</Xref> in the Book; <Xref page="reference/expressions/overview">Expressions</Xref> and <Xref page="reference/expressions/operators">Operators and precedence</Xref> in the Reference.
+            More: <Xref page="book/appendix-b-operators">Appendix B: operators</Xref> in Learn; <Xref page="reference/expressions/overview">Expressions</Xref> and <Xref page="reference/expressions/operators">Operators and precedence</Xref> in the Reference.
         </p>
     </Page>;
 }

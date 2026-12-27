@@ -5,7 +5,7 @@ import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
 export fun App(): Node {
     return <Page needs={["book/03-values"]}>
         <Lead>
-            When Kero says “the short way”, every frog of the pond knows which three jumps he means. Nobody explains them
+            When Lily says “the short way”, every frog of the pond knows which three jumps he means. Nobody explains them
             again. A function does this in a program: it gives a name to a few lines, and then the name is enough.
         </Lead>
 
@@ -22,7 +22,7 @@ export fun App(): Node {
 
         <h2>Tell it what to work with</h2>
         <p>
-            Kero jumps far and Moss does not. What changes from one call to the next goes between the parentheses, with its
+            Lily jumps far and Moss does not. What changes from one call to the next goes between the parentheses, with its
             type.
         </p>
         <Example id="book/04-functions/jump"/>

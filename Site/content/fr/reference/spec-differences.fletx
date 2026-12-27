@@ -28,7 +28,7 @@ export fun App(): Node {
                 <tr><td><code>{"defer { a(); b(); }"}</code></td><td>une erreur de syntaxe</td><td><code>defer</code> avec un seul appel</td></tr>
                 <tr><td>une ligne <code>null</code> ou <code>_</code> après <code>{"Frog frog =>"}</code>, pour un <code>Frog?</code></td><td><Diag code="FLET1255"/></td><td>la ligne <code>null</code> en premier</td></tr>
                 <tr><td><code>{"on rain { }"}</code></td><td>une erreur de syntaxe</td><td><code>{"on rain() { }"}</code></td></tr>
-                <tr><td><code>{"on visit(name) when name == \"Lily\" { }"}</code></td><td>une erreur de syntaxe</td><td>un <code>if</code> dans le bloc</td></tr>
+                <tr><td><code>{"on visit(name) when name == \"Mint\" { }"}</code></td><td>une erreur de syntaxe</td><td>un <code>if</code> dans le bloc</td></tr>
                 <tr><td><code>budget 1ms</code> et <code>at 60hz</code> sur un <code>on</code></td><td>une erreur de syntaxe</td><td>rien pour le moment</td></tr>
                 <tr><td><code>e.kind</code>, <code>e.context</code>, <code>e.cause</code> sur une erreur</td><td><Diag code="FLET1213"/></td><td><code>e.code</code> et <code>e.message</code></td></tr>
                 <tr><td><code>File.read</code>, <code>Json.parse</code>, <code>Memory.stats</code></td><td><Diag code="FLET1202"/></td><td><Xref page="std/fs">std.fs</Xref>, <Xref page="std/json">std.json</Xref>, <Xref page="std/memory">std.memory</Xref></td></tr>

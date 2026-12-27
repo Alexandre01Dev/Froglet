@@ -1,4 +1,4 @@
-const visits = ["Kero", "Lily", "Kero", "Moss", "Kero"];
+const visits = ["Lily", "Mint", "Lily", "Moss", "Lily"];
 
 Map<String, Int> count = {};
 for (name in visits) {

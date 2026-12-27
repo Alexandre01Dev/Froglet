@@ -1,4 +1,4 @@
-// Counts the flies that Lily catches. The page is pond.html.
+// Counts the flies that Mint catches. The page is pond.html.
 include std.dom;
 include "pond.html" as page;
 

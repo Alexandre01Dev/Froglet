@@ -73,7 +73,7 @@ export fun App(): Node {
 
         <h2>Objects that hold each other</h2>
         <p>
-            Kero's list of friends holds Lily, and Lily's holds Kero. When the rest of the program forgets both, they
+            Lily's list of friends holds Mint, and Mint's holds Lily. When the rest of the program forgets both, they
             still hold each other. frog finds such groups from time to time and frees them, so they may stay for a
             while. A program can ask for it at a quiet moment,
             with <Xref page="std/memory"><code>memory.collect()</code></Xref>.

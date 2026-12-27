@@ -11,4 +11,4 @@ fun show(readonly f: Frog) {
     f.hp = 0;
 }
 
-show(Frog("Kero"));
+show(Frog("Lily"));

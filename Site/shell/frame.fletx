@@ -25,7 +25,7 @@ export record Group { title: String, pages: List<PageLink> }
 export record Part { id: String, title: String, groups: List<Group> }
 export record Entry { title: String, parts: List<Part> }
 
-// The Book's own table (coverage/parts.tsv). branch names what a chapter waits on, or is "".
+// Learn's own table (coverage/parts.tsv). branch names what a chapter waits on, or is "".
 export record Chapter { page: PageLink, branch: String }
 export record BookPart { numeral: String, title: String, blurb: String, chapters: List<Chapter> }
 
@@ -403,7 +403,7 @@ export fun drawFrame(data: String, content: Element): Element {
     </div>;
 }
 
-// The contents of the Book, part by part, each chapter with its number and, for one that waits on a branch, the
+// The contents of Learn, part by part, each chapter with its number and, for one that waits on a branch, the
 // Upcoming badge. A page asks for it with <BookContents/> (site.fletx).
 export fun drawBookContents(): Element {
     return <div class={s.partsGrid} data-plain-links="">

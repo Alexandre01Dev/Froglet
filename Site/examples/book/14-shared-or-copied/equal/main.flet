@@ -3,7 +3,7 @@ record Fly { kind: String, size: Int }
 print("frog" == "fr" + "og");
 print(Fly(kind: "gnat", size: 2) == Fly(kind: "gnat", size: 2));
 
-const pond = ["Kero", "Lily"];
+const pond = ["Lily", "Mint"];
 const same = pond;
 print(pond == same);
-print(pond == ["Kero", "Lily"]);
+print(pond == ["Lily", "Mint"]);

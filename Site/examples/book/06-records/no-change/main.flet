@@ -1,5 +1,5 @@
 record Frog { name: String, jump: Int }
 
-var lily = Frog(name: "Lily", jump: 3);
-lily.jump = 4;
-print(lily);
+var mint = Frog(name: "Mint", jump: 3);
+mint.jump = 4;
+print(mint);
