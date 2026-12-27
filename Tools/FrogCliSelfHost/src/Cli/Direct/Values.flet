@@ -1720,6 +1720,7 @@ class FlowRun {
             s.truncate(s.length - (if (x.a != 0) 2 else 1));
             if (g != null) { for (a in g) { if (a.k == "F") { for (q in 0..p.funcs[a.n].params) { flow.learn("p${a.n}.${q}", flow.top); } } } }
         }
+        else if (o == "CallExtern") { throw Error("DIRECT", "a call of a function of a native library (extern)"); }
         else if (!STILL.contains(o)) { throw Error("DIRECT", "no other form of " + o); }
     }
 

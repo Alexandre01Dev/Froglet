@@ -27,7 +27,7 @@ tried("a text", "\"LoadConstant\",\"Pop\",\"Halt\"", "0,0,0,1,0,0,2,0,0", "\"a\\
 FLET
 got=$(cd "$at" && "$frog" run main.flet)
 want='a constant: written, a module
-an instruction: DIRECT no other form of CallExtern
+an instruction: DIRECT a call of a function of a native library (extern)
 a loop with two ways in: DIRECT jumps that do not nest
 a text: DIRECT a text of the module cannot be read back'
 if [ "$got" != "$want" ]; then printf 'expected:\n%s\ngot:\n%s\n' "$want" "$got"; exit 1; fi
