@@ -3,27 +3,29 @@
 include std.dom;
 import list.{Listing, NewItem, Tick, listingFrom, newItemText, tickText, numberFrom};
 
-export async fun changes(version: Int): Listing? {
-    const answer = await call("changes", "${version}");
-    return if (answer == "") null else listingFrom(answer);
+/// The list when it is not at `version` any more, else null.
+export fun changes(version: Int, done: fun(Listing?): Void, failed: fun(String): Void) { call("changes", "${version}", done, failed); }
+export fun add(item: NewItem, done: fun(Listing): Void, failed: fun(String): Void) { call("add", newItemText(item), whole(done), failed); }
+export fun tick(asked: Tick, done: fun(Listing): Void, failed: fun(String): Void) { call("tick", tickText(asked), whole(done), failed); }
+export fun remove(id: Int, done: fun(Listing): Void, failed: fun(String): Void) { call("remove", "${id}", whole(done), failed); }
+
+/// `done` for an answer that always has a list.
+fun whole(done: fun(Listing): Void): fun(Listing?): Void {
+    return fun(list: Listing?): Void { if (list != null) { done(list); } };
 }
-export async fun add(item: NewItem): Listing { return listingFrom(await call("add", newItemText(item))); }
-export async fun tick(tick: Tick): Listing { return listingFrom(await call("tick", tickText(tick))); }
-export async fun remove(id: Int): Listing { return listingFrom(await call("remove", "${id}")); }
+
+record Waiting { done: fun(Listing?): Void, failed: fun(String): Void }
 
 // The calls that wait for their answer, by their number.
-Map<Int, fun(Result<String, Error>): Void> waiting = {};
+Map<Int, Waiting> waiting = {};
 var made = 0;
 
-/// Calls the server's function `name` with one argument, written as text. Its answer is a text too.
-fun call(name: String, argument: String): Future<String> {
+/// Calls the server's function `name` with its argument written as text.
+fun call(name: String, argument: String, done: fun(Listing?): Void, failed: fun(String): Void) {
     if (made == 0) { window.addEventListener("answer", heard); }
     made += 1;
-    const number = made;
-    return Future.from(fun(complete: fun(Result<String, Error>): Void) {
-        waiting[number] = complete;
-        send("call", "${number} ${name} ${argument}");
-    });
+    waiting[made] = Waiting(done: done, failed: failed);
+    send("call", "${made} ${name} ${argument}");
 }
 
 /// An answer from index.html: the number of the call, the status, then the text.
@@ -31,11 +33,14 @@ fun heard(e: Event) {
     const data = e.data ?? "";
     const first = data.indexOf(" ");
     const number = numberFrom(data.substring(0, first));
-    const rest = data.substring(first + 1);
-    const status = rest.substring(0, 3);
-    const text = rest.substring(4);
-    const complete = waiting.get(number);
-    if (complete == null) { return; }
+    const status = data.substring(first + 1, 3);
+    const text = data.substring(first + 5);
+    const caller = waiting.get(number);
+    if (caller == null) { return; }
     waiting.remove(number);
-    complete(if (status == "200" || status == "204") Ok(text) else Err(Error("REFUSED", text)));
+    if (status != "200" && status != "204") {
+        caller.failed(text);
+        return;
+    }
+    caller.done(if (status == "204") null else listingFrom(text));
 }

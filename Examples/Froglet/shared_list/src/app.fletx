@@ -1,4 +1,4 @@
-// The page: the list, and a form to add to it. It calls the server's functions like any others (party.flet).
+// The page: the list, and what adds to it. It calls the server's functions like any others (party.flet).
 include std.dom;
 include "app.moss" as s;
 import list.{Item, NewItem, Tick, Listing, emptyList, leftIn, mistakeIn, typedNumber};
@@ -6,46 +6,56 @@ import party.{changes, add, tick, remove};
 
 const people = ["Lily", "Mint", "Moss"];
 
-fun Row(item: Item, onTick: fun(Int, Bool): Void, onRemove: fun(Int): Void): Node {
+fun Row(item: Item, onTick: fun(): Void, onRemove: fun(): Void): Node {
     return <li class={s.item} data-part="item">
         <label class={s.name(done: item.done)}>
-            <input class={s.box} type="checkbox" checked={item.done} onChange={fun(e: Event) { onTick(item.id, !item.done); }}/>
+            <input class={s.box} type="checkbox" checked={item.done} onClick={fun(e: Event) { onTick(); }}/>
             <span>{item.name}</span>
         </label>
         <span class={s.quantity}>{item.quantity}</span>
         <span class={s.who}>{item.addedBy}</span>
-        <button class={s.remove} type="button" aria-label={"Remove " + item.name} onClick={fun(e: Event) { onRemove(item.id); }}>Remove</button>
+        <button class={s.remove} type="button" aria-label={"Remove " + item.name} onClick={fun(e: Event) { onRemove(); }}>Remove</button>
     </li>;
 }
 
 export fun App(): Node {
     state list = emptyList();
     state trouble = "";
+    state away = false;
     state me = if (people.contains(location.hash.replace("#", ""))) location.hash.replace("#", "") else people[0];
     derived left = leftIn(list);
 
     // An older answer can arrive after a newer one: the list never goes back.
-    fun show(next: Listing) {
+    fun show(next: Listing): Void {
         trouble = "";
         if (next.version > list.version) { list = next; }
     }
-    async fun after(answer: Future<Listing>) {
-        try { show(await answer); } catch (e) { trouble = e.message; }
-    }
-    // What the others changed. One question at a time, and the next one a moment after the answer.
-    async fun follow() {
-        while (true) {
-            try {
-                const next = await changes(list.version);
-                if (next != null) { show(next); }
-            } catch (e) {
-                trouble = "The server does not answer. Trying again.";
-                await sleep(1s);
-            }
-            await sleep(200ms);
+    fun refuse(why: String): Void { trouble = why; }
+
+    fun addTyped() {
+        const name = document.getElementById("name");
+        const quantity = document.getElementById("quantity");
+        const item = NewItem(name: name.value, quantity: typedNumber(quantity.value), addedBy: me);
+        const mistake = mistakeIn(item);
+        if (mistake != null) {
+            refuse(mistake);
+            return;
         }
+        add(item, show, refuse);
+        name.value = "";
+        quantity.value = "1";
+        name.focus();
     }
-    follow().detach();
+
+    // What the others changed, asked five times a second.
+    fun follow() {
+        changes(list.version, fun(next: Listing?): Void {
+            away = false;
+            if (next != null) { show(next); }
+        }, fun(why: String): Void { away = true; });
+    }
+    follow();
+    setInterval(follow, 200);
 
     return <main class={s.sheet}>
         <div class={s.head}>
@@ -55,30 +65,19 @@ export fun App(): Node {
             </select>
         </div>
         <p class={s.soft} data-part="left">{if (list.items.length == 0) "Nothing yet. Add the first item." else "${left} still to bring"}</p>
-        <form class={s.form} onSubmit={fun(e: Event) {
-            e.preventDefault();
-            const name = document.getElementById("name");
-            const quantity = document.getElementById("quantity");
-            const item = NewItem(name: name.value, quantity: typedNumber(quantity.value), addedBy: me);
-            const mistake = mistakeIn(item);
-            if (mistake != null) {
-                trouble = mistake;
-                return;
-            }
-            after(add(item)).detach();
-            name.value = "";
-            quantity.value = "1";
-            name.focus();
-        }}>
+        <form class={s.form}>
             <input id="name" class={s.field(wide: true)} placeholder="What do we need?" aria-label="Item" autocomplete="off"/>
-            <input id="quantity" class={s.field(short: true)} type="number" min="1" value="1" aria-label="Quantity"/>
-            <button class={s.button} type="submit">Add</button>
+            <input id="quantity" class={s.field(short: true)} type="number" value="1" aria-label="Quantity"/>
+            <button class={s.button} type="submit" onClick={fun(e: Event) {
+                e.preventDefault();
+                addTyped();
+            }}>Add</button>
         </form>
-        <p class={s.trouble} role="status">{trouble}</p>
+        <p class={s.trouble} role="status">{if (away) "The server does not answer. Trying again." else trouble}</p>
         <ul class={s.items}>
             {for (item in list.items) key(item.id) <Row item={item}
-                onTick={fun(id: Int, done: Bool): Void { after(tick(Tick(id: id, done: done))).detach(); }}
-                onRemove={fun(id: Int): Void { after(remove(id)).detach(); }}/>}
+                onTick={fun(): Void { tick(Tick(id: item.id, done: !item.done), show, refuse); }}
+                onRemove={fun(): Void { remove(item.id, show, refuse); }}/>}
         </ul>
     </main>;
 }

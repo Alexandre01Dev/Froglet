@@ -1,0 +1,15 @@
+// The list in one JSON file, written again at each change. A database would be one more file like this one.
+include std.fs as fs;
+import list.{Listing, emptyList, listingText, listingFrom};
+import shelf.{Shelf};
+
+export class FileShelf : Shelf {
+    var path: String;
+
+    init(path: String) { this.path = path; }
+
+    fun read(): Listing {
+        return if (fs.exists(this.path)) listingFrom(fs.readText(this.path)) else emptyList();
+    }
+    fun write(list: Listing): Void { fs.writeText(this.path, listingText(list)); }
+}

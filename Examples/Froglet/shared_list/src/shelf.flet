@@ -1,6 +1,5 @@
-// Where the list is kept. The server knows only the contract, Shelf: a database would be one more class here.
-include std.fs as fs;
-import list.{Listing, emptyList, listingText, listingFrom};
+// Where the list is kept: a contract, and its first maker. fileshelf.flet has another one.
+import list.{Listing, emptyList};
 
 export interface Shelf {
     fun read(): Listing;
@@ -15,16 +14,4 @@ export class MemoryShelf : Shelf {
 
     fun read(): Listing { return this.kept; }
     fun write(list: Listing): Void { this.kept = list; }
-}
-
-/// One JSON file, written again at each change.
-export class FileShelf : Shelf {
-    var path: String;
-
-    init(path: String) { this.path = path; }
-
-    fun read(): Listing {
-        return if (fs.exists(this.path)) listingFrom(fs.readText(this.path)) else emptyList();
-    }
-    fun write(list: Listing): Void { fs.writeText(this.path, listingText(list)); }
 }

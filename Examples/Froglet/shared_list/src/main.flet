@@ -8,7 +8,8 @@ include std.env as env;
 include std.fs as fs;
 import list.{typedNumber};
 import keeper.{Keeper};
-import shelf.{Shelf, FileShelf, MemoryShelf};
+import shelf.{Shelf, MemoryShelf};
+import fileshelf.{FileShelf};
 import routes.{Asked, Reply, answer};
 
 fun shelfNamed(name: String): Shelf {

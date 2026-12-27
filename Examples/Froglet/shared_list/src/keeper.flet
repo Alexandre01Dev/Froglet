@@ -22,7 +22,7 @@ export class Keeper {
         return this.keep(withItem(this.list, item));
     }
 
-    fun tick(tick: Tick): Listing { return this.keep(withTick(this.list, tick)); }
+    fun tick(asked: Tick): Listing { return this.keep(withTick(this.list, asked)); }
 
     fun remove(id: Int): Listing { return this.keep(without(this.list, id)); }
 

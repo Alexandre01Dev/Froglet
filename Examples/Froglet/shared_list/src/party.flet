@@ -6,7 +6,14 @@ import shelf.{MemoryShelf};
 
 const keeper = Keeper(MemoryShelf());
 
-export async fun changes(version: Int): Listing? { return keeper.changes(version); }
-export async fun add(item: NewItem): Listing { return keeper.add(item); }
-export async fun tick(tick: Tick): Listing { return keeper.tick(tick); }
-export async fun remove(id: Int): Listing { return keeper.remove(id); }
+/// The list when it is not at `version` any more, else null.
+export fun changes(version: Int, done: fun(Listing?): Void, failed: fun(String): Void) { done(keeper.changes(version)); }
+export fun add(item: NewItem, done: fun(Listing): Void, failed: fun(String): Void) {
+    try { done(keeper.add(item)); } catch (e: Error) { failed(e.message); }
+}
+export fun tick(asked: Tick, done: fun(Listing): Void, failed: fun(String): Void) {
+    try { done(keeper.tick(asked)); } catch (e: Error) { failed(e.message); }
+}
+export fun remove(id: Int, done: fun(Listing): Void, failed: fun(String): Void) {
+    try { done(keeper.remove(id)); } catch (e: Error) { failed(e.message); }
+}
