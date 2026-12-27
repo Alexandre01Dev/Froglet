@@ -33,6 +33,7 @@ pub struct Call {
     outer: *mut Call,
     uses: [*mut c_void; 4],
     used: i32,
+    stays: i32,
 }
 // The size fletllvm-foreign.h says.
 const _: () = assert!(size_of::<*mut c_void>() != 8 || size_of::<Call>() == 80);
@@ -126,7 +127,7 @@ fn show() {
 
 /// Runs one function of the shim: `body` reads the arguments, calls, and gives the result. `prints`: its file has `print!`.
 pub fn run(module: *mut c_void, status: *mut c_void, result: *mut Value, name: &'static std::ffi::CStr, prints: bool, body: impl FnOnce(&Here) -> Taken<Value>) {
-    let mut state = Call { module, status, name: name.as_ptr(), lent: std::ptr::null_mut(), outer: std::ptr::null_mut(), uses: [std::ptr::null_mut(); 4], used: 0 };
+    let mut state = Call { module, status, name: name.as_ptr(), lent: std::ptr::null_mut(), outer: std::ptr::null_mut(), uses: [std::ptr::null_mut(); 4], used: 0, stays: 0 };
     quiet();
     forget_left();
     if prints {
@@ -317,6 +318,10 @@ impl<T: Take, const N: usize> Take for [T; N] {
         let items = Vec::<T>::take(here, value)?;
         let count = items.len();
         items.try_into().map_err(|_| here.fail("FLET2005", &format!("a list of {N} elements is taken here, and it has {count}.")))
+    }
+
+    fn blank() -> Option<Self> {
+        (0..N).map(|_| T::blank()).collect::<Option<Vec<_>>>()?.try_into().ok()
     }
 }
 
@@ -792,6 +797,26 @@ pub fn keep(here: &Here, value: &Value) -> Taken<Callback> {
     Ok(Callback { held: Arc::new(Kept { kept, home: home() }), name: unsafe { (*here.0).name } })
 }
 
+// A conversion can unwind through the shim. In particular, never leave a
+// library locked or a pointer to a Rust stack frame in the runtime.
+struct Entered {
+    call: *mut Call,
+    back: Value,
+    before: Value,
+    had_failed: bool,
+}
+
+impl Drop for Entered {
+    fn drop(&mut self) {
+        unsafe {
+            if self.had_failed {
+                flet_throw(self.call, &mut self.before);
+            }
+            flet_leave(self.call, &mut self.back);
+        }
+    }
+}
+
 impl Callback {
     /// Calls the program's function with what `given` makes, and reads what it returns. When it fails, the Rust code that
     /// called is left at once, and the program's failure goes on.
@@ -800,22 +825,22 @@ impl Callback {
     /// them calls runs too, the first failure put aside; when it fails in its turn, it is answered with a blank, since Rust ends the
     /// process on a second panic, and its failure is the one that goes on, as that of a `finally` is.
     pub fn call<R: Take>(&self, given: impl FnOnce(&Here) -> Vec<Value>) -> R {
-        let mut state = Call { module: std::ptr::null_mut(), status: std::ptr::null_mut(), name: self.name, lent: std::ptr::null_mut(), outer: std::ptr::null_mut(), uses: [std::ptr::null_mut(); 4], used: 0 };
+        let mut state = Call { module: std::ptr::null_mut(), status: std::ptr::null_mut(), name: self.name, lent: std::ptr::null_mut(), outer: std::ptr::null_mut(), uses: [std::ptr::null_mut(); 4], used: 0, stays: 0 };
         show();
         let kept = self.held.kept;
         let here = Here(unsafe { flet_enter(kept, &mut state, self.name) });
-        let (mut before, mut back) = (null(), null());
-        let had_failed = unsafe { flet_take_error(here.0, &mut before) };
-        let mut values = given(&here);
-        unsafe { flet_call_back(here.0, kept, values.as_mut_ptr(), values.len() as i32, &mut back) };
-        let answer = here.after(()).and_then(|()| R::take(&here, &back));
-        if had_failed {
-            // Its last word stays, when it has one: this takes `before`, whatever comes of it.
-            unsafe { flet_throw(here.0, &mut before) };
+        let mut entered = Entered { call: here.0, back: null(), before: null(), had_failed: false };
+        if state.module.is_null() {
+            drop(entered);
+            return R::blank().unwrap_or_else(|| self.stop());
         }
+        entered.had_failed = unsafe { flet_take_error(here.0, &mut entered.before) };
+        let mut values = given(&here);
+        unsafe { flet_call_back(here.0, kept, values.as_mut_ptr(), values.len() as i32, &mut entered.back) };
+        let answer = here.after(()).and_then(|()| R::take(&here, &entered.back));
         // Without a call outside, an object is being let go: the runtime says what failed, and there is nothing to leave.
         let is_alone = state.outer.is_null();
-        unsafe { flet_leave(here.0, &mut back) };
+        drop(entered);
         match answer {
             Ok(answer) => answer,
             Err(Failed) if is_alone || std::thread::panicking() => R::blank().unwrap_or_else(|| self.stop()),

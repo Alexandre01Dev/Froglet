@@ -33,7 +33,7 @@ import Cli.LibWrappers.{renderSource};
 import Cli.NativeModule.{nativeModuleOf};
 import Cli.NativeNames.{LibraryNeeds, libraryNeeds};
 import Cli.PageBeside.{PagePlace, exportsApplication, startOf, writePageBeside};
-import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, isWindowsHost, runBuildBatch, clangVersion, mimallocObject, scheduleShims, shellWord, shimsOfText};
+import Cli.NativeToolchain.{ToolchainPaths, IrObjectCache, isWindowsHost, runBuildBatch, clangVersion, mimallocObject, scheduleShims, shellWord, shimsOfText, auditedMemorySource};
 include std.cli as cli;
 include std.fs as fs;
 include std.platform as platform;
@@ -60,6 +60,8 @@ fun memoryTypesOf(tc: ToolchainPaths): String? {
 /// The text of the runtime sources the library's runtime unit is built from, for its cache key.
 fun librarySources(tc: ToolchainPaths): String? {
     List<String> parts = [];
+    tc.knownReserveLayout = false;
+    var audited = 0;
     try {
         for (folder in [tc.nativeRtDir, tc.llvmRtDir]) {
             List<String> names = [];
@@ -70,12 +72,19 @@ fun librarySources(tc: ToolchainPaths): String? {
             names.sort();
             for (file in names) {
                 parts.add(file);
-                parts.add(fs.readText(combine(folder, file)));
+                String text = fs.readText(combine(folder, file));
+                if (folder == tc.nativeRtDir && (auditedMemorySource(file, text) ||
+                        (file == "froglet-rt-lib.h" && text.utf8Length == 13951 && textTag(text) == "07fed6765a0633b9") ||
+                        (file == "froglet-rt-text.h" && text.utf8Length == 164712 && textTag(text) == "1c6780957364d3cd"))) {
+                    audited += 1;
+                }
+                parts.add(text);
             }
         }
     } catch (e: Error) {
         return null;
     }
+    tc.knownReserveLayout = audited == 5;
     return parts.join("\n");
 }
 
@@ -290,21 +299,28 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     String pic = (if (windows) "" else " -fPIC") + " -g0" + oldest;
     // The runtime has a separate cache entry per profile. The module's stamp includes the full clang command.
     Bool workers = startsWorkers(mod);
+    String? sources = librarySources(tc);
+    Bool graphs = !workers && !needs.page && sources != null &&
+        (sources as String).contains("int32_t fletllvm_lib_graph_storage(");
+    // The private runtime and the sources shipped for relinking must agree.
+    // Keep an ordinary library's cache entry independent of this specialization.
+    Bool flat = graphs && graphMode == "auto" && tc.knownReserveLayout &&
+        (sources as String).contains("#include \"fletllvm-list-storage.h\"") &&
+        fileExists(combine(tc.llvmRtDir, "fletllvm-list-storage.h")) && writer.provesPlainLists();
     String profile = if (compact) "z" else if (devMode) "dev" else "rel";
+    if (flat) { profile = profile + "-flat"; }
     String libRtObj = combine(tc.cacheDir, "fletllvm-lib${if (workers) "-workers" else ""}${if (needs.page) "-page" else ""}${if (tc.mimalloc == "") "" else "-mimalloc"}-${profile}.o");
     String modObj = combine(workDir, "${name}.o");
     String bridgeObj = combine(workDir, "${name}_lib.o");
     String allObj = combine(workDir, "${name}_all.o");
     List<String> cmds = [];
     IrObjectCache cache = IrObjectCache(tc);
-    String? sources = librarySources(tc);
     String libRtCmd = "${shellWord(tc.clang)} -std=c11 ${optFlag}${pic} -fvisibility=hidden -DFROGLET_STANDALONE=1${if (workers) " -DFROGLET_RT_WORKERS=1" else ""}${if (needs.page) " -DFLETLLVM_PAGE=1" else ""}${tc.mimallocFlags()} -I${shellWord(tc.nativeRtDir)} -I${shellWord(tc.llvmRtDir)} -c ${shellWord(combine(tc.llvmRtDir, "fletllvm-lib.c"))}";
+    if (flat) { libRtCmd = libRtCmd + " -DFLETLLVM_FLAT_LISTS=1"; }
     if (!cache.scheduleRuntime(libRtObj, libRtCmd, sources, cmds)) {
         return false;
     }
     mod.graphMode = graphMode;
-    Bool graphs = !workers && !needs.page && sources != null &&
-        (sources as String).contains("int32_t fletllvm_lib_graph_storage(");
     Set<Int> entries = Set<Int>();
     if (graphs && graphMode == "auto") {
         for (fn in writer.functions) {
@@ -376,6 +392,15 @@ export fun buildCLibrary(tc: ToolchainPaths, entryPath: String, host: FletHost, 
     // build/src: what builds the library elsewhere, beside the module's IR and the wrappers. Every header of the runtime
     // goes, whichever its two C files include, but a page's to a library without one.
     for (runtimeFile in ["fletllvm-lib.c", "fletllvm-full-rt.c"]) {
+        if (flat && runtimeFile == "fletllvm-lib.c") {
+            FileText? adapter = readAllText(combine(tc.llvmRtDir, runtimeFile));
+            if (adapter == null || !writeAllText(combine(srcDir, runtimeFile),
+                    "#define FLETLLVM_FLAT_LISTS 1\n" + (adapter as FileText).text)) {
+                cli.eprint("error: cannot write the library runtime in ${srcDir}");
+                return false;
+            }
+            continue;
+        }
         cmds.add(if (windows) "copy /Y ${shellWord(combine(tc.llvmRtDir, runtimeFile))} ${shellWord(srcDir)} >nul" else "cp ${shellWord(combine(tc.llvmRtDir, runtimeFile))} ${shellWord(srcDir)}");
     }
     cmds.add(if (windows) "copy /Y ${shellWord(combine(tc.llvmRtDir, "fletllvm-*.h"))} ${shellWord(srcDir)} >nul" else "cp ${shellWord(tc.llvmRtDir)}/fletllvm-*.h ${shellWord(srcDir)}");

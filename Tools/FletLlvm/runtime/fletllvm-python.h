@@ -877,6 +877,13 @@ static PyObject *flet_py_called(PyObject *capsule, PyObject *const *args, Py_ssi
     /* Python may let go of the function while it runs, iter(read, "") for one. */
     py.Py_IncRef(capsule);
     FletCall state, *call = flet_enter(callback->kept, &state, flet_py_called_name);
+    if (flet_has_ended(call)) {
+        FletValue empty = {0};
+        flet_leave(call, &empty);
+        py.Py_DecRef(capsule);
+        py.PyErr_SetString(py_known.runtime_error, "FLET3108: the Froglet callback has been released");
+        return NULL;
+    }
     /* Python may call while the call it runs in has failed: that failure is not this function's. */
     FletValue before, failure, back;
     bool had_failed = flet_take_error(call, &before);

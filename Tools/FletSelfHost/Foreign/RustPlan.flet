@@ -533,6 +533,34 @@ class RustPlanner {
         this.out.add("            _ => Err(flet::unknown(here)),");
         this.out.add("        }");
         this.out.add("    }");
+        // A callback invoked by Drop during unwinding must return a real
+        // value. Prefer an empty variant. A recursive payload may need to
+        // skip a variant that would try to construct this same enum again.
+        String empty = "";
+        List<String> alternatives = [];
+        for (variant in enumeration.variants) {
+            List<String> blanks = [];
+            for (field in variant.fields) {
+                blanks.add((if (variant.isNamed) "${field.name}: " else "") + "flet::Take::blank()?");
+            }
+            String value = "Some(${path}::${variant.name}${brackets(variant, blanks)})";
+            if (blanks.length == 0) {
+                empty = value;
+                break;
+            }
+            alternatives.add(".or_else(|| ${value})");
+        }
+        this.out.add("    fn blank() -> Option<Self> {");
+        if (empty != "") {
+            this.out.add("        ${empty}");
+        } else {
+            this.out.add("        std::thread_local! { static ACTIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }");
+            this.out.add("        if ACTIVE.replace(true) { return None; }");
+            this.out.add("        let value = None${alternatives.join("")};");
+            this.out.add("        ACTIVE.set(false);");
+            this.out.add("        value");
+        }
+        this.out.add("    }");
         this.out.add("}");
         this.out.add("impl flet::Give for &${path} {");
         this.out.add("    fn give(self, here: &Here) -> Value {");
@@ -569,12 +597,14 @@ class RustPlanner {
         made.doc = struct_.doc;
         List<String> takes = [];
         List<String> gives = [];
+        List<String> blanks = [];
         for (k in 0..struct_.fields.length) {
             RustField field = struct_.fields[k];
             ForeignField kept = ForeignField(frogletName(field.name, k), this.typeOf(field.type) as ForeignType, field.place);
             kept.doc = field.doc;
             made.fields.add(kept);
             takes.add("${rustName(field.name)}: flet::field(here, value, ${k})?");
+            blanks.add("${rustName(field.name)}: flet::Take::blank()?");
             gives.add("(&self.${rustName(field.name)}).give(here)");
         }
         this.module.records.add(made);
@@ -585,6 +615,7 @@ class RustPlanner {
         this.out.add("        flet::record(here, value, ${table})?;");
         this.out.add("        Ok(${path} { ${takes.join(", ")} })");
         this.out.add("    }");
+        this.out.add("    fn blank() -> Option<Self> { Some(${path} { ${blanks.join(", ")} }) }");
         this.out.add("}");
         this.out.add("impl flet::Give for &${path} {");
         this.out.add("    fn give(self, here: &Here) -> Value {");

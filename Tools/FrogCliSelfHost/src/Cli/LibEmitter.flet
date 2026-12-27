@@ -6,7 +6,7 @@
 // Every member of an exported class is called through a glue function compiled with the module (Cli/LibExports.flet);
 // every value crosses through the boundary of Tools/FletLlvm/runtime/fletllvm-lib.h, where a C value becomes the LLVM
 // backend's boxed FrogletValue and back.
-import Llvm.Bytecode.Module.{Module, Function, Parameter, ClassDef, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef};
+import Llvm.Bytecode.Module.{Module, Function, Parameter, ClassDef, EnumDef, EnumVariantDef, RecordDef, RecordFieldDef, Constant};
 import Cli.LibExports.{LibExports, LibExport, LibProblem, readableIdentifier, sourceName};
 import Cli.LibTypes.{LibType, readLibType};
 
@@ -930,6 +930,96 @@ export class LibWriter {
 
     fun builtIn(name: String): String {
         return "fletllvm_lib_${name}(flet_mod, flet_args, &flet_r, &status);";
+    }
+
+    fun plainElement(type: LibType): Bool {
+        return type.parts.length == 0 && (type.name == "String" || scalarCType(type.name) != "");
+    }
+
+    fun plainList(type: LibType): Bool {
+        return type.name == "List" && type.parts.length == 1 && this.plainElement(type.parts[0]);
+    }
+
+    fun plainBoundary(fn: CFunction): Bool {
+        if (fn.isResult || fn.takesFunctions() || fn.ownerName() != "") { return false; }
+        for (p in fn.parameters) {
+            if (!this.plainElement(p.type.type) && !this.plainList(p.type.type)) { return false; }
+        }
+        if (fn.returned is Mapping result) {
+            if (!this.plainElement(result.type) && !this.plainList(result.type)) { return false; }
+        }
+        return true;
+    }
+
+    /// Check the entire domain, even unused functions. A cast between list
+    /// types does not copy the list. Its only writers must be the decoder and
+    /// the generated set/add functions, all limited to scalars, text or null.
+    /// This proof is local to the C boundary; it supplies no closed-world
+    /// type facts to LLVM and permits no changes to the public mapping.
+    fun provesPlainLists(): Bool {
+        Module m = this.mod;
+        if (this.page || this.takesFunctions || this.handles.length == 0 ||
+                m.classes.length != 0 || m.records.length != 0 || m.globalNames.length != 0 ||
+                m.exportedGlobals.length != 0 || m.events.length != 0 || m.externs.length != 0 ||
+                m.shims.length != 0 || !m.givenKnown) { return false; }
+        for (handle in this.handles) {
+            if (handle.classId >= 0 || !this.plainList(readLibType(handle.frogletType))) { return false; }
+        }
+        for (shape in this.shapes) {
+            if (shape.shape == "NUMBER" || shape.shape == "TEXT" || shape.shape == "BYTES") { continue; }
+            if (shape.shape != "LIST" || shape.parts.length != 1) { return false; }
+            Int part = shape.parts[0];
+            if (part < 0 || part >= this.shapes.length) { return false; }
+            String item = this.shapes[part].shape;
+            if (item != "NUMBER" && item != "TEXT") { return false; }
+        }
+        for (fn in this.functions) {
+            if (fn.id < 0 || fn.id >= m.functions.length || !this.plainBoundary(fn)) { return false; }
+        }
+        for (fn in this.elements) {
+            if (!this.plainBoundary(fn)) { return false; }
+            if (fn.call != this.builtIn("list_new") && fn.call != this.builtIn("list_count") &&
+                    fn.call != this.builtIn("list_get") && fn.call != this.builtIn("list_set") &&
+                    fn.call != this.builtIn("list_add")) { return false; }
+        }
+        for (fn in m.functions) {
+            if (fn.captureCount != 0 || fn.capturedLocalCount != 0 || fn.cellTypeSlots.length != 0 ||
+                    fn.runtimeReturnTypeName != null) { return false; }
+            if (fn.returnTypeName is String returned) {
+                if (returned != "Void") {
+                    LibType result = readLibType(returned);
+                    if (!this.plainElement(result) && !this.plainList(result)) { return false; }
+                }
+            }
+            for (p in fn.parameters) {
+                if (p.isReference || p.typeName == null || p.runtimeTypeName != null) { return false; }
+                LibType type = readLibType(p.typeName ?? "");
+                if (!this.plainElement(type) && !this.plainList(type)) { return false; }
+            }
+        }
+        for (ip in 0..m.ops.length) {
+            Int op = m.ops[ip];
+            Int a = m.operands[ip];
+            Int b = m.operands2[ip];
+            if (op == 0) {
+                if (a < 0 || a >= m.constants.length || m.constants[a].kind < 0 || m.constants[a].kind > 5) { return false; }
+            } else if (op == 33) {
+                if (a < 0 || a >= m.functions.length || m.functions[a].parameters.length != b) { return false; }
+            } else if (op == 45) {
+                // A slice copies existing elements into a distinct list.
+                // Neither the source nor its copy can contain another list.
+                if (a != 0 || b != 0) { return false; }
+            } else if (op == 54) {
+                if (b != 0 || a < 0 || a >= m.constants.length || m.constants[a].kind != 5 ||
+                        m.constants[a].text != "length") { return false; }
+            } else if (op == 57) {
+                if (a != 0 || b != 0) { return false; }
+            } else if (!(op == 3 || op == 4 || (op >= 13 && op <= 32) || op == 43 ||
+                    op == 46 || op == 47 || op == 48 || op == 49 || op == 56 || op == 58)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     fun numberType(name: String): Mapping {

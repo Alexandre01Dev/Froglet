@@ -106,7 +106,24 @@ void flet_fail(FletCall *call, const char *code, const char *message) {
 /* From here on the runtime knows what an object of another language answers, and where a failure there came from: a program that
  * has met neither holds none of that code. */
 static const FletDynamic flet_dynamic_members;
-static void flet_meet(void) { __atomic_store_n(&flet_dynamic, &flet_dynamic_members, __ATOMIC_RELAXED); }
+static void flet_meet(void);
+
+/* Constructors and callback table growth are rare. Block contenders
+ * instead of spinning while another worker allocates a block. A private
+ * single-threaded module already serializes both under the entry lock. */
+#if defined(FROGLET_RT_PRIVATE) && !defined(FROGLET_RT_WORKERS)
+static void flet_registry_lock(void) {}
+static void flet_registry_unlock(void) {}
+#elif defined(_WIN32)
+static SRWLOCK flet_registry = SRWLOCK_INIT;
+static void flet_registry_lock(void) { AcquireSRWLockExclusive(&flet_registry); }
+static void flet_registry_unlock(void) { ReleaseSRWLockExclusive(&flet_registry); }
+#else
+#include <pthread.h>
+static pthread_mutex_t flet_registry = PTHREAD_MUTEX_INITIALIZER;
+static void flet_registry_lock(void) { pthread_mutex_lock(&flet_registry); }
+static void flet_registry_unlock(void) { pthread_mutex_unlock(&flet_registry); }
+#endif
 
 /* The last failure that said where it came from. An Error that ends the program is told to be that one by its message. */
 static FLET_OWN char flet_where[1024];
@@ -962,11 +979,29 @@ static const FrogletClassDef flet_held_class = {
 };
 static const FrogletClassDef flet_open_class;
 
+/* A reader with a live cell uses a plain load of its definition. Publish
+ * both classes before any worker obtains a cell. Never write the slots
+ * again, including on later starts of the library. */
+static void flet_meet(void) {
+    if (__atomic_load_n(&flet_dynamic, __ATOMIC_ACQUIRE) != NULL)
+        return;
+#if defined(FROGLET_SHORT_CELLS)
+    flet_registry_lock();
+    if (__atomic_load_n(&flet_dynamic, __ATOMIC_RELAXED) != NULL) {
+        flet_registry_unlock();
+        return;
+    }
+    froglet_definitions[FROGLET_NUMBER_FOREIGN] = &flet_held_class;
+    froglet_definitions[FROGLET_NUMBER_FOREIGN_OPEN] = &flet_open_class;
+#endif
+    __atomic_store_n(&flet_dynamic, &flet_dynamic_members, __ATOMIC_RELEASE);
+#if defined(FROGLET_SHORT_CELLS)
+    flet_registry_unlock();
+#endif
+}
+
 /* A cell of one of these two classes, empty. */
 static FrogletValue flet_new_held(const FrogletClassDef *klass, FrogletStatus *status) {
-#if defined(FROGLET_SHORT_CELLS)
-    __atomic_store_n(&froglet_definitions[klass->number], (const void *)klass, __ATOMIC_RELAXED);
-#endif
     flet_meet();
     FrogletValue made = froglet_object_new(klass, status);
     if (made.kind == FROGLET_OBJECT)
@@ -1375,78 +1410,208 @@ struct FletCallback {
     FletLlvmModule *module;
 };
 
-/* The functions kept by this thread. The other side holds a number: an index, and how many the program had kept by then, so that
- * no other thread has given the same. */
+/* A callback number has 4 zero bits, a retained bit, a 22-bit place and
+ * a 29-bit generation. Never hand out the same number twice. Only the
+ * owner reads a closure. Anyone may check the number, even after shutdown.
+ * The low bit in a place's state means it has been revoked. */
+#define FLET_CALLBACK_KEEP 16u
+#define FLET_CALLBACK_LIMIT (1u << 22)
+#define FLET_CALLBACK_STEP (UINT64_C(1) << 27)
+#define FLET_CALLBACK_MAX ((UINT64_C(1) << 29) - 1)
 typedef struct FletKept {
     FletCallback callback;
-    uint32_t serial;
-    bool live, stays;
-    /* The next free place, when this one is; -1: none. */
-    int32_t next;
+    uintptr_t state, owner;
+    struct FletKept *next, **previous;
+    bool stays;
 } FletKept;
 
-static FLET_OWN FletKept **flet_kept = NULL;
-static FLET_OWN uint32_t flet_kept_count = 0;
-static FLET_OWN uint32_t flet_kept_room = 0;
-static FLET_OWN int32_t flet_kept_free = -1;
-static uint32_t flet_kept_ever = 0;
+static FLET_OWN FletKept *flet_kept, *flet_kept_free;
+static FletKept *flet_callback_blocks[17], *flet_callback_spares;
+static uint32_t flet_callback_count;
+/* TLS addresses and native thread IDs can be reused after a host thread
+ * exits. Issue an identity only on the first registration by each thread. */
+static _Thread_local uintptr_t flet_callback_thread;
+static uintptr_t flet_callback_threads;
 
-static FletCallback *flet_number_of(uint32_t index, uint32_t serial) {
-    return (FletCallback *)(uintptr_t)(((uint64_t)(serial & 0xFFFFFF) << 32) | ((uint64_t)index + 1) << 4);
+static void flet_callback_owner(FletKept *place) {
+    if (!flet_callback_thread)
+        flet_callback_thread = __atomic_add_fetch(&flet_callback_threads, 1, __ATOMIC_RELAXED);
+    __atomic_store_n(&place->owner, flet_callback_thread, __ATOMIC_RELEASE);
+}
+
+#if defined(FROGLET_RT_PRIVATE) && !defined(FROGLET_RT_WORKERS)
+static bool fletllvm_lib_inside_callback(void);
+static bool fletllvm_lib_pin_callback(FletKept *place, uintptr_t number);
+static void fletllvm_lib_unpin_callback(void);
+static bool flet_callback_pending;
+#endif
+
+/* Blocks of 64, 64, 128, ... never move. Lock only when a domain needs
+ * another place or returns its free list, never across a destructor. */
+static unsigned flet_callback_block(uint32_t index) {
+    return index < 64 ? 0 : 26u - (unsigned)__builtin_clz(index);
+}
+
+static FletKept *flet_callback_new(void) {
+    if (flet_kept_free != NULL) {
+        FletKept *place = flet_kept_free;
+        flet_kept_free = place->next;
+        return place;
+    }
+    flet_registry_lock();
+    FletKept *place = flet_callback_spares;
+    if (place != NULL) {
+        flet_callback_spares = place->next;
+    } else if (flet_callback_count < FLET_CALLBACK_LIMIT) {
+        uint32_t index = flet_callback_count;
+        unsigned b = flet_callback_block(index);
+        uint32_t base = b ? 32u << b : 0;
+        FletKept *block = __atomic_load_n(&flet_callback_blocks[b], __ATOMIC_RELAXED);
+        if (block == NULL) {
+            block = (FletKept *)calloc(b ? base : 64u, sizeof *block);
+            if (block != NULL)
+                __atomic_store_n(&flet_callback_blocks[b], block, __ATOMIC_RELEASE);
+        }
+        if (block != NULL) {
+            place = &block[index - base];
+            __atomic_store_n(&place->state, ((uintptr_t)index << 5) | 1, __ATOMIC_RELAXED);
+            flet_callback_count++;
+        }
+    }
+    flet_registry_unlock();
+    return place;
+}
+
+static FletKept *flet_callback_at(FletCallback *number) {
+    uintptr_t bits = (uintptr_t)number;
+    if ((bits & 15) || bits < FLET_CALLBACK_STEP || bits >> 56)
+        return NULL;
+    uint32_t index = (uint32_t)(bits >> 5) & (FLET_CALLBACK_LIMIT - 1);
+    unsigned b = flet_callback_block(index);
+    FletKept *block = __atomic_load_n(&flet_callback_blocks[b], __ATOMIC_ACQUIRE);
+    return block == NULL ? NULL : &block[index - (b ? 32u << b : 0)];
+}
+
+static bool flet_callback_mine(FletKept *place) {
+#if defined(FROGLET_RT_PRIVATE) && !defined(FROGLET_RT_WORKERS)
+    /* A serialized library can run on a different host thread each call. */
+    if (fletllvm_lib_inside_callback())
+        return true;
+#endif
+    return flet_callback_thread && __atomic_load_n(&place->owner, __ATOMIC_ACQUIRE) == flet_callback_thread;
 }
 
 static FletKept *flet_find_callback(FletCallback *number) {
-    uint64_t bits = (uint64_t)(uintptr_t)number;
-    uint64_t index = ((bits & 0xFFFFFFFF) >> 4) - 1;
-    if (number == NULL || (bits & 15) != 0 || index >= flet_kept_count)
-        return NULL;
-    FletKept *kept = flet_kept[index];
-    return kept->live && (kept->serial & 0xFFFFFF) == bits >> 32 ? kept : NULL;
+    FletKept *place = flet_callback_at(number);
+    return place != NULL && __atomic_load_n(&place->state, __ATOMIC_ACQUIRE) == (uintptr_t)number &&
+        flet_callback_mine(place) ? place : NULL;
+}
+
+static void flet_callback_unlink(FletKept *kept) {
+    *kept->previous = kept->next;
+    if (kept->next != NULL)
+        kept->next->previous = kept->previous;
+    flet_kept_live--;
+}
+
+static void flet_callback_drop(FletKept *kept) {
+    FrogletValue function = kept->callback.function;
+    kept->callback = (FletCallback){0};
+    kept->previous = NULL;
+    if (__atomic_load_n(&kept->state, __ATOMIC_RELAXED) / FLET_CALLBACK_STEP != FLET_CALLBACK_MAX) {
+        kept->next = flet_kept_free;
+        flet_kept_free = kept;
+    } else {
+        kept->next = NULL;
+    }
+    froglet_release(&function);
 }
 
 static void flet_forget_callback(FletCallback *number) {
     FletKept *kept = flet_find_callback(number);
-    if (kept != NULL) {
-        FrogletValue function = kept->callback.function;
-        kept->callback.function = froglet_null();
-        kept->live = false;
-        flet_kept_live--;
-        kept->next = flet_kept_free;
-        flet_kept_free = (int32_t)(((uint64_t)(uintptr_t)number & 0xFFFFFFFF) >> 4) - 1;
-        froglet_release(&function);
+    uintptr_t bits = (uintptr_t)number;
+    if (kept == NULL || !__atomic_compare_exchange_n(&kept->state, &bits, bits | 1, false,
+            __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        return;
+#if defined(FROGLET_RT_PRIVATE) && !defined(FROGLET_RT_WORKERS)
+    /* A foreign finalizer may hold its own lock. Never wait for the gate
+     * there. Only the thread inside the gate may release the closure. */
+    if (!fletllvm_lib_inside_callback()) {
+        __atomic_store_n(&flet_callback_pending, true, __ATOMIC_RELEASE);
+        return;
     }
+#endif
+    flet_callback_unlink(kept);
+    flet_callback_drop(kept);
 }
 
-/* A place for one more. */
-static FletCallback *flet_place_callback(FletCall *call, FrogletValue function) {
-    int32_t index = flet_kept_free;
-    if (index < 0) {
-        if (flet_kept_count == flet_kept_room) {
-            uint32_t room = flet_kept_room == 0 ? 8 : flet_kept_room * 2;
-            FletKept **grown = room > INT32_MAX ? NULL : (FletKept **)realloc(flet_kept, room * sizeof *grown);
-            if (grown != NULL) {
-                flet_kept = grown;
-                flet_kept_room = room;
-            }
+#if defined(FROGLET_RT_PRIVATE) && !defined(FROGLET_RT_WORKERS)
+static void flet_release_forgotten(void) {
+    if (!__atomic_load_n(&flet_callback_pending, __ATOMIC_ACQUIRE))
+        return;
+    __atomic_exchange_n(&flet_callback_pending, false, __ATOMIC_ACQUIRE);
+    FletKept *dead = NULL;
+    for (FletKept *at = flet_kept, *next; at != NULL; at = next) {
+        next = at->next;
+        if (__atomic_load_n(&at->state, __ATOMIC_ACQUIRE) & 1) {
+            flet_callback_unlink(at);
+            at->next = dead;
+            dead = at;
         }
-        FletKept *place = flet_kept_count < flet_kept_room ? (FletKept *)calloc(1, sizeof *place) : NULL;
-        if (place == NULL) {
-            froglet_fail(FLET_STATUS(call), FROGLET_OUT_OF_MEMORY, "Out of memory.");
-            return NULL;
-        }
-        place->next = -1;
-        index = (int32_t)flet_kept_count;
-        flet_kept[flet_kept_count++] = place;
     }
-    FletKept *kept = flet_kept[index];
-    flet_kept_free = kept->next;
+    while (dead != NULL) {
+        FletKept *next = dead->next;
+        flet_callback_drop(dead);
+        dead = next;
+    }
+}
+#endif
+
+#if defined(FROGLET_RT_WORKERS) || defined(FROGLET_RT_PRIVATE)
+/* Mark every callback dead before releasing even one capture: its
+ * destructor may call any other callback in this same domain. */
+static void flet_forget_callbacks(void) {
+    for (FletKept *at = flet_kept; at != NULL; at = at->next)
+        __atomic_fetch_or(&at->state, 1, __ATOMIC_RELEASE);
+    while (flet_kept != NULL) {
+        FletKept *kept = flet_kept;
+        flet_callback_unlink(kept);
+        flet_callback_drop(kept);
+    }
+    if (flet_kept_free != NULL) {
+        FletKept *last = flet_kept_free;
+        while (last->next != NULL)
+            last = last->next;
+        flet_registry_lock();
+        last->next = flet_callback_spares;
+        flet_callback_spares = flet_kept_free;
+        flet_registry_unlock();
+        flet_kept_free = NULL;
+    }
+}
+#endif
+
+static FletCallback *flet_place_callback(FletCall *call, FrogletValue function, bool retained, bool stays) {
+    FletKept *kept = flet_callback_new();
+    if (kept == NULL) {
+        froglet_fail(FLET_STATUS(call), FROGLET_OUT_OF_MEMORY, "Out of memory.");
+        return NULL;
+    }
+    uintptr_t bits = (__atomic_load_n(&kept->state, __ATOMIC_RELAXED) & ~(uintptr_t)31) + FLET_CALLBACK_STEP;
+    if (retained)
+        bits |= FLET_CALLBACK_KEEP;
     kept->callback.function = froglet_retain(function);
     kept->callback.module = FLET_MODULE(call);
-    kept->serial = __atomic_add_fetch(&flet_kept_ever, 1, __ATOMIC_RELAXED);
-    kept->live = true;
+    kept->stays = stays;
+    kept->next = flet_kept;
+    kept->previous = &flet_kept;
+    if (flet_kept != NULL)
+        flet_kept->previous = &kept->next;
+    flet_kept = kept;
     flet_kept_live++;
-    kept->stays = false;
-    return flet_number_of((uint32_t)index, kept->serial);
+    flet_callback_owner(kept);
+    __atomic_store_n(&kept->state, bits, __ATOMIC_RELEASE);
+    return (FletCallback *)bits;
 }
 
 static bool flet_is_function(FletCall *call, const FletValue *value) {
@@ -1458,43 +1623,93 @@ static bool flet_is_function(FletCall *call, const FletValue *value) {
 }
 
 FletCallback *flet_hold_callback(FletCall *call, const FletValue *function) {
-    return flet_is_function(call, function) ? flet_place_callback(call, FLET_VALUE(function)) : NULL;
+    return flet_is_function(call, function) ? flet_place_callback(call, FLET_VALUE(function), true, false) : NULL;
 }
 
 void flet_forget(FletCallback *kept) {
     flet_forget_callback(kept);
 }
 
-FletCallback *flet_keep_callback(FletCall *call, const FletValue *function, bool stays) {
+static FletCallback *flet_keep_function(FletCall *call, const FletValue *function, bool stays, FletRegistration *reg) {
     if (!flet_is_function(call, function))
         return NULL;
     FrogletValue given = FLET_VALUE(function);
-    for (uint32_t k = 0; stays && k < flet_kept_count; k++) {
+    for (FletKept *at = flet_kept; stays && at != NULL; at = at->next) {
         /* The same function kept again is the same number; not that of one lent to a call, which forgets it. */
-        if (flet_kept[k]->live && flet_kept[k]->stays && flet_kept[k]->callback.function.payload.bits == given.payload.bits)
-            return flet_number_of(k, flet_kept[k]->serial);
+        if (at->stays && at->callback.function.payload.bits == given.payload.bits) {
+            uintptr_t bits = __atomic_load_n(&at->state, __ATOMIC_ACQUIRE);
+            if (!(bits & 1)) {
+#if defined(FROGLET_RT_PRIVATE) && !defined(FROGLET_RT_WORKERS)
+                if (reg != NULL)
+                    reg->previous_owner = __atomic_load_n(&at->owner, __ATOMIC_RELAXED);
+                flet_callback_owner(at);
+#endif
+                return (FletCallback *)bits;
+            }
+        }
     }
     FletLent *lent = stays ? NULL : flet_lend(call, 0);
-    FletCallback *number = flet_failed(call) ? NULL : flet_place_callback(call, given);
-    if (number != NULL)
-        flet_find_callback(number)->stays = stays;
+    FletCallback *number = flet_failed(call) ? NULL : flet_place_callback(call, given, stays, stays);
+    if (reg != NULL)
+        reg->fresh = number != NULL;
     if (lent != NULL)
         lent->callback = number;
     return number;
 }
 
+FletCallback *flet_keep_callback(FletCall *call, const FletValue *function, bool stays) {
+    return flet_keep_function(call, function, stays, NULL);
+}
+
 /* FLET3108, a call from the other side that no Error can answer: nothing of the program is waiting for it, or its memory is not this
  * thread's. */
-int flet_take_slot(FletCall *call, FletCallback **slots, FletCallback *kept) {
+static int flet_reserve_slot(FletCall *call, FletCallback **slots, FletCallback *kept, FletRegistration *reg) {
     if (kept == NULL || flet_failed(call))
         return 0;
+    /* A failed conversion in another worker can leave a hole before an
+     * existing slot. A number already handed to C must keep its address. */
+    if (reg == NULL || !reg->fresh)
+        for (int k = 0; k < FLET_SLOTS; k++)
+            if (__atomic_load_n(&slots[k], __ATOMIC_ACQUIRE) == kept)
+                return k;
     for (int k = 0; k < FLET_SLOTS; k++) {
-        FletCallback *none = NULL;
-        if (__atomic_compare_exchange_n(&slots[k], &none, kept, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE) || none == kept)
+        FletCallback *found = __atomic_load_n(&slots[k], __ATOMIC_ACQUIRE);
+        if (found == NULL && __atomic_compare_exchange_n(&slots[k], &found, kept, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+            if (reg != NULL)
+                reg->slot = &slots[k];
+            return k;
+        }
+        if (found == kept)
             return k;
     }
     flet_fail_saying(call, "FLET2005", " keeps every function it is given, and can be given %d: give it one that it has already, which may call another.", FLET_SLOTS);
     return 0;
+}
+
+int flet_take_slot(FletCall *call, FletCallback **slots, FletCallback *kept) {
+    return flet_reserve_slot(call, slots, kept, NULL);
+}
+
+FletCallback *flet_register_callback(FletCall *call, const FletValue *function, FletCallback **slots, FletRegistration *reg) {
+    *reg = (FletRegistration){0};
+    reg->number = flet_keep_function(call, function, true, reg);
+    if (slots != NULL)
+        reg->index = flet_reserve_slot(call, slots, reg->number, reg);
+    return reg->number;
+}
+
+void flet_cancel_registration(FletRegistration *reg) {
+    if (reg->slot != NULL)
+        __atomic_store_n(reg->slot, NULL, __ATOMIC_RELEASE);
+    if (reg->fresh)
+        flet_forget_callback(reg->number);
+#if defined(FROGLET_RT_PRIVATE) && !defined(FROGLET_RT_WORKERS)
+    else if (reg->previous_owner != 0) {
+        FletKept *place = flet_find_callback(reg->number);
+        if (place != NULL)
+            __atomic_store_n(&place->owner, reg->previous_owner, __ATOMIC_RELEASE);
+    }
+#endif
 }
 
 #define FLET_MOST_UNHEARD 100000
@@ -1506,9 +1721,28 @@ static void flet_stop_failed(const FletCall *call, const char *what) {
     flet_stop("FLET3108", call->name, reason);
 }
 
+/* No module and no outer status: a late foreign call must not touch the
+ * current thread's stack of calls, which can belong to a newer world. */
+static FrogletStatus flet_ended = { "FLET3108", "The runtime that kept this callback has released it." };
+
 FletCall *flet_enter(FletCallback *number, FletCall *call, const char *name) {
     static FLET_OWN FrogletStatus idle;
+#if defined(FROGLET_RT_PRIVATE) && !defined(FROGLET_RT_WORKERS)
+    FletKept *kept = flet_callback_at(number);
+    if (kept != NULL && !fletllvm_lib_pin_callback(kept, (uintptr_t)number))
+        kept = NULL;
+#else
     FletKept *kept = flet_find_callback(number);
+#endif
+#if defined(FROGLET_RT_PRIVATE) || defined(FROGLET_RT_WORKERS)
+    if (kept == NULL && ((uintptr_t)number & FLET_CALLBACK_KEEP)) {
+        FletKept *place = flet_callback_at(number);
+        if (place != NULL && __atomic_load_n(&place->state, __ATOMIC_ACQUIRE) != (uintptr_t)number) {
+            *call = (FletCall){ .status = &flet_ended, .name = name };
+            return call;
+        }
+    }
+#endif
     if (kept == NULL)
         flet_stop("FLET3108", name, "called a function of the program that is no longer kept, or from another thread than the one that gave it: "
             "a function is kept while the call it is given to runs, or for ever when the name of what takes it says so (on_, set_, add_, register_).");
@@ -1526,8 +1760,8 @@ FletCall *flet_enter(FletCallback *number, FletCall *call, const char *name) {
 
 void flet_call_back(FletCall *call, FletCallback *number, FletValue *given, int32_t count, FletValue *back) {
     FrogletValue answer = froglet_null();
-    FletKept *kept = flet_find_callback(number);
-    if (!flet_failed(call) && kept != NULL) {
+    FletKept *kept = flet_failed(call) ? NULL : flet_find_callback(number);
+    if (kept != NULL) {
         /* Held for the call: the function may be the one that lets it go. */
         FrogletValue function = froglet_retain(kept->callback.function);
         fletllvm_call_value(FLET_MODULE(call), &function, (FrogletValue *)(void *)given, count, &answer, FLET_STATUS(call));
@@ -1555,15 +1789,20 @@ static bool flet_told(FletCall *call) {
 
 void flet_leave(FletCall *call, FletValue *back) {
     flet_drop(back);
+    if (call->status == &flet_ended)
+        return;
     if (call->outer == NULL && flet_failed(call) && !flet_told(call))
         flet_stop_failed(call, "nothing is there to catch it");
     flet_end(call);
+#if defined(FROGLET_RT_PRIVATE) && !defined(FROGLET_RT_WORKERS)
+    fletllvm_lib_unpin_callback();
+#endif
 }
 
 bool flet_take_error(FletCall *call, FletValue *error) {
     flet_give_null(error);
     /* No handler is given what a program may not catch, memory that ran out for one. */
-    if (!flet_failed(call) || !froglet_catchable(FLET_STATUS(call)))
+    if (call->status == &flet_ended || !flet_failed(call) || !froglet_catchable(FLET_STATUS(call)))
         return false;
     FrogletValue caught = froglet_null();
     fletllvm_catch(FLET_MODULE(call), -1, 0, FLET_STATUS(call), &caught);
@@ -1584,6 +1823,11 @@ static const char *flet_lend_copy(FletCall *call, const char *text) {
 }
 
 void flet_error_texts(FletCall *call, const FletValue *error, const char **code, const char **message) {
+    if (call->status == &flet_ended) {
+        *code = flet_ended.code;
+        *message = flet_ended.message;
+        return;
+    }
     FrogletStatus reading = FROGLET_OK;
     froglet_error_value texts = froglet_error_unbox(FLET_VALUE(error), &reading);
     *code = flet_lend_copy(call, froglet_failed(&reading) ? NULL : texts.code);

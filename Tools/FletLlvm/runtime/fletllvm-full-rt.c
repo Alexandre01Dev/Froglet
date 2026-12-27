@@ -4124,6 +4124,14 @@ FROGLET_SMALL static void fletllvm_bind_results(FletLlvmModule *mod) {
         }
         if (ok < 0 || err < 0)
             continue;
+#ifdef FROGLET_RT_WORKERS
+        /* The main module publishes these descriptors before spawning.
+         * Each worker needs only its own Future binding. */
+        if (mod->shared) {
+            froglet_futures_bind(e->variant_defs, ok, err);
+            return;
+        }
+#endif
         for (int32_t v = 0; v < e->variant_count; v++) {
             if (v != ok && v != err)
                 continue;
@@ -7244,6 +7252,12 @@ static void fletllvm_worker_import(int32_t index, FrogletValue value, FrogletSta
 
 static void fletllvm_worker_release(void) {
     FletLlvmModule *mod = &fletllvm_worker_mod;
+    flet_forget_callbacks();
+    while (fletllvm_caught_count > 0)
+        fletllvm_leave_catch();
+    free(fletllvm_caught);
+    fletllvm_caught = NULL;
+    fletllvm_caught_capacity = 0;
     for (int32_t i = 0; i < mod->global_count; i++)
         froglet_release(&mod->globals[i]);
     for (int32_t i = 0; i < mod->const_count; i++)
