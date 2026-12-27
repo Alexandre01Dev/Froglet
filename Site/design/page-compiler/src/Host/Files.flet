@@ -86,6 +86,18 @@ export fun environmentVariable(name: String): String? {
     return null;
 }
 
+export fun readManifestInput(path: String): String? { return readTextAlone(path); }
+
+/// The name of a file, spelled as it is: those of a page are found by their exact names.
+export fun fileSpelling(path: String): String {
+    var from = path.length;
+    while (from > 0 && path.substring(from - 1, 1) != "/") { from -= 1; }
+    return path.substring(from);
+}
+
+/// A page has no text open besides its files.
+export fun openTextOf(path: String): FileText? { return null; }
+
 export fun readTextAlone(path: String): String? {
     FileText? file = files.get(path);
     return if (file == null) null else (file as FileText).text;

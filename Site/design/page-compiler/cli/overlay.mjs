@@ -17,6 +17,10 @@ const body = (text, name, lines) => { // the body of a top-level function, repla
   return text.slice(0, open + 2) + lines + text.slice(end);
 };
 
+// A page has std.env, not as a module to import, and no std.codec: a list of bytes starts empty.
+edit("Cli/KernelPins.flet", (t) => swap(t, "import std.env as env;", "include std.env as env;"));
+edit("Cli/Commands.flet", (t) => swap(swap(t, "import std.codec as codec;\n", ""), 'codec.toBytes("Raw", "")', "List<UInt8>()"));
+
 // The module a native program would be made of is kept as the compiler gave it. Its `capability` lines are checked as before.
 edit("Cli/NativeModule.flet", (t) => swap(body(t, "nativeModuleOf", `    Module out = Module();
     if (module.sources.length > 0) {

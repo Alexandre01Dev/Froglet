@@ -13,7 +13,7 @@
 # About two minutes of processor time and 400 MB. The repository is read with git only (REPO).
 set -euo pipefail
 export PATH=/opt/homebrew/bin:$PATH
-here=$(cd "$(dirname "$0")" && pwd); repo=${REPO:-$(cd "$here/../.." && pwd)}
+here=$(cd "$(dirname "$0")" && pwd); repo=${REPO:-$(cd "$here/../../.." && pwd)}
 commit=$1; frog=$2; ai=$3; work=$4; out=$5
 mkdir -p "$work" "$out"; work=$(cd "$work" && pwd); out=$(cd "$out" && pwd)
 export USERPROFILE=$work/home; mkdir -p "$USERPROFILE"
@@ -35,7 +35,7 @@ cp "$here"/page/*.js "$here/page/index.html" "$out/"
 
 say "the command line, compiled by the page compiler"
 rm -rf "$work/tree" "$work/cli-src"; mkdir -p "$work/tree"
-git -C "$repo" archive "$commit" Tools/FrogCliSelfHost Tools/FletSelfHost Tools/Ccmel Tools/FletLlvm Tools/FletJvm Tools/FletVm | tar -x -C "$work/tree"
+git -C "$repo" archive "$commit" Tools/FrogCliSelfHost Tools/FletSelfHost Tools/Ccmel Tools/FletLlvm Tools/FletJvm Tools/FletVm Examples/modular/kernels | tar -x -C "$work/tree"
 (cd "$work/tree" && bash Tools/FrogCliSelfHost/assemble.sh "$work/cli-src" > "$work/cli-src.txt" 2>&1) || { tail -20 "$work/cli-src.txt"; exit 1; }
 node "$here/cli/overlay.mjs" "$work/cli-src"
 node --stack-size=8000 "$here/cli/compile.mjs" "$work/compiler.mjs" "$work/cli-src" "$work/cli.json" | cut -c1-200
