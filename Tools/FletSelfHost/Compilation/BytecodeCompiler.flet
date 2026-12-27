@@ -1071,7 +1071,7 @@ export class BytecodeCompiler {
         this.validationExpectations[call.arguments[call.arguments.length - 1]] = element ?? "";
     }
 
-    fun compile(): FletCompilationResult {
+    fun compile(transfer: Bool = false): FletCompilationResult {
         if (this.host.isForPage && this.host.cssProvider) {
             for (provider in this.sourceGraph.providerModules) {
                 if (!provider.isGenerated && provider.filePath.toLower().endsWith(".css")) {
@@ -1307,10 +1307,10 @@ export class BytecodeCompiler {
         Duration typesSeconds = now() - stepStart;
         var partStart = now();
         // Native code and diagnostics use instruction spans directly.
-        FletDebugInfo? debugInfo = if (this.host.omitDebugTables) null else this.buildDebugInfo(functions);
+        FletDebugInfo? debugInfo = if (this.host.omitDebugTables) null else this.buildDebugInfo(functions, transfer);
         Duration debugSeconds = now() - partStart;
         partStart = now();
-        List<Instruction> code = if (this.host.omitDebugTables) this.instructions else this.instructions[:];
+        List<Instruction> code = if (transfer || this.host.omitDebugTables) this.instructions else this.instructions[:];
         BytecodeModule module = BytecodeModule(this.sourceGraph.sources[:], this.constants[:], code, this.globalNames[:], this.buildExportedGlobals(), functions, classes, enums, records, eventHandlers, this.externs[:], debugInfo);
         module.cssFiles = this.cssFiles;
         if (this.host.isForPage) {
@@ -1326,6 +1326,12 @@ export class BytecodeCompiler {
         }
         this.numberForeignUnits(module);
         this.analyzeWorkerStatics(module);
+        // The driver only reads timings and type probes after compilation.
+        // Detach the finished buffers, preserving the module's private lists.
+        if (transfer) {
+            this.instructions = List<Instruction>();
+            this.sequencePoints = List<FletSequencePoint>();
+        }
         this.phaseTimes.add("module assembled (functions, classes, debug information): ${now() - stepStart}");
         this.phaseTimes.add("  functions and types ${typesSeconds}, debug information ${debugSeconds}, module and worker statics ${now() - partStart}");
         // The ten files whose bodies took longest.
@@ -15559,7 +15565,7 @@ export class BytecodeCompiler {
         }
     }
 
-    fun buildDebugInfo(functions: List<FletFunction>): FletDebugInfo {
+    fun buildDebugInfo(functions: List<FletFunction>, transfer: Bool = false): FletDebugInfo {
         List<FletLocalVariableInfo> moduleLocals = [];
         List<List<FletLocalVariableInfo>> functionLocals = [];
         for (index in 0..functions.length) {
@@ -15675,10 +15681,7 @@ export class BytecodeCompiler {
             instructionIndex -= 1;
         }
 
-        List<FletSequencePoint> sequencePoints = [];
-        for (point in this.sequencePoints) {
-            sequencePoints.add(point);
-        }
+        List<FletSequencePoint> sequencePoints = if (transfer) this.sequencePoints else this.sequencePoints[:];
         return FletDebugInfo(
             sequencePoints,
             moduleLocals,

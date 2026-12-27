@@ -500,7 +500,7 @@ fun compileUnderPolicy(entrySource: SourceText, host: FletHost, policy: FletSynt
         compiler.bodyCache = bodies;
         compiler.bodySettings = bodySettingsOf(policy, validation, settings, host, modules);
     }
-    FletCompilationResult result = compiler.compile();
+    FletCompilationResult result = compiler.compile(true);
     if (checks != null) {
         for (key in compiler.probedTypes) {
             if (!(checks as PlatformChecks).armTypes.containsKey(key)) { (checks as PlatformChecks).armTypes[key] = compiler.probedTypes[key]; }
