@@ -1758,6 +1758,30 @@ fun runtimeSources(tc: ToolchainPaths): String? {
     return parts.join("\n");
 }
 
+/// sha256sum normally returns one line for each object in argument order.
+/// Check the complete name and delimiter at their known offsets, without
+/// repeatedly copying the unparsed suffix of a large report. A missing file
+/// leaves no line; match the remaining lines by name in that case.
+fun readObjectDigests(out: String, paths: List<String>, digests: List<String?>) {
+    var start = 0;
+    for (i in 0..paths.length) {
+        Int end = start + 66 + paths[i].length;
+        if (end >= out.length || out.substring(end, 1) != "\n" ||
+            out.substring(start + 64, 2) != "  " || out.substring(start + 66, paths[i].length) != paths[i]) {
+            Map<String, String> byPath = {};
+            for (line in splitOn(out.substring(start), "\n")) {
+                if (line.length > 66 && line.substring(64, 2) == "  ") {
+                    byPath[line.substring(66)] = line.substring(0, 64);
+                }
+            }
+            for (j in i..paths.length) { digests[j] = byPath.get(paths[j]); }
+            return;
+        }
+        digests[i] = out.substring(start, 64);
+        start = end + 1;
+    }
+}
+
 /// The SHA-256 of each file, in order (null: unreadable), from the code writer when there is one (`writer`), else from
 /// one `sha256sum` (null for every file when it fails).
 fun objectDigests(paths: List<String>, writer: String): List<String?> {
@@ -1780,20 +1804,7 @@ fun objectDigests(paths: List<String>, writer: String): List<String?> {
         for (path in paths) {
             command.add(path);
         }
-        String out = toolOutput("sh", command);
-        Map<String, String> byPath = {};
-        var rest = out;
-        while (rest.length > 0) {
-            Int end = rest.indexOf("\n");
-            String line = if (end < 0) rest else rest.substring(0, end);
-            rest = if (end < 0) "" else rest.substring(end + 1, rest.length - end - 1);
-            if (line.length > 66 && line.substring(64, 2) == "  ") {
-                byPath[line.substring(66, line.length - 66)] = line.substring(0, 64);
-            }
-        }
-        for (i in 0..paths.length) {
-            digests[i] = byPath.get(paths[i]);
-        }
+        readObjectDigests(toolOutput("sh", command), paths, digests);
     } catch (e: Error) {
         return digests;
     }
