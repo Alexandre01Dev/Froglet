@@ -91,9 +91,9 @@ fun href(page: String): String {
     return "page:" + page;
 }
 
-// How a menu names a page: "14 · Shared or copied?", or its title.
+// How a menu names a page: "14. Shared or copied?", or its title.
 fun label(page: PageLink): String {
-    return if (page.number != "") page.number + " · " + page.title else page.title;
+    return if (page.number != "") page.number + ". " + page.title else page.title;
 }
 
 // ---- The top of every page
@@ -382,7 +382,7 @@ export fun drawFrame(data: String, content: Element): Element {
                     {if (page.chapter != "") <p class={s.chapterKicker}>{t.pageChapter(page.chapter)}</p>}
                     <h1 class={s.title} lang={page.words} dir={page.direction}>{page.title}</h1>
                     <p class={s.meta}>
-                        {if (page.upcoming != "") <span class={s.badge(tone: BadgeTone.upcoming)}>{t.badgeUpcoming() + " · " + page.upcoming}</span>}
+                        {if (page.upcoming != "") <span class={s.badge(tone: BadgeTone.upcoming)}>{t.badgeUpcoming() + ", " + page.upcoming}</span>}
                         {if (page.level != "") <span class={s.badge}>{levelWords(page.level)}</span>}
                         {if (page.level != "") <span>{t.pageMinutes(page.minutes)}</span>}
                         {for (need in page.needs) key(need.id) <a class={s.needLink} href={href(need.id)}>{t.pageNeed(need.title)}</a>}

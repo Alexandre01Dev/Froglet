@@ -1,13 +1,9 @@
 // covers: std.http std.http-server std.http~d
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Xref};
+import site.{Page, Example, Code, Warning, Xref};
 
 export fun App(): Node {
     return <Page needs={["std/index"]}>
-        <Note>
-            Not in <code>frog</code> yet. A program that uses this module compiles, then stops at the first call to it
-            with <code>FLET3001</code>.
-        </Note>
         <p>
             <code>std.http</code> is an HTTP/1.1 server whose routes are Froglet functions. A file brings it in
             with <code>include std.http;</code>, and its names are then unqualified. The short form <code>include

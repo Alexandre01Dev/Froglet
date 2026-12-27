@@ -1,4 +1,4 @@
-// from: e2fc3531
+// from: 1e561981
 // covers: canon.overview canon.sys
 include std.dom;
 import site.{Page, Example, Code, Note, Xref, Diag};

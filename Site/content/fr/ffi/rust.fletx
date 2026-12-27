@@ -1,4 +1,4 @@
-// from: 1aea6a1d
+// from: e8cb65cc
 // covers: ffi.rust
 include std.dom;
 import site.{Page, Example, Code, Note, Diag, Xref};

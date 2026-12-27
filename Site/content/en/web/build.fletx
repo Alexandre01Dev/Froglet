@@ -144,7 +144,7 @@ export fun App(): Node {
         </p>
         <Code text={"try {\n    save(name);\n} catch (error: Error) {\n    console.log(error.message);\n}"}/>
         <p>
-            Froglet cannot be installed yet. The release will come on GitHub.
+            The first installable release of Froglet will be on GitHub.
         </p>
         <p>
             Read next: <Xref page="web/webgl">WebGL2 and shaders in a page</Xref>, or <Xref page="backends/js">how a browser runs

@@ -19,7 +19,7 @@ export fun App(): Node {
             Mettez votre prénom à la place de <code>pond</code>, « la mare » en anglais : le programme affiche autre chose.
         </p>
         <Note>
-            Froglet ne peut pas encore être installé. La première version sera publiée sur GitHub. En attendant, les
+            La première version installable de Froglet sera disponible sur GitHub. En attendant, les
             programmes de ce cours tournent dans la page. Changez-les autant que vous voulez : le bouton « Remettre »
             ramène le programme de départ.
         </Note>

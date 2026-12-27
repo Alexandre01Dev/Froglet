@@ -220,7 +220,7 @@
             const repair = this.button("repair"), known = problems.length > 0 ? await pages().catch(() => ({})) : {};
             this.says.replaceChildren(...problems.slice(0, 3).map(({ file, line, code, message }) => {
                 const text = Object.assign(document.createElement("p"), { className: "wrong-says" }), where = document.createElement("b"), name = document.createElement(known[code] ? "a" : "span");
-                where.textContent = (words.line ?? "").replace("{line}", line) + (this.files.length > 1 ? ` · ${file}` : "");
+                where.textContent = (words.line ?? "").replace("{line}", line) + (this.files.length > 1 ? `, ${file}` : "");
                 name.textContent = code;
                 if (known[code]) name.href = `${root}${document.documentElement.lang}/${known[code]}.html#${code}`;
                 text.append(where, " ", message, " ", name);

@@ -19,7 +19,7 @@ export fun App(): Node {
             Put your name in the place of <code>pond</code>. What the program prints changes with it.
         </p>
         <Note>
-            Froglet cannot be installed yet. The release will come on GitHub. Until then, the programs of this course
+            The first installable release of Froglet will be on GitHub. Until then, the programs of this course
             run in the page. Change them as you like: a button brings the first version back.
         </Note>
 

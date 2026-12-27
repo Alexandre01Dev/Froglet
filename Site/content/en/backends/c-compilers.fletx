@@ -10,7 +10,7 @@ export fun App(): Node {
             type <code>frog run ready.flet</code>. If it prints the line, nothing is missing.
         </p>
         <Example id="backends/c-compilers/ready"/>
-        <p>Froglet cannot be installed yet. The release will come on GitHub.</p>
+        <p>The first installable release of Froglet will be on GitHub.</p>
 
         <h2>What asks for clang</h2>
         <table>

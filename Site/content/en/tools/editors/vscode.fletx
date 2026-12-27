@@ -16,7 +16,7 @@ export fun App(): Node {
             Code 1.90 or newer.
         </p>
         <Note>
-            Froglet cannot be installed yet. The release will come on GitHub. The Marketplace of VS Code does not have the
+            The first installable release of Froglet will be on GitHub. The Marketplace of VS Code does not have the
             extension either.
         </Note>
 

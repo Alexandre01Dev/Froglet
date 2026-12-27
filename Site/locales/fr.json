@@ -197,7 +197,7 @@
     "exercise.right": "C’est ça\u00a0!",
     "warning.label": "Attention.",
     "upcoming.note": "Aucune version ne l’a encore.",
-    "install.notYet": "Froglet ne peut pas encore être installé. La première version sera publiée sur GitHub.",
+    "install.notYet": "La première version installable de Froglet sera disponible sur GitHub.",
     "install.since": "Version du {date}.",
     "install.files": "Tous les fichiers, sur GitHub",
     "markdown.output": "Résultat\u00a0:",

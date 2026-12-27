@@ -27,7 +27,7 @@ export fun App(): Node {
             your own machine.
         </p>
         <p>
-            Froglet cannot be installed yet. The release will come on GitHub. Until then, the blocks of these pages run
+            The first installable release of Froglet will be on GitHub. Until then, the blocks of these pages run
             your changes.
         </p>
 

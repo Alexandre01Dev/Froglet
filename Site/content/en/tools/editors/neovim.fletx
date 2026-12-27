@@ -12,7 +12,7 @@ export fun App(): Node {
             runs the file. It needs Neovim 0.11 or newer.
         </p>
         <Note>
-            Froglet cannot be installed yet. The release will come on GitHub.
+            The first installable release of Froglet will be on GitHub.
         </Note>
 
         <h2>Loading the plugin</h2>

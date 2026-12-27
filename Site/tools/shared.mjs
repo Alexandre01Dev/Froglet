@@ -84,7 +84,7 @@ export class Shared {
             .map((entry) => path.relative(from, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"))
             // The overlay loads its built frame from dist/. Its source project
             // has an uncompiled HTML template and a build script of its own.
-            .filter((file) => name !== "ribbit" || file === "ribbit-ide.js" || file.startsWith("dist/")).sort();
+            .filter((file) => name !== "ribbit" || /^(?:ribbit-ide|maker|check|page|guard|preview)\.js$/.test(file) || file.startsWith("dist/")).sort();
         const place = `shared/${name}-${hash(...files.map((file) => [file, fs.readFileSync(path.join(from, file)).toString("latin1")])).slice(0, 8)}/`;
         for (const file of files) {
             writeFile(path.join(this.out, place + file), fs.readFileSync(path.join(from, file)));

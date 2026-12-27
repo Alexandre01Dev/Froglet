@@ -518,7 +518,7 @@ async function writePage(language, id, at = `${language}/${id}.html`, root = "")
     };
     const fill = {
         lang: language, dir: locales.direction(language), lost: lost ? " data-lost" : "",
-        title: escapeText(id === "index" ? locales.text(lang, "home.title") : `${title} · Froglet`), description: escapeAttribute(description),
+        title: escapeText(id === "index" ? locales.text(lang, "home.title") : `${title} | Froglet`), description: escapeAttribute(description),
         links: headLinks({ settings, pages, id, title: id === "index" ? locales.text(lang, "home.title") : title, description, translatedIn: exists, files, hidden: facts.wordless }),
         // The first page of the site is the English one: whoever has chosen another language is taken to it.
         door: root && id === "index" ? ` const language = localStorage.getItem("language"); if (${JSON.stringify(settings.languages.slice(1))}.includes(language)) location.replace(${JSON.stringify(root)} + language + "/index.html" + location.search + location.hash);` : "",

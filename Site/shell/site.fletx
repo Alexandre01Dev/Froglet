@@ -112,7 +112,7 @@ export fun Warning(children: List<Node>): Node {
 // A feature pushed on a branch that main does not have yet (status branch:<name> in the coverage matrix).
 export fun Upcoming(branch: String, children: List<Node>): Node {
     return <aside class={s.callout(tone: CalloutTone.upcoming)} data-ui={"callout " + "callout-tone-upcoming "}>
-        <span class={s.badge(tone: BadgeTone.upcoming)}><Words id="badge.upcoming"/>{" · " + branch}</span> <Words id="upcoming.note"/> {children}
+        <span class={s.badge(tone: BadgeTone.upcoming)}><Words id="badge.upcoming"/>{", " + branch}</span> <Words id="upcoming.note"/> {children}
     </aside>;
 }
 

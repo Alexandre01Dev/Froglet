@@ -22,7 +22,7 @@ export fun App(): Node {
             editor can start them too.
         </p>
         <Note>
-            Froglet cannot be installed yet. The release will come on GitHub.
+            The first installable release of Froglet will be on GitHub.
         </Note>
 
         <h2>What each editor has</h2>

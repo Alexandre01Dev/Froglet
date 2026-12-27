@@ -78,7 +78,7 @@ export fun App(): Node {
         </table>
         <Code text={"$ frog dew noise.dew\nvalue     Noise(p: Vec2, scale: Float = ...): Float\nvalue     hash(p: Vec2): Float"}/>
         <p>
-            Froglet cannot be installed yet. The release will come on GitHub. The examples of these pages run in your browser.
+            The first installable release of Froglet will be on GitHub. The examples of these pages run in your browser.
         </p>
 
         <h2>What DEW does not do</h2>
