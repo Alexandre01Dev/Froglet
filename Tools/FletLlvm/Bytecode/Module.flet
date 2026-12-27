@@ -68,7 +68,9 @@ export class Function {
     }
 
     /// The runtime type takes precedence over the source spelling.
-    fun parameterType(index: Int): String? {
+    // Distinct from the shader emitter's parameterType: worker reachability
+    // follows method names across the assembled compiler.
+    fun llvmParameterType(index: Int): String? {
         Parameter p = this.parameters[index];
         return p.runtimeTypeName ?? p.typeName;
     }

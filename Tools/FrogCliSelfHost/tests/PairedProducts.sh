@@ -14,13 +14,16 @@ fun axis(u: Int, v: Int): Float { return 1.0 / Float(v + 1); }
 fun scaled(u: Int, v: Int): Float { return Float(u + v + 1) / 0.5; }
 fun ignored(u: Int, v: Int): Float { Float unused = 1.0 / Float(u + v + 1); return 0.5; }
 fun zeroed(u: Int, v: Int): Float { return 1.0 / Float(u * 0 + v * 0 + 1); }
+fun row(u: Int, v: Int): Float { Int r = u + 2; return 1.5 / Float(r); }
+fun colzero(u: Int, v: Int): Float { return 1.0 / Float(u * 0 + v + 1); }
+fun onlyzero(u: Int, v: Int): Float { return Float(u * 0) / Float(v + 1); }
 fun middle(u: Int, v: Int): Float { return 1.0 / Float(u + v + 1); }
 fun output(u: Int, v: Int): Float { return 1.0 / Float(u + v + 1); }
 fun pole(u: Int, v: Int): Float { return 1.0 / Float(u + v); }
 fun large(u: Int, v: Int): Float { return 1.0 / Float((u + 1) * 4611686018427387904 + v); }
 fun counted(u: Int, v: Int): Float { calls += 1; return 1.0 / Float(u + v + 1); }
 ''')
-for k in ('fee', 'pole', 'large', 'counted', 'fixed', 'axis', 'scaled', 'ignored', 'zeroed', 'middle', 'output'):
+for k in ('fee', 'pole', 'large', 'counted', 'fixed', 'axis', 'scaled', 'ignored', 'zeroed', 'row', 'colzero', 'onlyzero', 'middle', 'output'):
     for role, indices in [('forward', 'a, b'), ('back', 'b, a')]:
         print(f'''fun {role}{k}(n: Int, x: List<Float>, y: List<Float>): Void {{
     Int a = 0;
@@ -86,9 +89,9 @@ fun sample(n: Int, mode: Int) {
         x[2] = -18014398509481984.0;
         x[37] = 0.75;
     }
-    if (mode == 1) { y = x; }
-    if (mode == 2) { z = x; }
-    if (mode == 3) { z = y; }
+    if (mode == 1 || mode == 22) { y = x; }
+    if (mode == 2 || mode == 23) { z = x; }
+    if (mode == 3 || mode == 24) { z = y; }
     if (mode == 4) { x.resize(60, 0.0); }
     if (mode == 5) { y.resize(60, 0.0); }
     if (mode == 6) { z.resize(60, 0.0); }
@@ -104,6 +107,10 @@ fun sample(n: Int, mode: Int) {
         else if (mode == 16) { usescaled(n, x, y, z); }
         else if (mode == 17) { useignored(n, x, y, z); }
         else if (mode == 18) { usezeroed(n, x, y, z); }
+        else if (mode == 19 || mode == 22) { userow(n, x, y, z); }
+        else if (mode == 20 || mode == 23) { usecolzero(n, x, y, z); }
+        else if (mode == 21) { useonlyzero(n, x, y, z); }
+        else if (mode == 24) { usefixed(n, x, y, z); }
         else { usefee(n, x, y, z); }
     } catch (e: Error) { print(e.code); }
     show(x);
@@ -112,7 +119,8 @@ fun sample(n: Int, mode: Int) {
 }
 fun main(): Int {
     for (n in [-1, 0, 1, 63, 64, 67]) { sample(n, 0); }
-    for (mode in 1..19) { sample(67, mode); }
+    for (mode in 1..25) { sample(67, mode); }
+    for (n in [63, 64, 65]) { sample(n, 14); sample(n, 15); sample(n, 19); }
     for (n in [255, 256, 257]) { sample(n, 15); }
     for (n in [383, 384, 385]) { sample(n, 14); }
     observemiddle(67);
@@ -133,9 +141,9 @@ for chunks in 1 128; do
     "$work/probe" > "$work/out-$chunks"
 done
 cmp "$work/out-1" "$work/out-128"
-# 24 small samples, three shortened lists, six threshold samples, five
+# 39 small samples, three shortened lists, six large samples, five
 # expected arithmetic/index errors, two iterator errors and the call count.
-test "$(wc -l < "$work/out-128")" -eq $((24*3*71 - 3*11 + 9*(260+388) + 5+2+1))
+test "$(wc -l < "$work/out-128")" -eq $((39*3*71 - 3*11 + 9*(260+388) + 5+2+1))
 grep -qx '8978' "$work/out-128"
 test "$(grep -cx 'FLET2501' "$work/out-128")" = 3
 test "$(grep -cx 'FLET2002' "$work/out-128")" = 1
@@ -143,12 +151,13 @@ test "$(grep -cx 'FLET2003' "$work/out-128")" = 1
 test "$(grep -cx 'FLET2504 1' "$work/out-128")" = 2
 if [[ $(uname -sm) == 'Darwin arm64' ]]; then
     ir=("$work"/.frog/cache/selfhost-rt/work_paired-*/module.ll)
-    # Both indices affect the value or a checked divisor in three functions.
-    # One divisor uses a single index. Two formulas fold to constants.
-    test "$(grep -c '^pair.dot:$' "${ir[@]}")" = 6
-    test "$(grep -Fc '%span = sub i64 %p0.0, 64' "${ir[@]}")" = 3
-    test "$(grep -Fc '%span = sub i64 %p0.0, 256' "${ir[@]}")" = 1
-    test "$(grep -Fc '%span = sub i64 %p0.0, 384' "${ir[@]}")" = 2
+    # Two formulas vary with both indices. Four yield constants, one
+    # depends on the row only, and two on the column only.
+    test "$(grep -c '^pair.dot:$' "${ir[@]}")" = 2
+    test "$(grep -c '^forward.dot:$' "${ir[@]}")" = 7
+    test "$(grep -Fc '%forward.i = phi i64 [0, %forward.dot]' "${ir[@]}")" = 6
+    test "$(grep -Fc '%back.i = phi i64 [0, %back.dot]' "${ir[@]}")" = 5
+    test "$(grep -Fc '%span = sub i64 %p0.0, 64' "${ir[@]}")" = 9
     grep -q '^pair.original:$' "${ir[@]}"
 fi
 echo 'ok   paired products: ordering, transpose, aliases, boundaries, non-finite values and effects'

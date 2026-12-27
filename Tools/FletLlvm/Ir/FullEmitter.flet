@@ -23,7 +23,7 @@ import Ir.StackEffects.{enumVariantArity, opPops, opPushes};
 import Ir.Kinds.{Facts, afterDot, originsOf, resultTested, resultMark, freshGlobalsOf, takenAsFloat, givesFloat, declaresEquals, marksPersistent, Layout, packedEnum, byAddress, elementLayout};
 import Ir.Frames.{factsOf};
 import Ir.Handlers.{keepCaught};
-import Ir.PairedProducts.{pairedCoefficient, productThreshold, emitProducts};
+import Ir.PairedProducts.{pairedCoefficient, productAxes, emitProducts};
 
 class StringPool {
     var literals: List<String> = [];
@@ -3183,10 +3183,10 @@ class FullWriter {
         Facts facts = this.facts as Facts;
         Int id = pairedCoefficient(m, facts, this.function, h);
         if (id < 0) { return; }
-        Int minimum = productThreshold(m, facts, id);
-        if (minimum == 0) { return; }
+        Int axes = productAxes(m, facts, id);
+        if (axes < 0) { return; }
         this.calledDirect[id] = true;
-        emitProducts(this.out, this.directSymbol(id), minimum);
+        emitProducts(this.out, this.directSymbol(id), axes);
         this.label("pair.original");
     }
 
@@ -9198,7 +9198,7 @@ fun canBeInt(fact: Int): Bool {
 }
 
 export fun typeOfParameter(module: Module, id: Int, index: Int): String? {
-    return module.functions[id].parameterType(index);
+    return module.functions[id].llvmParameterType(index);
 }
 
 /// What a value is that both facts `a` and `b` are true of.
