@@ -1486,6 +1486,8 @@ export class BytecodeCompiler {
         TextHash shape = TextHash();
         shape.addText(cache.stamp);
         shape.addText(this.bodySettings);
+        // Older bytecode records could omit a deferred lambda signature check.
+        if (this.bytecodeBackend) { shape.addText("bytecode lambda checks 1"); }
         shape.addText(str(this.edition));
         shape.addText(this.selectedPlatform ?? "");
         shape.addText(str(this.globalNames.length));
@@ -1671,10 +1673,10 @@ export class BytecodeCompiler {
     }
 
     /// What the bodies leave for the whole-program passes that a record does not keep: a body that adds to it makes
-    /// its module's bodies compile in every compile. Not the lambdas (workerLambdaBuilders, every lambda by its place):
-    /// only a spawn site of the same body looks one up, and a spawn site is such an effect.
+    /// its module's bodies compile in every compile. Replayed closures have no syntax for the deferred signature
+    /// check. Count the checks where they are queued, including in a nested body compiled after its parent.
     fun unrecordedEffects(): String {
-        return "${this.workerSpawnSites.length} ${this.modulesWithMoves.length} " +
+        return "${this.pendingLambdaChecks.length} ${this.workerSpawnSites.length} ${this.modulesWithMoves.length} " +
             "${this.modulesWithReferenceAliases.length} ${this.referenceAliasTargets.length} ${this.acceptedMoveSpans.length} " +
             "${this.movableMoveTypes.length} ${this.freshWorkerResults.length} ${this.forAwaitChannelStarts.length} " +
             "${this.probedTypes.length} ${this.loopGlobalSlots.length} ${this.eventBuilders.length} ${this.sourceEventHandlers.length} " +
@@ -1729,7 +1731,7 @@ export class BytecodeCompiler {
         }
         String effectsAfter = this.unrecordedEffects();
         if (effectsAfter != effects) {
-            return this.refuseRecord("it left effects a record does not keep (workers, moves, aliases, events, externs, globals or types: ${effects} -> ${effectsAfter})");
+            return this.refuseRecord("it left effects a record does not keep (lambda checks, workers, moves, aliases, events, externs, globals or types: ${effects} -> ${effectsAfter})");
         }
         if (this.functionOrdinals.get(function.id) != record.functions.length) {
             return this.refuseRecord("its ordinal ${this.functionOrdinals.get(function.id) ?? -1} is not the record's next, ${record.functions.length}");

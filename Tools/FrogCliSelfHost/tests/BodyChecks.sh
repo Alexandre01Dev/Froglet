@@ -1,12 +1,93 @@
 #!/usr/bin/env bash
-# BodyChecks.sh <native frog> <scratch folder>
-# A replayed function must still check Any arguments and field assignments.
+# BodyChecks.sh <native frog> <scratch folder> [--bytecode-only]
+# Replay must preserve lambda signatures, Any argument checks and field assignments.
 set -euo pipefail
 frog=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 d=$(mktemp -d "$2/body-checks.XXXXXX")
 cd "$d"
 export HOME="$PWD" USERPROFILE="$PWD" FROG_FLETOBJ=0 NO_COLOR=1
 unset FROG_NO_CACHE FROG_CHECK_NATIVE_MODULE FROG_CHECK_KINDS
+
+# Give the bytecode probes their own body cache. Stable can be replayed even
+# when another module queues a check while compiling a nested closure.
+(
+    mkdir signatures
+    cd signatures
+    export HOME="$PWD" USERPROFILE="$PWD"
+    cat > Stable.flet <<'FLET'
+export fun twice(f: fun(Int): Int, x: Int): Int { return f(f(x)); }
+FLET
+    cat > main.flet <<'FLET'
+import Returned.{make};
+import Passed.{apply};
+import Nested.{nested};
+print(make()(), apply(), nested());
+FLET
+    sources() {
+        cat > Returned.flet <<FLET
+export fun make(): fun(): Int {
+    var n = 6;
+    return $1 { n += 1; return n; };
+}
+FLET
+        cat > Passed.flet <<FLET
+import Stable.{twice};
+export fun apply(): Int { return twice($2 x * 3, 2); }
+FLET
+        cat > Nested.flet <<FLET
+import Stable.{twice};
+export fun nested(): Int {
+    var callback = fun(): Int { return twice($2 x + 1, 2); };
+    return callback();
+}
+FLET
+    }
+    bytecode() {
+        local mode=$1 status=0
+        shift
+        # --warnings bypasses the artifact cache but still replays bodies.
+        "$frog" build --bytecode --warnings --verbose "$@" main.flet -o "$mode.fletbc" > "$mode.log" 2>&1 || status=$?
+        echo "$status" > "$mode.status"
+    }
+    sources '() ->' 'x ->'
+    bytecode cold
+    bytecode warm
+    bytecode uncached --no-cache
+
+    # Only the bodies changed. Stable must still be reusable after the edit
+    # and on the next build with the same, now valid signatures.
+    sources 'fun(): Int' 'fun(x: Int): Int =>'
+    bytecode typed
+    bytecode typed_warm
+    bytecode fresh --no-cache
+    for mode in typed typed_warm fresh; do
+        if [[ $(cat "$mode.status") != 0 ]]; then
+            cat "$mode.log" >&2
+            exit 1
+        fi
+    done
+    for mode in typed typed_warm; do
+        grep -Eq 'bodies replayed for [1-9]' "$mode.log"
+        cmp "$mode.fletbc" fresh.fletbc
+    done
+
+    for mode in cold uncached warm; do
+        if [[ $(cat "$mode.status") != 1 || -e "$mode.fletbc" ]]; then
+            echo "Expected $mode to reject the lambda signatures" >&2
+            cat "$mode.log" >&2
+            exit 1
+        fi
+        grep -E '^error FLET|^  --> ' "$mode.log" > "$mode.errors"
+    done
+    [[ $(grep -c '^error FLET2005:' cold.errors) == 2 ]]
+    [[ $(grep -c '^error FLET2006:' cold.errors) == 1 ]]
+    for file in Returned Passed Nested; do grep -Fq "$file.flet:" cold.errors; done
+    diff -u cold.errors warm.errors
+    diff -u cold.errors uncached.errors
+    echo 'ok   cold, replayed and uncached bytecode builds agree on lambda signatures'
+)
+if [[ ${3:-} == --bytecode-only ]]; then exit 0; fi
+
 cat > main.flet <<'FLET'
 class Box {
     var value: Int = 9;
