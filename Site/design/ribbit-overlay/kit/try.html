@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ribbit dans une page</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  html { color-scheme: light; background: #f6f8f5; color: #26332c; }
+  html[data-theme="dark"] { color-scheme: dark; background: #101211; color: #c9d1cc; }
+  body { margin: 0; font: 17px/1.6 system-ui, sans-serif; }
+  main { width: min(1160px, 100% - 32px); margin: 40px auto 120px; }
+  h1, h2 { line-height: 1.2; color: #14221a; }
+  [data-theme="dark"] :is(h1, h2) { color: #fff; }
+  h1 { font-size: 34px; margin: 0 0 8px; }
+  h2 { font-size: 22px; margin: 56px 0 4px; }
+  p { margin: 0 0 16px; max-width: 44em; }
+  nav { display: flex; gap: 20px; }
+  nav button, nav a { padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  pre { overflow: auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1></h1>
+  <p id="says"></p>
+  <nav><button type="button" id="theme"></button><a id="other"></a></nav>
+</main>
+<script type="module">
+import { mount } from "./kit.js";
+import { examples } from "./examples.js";
+
+const asked = new URLSearchParams(location.search), locale = asked.get("lang") === "en" ? "en" : "fr", root = document.documentElement;
+root.lang = locale;
+if (asked.has("dark")) root.dataset.theme = "dark";
+const words = {
+  fr: { title: "Ribbit dans une page", says: "Cliquez dans le code et changez-le : ce qu’il dessine suit. « Ouvrir dans Ribbit » le montre en grand, avec la même vue.", theme: "Clair ou sombre", other: "In English", to: "?lang=en" },
+  en: { title: "Ribbit in a page", says: "Click in the code and change it: what it draws follows. “Open in Ribbit” shows it in full, with the same view.", theme: "Light or dark", other: "En français", to: "?" },
+}[locale];
+const $ = (name) => document.querySelector(name);
+document.title = $("h1").textContent = words.title;
+$("#says").textContent = words.says;
+$("#theme").textContent = words.theme;
+$("#other").textContent = words.other;
+$("#other").href = words.to;
+
+const blocks = examples.map(({ id, title, says, files }) => {
+  const section = $("main").appendChild(document.createElement("section"));
+  section.id = id;
+  section.append(Object.assign(document.createElement("h2"), { textContent: title[locale] }), Object.assign(document.createElement("p"), { textContent: says[locale] }));
+  return mount(section, { files, project: id, froglet: "./froglet/", frog: () => import("./froglet/frog-cli.js") });
+});
+$("#theme").addEventListener("click", () => {
+  root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+  for (const block of blocks) block.setTheme(root.dataset.theme);
+});
+</script>
+</body>
+</html>

@@ -2,12 +2,14 @@
 // Froglet program (ide.fletx, built as ide.js); this file gives it what only a page's script can: the clipboard, links,
 // the storage of its settings, the page's compiler and `frog`, and word that the reader wants to leave.
 import { call } from './ide.js';
+import { Preview } from '../preview.js';
 
 const STORE = 'ribbit';
 const tellIt = (op, value = {}) => call('receive', op, JSON.stringify(value));
-let page = null; // what the page gave: { compile, frog, leave, colours }
+let page = null; // what the page gave: { compile, frog, runner, leave, colours }
 let files = {}; // the files as they are now
 let given = {}; // and as the page gave them
+let had = {}; // what the page gave with them, that the workbench is built for
 let home = '/projet'; // their folder on the disk of the command line
 let kept = read();
 
@@ -21,6 +23,8 @@ const said = {
   settings({ text }) { keep({ settings: text }); },
   keys({ text }) { keep({ keys: text }); },
   theme() { queueMicrotask(colours); },
+  view({ on }) { shows(on); keep({ view: on }); },
+  again() { view?.again(); },
   frog,
   line({ text = null }) { page.frog.send?.(text); },
   stop({ id }) { if (running.has(id)) { running.get(id).abort(); page.frog.stop?.(); } running.delete(id); },
@@ -39,16 +43,55 @@ function colours() {
 // ---- The compiler: the problems of the files, a moment after the last change
 
 let clock = 0, turn = 0;
+let problems = []; // what the compiler has against the files
+let answer = null, sources = {}; // its last answer, and what it read
 function check(wait = 250) {
   clearTimeout(clock);
   if (page?.compile) clock = setTimeout(async () => {
     const mine = ++turn;
     let found;
     // What `frog build` writes is not for the compiler to read.
-    const sources = Object.fromEntries(Object.entries(files).filter(([path]) => !path.startsWith('build/')));
-    try { found = await page.compile(sources); } catch (error) { console.warn('Ribbit: no compiler, brackets only.', error); page.compile = null; return; }
-    if (mine === turn && !found.cancelled) tellIt('problems', { problems: found.problems });
+    const read = Object.fromEntries(Object.entries(files).filter(([path]) => !path.startsWith('build/')));
+    try { found = await page.compile(read); } catch (error) {
+      console.warn('Ribbit: no compiler, brackets only.', error);
+      if (mine !== turn) return;
+      if (view) tellIt('drawn', { state: 'wrong', message: String(error?.message ?? error) });
+      else page.compile = null;
+      return;
+    }
+    if (mine !== turn || found.cancelled) return;
+    [problems, answer, sources] = [found.problems, found, read];
+    tellIt('problems', { problems });
+    draw();
   }, wait);
+}
+
+// ---- What the code draws, in the panel of the Preview extension (ide.fletx, addPreview)
+
+let view = null; // while the panel is there
+
+function shows(on) {
+  view?.close();
+  view = null;
+  if (!on || !page) return;
+  view = new Preview(document.querySelector('[data-preview-stage]'), {
+    locale: document.documentElement.lang,
+    onShown() { tellIt('drawn', { state: 'shown' }); },
+    onNothing() { tellIt('drawn', { state: 'nothing' }); },
+    // What stops the page is a problem of the code, like those of the compiler.
+    onWrong(problem) { tellIt('drawn', { state: 'wrong', ...problem }); if (problem.file) tellIt('problems', { problems: [...problems, problem] }); },
+    onOpen(name) { page.runner.page = name; draw(); },
+    onEscape() { window.focus(); tellIt('focus'); },
+  });
+  tellIt('drawn', { state: 'loading' });
+  draw();
+}
+
+function draw() {
+  if (!view || !answer) return;
+  const wrong = answer.problems.find(({ severity }) => severity !== 'warning');
+  if (!answer.ok) return tellIt('drawn', { state: 'wrong', ...wrong, message: [wrong?.message, wrong?.help].filter(Boolean).join(' ') });
+  try { view.draw(page.runner(answer, sources)); } catch (error) { console.error(error); tellIt('drawn', { state: 'wrong', message: String(error?.message ?? error) }); }
 }
 
 // ---- The terminal: `frog` is the page's
@@ -129,27 +172,38 @@ const quiet = () => document.documentElement.setAttribute('data-lily-platform', 
 still.addEventListener('change', quiet);
 quiet();
 
-let narrow = false, built = false;
-const NARROW = 640;
-addEventListener('resize', () => { if (built && innerWidth > 0 && (innerWidth < NARROW) !== narrow) tellIt('narrow', { narrow: (narrow = !narrow) }); });
+let narrow = false, low = false, built = false;
+const NARROW = 640, LOW = 460;
+addEventListener('resize', () => {
+  if (!built || innerWidth === 0 || ((innerWidth < NARROW) === narrow && (innerHeight < LOW) === low)) return;
+  [narrow, low] = [innerWidth < NARROW, innerHeight < LOW];
+  tellIt('narrow', { narrow, low });
+});
 
 window.ribbit = {
   /** The editor measures its font once: the workbench is not built before the font is there (or late). */
   ready: Promise.race([document.fonts.load('14px "JetBrains Mono"').catch(() => {}), new Promise((ok) => setTimeout(ok, 1500))]),
-  /** Whether these files can go in the workbench that is there: it can take a new text, not lose a file. */
-  takes: (other) => !built || Object.keys(files).join('\n') === Object.keys(other).join('\n'),
-  open(theirs, { active, project, locale, compile, frog, leave, colours: paint }) {
-    page = { compile, frog, leave, colours: paint };
+  /** Whether these files can go in the workbench that is there: it can take a new text, not lose a file, nor get a panel or
+   *  the theme of another page. */
+  takes: (other, { runner, frog, theme = '' }) => !built || (Object.keys(files).join('\n') === Object.keys(other).join('\n') && !!runner === had.runner && !!frog === had.frog && theme === had.theme),
+  open(theirs, { active, project, locale, compile, frog, runner, view: shown = true, theme = '', leave, colours: paint }) {
+    // Files that no compiler reads have nothing against them.
+    if (runner) compile ??= async () => ({ ok: true, module: null, problems: [] });
+    page = { compile, frog, runner, leave, colours: paint };
+    [problems, answer] = [[], null];
+    had = { runner: !!runner, frog: !!frog, theme };
     given = { ...theirs };
     files = { ...theirs };
     home = '/' + (project.replace(/[^\p{L}\p{N}_.-]+/gu, '-') || 'projet');
-    narrow = innerWidth < NARROW;
+    [narrow, low] = [innerWidth < NARROW, false];
     document.documentElement.lang = locale;
     tellIt('open', {
-      files: Object.entries(given).map(([path, text]) => ({ path, text })), active, project, home, locale, narrow, frog: !!frog,
+      files: Object.entries(given).map(([path, text]) => ({ path, text })), active, project, home, locale, narrow, frog: !!frog, theme, draws: !!runner, view: kept.view ?? shown,
       touch: matchMedia('(hover: none) and (pointer: coarse)').matches,
       platform: /Mac|iPhone|iPad/.test(navigator.platform) ? 'mac' : /Win/.test(navigator.platform) ? 'win' : 'linux', ...kept,
     });
+    // The panel that was there the last time has the files of this time.
+    if (built && document.querySelector('[data-preview-stage]')) shows(true);
     built = true;
     colours();
     check(0);
@@ -158,5 +212,5 @@ window.ribbit = {
   /** Whether the reader has changed something. */
   changed: () => Object.keys(files).some((path) => files[path] !== given[path]),
   /** The files, as the reader leaves them. */
-  close() { clearTimeout(clock); tellIt('close'); return { ...files }; },
+  close() { clearTimeout(clock); turn++; view?.clear(); tellIt('close'); return { ...files }; },
 };
