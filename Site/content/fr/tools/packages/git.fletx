@@ -1,0 +1,50 @@
+// from: 960589c4
+// covers: packages.git-sources packages.git-sources~d
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/manifest/dependencies"]}>
+        <p>
+            Un paquet n’a pas besoin d’être sur un registre : un projet peut le prendre dans son dépôt Git, à un tag ou à un commit. frog extrait l’arbre, l’empaquette exactement comme le ferait <code>frog publish</code>, et le fixe dans <code>frog.lock</code> par son commit et son SHA-256. La page sur les <Xref page="tools/manifest/dependencies">dépendances</Xref> donne les autres règles du bloc <code>dependencies</code>.
+        </p>
+        <Note>
+            Les sources Git ne sont pas encore dans <code>frog</code>. Un dossier de votre machine fonctionne : voyez la fin de cette page.
+        </Note>
+
+        <h2>En ajouter un</h2>
+        <Code text={"frog add git+https://example.org/frogs/colors@v1.2.0\nfrog add github:frogs/colors@v1.2.0                                   # la même chose sur GitHub, en court\nfrog add git+https://example.org/frogs/colors@4b1c0e7d2f9a8c3b6e5d4f3a2b1c0d9e8f7a6b5c   # un commit\nfrog add git+file:///srv/git/colors.git@v1.0.0                        # un dépôt sur cette machine"}/>
+        <p>
+            Le paquet se nomme lui-même : frog lit le <code>project.pad</code> à ce tag, qui doit avoir un nom et une version, et écrit l’entrée sous ce nom. <code>frog.lock</code> garde le commit :
+        </p>
+        <Code text={"// project.pad\ndependencies { colors = \"git+file:///…/colors.git@v1.0.0\" }"}/>
+        <Code text={"// frog.lock\n\"colors\": {\n  \"version\": \"1.0.0\",\n  \"integrity\": \"sha256:320f43cc9fe5d2483cbd34fe092430dd6d86178341e2282535f9efaa0dbe0756\",\n  \"dependencies\": {},\n  \"source\": \"git+file:///…/colors.git@v1.0.0\",\n  \"commit\": \"c8378ff1b7c3e42637e6b094441ab00cb04ae827\"\n}"}/>
+
+        <h2>Les règles</h2>
+        <ul>
+            <li>L’adresse est en <code>https://</code>, en <code>file://</code> pour un dépôt sur cette machine, ou en <code>http://</code> vers la machine locale seulement ; sans identifiants, sans requête ni fragment. <code>github:user/repo</code> remplace <code>git+https://github.com/user/repo</code>.</li>
+            <li>Un dépôt privé s’atteint avec <code>git+ssh://</code>, comme <code>git+ssh://git@forge.example.com/team/colors.git@v1.2.0</code>, et les clés que votre ssh utilise déjà. frog ne demande jamais rien : une clé qui manque, ou un hôte que votre ssh ne connaît pas, est une erreur.</li>
+            <li>Après <code>@</code> vient un tag ou un commit complet de 40 chiffres hexadécimaux. Une branche, ou une plage, laisserait le lock flotter : elle est refusée.</li>
+            <li>L’extraction est superficielle, ne demande rien, ne récupère aucun fichier LFS ni sous-module, et n’exécute aucun hook du dépôt.</li>
+            <li>L’arbre est empaqueté comme <code>frog publish</code> empaquette un dossier : son SHA-256 ne dépend donc que des fichiers, pas de la façon dont un serveur les compresse.</li>
+            <li>Un paquet Git peut dépendre de paquets de registre et d’autres paquets Git, qui sont récupérés de la même manière. Un paquet de registre ne peut pas dépendre d’un paquet Git : <code>frog publish</code> le refuse.</li>
+        </ul>
+
+        <h2>Les installations suivantes</h2>
+        <p>
+            Toute installation suivante, <code>--frozen</code> comprise, extrait le commit que note le lock, pas le tag : déplacer un tag vers un autre commit ne change rien. L’arbre est de nouveau empaqueté et doit donner le SHA-256 du lock, sinon l’installation est refusée.
+        </p>
+        <Warning>
+            Un paquet Git n’est pas vérifié par un registre : pas de règle de licence, pas de test des sosies, pas de <Xref page="tools/frogpkg/rules">délai d’attente</Xref>. Vous faites confiance au tag que vous nommez et au commit que fixe le lock. Ses permissions sont tout de même accordées dans le lock et vérifiées par le compilateur, comme celles de tout paquet.
+        </Warning>
+
+        <h2>Un dossier sur votre machine</h2>
+        <p>
+            Deux projets qui avancent ensemble n’ont besoin ni d’un registre ni de Git. Donnez le chemin du dossier, puis lancez <code>frog install</code> :
+        </p>
+        <Code text={"// project.pad\ndependencies { mylib { path = \"../mylib\" } }"}/>
+        <p>
+            Le dossier est lu sur place : un changement y est vu à la construction suivante. <code>frog.lock</code> note son chemin, et aucune somme de contrôle. Un paquet sur un registre ne peut dépendre ni d’un paquet Git ni d’un dossier (<Xref page="tools/frogpkg/private">registres privés</Xref>).
+        </p>
+    </Page>;
+}

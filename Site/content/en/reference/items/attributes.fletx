@@ -9,7 +9,7 @@ export fun App(): Node {
             its own line before a declaration. Three are built into the language: <code>@allow</code>, <code>@platform</code> and <code>@symbol</code>.
             Others come from active language-extension packages, which declare their names, targets and arguments.
         </p>
-        <Code text={"annotation    = \"@\" IDENT [ \"(\" [ annotationArg { \",\" annotationArg } ] \")\" ] NL ;\nannotationArg = [ IDENT \":\" ] expression ;"}/>
+        <Code text={"annotation    = \"@\" IDENT { \".\" IDENT } [ \"(\" [ annotationArg { \",\" annotationArg } ] \")\" ] NL ;\nannotationArg = [ IDENT ( \":\" | \"=\" ) ] expression ;"}/>
 
         <h2>General rules</h2>
         <ul>

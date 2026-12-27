@@ -1,0 +1,84 @@
+// from: 1376782e
+// covers: language.studio.use-qualified-imports
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/names/modules"]}>
+        <p>
+            Un module inclus avec un alias garde ses noms derrière cet alias : <code>math.isOdd(3)</code>, un
+            type <code>models.Player</code>, une variante <code>math.Dir.South</code>, un événement <code>combat.damaged</code>. Cette page dit où ces
+            noms qualifiés peuvent s’écrire, comment un type s’importe sous son propre nom, et ce que fait <code>use</code>.
+            Les chemins, <code>import</code> et <code>include</code> sont décrits
+            dans <Xref page="reference/names/modules">Modules, import et include</Xref>.
+        </p>
+        <Code text={"qualifiedName = identifier \".\" identifier { \".\" identifier } ;\nqualifiedType = qualifiedName [ typeArguments ] ;"}/>
+
+        <h2>Les fonctions qualifiées</h2>
+        <ul>
+            <li>La forme <code>alias.f(...)</code> appelle une fonction exportée par le module, qu’il soit à vous ou livré avec
+                frog : après <code>include std as standard</code>, on écrit <code>standard.print</code>.</li>
+            <li>Sans appel, <code>alias.f</code> est une fonction prise comme valeur, comme l’est le nom d’une fonction
+                (<Xref page="reference/types/functions">Types de fonctions</Xref>).</li>
+            <li>Appeler un nom que le module n’exporte pas est refusé (<Diag code="FLET1204"/>).</li>
+        </ul>
+        <Example id="reference/names/qualified/functions"/>
+
+        <h2>Les types qualifiés</h2>
+        <ul>
+            <li>La forme <code>alias.Type</code> s’écrit partout où un type peut s’écrire : une déclaration, un paramètre, un
+                résultat, un argument de type (<code>{"List<models.Player>"}</code>), un type qui accepte
+                null (<code>models.Player?</code>), un test de type (<code>is models.Player</code>), et après <code>extends</code>.</li>
+            <li>La forme <code>alias.Type(...)</code> construit une valeur, et <code>alias.Type.member</code> atteint les membres
+                statiques.</li>
+            <li>Le type garde l’identité de sa déclaration. La fonction <code>typeOf</code> donne le nom déclaré, sans
+                l’alias : <code>Player</code>.</li>
+            <li>Un <code>alias.Type</code> inconnu est refusé (<Diag code="FLET1214"/>). Un type inclus sous un alias ne s’atteint pas
+                par son nom seul (<Diag code="FLET1214"/>, <Diag code="FLET1204"/>).</li>
+        </ul>
+        <Example id="reference/names/qualified/types"/>
+        <Example id="reference/names/qualified/not-in-scope"/>
+        <Example id="reference/names/qualified/unknown-member"/>
+
+        <h2>Importer un type par son nom</h2>
+        <p>
+            Un type s’importe comme une fonction : <code>import models.player.Player</code>, <code>{"import models.player.{Player}"}</code>, <code>import models.player.*</code>,
+            ou <code>include models.player</code> sans alias. Il s’écrit alors sans qualificatif, avec son constructeur et ses
+            membres statiques.
+        </p>
+        <Example id="reference/names/qualified/type-import"/>
+
+        <h2>Les enums</h2>
+        <ul>
+            <li>La valeur d’une variante s’écrit <code>alias.Enum.Variant</code>, et le mot <code>with</code> marche sur un record qualifié
+                comme sur un autre.</li>
+            <li>Dans un <code>match</code> sur la valeur d’un enum qualifié, les motifs nomment les variantes
+                seules, <code>.North</code> ou <code>North</code>. Un motif qualifié, <code>math.Dir.North</code>, est une erreur de syntaxe, et le
+                nom propre de l’enum, comme dans <code>Dir.North</code>, est refusé (<Diag code="FLET1253"/>). Les motifs sont décrits
+                dans <Xref page="reference/patterns">Motifs</Xref>.</li>
+        </ul>
+        <Example id="reference/names/qualified/enums"/>
+        <Example id="reference/names/qualified/enum-pattern"/>
+
+        <h2>Les événements</h2>
+        <p>
+            Un événement déclaré dans un module se traite à travers son alias, avec <code>{"on combat.damaged(amount) { ... }"}</code>,
+            dans le fichier d’entrée. Seul le module qui le déclare peut l’émettre : écrire <code>emit combat.damaged(3)</code> dans
+            un autre fichier est refusé (<Diag code="FLET1267"/>). Sans l’alias, le nom est inconnu
+            (<Diag code="FLET1262"/>).
+        </p>
+        <Example id="reference/names/qualified/events"/>
+        <Example id="reference/names/qualified/emit-elsewhere"/>
+
+        <h2>use</h2>
+        <p>
+            La forme <code>use vendor.feature</code> active, pour un seul fichier, une extension du langage que le projet a
+            installée et autorisée : de nouveaux mots-clés et de nouvelles formes, compilés à partir d’un paquet. Elle
+            s’écrit au niveau du module (<Diag code="FLET1309"/>) et ne produit aucun code. Une extension qui n’est pas
+            installée est refusée (<Diag code="FLET1601"/>). Si un fichier emploie un mot-clé d’une extension installée
+            sans l’avoir activée, le message indique la ligne <code>use</code> à ajouter (<Diag code="FLET1709"/>). Les paquets et
+            leurs extensions sont décrits dans <Xref page="workbench/extension-packages">Paquets d’extension</Xref>.
+        </p>
+        <Example id="reference/names/qualified/use-unknown"/>
+    </Page>;
+}

@@ -1,4 +1,4 @@
-// from: a4ac1f2a
+// from: a3df31a3
 // covers: language.trailing-comma
 include std.dom;
 import site.{Page, Example, Code, Note, Warning, Xref, Diag};
@@ -39,7 +39,7 @@ export fun App(): Node {
             Un fichier est une suite de déclarations et d’instructions, au niveau du module comme dans un bloc. Les
             règles sont dans <Xref page="reference/statements/overview">Instructions et blocs</Xref> et <Xref page="reference/lexical/source-files">Fichiers source et encodage</Xref>.
         </p>
-        <Code text={"program     = [ 'strict' \";\" ] separators { fileHeader } { declaration separators } ;\nfileHeader  = ( 'target' | 'platform' ) IDENT { \",\" IDENT } SEP\n            | [ \"using\" ] 'interop' \".\" IDENT SEP ;          (* the files of another language that this file imports *)\nseparators  = { NL | \";\" } ;\nSEP         = ( NL | \";\" ) separators ;\nFIELDSEP    = ( \",\" | NL | \";\" ) separators ;\nblock       = \"{\" separators { declaration separators } \"}\" ;\ndeclaration = importDecl | includeDecl | useDecl | excludeDecl | exportDecl\n            | annotation | classDecl | structDecl | interfaceDecl | recordDecl | enumDecl\n            | newtypeDecl | eventDecl | handler | externDecl | functionDecl | variableDecl\n            | extensionForm | statement ;\nstatement   = block | ifStatement | whileStatement | forStatement | matchStatement\n            | whenPlatform | tryStatement | throwStatement | usingStatement | deferStatement\n            | returnStatement | \"break\" | \"continue\" | emitStatement | expression ;"}/>
+        <Code text={"program     = [ 'strict' \";\" ] separators { fileHeader } { declaration separators } ;\nfileHeader  = ( 'target' | 'platform' ) IDENT { \",\" IDENT } SEP\n            | ( 'using' 'interop' \".\" IDENT | 'interop' IDENT ) SEP ;          (* the files of another language that this file imports *)\nseparators  = { NL | \";\" } ;\nSEP         = ( NL | \";\" ) separators ;\nFIELDSEP    = ( \",\" | NL | \";\" ) separators ;\nblock       = \"{\" separators { declaration separators } \"}\" ;\ndeclaration = importDecl | includeDecl | useDecl | excludeDecl | exportDecl\n            | annotation | classDecl | structDecl | interfaceDecl | recordDecl | enumDecl\n            | newtypeDecl | eventDecl | handler | externDecl | functionDecl | variableDecl\n            | extensionForm | statement ;\nstatement   = block | ifStatement | whileStatement | forStatement | matchStatement\n            | whenPlatform | tryStatement | throwStatement | usingStatement | deferStatement\n            | returnStatement | \"break\" | \"continue\" | emitStatement | expression ;"}/>
         <p>
             Une instruction s’arrête à la fin de sa ligne. La ligne ne continue que là où la grammaire attend encore un
             mot : après un opérateur binaire, après la parenthèse ouvrante d’un appel et autour des virgules entre ses

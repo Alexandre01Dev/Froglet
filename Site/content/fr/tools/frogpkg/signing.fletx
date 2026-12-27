@@ -1,0 +1,82 @@
+// from: e34f8d92
+// covers: packages.signatures-client registry.key-rotation registry.signature-enforcement registry.signatures
+// covers: registry.signing-keys registry.signing-keys-walkthrough security.signature-format
+// covers: toolchain-cli.allow-signer-change toolchain-cli.key
+include std.dom;
+import site.{Page, Code, Note, Warning, Planned, Term, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frogpkg/publishing"]}>
+        <p>
+            Un auteur signe chaque version avec une <Term id="signing-key">clé de signature</Term> Ed25519. Le registre vérifie la signature à la publication. frog la vérifie à nouveau à l’installation et fixe l’identifiant de la clé du signataire dans <code>frog.lock</code>, en lui faisant confiance au premier usage, comme SSH. À partir de là, une version signée par une autre clé est refusée tant que personne n’a regardé : un jeton volé, un compte détourné ou un registre compromis ne peuvent pas changer la clé que les projets existants ont fixée.
+        </p>
+
+        <Note>frogpkg n’est pas encore publié, et <code>frog</code> ne parle pas encore à un registre.</Note>
+
+        <h2>Signer, pas à pas</h2>
+        <ol>
+            <li><code>frog key generate</code> crée la clé dans <code>~/.frog/keys/default.ed25519</code>, lisible par son seul propriétaire, et affiche sa partie publique et son identifiant. La commande n’écrase jamais une clé existante.</li>
+            <li><code>frog key register --label laptop</code> envoie la partie publique au registre, avec un jeton qui a le droit <code>keys</code> ; la page du compte accepte aussi une clé publique collée.</li>
+            <li>À partir de là, <code>frog publish</code> signe chaque version, et le registre refuse les publications non signées de ce compte : un jeton volé ne suffit plus à publier.</li>
+            <li><code>frog add</code> et <code>frog install</code> vérifient la signature et inscrivent le signataire dans le lock.</li>
+        </ol>
+        <p>
+            Les commandes et leurs options sont dans <Xref page="tools/frog/publish">frog key</Xref>. Le fichier de clé est cherché dans <code>--key file</code>, sinon <code>FROG_SIGNING_KEY</code>, sinon le chemin par défaut. Un registre dossier et <code>frog registry serve</code> gardent aussi les signatures dans l’index, sans les exiger ; les clés ne s’enregistrent que sur frogpkg.
+        </p>
+        <Code text={"// frog.lock\n\"words\": {\n  \"version\": \"0.2.0\",\n  \"integrity\": \"sha256:e4982405…\",\n  \"signer\": \"ed25519:cb3774797fb68962ac24fdf4862b0356507183c3\"\n}"}/>
+
+        <h2>Ce que vérifie le registre</h2>
+        <ul>
+            <li>Un en-tête <code>Frog-Signature</code> illisible : 400, "The Frog-Signature header is malformed."</li>
+            <li>Un identifiant de clé qui n’est pas une clé active du compte qui publie, avec la même clé publique : 403, <code>ed25519:… is not a signing key of 'alice': register it first (frog key register).</code></li>
+            <li>Une signature qui ne se vérifie pas : 403, <code>The signature of pond 0.1.0 is invalid: reason.</code></li>
+            <li>Aucune signature alors que le compte a une clé : 403, <code>'alice' signs their packages: this publish carries no signature. Publish with frog and your signing key.</code> <code>frog publish --no-sign</code> montre ce refus.</li>
+        </ul>
+        <p>
+            La signature est conservée dans l’index, et revérifiée pour la page du paquet, qui affiche "signature valid" ou "signature INVALID", et "key revoked" ou "key not registered" le cas échéant.
+        </p>
+
+        <h2>Ce que vérifie frog</h2>
+        <p>
+            Pour chaque paquet nouveau ou modifié par rapport au lock, frog vérifie la signature de l’index et enregistre l’identifiant de clé dans <code>signer</code>. Un paquet que le lock contient déjà, à la même version et avec la même intégrité, garde son signataire fixé sans interroger le registre.
+        </p>
+        <ul>
+            <li>Une signature invalide est refusée, quelles que soient les options.</li>
+            <li>Une version suivante signée par une autre clé, ou qui n’est plus signée après une version signée, est refusée tant que la commande n’est pas relancée avec <code>--allow-signer-change</code>.</li>
+            <li>Une version sans signature, dans un lock qui ne fixe aucun signataire pour elle, s’installe comme avant, et le lock n’enregistre aucun <code>signer</code>.</li>
+        </ul>
+        <Warning>
+            Vérifiez auprès de l’auteur, par un autre canal que le registre, avant de passer <code>--allow-signer-change</code> : ce refus est exactement ce que produit un compte détourné. La page sur <Xref page="security/supply-chain">la chaîne d’approvisionnement</Xref> le range avec les autres vérifications.
+        </Warning>
+
+        <h2>Les formats</h2>
+        <table>
+            <thead><tr><th>Quoi</th><th>Format</th></tr></thead>
+            <tbody>
+                <tr><td>algorithme</td><td>Ed25519 (RFC 8032)</td></tr>
+                <tr><td>le message signé</td><td><code>frogpkg-sig-v1</code>, le nom, la version et l’intégrité, chacun suivi d’un retour à la ligne : une signature ne peut pas être rejouée sur un autre paquet, une autre version ou une autre archive</td></tr>
+                <tr><td>identifiant de clé</td><td><code>ed25519:</code> et les 20 premiers octets du SHA-256 de la clé publique, en hexadécimal ; un identifiant qui n’est pas l’empreinte de la clé est un faux</td></tr>
+                <tr><td>dans l’index</td><td><code>signature</code> : <code>{"{algorithm: \"ed25519\", keyId, publicKey, value}"}</code>, la clé publique sur 32 octets et la signature sur 64, en base64</td></tr>
+                <tr><td>à la publication</td><td>l’en-tête <code>Frog-Signature: keyid=…, pub=…, sig=…</code></td></tr>
+                <tr><td>le fichier de clé privée</td><td><code>frog-ed25519-private-v1</code> et la graine en base64</td></tr>
+            </tbody>
+        </table>
+        <p>
+            La vérification d’une entrée non fiable répond faux avec une raison (clé publique qui ne fait pas 32 octets, identifiant qui ne correspond pas, point hors de la courbe…), jamais une exception.
+        </p>
+
+        <h2>Les clés sur le registre</h2>
+        <ul>
+            <li>Une clé appartient à un seul compte. La page de l’auteur liste chaque clé, active ou révoquée avec sa date, ou dit "This publisher's packages are unsigned".</li>
+            <li>Une clé se révoque sur la page du compte. Seules les clés actives comptent : un compte qui révoque toutes ses clés peut de nouveau publier sans signer, mais frog refuse toujours le changement de signataire sans <code>--allow-signer-change</code>.</li>
+        </ul>
+        <Planned>
+            <p>
+                Le renouvellement d’une clé : une rotation signée par l’ancienne clé ; sans elle, une remise à zéro par un administrateur, annoncée sur la page de l’auteur, avec frog qui demande <code>--allow-signer-change</code>. D’ici là, un auteur peut seulement ajouter des clés et les révoquer.
+            </p>
+        </Planned>
+        <Note>
+            L’<Xref page="tools/frogpkg/api">API</Xref> enregistre les clés avec <code>POST /api/v2/me/keys</code> et liste les clés d’un auteur ; la page <Xref page="notes/publish">Publier un paquet</Xref> publie un paquet signé dès le départ.
+        </Note>
+    </Page>;
+}

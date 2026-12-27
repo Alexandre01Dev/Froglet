@@ -50,7 +50,7 @@ export fun App(): Node {
         </table>
         <ul>
             <li>A program adds its own types: records, classes, structs, enums, interfaces and newtypes
-                (<Xref page="reference/items/records">Items</Xref>). Records, enums and functions may be generic
+                (<Xref page="reference/items/records">Records</Xref>). Records, enums and functions may be generic
                 (<Xref page="reference/types/generics">Generics</Xref>).</li>
             <li><code>Never</code>, the type of <code>panic(...)</code> and <code>throw</code>, is produced by the
                 checker and cannot be written. <code>Object</code>, <code>Function</code> and <code>NativeObject</code> are

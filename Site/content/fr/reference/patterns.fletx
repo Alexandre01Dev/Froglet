@@ -1,0 +1,111 @@
+// from: 07432a2b
+// covers: lang.patterns.enum-variant lang.patterns.record lang.patterns.type language.record-patterns
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/statements/match"]}>
+        <p>
+            Un motif est ce à quoi une branche de <code>match</code> compare la valeur examinée. Il peut aussi démonter cette
+            valeur et donner des noms à ses parties pour la branche. La page <Xref page="reference/statements/match">match</Xref> dit comment
+            un <code>match</code> choisit sa branche, quand ses branches couvrent toutes les valeurs et comment il précise le type
+            de la valeur examinée. Le test <code>is</code>, qui est le pendant du motif de type dans une expression, est
+            décrit dans <Xref page="reference/expressions/casts">Conversions et is</Xref>.
+        </p>
+        <Code text={"pattern        = [ \"+\" | \"-\" ] ( INT | FLOAT ) | STRING | \"true\" | \"false\" | \"null\" | \"_\"\n               | variantPattern | recordPattern | typePattern ;\nvariantPattern = ( IDENT \".\" IDENT | \".\" IDENT | IDENT ) [ \"(\" [ payload { \",\" payload } ] \")\" ] ;\npayload        = pattern | IDENT ;                         (* a name binds the payload *)\nrecordPattern  = IDENT [ \".\" IDENT ] \"{\" { NL } [ field { \",\" { NL } field } ] { NL } \"}\" ;\nfield          = IDENT [ \":\" ( pattern | IDENT ) ] ;      (* a field alone binds its own name *)\ntypePattern    = typeRef ( IDENT | \"_\" ) ;                (* typeRef without ? *)"}/>
+
+        <h2>Les motifs littéraux et le joker</h2>
+        <ul>
+            <li>Un Int ou un Float, avec un signe facultatif, une String, <code>true</code>, <code>false</code> et <code>null</code> correspondent à une
+                valeur qui leur est égale.</li>
+            <li>Le joker <code>_</code> correspond à toute valeur et ne nomme rien.</li>
+            <li>Un nom seul n’est pas un motif en tête de branche (<Diag code="FLET1111"/>). Écrivez <code>_</code>, et
+                servez-vous de la valeur examinée elle-même dans la branche. Des noms ne sont donnés qu’à l’intérieur
+                d’une variante ou d’un motif de record.</li>
+        </ul>
+        <Example id="reference/patterns/literals"/>
+        <Example id="reference/patterns/no-bare-binding"/>
+
+        <h2>Les motifs de variantes d’enum</h2>
+        <ul>
+            <li>Une variante s’écrit avec le nom de l’enum (<code>Load.Idle</code>), avec un point seul (<code>.Idle</code>, et
+                l’enum est celui de la valeur examinée), ou sans rien (<code>Idle</code>). Un enum importé se désigne par son
+                nom importé.</li>
+            <li>Une variante qui porte des valeurs s’écrit avec un motif par valeur : un littéral, <code>_</code>, un nom qui
+                reçoit la valeur, une variante, un motif de record ou un motif de type. Un mauvais nombre de motifs est
+                refusé (<Diag code="FLET1256"/>). Un nom qui n’est pas une variante de l’enum examiné aussi
+                (<Diag code="FLET1253"/>).</li>
+            <li>Un nom ainsi donné a le type déclaré de la valeur portée ou, pour un enum générique, l’argument de type de
+                la valeur examinée.</li>
+            <li>Une variante dont les valeurs sont toutes des noms ou <code>_</code> couvre la variante entière. Avec un
+                littéral à l’intérieur, elle n’en couvre qu’une partie.</li>
+            <li>Un <code>{"Result<T, E>"}</code> prend les motifs <code>Ok(value)</code> et <code>Err(error)</code>, sans qualificatif ou
+                écrits <code>Result.Ok</code> et <code>Result.Err</code>. Ici, <code>value</code> est un <code>T</code> et <code>error</code> un <code>E</code>.</li>
+        </ul>
+        <Example id="reference/patterns/variants"/>
+        <Example id="reference/patterns/variant-errors"/>
+        <Example id="reference/patterns/result"/>
+
+        <h2>Les noms donnés par un motif</h2>
+        <ul>
+            <li>Un nom donné par un motif est une nouvelle variable, visible dans sa seule branche. Dans cette branche, il
+                masque une variable de même nom située hors du <code>match</code>.</li>
+            <li>Un même motif ne donne un nom qu’une fois (<Diag code="FLET1201"/>).</li>
+        </ul>
+        <Example id="reference/patterns/bindings"/>
+        <Example id="reference/patterns/binding-twice"/>
+
+        <h2>Les motifs de record</h2>
+        <ul>
+            <li>Le motif <code>{"Person { name, age: 37 }"}</code> correspond à un <code>Person</code> dont les champs écrits
+                correspondent. Un champ écrit seul crée une variable à son nom. La forme <code>field: pattern</code> compare le
+                champ à un motif, ou lui donne un autre nom (<code>{"Person { name: who }"}</code>). Les champs qui ne sont pas
+                écrits ne sont pas testés.</li>
+            <li>Un motif de record peut être une branche entière, une valeur d’une variante, ou le motif d’un champ d’un
+                autre motif de record.</li>
+            <li>Les champs d’un record générique prennent les arguments de type de la valeur examinée.</li>
+            <li>Quand le type connu à la compilation n’est pas ce record (un <code>Any</code>, un record qui peut être null, un
+                paramètre de type), le motif vérifie d’abord, pendant l’exécution, que la valeur en est bien un.</li>
+            <li>Un record ou un champ inconnu, un champ écrit deux fois, ou un motif de record sur une valeur d’un autre
+                type connu sont refusés (<Diag code="FLET1248"/>).</li>
+            <li>Un motif de record dont tous les champs acceptent toute valeur couvre son record. Il rend
+                le <code>match</code> exhaustif, et une branche placée après est inatteignable (<Diag code="FLET1255"/>).</li>
+        </ul>
+        <Example id="reference/patterns/records"/>
+        <Example id="reference/patterns/record-generic"/>
+        <Example id="reference/patterns/record-errors"/>
+
+        <h2>Les motifs de type</h2>
+        <ul>
+            <li>Le motif <code>Boss boss</code> correspond à une valeur qui est un <code>Boss</code> pendant l’exécution, et la nomme
+                avec le type <code>Boss</code> pour la branche. Le motif <code>Boss _</code> teste sans nommer. C’est la forme
+                que <code>as?</code> prend dans un <code>match</code>.</li>
+            <li>Le type est tout ce que <code>is</code> peut tester : une classe, une interface, un record, un enum, un type
+                prédéfini comme <code>String</code>, <code>Int</code> ou <code>List</code>. Un motif de type peut aussi se trouver dans une variante ou
+                dans un champ de record (<code>.Full(Boss b)</code>).</li>
+            <li>Il est vérifié comme une conversion. Un type que la valeur ne peut jamais avoir est
+                refusé (<Diag code="FLET1470"/>). Un paramètre de type, un newtype ou une instance générique aussi
+                (<Diag code="FLET1279"/>), et un type qui accepte null également (<Diag code="FLET1111"/>) : traitez <code>null</code> dans
+                sa propre branche.</li>
+            <li>Les branches sont essayées dans l’ordre : mettez donc le type le plus précis en premier. Une sous-classe
+                placée après sa classe de base, un type placé après une interface qu’il implémente, ou un type écrit deux
+                fois sont refusés (<Diag code="FLET1255"/>).</li>
+            <li>Des types ne couvrent jamais toute une hiérarchie de classes. Un <code>match</code> sur des types a donc besoin
+                de <code>_</code> (<Diag code="FLET1250"/>), sauf si un motif nomme le type même de la valeur examinée. Quand cette valeur
+                peut être null, ce motif couvre toutes les valeurs sauf <code>null</code>. La branche <code>null</code> vient avant lui,
+                puisque toute branche placée après est refusée (<Diag code="FLET1255"/>).</li>
+        </ul>
+        <Example id="reference/patterns/types"/>
+        <Example id="reference/patterns/type-nullable"/>
+        <Example id="reference/patterns/type-errors"/>
+        <Example id="reference/patterns/type-untestable"/>
+        <Example id="reference/patterns/type-needs-wildcard"/>
+        <Example id="reference/patterns/type-covers"/>
+        <Example id="reference/patterns/type-covers-order"/>
+        <Note>
+            La spécification permet qu’une branche <code>null</code> ou <code>_</code> suive un motif de type qui couvre une valeur
+            pouvant être null. Le compilateur refuse les deux
+            (<Xref page="reference/spec-differences">Où frog s’écarte de la spécification</Xref>).
+        </Note>
+    </Page>;
+}

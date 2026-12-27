@@ -1,0 +1,55 @@
+// from: b421b88c
+// covers: packages.packs packages.packs~f
+include std.dom;
+import site.{Page, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/manifest/dependencies", "tools/packages/names"]}>
+        <Note>
+            Pas encore dans <code>frog</code> : <code>frog new</code> écrit un pack, et aucune commande n’en installe ni n’en publie.
+        </Note>
+        <p>
+            Un pack est un paquet sans code qui en apporte d’autres : une ligne dans un projet au lieu de cinq, des versions dont on sait qu’elles fonctionnent ensemble, et un seul endroit où lire ce qu’ils peuvent atteindre.
+        </p>
+
+        <h2>Le manifeste d’un pack</h2>
+        <Code text={"pack frogengine.gamekit {\n    version      = \"0.3.0\"\n    froglet      = \"0.1\"\n    description  = \"Window, input, audio and physics, chosen to work together\"\n    license      = \"MIT\"\n    capabilities ffi                 // une borne sur tout ce qu’il apporte\n\n    packages {\n        frogengine.gpu     = \"^0.3.0\"\n        frogengine.audio   = \"^1.2.0\"\n        ada.physics2d      = \"^2.0.0\"\n    }\n}"}/>
+        <p>
+            <code>frog new kit --kind pack</code> en écrit un. Son <code>{"packages { }"}</code> est vide, et <code>frog add</code> le remplit.
+        </p>
+        <ul>
+            <li>Le mot d’en-tête est <code>pack</code> au lieu de <code>project</code>. Les paquets qu’il apporte vont dans <code>packages</code>, écrits comme des <code>dependencies</code>, chacun avec son propriétaire et son nom. Un ancien nom sans propriétaire est refusé, comme une source Git.</li>
+            <li>Un pack n’a pas de code : aucun fichier <code>.flet</code>, aucune bibliothèque native, et aucun de <code>include</code>, <code>startup</code>, <code>native</code>, <code>upstream</code>, <code>features</code>, <code>forbid</code> ou <code>dependencies</code> dans son manifeste (<code>FLET1749</code>). Un README et des pages <code>docs/</code> sont bienvenus.</li>
+            <li>Il peut apporter des paquets de n’importe quel propriétaire. Chacun reste publié, possédé et signé par le sien.</li>
+            <li>Il apporte 64 paquets au plus, et peut apporter d’autres packs, sur quatre niveaux.</li>
+            <li>Ce qui a d’abord été publié comme un pack reste un pack dans toutes ses versions, et une bibliothèque reste une bibliothèque.</li>
+        </ul>
+
+        <h2>S’en servir</h2>
+        <p>
+            <code>frog add frogengine.gamekit</code> écrit une ligne dans le projet. Le code importe les paquets sous leurs propres noms, comme si chacun avait été ajouté. Remplacer le pack par quelques dépendances directes ne change donc aucun import :
+        </p>
+        <Code text={"import frogengine.gpu.{Window};\nimport ada.physics2d.{World};"}/>
+        <ul>
+            <li>Importer le pack lui-même donne <code>FLET1748</code>, qui nomme les paquets à importer.</li>
+            <li>Ce dont ces paquets dépendent à leur tour s’installe avec eux, et eux seuls peuvent l’importer (<Diag code="FLET1734"/>).</li>
+            <li><code>frog add</code> montre chaque paquet avec sa version, son propriétaire, ses permissions et son signataire, puis ce qu’ils peuvent utiliser à eux tous. <code>frog list</code> signale les packs, avec leurs paquets en dessous.</li>
+        </ul>
+
+        <h2>Les versions, le lock et les permissions</h2>
+        <ul>
+            <li>Les paquets d’un pack sont ses dépendances, chacun verrouillé pour lui-même dans <code>frog.lock</code>. L’entrée du pack porte <code>"kind": "pack"</code>.</li>
+            <li>La plage du pack et toute autre plage sur un paquet doivent être compatibles. Il n’y a pas de contournement : le conflit nomme le pack, et dit de le mettre à jour ou de retirer la ligne propre au projet.</li>
+            <li>La ligne <code>capabilities</code> du pack borne tout ce qu’il apporte. Un paquet qui en demande davantage est refusé à l’installation, avec la chaîne qui l’amène.</li>
+            <li><code>forbid</code> s’applique à travers un pack : un pack qui apporte un paquet interdit, ou qui a besoin d’une permission interdite, est refusé.</li>
+        </ul>
+
+        <h2>En publier un</h2>
+        <p>
+            <code>frog publish</code> et le registre vérifient que chaque paquet du pack existe, avec une version que sa plage accepte, et qu’ils se résolvent ensemble. Ils refusent un pack qui n’apporte rien, ou dont les permissions ne couvrent pas ce qu’il apporte. <code>frog publish</code> avertit aussi quand le numéro de version monte moins que ne l’exige le changement : un paquet retiré, ou passé à une autre série de versions, est un changement majeur ; un paquet ajouté, un changement mineur.
+        </p>
+        <Note>
+            Sur frogpkg, un pack a sa propre page, et l’<Xref page="tools/frogpkg/api">API du registre</Xref> donne son genre, <code>froglet-pack</code>.
+        </Note>
+    </Page>;
+}

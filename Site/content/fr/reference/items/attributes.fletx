@@ -1,4 +1,4 @@
-// from: 6e75f7ec
+// from: b5deb771
 // covers: lang.diagnostics.analyzers-allow language.analyzers-allow tools.host-analyzers-allow
 include std.dom;
 import site.{Page, Example, Code, Diag, Note, Warning, Term, Xref};
@@ -11,7 +11,7 @@ export fun App(): Node {
             langage : <code>@allow</code>, <code>@platform</code> et <code>@symbol</code>. Les autres viennent des paquets
             d’extension du langage qui sont actifs, et qui déclarent leurs noms, leurs cibles et leurs arguments.
         </p>
-        <Code text={"annotation    = \"@\" IDENT [ \"(\" [ annotationArg { \",\" annotationArg } ] \")\" ] NL ;\nannotationArg = [ IDENT \":\" ] expression ;"}/>
+        <Code text={"annotation    = \"@\" IDENT { \".\" IDENT } [ \"(\" [ annotationArg { \",\" annotationArg } ] \")\" ] NL ;\nannotationArg = [ IDENT ( \":\" | \"=\" ) ] expression ;"}/>
 
         <h2>Les règles générales</h2>
         <ul>

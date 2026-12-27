@@ -1,0 +1,80 @@
+// from: 4095ce83
+// covers: lang.errors.question-mark lang.errors.result-helpers language.result-propagation types.result
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/types/nullable", "reference/statements/match"]}>
+        <p>
+            Deux types prédéfinis disent qu’une valeur peut manquer. Le type <code>T?</code>, qui s’écrit
+            aussi <code>{"Optional<T>"}</code>, est une valeur ou <code>null</code>. Il est décrit
+            dans <Xref page="reference/types/nullable">Types qui acceptent null</Xref>. Le type <code>{"Result<T, E>"}</code> est une
+            valeur ou une erreur : <code>Ok(value)</code> ou <code>Err(error)</code>. Une fonction qui peut échouer pour une raison que
+            l’appelant doit traiter rend un Result. Celle dont le seul échec est « pas trouvé » rend un <code>T?</code>. Les
+            exceptions sont dans <Xref page="reference/statements/try">try, catch, finally et throw</Xref>, et la façon de
+            choisir dans <Xref page="book/17-errors">Apprendre</Xref>.
+        </p>
+        <Code text={"resultType = \"Result\" \"<\" typeRef \",\" typeRef \">\" ;\nresultValue = \"Ok\" \"(\" expression \")\" | \"Err\" \"(\" expression \")\" ;\npropagate  = postfix \"?\" ;"}/>
+        <Example id="reference/types/optional-result/optional-or-result"/>
+
+        <h2>Result</h2>
+        <ul>
+            <li>Le type <code>{"Result<T, E>"}</code> est un enum prédéfini à deux variantes, <code>Ok(T)</code> et <code>Err(E)</code>. Il prend
+                exactement deux arguments de type (<Diag code="FLET1258"/>), et son nom ne peut pas être déclaré de
+                nouveau (<Diag code="FLET1257"/>).</li>
+            <li>Les formes <code>Ok(value)</code> et <code>Err(error)</code> en construisent un, sans qualificatif : <code>Result.Ok(1)</code> donne <Diag code="FLET1253"/>. La valeur portée est vérifiée contre le Result attendu (<Diag code="FLET1215"/>). Sans
+                Result attendu, son type est déduit.</li>
+            <li>Un Result se lit avec <code>match</code>, dont les motifs sont <code>Ok(x)</code> et <code>Err(e)</code>, ou <code>Result.Ok(x)</code> et <code>Result.Err(e)</code>. Un <code>match</code> doit couvrir les deux, ou
+                avoir <code>_</code> (<Diag code="FLET1254"/> ; <Xref page="reference/patterns">Motifs</Xref>).</li>
+            <li>C’est une valeur : des variantes égales qui portent des valeurs égales sont <code>==</code>. Il
+                s’affiche <code>Ok(2)</code>, <code>Err(odd)</code>, et <code>typeOf</code> donne <code>Result</code> : les arguments de type sont effacés.</li>
+            <li>Il est covariant : un <code>{"Result<Int, String>"}</code> est un <code>{"Result<Number, Any>"}</code>.</li>
+            <li>Result n’est pas un générique écrit par un programme : on ne peut pas l’étendre, et un enum générique
+                à vous s’écrit avec son propre nom (<Xref page="reference/types/generics">Génériques</Xref>).</li>
+        </ul>
+        <Example id="reference/types/optional-result/result"/>
+        <Example id="reference/types/optional-result/payload-type"/>
+        <Example id="reference/types/optional-result/reserved"/>
+        <Example id="reference/types/optional-result/two-arguments"/>
+        <Example id="reference/types/optional-result/qualified-constructor"/>
+        <Example id="reference/types/optional-result/exhaustive"/>
+        <Example id="reference/types/optional-result/covariant"/>
+
+        <h2>L’opérateur ?</h2>
+        <p>
+            L’écriture <code>expr?</code>, placée juste après un Result, donne la valeur de son <code>Ok</code>, ou fait rendre
+            aussitôt son <code>Err</code> par la fonction en cours.
+        </p>
+        <ul>
+            <li>Ce qui précède le <code>?</code> doit être un <code>{"Result<T, E>"}</code>, et la fonction doit déclarer un type de
+                résultat <code>{"Result<U, F>"}</code> (<Diag code="FLET1268"/> dans les deux cas). La valeur de <code>expr?</code> a le
+                type <code>T</code>.</li>
+            <li>Le type <code>E</code> doit pouvoir être affecté à <code>F</code> (<Diag code="FLET1269"/>). Quand l’un des deux est <code>Any</code>, l’erreur
+                est vérifiée quand elle est rendue (<Diag code="FLET2005"/>).</li>
+            <li>L’expression est évaluée une fois. Le retour anticipé est un retour ordinaire : les actions <code>defer</code> s’exécutent,
+                la dernière en premier, et les blocs <code>finally</code> englobants s’exécutent avant que la
+                fonction rende la main.</li>
+            <li>Le <code>?</code> ne remplace pas un null : sur un <code>T?</code>, il donne <Diag code="FLET1268"/>. Écrivez <code>?? fallback</code> ou un
+                test. Le seul endroit où un <code>T?</code> prend un <code>?</code> est la source d’un <code>for</code>, où il fait sauter la boucle
+                quand la valeur est null (<Xref page="reference/statements/loops">Boucles</Xref>).</li>
+            <li>Avec <code>await</code>, l’écriture <code>await load()?</code> applique <code>?</code> au Result attendu
+                (<Xref page="reference/expressions/await">await</Xref>).</li>
+        </ul>
+        <Example id="reference/types/optional-result/question"/>
+        <Example id="reference/types/optional-result/question-cleanup"/>
+        <Example id="reference/types/optional-result/question-outside"/>
+        <Example id="reference/types/optional-result/question-error-type"/>
+        <Example id="reference/types/optional-result/question-not-result"/>
+
+        <h2>Pas de méthodes d’aide</h2>
+        <p>
+            Un Result n’a aucun membre : <code>or</code>, <code>orElse</code>, <code>orNull</code>, <code>must</code> et <code>context</code> n’existent pas
+            (<Diag code="FLET1213"/>). Employez <code>match</code>.
+        </p>
+        <Example id="reference/types/optional-result/no-helpers"/>
+        <Planned>
+            La spécification nomme des aides comme <code>or(value)</code>, <code>orNull()</code>, <code>must()</code> et <code>context(message)</code> parmi
+            les ajouts possibles. Aucune n’est décidée.
+        </Planned>
+    </Page>;
+}

@@ -1,0 +1,171 @@
+// from: 8629a24d
+// covers: types.floats-number types.integers types.numeric-promotion types.studio.numeric-types
+// covers: types.int-in-a-float-place
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/types/overview"]}>
+        <p>
+            Froglet a huit types entiers, deux types à virgule flottante et <code>Number</code>, le type de tout nombre. Cette
+            page donne leurs bornes, dit comment ils se combinent en arithmétique, quand l’un se convertit en un autre
+            sans appel, et ce qui arrive aux limites. Les nombres littéraux sont
+            dans <Xref page="reference/lexical/literals">Littéraux</Xref>, les opérateurs
+            dans <Xref page="reference/expressions/operators">Opérateurs et priorités</Xref>, les fonctions de conversion
+            dans <Xref page="reference/types/conversions">Conversions</Xref>.
+        </p>
+        <Code text={"numericType = \"Int\" | \"Int8\" | \"Int16\" | \"Int32\" | \"Int64\"\n            | \"Byte\" | \"UInt8\" | \"UInt16\" | \"UInt32\" | \"UInt64\"\n            | \"Float\" | \"Float32\" | \"Float64\" | \"Number\" ;"}/>
+
+        <h2>Les types</h2>
+        <table>
+            <thead><tr><th>Type</th><th>Valeurs</th></tr></thead>
+            <tbody>
+                <tr><td><code>Int</code>, <code>Int64</code></td><td>64 bits avec signe : de -9223372036854775808 à 9223372036854775807</td></tr>
+                <tr><td><code>Int8</code></td><td>de -128 à 127</td></tr>
+                <tr><td><code>Int16</code></td><td>de -32768 à 32767</td></tr>
+                <tr><td><code>Int32</code></td><td>de -2147483648 à 2147483647</td></tr>
+                <tr><td><code>Byte</code>, <code>UInt8</code></td><td>de 0 à 255</td></tr>
+                <tr><td><code>UInt16</code></td><td>de 0 à 65535</td></tr>
+                <tr><td><code>UInt32</code></td><td>de 0 à 4294967295</td></tr>
+                <tr><td><code>UInt64</code></td><td>de 0 à 9223372036854775807, le plus grand Int (voir plus bas)</td></tr>
+                <tr><td><code>Float</code>, <code>Float64</code></td><td>binary64 de la norme IEEE 754 : NaN, les infinis et -0 compris</td></tr>
+                <tr><td><code>Float32</code></td><td>les bornes de binary32 (IEEE 754), avec la précision d’un <code>Float</code></td></tr>
+                <tr><td><code>Number</code></td><td>toute valeur des types ci-dessus</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li><code>Int64</code> est <code>Int</code>, <code>Byte</code> est <code>UInt8</code> et <code>Float64</code> est <code>Float</code> : deux noms pour un même type.</li>
+            <li>Un entier littéral est un <code>Int</code> et un littéral à virgule un <code>Float</code>, sauf si un type numérique est
+                attendu à cet endroit. Il prend alors ce type, et sa valeur est vérifiée à la compilation
+                (<Diag code="FLET1234"/> pour un littéral hors des bornes). Une valeur négative est l’opérateur <code>-</code> appliqué
+                à un littéral, vérifié pendant l’exécution.</li>
+            <li>Le plus grand littéral est 9223372036854775807 (<Diag code="FLET1002"/> au-delà).</li>
+            <li>Les types <code>CLong</code> et <code>CULong</code> sont faits pour les déclarations <code>extern</code> : ce sont les <code>long</code> et <code>unsigned long</code> de C, sur 32 bits sous Windows et 64 ailleurs
+                (<Xref page="reference/items/extern">Blocs extern</Xref>).</li>
+        </ul>
+        <Example id="reference/types/numbers/widths"/>
+        <Example id="reference/types/numbers/literal-range"/>
+
+        <h2>Les contrats de largeur</h2>
+        <p>
+            Un type d’une largeur donnée est un <Term id="contract">contrat</Term> posé sur les places qui le déclarent :
+            une variable, un paramètre, un résultat, un champ ou un élément typé. Une valeur est vérifiée contre les
+            bornes quand on la met dans une variable typée, dans un champ ou à un indice, comme dans <code>levels[i] = n</code>,
+            et une valeur hors des bornes arrête le programme avec <Diag code="FLET2005"/>. Un littéral de liste
+            et <code>add</code> ne la vérifient pas. Une page vérifie un paramètre et un résultat
+            (<Diag code="FLET2005"/>, <Diag code="FLET2006"/>), un programme natif ne le fait pas : mettez d’abord la
+            valeur dans une variable typée. Entre deux places de ce genre, une valeur n’est pas réduite : le
+            calcul <code>a * b % m</code> sur des <code>Int32</code> peut dépasser les bornes d’Int32 au milieu.
+        </p>
+        <Example id="reference/types/numbers/contract"/>
+
+        <h2>Arithmétique et promotion</h2>
+        <p>
+            Le type du résultat de <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code> et <code>%</code> sur deux nombres se trouve par la règle
+            suivante. Elle donne aussi le type des éléments d’un littéral de liste, et le type du résultat
+            de <code>min</code>, <code>max</code> et <code>clamp</code> :
+        </p>
+        <table>
+            <thead><tr><th>Opérandes</th><th>Résultat</th></tr></thead>
+            <tbody>
+                <tr><td>deux Int</td><td><code>Int</code></td></tr>
+                <tr><td>deux entiers de même sorte de signe</td><td>le plus large des deux, d’au moins 32 bits : deux <code>Int8</code> donnent un <code>Int32</code>, deux <code>UInt64</code> un <code>UInt64</code></td></tr>
+                <tr><td>un entier avec signe et un sans signe</td><td>un type avec signe plus large que celui sans signe, d’au moins 32 bits : <code>Int8</code> et <code>UInt8</code> donnent <code>Int32</code>, <code>Int32</code> et <code>UInt32</code> donnent <code>Int64</code></td></tr>
+                <tr><td><code>UInt64</code> et un entier avec signe</td><td><code>Number</code> : aucun type avec signe ne contient les deux</td></tr>
+                <tr><td>un nombre à virgule et un nombre quelconque</td><td><code>Float32</code> quand tous les nombres à virgule sont des Float32 et tous les entiers ont au plus 32 bits ; sinon <code>Float</code></td></tr>
+                <tr><td><code>Number</code> ou <code>Any</code> d’un côté ou de l’autre</td><td><code>Number</code>, vérifié pendant l’exécution</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>L’opérateur <code>/</code> sur deux entiers tronque vers zéro. L’opérateur <code>%</code> garde le signe du nombre divisé, et
+                prend aussi des nombres à virgule.</li>
+            <li>L’arithmétique entière ne reboucle jamais : un résultat hors des bornes sur 64 bits
+                donne <Diag code="FLET2003"/>.</li>
+            <li>Un diviseur nul donne <Diag code="FLET2002"/>, pour les nombres à virgule aussi : aucune division ne fabrique un
+                infini.</li>
+            <li>Un entier et un nombre à virgule se comparent et se testent égaux par leur valeur : <code>1 == 1.0</code> est
+                vrai.</li>
+        </ul>
+        <Example id="reference/types/numbers/promotion"/>
+        <Example id="reference/types/numbers/no-promotion"/>
+
+        <h2>Élargir et réduire</h2>
+        <p>
+            Une valeur se convertit sans appel d’un type numérique à un autre dans trois cas. Tous les autres demandent
+            une fonction de conversion.
+        </p>
+        <table>
+            <thead><tr><th>De</th><th>Vers</th><th>Sans appel</th></tr></thead>
+            <tbody>
+                <tr><td>un type entier</td><td>un autre type entier</td><td>oui ; les bornes sont vérifiées pendant l’exécution (<Diag code="FLET2005"/>)</td></tr>
+                <tr><td>un type entier</td><td>un type à virgule</td><td>oui</td></tr>
+                <tr><td>un type à virgule</td><td>un autre type à virgule</td><td>oui ; un Float trop grand pour un Float32 donne <Diag code="FLET2005"/></td></tr>
+                <tr><td>un type à virgule</td><td>un type entier</td><td>non (<Diag code="FLET1215"/>) : écrivez <code>Int(x)</code>, qui tronque</td></tr>
+                <tr><td><code>Number</code></td><td>tout type de nombre précis</td><td>non (<Diag code="FLET1215"/>) : écrivez <code>Int(n)</code> ou <code>Float(n)</code></td></tr>
+                <tr><td>tout type de nombre</td><td><code>Number</code></td><td>oui</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Un paramètre <code>ref</code> n’accepte aucun élargissement : une variable <code>Int</code> n’est pas un <code>ref Float</code>, parce que
+                la fonction appelée pourrait y ranger un Float (<Diag code="FLET1230"/>).</li>
+            <li>Dans les collections génériques que l’on peut changer, le type des éléments doit être exactement le même :
+                une <code>{"List<Int>"}</code> n’est pas
+                une <code>{"List<Float>"}</code> (<Xref page="reference/types/collections">Collections</Xref>).</li>
+        </ul>
+        <Example id="reference/types/numbers/float-to-int"/>
+        <Example id="reference/types/numbers/float32-range"/>
+        <Example id="reference/types/numbers/number"/>
+        <Example id="reference/types/numbers/number-narrow"/>
+        <p>
+            Un Int mis dans une variable, un paramètre, un résultat, un champ ou une valeur portée
+            déclarés <code>Float</code> ou <code>Float32</code> est rangé comme le Float vers lequel il s’élargit : <code>Float ratio = 3</code> contient
+            3.0, <code>ratio / 2</code> vaut 1.5, et son <code>typeOf</code> est Float.
+        </p>
+        <Example id="reference/types/numbers/int-to-float"/>
+        <Warning>
+            Certaines places gardent l’Int. Les éléments d’une collection le font : <code>{"List<Float> xs = [1, 2]"}</code> contient
+            deux Int, et <code>xs[0] / 2</code> vaut 0. Un record générique construit sans ses arguments de type le fait
+            aussi : <code>{"Box<Float> b = Box(v: 3)"}</code> contient l’Int 3, et <code>{"Box<Float>(v: 3)"}</code> un Float. Une variable
+            écrite sans son type le fait également : après <code>var speed = 1.0</code>, la ligne <code>speed = 3</code> y met un Int.
+            Écrivez <code>3.0</code> quand vous voulez un Float.
+        </Warning>
+
+        <h2>Les nombres à virgule</h2>
+        <ul>
+            <li>Le type <code>Float</code> suit binary64 de la norme IEEE 754. Une arithmétique qui déborde donne un infini, et
+                une opération non définie comme <code>Infinity - Infinity</code> donne NaN.</li>
+            <li>En Froglet, <code>NaN == NaN</code> est vrai, contrairement à IEEE 754 : l’égalité des nombres à virgule compare
+                leurs valeurs comme le font les clés d’un dictionnaire. L’opérateur <code>&lt;</code> et les autres comparaisons
+                sont faux avec un NaN.</li>
+            <li>Ils s’affichent sous la forme la plus courte qui se relit comme la même
+                valeur : <code>2</code> pour 2.0, <code>1E+17</code>, <code>1E-05</code>, <code>-0</code>, <code>NaN</code>, <code>Infinity</code>, <code>-Infinity</code>.</li>
+            <li>La fonction <code>Int(x)</code> appliquée à un NaN, à un infini ou à un nombre hors des bornes d’Int
+                donne <Diag code="FLET2009"/> (<Xref page="reference/types/conversions">Conversions</Xref>).</li>
+        </ul>
+        <Example id="reference/types/numbers/special"/>
+
+        <h2>Number</h2>
+        <p>
+            Le type <code>Number</code> est celui, à la compilation, d’une valeur dont on sait seulement qu’elle est un nombre.
+            Tout nombre peut lui être affecté, et l’arithmétique sur lui donne un <code>Number</code>. Le relire comme un type
+            précis demande une conversion. Pendant l’exécution, c’est l’Int ou le Float qu’il contient, et <code>typeOf</code> ne
+            dit donc jamais <code>Number</code>. Une déclaration de type <code>Number</code> demande une valeur initiale.
+        </p>
+
+        <h2>Aux limites</h2>
+        <ul>
+            <li>Tout entier est gardé sur 64 bits, avec signe. La somme de deux <code>Int32</code> peut dépasser les bornes
+                d’Int32 : c’est un Int, et elle n’est refusée que lorsqu’une variable écrite <code>Int32</code> la reçoit.</li>
+            <li>Un <code>UInt64</code> ne va pas plus loin qu’un Int : une arithmétique au-delà de 9223372036854775807
+                donne <Diag code="FLET2003"/>.</li>
+            <li>Tout nombre à virgule est gardé sur 64 bits. Un <code>Float32</code> est vérifié pour ses bornes et n’est pas
+                arrondi.</li>
+            <li>Deux Int se comparent exactement, même au-delà de 2<sup>53</sup>, là où un Float ne contient plus tous les
+                entiers.</li>
+        </ul>
+        <Example id="reference/types/numbers/overflow-int32"/>
+        <Example id="reference/types/numbers/uint64"/>
+        <Example id="reference/types/numbers/float32"/>
+        <Example id="reference/types/numbers/big-compare"/>
+    </Page>;
+}

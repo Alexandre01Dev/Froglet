@@ -5,7 +5,7 @@ import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
 export fun App(): Node {
     return <Page needs={["reference/types/overview"]}>
         <p>
-            <code>null</code> is refused where a <code>T</code> is needed, but for the <a href="#where-a-null-still-gets-through">three gaps</a> below. <code>T?</code> is the <Term id="nullable">nullable</Term> form
+            <code>null</code> is refused where a <code>T</code> is needed, but for the <a href="#where-a-null-still-gets-through">cases</a> below. <code>T?</code> is the <Term id="nullable">nullable</Term> form
             of <code>T</code>: a <code>T</code> or <code>null</code>. <code>{"Optional<T>"}</code> is another name for the same
             values, with members to test and read them. The operators that work on nullable values are
             in <Xref page="reference/expressions/null-operators">?. ?? and ??=</Xref>, the tests that narrow them

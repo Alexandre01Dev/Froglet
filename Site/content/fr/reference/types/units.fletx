@@ -1,0 +1,83 @@
+// from: acd8d03c
+// covers: lang.literals.units types.dimensional types.grammar.unit-literals types.units lang.literals.units.native
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/lexical/literals", "reference/types/numbers"]}>
+        <p>
+            Un nombre écrit avec une unité a un type qui porte sa dimension : <code>Duration</code> pour le
+            temps, <code>Angle</code> pour les angles, <code>Length</code> pour les longueurs sur un écran. Le compilateur garde les dimensions
+            séparées : une durée ne s’ajoute jamais à un angle, et ne passe pas là où un simple nombre est attendu. La
+            lecture des littéraux est décrite dans <Xref page="reference/lexical/literals">Littéraux</Xref>.
+        </p>
+        <Code text={"unitLiteral  = ( integer | float ) unitSuffix ;\nunitSuffix   = \"ms\" | \"s\" | \"min\" | \"deg\" | \"rad\" | \"turn\"\n             | \"px\" | \"em\" | \"rem\" | \"vw\" | \"vh\" | \"%\" | \"fr\" ;\nunitType     = \"Duration\" | \"Angle\" | \"Length\" | \"LengthUnit\" ;"}/>
+
+        <h2>Les littéraux</h2>
+        <ul>
+            <li>Le nombre et le suffixe forment un seul symbole, sans rien entre eux. L’écriture <code>-3s</code> est
+                l’opposé de <code>3s</code>.</li>
+            <li>Les suffixes <code>ms</code>, <code>s</code> et <code>min</code> font un Duration, gardé en secondes : <code>250ms</code> vaut <code>0.25</code>.</li>
+            <li>Les suffixes <code>deg</code>, <code>rad</code> et <code>turn</code> font un Angle, gardé en radians.</li>
+            <li>Les suffixes <code>px</code>, <code>em</code>, <code>rem</code>, <code>vw</code>, <code>vh</code>, <code>%</code> et <code>fr</code> font un Length, qui garde son unité.</li>
+            <li>Le signe <code>%</code> n’est un suffixe que juste après le nombre et avant un caractère qui n’est ni un chiffre,
+                ni une lettre, ni <code>(</code> : <code>50%</code> est un Length, tandis que <code>5 % 2</code> et <code>5%2</code> sont le reste d’une
+                division.</li>
+            <li>Un littéral dont la valeur ne tient pas dans un Float donne <Diag code="FLET1002"/>.</li>
+        </ul>
+        <Example id="reference/types/units/literals"/>
+
+        <h2>Les opérations</h2>
+        <ul>
+            <li>Les opérateurs <code>+</code> et <code>-</code> prennent deux valeurs de même dimension. Deux Length doivent aussi avoir
+                la même unité.</li>
+            <li>L’opérateur <code>*</code> prend un nombre et une valeur qui a une dimension, dans un ordre ou dans
+                l’autre. L’opérateur <code>/</code> prend une telle valeur à gauche et un nombre à droite. Le résultat garde la
+                dimension et l’unité.</li>
+            <li>Les comparaisons et <code>==</code> prennent deux valeurs de même dimension (des Length de même
+                unité). Le test <code>1s == 1000ms</code> est vrai.</li>
+            <li>Tout autre usage de <code>+</code>, <code>-</code>, <code>*</code> et <code>/</code> donne <Diag code="FLET1247"/> : deux dimensions différentes, un
+                simple nombre ajouté à un Duration, un Duration divisé par un autre. Comparer deux dimensions, une
+                dimension et un simple nombre, ou un <code>Duration?</code> et un <code>Duration</code>, donne <Diag code="FLET1246"/>.</li>
+            <li>Deux Length d’unités différentes donnent <Diag code="FLET1246"/> quand les unités sont connues à la
+                compilation, et sinon <Diag code="FLET2001"/> quand la ligne s’exécute. Aucune unité n’est convertie
+                en une autre : il n’y a ni fenêtre, ni police, ni conteneur par rapport auxquels convertir.</li>
+            <li>Un Length qui grandit au-delà des bornes d’un Float donne <Diag code="FLET2003"/>. Un Duration ou un
+                Angle devient <code>Infinity</code>, comme un Float.</li>
+        </ul>
+        <Example id="reference/types/units/arithmetic"/>
+        <Example id="reference/types/units/mixed-dimensions"/>
+        <Example id="reference/types/units/unsupported"/>
+        <Example id="reference/types/units/length-units"/>
+        <Example id="reference/types/units/length-units-runtime"/>
+        <Example id="reference/types/units/length-overflow"/>
+
+        <h2>Les types</h2>
+        <ul>
+            <li>Les types <code>Duration</code> et <code>Angle</code> sont un Float pendant l’exécution. À la compilation, ils ne peuvent
+                être affectés ni à <code>Float</code>, ni à <code>Number</code>, ni l’un à l’autre (<Diag code="FLET1215"/>).</li>
+            <li>Ils s’effacent : <code>typeOf</code> donne <code>Float</code>, et un Angle qui atteint un <code>Duration</code> à travers <code>Any</code> passe,
+                puisque les deux sont des Float. Passer par <code>Any</code> est aussi la seule façon d’en sortir le nombre
+                (<Xref page="reference/types/conversions">Conversions</Xref>).</li>
+            <li>Un Duration s’affiche en secondes et un Angle en radians, comme de simples nombres.</li>
+            <li>Un <code>Length</code> est une valeur à deux champs, <code>value</code> (un Float) et <code>unit</code> (une <code>LengthUnit</code>). Il
+                s’affiche <code>32px</code>. La fonction <code>typeOf</code> donne <code>Length</code>.</li>
+            <li>Une <code>LengthUnit</code> n’a pas de constante que l’on puisse nommer : <code>LengthUnit.px</code> donne <Diag code="FLET1202"/>. Comparez avec l’unité d’un littéral, comme dans <code>{"w.unit == 1rem.unit"}</code>.</li>
+            <li>Une variable déclarée sans valeur contient <code>0</code> (un Duration ou un Angle) ou <code>0px</code> (un Length).
+                Un champ de classe a besoin d’une valeur (<Diag code="FLET1433"/>).</li>
+        </ul>
+        <Example id="reference/types/units/not-a-number"/>
+        <Example id="reference/types/units/erased"/>
+        <Example id="reference/types/units/to-number"/>
+        <Example id="reference/types/units/unit-compare"/>
+        <Example id="reference/types/units/defaults"/>
+
+        <h2>Les newtypes</h2>
+        <p>
+            Un programme fabrique son propre type nominal par-dessus un autre avec <code>type UserId = Int</code> : un
+            type distinct, effacé comme l’est Duration, que l’on construit avec <code>UserId(41)</code> et que l’on lit
+            avec <code>.value</code>. Les newtypes sont décrits avec les autres déclarations de types
+            dans <Xref page="reference/items/type-aliases">Alias de types et newtypes</Xref>.
+        </p>
+    </Page>;
+}

@@ -1,0 +1,96 @@
+// from: 1cd03b05
+// covers: lang.control.blocks-statements lang.lexical.semicolons-newlines language.grammar.control-statements
+// covers: language.grammar.program-separators language.line-continuation
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/expressions/overview"]}>
+        <p>
+            Un fichier est une suite de déclarations et d’instructions, séparées par des retours à la ligne ou des
+            points-virgules. Une instruction s’exécute pour son effet, et une expression donne une valeur
+            (<Xref page="reference/expressions/overview">Expressions</Xref>). Cette page donne les formes, la façon de
+            séparer les instructions, les endroits où une ligne continue, et les blocs.
+        </p>
+        <Code text={"program    = separators { declaration separators } ;\nseparators = { NL | \";\" } ;\nblock      = \"{\" separators { declaration separators } \"}\" ;\ndeclaration = import | include | exclude | export | class | struct | record | enum | newtype\n            | variable | function | extern | statement ;\nstatement  = block | if | while | for | on | match | try | throw | using | defer\n           | return | \"break\" | \"continue\" | emit | expression ;"}/>
+
+        <h2>Les formes</h2>
+        <table>
+            <thead><tr><th>Instruction</th><th>Page</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"{ ... }"}</code></td><td>cette page</td></tr>
+                <tr><td><code>var</code>, <code>const</code>, une déclaration avec son type</td><td><Xref page="reference/items/variables">Variables</Xref></td></tr>
+                <tr><td><code>if</code> / <code>else</code></td><td><Xref page="reference/statements/if">if</Xref></td></tr>
+                <tr><td><code>while</code>, <code>for</code>, <code>break</code>, <code>continue</code></td><td><Xref page="reference/statements/loops">Boucles</Xref></td></tr>
+                <tr><td><code>match</code></td><td><Xref page="reference/statements/match">match</Xref></td></tr>
+                <tr><td><code>try</code>, <code>throw</code></td><td><Xref page="reference/statements/try">try et throw</Xref></td></tr>
+                <tr><td><code>using</code>, <code>defer</code></td><td><Xref page="reference/statements/using">using et defer</Xref></td></tr>
+                <tr><td><code>return</code></td><td><Xref page="reference/statements/return">return</Xref></td></tr>
+                <tr><td><code>on</code>, <code>emit</code></td><td><Xref page="reference/items/events">Événements</Xref></td></tr>
+                <tr><td>une expression</td><td><Xref page="reference/expressions/overview">Expressions</Xref></td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Toute expression peut servir d’instruction, et sa valeur est alors abandonnée. Un Future abandonné ainsi
+                est refusé (<Diag code="FLET1961"/>). Un dictionnaire littéral au début d’une instruction demande des
+                parenthèses, puisqu’une <code>{"{"}</code> à cet endroit ouvre un bloc.</li>
+            <li>Un <code>return</code> hors d’une fonction est refusé (<Diag code="FLET1210"/>). Un <code>break</code> ou un <code>continue</code> hors
+                d’une boucle aussi (<Diag code="FLET1222"/>).</li>
+            <li>Les instructions de premier niveau s’exécutent une fois, dans l’ordre, au démarrage du programme, et
+                seulement dans le fichier d’entrée. Un fichier importé contient des déclarations. Une instruction qui n’y
+                est pas une déclaration de variable est refusée (<Diag code="FLET1307"/>)
+                (<Xref page="reference/runtime/startup">Démarrage</Xref>).</li>
+        </ul>
+
+        <h2>Les séparateurs</h2>
+        <ul>
+            <li>Une instruction se termine à un retour à la ligne, à un <code>;</code>, avant la <code>{"}"}</code> qui ferme son bloc, ou à
+                la fin du fichier. Le <code>;</code> n’est nécessaire qu’entre deux instructions d’une même ligne. Deux
+                instructions sur une ligne sans lui sont refusées (<Diag code="FLET1101"/>).</li>
+            <li>Un <code>;</code> en fin de ligne et des instructions vides (<code>;;</code>) ne changent rien.</li>
+            <li>Des virgules, des points-virgules ou des retours à la ligne séparent les branches d’un <code>match</code>, les
+                champs d’un record et les variantes d’un enum.</li>
+        </ul>
+        <Example id="reference/statements/overview/separators"/>
+        <Example id="reference/statements/overview/two-on-a-line"/>
+
+        <h2>Où une ligne continue</h2>
+        <p>Un retour à la ligne dans une expression ne compte pour rien à ces seuls endroits :</p>
+        <ul>
+            <li>après un opérateur binaire : <code>a +</code>, <code>a &amp;&amp;</code>, <code>a ??</code> ;</li>
+            <li>après la <code>(</code> d’un appel ou d’un <code>emit</code>, autour des virgules entre ses arguments, et avant
+                sa <code>)</code> ;</li>
+            <li>entre les crochets d’une liste littérale et les accolades d’un dictionnaire littéral ;</li>
+            <li>après <code>as</code> et <code>as?</code> ;</li>
+            <li>entre les parties d’une expression <code>if</code>, et juste à l’intérieur des parenthèses de sa condition
+                (<Xref page="reference/statements/if">if</Xref>).</li>
+        </ul>
+        <p>
+            Partout ailleurs, un retour à la ligne termine l’instruction. Une ligne qui commence par un opérateur est
+            une instruction à part : un <code>- 2</code> sur la ligne qui suit <code>var total = 1</code> est l’expression <code>-2</code>, évaluée
+            puis abandonnée. Mettez l’opérateur à la fin de la ligne précédente. Une ligne ne continue pas après
+            le <code>=</code> d’une déclaration ou d’une affectation, après une affectation composée comme <code>+=</code>, ni après un
+            opérateur préfixe (<Diag code="FLET1102"/>), sauf à l’intérieur des parties d’une expression <code>if</code>. Un bloc
+            enfant placé après un appel commence sur la ligne de sa <code>)</code> (<Xref page="reference/expressions/calls">Appels</Xref>).
+        </p>
+        <Example id="reference/statements/overview/continuation"/>
+        <Example id="reference/statements/overview/leading-operator"/>
+        <Example id="reference/statements/overview/after-equals"/>
+
+        <h2>Les blocs</h2>
+        <ul>
+            <li>Un bloc <code>{"{ ... }"}</code> est une instruction qui ouvre une portée : ce qu’il déclare est visible depuis la
+                déclaration jusqu’à l’accolade fermante, et pas après (<Diag code="FLET1202"/>).</li>
+            <li>Les corps des fonctions, des <code>if</code>, des boucles, des branches de <code>match</code>, des <code>try</code> et des <code>using</code> sont des
+                blocs au même sens.</li>
+            <li>Un nom déclaré deux fois dans une même portée est refusé (<Diag code="FLET1201"/>). Un bloc intérieur peut
+                déclarer de nouveau un nom : la nouvelle variable masque l’autre jusqu’à la fin du bloc. Le corps d’une
+                fonction peut déclarer une variable locale qui porte le nom d’un paramètre. Les portées sont décrites
+                dans <Xref page="reference/names/scopes">Portées</Xref>.</li>
+        </ul>
+        <Example id="reference/statements/overview/blocks"/>
+        <Example id="reference/statements/overview/block-scope"/>
+        <Example id="reference/statements/overview/redeclare"/>
+        <Example id="reference/statements/overview/shadowing"/>
+    </Page>;
+}

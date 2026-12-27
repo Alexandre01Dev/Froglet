@@ -51,7 +51,7 @@ export fun App(): Node {
         <Example id="reference/lexical/source-files/no-break-space"/>
 
         <h2>Layout of a file</h2>
-        <Code text={"sourceFile = [ 'strict' \";\" ] { fileHeader } [ item { SEP item } ] ;\nfileHeader = ( 'target' | 'platform' ) IDENT { \",\" IDENT } SEP ;\nitem       = declaration | annotation | statement ;"}/>
+        <Code text={"sourceFile = [ 'strict' \";\" ] { fileHeader } [ item { SEP item } ] ;\nfileHeader = ( 'target' | 'platform' ) IDENT { \",\" IDENT } SEP\n           | ( 'using' 'interop' \".\" IDENT | 'interop' IDENT ) SEP ;   (* the files of another language that this file imports *)\nitem       = declaration | annotation | statement ;"}/>
         <p>
             A file is a sequence of items separated by line breaks or semicolons. A declaration introduces a
             function, a variable, a type, an event or an extern (the pages under Items); a statement is what

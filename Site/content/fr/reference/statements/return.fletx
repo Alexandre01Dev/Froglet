@@ -1,0 +1,74 @@
+// from: 08ccc0d8
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/functions"]}>
+        <p>
+            Le mot <code>return</code> termine la fonction où il se trouve, avec ou sans valeur. Les fonctions, leurs types de
+            résultat et les lambdas sont décrits dans <Xref page="reference/items/functions">Fonctions</Xref> et <Xref page="reference/expressions/lambdas">Lambdas</Xref>.
+        </p>
+        <Code text={"returnStatement = \"return\" [ expression ] ;   (* the expression starts on the line of return *)"}/>
+
+        <h2>Les règles</h2>
+        <ul>
+            <li>La forme <code>return value</code> évalue la valeur et termine la fonction avec elle. Un <code>return</code> seul la termine
+                avec <code>null</code>, comme quand on arrive au bout du corps.</li>
+            <li>La valeur commence sur la ligne du <code>return</code>. Un retour à la ligne juste après <code>return</code> termine
+                l’instruction : la ligne suivante est une instruction à part, qui ne s’exécute jamais. La valeur peut
+                continuer sur d’autres lignes là où une expression le peut
+                (<Xref page="reference/statements/overview">Instructions et blocs</Xref>).</li>
+            <li>Un <code>return</code> se trouve dans une fonction, une méthode, un constructeur, une lambda ou un gestionnaire
+                d’événement, et termine le plus intérieur d’entre eux : dans une lambda, la lambda. Au premier niveau
+                d’un fichier, il est refusé (<Diag code="FLET1210"/>).</li>
+            <li>Un constructeur peut faire <code>return</code> avant la fin, sans valeur (avec une valeur,
+                c’est <Diag code="FLET1408"/>).</li>
+            <li>Pour la précision des types, un <code>return</code> compte comme une sortie : après <code>if (x == null) {"{ return }"}</code>, <code>x</code> n’est
+                pas null (<Xref page="reference/expressions/casts">Conversions et is</Xref>).</li>
+        </ul>
+        <Example id="reference/statements/return/forms"/>
+        <Example id="reference/statements/return/same-line"/>
+        <Example id="reference/statements/return/where"/>
+        <Example id="reference/statements/return/top-level"/>
+        <Example id="reference/statements/return/constructor-value"/>
+
+        <h2>La valeur et le type du résultat</h2>
+        <ul>
+            <li>Quand le type du résultat est déclaré, chaque expression rendue dont le type est connu est vérifiée à la
+                compilation (<Diag code="FLET1217"/>), et un <code>return</code> seul compte comme <code>null</code>. Une valeur dont le type
+                n’est connu que pendant l’exécution, un <code>Any</code> par exemple, est vérifiée quand la ligne s’exécute
+                (<Diag code="FLET2006"/>). Avec <code>return value as Int</code>, l’erreur est celle de la conversion
+                (<Diag code="FLET2012"/>).</li>
+            <li>Le type <code>Void</code> accepte un <code>return</code> seul, et aucune valeur (<Diag code="FLET1217"/>).</li>
+            <li>Le compilateur ne vérifie pas que tous les chemins rendent une valeur. Un chemin qui arrive au bout du
+                corps rend <code>null</code>. Quand le type du résultat n’accepte pas null, le programme s’arrête alors
+                avec <Diag code="FLET2006"/>.</li>
+            <li>Sans type de résultat déclaré, le type vient des <code>return</code> qui ont une valeur : c’est la réunion de
+                leurs types, sans <code>null</code>. Une fonction qui ne rend jamais de valeur rend <code>null</code>. Quand une fonction
+                rend un <code>Int</code> sur un chemin et <code>null</code> sur un autre, déclarez le type de résultat <code>Int?</code> : l’appelant
+                devra alors le tester.</li>
+        </ul>
+        <Example id="reference/statements/return/static-check"/>
+        <Example id="reference/statements/return/runtime-check"/>
+        <Example id="reference/statements/return/void-wrong"/>
+        <Example id="reference/statements/return/falls-off"/>
+        <Example id="reference/statements/return/untyped"/>
+        <Example id="reference/statements/return/untyped-null"/>
+
+        <h2>Le nettoyage au retour</h2>
+        <p>
+            La valeur est évaluée d’abord. Ensuite, de la portée la plus intérieure vers l’extérieur, les
+            blocs <code>finally</code>, les libérations <code>using</code> et les actions <code>defer</code> des portées quittées s’exécutent, puis la
+            fonction rend la main. Un <code>return</code> dans un bloc <code>finally</code> remplace la valeur
+            (<Xref page="reference/statements/try">try et throw</Xref>). Dans une fonction async, <code>return v</code> termine le
+            Future de la fonction avec <code>v</code> (<Xref page="reference/expressions/await">await</Xref>).
+        </p>
+        <Example id="reference/statements/return/cleanup"/>
+        <Warning>
+            Un <code>defer</code> posé au niveau de la fonction s’exécute avant le <code>finally</code> d’un <code>try</code> qui fait <code>return</code>, à
+            l’inverse de l’ordre des portées. Ne faites pas dépendre un <code>defer</code> d’un <code>finally</code> de la même fonction
+            (<Xref page="reference/spec-differences">Où frog s’écarte de la spécification</Xref>).
+        </Warning>
+    </Page>;
+}

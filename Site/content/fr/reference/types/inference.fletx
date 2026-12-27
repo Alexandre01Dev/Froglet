@@ -1,0 +1,117 @@
+// from: bdc50815
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/types/overview", "reference/items/variables"]}>
+        <p>
+            Froglet déduit les types à quelques endroits et laisse le reste dynamique. Cette page dit, pour chaque forme
+            sans type écrit, quel type le compilateur lui donne et ce qui est vérifié. Un type écrit est toujours
+            vérifié comme <Xref page="reference/types/overview">Le système de types</Xref> le décrit. Les déclarations
+            elles-mêmes sont dans <Xref page="reference/items/variables">Variables et constantes</Xref>.
+        </p>
+        <Warning>
+            Une <code>var</code> ou une <code>const</code> sans type ne garde le type de sa valeur initiale que pour certaines sortes de
+            valeurs, et une affectation à cette variable n’est jamais vérifiée. Écrivez le type d’une variable qui doit
+            le garder.
+        </Warning>
+
+        <h2>Les littéraux et le type attendu</h2>
+        <ul>
+            <li>Un entier littéral est un <code>Int</code>, un littéral avec un point décimal est un <code>Float</code>, une chaîne est
+                une <code>String</code>, <code>true</code> et <code>false</code> sont des <code>Bool</code>, et <code>null</code> a le type <code>Null</code>.</li>
+            <li>Là où un type est attendu (une déclaration typée, un paramètre, un retour, un champ, un élément), un
+                littéral est vérifié contre lui. Un entier littéral convient à tout type entier dont les bornes le
+                contiennent, et à tout type à virgule. La valeur <code>null</code> convient à tout <code>T?</code>. Les règles des nombres
+                sont dans <Xref page="reference/types/numbers">Types numériques</Xref>.</li>
+            <li>Un littéral de liste ou de dictionnaire prend les types de ses éléments du type attendu, et chaque élément
+                est vérifié contre eux.</li>
+        </ul>
+        <Example id="reference/types/inference/literals"/>
+        <Example id="reference/types/inference/context"/>
+
+        <h2>Les collections littérales</h2>
+        <ul>
+            <li>Sans type attendu, le type des éléments d’un littéral de liste est la réunion de ses éléments : des types
+                égaux sont gardés, les nombres sont promus (<code>[1, 2.5]</code> est une <code>{"List<Float>"}</code>), et tout autre
+                mélange donne <code>Any</code>. Un littéral de dictionnaire fait de même pour ses clés et pour ses
+                valeurs.</li>
+            <li>Les littéraux <code>[]</code> et <code>{"{}"}</code> sont une <code>{"List<Any>"}</code> et une <code>{"Map<Any, Any>"}</code>. Une variable qui
+                en contient un est brute, prend n’importe quelle valeur, et ne peut pas être affectée à une collection
+                typée (<Diag code="FLET1215"/>). Écrivez <code>{"List<Int> ints = []"}</code>.</li>
+            <li>Un constructeur de collection sans arguments de type, comme <code>Set()</code>, est la forme brute. Avec une
+                source, il prend le type des éléments de la source
+                (<Xref page="reference/types/collections">Collections</Xref>).</li>
+        </ul>
+        <Example id="reference/types/inference/collection-literals"/>
+        <Example id="reference/types/inference/collection-literal-mismatch"/>
+
+        <h2>Les variables sans type</h2>
+        <Code text={"inferredDeclaration = ( \"var\" | \"const\" ) identifier \"=\" expression ;"}/>
+        <ul>
+            <li>Une variable déclarée sans type garde le type de sa valeur initiale quand c’est une sorte de référence :
+                une classe, un record, un enum ou un newtype, une <code>String</code>, un type de fonction,
+                une <code>List</code>, une <code>Map</code> ou une autre collection, un <code>Optional</code>, un <code>Result</code>, un <code>Future</code>,
+                un <code>Duration</code>, un <code>Angle</code>, un <code>Length</code> ou une <code>LengthUnit</code>. Ses membres et ses opérateurs sont alors
+                vérifiés à la compilation.</li>
+            <li>Une valeur initiale d’un type numérique ou <code>Bool</code> (un littéral, un appel, une opération, une autre
+                variable) laisse la variable dynamique. Un opérateur qui ne pourrait jamais marcher sur elle est refusé
+                quand le compilateur le voit (<Diag code="FLET1224"/>). Le reste est vérifié pendant l’exécution
+                (<Diag code="FLET2001"/>, <Diag code="FLET2005"/>), comme
+                pour <code>Any</code> (<Xref page="reference/types/any">Any</Xref>).</li>
+            <li>Dans les deux cas, une affectation à une variable sans type n’est pas vérifiée contre le type de la valeur
+                initiale. Une variable qui a gardé le type d’un record, puis a reçu une String, échoue à la lecture de
+                son prochain membre, avec <Diag code="FLET2005"/>.</li>
+            <li>La déclaration <code>var x = null</code> est dynamique.</li>
+        </ul>
+        <Example id="reference/types/inference/reference-kinds"/>
+        <Example id="reference/types/inference/reassign"/>
+        <Example id="reference/types/inference/scalar-dynamic"/>
+        <Example id="reference/types/inference/scalar-operators"/>
+
+        <h2>Les expressions if</h2>
+        <p>
+            Les deux branches d’une expression <code>if</code> se réunissent comme les éléments d’une liste, sauf que deux
+            types qui ne se rejoignent pas donnent <Diag code="FLET1299"/>, et non <code>Any</code>. Les branches
+            d’un <code>match</code> sont dans <Xref page="reference/statements/match">match</Xref>.
+        </p>
+        <Example id="reference/types/inference/if-join"/>
+        <Example id="reference/types/inference/if-join-mismatch"/>
+
+        <h2>Les fonctions sans type de résultat</h2>
+        <ul>
+            <li>Le type du résultat d’une fonction déclarée sans lui est déduit de ses <code>return</code>, sans compter ceux
+                qui rendent <code>null</code> ou rien : des types égaux sont gardés, les nombres sont promus, et tout autre
+                mélange donne <code>Any</code>.</li>
+            <li>Une fonction qui rend un Int sur un chemin et <code>null</code> sur un autre a besoin du type de
+                résultat <code>Int?</code>. Sans lui, le programme s’arrête sur le null (<Diag code="FLET2006"/>).</li>
+            <li>L’appelant traite le résultat comme dynamique : son affectation à une variable typée est vérifiée quand
+                cette ligne s’exécute (<Diag code="FLET2005"/>).</li>
+            <li>Un paramètre sans type est un <code>Any?</code>.</li>
+        </ul>
+        <Example id="reference/types/inference/function-result"/>
+        <Example id="reference/types/inference/function-result-contract"/>
+        <Example id="reference/types/inference/untyped-parameter"/>
+
+        <h2>Les lambdas</h2>
+        <p>
+            Le type d’une lambda se construit à partir de ce qu’elle écrit : les types de ses paramètres
+            (<code>Any?</code> quand ils manquent) et le type de son résultat. Il n’est pas déduit du type de fonction auquel on
+            la donne : même là où l’on attend un <code>fun(Int): Int</code>, le compilateur ne peut pas vérifier ce que le corps
+            fait d’un paramètre sans type. Écrivez les types. La commande <code>frog build --bytecode</code> les exige dans une
+            lambda donnée en argument (<Diag code="FLET2005"/> ; <Xref page="reference/expressions/lambdas">Lambdas et fermetures</Xref>).
+        </p>
+        <Example id="reference/types/inference/lambdas"/>
+
+        <h2>Les appels génériques, Ok et Err</h2>
+        <p>
+            Les arguments de type d’un appel, d’une construction ou d’une variante génériques viennent de leurs
+            arguments, sinon du type attendu, sinon sont <code>Any</code> pour une fonction et <code>Never</code> pour un record ou
+            un enum (<Xref page="reference/types/generics">Génériques</Xref>). Les formes <code>Ok(value)</code> et <code>Err(error)</code> suivent
+            la même règle : sans Result attendu, <code>Ok(1)</code> est un <code>{"Result<Int, Any>"}</code>, et il convient à
+            tout <code>{"Result<T, E>"}</code> dont le <code>T</code> peut contenir la valeur portée.
+        </p>
+        <Example id="reference/types/inference/results"/>
+    </Page>;
+}

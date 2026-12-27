@@ -1,4 +1,4 @@
-// from: 6c6f044b
+// from: 750dc6b9
 // covers: language.file-headers
 include std.dom;
 import site.{Page, Example, Code, Diag, Note, Xref};
@@ -58,7 +58,7 @@ export fun App(): Node {
         <Example id="reference/lexical/source-files/no-break-space"/>
 
         <h2>La disposition d’un fichier</h2>
-        <Code text={"sourceFile = [ 'strict' \";\" ] { fileHeader } [ item { SEP item } ] ;\nfileHeader = ( 'target' | 'platform' ) IDENT { \",\" IDENT } SEP ;\nitem       = declaration | annotation | statement ;"}/>
+        <Code text={"sourceFile = [ 'strict' \";\" ] { fileHeader } [ item { SEP item } ] ;\nfileHeader = ( 'target' | 'platform' ) IDENT { \",\" IDENT } SEP\n           | ( 'using' 'interop' \".\" IDENT | 'interop' IDENT ) SEP ;   (* les fichiers d’un autre langage que ce fichier importe *)\nitem       = declaration | annotation | statement ;"}/>
         <p>
             Un fichier est une suite d’éléments séparés par des sauts de ligne ou des points-virgules. Une déclaration
             introduit une fonction, une variable, un type, un événement ou un extern (les pages sous Déclarations). Une

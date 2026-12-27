@@ -1,0 +1,125 @@
+// from: 0e58ca8a
+// covers: lang.variables.ref-aliases lang.variables.ref-parameters lang.variables.ref-safety
+// covers: language.ref-parameters-diagnostics language.reference-safety language.studio.ref-parameters
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/memory/value-semantics", "reference/items/functions"]}>
+        <p>
+            Un <code>ref</code> désigne un emplacement au lieu de copier sa valeur. Un paramètre <code>ref</code> permet à une
+            fonction d’écrire dans une variable de celui qui l’appelle, et un alias <code>ref</code> donne un nom local à un
+            champ ou à un élément. Froglet garde les références sûres sans durées de vie ni annotations, grâce à quatre
+            règles que le vérificateur impose : une référence n’est jamais conservée, un appel ne reçoit jamais deux
+            références qui peuvent désigner la même chose, une référence ne voyage jamais avec son conteneur, et un alias
+            n’est plus utilisé après que son conteneur a changé.
+        </p>
+        <Code text={"parameter  = [ \"ref\" ] IDENT [ \":\" typeRef ] [ \"=\" constant ] ;      (* no default with ref *)\nargument   = [ IDENT \":\" ] [ \"ref\" ] expression ;\nrefAlias   = \"ref\" [ \"var\" ] ( IDENT [ \":\" typeRef ] | typeRef IDENT ) \"=\" expression ;"}/>
+
+        <h2>Les paramètres ref</h2>
+        <ul>
+            <li>Un paramètre écrit <code>ref name: Type</code> reçoit un emplacement. L’appel répète le
+                mot, <code>addTen(ref score)</code>, pour qu’une écriture que l’appelant verra soit visible à l’endroit où
+                elle se décide. Un <code>ref</code> qui manque, un <code>ref</code> donné à un paramètre qui n’en a pas, et un <code>ref</code> ailleurs
+                dans une expression sont des erreurs <Diag code="FLET1233"/>.</li>
+            <li>La cible est une variable locale ou globale que l’on peut changer, un champ d’objet que l’on peut changer,
+                ou un élément de liste ou de dictionnaire. Une constante ou une simple valeur
+                est refusée (<Diag code="FLET1231"/>). Un champ de record ne change pas (<Diag code="FLET1274"/>).</li>
+            <li>Le type d’un paramètre <code>ref</code> doit être exactement celui de la variable. Une variable <code>Int</code> n’est pas
+                un <code>ref Float</code>, même si un Int s’élargit en Float, car la fonction appelée pourrait y écrire un
+                Float (<Diag code="FLET1230"/>). Un <code>ref</code> sans type est dynamique, et vérifié à l’usage.</li>
+            <li>Un paramètre <code>ref</code> n’a pas de valeur par défaut (<Diag code="FLET1298"/>). Un paramètre d’événement ne peut
+                pas être <code>ref</code>, puisque c’est l’événement qui fournit sa valeur (<Diag code="FLET1229"/>), et un type de
+                fonction ne peut pas s’écrire avec ce mot.</li>
+            <li>Les affectations composées (<code>+=</code>, <code>-=</code>, <code>*=</code>, <code>/=</code>, <code>%=</code>) marchent sur un paramètre <code>ref</code> comme
+                sur un alias, un champ ou un élément.</li>
+        </ul>
+        <Example id="reference/memory/safety/ref-parameter"/>
+        <Example id="reference/memory/safety/modifier"/>
+        <Example id="reference/memory/safety/read-only"/>
+        <Example id="reference/memory/safety/invariant"/>
+        <Example id="reference/memory/safety/ref-default"/>
+        <Example id="reference/memory/safety/event-parameter"/>
+
+        <h2>Les alias ref</h2>
+        <ul>
+            <li>Les formes <code>ref alias = target</code> et <code>ref var alias = target</code>, avec ou sans type
+                (<code>ref var Int x = items[0]</code>), font un nom local pour l’emplacement de la cible. Un alias peut désigner
+                un autre alias ou un paramètre <code>ref</code>.</li>
+            <li>Un alias se déclare seulement dans une fonction ou un gestionnaire d’événement, et n’est
+                jamais <code>const</code> (<Diag code="FLET1228"/>).</li>
+            <li>Lire un alias lit la valeur : <code>var copy = alias</code> copie.</li>
+        </ul>
+        <Example id="reference/memory/safety/ref-alias"/>
+        <Example id="reference/memory/safety/alias-top-level"/>
+
+        <h2>Règle 1 : une référence n’est jamais conservée</h2>
+        <p>
+            Écrire <code>ref</code> là où la référence elle-même survivrait à l’instruction
+            est refusé (<Diag code="FLET1211"/>) : <code>return ref v</code>, <code>var copy = ref v</code>, la valeur initiale d’une
+            globale ou d’un champ, une affectation (<code>x = ref v</code>, <code>this.f = ref v</code>, <code>list[0] = ref v</code>), un
+            élément d’une liste ou d’un dictionnaire littéral. Retirez <code>ref</code> pour copier la valeur, ou déclarez un
+            alias. Une fermeture ne peut pas capturer un paramètre <code>ref</code> ni un alias, même si elle est appelée
+            aussitôt (<Diag code="FLET1287"/>). Elle peut capturer la variable elle-même et la passer
+            par <code>ref</code> à l’intérieur.
+        </p>
+        <Example id="reference/memory/safety/stored"/>
+        <Example id="reference/memory/safety/capture"/>
+
+        <h2>Règle 2 : jamais deux références qui peuvent désigner la même chose</h2>
+        <p>
+            Un appel ne reçoit jamais deux références vers des emplacements qui peuvent être le même
+            (<Diag code="FLET1232"/>) : deux fois la même variable, y compris à travers un alias, ou deux éléments d’une
+            même collection, sauf si leurs indices ou leurs clés sont des constantes différentes. Les
+            appels <code>swap(ref list[0], ref list[2])</code>, <code>swap(ref m["a"], ref m["b"])</code> et <code>swap(ref p.x, ref p.y)</code> sont
+            acceptés. L’appel <code>swap(ref list[i], ref list[j])</code> ne l’est pas, même quand le programme sait
+            que <code>i != j</code>. Des constantes de signes différents peuvent désigner le même élément, puisqu’un indice
+            négatif compte à partir de la fin.
+        </p>
+        <Example id="reference/memory/safety/aliasing"/>
+
+        <h2>Règle 3 : jamais une référence avec son conteneur</h2>
+        <p>
+            Un appel ne peut pas recevoir à la fois une référence vers l’intérieur d’un conteneur et ce conteneur,
+            par <code>ref</code> ou par valeur (<Diag code="FLET1239"/>) : <code>reset(ref list, ref list[0])</code>, <code>grow(list, ref list[0])</code>,
+            ou une méthode qui reçoit une référence vers l’intérieur de son propre
+            objet, <code>p.bump(ref p.items[0])</code>. La fonction appelée pourrait redimensionner ou remplacer le conteneur
+            sous la référence. Une référence vers un champ d’un objet passé par valeur est
+            acceptée, comme <code>touch(p, ref p.x)</code> : l’objet reste en vie et un champ ne peut pas se déplacer.
+        </p>
+        <Example id="reference/memory/safety/container"/>
+        <Example id="reference/memory/safety/field-of-argument"/>
+
+        <h2>Règle 4 : un alias n’est plus utilisé après que son conteneur a changé</h2>
+        <p>
+            Prenez un conteneur situé sur le chemin vers la cible d’un alias. Dès qu’il est
+            redimensionné (<code>add</code>, <code>removeAt</code>, <code>pop</code>, <code>clear</code>, <code>set</code>, <code>remove</code>, <code>pushBack</code>, <code>pushFront</code>, <code>popBack</code>, <code>popFront</code>, <code>push</code>),
+            affecté ou passé par <code>ref</code>, l’alias ne peut plus être lu, écrit ni passé, sur aucun chemin
+            (<Diag code="FLET1241"/>). La vérification suit le code vers l’avant, à travers les branches, les boucles (un
+            changement à la fin d’un corps atteint un usage au début du tour
+            suivant), <code>break</code>, <code>continue</code>, <code>return</code>, <code>throw</code>, <code>try</code> et <code>defer</code>. Écrire l’élément désigné par
+            l’alias, ou changer un autre élément d’une collection extérieure, est accepté.
+        </p>
+        <Example id="reference/memory/safety/after-resize"/>
+
+        <h2>Ce qui est vérifié pendant l’exécution</h2>
+        <p>
+            Une fonction appelée peut encore atteindre un emplacement prêté par des voies que l’appel ne montre pas : une
+            globale, une méthode de l’objet qui le possède, une fermeture, ou une seconde variable qui tient le même
+            objet. Une référence vers un élément est donc une poignée, faite de la collection et de l’indice ou de la clé.
+            Elle garde la collection en vie, et elle est vérifiée à chaque accès. Un indice au-delà de la fin donne
+            l’erreur <Diag code="FLET2501"/>, jamais une écriture ailleurs. Une référence vers un champ garde son objet en
+            vie aussi longtemps qu’elle vit.
+        </p>
+        <Example id="reference/memory/safety/runtime-check"/>
+
+        <h2>Ce qui n’existe pas</h2>
+        <ul>
+            <li>Il n’y a pas de paramètre <code>in</code> (une référence en lecture seule). Les records ne changent pas et sont
+                déjà passés sans copie. Si <code>in</code> arrivait, il suivrait les mêmes règles.</li>
+            <li>Les durées de vie, l’emprunt d’objets entiers et les annotations de possession n’existent pas. Le seul
+                transfert de possession du langage est <code>move</code>, pour les valeurs envoyées à un worker
+                (<Xref page="reference/concurrency/workers">Workers</Xref>).</li>
+        </ul>
+    </Page>;
+}

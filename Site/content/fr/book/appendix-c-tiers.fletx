@@ -1,0 +1,55 @@
+// from: e358e40c
+// covers:
+include std.dom;
+import site.{Page, Diag, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/appendix-b-operators"]}>
+        <p>
+            Vous écrivez un programme une fois, et frog peut en faire cinq choses différentes. Le langage et les vérifications sont les mêmes pour les cinq. Quand l’une d’elles ne sait pas encore prendre quelque chose, frog le dit avec un code.
+        </p>
+
+        <h2>Les cinq</h2>
+        <table>
+            <thead><tr><th></th><th>Commande</th><th>Ce que vous obtenez</th><th>Un compilateur C</th></tr></thead>
+            <tbody>
+                <tr><td>Un programme natif</td><td><code>frog run</code>, <code>frog build</code></td><td>un fichier de code machine ; <code>frog run</code> le lance aussi</td><td>clang ; inutile sous Windows avec un processeur x86-64</td></tr>
+                <tr><td>Une bibliothèque</td><td><code>frog build --lib</code></td><td>une bibliothèque C et son en-tête, pour un programme écrit dans un autre langage</td><td>clang</td></tr>
+                <tr><td>Une page web</td><td><code>frog build --target web</code></td><td>un dossier avec la page et ses scripts</td><td>inutile</td></tr>
+                <tr><td>Du bytecode</td><td><code>frog build --bytecode</code></td><td>un fichier <code>.fletbc</code>, pour FletVm</td><td>inutile</td></tr>
+                <tr><td>Un jar</td><td><code>frog build --target jvm</code></td><td>un fichier que <code>java -jar</code> exécute, avec Java 17 ou plus récent</td><td>inutile, et pas de JDK non plus</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Un programme natif et une bibliothèque sont faits pour le système qui les construit. Une page, un fichier de bytecode et un jar sont les mêmes partout.
+        </p>
+
+        <h2>Ce que chacun accepte</h2>
+        <table>
+            <thead><tr><th></th><th>Programme natif</th><th>Page web</th><th>FletVm</th></tr></thead>
+            <tbody>
+                <tr><td>Fonctions, records, classes, enums, <code>try</code></td><td>oui</td><td>oui</td><td>oui</td></tr>
+                <tr><td><code>async</code>, <code>await</code>, <code>sleep</code></td><td>oui</td><td>oui</td><td>oui</td></tr>
+                <tr><td>Workers</td><td>oui</td><td>non, <Diag code="FLET3301"/></td><td>non, <Diag code="FLETVM02"/></td></tr>
+                <tr><td>Fichiers et variables du système</td><td>oui</td><td>non, <Diag code="FLET1725"/></td><td>avec <code>frog debug</code></td></tr>
+                <tr><td>Bibliothèques C, avec <code>extern</code></td><td>oui</td><td>non, <Diag code="CCMEL04"/>. Un écran se construit, et s’arrête à l’appel, <Diag code="FLET3301"/></td><td>non, <Diag code="CCMEL04"/></td></tr>
+                <tr><td><code>std.dom</code>, <code>std.webgl</code></td><td>non</td><td>oui</td><td>non</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Une bibliothèque accepte ce qu’accepte un programme natif. Le <Xref page="backends/matrix">tableau de prise en charge</Xref> donne le reste, ligne par ligne.
+        </p>
+
+        <h2>Lequel choisir</h2>
+        <ul>
+            <li><strong>Le programme natif</strong> est le plus rapide, et celui qu’on utilise pendant qu’on travaille. Voyez <Xref page="backends/native">les programmes natifs</Xref>.</li>
+            <li><strong>La bibliothèque</strong> sert à un programme qui existe déjà, en C, Python, Rust, Go ou Swift : voyez le <Xref page="book/25-calling-c">chapitre 25</Xref>, puis <Xref page="ffi/c-library">construire une bibliothèque C à partir de Froglet</Xref>.</li>
+            <li><strong>La page</strong> sert à ce que les gens ouvrent avec un lien : voyez le <Xref page="book/24-web-and-compute">chapitre 24</Xref> et <Xref page="backends/js">comment un navigateur exécute Froglet</Xref>.</li>
+            <li><strong>Le jar</strong> sert à une machine qui a Java : voyez <Xref page="backends/jvm">les programmes Java</Xref>.</li>
+            <li><strong>Le bytecode</strong> est le programme vérifié, avant qu’il devienne l’un des autres. FletVm est la machine qui le lit. <code>frog debug</code> s’en sert pour arrêter un programme à une ligne : <Xref page="backends/vm">bytecode et FletVm</Xref>.</li>
+        </ul>
+        <p>
+            La page <Xref page="backends/index">Choisir une cible</Xref> les montre sur un petit programme, et <Xref page="tools/frog/build">frog build</Xref> donne toutes les options.
+        </p>
+    </Page>;
+}

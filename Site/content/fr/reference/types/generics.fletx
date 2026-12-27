@@ -1,0 +1,107 @@
+// from: 9fbdd2b7
+// covers: language.generics language.generics~d types.generics
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Planned, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/functions", "reference/items/records", "reference/items/enums"]}>
+        <p>
+            Les fonctions du niveau du module, les records et les enums peuvent prendre des paramètres de type. Les
+            génériques sont simples : il n’y a ni contraintes, ni bornes, ni annotations de variance, ni traits, et ils
+            n’existent que pendant la vérification du programme. La déclaration de ces éléments est décrite
+            dans <Xref page="reference/items/functions">Fonctions</Xref>, et dans les
+            pages <Xref page="reference/items/records">Records</Xref> et <Xref page="reference/items/enums">Enums</Xref>.
+        </p>
+        <Code text={"typeParameters = \"<\" identifier { \",\" identifier } \">\" ;\ntypeArguments  = \"<\" typeRef { \",\" typeRef } \">\" ;\ngenericFun     = \"fun\" identifier typeParameters \"(\" [ parameters ] \")\" [ \":\" typeRef ] block ;\ngenericRecord  = \"record\" identifier typeParameters \"{\" fields \"}\" ;\ngenericEnum    = \"enum\" identifier typeParameters \"{\" variants \"}\" ;\ngenericType    = identifier typeArguments ;\ngenericCall    = identifier [ typeArguments ] \"(\" [ arguments ] \")\" ;"}/>
+        <Example id="reference/types/generics/declare"/>
+
+        <h2>Les déclarations</h2>
+        <ul>
+            <li>Seuls une fonction du niveau du module, un record et un enum prennent des paramètres de type. Une méthode,
+                une fonction locale, une lambda et une classe ne le peuvent pas (<Diag code="FLET1277"/>), et <code>{"class Box<T>"}</code> est
+                une erreur de syntaxe. Une fermeture créée dans une fonction générique peut se servir des paramètres
+                de cette fonction.</li>
+            <li>Un nom de paramètre est unique dans sa liste, et n’est pas le nom d’un type qui existe
+                (<Diag code="FLET1277"/>).</li>
+            <li>Il n’y a pas de contraintes : <code>{"<T: Number>"}</code> est une erreur de syntaxe, tout comme une
+                clause <code>where</code>.</li>
+            <li>Une fonction générique ne peut pas être surchargée (<Diag code="FLET1445"/>).</li>
+            <li>Un record ou un enum générique nommé dans un type prend exactement son nombre d’arguments de type, et un
+                paramètre de type n’en prend aucun (<Diag code="FLET1278"/>).</li>
+        </ul>
+        <Example id="reference/types/generics/generic-class"/>
+        <Example id="reference/types/generics/generic-method"/>
+        <Example id="reference/types/generics/local-generic"/>
+        <Example id="reference/types/generics/parameter-names"/>
+        <Example id="reference/types/generics/no-constraints"/>
+        <Example id="reference/types/generics/no-overload"/>
+        <Example id="reference/types/generics/argument-count"/>
+
+        <h2>Les paramètres de type sont opaques</h2>
+        <p>
+            Dans sa déclaration, une valeur de type <code>T</code> peut être rangée, passée, rendue, comparée avec <code>==</code>,
+            affichée et donnée à <code>str</code>, et affectée à un <code>T?</code> ou à un <code>Any</code>. Aucun membre (<Diag code="FLET1218"/>) et
+            aucun opérateur (<Diag code="FLET1224"/>) ne l’accepte, et seuls un <code>T</code>, un <code>null</code> pour un <code>T?</code>, ou
+            un <code>Any</code> dynamique peuvent lui être affectés.
+        </p>
+        <Example id="reference/types/generics/opaque"/>
+        <Example id="reference/types/generics/opaque-member"/>
+        <Example id="reference/types/generics/opaque-operator"/>
+
+        <h2>Le choix des arguments de type</h2>
+        <ul>
+            <li>Pour un appel, la construction d’un record et une variante d’enum, les arguments de type sont déduits : les
+                arguments, les valeurs des champs ou les valeurs portées sont mis en face des types déclarés, et chaque
+                paramètre prend le type le plus large vu à ses places. L’appel <code>pick(1, 2.5)</code> donne <code>T = Float</code>.</li>
+            <li>Quand les types ne se rejoignent pas, le premier est gardé : <code>pick(1, "one")</code> lie <code>T = Int</code>, et le
+                second argument donne <Diag code="FLET1216"/>.</li>
+            <li>Un paramètre qu’aucun argument ne fixe prend le type attendu (une déclaration typée, un paramètre, un
+                retour, un champ). Sans type attendu, c’est <code>Any</code> pour une fonction et <code>Never</code> pour un record
+                ou un enum. Ainsi, <code>Tree.Empty</code> convient à tout <code>{"Tree<T>"}</code>.</li>
+            <li>Les arguments de type peuvent s’écrire : <code>{"first<Float>([1.5])"}</code>, <code>{"Pair<Int, String>(left: 2, right: \"y\")"}</code>.
+                Les arguments de l’appel sont alors vérifiés contre eux (<Diag code="FLET1216"/>), et un mauvais nombre
+                donne <Diag code="FLET1278"/>. Une variante d’enum ne tire ses arguments de type que de ce qu’elle porte
+                ou du contexte.</li>
+            <li>Un type de fonction peut nommer les paramètres : <code>{"fun mapAll<A, B>(items: List<A>, f: fun(A): B)"}</code>.
+                Les paramètres d’une lambda n’en sont pas déduits : écrivez leurs types.</li>
+        </ul>
+        <Example id="reference/types/generics/inference"/>
+        <Example id="reference/types/generics/inference-mismatch"/>
+        <Example id="reference/types/generics/explicit-check"/>
+        <Example id="reference/types/generics/context"/>
+        <Example id="reference/types/generics/higher-order"/>
+
+        <h2>La variance</h2>
+        <p>
+            Les records et les enums ne peuvent pas changer. Un record ou un enum générique est donc covariant en chaque
+            argument : une <code>{"Box<Int>"}</code> est une <code>{"Box<Number>"}</code> et une <code>{"Box<Any>"}</code>, jamais
+            une <code>{"Box<String>"}</code>. Les types <code>List</code>, <code>Map</code> et les autres collections que l’on peut changer sont
+            invariants (<Diag code="FLET1215"/>), et les persistantes sont covariantes
+            (<Xref page="reference/types/persistent">Collections persistantes</Xref>). Les branches d’un <code>if</code> ou
+            d’un <code>match</code> qui donnent deux instances d’un même record ou enum générique sont réunies argument par
+            argument.
+        </p>
+        <Example id="reference/types/generics/variance"/>
+        <Example id="reference/types/generics/collection-invariant"/>
+
+        <h2>L’effacement</h2>
+        <ul>
+            <li>Les arguments de type n’existent pas pendant l’exécution. Dans une vérification faite à ce moment, un
+                paramètre de type vaut <code>Any?</code>, un record ou un enum générique ne garde que son nom, et une List ou une
+                Map ne garde que sa sorte : une valeur dynamique qui atteint une <code>{"Box<Int>"}</code> est vérifiée comme
+                étant une <code>Box</code>.</li>
+            <li>La fonction <code>typeOf</code> donne le nom seul : <code>Pair</code>.</li>
+            <li>Un test de type ne peut nommer ni une instance ni un paramètre de type : <code>{"is Box<Int>"}</code> et <code>is T</code> donnent <Diag code="FLET1279"/>.</li>
+            <li>Une fonction générique n’est pas une valeur de fonction (<Diag code="FLET1279"/>) : appelez-la, ou mettez
+                l’appel dans une fonction qui n’est pas générique
+                (<Xref page="reference/types/functions">Types de fonctions</Xref>).</li>
+            <li>Les fonctions, records et enums génériques s’exportent, s’importent et s’incluent comme les autres.</li>
+        </ul>
+        <Example id="reference/types/generics/erased"/>
+        <Example id="reference/types/generics/erased-parameter"/>
+        <Planned>
+            Les classes et les méthodes génériques, ainsi que les contraintes sur les paramètres de type, ne sont pas
+            encore dans le langage. Aucune syntaxe n’est arrêtée.
+        </Planned>
+    </Page>;
+}

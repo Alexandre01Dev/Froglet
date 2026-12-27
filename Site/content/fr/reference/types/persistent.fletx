@@ -1,0 +1,70 @@
+// from: d4a40367
+// covers: types.collections.persistent types.persistent-list types.persistent-map
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/types/collections"]}>
+        <p>
+            Les collections <code>{"PersistentList<T>"}</code> et <code>{"PersistentMap<K, V>"}</code> ne changent jamais. Une mise à
+            jour rend une nouvelle collection qui partage l’essentiel de sa structure avec l’ancienne. Garder toutes
+            les versions (l’historique des annulations, les états d’un jeu) coûte donc peu. Ce sont des valeurs, comme
+            les records : des contenus égaux sont égaux. Les autres collections sont
+            dans <Xref page="reference/types/collections">List, Map, Set et les autres collections</Xref>, et leurs
+            membres dans <Xref page="std/collections">std.collections</Xref>.
+        </p>
+
+        <h2>PersistentList</h2>
+        <ul>
+            <li>Un arbre à 32 branches avec une queue, comme le vecteur de Clojure : lire un indice coûte
+                O(log<sub>32</sub> n), et un <code>add</code> coûte O(1) amorti.</li>
+            <li>Lectures : <code>length</code>, <code>last</code>, <code>list[i]</code> (un indice négatif part de la fin, et hors des bornes,
+                c’est <Diag code="FLET2501"/>), <code>contains</code>, le parcours dans l’ordre.</li>
+            <li>Les mises à jour rendent une nouvelle liste : <code>add(value)</code>, <code>set(index, value)</code>, <code>removeLast()</code>.</li>
+        </ul>
+        <Example id="reference/types/persistent/list"/>
+
+        <h2>PersistentMap</h2>
+        <ul>
+            <li>Un arbre indexé par les bits du hachage (CHAMP), en O(log<sub>32</sub> n).</li>
+            <li>Lectures : <code>length</code>, <code>containsKey</code>, <code>get(key)</code> (un <code>V?</code>), <code>get(key, fallback)</code>, <code>map[key]</code> (une
+                clé absente donne <Diag code="FLET2502"/>).</li>
+            <li>Les mises à jour rendent un nouveau dictionnaire : <code>set(key, value)</code>, <code>remove(key)</code>.</li>
+            <li>Il parcourt ses clés dans un ordre fixé par leurs hachages. Les hachages sont déterministes : l’ordre est
+                donc le même à chaque exécution. Ce n’est pas l’ordre d’insertion.</li>
+        </ul>
+        <Example id="reference/types/persistent/map"/>
+
+        <h2>La construction</h2>
+        <ul>
+            <li>La forme <code>{"PersistentList<T>()"}</code> est vide, et <code>{"PersistentList<T>(source)"}</code> copie une List, un Set, une
+                Deque ou une autre PersistentList. La forme <code>{"PersistentMap<K, V>()"}</code> est vide,
+                et <code>{"PersistentMap<K, V>(source)"}</code> copie une Map ou une autre PersistentMap.</li>
+            <li>Les arguments de type peuvent être omis : ils viennent de la source, sinon du type attendu.</li>
+            <li>Une variable ou un champ déclaré sans valeur commence vide.</li>
+        </ul>
+        <Example id="reference/types/persistent/sources"/>
+
+        <h2>Ce qui ne change pas</h2>
+        <p>
+            Une écriture par indice donne <Diag code="FLET1259"/>, tout comme l’appel d’une mise à jour dont on
+            abandonne le résultat, puisqu’il ne ferait rien : écrivez <code>list = list.add(3)</code>. Une boucle peut remplacer
+            la variable qu’elle parcourt : elle continue sur la version avec laquelle elle a commencé.
+        </p>
+        <Example id="reference/types/persistent/dropped-update"/>
+        <Example id="reference/types/persistent/indexed-write"/>
+        <Example id="reference/types/persistent/iterate-and-replace"/>
+
+        <h2>Des valeurs</h2>
+        <ul>
+            <li>Deux collections persistantes au contenu égal sont <code>==</code> et ont le même hachage. Elles peuvent donc être
+                des champs de record comparés par valeur et des clés de Map.</li>
+            <li>Une <code>{"PersistentList<T>"}</code> est covariante en <code>T</code>, et une <code>{"PersistentMap<K, V>"}</code> en <code>V</code>. Le type
+                de la clé est exact. Un élargissement numérique n’est pas de la covariance : une <code>{"PersistentList<Int>"}</code> est
+                une <code>{"PersistentList<Number>"}</code>, mais pas une <code>{"PersistentList<Float>"}</code>.</li>
+        </ul>
+        <Example id="reference/types/persistent/values"/>
+        <Example id="reference/types/persistent/covariance"/>
+        <Example id="reference/types/persistent/numeric-widening"/>
+    </Page>;
+}

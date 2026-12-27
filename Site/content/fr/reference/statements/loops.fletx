@@ -1,0 +1,151 @@
+// from: c253ff4b
+// covers: lang.collections.iteration lang.control.break-continue lang.control.for-in lang.control.while
+// covers: language.grammar.for-range-step lang.control.for-optional-source language.loops.two-names
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/statements/overview"]}>
+        <p>
+            Une boucle <code>while</code> répète un bloc tant qu’une condition est vraie. Une boucle <code>for</code> exécute un bloc pour
+            chaque élément d’une collection ou chaque nombre d’un intervalle. Les mots <code>break</code> et <code>continue</code> font
+            sortir d’un tour ou de la boucle. Une visite guidée se trouve
+            dans <Xref page="notes/flow">Conditions et boucles</Xref>.
+        </p>
+        <p>
+            Comme après <code>if</code>, les parenthèses peuvent s’omettre : <code>while n &lt; 3 {"{ … }"}</code>, <code>for item in items {"{ … }"}</code>.
+        </p>
+        <Code text={"whileStatement = \"while\" condition block ;\ncondition      = \"(\" expression \")\" | expression ;\nforStatement   = \"for\" [ 'await' ] ( \"(\" forHeader \")\" | forHeader ) block ;\nforHeader      = IDENT [ \",\" IDENT ] \"in\" forValue ;\nforValue       = expression [ \"..\" expression [ 'step' expression ] ] ;\nbreak          = \"break\" ;\ncontinue       = \"continue\" ;"}/>
+
+        <h2>while</h2>
+        <ul>
+            <li>La condition est évaluée avant chaque tour, et testée comme vraie ou fausse, comme celle d’une
+                instruction <code>if</code> (<Xref page="reference/statements/if">if</Xref>). Le corps est un bloc.</li>
+            <li>La condition précise aussi les types dans le corps : avec <code>while (x != null)</code>, <code>x</code> n’est pas null à
+                l’intérieur. Ce qui a été précisé avant la boucle ne vaut dans la boucle que si le corps n’affecte jamais
+                la variable.</li>
+            <li>Une affectation à une variable dont le type a été précisé est vérifiée contre ce type précis. Une boucle
+                qui parcourt une chaîne avec <code>while (cur != null) {"{ cur = cur.link }"}</code> est donc
+                refusée (<Diag code="FLET1215"/>). Donnez plutôt un nom : <code>while (cur is Cell cell)</code>.</li>
+        </ul>
+        <Example id="reference/statements/loops/while"/>
+        <Example id="reference/statements/loops/while-narrowing"/>
+        <Example id="reference/statements/loops/while-assign-narrowed"/>
+
+        <h2>for sur une collection</h2>
+        <ul>
+            <li>La forme <code>for (item in collection)</code> exécute le corps une fois par élément. La collection est évaluée
+                une fois, avant le premier tour.</li>
+            <li>Ce que reçoit un tour :
+                <table>
+                    <thead><tr><th>Collection</th><th>Élément</th><th>Ordre</th></tr></thead>
+                    <tbody>
+                        <tr><td>List</td><td>chaque élément</td><td>celui des indices</td></tr>
+                        <tr><td>Map</td><td>chaque clé</td><td>ordre d’insertion</td></tr>
+                        <tr><td>Set</td><td>chaque valeur</td><td>ordre d’insertion</td></tr>
+                        <tr><td>Deque</td><td>chaque élément</td><td>de l’avant vers l’arrière</td></tr>
+                        <tr><td>SortedMap</td><td>chaque clé</td><td>croissant</td></tr>
+                        <tr><td>SlotMap</td><td>chaque valeur vivante</td><td>ordre du rangement compact</td></tr>
+                        <tr><td>PersistentList, PersistentMap</td><td>chaque élément, chaque clé</td><td>celui des indices, celui des hachages</td></tr>
+                    </tbody>
+                </table>
+            </li>
+            <li>Avec deux noms, <code>for (key, value in map)</code> donne chaque clé d’une Map, d’une SortedMap ou d’une
+                PersistentMap avec sa valeur, et <code>for (i, item in list.enumerate())</code> chaque élément avec sa place
+                (<Xref page="reference/expressions/iterators">Enchaînements</Xref>). Ailleurs, deux noms sont
+                refusés (<Diag code="FLET1473"/>).</li>
+            <li>Tout le reste est refusé, y compris une String ou une PriorityQueue (<Diag code="FLET1219"/>). Lisez les
+                caractères d’une String avec ses méthodes (<Xref page="reference/types/collections">Collections</Xref>).</li>
+            <li>Ajouter, retirer ou remplacer un élément de la collection parcourue arrête le programme
+                avec <Diag code="FLET2504"/>. Rassemblez les changements et appliquez-les après la boucle.</li>
+            <li>Parcourir n’alloue rien. Une PersistentMap est mise à plat une fois, à son premier parcours.</li>
+        </ul>
+        <Example id="reference/statements/loops/collections"/>
+        <Example id="reference/statements/loops/not-iterable"/>
+        <Example id="reference/statements/loops/modified"/>
+
+        <h2>for sur une collection qui peut être null</h2>
+        <ul>
+            <li>La forme <code>for (item in items?)</code>, avec un <code>?</code> après une collection qui peut être null, parcourt la
+                collection quand elle n’est pas null, et ne fait aucun tour quand elle l’est. La collection est évaluée
+                une fois dans les deux cas. La boucle est ensuite un <code>for</code> ordinaire : même ordre, mêmes noms
+                (<code>for (key, value in map?)</code> aussi), mêmes <code>break</code> et <code>continue</code>.</li>
+            <li>Dans le corps, la collection n’est pas null, comme dans la branche de <code>if (items != null)</code>. Cette
+                précision prend fin comme celle-là, avec une affectation à la variable dans le corps.</li>
+            <li>Le type de ce qui précède le <code>?</code> dit de quel <code>?</code> il s’agit. Un <code>Result</code> garde la propagation d’erreur
+                (<Xref page="reference/types/optional-result">Optional et Result</Xref>). Une valeur qui n’est jamais null est
+                refusée (<Diag code="FLET1474"/>) : retirez le <code>?</code>. Un intervalle n’a pas de forme facultative, et le <code>?</code> posé
+                sur une borne est l’opérateur de Result.</li>
+            <li>Cette forme marche dans une fonction <code>async</code>, avec un <code>await</code> dans le corps ou dans la source.</li>
+        </ul>
+        <Example id="reference/statements/loops/optional-source"/>
+        <Example id="reference/statements/loops/optional-source-narrowing"/>
+        <Example id="reference/statements/loops/optional-source-never-null"/>
+
+        <h2>for sur un intervalle</h2>
+        <ul>
+            <li>La forme <code>for (i in start..end)</code> compte de <code>start</code>, compris, à <code>end</code>, exclu, de 1 en 1. Le
+                mot <code>step s</code> fixe le pas, qui peut être négatif : la boucle tourne tant que <code>i &lt; end</code> pour un pas
+                positif, et tant que <code>i &gt; end</code> pour un pas négatif. Un intervalle vide dans son sens ne fait aucun
+                tour.</li>
+            <li>Les bornes et le pas sont évalués une fois, avant le premier tour, de gauche à droite.</li>
+            <li>Ils doivent être des Int. Une borne d’un autre type connu à la compilation est
+                refusée (<Diag code="FLET1220"/>). Une valeur connue seulement pendant l’exécution est vérifiée à ce moment
+                (<Diag code="FLET2005"/>).</li>
+            <li>Un pas de <code>0</code> écrit tel quel est refusé (<Diag code="FLET1221"/>). Un pas calculé qui vaut 0 donne
+                l’erreur <Diag code="FLET2505"/> au début de la boucle.</li>
+            <li>L’intervalle n’est pas une valeur : il se compile en un compteur entier et n’alloue rien. En dehors de
+                l’en-tête d’un <code>for</code>, <code>..</code> est refusé (<Xref page="reference/expressions/operators">Opérateurs</Xref>). La
+                fonction <code>range(start, end, step)</code> construit une List.</li>
+            <li>Le mot <code>step</code> n’a ce sens qu’après un intervalle. Ailleurs, c’est un nom ordinaire.</li>
+        </ul>
+        <Example id="reference/statements/loops/ranges"/>
+        <Example id="reference/statements/loops/range-errors"/>
+        <Example id="reference/statements/loops/range-runtime"/>
+        <Example id="reference/statements/loops/range-dynamic-bound"/>
+
+        <h2>La variable de boucle</h2>
+        <ul>
+            <li>L’en-tête déclare la variable de boucle, sans <code>var</code> ni type (<Diag code="FLET1103"/>). Son type est celui
+                de l’élément, ou Int pour un intervalle.</li>
+            <li>Chaque tour a sa propre variable : une lambda créée dans le corps garde la valeur de son tour.</li>
+            <li>Le corps peut affecter la variable. Le tour suivant part quand même de l’élément ou du nombre
+                suivant.</li>
+            <li>La variable n’est visible que dans le corps. Elle peut masquer une variable de même nom située hors de la
+                boucle.</li>
+        </ul>
+        <Example id="reference/statements/loops/loop-variable"/>
+        <Example id="reference/statements/loops/loop-header"/>
+
+        <h2>break et continue</h2>
+        <ul>
+            <li>Le mot <code>break</code> sort de la boucle la plus intérieure. Le mot <code>continue</code> termine le tour : un <code>while</code> passe à sa
+                condition, un <code>for</code> à son élément ou à son nombre suivant.</li>
+            <li>Les deux agissent sur le <code>while</code> ou le <code>for</code> le plus intérieur, et il n’y a pas d’étiquettes. Pour
+                sortir de plusieurs boucles, mettez-les dans une fonction et faites <code>return</code>.</li>
+            <li>Hors d’une boucle, ils sont refusés (<Diag code="FLET1222"/>), tout comme un <code>break</code> dans une lambda ou une
+                fonction locale située dans une boucle.</li>
+            <li>Ils exécutent les blocs <code>finally</code>, les actions <code>defer</code> et les libérations <code>using</code> des portées qu’ils
+                quittent (<Xref page="reference/statements/using">using et defer</Xref>). Pour la précision des types, ils
+                comptent comme des sorties.</li>
+        </ul>
+        <Example id="reference/statements/loops/break-continue"/>
+        <Example id="reference/statements/loops/break-outside"/>
+        <Example id="reference/statements/loops/no-labels"/>
+
+        <h2>for await</h2>
+        <p>
+            La forme <code>for await (item in source)</code> attend chaque élément d’une source asynchrone. Elle rend sa
+            fonction <code>async</code> (<Xref page="reference/expressions/await">await</Xref>).
+        </p>
+
+        <h2>Les boucles qui ne finissent pas</h2>
+        <p>
+            Rien ne limite une boucle, ni à la compilation ni pendant l’exécution : une boucle sans fin tourne jusqu’à
+            ce que vous arrêtiez le programme. Les exemples de ce site ont une limite. Un exemple qui occupe la page trop
+            longtemps est arrêté avec <Diag code="FLET5001"/>, qu’aucun <code>catch</code> n’attrape
+            (<Xref page="reference/runtime/budgets">Limites de temps et de mémoire</Xref>).
+        </p>
+        <Example id="reference/statements/loops/budget"/>
+    </Page>;
+}

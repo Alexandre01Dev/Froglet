@@ -1,0 +1,109 @@
+// from: 70e4a995
+// covers: lang.control.match lang.patterns.exhaustiveness-narrowing language.grammar.match
+// covers: language.match-and-enums-delivered
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/statements/if", "reference/patterns"]}>
+        <p>
+            Un <code>match</code> compare une valeur à une liste de motifs, et exécute, ou donne, la branche du premier motif
+            qui correspond. C’est une instruction ou une expression. Les motifs eux-mêmes sont décrits
+            dans <Xref page="reference/patterns">Motifs</Xref>. Une visite guidée se trouve
+            dans <Xref page="notes/match">match et les motifs</Xref>, dans les notes pratiques.
+        </p>
+        <Code text={"matchStatement  = 'match' \"(\" expression \")\" \"{\" { NL } statementArm { armSep statementArm } [ armSep ] \"}\" ;\nmatchExpression = 'match' \"(\" expression \")\" \"{\" { NL } valueArm { armSep valueArm } [ armSep ] \"}\" ;\nstatementArm    = pattern \"=>\" ( block | expression ) ;\nvalueArm        = pattern \"=>\" expression ;\narmSep          = ( \",\" | NL | \";\" ) { NL } ;"}/>
+
+        <h2>L’évaluation</h2>
+        <ul>
+            <li>La valeur examinée, entre parenthèses, est évaluée une fois.</li>
+            <li>Les branches sont essayées dans l’ordre écrit. La première dont le motif correspond s’exécute, et aucune
+                autre.</li>
+            <li>Les branches se séparent par des virgules, des points-virgules ou des retours à la ligne. Un séparateur
+                après la dernière branche est permis.</li>
+            <li>Une branche d’une instruction <code>match</code> est une expression ou un bloc. Une branche d’une
+                expression <code>match</code> est une expression. Un dictionnaire littéral dans une branche d’instruction demande des
+                parenthèses, puisqu’une <code>{"{"}</code> à cet endroit ouvre un bloc (<Diag code="FLET1101"/>).</li>
+        </ul>
+        <Example id="reference/statements/match/statement"/>
+        <Example id="reference/statements/match/expression"/>
+        <Example id="reference/statements/match/separators"/>
+        <Example id="reference/statements/match/map-arm"/>
+
+        <h2>Les motifs littéraux et le joker</h2>
+        <p>
+            Un Int ou un Float avec un signe facultatif, une String, <code>true</code>, <code>false</code> et <code>null</code> correspondent à une
+            valeur qui leur est égale. Le joker <code>_</code> correspond à toute valeur. Les variantes d’enum, les records, les
+            types et les noms donnés sont dans <Xref page="reference/patterns">Motifs</Xref>.
+        </p>
+
+        <h2>L’exhaustivité</h2>
+        <p>Tout <code>match</code>, instruction ou expression, doit couvrir toutes les valeurs de ce qu’il examine :</p>
+        <table>
+            <thead><tr><th>Valeur examinée</th><th>Couverte par</th><th>Sinon</th></tr></thead>
+            <tbody>
+                <tr><td>n’importe laquelle</td><td><code>_</code></td><td></td></tr>
+                <tr><td><code>Bool</code></td><td><code>true</code> et <code>false</code></td><td><Diag code="FLET1250"/></td></tr>
+                <tr><td>un enum</td><td>chaque variante, par un motif qui accepte toute valeur portée</td><td><Diag code="FLET1254"/>, qui liste ce qui manque</td></tr>
+                <tr><td><code>{"Result<T, E>"}</code></td><td><code>Ok</code> et <code>Err</code></td><td><Diag code="FLET1254"/></td></tr>
+                <tr><td>un record</td><td>un motif de record dont les champs acceptent toute valeur</td><td><Diag code="FLET1250"/></td></tr>
+                <tr><td>une classe ou une interface</td><td>un motif du type même de la valeur examinée</td><td><Diag code="FLET1250"/></td></tr>
+                <tr><td>un <code>T?</code> qui peut être null</td><td>ce qui couvre <code>T</code>, et une branche <code>null</code></td><td><Diag code="FLET1254"/> liste <code>null</code></td></tr>
+                <tr><td>les nombres, les String, <code>Any</code>, une valeur sans type</td><td><code>_</code> seulement</td><td><Diag code="FLET1250"/></td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Froglet n’a pas de classes scellées : une classe peut recevoir une sous-classe dans un autre module, et des
+                motifs de type ne couvrent donc jamais une hiérarchie. Pour un ensemble fermé de cas, employez un enum
+                (<Xref page="reference/items/enums">Enums</Xref>).</li>
+            <li>Quand un Bool est examiné sans <code>_</code>, il est vérifié pendant l’exécution que la valeur est bien un
+                Bool.</li>
+            <li>Une branche qui ne peut jamais correspondre est refusée (<Diag code="FLET1255"/>) : un littéral écrit deux
+                fois, toute branche après <code>_</code> ou après un motif qui couvre la valeur, un type placé après un type qui
+                l’accepte.</li>
+        </ul>
+        <Example id="reference/statements/match/needs-wildcard"/>
+        <Example id="reference/statements/match/not-exhaustive"/>
+        <Example id="reference/statements/match/unreachable"/>
+
+        <h2>Le type d’une expression match</h2>
+        <p>
+            Les types des branches sont réunis comme ceux des branches d’une
+            expression <code>if</code> (<Xref page="reference/statements/if">if</Xref>). Un même type est gardé, deux types de nombres donnent le plus
+            large, un type et <code>null</code> donnent le type qui accepte null, une branche qui lance une erreur convient à
+            tout type, et des branches <code>{"Result<T, E>"}</code> réunissent leurs arguments de type. Tout autre mélange est
+            refusé (<Diag code="FLET1251"/>).
+        </p>
+        <Example id="reference/statements/match/arm-types"/>
+        <Example id="reference/statements/match/arm-types-wrong"/>
+
+        <h2>La précision du type dans les branches</h2>
+        <p>
+            Quand la valeur examinée est une variable, chaque branche la voit avec le type que son motif a établi, pour
+            cette branche seulement :
+        </p>
+        <ul>
+            <li>un littéral autre que <code>null</code> retire <code>null</code> ;</li>
+            <li>après une branche <code>null</code>, les branches suivantes et <code>_</code> voient le type de la valeur ;</li>
+            <li>une variante d’enum ou un motif de record précise un <code>Any</code>, ou une valeur qui peut être null, en cet
+                enum ou ce record ;</li>
+            <li>un motif de type précise la valeur en ce type, et ne l’élargit jamais.</li>
+        </ul>
+        <p>
+            Rien n’est précisé après le <code>match</code>, avec deux exceptions pour une instruction <code>match</code> qui examine une
+            variable. Quand toutes les branches sortent sauf un motif de type <code>T t</code>, la valeur est un <code>T</code> ensuite.
+            Quand sa branche <code>null</code> sort et que sa branche <code>_</code> ne sort pas, la valeur n’est pas null ensuite
+            (<Xref page="reference/expressions/casts">Conversions et is</Xref>).
+        </p>
+        <Example id="reference/statements/match/narrowing"/>
+
+        <h2>match est un mot contextuel</h2>
+        <p>
+            La suite <code>match (subject) {"{"}</code> ne commence un <code>match</code> que si sa première branche commence par un littéral,
+            par <code>_</code>, par une variante d’enum ou de <code>Result</code>, par un motif de record ou un motif de type, suivi
+            de <code>=&gt;</code>. Sinon, <code>match</code> est un nom ordinaire, et <code>{"match(x) { ... }"}</code> est un appel suivi d’un bloc
+            enfant (<Xref page="reference/expressions/calls">Appels</Xref>).
+        </p>
+        <Example id="reference/statements/match/contextual"/>
+    </Page>;
+}

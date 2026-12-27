@@ -19,7 +19,7 @@ export fun App(): Node {
                 combining accent, is not <code>"é"</code>. No normalisation is done.</li>
             <li>It never changes. <code>+</code> and the members that seem to edit it return a new String.
                 Its <code>length</code> cannot be assigned.</li>
-            <li><code>length</code> counts UTF-16 code units: <code>"é".length</code> is 1, an emoji's is 2.</li>
+            <li><code>length</code> counts UTF-16 code units: <code>"é".length</code> is 1, most emoji count 2, and one made of several counts more.</li>
             <li><code>text[i]</code> gives the code unit at <code>i</code> as a String, and
                 stops with <Diag code="FLET2501"/> past the end. <code>frog build --bytecode</code> refuses it
                 (<Diag code="FLET2503"/>); <code>text.substring(i, 1)</code> works everywhere.</li>

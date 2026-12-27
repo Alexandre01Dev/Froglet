@@ -1,0 +1,84 @@
+// from: 992ebacc
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/memory/model"]}>
+        <p>
+            Un type est soit un type de valeur, soit un type de référence. Les valeurs du premier sont copiées, ou ne
+            changent jamais. Les valeurs du second sont partagées : les affecter, les passer, les ranger ou les capturer
+            donne un second nom à la même chose. La sorte découle du type, et aucune syntaxe ne la choisit.
+        </p>
+
+        <h2>Quel type est de quelle sorte</h2>
+        <table>
+            <thead><tr><th>Type</th><th>Sorte</th><th>Ce que <code>==</code> compare</th></tr></thead>
+            <tbody>
+                <tr><td><code>Bool</code>, les nombres, <code>Duration</code>, <code>Angle</code>, <code>Length</code>, <code>null</code></td><td>valeur</td><td>la valeur</td></tr>
+                <tr><td><code>String</code></td><td>valeur : une String ne change jamais, et ses méthodes rendent de nouvelles String</td><td>le texte</td></tr>
+                <tr><td>un <code>struct</code></td><td>valeur, copiée (voir plus bas)</td><td>les champs, ou son <code>equals</code></td></tr>
+                <tr><td>un <code>record</code>, un <code>enum</code>, <code>Optional</code>, <code>Result</code>, <code>PersistentList</code>, <code>PersistentMap</code></td><td>valeur : ne change pas, partagée sans copie</td><td>les champs, la variante et ce qu’elle porte, les éléments</td></tr>
+                <tr><td>un newtype</td><td>comme le type sur lequel il repose</td><td>comme le type sur lequel il repose</td></tr>
+                <tr><td>une <code>class</code></td><td>référence</td><td>l’identité, ou son <code>equals</code></td></tr>
+                <tr><td><code>List</code>, <code>Map</code>, <code>Set</code>, <code>Deque</code>, <code>PriorityQueue</code>, <code>SortedSet</code>, <code>SortedMap</code>, <code>SlotMap</code></td><td>référence</td><td>l’identité</td></tr>
+                <tr><td>une fonction prise comme valeur, un <code>Future</code>, un objet natif</td><td>référence</td><td>l’identité</td></tr>
+            </tbody>
+        </table>
+        <Example id="reference/memory/value-semantics/kinds"/>
+
+        <h2>Où un struct est copié</h2>
+        <p>
+            La valeur d’un struct est copiée partout où elle reçoit une nouvelle place : la déclaration ou l’affectation
+            d’une variable (du type du struct ou de type <code>Any</code>), un argument qui n’est pas <code>ref</code>, une
+            valeur rendue, le champ d’un objet, un élément rangé dans une collection, la variable d’une
+            boucle <code>for</code>. Un changement fait sur une copie ne se voit jamais sur une autre.
+        </p>
+        <ul>
+            <li>Un élément lu et changé sur place, comme <code>row[0].x = 7</code>, change l’élément dans la collection.</li>
+            <li>Un paramètre ou un alias <code>ref</code> atteint l’original (<Xref page="reference/memory/safety">Sûreté des références</Xref>).</li>
+            <li>Une méthode change le struct sur lequel on l’appelle.</li>
+        </ul>
+        <Example id="reference/memory/value-semantics/struct-copies"/>
+        <Warning>
+            Un struct converti en un type d’interface n’est pas copié. Un paramètre ou une variable d’un type d’interface
+            tient le struct lui-même, et une méthode appelée à travers lui change l’original. La spécification dit
+            qu’un argument sans <code>ref</code> est une copie. Ne comptez sur aucun des deux : quand la différence compte,
+            copiez d’abord le struct dans une variable locale.
+        </Warning>
+        <Example id="reference/memory/value-semantics/struct-interface"/>
+
+        <h2>Les valeurs qui ne changent pas</h2>
+        <p>
+            Les records, les enums et les collections persistantes ne changent jamais après leur construction. Les
+            partager revient donc à les copier, et ils sont passés sans copie. On ne peut ni affecter un champ de record
+            ni le passer par <code>ref</code> (<Diag code="FLET1274"/>). Le mot <code>with</code> fait un record mis à jour
+            (<Xref page="reference/expressions/with">Expressions with</Xref>).
+        </p>
+        <p>
+            Cette protection s’arrête au premier niveau. Un champ de record qui contient une List, une Map ou un objet
+            contient une référence, et un changement fait à cette collection ou à cet objet se voit dans tous les records
+            qui la contiennent. Un struct rangé dans un record garde ses copies.
+        </p>
+        <Example id="reference/memory/value-semantics/records-shallow"/>
+        <Example id="reference/memory/value-semantics/record-field"/>
+
+        <h2>Les fermetures</h2>
+        <p>
+            Une lambda ou une fonction locale capture les variables extérieures elles-mêmes, et non leurs valeurs. Elle
+            voit les écritures faites ensuite, ses propres écritures se voient au-dehors, et deux fermetures sur une même
+            variable la partagent, même après le retour de la fonction qui l’a déclarée. Chaque tour d’une
+            boucle <code>for</code> a sa propre variable, et une déclaration locale que l’on atteint de nouveau aussi
+            (<Xref page="reference/expressions/lambdas">Lambdas et fermetures</Xref>).
+        </p>
+        <Example id="reference/memory/value-semantics/captures"/>
+
+        <h2>Le partage entre fils d’exécution</h2>
+        <p>
+            Les workers ne partagent rien que l’on puisse changer. Une valeur qui passe à un autre worker est copiée
+            quand elle ne peut pas changer. Elle est déplacée avec <code>move</code> quand c’est une collection modifiable
+            que l’expéditeur abandonne. Dans les autres cas, elle est refusée
+            (<Xref page="reference/concurrency/workers">Workers</Xref>).
+        </p>
+    </Page>;
+}

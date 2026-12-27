@@ -1,0 +1,168 @@
+// from: d4e5c19a
+// covers: lang.when-platform-annotations language.module-abstract-fun language.platform-annotation
+// covers: language.when-platform language.names-of-platforms-unknown
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/functions", "reference/names/modules"]}>
+        <p>
+            Un même projet peut viser plusieurs plateformes. Le code qui change d’une plateforme à l’autre est choisi à
+            la compilation, de trois façons : un fichier par plateforme remplace un module entier, une
+            variante <code>@platform</code> remplace une déclaration, et <code>when platform</code> choisit une branche à l’intérieur d’un
+            corps. Une <code>abstract fun</code> énonce le contrat que les variantes remplissent : ce sont
+            les <code>expect</code> et <code>actual</code> de Kotlin. Il n’en reste rien pendant l’exécution. Pour organiser un projet
+            ainsi, lisez <Xref page="platforms/expect-actual">@platform : une version par plateforme</Xref> et <Xref page="platforms/when-platform">when platform</Xref>.
+        </p>
+        <Code text={"platformAnnotation = \"@\" 'platform' \"(\" platformName { \",\" platformName } \")\" ;\nmoduleAbstractFun  = \"abstract\" \"fun\" IDENT [ typeParameters ] \"(\" [ parameters ] \")\" [ \":\" typeRef ] ;\nwhenPlatform       = 'when' 'platform' \"{\" whenArm { FIELDSEP whenArm } \"}\" ;\nwhenArm            = ( platformName { \",\" platformName } | \"_\" ) \"=>\" ( block | expression ) ;\nplatformName       = 'windows' | 'macos' | 'linux' | 'android' | 'ios' | 'web'\n                   | 'desktop' | 'mobile' | 'apple' | 'unix' | 'native' ;"}/>
+
+        <h2>Les noms de plateformes</h2>
+        <table>
+            <thead><tr><th>Nom</th><th>Désigne</th></tr></thead>
+            <tbody>
+                <tr><td><code>windows</code>, <code>macos</code>, <code>linux</code>, <code>android</code>, <code>ios</code>, <code>web</code></td><td>elle-même</td></tr>
+                <tr><td><code>desktop</code></td><td>windows, macos, linux</td></tr>
+                <tr><td><code>mobile</code></td><td>android, ios, tablettes comprises</td></tr>
+                <tr><td><code>apple</code></td><td>macos, ios</td></tr>
+                <tr><td><code>unix</code></td><td>linux, macos, android, ios</td></tr>
+                <tr><td><code>native</code></td><td>toutes les plateformes sauf web</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Ces noms ne sont pas des mots-clés : ils sont lus comme des noms de plateformes à ces seuls endroits.</li>
+            <li>Un nom est plus précis qu’un autre quand il désigne une partie stricte de ce que l’autre désigne : <code>ios</code> l’est plus que <code>apple</code>, <code>apple</code> que <code>unix</code>, <code>unix</code> que <code>native</code>.
+                Deux noms dont aucun ne contient l’autre, comme <code>apple</code> et <code>mobile</code>, ne se comparent pas.</li>
+            <li>Le mot <code>tablet</code> est une forme d’appareil, lue pendant l’exécution avec <code>platform.form()</code>, et non une
+                plateforme (<Diag code="FLET4101"/>).</li>
+        </ul>
+
+        <h2>Les plateformes visées</h2>
+        <ul>
+            <li>La ligne <code>platforms</code> de <code>project.pad</code> liste des noms de n’importe quel niveau, comme <code>platforms desktop mobile web</code>. Les plateformes visées sont celles
+                que ces noms désignent. Un nom qu’un autre nom de la ligne couvre déjà reçoit
+                l’avertissement <Diag code="FLET4111"/>. Un nom inconnu ou une seconde ligne rendent le manifeste invalide.</li>
+            <li>Sans cette ligne, la seule plateforme visée est celle pour laquelle le programme est compilé.</li>
+            <li>Chaque compilation est faite pour une plateforme : celle de la machine pour <code>frog run</code>, ou celle que la
+                construction nomme (<code>frog build --target web</code>). Compiler pour une plateforme que la ligne ne liste pas
+                est refusé (<Diag code="FLET4103"/>).</li>
+            <li><strong>Un programme est valide quand il est valide pour chaque plateforme visée.</strong> Chaque
+                compilation vérifie le programme de toutes les plateformes visées, et produit le code de la sienne. Une
+                implémentation qui manque pour Linux se découvre donc sur une machine Windows. Un message qui ne vaut que
+                pour certaines plateformes se termine par leur nom, comme <code>(on linux)</code>.</li>
+            <li>Le code d’une plateforme que le projet ne vise pas n’est ni vérifié ni compilé, et il est signalé une fois
+                par l’avertissement <Diag code="FLET4110"/>. La commande <code>frog check --warnings</code> affiche les avertissements.</li>
+        </ul>
+
+        <h2>when platform</h2>
+        <ul>
+            <li>Le mot <code>when</code> ne commence cette construction que s’il est suivi de <code>platform {"{"}</code>, au début d’une
+                instruction ou d’une expression. Les branches se séparent comme dans un <code>match</code>.</li>
+            <li>Chaque plateforme visée est couverte par une seule branche, ou par <code>_</code>. Une plateforme oubliée est
+                refusée (<Diag code="FLET4140"/>), une plateforme couverte deux fois aussi (<Diag code="FLET4141"/>). Comme les
+                branches ne se recouvrent jamais, leur ordre ne compte pas. Un <code>_</code> qui ne couvre rien reçoit
+                l’avertissement <Diag code="FLET4142"/>. Une branche qui ne couvre aucune plateforme visée
+                reçoit <Diag code="FLET4110"/>.</li>
+            <li>Dans une instruction, une branche est un bloc ou une expression. Dans une valeur, c’est une expression, et
+                les branches ont le même type (<Diag code="FLET1299"/>).</li>
+            <li>Le compilateur remplace la construction par la branche de la plateforme pour laquelle il compile. Elle ne
+                coûte rien pendant l’exécution, et ce n’est pas un test de <code>platform.name()</code>, qui répond pendant
+                l’exécution.</li>
+        </ul>
+        <Example id="reference/platforms/when-value"/>
+        <Example id="reference/platforms/when-missing"/>
+        <Example id="reference/platforms/when-twice"/>
+        <Example id="reference/platforms/when-type"/>
+
+        <h2>Les déclarations @platform</h2>
+        <ul>
+            <li>L’annotation <code>@platform(names)</code> se place devant une déclaration au niveau du module : une fonction,
+                un <code>extern</code>, une <code>var</code> ou une <code>const</code>, une classe, un struct, un record, un enum, une interface ou un newtype.
+                Elle peut suivre d’autres annotations, sur une ligne à elle. Partout ailleurs, ou deux fois sur une même
+                déclaration, elle est refusée (<Diag code="FLET4126"/>). C’est une annotation du cœur du langage : aucun
+                paquet d’extension ne peut en déclarer une nommée <code>platform</code> (<Diag code="FLET1744"/>).</li>
+            <li>Dans un module, les déclarations de même nom et de même sorte forment un groupe. Celle qui n’a
+                pas <code>@platform</code> est la base, et les autres sont ses variantes. Dans un ensemble de surcharges, une variante
+                appartient à la base qui a les mêmes types de paramètres.</li>
+            <li>Pour chaque plateforme, le compilateur garde la variante la plus précise qui la couvre. À défaut, il garde
+                la base, si elle a un corps. À défaut, rien. Deux variantes aussi précises l’une que l’autre pour une
+                plateforme sont refusées (<Diag code="FLET4124"/>), et deux variantes qui ne se comparent pas aussi
+                (<Diag code="FLET4128"/>) : une variante qui nomme cette plateforme règle le cas.</li>
+            <li>Une variante a exactement la signature de sa base : noms et types des paramètres, <code>ref</code>, valeurs par
+                défaut (comparées symbole par symbole), résultat, <code>async</code>, paramètres de type
+                et <code>export</code> (<Diag code="FLET4125"/>). Sans base, les variantes s’accordent entre elles. Les variantes
+                d’une variable ont le même type, et leur valeur initiale peut différer.</li>
+            <li>Un type peut être réservé à certaines plateformes, mais il n’a pas de variantes. Avec <code>@platform</code>, un
+                type n’existe pas ailleurs, et une seconde déclaration de ce type est un doublon. Un type qui change d’une
+                plateforme à l’autre se met dans un fichier par plateforme, ou derrière une interface qu’une fonction
+                abstraite rend.</li>
+            <li>Se servir d’une déclaration sur une plateforme où elle n’existe pas est refusé, à l’endroit de l’usage
+                (<Diag code="FLET4123"/>). L’importer n’est pas une erreur en soi.</li>
+        </ul>
+        <Example id="reference/platforms/default-base"/>
+        <Example id="reference/platforms/untargeted"/>
+        <Example id="reference/platforms/ambiguous"/>
+        <Example id="reference/platforms/signature"/>
+        <Example id="reference/platforms/unavailable"/>
+
+        <h2>abstract fun : le contrat</h2>
+        <p>
+            Au niveau du module, <code>abstract fun</code> déclare une fonction sans corps, la base que ses variantes
+            implémentent. Chaque plateforme visée demande une variante, sinon le groupe est
+            refusé (<Diag code="FLET4122"/>). Avec un corps, ou sur une variante, le mot <code>abstract</code> est
+            refusé (<Diag code="FLET4127"/>). Le code commun appelle la fonction abstraite et obtient la version de chaque
+            plateforme.
+        </p>
+        <Example id="reference/platforms/variants"/>
+        <Example id="reference/platforms/no-implementation"/>
+        <Example id="reference/platforms/misplaced"/>
+        <p>
+            Les externs prennent <code>@platform</code> comme les fonctions. Les symboles C d’une plateforme se déclarent ainsi à
+            côté du code qui les appelle :
+        </p>
+        <Code text={"export abstract fun processId(): Int\n\n@platform(windows)\nextern \"kernel32\" fun GetCurrentProcessId(): UInt32\n@platform(unix)\nextern \"c\" fun getpid(): Int32\n\n@platform(windows)\nexport fun processId(): Int { return Int(GetCurrentProcessId()) }\n@platform(native)\nexport fun processId(): Int { return Int(getpid()) }\n@platform(web)\nexport fun processId(): Int { return 0 }"}/>
+
+        <h2>Les cibles</h2>
+        <p>
+            La cible dit ce que frog fabrique : <code>native</code> (un programme ou une bibliothèque C), <code>web</code> (une page)
+            ou <code>jvm</code> (un jar Java). Les mêmes formes choisissent selon la cible.
+        </p>
+        <ul>
+            <li>L’annotation <code>@target(native, web, jvm)</code> se place devant une déclaration, comme <code>@platform</code>, et les
+                deux peuvent porter sur la même déclaration.</li>
+            <li>La forme <code>when target {"{ … }"}</code> choisit une branche, comme <code>when platform</code>. Chaque cible visée est
+                couverte une seule fois, ou par <code>_</code>.</li>
+            <li>Un fichier peut commencer par une ligne <code>target</code>, une ligne <code>platform</code>, ou les deux, comme <code>target jvm</code> :
+                toutes les déclarations du fichier leur appartiennent alors. Une déclaration peut restreindre ce que dit
+                son fichier, jamais l’élargir (<Diag code="FLET4129"/>).</li>
+            <li>La cible <code>jvm</code> est vérifiée quand la ligne <code>targets</code> de <code>project.pad</code> la liste, et quand vous construisez
+                pour elle.</li>
+        </ul>
+        <Example id="reference/platforms/target"/>
+
+        <h2>Les fichiers par plateforme</h2>
+        <ul>
+            <li>À côté de <code>dir/name.flet</code>, un fichier <code>dir/name.n.flet</code>, où <code>n</code> est un nom de plateforme, remplace le
+                module entier sur les plateformes que ce nom couvre. Le fichier le plus précis
+                gagne : <code>name.ios.flet</code>, sinon <code>name.apple.flet</code> ou <code>name.mobile.flet</code>, sinon <code>name.unix.flet</code>,
+                sinon <code>name.native.flet</code>, sinon <code>name.flet</code>. Deux fichiers qui ne se comparent pas sont
+                refusés (<Diag code="FLET4128"/>).</li>
+            <li>Quand <code>name.flet</code> existe, il est le contrat du module : chacun des autres fichiers exporte les mêmes noms,
+                avec les mêmes sortes et les mêmes signatures (<Diag code="FLET4120"/>), et peut en exporter d’autres.</li>
+            <li>Un module que le programme importe et qui n’a pas de fichier pour une plateforme visée est
+                refusé (<Diag code="FLET4121"/>).</li>
+            <li>Ce choix vaut pour les modules qu’un <code>import</code> ou un <code>include</code> nomme. Le fichier par lequel le programme
+                commence est pris tel quel : à côté de <code>main.flet</code>, le fichier <code>main.macos.flet</code> n’est pas lu.</li>
+        </ul>
+        <Example id="reference/platforms/files"/>
+        <Example id="reference/platforms/file-contract"/>
+        <Example id="reference/platforms/file-missing"/>
+
+        <h2>L’ordre</h2>
+        <p>
+            Le choix se fait après l’analyse du texte et après la transformation des extensions, avant que les noms
+            soient résolus : d’abord les modules vers les fichiers, puis chaque groupe vers une déclaration, puis
+            chaque <code>when platform</code> vers une branche. Il reste un programme ordinaire, sans code de plateforme. Les
+            messages sont listés dans <Xref page="reference/diagnostics/platforms">FLET40xx-42xx</Xref>.
+        </p>
+    </Page>;
+}

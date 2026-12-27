@@ -1,0 +1,126 @@
+// from: 6c8500d7
+// covers: types.conversions.dynamic
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/types/overview", "reference/types/numbers"]}>
+        <p>
+            Une conversion fabrique une valeur d’un type à partir d’une valeur d’un autre. Froglet en a trois sortes.
+            Les conversions implicites, que le compilateur applique là où un type est attendu. Les appels
+            comme <code>Int(x)</code>, qui calculent une nouvelle valeur. Et les conversions <code>as</code> et <code>as?</code>, qui ne changent
+            jamais une valeur, mais lui donnent après un test un type plus précis pour le compilateur
+            (<Xref page="reference/expressions/casts">Conversions et is</Xref>). Cette page les liste toutes, et dit quand
+            chacune échoue.
+        </p>
+
+        <h2>Les conversions implicites</h2>
+        <p>
+            Une valeur de type <code>S</code> est acceptée là où un <code>T</code> est attendu, dans une déclaration, une affectation, un
+            argument, un retour ou un champ, dans ces seuls cas :
+        </p>
+        <table>
+            <thead><tr><th>De <code>S</code></th><th>Vers <code>T</code></th><th>Vérification</th></tr></thead>
+            <tbody>
+                <tr><td>un type entier</td><td>un autre type entier</td><td>les bornes, pendant l’exécution (<Diag code="FLET2005"/>)</td></tr>
+                <tr><td>un type entier</td><td>un type à virgule</td><td>n’échoue jamais ; certaines places gardent l’Int (<Xref page="reference/types/numbers">Types numériques</Xref>)</td></tr>
+                <tr><td>un type à virgule</td><td>un autre type à virgule</td><td>les bornes, pendant l’exécution (<Diag code="FLET2005"/>)</td></tr>
+                <tr><td>tout type de nombre</td><td><code>Number</code></td><td>n’échoue jamais</td></tr>
+                <tr><td><code>T</code></td><td><code>T?</code>, <code>{"Optional<T>"}</code></td><td>n’échoue jamais</td></tr>
+                <tr><td><code>T?</code></td><td><code>{"Optional<T>"}</code>, et l’inverse</td><td>n’échoue jamais : une seule représentation</td></tr>
+                <tr><td><code>Null</code></td><td>tout type qui accepte null, <code>Void</code></td><td>n’échoue jamais</td></tr>
+                <tr><td>toute valeur non null</td><td><code>Any</code> ; toute valeur vers <code>Any?</code></td><td>n’échoue jamais</td></tr>
+                <tr><td><code>Any</code></td><td>tout type</td><td>quand la valeur est mise dans une variable ou un champ typé, passée à un paramètre typé ou rendue (<Diag code="FLET2005"/>, <Diag code="FLET2006"/>, <Diag code="FLET2403"/> ; <Xref page="reference/types/overview">Le système de types</Xref>)</td></tr>
+                <tr><td>une classe</td><td>ses classes de base et les interfaces qu’elle implémente</td><td>n’échoue jamais</td></tr>
+                <tr><td>un struct</td><td>les interfaces qu’il implémente</td><td>n’échoue jamais</td></tr>
+                <tr><td><code>{"List<T>"}</code>, <code>{"Map<K, V>"}</code></td><td><code>{"ReadList<T>"}</code>, <code>{"ReadMap<K, V>"}</code> ; les formes brutes <code>List</code>, <code>Map</code></td><td>n’échoue jamais</td></tr>
+                <tr><td>un générique covariant : record, enum, <code>Result</code>, collection persistante</td><td>le même avec des arguments de type plus larges</td><td>n’échoue jamais</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Rien d’autre ne se convertit sans un appel : ni un nombre à virgule en entier, ni <code>Number</code> en un nombre
+            précis, ni un <code>Duration</code> ou un <code>Angle</code> en nombre, ni un newtype en son type de base, ni un nombre en
+            String. Chacun de ces cas est <Diag code="FLET1215"/> dans une déclaration ou une affectation,
+            et <Diag code="FLET1216"/> en argument. La variance de chaque type générique est
+            dans <Xref page="reference/types/generics">Génériques</Xref>.
+        </p>
+        <Example id="reference/types/conversions/implicit"/>
+
+        <h2>Int et Float</h2>
+        <Code text={"Int(value: Number): Int\nFloat(value: Number): Float"}/>
+        <ul>
+            <li>La fonction <code>Int(x)</code> rend sans changement un entier de toute largeur, en tant qu’<code>Int</code>, et tronque un
+                nombre à virgule vers zéro : <code>Int(2.7)</code> vaut 2, <code>Int(-2.7)</code> vaut -2. Un NaN, un infini ou un nombre
+                à virgule dont la partie entière sort des bornes d’Int donne <Diag code="FLET2009"/>. La valeur ne
+                reboucle jamais et n’est jamais ramenée à la borne. Le plus grand Float qui se convertit
+                est 9223372036854774784.0.</li>
+            <li>La fonction <code>Float(x)</code> donne le Float le plus proche : exact jusqu’à 2<sup>53</sup>, arrondi au pair
+                au-delà. Elle n’échoue jamais. Un Float revient tel quel, NaN, les infinis et -0 compris.</li>
+            <li>Les deux prennent tout type de nombre, <code>Number</code> ou <code>Any</code>. Une String, un Bool, un Duration, un Angle
+                ou un nombre qui peut être null donne <Diag code="FLET1216"/>. Une valeur qui n’est pas un nombre pendant
+                l’exécution donne <Diag code="FLET3002"/>. Aucune des deux n’est faite pour lire du texte : un programme
+                natif accepte un texte de chiffres gardé dans un <code>Any</code>, et une page ne l’accepte pas.</li>
+        </ul>
+        <Example id="reference/types/conversions/int-float"/>
+        <Example id="reference/types/conversions/int-out-of-range"/>
+        <Example id="reference/types/conversions/no-parse"/>
+        <Example id="reference/types/conversions/dynamic-not-number"/>
+        <p>
+            Pour lire un nombre dans un texte, décodez-le comme du JSON : <code>{"json.decode<Int>(text)"}</code> donne le
+            nombre. L’appel s’arrête avec <Diag code="FLET3303"/> quand le texte n’est pas du JSON, et
+            avec <Diag code="FLET2010"/> quand c’est une autre valeur, comme <code>4.5</code> (<Xref page="std/json">std.json</Xref>). Un
+            programme peut aussi lire les chiffres lui-même :
+        </p>
+        <Example id="reference/types/conversions/parse-digits"/>
+        <p>
+            Arrondir n’est pas convertir : <code>x.toFixed(digits)</code> écrit un nombre avec un nombre fixe de décimales
+            (<Xref page="std/core">std.core</Xref>).
+        </p>
+
+        <h2>Vers une String</h2>
+        <Code text={"str(value: Any): String\nString(value: Any): String"}/>
+        <ul>
+            <li>Les fonctions <code>str(x)</code> et <code>String(x)</code> donnent le texte que <code>print</code> écrit : les nombres de la même
+                façon dans tous les pays, les records sous la forme <code>Point(1, 2)</code>, les collections avec leurs éléments,
+                un objet par son <code>toString()</code> (<Xref page="reference/types/text">String et Char</Xref> donne le tableau
+                entier).</li>
+            <li>Elles refusent un argument dont le type accepte null (<Diag code="FLET1216"/>). L’interpolation le prend et
+                écrit <code>null</code>.</li>
+            <li>L’opérateur <code>+</code> ne joint que deux String : une String et un nombre donnent <Diag code="FLET1224"/>. Employez
+                l’interpolation, ou appelez <code>str</code>.</li>
+        </ul>
+        <Example id="reference/types/conversions/to-string"/>
+        <Example id="reference/types/conversions/string-plus-number"/>
+        <Example id="reference/types/conversions/string-of-null"/>
+
+        <h2>Les unités</h2>
+        <ul>
+            <li>Un nombre devient un <code>Duration</code> ou un <code>Angle</code> par une multiplication avec une valeur qui a une
+                unité : <code>seconds * 1s</code>, <code>degrees * 1deg</code>.</li>
+            <li>Aucun appel ne rend le nombre : <code>Float(d)</code> donne <Diag code="FLET1216"/>,
+                et <code>d as Float</code> donne <Diag code="FLET1472"/> (dont le message propose <code>Float(x)</code>, qui ne compile
+                pas). À travers <code>Any</code>, où l’unité s’efface, <code>as Float</code> lit les secondes ou les radians.</li>
+            <li>Un <code>Length</code> montre son nombre et son unité avec <code>.value</code> et <code>.unit</code>.
+                Voyez <Xref page="reference/types/units">Unités et newtypes</Xref>.</li>
+        </ul>
+        <Example id="reference/types/conversions/units"/>
+        <Example id="reference/types/conversions/unit-cast"/>
+        <Example id="reference/types/conversions/unit-float-call"/>
+
+        <h2>Les autres conversions</h2>
+        <table>
+            <thead><tr><th>Conversion</th><th>Écriture</th><th>Échec</th></tr></thead>
+            <tbody>
+                <tr><td>vers un newtype, et l’inverse</td><td><code>UserId(n)</code>, <code>id.value</code></td><td>jamais (<Xref page="reference/items/type-aliases">Alias de types et newtypes</Xref>)</td></tr>
+                <tr><td>d’un type plus large vers un type plus précis</td><td><code>x as T</code>, <code>x as? T</code></td><td><Diag code="FLET2012"/> pour <code>as</code> (<Xref page="reference/expressions/casts">Conversions et is</Xref>)</td></tr>
+                <tr><td>d’une List ou d’une Map vers une persistante</td><td><code>{"PersistentList<T>(list)"}</code>, <code>{"PersistentMap<K, V>(map)"}</code></td><td>jamais (<Xref page="reference/types/persistent">Collections persistantes</Xref>)</td></tr>
+                <tr><td>de <code>T?</code> vers <code>T</code></td><td><code>x ?? fallback</code>, un test de null, <code>{"Optional<T>.value"}</code></td><td><Diag code="FLET2005"/> pour le <code>.value</code> d’une valeur absente (<Xref page="reference/types/nullable">Types qui acceptent null</Xref>)</td></tr>
+                <tr><td>d’une String vers des octets UTF-8, et l’inverse</td><td><code>toUtf8(text)</code>, <code>fromUtf8(bytes)</code></td><td>jamais (<Xref page="std/utf8">std.utf8</Xref>)</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Une conversion avec <code>as</code> entre deux types de nombres donne <Diag code="FLET1472"/> : <code>3.7 as Int</code> ne compile
+            pas, et <code>n as Float</code> sur une variable <code>Int</code> non plus. Écrivez <code>Int(x)</code> ou <code>Float(x)</code>.
+        </p>
+    </Page>;
+}

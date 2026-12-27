@@ -1,0 +1,191 @@
+// from: 4cdc0b5d
+// covers: manifest.file manifest.grammar manifest.limits manifest.project-block manifest.project-header
+// covers: manifest.project-pad manifest.project-pad~f toolchain-cli.project-discovery manifest.not-checked
+include std.dom;
+import site.{Page, Example, Code, Warning, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/frog/overview"]}>
+        <p>
+            Un dossier qui contient un fichier nommé <code>project.pad</code> est un projet Froglet. Ce fichier est le <Term id="manifest">manifeste</Term> du projet : son nom et sa version, les modules que voit chaque fichier, ses dépendances, ce qu’il peut atteindre. C’est un seul bloc, écrit avec les mots de Froglet. Il contient des données : lire un manifeste n’exécute jamais votre programme. Un seul réglage, <code>startup</code>, peut être choisi <a href="#computed">d’après un fichier du projet</a>. Cette page donne la syntaxe du fichier, toutes les clés qu’il peut contenir, ses limites et ses messages. La page <Xref page="tools/manifest/directives">Toutes les directives</Xref> décrit chaque réglage en détail.
+        </p>
+        <Example id="tools/manifest/project-pad/minimal"/>
+
+        <h2>Trouver le projet</h2>
+        <p>
+            Pour une commande qui reçoit un fichier (<code>frog run main.flet</code>), frog cherche le manifeste dans le dossier du fichier, puis dans chaque dossier au-dessus, et s’arrête au premier qu’il trouve. Le dossier courant ne compte pas. Un fichier sans manifeste au-dessus de lui se compile seul, avec la bibliothèque standard et sans dépendances. Sans fichier (<code>frog run</code>, <code>frog test</code>), la recherche part du dossier courant. <code>frog run</code> fonctionne donc depuis n’importe quel sous-dossier d’un projet et lance son fichier <code>startup</code> :
+        </p>
+        <Code text={"cd sub/deeper\nfrog run"}/>
+        <p>
+            Quand le manifeste dit <code>{"startup { file = \"main.flet\", function = main }"}</code>, le code de premier niveau du fichier s’exécute, puis <code>main</code>. Une commande qui a besoin d’un projet et n’en trouve pas le dit :
+        </p>
+        <Code text={"frog run\nerror: no file given and no project.pad found in '…'."}/>
+        <p>
+            Dans un projet, <code>run</code>, <code>check</code>, <code>test</code> et <code>build</code> installent d’abord les dépendances quand il n’y a pas de lock, ou quand il n’est plus à jour.
+        </p>
+
+        <h2>La bibliothèque standard est un include</h2>
+        <p>
+            Un fichier qu’aucun manifeste ne gouverne voit la bibliothèque standard. Un projet voit ce que listent ses lignes <code>include</code>, et rien d’autre : un manifeste sans <code>include std</code> laisse le projet sans <code>print</code>.
+        </p>
+        <Example id="tools/manifest/project-pad/no-include"/>
+        <p>
+            <code>frog new</code> et <code>frog init</code> écrivent <code>include std</code> dans tous les manifestes qu’ils créent.
+        </p>
+
+        <h2>Le bloc</h2>
+        <p>
+            Le fichier est un seul bloc <code>project</code>. Le mot <code>project</code> est suivi du nom du paquet, puis d’accolades autour des entrées. Une application qui n’est pas un paquet n’écrit pas de nom : <code>{"project {"}</code>. Les commentaires (<code>//</code> et <code>{"/* */"}</code>) et les lignes vides peuvent se placer n’importe où ; après l’accolade fermante, seuls des commentaires peuvent suivre.
+        </p>
+        <Code text={"// project.pad\nproject weather {                              // le nom du paquet\n    version     = \"1.2.0\"                      // une propriété : clé = valeur\n    froglet     = \"0.1\"\n    description = \"Weather forecasts for games\"\n    authors     = [\"A. Writer\"]                // une liste\n    keywords    = [\"weather\", \"game\"]\n\n    include std                                // une instruction : la clé, puis des mots\n    capabilities net\n\n    dependencies {                             // un bloc de propriétés\n        json = \"^1.2.0\"\n    }\n    native sqlite3 {                           // un bloc avec un mot avant l’accolade\n        linux-x64 = \"native/linux-x64/libsqlite3.so\"\n    }\n}"}/>
+        <p>
+            Une entrée a l’une de ces trois formes :
+        </p>
+        <table>
+            <thead><tr><th>Forme</th><th>Écriture</th><th>Exemple</th></tr></thead>
+            <tbody>
+                <tr><td>propriété</td><td><code>key = value</code></td><td><code>version = "1.2.0"</code></td></tr>
+                <tr><td>instruction</td><td><code>key word, word…</code>, ou une clé seule</td><td><code>include std, http</code></td></tr>
+                <tr><td>bloc</td><td><code>{"key [word] { entries }"}</code></td><td><code>{"dependencies { json = \"^1.2.0\" }"}</code></td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Les entrées sont séparées par un retour à la ligne, un <code>;</code> ou une <code>,</code> : <code>{"upstream { url = \"https://example.org/x\", version = \"1.0.0\" }"}</code> tient donc sur une ligne.</li>
+            <li>Les mots d’une instruction vont jusqu’à la fin de la ligne, à un <code>;</code> ou à une <code>{"}"}</code>. Une virgule entre deux mots est permise et se lit comme une liste : <code>include std, http</code>.</li>
+            <li>Une valeur est une chaîne, un nombre, <code>true</code>, <code>false</code>, un nom, ou une liste entre crochets, qui peut tenir sur plusieurs lignes et finir par une virgule.</li>
+            <li>Un nom est fait de mots reliés par <code>-</code> ou <code>.</code>, sans espaces : <code>osx-arm64</code>, <code>core.ecs</code>, <code>local-network</code>. <code>osx - arm64</code> n’est pas un nom.</li>
+            <li>Les noms s’écrivent nus, le texte entre guillemets : les énumérations et les identifiants sont des noms (<code>edition = strict</code>, <code>capabilities net</code>) ; le texte libre, les versions, les plages, les chemins et les URL sont des chaînes (<code>"0.1.0"</code>, <code>"^1.2.0"</code>, <code>"native/libx.so"</code>).</li>
+            <li>Les chaînes sont celles de Froglet, avec les mêmes échappements (<code>{"\\\" \\\\ \\n \\$"}</code>), mais sans interpolation.</li>
+        </ul>
+        <p>
+            La grammaire, en EBNF :
+        </p>
+        <Code text={"manifest   = { trivia }, project, { trivia } ;\nproject    = \"project\", [ name ], \"{\", entries, \"}\" ;\nentries    = { separator }, [ entry, { separator, { separator }, entry } ], { separator } ;\nseparator  = NEWLINE | \";\" | \",\" ;\nentry      = key, ( \"=\", value                         (* property  *)\n                  | { argument }, \"{\", entries, \"}\"     (* block     *)\n                  | argument, { [\",\"], argument }       (* statement *)\n                  | (* nothing *) ) ;                   (* statement without arguments *)\nvalue      = STRING | NUMBER | \"true\" | \"false\" | name | list ;\nlist       = \"[\", { NEWLINE }, [ value, { (\",\"|NEWLINE), { NEWLINE }, value }, [\",\"] ], { NEWLINE }, \"]\" ;\nargument   = STRING | NUMBER | name ;\nkey        = name | STRING ;\nname       = WORD, { (\"-\" | \".\"), WORD } ;"}/>
+        <p>
+            <code>STRING</code> et <code>NUMBER</code> sont les chaînes (sans interpolation) et les nombres de Froglet ; un <code>WORD</code> est un identifiant, un mot-clé, ou un nombre à l’intérieur d’un nom.
+        </p>
+
+        <h3>Des données seulement</h3>
+        <p>
+            Un manifeste est lu par le registre, par <code>frog install</code> et par l’éditeur, souvent pour un paquet que personne n’a encore regardé. Un réglage ne contient donc ni opérateur, ni appel, ni référence, ni interpolation, et tout ce qui n’est pas une donnée est une erreur de syntaxe (<Diag code="FLET1522"/>), jamais un point d’extension :
+        </p>
+        <Example id="tools/manifest/project-pad/data-only"/>
+
+        <h3 id="computed">Un démarrage choisi d’après un fichier</h3>
+        <p>
+            <code>startup</code> est la seule exception. Un projet peut désigner un fichier de données, en retenir une valeur, et choisir le fichier à lancer :
+        </p>
+        <Code text={"project choices {\n    include std\n    include \".env\" using interop.env as env\n    include \"build.json\" using interop.json as build\n    const mode = env.MODE ?? \"dev\"\n    startup = if (mode == \"prod\") build.release else build.dev\n}"}/>
+        <p>
+            Avec <code>MODE=prod</code> dans <code>.env</code> et <code>{"{\"dev\": \"dev.flet\", \"release\": \"release.flet\"}"}</code> dans le fichier <code>build.json</code>, cela lance <code>release.flet</code>. frog n’ouvre ces fichiers que si vous nommez vous-même le dossier du projet, dans <code>FROG_PAD_ROOT</code> :
+        </p>
+        <Code text={"FROG_PAD_ROOT=\"\$PWD\" frog run"}/>
+        <p>
+            Sans cela, la commande s’arrête avec <Diag code="FLET1522"/>. Les fichiers sont lus comme <code>interop.env</code>, <code>ini</code>, <code>json</code>, <code>toml</code> ou <code>yaml</code>. Une expression dispose de <code>const</code>, <code>==</code>, <code>!=</code>, <code>??</code>, de <code>if</code> avec son <code>else</code>, et d’appels aux fonctions d’un fichier <code>.flet</code> que le manifeste inclut, chacune réduite à un seul <code>return</code> sur des chaînes. Le résultat est un chemin <code>.flet</code> relatif, à l’intérieur du projet, et il ne peut pas venir directement de l’environnement. L’éditeur ne vérifie que la syntaxe.
+        </p>
+        <p>
+            Une clé connue écrite sous une mauvaise forme donne <Diag code="FLET1524"/>. Une version est un texte, jamais un nombre, parce que <code>1.10</code> et <code>1.1</code> sont le même nombre :
+        </p>
+        <Example id="tools/manifest/project-pad/strings"/>
+        <p>
+            Une clé que personne ne connaît donne <Diag code="FLET1501"/> :
+        </p>
+        <Example id="tools/manifest/project-pad/unknown-key"/>
+
+        <h2>Le nom du paquet</h2>
+        <p>
+            Le nom après <code>project</code> est le nom du paquet et la racine de ses imports : dans un paquet nommé <code>weather</code>, le fichier <code>weather/today.flet</code> s’importe par <code>import weather.today.{"{…}"}</code>. Il est fait de lettres minuscules, de chiffres et de <code>_</code>, commence par une lettre, compte au plus 64 caractères et n’est pas un mot-clé de Froglet ; il n’a pas de trait d’union, puisqu’un chemin d’import ne peut pas en contenir. Un mauvais nom donne <Diag code="FLET1513"/>. Il faut un nom et une <code>version</code> pour publier un projet ; une application peut avoir des dépendances sans l’un ni l’autre. La page <Xref page="tools/packages/names">Noms de paquets</Xref> donne les règles des registres.
+        </p>
+
+        <h2>Toutes les clés</h2>
+        <p>
+            P désigne une propriété, S une instruction, B un bloc. Une clé à valeur unique ne peut apparaître qu’une fois (<Diag code="FLET1517"/>) ; les instructions marquées répétables peuvent apparaître plusieurs fois.
+        </p>
+        <table>
+            <thead><tr><th>Clé</th><th>Forme et type</th><th>En son absence</th><th>Effet</th></tr></thead>
+            <tbody>
+                <tr><td><code>project name</code></td><td>en-tête ; un nom</td><td>une application : <code>{"project {"}</code></td><td>le nom du paquet et la racine des imports ; <Diag code="FLET1513"/></td></tr>
+                <tr><td><code>version</code></td><td>P ; une chaîne <Term id="semver">SemVer</Term></td><td>non publiable</td><td>la version du paquet ; <Diag code="FLET1514"/></td></tr>
+                <tr><td><code>froglet</code></td><td>P ; <code>"major.minor"</code></td><td>aucun minimum</td><td>la version du langage dont le paquet a besoin ; <Diag code="FLET1515"/></td></tr>
+                <tr><td><code>description</code>, <code>license</code>, <code>repository</code>, <code>homepage</code></td><td>P ; des chaînes</td><td>rien</td><td>affichés par les registres ; un registre exige <code>license</code></td></tr>
+                <tr><td><code>authors</code>, <code>keywords</code></td><td>P ; des listes de chaînes</td><td>rien</td><td>les mots-clés alimentent la recherche d’un registre</td></tr>
+                <tr><td><code>registry</code></td><td>P ; une URL ou un dossier</td><td>le registre de l’utilisateur</td><td>le registre qu’utilise ce projet ; <Diag code="FLET1518"/></td></tr>
+                <tr><td><code>edition</code></td><td>P ; une année, <code>gradual</code> ou <code>strict</code></td><td><code>[2026, gradual]</code></td><td>l’édition du langage ; <Diag code="FLET1509"/>, <Diag code="FLET1510"/></td></tr>
+                <tr><td><code>include</code></td><td>S, répétable ; des noms de modules</td><td>rien (pas de <code>std</code>)</td><td>les modules inclus dans chaque fichier ; <Diag code="FLET1502"/>, <Diag code="FLET1504"/></td></tr>
+                <tr><td><code>startup</code></td><td>P (un fichier) ou B (<code>file</code> et <code>function</code>)</td><td><code>main.flet</code></td><td>ce que lance <code>frog run</code> ; <Diag code="FLET1505"/>, <Diag code="FLET1506"/></td></tr>
+                <tr><td><code>dependencies</code></td><td>B ; pour chaque nom, une plage, une source Git ou un dossier</td><td>aucune dépendance</td><td>les paquets qu’utilise le projet ; <Diag code="FLET1516"/></td></tr>
+                <tr><td><code>capabilities</code></td><td>S ; <code>net</code>, <code>fs</code>, <code>process</code>, <code>env</code>, <code>ffi</code>…</td><td>aucune, pour un paquet</td><td>ce que le code peut atteindre ; <Diag code="FLET1519"/></td></tr>
+                <tr><td><code>forbid</code></td><td>S, répétable ; des permissions, <code>module m</code>, <code>package p</code></td><td>rien d’interdit</td><td>ce que personne dans le projet ne peut utiliser ; <Diag code="FLET1526"/></td></tr>
+                <tr><td><code>native</code></td><td>S (noms de bibliothèques) ou B (fichiers ou sources d’une bibliothèque)</td><td>aucune bibliothèque <code>extern</code></td><td>les bibliothèques natives ; <Diag code="FLET1512"/></td></tr>
+                <tr><td><code>upstream</code></td><td>B, répétable ; <code>url</code>, <code>version</code></td><td>rien</td><td>d’où vient le code repris d’ailleurs</td></tr>
+                <tr><td><code>features</code></td><td>B ; nom = liste de droits</td><td>rien</td><td>autorise des fonctionnalités du langage ; <Diag code="FLET1601"/></td></tr>
+                <tr><td><code>extensions</code></td><td>P ; liste de chemins</td><td>rien</td><td>des paquets JSON d’extension du langage ; <Diag code="FLET1706"/></td></tr>
+                <tr><td><code>blackbox</code></td><td>B ; <code>enabled</code>, <code>hitch</code></td><td>active, au seuil du moteur</td><td>la boîte noire du moteur</td></tr>
+                <tr><td><code>platforms</code></td><td>S ; noms et familles de plateformes</td><td>toutes les plateformes</td><td>où tourne le programme</td></tr>
+                <tr><td><code>capability</code></td><td>S, répétable ; un nom, puis un dossier, une variable ou une raison</td><td>rien</td><td>ce que le programme demande quand il tourne : des fichiers, d’autres programmes, la caméra… ; <Diag code="FLET4202"/></td></tr>
+                <tr><td><code>app</code>, <code>windows</code>, <code>macos</code>, <code>linux</code>, <code>android</code>, <code>ios</code></td><td>B ; des réglages</td><td>les valeurs par défaut de chaque plateforme</td><td>l’identité de l’application et les réglages des plateformes</td></tr>
+                <tr><td><code>sources</code>, <code>site</code>, <code>public</code></td><td>P ; un dossier</td><td>le dossier du projet ; aucun écran ; rien à copier</td><td>où sont les modules ; où sont les écrans ; les fichiers copiés à côté d’eux ; <Diag code="FLET1526"/></td></tr>
+                <tr><td><code>targets</code></td><td>S ; <code>vm</code>, <code>il</code>, <code>native</code>, <code>web</code>, <code>jvm</code></td><td>rien</td><td>ce pour quoi le projet est construit ; cela ne change aucune construction</td></tr>
+                <tr><td><code>api</code></td><td>B ; <code>modules</code></td><td>tous les modules</td><td>les modules qu’un autre paquet peut importer ; <Diag code="FLET1531"/></td></tr>
+                <tr><td><code>contracts</code>, <code>fix</code></td><td>B ; des réglages</td><td>les contrats sont vérifiés ; les réparations sont faites</td><td>quels contrats sont vérifiés ; ce que répare <code>frog check</code></td></tr>
+                <tr><td><code>syntax</code>, <code>syntax.deny</code></td><td>P ; des listes de noms</td><td>aucune syntaxe de bibliothèque ; rien de refusé</td><td>les formes du langage à ajouter, ou à refuser ; <Diag code="FLET1757"/>, <Diag code="FLET1759"/></td></tr>
+                <tr><td><code>dew</code></td><td>B ; <code>targets</code>, <code>engine</code>, <code>slang</code></td><td>toutes les cibles</td><td>ce pour quoi les shaders sont vérifiés ; <Diag code="FLET1756"/></td></tr>
+                <tr><td><code>using</code></td><td>S ; <code>interop.c</code> et d’autres</td><td>chaque fichier le dit</td><td>les langages dont tout fichier peut importer les fichiers ; <Diag code="FLET1870"/></td></tr>
+                <tr><td><code>registries</code></td><td>B ; nom = adresse</td><td>un seul registre</td><td>des registres nommés pour certaines dépendances ; <Diag code="FLET1518"/></td></tr>
+                <tr><td><code>tools</code>, <code>commands</code>, <code>sandbox</code>, <code>json-errors</code></td><td>B</td><td>rien</td><td>les outils en ligne de commande : ceux qu’utilise le projet, et ceux que donne un paquet ; de <code>FLET1527</code> à <code>FLET1529</code></td></tr>
+                <tr><td><code>allocator</code>, <code>parallel</code>, <code>gc-warning</code>, <code>gc-preallocate</code>, <code>hybrid</code></td><td>P ; un mot</td><td><code>auto</code>, <code>on</code>, <code>on</code>, <code>auto</code>, <code>off</code></td><td>comment un programme natif est construit et exécuté</td></tr>
+                <tr><td><code>languages</code>, <code>datasets</code>, <code>rename</code>, <code>replace</code>, <code>profile</code></td><td>B ; <code>profile</code> est P</td><td>rien</td><td>les types de fichiers et les écritures propres au projet ; <Diag code="FLET1763"/></td></tr>
+            </tbody>
+        </table>
+        <p>
+            La page <Xref page="tools/manifest/directives">Toutes les directives</Xref> donne les formes, les contrôles et l’effet de chacune.
+        </p>
+
+        <h2>Limites</h2>
+        <p>
+            Un manifeste est une entrée non fiable : un registre lit celui de chaque archive qu’il reçoit. Au-delà d’une de ces limites, le fichier est refusé (<Diag code="FLET1525"/>), quoi qu’il dise par ailleurs :
+        </p>
+        <table>
+            <thead><tr><th>Quoi</th><th>Au plus</th></tr></thead>
+            <tbody>
+                <tr><td>le fichier</td><td>1 MiB de texte</td></tr>
+                <tr><td>blocs et listes imbriqués</td><td>8 niveaux</td></tr>
+                <tr><td>entrées</td><td>10 000</td></tr>
+                <tr><td>éléments d’une liste</td><td>4 096</td></tr>
+                <tr><td>une chaîne</td><td>64 KiB</td></tr>
+            </tbody>
+        </table>
+        <Code text={"project.pad:3 Blocks and lists nest at most 8 deep."}/>
+        <p>
+            Les erreurs du lexeur, une chaîne non terminée par exemple, sont signalées telles quelles (de <Diag code="FLET1001"/> à <Diag code="FLET1006"/>).
+        </p>
+
+        <h2>Les messages</h2>
+        <table>
+            <thead><tr><th>Code</th><th>Quand</th></tr></thead>
+            <tbody>
+                <tr><td><Diag code="FLET1501"/></td><td>une clé inconnue, ou un nom de module invalide après <code>include</code></td></tr>
+                <tr><td><Diag code="FLET1503"/></td><td>le manifeste ne peut pas être lu</td></tr>
+                <tr><td><Diag code="FLET1522"/></td><td>un bloc mal formé : un mot inattendu, une <code>{"}"}</code> ou un <code>=</code> qui manque, une interpolation, une valeur qui n’est pas une donnée, du texte après l’accolade fermante</td></tr>
+                <tr><td><Diag code="FLET1524"/></td><td>une clé connue sous une mauvaise forme (<code>dependencies = …</code>, <code>version = 1.2</code>), une clé inconnue dans un bloc imbriqué</td></tr>
+                <tr><td><Diag code="FLET1525"/></td><td>une limite dépassée</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Chaque réglage garde ses propres codes, listés avec lui dans le tableau ci-dessus et dans <Xref page="reference/diagnostics/project">les messages des projets</Xref>.
+        </p>
+
+        <h2>Ce qu’un manifeste peut faire</h2>
+        <p>
+            Aucune ligne d’un manifeste n’exécute votre code, ne télécharge un fichier ni n’atteint le réseau quand elle est lue. Il n’existe pas de lignes comme <code>postinstall</code>. La page sur les <Xref page="security/capabilities">permissions</Xref> dit ce que chaque ligne peut accorder, et ne pourra jamais accorder.
+        </p>
+        <Warning>
+            Un fichier <code>.pad</code> n’est jamais un module source : le compilateur et le serveur de langage ne le lisent pas comme du code Froglet, même s’il utilise les mots de Froglet.
+        </Warning>
+
+        <h2>Dans l’éditeur</h2>
+        <p>
+            Les éditeurs connaissent le fichier et le colorent (<Xref page="tools/editors/overview">éditeurs</Xref>). <code>frog check</code> signale ses fautes, chacune avec son code et sa place.
+        </p>
+    </Page>;
+}

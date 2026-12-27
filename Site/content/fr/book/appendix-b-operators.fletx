@@ -1,0 +1,50 @@
+// from: e699e452
+// covers:
+include std.dom;
+import site.{Page, Example, Note, Xref};
+
+export fun App(): Node {
+    return <Page needs={["book/appendix-a-keywords"]}>
+        <p>
+            Voici tous les opérateurs de Froglet, de celui qui lie le plus fort à celui qui lie le plus faiblement, tels que le compilateur les applique. Les opérateurs d’un même niveau se lisent de gauche à droite, sauf l’affectation, qui se lit de droite à gauche.
+        </p>
+
+        <h2>La priorité</h2>
+        <table>
+            <thead><tr><th>Niveau</th><th>Opérateurs</th><th>Sens</th></tr></thead>
+            <tbody>
+                <tr><td>1 (le plus fort)</td><td><code>a.b</code> <code>a?.b</code> <code>f(x)</code> <code>a[i]</code> <code>a[s:e:st]</code> <code>{"a with { … }"}</code> <code>a?</code></td><td>membre, membre sûr face à null, appel, indice, tranche, copie d’un record, propagation d’erreur</td></tr>
+                <tr><td>2</td><td><code>-a</code> <code>+a</code> <code>!a</code> <code>await a</code> <code>move a</code> <code>ref a</code></td><td>opérateurs placés devant</td></tr>
+                <tr><td>2</td><td><code>a as T</code> <code>a as? T</code></td><td>conversion de type, ou null quand elle échoue ; lie aussi fort qu’un opérateur placé devant</td></tr>
+                <tr><td>3</td><td><code>*</code> <code>/</code> <code>%</code></td><td>multiplication, division (un Int divisé par un Int reste un Int), reste</td></tr>
+                <tr><td>4</td><td><code>+</code> <code>-</code></td><td>addition (et assemblage de deux String), soustraction</td></tr>
+                <tr><td>5</td><td><code>{"<"}</code> <code>{"<="}</code> <code>{">"}</code> <code>{">="}</code> <code>a is T</code></td><td>comparaison, test de type (<code>is T name</code> lie aussi un nom)</td></tr>
+                <tr><td>6</td><td><code>==</code> <code>!=</code></td><td>égalité</td></tr>
+                <tr><td>7</td><td><code>&amp;&amp;</code></td><td>« et », qui n’évalue son côté droit qu’au besoin</td></tr>
+                <tr><td>8</td><td><code>||</code> <code>??</code></td><td>« ou » ; la valeur, ou un repli quand elle est null. Un seul niveau, lu de gauche à droite</td></tr>
+                <tr><td>9 (le plus faible)</td><td><code>=</code> <code>+=</code> <code>-=</code> <code>*=</code> <code>/=</code> <code>%=</code> <code>??=</code></td><td>affectation, lue de droite à gauche ; <code>??=</code> n’affecte qu’une variable à null</td></tr>
+            </tbody>
+        </table>
+        <Example id="book/appendix-b-operators/precedence"/>
+        <Note>
+            <code>??</code> est au même niveau que <code>||</code> : <code>a ?? b || c</code> vaut <code>(a ?? b) || c</code>. La spécification place <code>??</code> sous <code>||</code> ; cette page suit le compilateur. Les comparaisons ne s’enchaînent pas : <code>1 {"<"} 2 {"<"} 3</code> compare un <code>Bool</code> à un <code>Int</code> et est refusé (<code>FLET1224</code>).
+        </Note>
+
+        <h2>Ce qui n’est pas un opérateur</h2>
+        <ul>
+            <li><code>..</code> ne sert que dans l’en-tête d’un <code>for</code> : <code>for (i in 0..10 step 2)</code>, la fin étant exclue. <code>var r = 0..5</code> ne compile pas.</li>
+            <li><code>throw</code> est une expression : <code>{"value ?? throw Error(\"Missing\", \"no value\")"}</code> fonctionne donc.</li>
+            <li><code>=></code> sépare un cas de <code>match</code> de sa valeur, et <code>${"{"}…{"}"}</code> place une valeur dans une chaîne. Ni l’un ni l’autre n’est un opérateur.</li>
+            <li>Une valeur sous condition est une expression <code>if</code> : <code>if (n > 0) "some" else "none"</code>.</li>
+        </ul>
+
+        <h2>Ce que Froglet n’a pas</h2>
+        <p>
+            Pas d’opérateurs sur les bits (<code>&amp;</code>, <code>|</code>, <code>^</code> et <code>~</code> ne sont même pas des caractères du langage), pas de décalages, pas de <code>? :</code>, pas de <code>++</code> ni de <code>--</code>, pas de <code>**</code>, pas de <code>===</code>, et pas de surcharge d’opérateurs : un opérateur veut dire la même chose pour tous les types qu’il accepte.
+        </p>
+        <Example id="book/appendix-b-operators/no-bitwise"/>
+        <p>
+            La référence du langage décrit chaque opérateur, avec les types qu’il accepte et les erreurs qu’il provoque, dans <Xref page="reference/expressions/operators">les opérateurs</Xref> et <Xref page="reference/expressions/null-operators">les opérateurs liés à null</Xref>.
+        </p>
+    </Page>;
+}

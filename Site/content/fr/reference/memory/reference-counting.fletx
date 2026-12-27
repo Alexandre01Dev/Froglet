@@ -1,0 +1,84 @@
+// from: 8cfdb4ba
+// covers: perf-memory.record-enum-acyclicity
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/memory/model"]}>
+        <p>
+            Le comptage de références libère une valeur dès que sa dernière référence disparaît, sans pause et sans
+            parcourir la mémoire. À lui seul, il ne peut pas libérer un cycle, c’est-à-dire des valeurs qui se
+            tiennent les unes les autres. Froglet coupe donc le tas en deux. Une moitié ne peut jamais contenir de
+            cycle, et les compteurs suffisent à la récupérer. Seule l’autre moitié a besoin d’un ramasseur de cycles.
+            Un programme natif fonctionne ainsi. Une page confie sa mémoire au navigateur, qui récupère les cycles
+            lui aussi. Un programme se comporte donc de la même façon dans les deux cas.
+        </p>
+
+        <h2>La moitié sans cycle</h2>
+        <p>
+            <strong>Règle.</strong> Le graphe formé par les champs des records, les valeurs portées par les enums et le
+            contenu des collections persistantes n’a pas de cycle. Aucun programme Froglet ne peut en construire un.
+        </p>
+        <ul>
+            <li>Les opérations structurelles, qui sont l’égalité, le hachage, l’affichage et la libération d’une valeur
+                comptée, suivent les champs des records, les valeurs portées par les enums, les éléments d’une
+                liste <code>PersistentList</code> et les entrées d’une <code>PersistentMap</code>, et rien d’autre.</li>
+            <li>Tout autre enfant, c’est-à-dire une <code>List</code>, une <code>Map</code>, un <code>Set</code>, une <code>Deque</code>, une <code>PriorityQueue</code>, un objet
+                ou une fonction prise comme valeur, est comparé, haché et suivi par son identité. On n’y entre jamais.</li>
+            <li>Les records, les enums et les collections persistantes sont construits à partir de valeurs qui existent
+                déjà, et ne changent jamais. En les suivant, on ne peut donc pas revenir à son point de départ.</li>
+        </ul>
+        <p>
+            La règle tient parce que l’on n’entre pas dans les conteneurs, et non parce que les champs ne changent pas.
+            On peut atteindre un record depuis une liste rangée dans un de ses champs, et c’est permis. Ce n’est pas un
+            cycle structurel, car aucune opération structurelle ne traverse la liste.
+        </p>
+        <Example id="reference/memory/reference-counting/not-a-cycle"/>
+        <p>
+            Pour la même raison, le hachage d’un record dépend de l’identité des conteneurs qu’il tient, et non de leur
+            contenu. Un record qui sert de clé dans un dictionnaire se retrouve encore quand une liste qu’il tient
+            change. Et un record qui tient une autre liste, égale mais distincte, est une autre clé.
+        </p>
+        <Example id="reference/memory/reference-counting/hash-stable"/>
+        <p>
+            Il n’existe pas de référence faible, et aucun mot-clé n’en exprime une. La moitié sans cycle n’en a pas
+            besoin, et l’autre moitié a un ramasseur.
+        </p>
+
+        <h2>La moitié avec cycles</h2>
+        <p>
+            Les objets d’une classe (leurs champs <code>var</code>), les listes et les dictionnaires que l’on peut
+            changer, les autres collections de ce genre et les cases des variables capturées peuvent former des cycles :
+            deux salles qui se désignent l’une l’autre, une fermeture rangée dans ce qu’elle capture, une liste qui se
+            contient elle-même. Ces cycles sont permis, et ils sont récupérés.
+        </p>
+        <Example id="reference/memory/reference-counting/object-cycle"/>
+        <p>
+            Quand les types d’un programme permettent un cycle, <code>frog run</code> et <code>frog build</code> peuvent le dire sur la
+            sortie d’erreur, en une ligne qui commence par <code>warning: cycle collection may be needed</code>. Ce
+            n’est pas une faute. L’option <code>--gc-warning off</code>, ou <code>gc-warning = off</code> dans <code>project.pad</code>, cache cette ligne.
+        </p>
+        <p>
+            Dans un programme natif, le comptage libère une telle valeur dès que plus rien ne la désigne. Prenez une
+            valeur dont le type peut faire partie d’un cycle. Si son compteur baisse sans atteindre zéro, elle devient
+            candidate. Le ramasseur examine les candidates par suppression à l’essai (Bacon et Rajan), et libère celles
+            que seul le cycle tient. Il les examine :
+        </p>
+        <ul>
+            <li>quand assez de candidates attendent : 4 096 au début, puis davantage quand les derniers passages ont
+                libéré peu de chose. La variable d’environnement <code>FROGLET_GC_THRESHOLD</code> fixe ce nombre ;</li>
+            <li>quand le programme tient plus de 8 Mio, et le double de ce que le dernier passage a laissé, même si peu
+                de candidates attendent ;</li>
+            <li>dans une bibliothèque, après chaque appel qu’elle reçoit : toutes les candidates, ou pendant une durée
+                limitée (<code>FROGLET_GC_BUDGET_NS</code>), ou aucune avec <code>FROGLET_GC_IDLE_ONLY</code> ;</li>
+            <li>quand le programme le demande, avec <code>memory.collect()</code> ou <code>memory.collectFor(microseconds)</code> (<Xref page="std/memory">std.memory</Xref>) ;</li>
+            <li>quand la mémoire vient à manquer, avant que le gestionnaire prévu pour ce cas s’exécute.</li>
+        </ul>
+        <p>
+            Un passage limité dans le temps travaille par tranches de 256 candidates. Le ramasseur réserve sa propre
+            mémoire au démarrage du programme, en dehors de tout quota, et n’arrête jamais le processus. Quand il ne
+            peut pas agrandir sa réserve, il retient moins de candidates, ou abandonne un passage avant d’avoir rien
+            libéré. Chaque worker a sa mémoire et son ramasseur à lui.
+        </p>
+    </Page>;
+}

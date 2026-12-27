@@ -1,0 +1,93 @@
+// from: b5b5dba6
+// covers: lang.variables.scope-closures
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/items/variables", "reference/items/functions"]}>
+        <p>
+            Un nom est visible depuis sa déclaration jusqu’à la fin du bloc qui le contient. Cette page donne les règles
+            qui permettent de trouver la déclaration qu’un nom désigne, et dit ce qu’une fermeture garde. La déclaration
+            des variables est décrite dans <Xref page="reference/items/variables">Variables et constantes</Xref>, les
+            fonctions dans <Xref page="reference/items/functions">Fonctions</Xref>, et les noms venus d’autres fichiers
+            dans <Xref page="reference/names/modules">Modules, import et include</Xref>.
+        </p>
+
+        <h2>Les portées</h2>
+        <ul>
+            <li>La portée se lit dans le texte du programme. Le module est la portée la plus extérieure. Le corps d’une
+                fonction, un bloc entre accolades, et le corps d’un <code>if</code>, d’une boucle, d’une branche de <code>match</code> ou
+                d’un <code>catch</code> en ouvrent chacun une nouvelle.</li>
+            <li>Une variable locale est visible depuis sa déclaration jusqu’à la fin de son bloc. Un nom utilisé avant sa
+                déclaration, ou après la fin de son bloc, est refusé (<Diag code="FLET1202"/>). La variable d’une
+                boucle <code>for</code> n’est visible que dans la boucle.</li>
+            <li>Les paramètres d’une fonction sont dans la portée de son corps.</li>
+            <li>Les instructions au premier niveau du fichier d’entrée forment la portée du module : une variable qui y
+                est déclarée est globale, visible dans toutes les fonctions du fichier.</li>
+        </ul>
+        <Example id="reference/names/scopes/block-end"/>
+
+        <h2>Déclarations et masquage</h2>
+        <ul>
+            <li>Deux variables de même nom dans une même portée sont refusées (<Diag code="FLET1201"/>). Deux paramètres
+                de même nom aussi (<Diag code="FLET1209"/>).</li>
+            <li>Une déclaration dans une portée intérieure peut reprendre un nom d’une portée extérieure, y compris celui
+                d’un paramètre. La déclaration intérieure masque l’autre jusqu’à la fin de son bloc.</li>
+            <li>Une variable peut aussi prendre le nom d’une fonction. Elle masque alors la fonction dans sa portée, et un
+                appel par ce nom appelle la valeur de la variable. Le compilateur ne le refuse pas, et l’appel échoue
+                pendant l’exécution (<Diag code="FLET2028"/>).</li>
+        </ul>
+        <Example id="reference/names/scopes/blocks"/>
+        <Example id="reference/names/scopes/redeclared"/>
+        <Example id="reference/names/scopes/shadowed-function"/>
+
+        <h2>L’affectation</h2>
+        <ul>
+            <li>Une affectation vise la déclaration la plus proche de ce nom, en cherchant de la portée courante vers
+                l’extérieur. Une fonction qui affecte une globale change la globale, sauf si une variable locale de même
+                nom la masque.</li>
+            <li>Affecter un nom qui n’est pas déclaré est refusé (<Diag code="FLET1202"/>) : une affectation ne déclare jamais
+                de variable.</li>
+            <li>On ne peut pas affecter une <code>const</code> (<Diag code="FLET1206"/>).</li>
+        </ul>
+        <Example id="reference/names/scopes/nearest"/>
+        <Example id="reference/names/scopes/undeclared"/>
+        <Example id="reference/names/scopes/constant"/>
+
+        <h2>L’ordre des déclarations</h2>
+        <ul>
+            <li>Les fonctions, records, enums, classes et autres déclarations du niveau du module sont connus dans tout le
+                fichier : un appel peut précéder la déclaration.</li>
+            <li>Une fonction locale est une déclaration comme une variable : elle est visible à partir de l’endroit où
+                elle est déclarée (avant, c’est l’erreur <Diag code="FLET1204"/>).</li>
+            <li>Une globale reçoit sa valeur quand sa déclaration s’exécute. Une fonction appelée avant la lit sans
+                valeur : elle vaut <code>null</code>, et une opération sur elle échoue (<Diag code="FLET2001"/>). Déclarez les
+                globales avant les instructions qui les utilisent.</li>
+        </ul>
+        <Example id="reference/names/scopes/order"/>
+        <Example id="reference/names/scopes/order-local"/>
+        <Example id="reference/names/scopes/order-global"/>
+
+        <h2>Les fermetures</h2>
+        <ul>
+            <li>Une lambda ou une fonction locale qui se sert d’une variable d’une fonction englobante la capture par
+                référence : elle lit et écrit la variable elle-même, et non une copie, même après le retour de la fonction
+                englobante.</li>
+            <li>Les fermetures qui capturent la même variable la partagent. Chaque appel de la fonction englobante crée de
+                nouvelles variables.</li>
+            <li>Chaque tour d’une boucle <code>for</code> a sa propre variable de boucle : une fermeture créée pendant un tour
+                garde donc la valeur de ce tour. Une variable déclarée dans le corps d’une boucle est neuve à chaque tour
+                elle aussi. Une variable déclarée avant une boucle <code>while</code> est une seule variable : les fermetures
+                créées dans la boucle voient toutes sa dernière valeur.</li>
+            <li>Les globales ne sont pas capturées : une fonction les lit là où elles sont.</li>
+            <li>Une fermeture ne peut pas capturer un paramètre ni un alias <code>ref</code> (<Diag code="FLET1287"/>).</li>
+        </ul>
+        <Example id="reference/names/scopes/closures"/>
+        <Example id="reference/names/scopes/shared-cells"/>
+        <Example id="reference/names/scopes/loop-cells"/>
+        <Note>
+            Les lambdas, leur syntaxe et leurs types sont décrits
+            dans <Xref page="reference/expressions/lambdas">Lambdas et fermetures</Xref>.
+        </Note>
+    </Page>;
+}

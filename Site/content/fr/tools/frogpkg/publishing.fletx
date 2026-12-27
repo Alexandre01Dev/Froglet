@@ -1,0 +1,75 @@
+// from: c3308e2e
+// covers: packages.frogignore packages.publish-rules registry.account-page registry.accounts registry.login
+// covers: registry.owners registry.tokens
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/frogpkg/overview"]}>
+        <p>
+            Pour publier sur frogpkg, il faut un compte, un jeton d’API et, dès que le compte a une clé de signature, une signature. Cette page passe en revue le compte, ses jetons, les propriétaires d’un paquet et les règles que tout registre vérifie. La commande elle-même, ses options et ses sorties sont dans <Xref page="tools/frog/publish">frog publish</Xref>. Les signatures ont leur <Xref page="tools/frogpkg/signing">propre page</Xref>.
+        </p>
+        <Note>frogpkg n’est pas encore publié, et <code>frog</code> ne parle pas encore à un registre.</Note>
+        <h2>Le compte</h2>
+        <p>
+            Un administrateur crée les comptes sur le serveur : <code>frogpkg admin user add name</code> affiche un mot de passe à usage unique (<Xref page="tools/frogpkg/operating">exploiter frogpkg</Xref>). Un registre lancé avec <code>--open-registration</code> laisse aussi les gens s’inscrire sur <code>/register</code>. Sans cette option, la page dit que l’inscription se fait sur invitation. Un nom de compte suit les règles d’un nom de paquet et ne peut pas être un des noms réservés.
+        </p>
+        <ul>
+            <li>Un mot de passe compte de 12 à 1024 caractères, dont au moins 5 différents, et ne contient pas le nom du compte. Il est conservé sous forme PBKDF2-HMAC-SHA256, avec 600 000 itérations et un sel de 16 octets, et comparé en temps constant.</li>
+            <li><code>/login</code> ouvre une session ; <code>/logout</code> la ferme. Un mauvais nom ou mot de passe répond 401, "Wrong account or password.", et prend autant de temps pour un compte inconnu que pour un compte existant : la réponse ne révèle donc pas quels noms existent.</li>
+            <li>Les tentatives de connexion sont limitées à 10 par minute par adresse et par nœud, et à 20 par heure par compte sur l’ensemble des nœuds. Au-delà, la réponse est 429, "Too many attempts. Wait a while before trying again."</li>
+            <li>Changer le mot de passe, sur <code>/account</code>, demande le mot de passe actuel et ferme toutes les sessions.</li>
+            <li>Les inscriptions, les connexions, les échecs, les limitations et les changements de mot de passe vont dans le journal d’audit.</li>
+        </ul>
+
+        <h2>La page du compte</h2>
+        <p>
+            <code>/account</code> liste les jetons d’API et les clés de signature du compte, avec des formulaires pour créer et révoquer chacun et pour changer le mot de passe. Chaque formulaire est un POST, protégé contre les requêtes intersites et limité à 30 écritures par minute par adresse. Un jeton n’est montré qu’une fois : "Token created. Copy it now: it will not be shown again." L’ajout d’une clé publique répond "Key … added. Your publishes must now be signed." : à partir de là, le registre refuse les publications non signées de ce compte.
+        </p>
+
+        <h2>Les jetons</h2>
+        <table>
+            <thead><tr><th>Élément</th><th>Règle</th></tr></thead>
+            <tbody>
+                <tr><td>droits</td><td>au moins un parmi <code>publish</code> (publier des versions de ses paquets, ou de nouveaux noms), <code>yank</code> (retirer et remettre en service) et <code>keys</code> (enregistrer des clés de signature)</td></tr>
+                <tr><td>paquets</td><td>facultatif : 50 noms au plus que le jeton peut toucher ; sans eux, tous les paquets de son propriétaire</td></tr>
+                <tr><td>durée de vie</td><td>de 1 à 366 jours, 90 par défaut</td></tr>
+                <tr><td>libellé</td><td>de 1 à 80 caractères</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Un jeton est <code>frogpkg_</code> suivi de 256 bits aléatoires ; le registre n’en garde que le SHA-256. Il est envoyé dans <code>Authorization: Bearer</code>, ce que frog fait à partir de <code>--token</code> ou de <code>FROG_TOKEN</code>.</li>
+            <li>Un jeton expiré, révoqué ou inconnu, ou celui d’un compte désactivé, est refusé de la même façon. Le registre note la dernière utilisation de chaque jeton. Une session de navigateur agit avec tous les droits.</li>
+            <li>Une publication avec un jeton qui n’a pas le droit <code>publish</code>, ou qui ne nomme pas le paquet, est refusée.</li>
+            <li>Un administrateur peut aussi en créer un sur le serveur : <code>frogpkg admin token add name --scopes publish,yank,keys</code>.</li>
+        </ul>
+
+        <h2>Les propriétaires</h2>
+        <p>
+            La première personne qui publie un nom en devient propriétaire. Seuls les propriétaires publient de nouvelles versions, les retirent et gèrent les propriétaires. La publication d’un autre compte est refusée : <code>'pond' belongs to alice: only its owners publish new versions.</code> Sur <code>/packages/name/settings</code>, un propriétaire en ajoute un autre par son nom de compte et peut en supprimer un. Le dernier reste en place ("a package keeps at least one"). Il n’existe aucune route d’API pour les propriétaires : tout passe par le site. L’index et la page du paquet les listent. La page avertit quand une version a été publiée par un autre compte que la précédente, comme le fait <code>frog install</code>.
+        </p>
+
+        <h2>Ce que vérifie tout registre</h2>
+        <p>
+            frog vérifie ces règles avant d’envoyer quoi que ce soit, et tout registre, dossier, petit serveur ou frogpkg, les vérifie à nouveau sur l’archive qu’il reçoit :
+        </p>
+        <ol>
+            <li>le manifeste a un nom, une version et une entrée <code>license</code> ;</li>
+            <li>un paquet qui livre du code repris d’ailleurs (bibliothèques natives, téléchargements ou sources natives, ou tout fichier en <code>.c .h .cc .cpp .cxx .hpp .hh .hxx .m .mm .rs .dylib .so .dll .a .lib .o .obj .wasm</code>, ou contenant <code>.so.</code>) dit d’où il vient, avec au moins une entrée <code>upstream</code> ;</li>
+            <li>un paquet qui a un <code>upstream</code> ou un tel code porte à sa racine le fichier de licence du projet d’origine : <code>LICENSE</code>, <code>LICENCE</code>, <code>COPYING</code> ou <code>UNLICENSE</code>, avec n’importe quelle extension ;</li>
+            <li>le code natif demande la permission <code>ffi</code>, les téléchargements natifs sont en <code>https</code>, et tous les dossiers, fichiers et <code>Cargo.toml</code> de sources déclarés sont dans l’archive (<Xref page="tools/packages/native">bibliothèques natives</Xref>) ;</li>
+            <li>aucune dépendance ne vient de Git (<Xref page="tools/packages/git">sources Git</Xref>) ;</li>
+            <li>le paquet de documentation est valide et décrit ce paquet et cette version (<Xref page="tools/packages/docs">documenter un paquet</Xref>) ;</li>
+            <li>la version n’est pas déjà publiée : une version publiée ne change jamais.</li>
+        </ol>
+        <p>
+            Pour un nom nouveau, frogpkg applique aussi ses réservations et son test des sosies, et sur un compte qui signe, il exige la signature (<Xref page="tools/frogpkg/rules">les règles du registre</Xref>). Ce qui entre dans l’archive, et ce qui en est exclu, est décrit dans <Xref page="tools/packages/overview">l’archive</Xref>. Ce que déclare le manifeste est dans les <Xref page="tools/manifest/directives">directives</Xref>.
+        </p>
+        <Warning>
+            Tous les fichiers du dossier sont empaquetés, sauf ceux dont le nom commence par un point.
+        </Warning>
+        <Note>
+            Il n’y a pas encore d’outil de modération : les comptes restent sur invitation tant qu’il n’y en a pas (<Xref page="tools/frogpkg/rules">les règles du registre</Xref>).
+        </Note>
+    </Page>;
+}

@@ -270,7 +270,7 @@ export fun App(): Node {
             The tests cover archives, fuzzing (archives, package JSON, locks, token files, signature headers,
             Markdown and the publish route, with <code>FROGPKG_FUZZ_ITERATIONS</code> to run longer), 30
             cross-site-scripting payloads through every field a publisher controls, the documentation package,
-            signatures and names. <code>frog registry serve</code> has its own bounds: bodies only on publish, up to 50 MB,
+            signatures and names. <code>frog registry serve</code> has its own bounds: bodies only on publish, up to 50 MiB,
             bounded addresses and times, and paths kept inside its folder (<Xref page="tools/frogpkg/server">the
             small server</Xref>). <Xref page="security/index">Security</Xref> puts them with the rest of
             Froglet's.

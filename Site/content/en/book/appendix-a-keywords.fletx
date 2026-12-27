@@ -61,7 +61,7 @@ export fun App(): Node {
         <h2>Words reserved for later</h2>
         <p>
             The specification reserves <code>yield</code>, <code>task</code>, <code>wait</code>, <code>after</code>, <code>every</code>,
-            and <code>at</code>, <code>budget</code>, <code>persist</code>, <code>state</code>, <code>goto</code> and <code>public</code> for
+            <code>at</code>, <code>budget</code>, <code>persist</code>, <code>state</code>, <code>goto</code> and <code>public</code> for
             future constructs. frog accepts all of them as names. Avoid them all the same: the language may need
             them one day.
         </p>

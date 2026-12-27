@@ -8,7 +8,7 @@ export fun App(): Node {
     return <Page needs={["reference/expressions/operators", "reference/types/overview"]}>
         <p>
             <code>is</code> teste le type qu’a une valeur pendant l’exécution. <code>as</code> et <code>as?</code> donnent
-            à une valeur un type statique après ce test. Un test rétrécit aussi le type de la variable qu’il teste.
+            à une valeur un type statique après ce test. Un test précise aussi le type de la variable qu’il teste.
             Aucun d’eux ne convertit une valeur : les conversions sont des appels
             comme <code>Int(x)</code> (<Xref page="reference/types/conversions">Les conversions</Xref>). Une visite guidée se trouve
             dans <Xref page="notes/casts">Conversions de type</Xref>.
@@ -142,8 +142,8 @@ export fun App(): Node {
         <Example id="reference/expressions/casts/narrowing-field"/>
         <Example id="reference/expressions/casts/narrowing-bind"/>
         <Note>
-            Une variable de premier niveau n’est rétrécie que par <code>x != null</code> seul, dans la branche ou le
-            corps de boucle qu’il ouvre. Elle n’est rétrécie ni par <code>is</code>, ni à droite
+            Une variable de premier niveau n’a son type précisé que par <code>x != null</code> seul, dans la branche ou le
+            corps de boucle qu’il ouvre. Elle ne l’est ni par <code>is</code>, ni à droite
             de <code>&amp;&amp;</code>, ni dans un <code>else</code>, ni après une branche qui sort. Liez un nom
             avec <code>is T name</code>, ou copiez la variable dans une variable locale.
         </Note>

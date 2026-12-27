@@ -1,0 +1,144 @@
+// from: f51f53a6
+// covers: lang.modules.strict-edition types.builtin-table types.gradual-typing types.grammar.type-ref
+// covers: types.checked-while-running
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/notation", "reference/items/variables"]}>
+        <p>
+            Froglet a un <Term id="gradual-typing">typage graduel</Term> : un type peut s’écrire sur une variable, un
+            paramètre, un résultat ou un champ, et peut être omis. Là où des types sont écrits, le compilateur les
+            vérifie à la compilation. Là où une valeur de type inconnu atteint un type écrit, la vérification se fait
+            pendant l’exécution. Cette page donne les règles communes à tous les types, la liste des types prédéfinis
+            et la grammaire d’un type. Une introduction se trouve
+            dans <Xref page="book/03-values">le chapitre sur les types</Xref>.
+        </p>
+
+        <h2>Écrire un type</h2>
+        <Code text={"typeRef       = qualifiedName [ typeArguments ] [ \"?\" ]\n              | functionType ;\nqualifiedName = IDENT { \".\" IDENT } ;\ntypeArguments = \"<\" typeRef { \",\" typeRef } \">\" ;\nfunctionType  = \"fun\" \"(\" [ typeRef { \",\" typeRef } ] \")\" \":\" typeRef ;"}/>
+        <ul>
+            <li>Un nom est un type prédéfini, un type déclaré dans le fichier, un type importé ou un type atteint à
+                travers un alias de module,
+                comme <code>models.Player</code> (<Xref page="reference/names/qualified">Noms qualifiés et modules de types</Xref>). Un nom inconnu
+                donne <Diag code="FLET1214"/>.</li>
+            <li>Un type générique prend exactement son nombre d’arguments de type : un pour <code>List</code>, deux
+                pour <code>Map</code>, aucun pour <code>Int</code> (sinon, <Diag code="FLET1225"/>).</li>
+            <li>Le <code>?</code> fait un type qui accepte null (<Xref page="reference/types/nullable">Types qui acceptent null</Xref>).</li>
+            <li>Un type de fonction nomme toujours son résultat, <code>Void</code> quand il n’y en a pas. Son <code>?</code> appartient au
+                résultat : <code>fun(Int): Int?</code> rend un <code>Int?</code>, et un type de fonction ne peut pas accepter null
+                (<Xref page="reference/types/functions">Types de fonctions</Xref>).</li>
+        </ul>
+        <Example id="reference/types/overview/unknown-type"/>
+        <Example id="reference/types/overview/type-arguments"/>
+
+        <h2>Les types prédéfinis</h2>
+        <p>Ces noms sont des types dans tous les fichiers, sans import :</p>
+        <table>
+            <thead><tr><th>Sorte</th><th>Types</th><th>Page</th></tr></thead>
+            <tbody>
+                <tr><td>nombres</td><td><code>Int Int8 Int16 Int32 Int64 Byte UInt8 UInt16 UInt32 UInt64 Float Float32 Float64 Number</code></td><td><Xref page="reference/types/numbers">Types numériques</Xref></td></tr>
+                <tr><td>texte et vérité</td><td><code>String Bool</code></td><td><Xref page="reference/types/text">String et Char</Xref>, <Xref page="reference/types/bool">Bool</Xref></td></tr>
+                <tr><td>absence</td><td><code>Null Void</code>, ainsi que <code>T?</code>, <code>{"Optional<T>"}</code></td><td><Xref page="reference/types/nullable">Types qui acceptent null</Xref></td></tr>
+                <tr><td>dynamique</td><td><code>Any</code>, <code>Any?</code></td><td><Xref page="reference/types/any">Any et les valeurs dynamiques</Xref></td></tr>
+                <tr><td>unités</td><td><code>Duration Angle Length LengthUnit</code></td><td><Xref page="reference/types/units">Unités et newtypes</Xref></td></tr>
+                <tr><td>collections</td><td><code>List Map ReadList ReadMap Set Deque PriorityQueue SortedSet SortedMap SlotMap</code></td><td><Xref page="reference/types/collections">Collections</Xref></td></tr>
+                <tr><td>collections persistantes</td><td><code>PersistentList PersistentMap</code></td><td><Xref page="reference/types/persistent">Collections persistantes</Xref></td></tr>
+                <tr><td>résultats et erreurs</td><td><code>{"Result<T, E>"}</code>, <code>Error</code></td><td><Xref page="reference/types/optional-result">Optional et Result</Xref>, <Xref page="reference/statements/try">try</Xref></td></tr>
+                <tr><td>fonctions</td><td><code>fun(A, B): R</code></td><td><Xref page="reference/types/functions">Types de fonctions</Xref></td></tr>
+                <tr><td>tâches concurrentes</td><td><code>{"Future<T>"}</code>, <code>{"Worker<R>"}</code>, <code>{"WorkerChannel<T>"}</code></td><td><Xref page="reference/concurrency/async">async</Xref>, <Xref page="reference/concurrency/workers">Workers</Xref></td></tr>
+                <tr><td>ressources</td><td><code>Disposable</code></td><td><Xref page="reference/statements/using">using</Xref></td></tr>
+                <tr><td>échanges avec C</td><td><code>Pointer CLong CULong</code></td><td><Xref page="reference/items/extern">Blocs extern</Xref></td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Un programme ajoute ses propres types : records, classes, structs, enums, interfaces et newtypes
+                (<Xref page="reference/items/records">Records</Xref>). Les records, les enums et les fonctions peuvent
+                être génériques (<Xref page="reference/types/generics">Génériques</Xref>).</li>
+            <li>Le type <code>Never</code>, celui de <code>panic(...)</code> et de <code>throw</code>, est produit par le vérificateur et ne peut
+                pas s’écrire. Les mots <code>Object</code>, <code>Function</code> et <code>NativeObject</code> ne sont pas non plus des noms de
+                types : une instance de classe a pour type sa classe ou <code>Any</code>, une fonction son type de fonction, et un
+                objet de la bibliothèque standard le type que son module déclare.</li>
+            <li>Le type <code>Void</code> est celui du résultat d’une fonction qui ne rend rien. La seule valeur qu’il contient
+                est <code>null</code>.</li>
+            <li>Les types sont nominaux : deux records, deux classes ou deux newtypes avec les mêmes champs restent deux
+                types.</li>
+        </ul>
+        <Example id="reference/types/overview/nominal"/>
+
+        <h2>Les vérifications à la compilation</h2>
+        <ul>
+            <li>Une variable, un paramètre, un champ ou un résultat typé accepte une valeur dont le type, connu à la
+                compilation, peut être affecté au sien (<Xref page="reference/types/conversions">Conversions</Xref> liste
+                les cas). Tout le reste donne <Diag code="FLET1215"/> pour une déclaration ou une
+                affectation, <Diag code="FLET1216"/> pour un argument, <Diag code="FLET1226"/> pour un élément de
+                collection.</li>
+            <li>Une variable sans type accepte ensuite n’importe quelle valeur. Celle qui commence avec une String, une
+                collection ou un objet, comme <code>var name = "Ada"</code>, garde ce type pour ses opérateurs et ses membres.
+                Celle qui commence avec un nombre ou un Bool est dynamique
+                (<Xref page="reference/types/inference">Inférence de types</Xref>). Un opérateur dont les types des
+                opérandes sont connus et ne conviennent pas donne <Diag code="FLET1224"/>.</li>
+            <li>Une variable déclarée sans valeur initiale doit avoir un type, et ce type une valeur par défaut
+                (<Diag code="FLET1234"/> ; <Xref page="reference/items/variables">Variables</Xref>).</li>
+        </ul>
+        <Example id="reference/types/overview/gradual"/>
+        <Example id="reference/types/overview/annotated"/>
+        <Example id="reference/types/overview/untyped-operators"/>
+
+        <h2>Les vérifications pendant l’exécution</h2>
+        <p>
+            Une valeur dont le type connu à la compilation est <code>Any</code>, absent, ou un paramètre de type peut atteindre
+            un type écrit. La vérification se fait alors quand la ligne s’exécute, et une valeur qui ne convient pas
+            arrête le programme :
+        </p>
+        <table>
+            <thead><tr><th>Endroit</th><th>Code</th></tr></thead>
+            <tbody>
+                <tr><td>une déclaration ou une affectation typée, un champ de record, une valeur portée par un enum, les bornes d’un nombre d’une largeur donnée</td><td><Diag code="FLET2005"/></td></tr>
+                <tr><td>un opérateur sur des valeurs de la mauvaise sorte</td><td><Diag code="FLET2001"/></td></tr>
+                <tr><td>une conversion avec <code>as</code></td><td><Diag code="FLET2012"/></td></tr>
+            </tbody>
+        </table>
+        <Example id="reference/types/overview/boundary"/>
+        <p>
+            L’argument d’un paramètre typé est vérifié aussi (<Diag code="FLET2005"/>), tout comme un résultat
+            (<Diag code="FLET2006"/>) et une valeur écrite dans un champ de classe (<Diag code="FLET2403"/>).
+        </p>
+        <p>Ici, la fonction promet un Int et la liste contient une String :</p>
+        <Example id="reference/types/overview/return-contract"/>
+        <p>
+            Une valeur de type inconnu qui entre dans une collection n’est pas vérifiée. Les bornes d’un nombre d’une
+            largeur donnée ne le sont pas non plus sur un paramètre ou un résultat dans un programme natif, alors
+            qu’une page les vérifie. Une variable typée vérifie toujours : mettez donc d’abord la valeur dans une
+            variable.
+        </p>
+        <Example id="reference/types/overview/dynamic-operators"/>
+
+        <h2>Les types pendant l’exécution</h2>
+        <p>
+            Pendant l’exécution, une valeur porte sa sorte, et non son type connu à la compilation. La
+            fonction <code>typeOf(x)</code> donne cette sorte (<Xref page="std/prelude">Fonctions globales et prélude</Xref>) :
+            toutes les largeurs d’entiers sont <code>Int</code>, les types <code>Float32</code>, <code>Duration</code> et <code>Angle</code> sont <code>Float</code>,
+            un newtype est son type de base, les arguments de type sont effacés (<code>List</code>, et non <code>{"List<Int>"}</code>), et
+            un record, un enum ou un objet donne son nom déclaré. Un test avec <code>is</code> voit les mêmes sortes
+            (<Xref page="reference/expressions/casts">Conversions et is</Xref>).
+        </p>
+        <Example id="reference/types/overview/runtime-types"/>
+
+        <h2>Le code strict</h2>
+        <p>
+            Le code est graduel par défaut. La ligne <code>edition = [2026, strict]</code> dans <code>project.pad</code> rend
+            tout un projet strict (<Xref page="tools/manifest/directives">Directives du manifeste</Xref>),
+            et <code>strict;</code> comme première instruction d’un fichier rend ce fichier strict. Le code strict ajoute deux
+            règles :
+        </p>
+        <ul>
+            <li>la condition d’une expression <code>if</code> doit être un <code>Bool</code> (<Diag code="FLET1801"/>). Une
+                instruction <code>if</code>, un <code>while</code> et <code>!</code> testent toujours la valeur de vérité
+                (<Xref page="reference/types/bool">Bool</Xref>) ;</li>
+            <li>un Future que rien n’attend est une erreur, et non
+                l’avertissement <Diag code="FLET1961"/> (<Xref page="reference/concurrency/async">async</Xref>).</li>
+        </ul>
+        <Example id="reference/types/overview/strict"/>
+    </Page>;
+}

@@ -1,0 +1,84 @@
+// from: beb67f24
+// covers: examples.frogpackages.run-sample registry.folder-registry registry.small-server
+// covers: registry.small-server.tokens-file toolchain-cli.registry-serve
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/packages/overview"]}>
+        <p>
+            frog embarque son propre registre, pour une équipe, un ordinateur portable ou un test. C’est un dossier d’archives, servi en HTTP par <code>frog registry serve</code> quand d’autres machines doivent l’atteindre. Il ne demande ni base de données ni autre programme. Il parle seulement le protocole v1, et n’a ni site, ni comptes, ni retrait, ni pages de documentation : pour cela, lancez <Xref page="tools/frogpkg/overview">frogpkg</Xref>. Les options de la commande et celles de ses jetons sont dans <Xref page="tools/frog/registry">frog registry</Xref>.
+        </p>
+
+        <Note>frogpkg n’est pas encore publié, et <code>frog registry</code> n’est pas encore dans <code>frog</code>.</Note>
+
+        <h2>Le registre dossier</h2>
+        <Code text={"registry/\n  packages/\n    words/\n      index.json      toutes les versions, telles que le protocole les sert\n      0.1.0.zip       les archives, par version\n  tokens.json         seulement pour frog registry serve avec des propriétaires"}/>
+        <ul>
+            <li>Sans autre réglage, frog utilise le registre dossier <code>~/.frog/registry</code>, qui fonctionne hors ligne. Si <code>FROG_REGISTRY</code>, <code>--registry</code> ou la ligne <code>registry</code> du manifeste nomme un dossier, c’est celui-là qui sert.</li>
+            <li>Une version ne change jamais. Chaque écriture passe par un fichier temporaire puis un renommage, et les noms sont vérifiés pour rester des enfants directs de <code>packages/</code>.</li>
+            <li>La publication vers un dossier est anonyme : tous les auteurs sont le même propriétaire. Les signatures sont vérifiées avant toute écriture, puis gardées dans l’index.</li>
+            <li>Aucun délai d’attente ne s’applique : qui a déposé une version là avait accès au disque.</li>
+            <li>La recherche ignore la casse et les accents : <code>meteo</code> trouve <code>Météo</code>.</li>
+            <li>Une archive est vérifiée de la même façon par un dossier, par le petit serveur et par frogpkg.</li>
+        </ul>
+
+        <h2>frog registry serve</h2>
+        <Code text={"frog registry serve --root served --port 48791"}/>
+        <p>
+            Il sert le dossier par le protocole v1 : l’index d’un paquet, ses archives, la recherche et la publication (<Xref page="tools/frogpkg/api">l’API</Xref>). Sa page racine liste les paquets et les routes en texte brut. Qui peut publier dépend de ce qu’on lui a donné :
+        </p>
+        <table>
+            <thead><tr><th>Donné</th><th>Publication</th></tr></thead>
+            <tbody>
+                <tr><td>rien</td><td>ouverte à tous</td></tr>
+                <tr><td><code>--token</code> ou <code>FROG_REGISTRY_TOKEN</code></td><td>avec ce seul jeton ; tous ceux qui le détiennent sont le même auteur</td></tr>
+                <tr><td>un <code>tokens.json</code> à la racine</td><td>avec le jeton d’un propriétaire, qui publie en son nom : un propriétaire possède les noms qu’il publie en premier, et un nom à une lettre près de celui d’un autre est refusé</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Aucun des trois ne ferme la lecture : qui atteint le serveur peut lire tous les paquets. La page <Xref page="tools/frogpkg/private">registres privés</Xref> dit comment exiger un jeton pour lire, et comment vérifier qu’il est bien exigé.
+        </p>
+        <p>
+            Les signatures d’un en-tête <code>Frog-Signature</code> sont vérifiées et gardées dans l’index, et un en-tête mal formé est refusé, mais aucune signature n’est obligatoire. Les clients retiennent une version de moins de 24 heures, comme avec tout registre HTTP.
+        </p>
+
+        <h3>tokens.json</h3>
+        <Code text={"{\n  \"formatVersion\": 1,\n  \"tokens\": [\n    {\n      \"owner\": \"carol\",\n      \"sha256\": \"<sha256>\",\n      \"created\": \"2026-12-06T07:10:57Z\"\n    }\n  ]\n}"}/>
+        <ul>
+            <li>Chaque jeton est <code>frog_</code> suivi de bits aléatoires, montré une seule fois par <code>frog registry token add</code> ; le fichier garde son propriétaire et son SHA-256. Un jeton présenté est comparé en temps constant avec toutes les empreintes conservées.</li>
+            <li>Le fichier est relu quand il change : un jeton ajouté pendant que le serveur tourne fonctionne aussitôt.</li>
+            <li>Un fichier mal formé est une erreur, jamais un registre ouvert.</li>
+            <li>Le nom d’un propriétaire accepte les caractères d’un nom de paquet, plus <code>-</code> et <code>.</code>.</li>
+            <li>Ces jetons ne valent que pour le petit serveur ; ceux de frogpkg commencent par <code>frogpkg_</code> et vivent dans sa base de données (<Xref page="tools/frogpkg/publishing">publier</Xref>).</li>
+        </ul>
+
+        <h3>Limites</h3>
+        <table>
+            <thead><tr><th>Quoi</th><th>Limite</th></tr></thead>
+            <tbody>
+                <tr><td>tentatives de publication</td><td>10 par minute par adresse, comptées avant la lecture du jeton ; ensuite 429</td></tr>
+                <tr><td>une archive publiée</td><td>50 MiB ; ensuite 413</td></tr>
+                <tr><td>une adresse</td><td>2048 caractères ; ensuite 414</td></tr>
+                <tr><td>une requête</td><td>2 minutes</td></tr>
+                <tr><td>en-têtes et connexions inactives</td><td>20 s et 60 s sous Windows, 90 s et 15 s sous Linux et macOS</td></tr>
+                <tr><td>port 0</td><td>un port libre, sur les deux adresses de bouclage (32 essais)</td></tr>
+            </tbody>
+        </table>
+        <Warning>
+            Le serveur parle HTTP en clair et n’écoute que sur <code>localhost</code> par défaut. Pour l’atteindre depuis d’autres machines, placez devant lui un proxy inverse avec TLS, et donnez à chaque auteur un jeton de <code>tokens.json</code>.
+        </Warning>
+
+        <h2>Toute une histoire sur une machine</h2>
+        <p>
+            Un registre avec un jeton partagé, deux bibliothèques publiées dedans, puis une application qui les utilise :
+        </p>
+        <Code text={"frog registry serve --root registry --port 4873 --token sample-token &\nexport FROG_REGISTRY=http://localhost:4873 FROG_TOKEN=sample-token\n(cd libraries/text && frog publish)\n(cd libraries/json && frog install --allow-new && frog publish)\nfrog search json\n(cd weather && frog install --allow-new && frog list && frog run)"}/>
+        <p>
+            <code>--allow-new</code> est là parce que les versions ont été publiées il y a une seconde.
+        </p>
+        <Note>
+            Un registre pour des paquets privés, atteint avec son propre jeton, est décrit dans <Xref page="tools/frogpkg/private">registres privés</Xref>, et pas à pas dans <Xref page="notes/private-package">partager un paquet en privé</Xref>.
+        </Note>
+    </Page>;
+}

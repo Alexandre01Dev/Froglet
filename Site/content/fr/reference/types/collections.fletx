@@ -1,0 +1,183 @@
+// from: a174a2cf
+// covers: lang.collections.common-rules types.collections.deque-pq-stack types.collections.generic-construction
+// covers: types.collections.map-set types.collections.slotmap types.collections.sorted types.deque types.list types.map
+// covers: types.priority-queue types.read-only-views types.read-only-views~b types.readlist-readmap types.set
+// covers: types.slot-map types.sorted-collections
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/types/overview", "reference/types/generics"]}>
+        <p>
+            Froglet a dix types de collections prédéfinis et deux vues en lecture seule. Cette page donne les règles de
+            leurs types : comment on les construit, ce que leurs arguments de type vérifient, quelles affectations ils
+            permettent, comment on les compare et les parcourt, et comment ils échouent. Chaque membre, avec ce qu’il
+            rend, est dans <Xref page="std/collections">std.collections</Xref>. Les littéraux et les indices sont
+            dans <Xref page="reference/expressions/collections">Collections littérales et indexation</Xref>, les
+            collections persistantes dans <Xref page="reference/types/persistent">leur propre page</Xref>, les coûts et
+            la mémoire dans <Xref page="perf/memory">La mémoire en pratique</Xref>. Une introduction se trouve
+            dans <Xref page="book/11-collections">Apprendre</Xref>.
+        </p>
+
+        <h2>Les types</h2>
+        <table>
+            <thead><tr><th>Type</th><th>Ce que c’est</th><th>Littéral</th><th>Parcours</th></tr></thead>
+            <tbody>
+                <tr><td><code>{"List<T>"}</code></td><td>un tableau qui grandit ; c’est aussi la pile (<code>add</code>, <code>pop</code>, <code>last</code>)</td><td><code>[a, b]</code></td><td>dans l’ordre</td></tr>
+                <tr><td><code>{"Map<K, V>"}</code></td><td>une table de hachage qui garde l’ordre d’insertion</td><td><code>{"{k: v}"}</code></td><td>ses clés, dans l’ordre d’insertion</td></tr>
+                <tr><td><code>{"Set<T>"}</code></td><td>un ensemble haché qui garde l’ordre d’insertion</td><td>aucun</td><td>dans l’ordre d’insertion</td></tr>
+                <tr><td><code>{"Deque<T>"}</code></td><td>un tampon circulaire ouvert aux deux bouts ; c’est aussi la file (<code>pushBack</code>, <code>popFront</code>)</td><td>aucun</td><td>de l’avant vers l’arrière</td></tr>
+                <tr><td><code>{"PriorityQueue<T>"}</code></td><td>un tas binaire qui sort le plus petit d’abord, selon un nombre</td><td>aucun</td><td>pas de parcours (<Diag code="FLET1219"/>)</td></tr>
+                <tr><td><code>{"SortedSet<T>"}</code>, <code>{"SortedMap<K, V>"}</code></td><td>des arbres B+ ordonnés par clé</td><td>aucun</td><td>clés croissantes</td></tr>
+                <tr><td><code>{"SlotMap<T>"}</code></td><td>des valeurs derrière des poignées Int à générations</td><td>aucun</td><td>ses valeurs, rangées sans trou</td></tr>
+                <tr><td><code>{"PersistentList<T>"}</code>, <code>{"PersistentMap<K, V>"}</code></td><td>des valeurs qui ne changent pas et partagent leur structure (<Xref page="reference/types/persistent">Collections persistantes</Xref>)</td><td>aucun</td><td>dans l’ordre ; les clés par hachage</td></tr>
+                <tr><td><code>{"ReadList<T>"}</code>, <code>{"ReadMap<K, V>"}</code></td><td>des vues en lecture seule d’une List ou d’une Map</td><td>aucun</td><td>comme la List ou la Map</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Il n’y a pas de type Stack, Queue ou liste chaînée (<Diag code="FLET1214"/>) : la pile est une List, et la file
+            une Deque.
+        </p>
+        <Example id="reference/types/collections/no-stack"/>
+
+        <h2>La construction</h2>
+        <ul>
+            <li>Une List ou une Map se construit avec un littéral. Toute autre collection se construit par un appel à son
+                nom, comme <code>{"Set<String>()"}</code>, ou sans arguments de type, comme <code>Set()</code>. Ils viennent alors du type
+                que le contexte attend. Sinon, la construction prend la forme graduelle, dont les éléments sont
+                des <code>Any</code>.</li>
+            <li>Les constructeurs ne prennent pas de collection source, sauf ceux des collections persistantes.</li>
+            <li>Une variable ou un champ de collection déclaré sans valeur initiale contient une nouvelle collection vide,
+                à lui.</li>
+            <li>Les arguments de type sont obligatoires sur les vues (<Diag code="FLET1225"/>). Une <code>List</code> ou
+                une <code>Map</code> brute est la forme graduelle (<Xref page="reference/types/any">Any</Xref>).</li>
+        </ul>
+        <Example id="reference/types/collections/construct"/>
+
+        <h2>Les types des éléments</h2>
+        <ul>
+            <li>Un élément, une clé ou une valeur dont on sait à la compilation que le type est faux est
+                refusé : <Diag code="FLET1226"/> pour un argument comme celui de <code>add</code>, <Diag code="FLET1215"/> pour une
+                affectation par indice.</li>
+            <li>Pendant l’exécution, seule la sorte d’une collection est vérifiée : un paramètre <code>{"List<Int>"}</code> accepte
+                toute List, et un élément entré par <code>Any</code> n’est pas vérifié quand on l’ajoute. Il est vérifié là où on
+                le lit dans une variable typée (<Diag code="FLET2005"/>).</li>
+            <li>Les membres qui rendent un élément rendent un <code>T</code>, et <code>map.get(key)</code> rend un <code>V?</code>.</li>
+        </ul>
+        <Example id="reference/types/collections/element-check"/>
+        <Example id="reference/types/collections/element-runtime"/>
+
+        <h2>La variance</h2>
+        <table>
+            <thead><tr><th>Types</th><th>Variance</th></tr></thead>
+            <tbody>
+                <tr><td>List, Map, Set, Deque, PriorityQueue, SortedSet, SortedMap, SlotMap</td><td>invariants : une <code>{"List<Int>"}</code> n’est pas une <code>{"List<Number>"}</code></td></tr>
+                <tr><td><code>{"ReadList<T>"}</code></td><td>covariante en <code>T</code></td></tr>
+                <tr><td><code>{"ReadMap<K, V>"}</code></td><td>covariante en <code>V</code>, invariante en <code>K</code></td></tr>
+                <tr><td><code>{"PersistentList<T>"}</code>, <code>{"PersistentMap<K, V>"}</code></td><td>covariantes pour l’élément et la valeur, la clé exacte</td></tr>
+            </tbody>
+        </table>
+        <p>
+            Une collection que l’on peut changer est invariante, car une fonction qui prendrait
+            une <code>{"List<Number>"}</code> pourrait ajouter un Float à une liste d’Int. Une fonction qui ne fait que lire prend
+            une vue.
+        </p>
+        <Example id="reference/types/collections/invariant"/>
+
+        <h2>Les vues en lecture seule</h2>
+        <ul>
+            <li>Une <code>{"List<T>"}</code> peut être affectée à une <code>{"ReadList<T>"}</code>, et une <code>{"Map<K, V>"}</code> à
+                une <code>{"ReadMap<K, V>"}</code>. Une vue est la collection elle-même, et non une copie : ce que son propriétaire
+                change, la vue le montre.</li>
+            <li>Une vue a les membres de lecture (<code>length</code>, <code>contains</code>, <code>indexOf</code>, <code>last</code>, <code>containsKey</code>, <code>get</code>), la lecture
+                par indice, les tranches, qui donnent une nouvelle List, et le parcours.</li>
+            <li>Tout membre qui change la collection, toute affectation par indice, composée ou non, et tout <code>ref</code> vers
+                un élément sont refusés (<Diag code="FLET1289"/>).</li>
+            <li>Une vue ne peut jamais être réaffectée à une List ou à une Map. Pendant l’exécution, il n’en
+                reste rien : <code>typeOf</code> dit <code>List</code>.</li>
+            <li>Les types Set, Deque et PriorityQueue n’ont pas encore de vue.</li>
+        </ul>
+        <Example id="reference/types/collections/read-views"/>
+        <Example id="reference/types/collections/read-view-write"/>
+        <Example id="reference/types/collections/read-view-back"/>
+
+        <h2>Égalité et clés</h2>
+        <ul>
+            <li>Les collections que l’on peut changer se comparent par identité : deux List avec les mêmes éléments ne
+                sont pas égales.</li>
+            <li>Les clés d’une Map, les membres d’un Set et les valeurs d’une SlotMap sont hachés ainsi. Les nombres par
+                leur valeur, si bien que <code>1</code> et <code>1.0</code> sont une même clé. Les String, records, enums, structs et collections
+                persistantes par leur contenu. Les objets, les collections que l’on peut changer et les fonctions par leur
+                identité (un objet par ses <code>equals</code> et <code>hashCode</code> quand sa classe les déclare). Changer une List qui sert
+                de clé ne la fait pas perdre.</li>
+            <li>Le hachage est déterministe : une valeur a le même hachage à chaque exécution.</li>
+        </ul>
+        <Example id="reference/types/collections/identity"/>
+
+        <h2>Le parcours</h2>
+        <ul>
+            <li>La forme <code>for (x in c)</code> parcourt une List, un Set, une Deque, une collection triée ou persistante, une
+                SlotMap ou une vue. Sur une Map, elle donne les clés, et avec deux noms, <code>for (k, v in map)</code>, chaque
+                clé avec sa valeur. Une PriorityQueue ne se parcourt pas (<Diag code="FLET1219"/>).</li>
+            <li>Une collection qui change pendant qu’une boucle la parcourt arrête le programme au pas suivant
+                (<Diag code="FLET2504"/>). Ajouter à un Set une valeur qu’il contient déjà n’est pas un changement.</li>
+            <li>Les ordres sont ceux du tableau.</li>
+        </ul>
+        <Example id="reference/types/collections/iteration"/>
+        <Example id="reference/types/collections/mutate-while-iterating"/>
+        <Example id="reference/types/collections/not-iterable"/>
+
+        <h2>Les échecs</h2>
+        <table>
+            <thead><tr><th>Ce qui arrive</th><th>Code</th></tr></thead>
+            <tbody>
+                <tr><td>un indice hors des bornes, ou qui n’est pas un Int pendant l’exécution</td><td><Diag code="FLET2501"/> (<Diag code="FLET1227"/> quand on sait à la compilation que ce n’est pas un Int)</td></tr>
+                <tr><td>une clé absente d’une Map, lue avec <code>m[k]</code></td><td><Diag code="FLET2502"/></td></tr>
+                <tr><td><code>pop</code>, <code>last</code>, <code>front</code>, <code>back</code>, <code>popFront</code>, <code>popBack</code>, <code>peek</code>, <code>first</code> sur une collection vide</td><td><Diag code="FLET2507"/></td></tr>
+                <tr><td>un changement pendant le parcours</td><td><Diag code="FLET2504"/></td></tr>
+                <tr><td>une collection triée dont le type de clé n’est ni un type de nombre ni String</td><td><Diag code="FLET1249"/></td></tr>
+                <tr><td>une clé NaN, ou des nombres et des String mélangés, dans une collection triée</td><td><Diag code="FLET2508"/></td></tr>
+                <tr><td>une poignée de SlotMap retirée ou jamais donnée, lue avec <code>s[h]</code></td><td><Diag code="FLET2509"/> ; <code>get</code> donne <code>null</code></td></tr>
+                <tr><td>une priorité NaN ; un indice hors des bornes donné à <code>removeAt</code> ; une longueur négative donnée à <code>resize</code> ou <code>truncate</code></td><td><Diag code="FLET3002"/></td></tr>
+            </tbody>
+        </table>
+        <Example id="reference/types/collections/empty-read"/>
+        <Example id="reference/types/collections/sorted-key"/>
+        <Example id="reference/types/collections/sorted-mixed"/>
+
+        <h2>Les règles de chaque type</h2>
+        <ul>
+            <li><strong>List.</strong> Un indice négatif compte à partir de la fin, pour les lectures, les écritures
+                et <code>removeAt</code>. Le type des éléments d’un littéral de liste suit la promotion des nombres
+                (<Xref page="reference/types/numbers">Types numériques</Xref>). C’est <code>{"List<Any>"}</code> quand les éléments
+                sont de sortes différentes.</li>
+            <li><strong>Map.</strong> Un identificateur employé comme clé dans un littéral est une String. L’écriture <code>m[k] = v</code> ajoute
+                ou remplace, et <code>remove</code> garde l’ordre des autres.</li>
+            <li><strong>Set.</strong> La méthode <code>add</code> dit si la valeur était absente.</li>
+            <li><strong>Deque.</strong> Indexée comme une List, indices négatifs compris.</li>
+            <li><strong>PriorityQueue.</strong> La méthode <code>push(item, priority)</code> prend une priorité Int ou Float. La plus basse sort en
+                premier, et des priorités égales sortent dans l’ordre où elles sont entrées. Pour sortir la plus haute en
+                premier, donnez l’opposé de la priorité.</li>
+            <li><strong>SortedSet, SortedMap.</strong> Les clés sont toutes des nombres, comparés exactement (un Int et un
+                Float par leur valeur), ou toutes des String, comparées par unité de code UTF-16. Les
+                méthodes <code>floor</code> et <code>ceiling</code> donnent la clé la plus proche égale ou inférieure, égale ou supérieure,
+                ou <code>null</code>. La méthode <code>range(from, to)</code> donne les clés de <code>from</code> compris à <code>to</code> exclu, dans une
+                PersistentList. Dans un programme natif, la première clé donne la sorte des autres : un Float après
+                l’Int <code>2</code> est refusé (<Diag code="FLET2005"/>). Écrivez <code>2.0</code>.</li>
+            <li><strong>SlotMap.</strong> La méthode <code>insert</code> rend une poignée, un Int qui n’est jamais 0. Retirer une valeur périme sa
+                poignée pour de bon : <code>contains</code> est faux, <code>get</code> donne <code>null</code>. Les valeurs restent sans trou : un
+                retrait amène la dernière valeur à la place libérée. L’ordre n’est donc celui de l’insertion que jusqu’au
+                premier retrait.</li>
+        </ul>
+        <Example id="reference/types/collections/priority"/>
+        <Example id="reference/types/collections/slotmap"/>
+
+        <h2>Le code générique</h2>
+        <p>
+            Une fonction générique prend et rend n’importe quelle collection,
+            comme <code>{"fun drain<T>(queue: Deque<T>): List<T>"}</code>, et ses arguments de type sont déduits à chaque appel
+            (<Xref page="reference/types/generics">Génériques</Xref>).
+        </p>
+        <Example id="reference/types/collections/generic-functions"/>
+    </Page>;
+}

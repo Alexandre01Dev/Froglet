@@ -1,0 +1,85 @@
+// from: e36b82dd
+// covers: packages.private-deps
+include std.dom;
+import site.{Page, Code, Note, Warning, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/manifest/dependencies", "tools/frogpkg/server"]}>
+        <p>
+            Une bibliothèque qui n’est pas pour tout le monde, celle d’une entreprise ou d’une équipe, peut venir de quatre endroits, tenus séparés les uns des autres :
+        </p>
+        <table>
+            <thead><tr><th>Où</th><th>Écrit</th><th>Atteint avec</th><th>Verrouillé comme</th></tr></thead>
+            <tbody>
+                <tr><td>un dépôt Git</td><td><code>colors = "git+ssh://git@forge.example.com/team/colors.git@v1.2.0"</code></td><td>les clés ou identifiants qu’utilise git</td><td>son commit et son hash</td></tr>
+                <tr><td>un registre qui exige un jeton pour lire</td><td><code>{"registries { work = \"https://pkg.example.com\" }"}</code>, puis <code>{"secret { version = \"^1.0\", registry = work }"}</code></td><td>le jeton conservé par <code>frog login</code></td><td><code>"registry": "work"</code> et son hash</td></tr>
+                <tr><td>un registre dossier</td><td><code>{"registries { team = \"/mnt/team/frog-registry\" }"}</code></td><td>les droits du dossier</td><td><code>"registry": "team"</code> et son hash</td></tr>
+                <tr><td>un dossier de sources</td><td><code>{"mylib { path = \"../mylib\" }"}</code></td><td>rien : il est sur cette machine</td><td><code>"path": "../mylib"</code>, sans hash</td></tr>
+            </tbody>
+        </table>
+        <Note>
+            Seul le dernier cas, un dossier de sources, est dans <code>frog</code>. Les autres n’y sont pas encore.
+        </Note>
+        <Code text={"project game {\n    registry   = \"https://frogpkg.example.org\"        // tous les autres paquets\n    registries {\n        work = \"https://pkg.example.com\"               // le registre privé de l’entreprise\n        team = \"../shared/frog-registry\"               // un registre dossier, relatif à ce fichier\n    }\n    dependencies {\n        json   = \"^1.2.0\"                              // depuis le registre du projet\n        secret { version = \"^1.0.0\", registry = work } // depuis work, et de work seulement\n        mylib  { path = \"../mylib\" }                   // lu sur place\n    }\n}"}/>
+
+        <h2>Servir un registre privé avec frog</h2>
+        <p>
+            <code>frog registry serve</code> laisse quiconque l’atteint lire tous les paquets, même quand publier demande un jeton. Chacune de ces trois formes exige un jeton pour toute requête :
+        </p>
+        <Code text={"# un seul jeton pour tous les lecteurs\nfrog registry serve --root packages --read-token \"$READ_TOKEN\"\n\n# la même chose, par l’environnement\nFROG_REGISTRY_READ_TOKEN=\"$READ_TOKEN\" frog registry serve --root packages\n\n# un jeton par lecteur : ci lit les paquets d’acme et rien d’autre\nfrog registry token add ci --root packages --scope read --packages 'acme.*'\nfrog registry serve --root packages"}/>
+        <p>
+            Dès que <code>tokens.json</code> contient un jeton de lecture, tout lecteur doit en avoir un. Pour <code>ci</code>, les paquets hors de sa liste n’existent pas : la réponse est 404. Un jeton de publication lit aussi ce qu’il peut publier. Gardez les guillemets autour de <code>'acme.*'</code> : zsh s’arrête sur une étoile nue qui ne désigne aucun fichier.
+        </p>
+        <p>
+            <strong>Vérifiez avant de vous y fier.</strong> Le serveur dit au démarrage si la lecture est fermée, et une requête sans jeton doit être refusée :
+        </p>
+        <Code text={"curl -i \"http://localhost:4873/v1/search?q=\"\nHTTP/1.1 401 Unauthorized"}/>
+
+        <h2>En servir un avec frogpkg</h2>
+        <Code text={"frogpkg serve --private true --allow-remote --public-url https://pkg.example.com\n\nfrogpkg admin user add ci\nfrogpkg admin token add ci --scopes read --packages 'acme.*'\nfrogpkg admin user add alice\nfrogpkg admin token add alice --scopes publish,yank,keys"}/>
+        <Warning>
+            Écrivez <code>--private true</code>, avec le mot <code>true</code>, ou définissez <code>FROGPKG_PRIVATE=1</code> et omettez l’option. Écrite seule, <code>--private</code> prend l’option suivante pour valeur. Le registre démarre alors sans avertissement, et il n’est pas privé : quiconque l’atteint peut lire tous les paquets.
+        </Warning>
+        <p>
+            Interrogez le registre en marche, sans jeton. La première réponse doit dire que <code>private</code> vaut true, et la seconde doit être 401 :
+        </p>
+        <Code text={"curl https://pkg.example.com/.well-known/frogpkg.json\ncurl -i \"https://pkg.example.com/v1/search?q=\""}/>
+        <ul>
+            <li>Toute route du protocole demande un jeton avec le droit <code>read</code> ou <code>publish</code> ; sans lui, 401 avec "reading it needs a token. Run: frog login registry-url". La liste de paquets d’un jeton limite ce qu’il lit : les autres paquets répondent 404, et la recherche comme les paquets dépendants ne listent que ce qu’elle couvre.</li>
+            <li>Le site, la documentation et <code>llms.txt</code> demandent un compte connecté. Les routes de santé, le document de découverte interrogé plus haut, les pages de connexion et les fichiers statiques restent ouverts.</li>
+            <li>Un registre privé ne tient pas de miroir statique, et ne démarre pas avec <code>--archive-base</code>, <code>--playground</code> ou <code>--open-registration</code>. Ses réponses sont marquées privées pour les caches et ne portent aucun en-tête CORS.</li>
+        </ul>
+
+        <h2>Une source par nom</h2>
+        <p>
+            Un paquet vient de l’endroit que nomme son exigence, et de nulle part ailleurs : un nom n’est jamais cherché dans un second registre quand le premier ne l’a pas. Un paquet public appelé <code>secret</code> ne peut pas remplacer celui de l’entreprise : si <code>work</code> n’en a pas, l’installation échoue. Deux exigences qui désignent des endroits différents pour un même paquet sont un conflit, jamais un choix.
+        </p>
+        <ul>
+            <li>Les dépendances d’un paquet de registre viennent de son propre registre, sauf si son index en nomme un autre par son adresse ; celui-là doit être déclaré par le projet, sous n’importe quel nom, ou être le registre du projet. Un registre que le projet ne déclare pas est refusé, jamais fouillé.</li>
+            <li>Un paquet de registre ne peut dépendre ni d’un paquet Git ni d’un dossier : <code>frog publish</code> refuse les deux, et un index qui en contient un est refusé à la lecture.</li>
+        </ul>
+
+        <h2>Les dépendances de dossier</h2>
+        <p>
+            <code>{"mylib { path = \"../mylib\" }"}</code> prend le paquet dans son dossier, dont le <code>project.pad</code> doit déclarer le même nom. Un dossier sans manifeste, celui d’un autre paquet ou le projet lui-même est refusé. Le paquet est compilé depuis le dossier tel qu’il est à chaque construction : rien n’est copié, et le lock ne garde aucun hash, puisque c’est un travail en cours. Cela sert à développer en même temps une bibliothèque et son utilisateur : <code>frog publish</code> refuse un paquet qui a une dépendance de dossier, et un paquet de dossier ne peut pas livrer de code natif.
+        </p>
+
+        <h2>Les jetons</h2>
+        <p>
+            Un registre privé refuse un lecteur sans jeton. <code>frog login address</code> lit le jeton sur l’entrée standard, tapé sans écho ou transmis par un tube, jamais en argument, et le conserve dans <code>~/.frog/credentials.json</code> pour cette adresse exacte. La commande <code>frog logout</code> l’enlève.
+        </p>
+        <ul>
+            <li><code>--token</code> et <code>FROG_TOKEN</code> ne vont qu’au registre nommé pour cette exécution par <code>--registry</code> ou <code>FROG_REGISTRY</code>, jamais à une adresse lue dans <code>project.pad</code> : un projet cloné pourrait nommer n’importe quelle adresse. En intégration continue, définissez les deux.</li>
+            <li>Tout autre registre ne reçoit que le jeton conservé pour son adresse exacte : un autre schéma, hôte ou port ne reçoit rien. <code>frog publish --token</code> refuse de s’exécuter quand son registre vient du projet.</li>
+            <li>Un jeton ne suit jamais une redirection qui quitte l’adresse du registre, et une requête https redirigée vers du http en clair n’est pas suivie.</li>
+            <li>En http en clair, la décision se prend sur les adresses vers lesquelles l’hôte se résout : bouclage seul, le jeton est envoyé ; bouclage ou réseau local, il est envoyé avec un avertissement une fois par exécution ; tout le reste est refusé, sauf si <code>FROG_ALLOW_HTTP_TOKEN</code> cite le registre.</li>
+            <li>Le fichier des identifiants est créé lisible par son seul propriétaire, et refusé sous Unix quand d’autres peuvent le lire. Aucun jeton n’est jamais écrit dans <code>project.pad</code>, <code>frog.lock</code>, un journal ou un message.</li>
+        </ul>
+        <p>
+            Les erreurs de ces lignes sont <Diag code="FLET1516"/>, <Diag code="FLET1518"/> et <Diag code="FLET1524"/> dans le manifeste ; une installation qui n’est plus à jour donne <Diag code="FLET1732"/> ou <Diag code="FLET1733"/>.
+        </p>
+        <Note>
+            Ensuite : <Xref page="notes/private-package">partager une bibliothèque avec votre équipe</Xref>, pas à pas, et <Xref page="tools/manifest/dependencies">les lignes du manifeste</Xref> pour les dépendances.
+        </Note>
+    </Page>;
+}

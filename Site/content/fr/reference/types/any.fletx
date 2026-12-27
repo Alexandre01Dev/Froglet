@@ -1,0 +1,72 @@
+// from: 02035410
+// covers:
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Term, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["reference/types/overview"]}>
+        <p>
+            Le type <code>Any</code> est celui d’une valeur dont le type n’est pas connu à la compilation. Toute valeur
+            sauf <code>null</code> est un <code>Any</code>, et <code>Any?</code> contient aussi <code>null</code>. Ce que l’on fait avec une telle valeur est
+            vérifié quand la ligne s’exécute. C’est la moitié dynamique
+            du <Term id="gradual-typing">typage graduel</Term> décrit
+            dans <Xref page="reference/types/overview">Le système de types</Xref>.
+        </p>
+
+        <h2>D’où viennent les valeurs dynamiques</h2>
+        <ul>
+            <li>d’une variable, d’un paramètre, d’un champ ou d’un élément écrit <code>Any</code> ou <code>Any?</code> ;</li>
+            <li>d’un paramètre sans type : <code>fun twice(x)</code> prend un <code>Any?</code> ;</li>
+            <li>des éléments d’une <code>List</code> brute ou d’une <code>{"List<Any>"}</code>, et des clés et des valeurs d’une <code>Map</code> brute ;</li>
+            <li>de ce qu’un décodeur rend sans type, comme un document JSON analysé
+                (<Xref page="std/json">std.json</Xref>).</li>
+        </ul>
+        <p>
+            Une variable déclarée avec <code>var</code> et sans type est dynamique aussi quand sa valeur initiale est un nombre
+            ou un Bool. Avec un record, une String, une collection ou une autre sorte de référence, elle garde le type de
+            cette valeur pour ses opérateurs et ses membres (<Xref page="reference/types/inference">Inférence de types</Xref>).
+        </p>
+
+        <h2>Ce qu’une valeur dynamique permet</h2>
+        <ul>
+            <li>Tout indice, tout appel et tout opérateur compile, de même que les membres prédéfinis,
+                comme <code>length</code> ou <code>add</code>. Pendant l’exécution, la valeur doit avoir ce membre
+                (<Diag code="FLET3004"/>), accepter un indice (<Diag code="FLET2503"/>), convenir à l’opérateur
+                (<Diag code="FLET2001"/>) ou être une fonction (<Diag code="FLET2028"/>).</li>
+            <li>Un champ ou une méthode de l’un de vos types ne se trouve pas sur un <code>Any</code> (<Diag code="FLET1213"/>), et on
+                ne peut pas écrire un champ à travers lui (<Diag code="FLET1231"/>). Donnez d’abord son type à la
+                valeur.</li>
+            <li>Les tests <code>==</code> et <code>!=</code> n’échouent jamais, et <code>typeOf</code> donne la sorte de la valeur.</li>
+            <li>Un <code>Any</code> peut être affecté à tout type : une variable typée vérifie la valeur quand elle y
+                arrive (<Diag code="FLET2005"/>), tout comme un paramètre et un résultat typés
+                (<Xref page="reference/types/overview">Le système de types</Xref>). Un <code>Any?</code> ne le peut pas, puisqu’il
+                peut être null (<Diag code="FLET1215"/>) : testez-le d’abord.</li>
+            <li>Un test précise son type : après <code>value is Int n</code> ou un <code>as?</code> qui n’a pas donné null, le compilateur
+                connaît de nouveau le type (<Xref page="reference/expressions/casts">Conversions et is</Xref>).</li>
+        </ul>
+        <Example id="reference/types/any/dynamic"/>
+        <Example id="reference/types/any/missing-member"/>
+        <Example id="reference/types/any/not-callable"/>
+        <Example id="reference/types/any/untyped-parameters"/>
+        <Example id="reference/types/any/to-typed"/>
+        <Example id="reference/types/any/nullable-any"/>
+        <Example id="reference/types/any/tests"/>
+
+        <h2>Les collections brutes</h2>
+        <ul>
+            <li>Les types <code>List</code> et <code>Map</code> sans arguments de type sont les formes brutes : leurs éléments sont
+                des <code>Any</code>, et toute valeur non null peut y être ajoutée.</li>
+            <li>Une collection brute refuse <code>null</code> comme élément (<Diag code="FLET1216"/>), même si un littéral peut en
+                contenir un. Une <code>{"List<Any?>"}</code> l’accepte.</li>
+            <li>Une List ou une Map typée peut être affectée à sa forme brute, et une brute à une typée : chaque élément
+                est alors vérifié quand il est lu dans une variable typée
+                (<Xref page="reference/types/collections">Collections</Xref>). Une <code>{"List<Any>"}</code> n’entre pas dans
+                une <code>{"List<Int>"}</code> (<Diag code="FLET1215"/>).</li>
+            <li>Une variable écrite <code>List</code> garde le type des éléments de la liste avec laquelle elle commence :
+                après <code>List xs = [1, 2]</code>, écrire <code>xs.add("two")</code> est refusé (<Diag code="FLET1226"/>). Un paramètre,
+                un champ ou une Map bruts restent bruts.</li>
+        </ul>
+        <Example id="reference/types/any/raw-collections"/>
+        <Example id="reference/types/any/raw-null"/>
+    </Page>;
+}

@@ -1,0 +1,119 @@
+// from: 16bb2bb3
+// covers: ffi.package-author-guide manifest.native manifest.native-block-form manifest.native-line manifest.upstream
+// covers: packages.native-cargo packages.native-index packages.native-libraries packages.native-prebuilt
+// covers: packages.native-source-builds packages.native-sources
+include std.dom;
+import site.{Page, Example, Code, Note, Xref, Diag};
+
+export fun App(): Node {
+    return <Page needs={["tools/packages/overview"]}>
+        <p>
+            Un paquet peut envelopper une bibliothèque écrite en C, C++ ou Rust : ses modules Froglet déclarent des fonctions <code>extern</code>, et son manifeste dit d’où vient la bibliothèque sur chaque plateforme. Cette page donne les entrées <code>native</code> et <code>upstream</code>, ce que <code>frog install</code> fait de chaque forme, et ce qu’un registre exige d’un tel paquet. La façon dont le côté Froglet appelle du C est décrite dans <Xref page="ffi/native-libraries">bibliothèques natives</Xref>.
+        </p>
+
+        <h2>Autoriser une bibliothèque</h2>
+        <p>
+            L’instruction courte nomme les bibliothèques qu’une déclaration <code>extern</code> peut charger : un nom logique comme <code>m</code>, ou un chemin entre guillemets. C’est le consentement qu’exige l’interface C ; sans lui, la déclaration donne <Diag code="FLET1851"/> :
+        </p>
+        <Example id="tools/packages/native/not-authorized"/>
+        <Example id="tools/packages/native/authorized"/>
+        <p>
+            Chaque bloc <code>native</code> autorise aussi sa propre bibliothèque. Un paquet qui appelle en plus directement une bibliothèque du système la cite avec la forme courte, <code>native c</code> par exemple, à côté de son bloc. Pour un paquet, le consentement du projet au code natif est la permission <code>ffi</code>, accordée dans <code>frog.lock</code> ; le projet ne répète pas les entrées <code>native</code> du paquet.
+        </p>
+
+        <h2>Les quatre formes d’une bibliothèque</h2>
+        <Note>
+            L’entrée de votre propre projet fonctionne aujourd’hui. <code>frog run</code> et <code>frog build</code> utilisent le fichier de <code>platform = "path"</code>. Sous macOS et Linux, ils construisent aussi <code>source = "folder"</code> quand un programme appelle la bibliothèque, sans l’en-tête <code>froglet_boundary.hpp</code> décrit plus bas. Apporter la bibliothèque d’un paquet avec <code>frog install</code>, télécharger un fichier et construire une crate ne sont pas encore dans <code>frog</code> : donnez le fichier dans votre <code>project.pad</code>.
+        </Note>
+        <Code text={"native mylib {\n    osx-arm64 = \"native/libmylib.dylib\"                                  // un fichier que l’archive livre\n    win-x64 { url = \"https://example.org/v1/mylib.dll\", sha256 = \"<hex>\" }  // un fichier que frog télécharge\n}\nnative fnv { source = \"csrc\", files = [\"fnv1a.c\"], defines = [\"FNV_UNROLL=4\"] }   // du C ou du C++ que frog construit\nnative rfnv { cargo = \"crate\" }                                         // une crate Rust construite avec cargo"}/>
+        <table>
+            <thead><tr><th>Forme</th><th>Ce que fait frog install sur la machine qui installe</th></tr></thead>
+            <tbody>
+                <tr><td><code>platform = "path"</code></td><td>rien à récupérer : le fichier est venu dans l’archive</td></tr>
+                <tr><td><code>{"platform { url = …, sha256 = … }"}</code></td><td>télécharge le seul fichier de cette plateforme, en HTTPS, vérifie son SHA-256 avant que quoi que ce soit le lise, et le met en cache d’après son hash</td></tr>
+                <tr><td><code>source = "folder"</code></td><td>compile les fichiers <code>.c</code>, <code>.cpp</code>, <code>.cc</code> ou <code>.cxx</code> listés (s’il n’y en a aucun de listé, tous ceux qui sont directement dans le dossier, dans l’ordre ordinal) en une seule bibliothèque partagée</td></tr>
+                <tr><td><code>cargo = "folder"</code></td><td>lance <code>cargo rustc --release --lib --crate-type cdylib</code> sur le <code>Cargo.toml</code> du dossier, seulement pour un paquet que vous avez ajouté par son nom</td></tr>
+            </tbody>
+        </table>
+        <ul>
+            <li>Les plateformes sont <code>osx-arm64</code>, <code>osx-x64</code>, <code>linux-x64</code>, <code>linux-arm64</code>, <code>win-x64</code>, <code>win-arm64</code>, <code>browser-wasm</code>.</li>
+            <li>Les chemins et les dossiers sont relatifs à la racine du paquet et ne peuvent pas en sortir.</li>
+            <li>Une entrée par bibliothèque et par plateforme pour les fichiers ; un seul <code>source</code> ou <code>cargo</code> par bibliothèque. <code>files</code> et <code>defines</code> sont facultatifs et vont avec <code>source</code>.</li>
+            <li>Un élément de <code>defines</code> est <code>NAME</code> ou <code>NAME=value</code>, rien d’autre : aucune autre option de compilateur (<code>-O3</code>, <code>-lfoo</code>) ne peut être passée.</li>
+            <li>Quand une bibliothèque a à la fois un fichier précompilé pour cette plateforme et des sources, le fichier l’emporte. <code>frog install --from-source</code> construit à la place, et le projet s’en souvient jusqu’à <code>--prebuilt</code>.</li>
+            <li>Une bibliothèque qui n’a rien pour cette plateforme donne un avertissement, pas une erreur : le programme échoue avec <Diag code="FLET3102"/> seulement s’il l’appelle.</li>
+        </ul>
+        <p>
+            Une entrée mal formée donne <Diag code="FLET1512"/>. Le compilateur ne lit que les noms ; rien n’est chargé ni construit pendant la compilation.
+        </p>
+
+        <h2>Les fichiers téléchargés</h2>
+        <ul>
+            <li>HTTPS seulement. <code>http://</code> en clair n’est accepté que pour la machine locale (un miroir, un test) et est refusé par <code>frog publish</code>. Ni identifiants ni fragment <code>#</code> dans l’URL.</li>
+            <li>Le contenu est haché au fur et à mesure de son écriture dans un fichier temporaire ; seul un fichier qui a le SHA-256 déclaré reçoit son nom de cache, dans <code>~/.frog/cache/native-files/sha256</code>. Un écart le supprime et arrête l’installation avant toute décompression.</li>
+            <li>Les redirections sont suivies à la main, 5 au plus, chacune soumise aux mêmes règles : une redirection vers un autre hôte est suivie et signalée, une de HTTPS vers HTTP refusée.</li>
+            <li>Un fichier de plus de 256 MiB est refusé, d’après la longueur annoncée et d’après les octets reçus. Un téléchargement dispose de 10 minutes. Un fichier en cache est haché de nouveau quand on s’en sert.</li>
+            <li><code>frog.lock</code> note l’URL et le hash du fichier de chaque plateforme : le lock est donc le même sur toutes les machines ; <code>--frozen</code> ne télécharge rien que le lock ne liste.</li>
+        </ul>
+        <p>
+            Calculez un hash avec <code>shasum -a 256 file</code> sous macOS et Linux, ou <code>Get-FileHash</code> sous Windows. Sous macOS, construisez une dylib avec <code>-install_name @rpath/libname.dylib</code> pour que les programmes la trouvent où qu’elle soit installée.
+        </p>
+
+        <h2>Du C et du C++ depuis les sources</h2>
+        <Code text={"project fnv {\n    version = \"1.0.0\"\n    license = \"MIT\"\n    upstream { url = \"https://example.org/fnv\", version = \"1.0.0\" }\n    capabilities ffi\n    include std\n    native fnv { source = \"csrc\", files = [\"fnv1a.c\"], defines = [\"FNV_UNROLL=4\"] }\n}"}/>
+        <ul>
+            <li>Le compilateur C est <code>--cc</code>, sinon <code>FROGLET_CC</code>, sinon <code>CC</code>, sinon le premier de clang, gcc et cc trouvé dans le <code>PATH</code>. Le compilateur C++ est <code>--cxx</code>, sinon <code>FROGLET_CXX</code>, sinon <code>CXX</code>, sinon le pilote C++ voisin du compilateur C, sinon clang++, g++, c++. Un compilateur désigné par une option ou une variable et qui n’existe pas est une erreur.</li>
+            <li>frog choisit toutes les options : toutes les machines construisent ainsi la même bibliothèque. Ce sont <code>-O2 -Wall -fPIC</code>, <code>-std=c11</code> ou <code>-std=c++20</code> (avec libc++ sous clang ; sous Linux, installez libc++ ou passez <code>--cxx g++</code>), le dossier des sources et le <code>froglet_boundary.hpp</code> de frog dans le chemin d’inclusion, aucun chemin absolu dans le binaire, et un <code>SOURCE_DATE_EPOCH</code> fixe. Les bibliothèques d’exécution de MinGW sont liées statiquement.</li>
+            <li>Les avertissements sont montrés ; une erreur arrête l’installation avec la sortie du compilateur, et le lock continue de décrire ce qui était installé auparavant.</li>
+            <li>Une construction est estampillée avec les outils et leurs versions, chaque option, chaque fichier d’entrée et le chemin de sortie. Une bibliothèque dont l’estampille n’a pas changé n’est pas reconstruite ; une copie fraîche du projet la prend dans <code>~/.frog/cache/native-builds/stamp/</code>.</li>
+        </ul>
+        <p>
+            Les exceptions C++ ne passent jamais dans Froglet. Une fonction frontière est <code>FROGLET_EXPORT … noexcept</code> et exécute son corps dans <code>froglet::guard(body, fallback)</code>, qui attrape toute exception, note un code pour le fil d’exécution (<code>invalid_argument</code> 2, <code>out_of_range</code> 3, <code>out_of_memory</code> 4, toute autre <code>std::exception</code> 1, tout le reste 5, les codes propres à une bibliothèque à partir de 100 avec <code>froglet::fail</code>) et renvoie la valeur de repli. <code>FROGLET_ERRORS(prefix)</code> définit <code>prefix_take_error()</code>, que l’enveloppe Froglet du paquet appelle pour lever une <code>Error</code> de Froglet. Un corps sans sa garde est tout de même <code>noexcept</code> : il termine alors le processus au lieu de dérouler la pile à travers des cadres étrangers.
+        </p>
+        <Code text={"// shim/shim.cpp\n#include <cstdint>\n#include <vector>\n#include <froglet_boundary.hpp>   // fourni par frog à chaque construction\n#include \"ministats.hpp\"           // une bibliothèque embarquée, tout en en-têtes\n\nFROGLET_ERRORS(stats)              // définit int64_t stats_take_error(void)\n\nFROGLET_EXPORT std::int64_t stats_median(const std::int64_t* values, std::size_t count) noexcept {\n    return froglet::guard([&] {\n        return ministats::median(std::vector<std::int64_t>(values, values + count));\n    }, std::int64_t{0});\n}"}/>
+
+        <h2>Les crates Rust</h2>
+        <p>
+            cargo exécute le <code>build.rs</code> de la crate et les scripts de construction de ses dépendances : c’est du code de paquet qui s’exécute à l’installation. frog ne construit donc une crate que pour un paquet que vous avez ajouté par son nom : <code>frog add rfnv</code> l’autorise, dit que cargo exécute <code>build.rs</code>, et note l’autorisation dans <code>frog.lock</code> sous la forme <code>"cargoAllowed": true</code>. Une crate qui arrive par un autre paquet, ou par une dépendance écrite à la main, est refusée avant toute décompression, avec <code>frog add name</code> comme correction.
+        </p>
+        <ul>
+            <li>Les constructions se font hors ligne ; les dépendances par chemin à l’intérieur du paquet fonctionnent.</li>
+            <li>Quand le <code>Cargo.lock</code> livré avec la crate fixe des crates d’un registre ou de Git, cargo ne peut les télécharger qu’avec <code>--allow-network-build</code>, ou après un oui, dans un terminal, à une question qui les liste ; il construit alors avec <code>--locked</code>. <code>--frozen</code> construit aussi avec <code>--locked</code>.</li>
+            <li>cargo est <code>--cargo</code>, sinon <code>cargo</code> dans le <code>PATH</code>, sinon <code>~/.cargo/bin/cargo</code>.</li>
+        </ul>
+
+        <h2>Où vont les bibliothèques</h2>
+        <p>
+            Les bibliothèques téléchargées et construites sont placées dans <code>.frog/native/package/library/</code>, et <code>.frog/native/index.json</code> associe chaque nom logique à son fichier pour cette plateforme : d’abord les bibliothèques du projet, puis celles de chaque paquet ; un nom donné deux fois va à la première. <code>frog run</code> trouve les bibliothèques par ces noms, et installe d’abord quand il en manque une ou que ses sources ont changé.
+        </p>
+        <p>
+            Les sources <code>native</code>, les crates et les téléchargements du projet lui-même sont traités de la même façon, sous le propriétaire <code>_project</code> (aucun nom de paquet ne commence par <code>_</code>). Un auteur exécute et teste ainsi un paquet avant de le publier.
+        </p>
+
+        <h2>upstream et la publication</h2>
+        <Code text={"upstream { url = \"https://sqlite.org/2024/sqlite-amalgamation-3460000.zip\", version = \"3.46.0\" }"}/>
+        <p>
+            <code>upstream</code> dit d’où vient le code repris d’ailleurs : une URL <code>http(s)</code>, <code>git</code> ou <code>ssh</code> et la version d’origine, sans espaces. Elle peut être répétée, une par origine. Pour être publié, un paquet natif déclare :
+        </p>
+        <ul>
+            <li><code>capabilities ffi</code>, pour que la personne qui l’ajoute voie qu’il exécute du code natif ;</li>
+            <li><code>license</code>, au moins un <code>upstream</code>, et le fichier de licence du projet d’origine à sa racine (<code>LICENSE</code>, <code>LICENCE</code>, <code>COPYING</code> ou <code>UNLICENSE</code>) ;</li>
+            <li>des URL de téléchargement en HTTPS, et tous les dossiers de sources, fichiers et <code>Cargo.toml</code> qu’il nomme.</li>
+        </ul>
+        <p>
+            Un paquet compte comme code repris d’ailleurs quand il déclare une bibliothèque native ou livre des fichiers C, C++, Rust ou binaires, quoi qu’il dise de lui-même (<Xref page="tools/frogpkg/publishing">publier</Xref>).
+        </p>
+
+        <h2>Écrire la façade du paquet</h2>
+        <ol>
+            <li>Déclarez l’API C mot pour mot dans un module, avec un bloc <code>extern "lib" {"{ }"}</code>, et ses constantes sous leurs noms C.</li>
+            <li>Déclarez chaque pointeur que possède le paquet comme un <code>handle</code> avec sa fonction de libération ; gardez <code>Pointer</code> pour les pointeurs empruntés.</li>
+            <li>Transformez les conventions d’erreur de la bibliothèque en <code>Result</code>, avec le message de la bibliothèque.</li>
+            <li>Marquez avec <code>free</code> les chaînes que la bibliothèque alloue et renvoie.</li>
+            <li>Citez la bibliothèque dans le manifeste du paquet (<code>native sqlite3</code>) et déclarez <code>capabilities ffi</code>.</li>
+        </ol>
+        <p>
+            La page <Xref page="notes/call-c">Appeler du C</Xref> montre ces déclarations à l’œuvre.
+        </p>
+    </Page>;
+}

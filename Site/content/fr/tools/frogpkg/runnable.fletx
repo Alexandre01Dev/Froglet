@@ -1,0 +1,95 @@
+// from: e3bf8a16
+// covers: docs-tooling.docsite.runnable-component docs-tooling.runnable-examples docs-tooling.runnable-workspace
+// covers: registry.runnable-examples registry.runnable.closure registry.runnable.compiled-wasm
+// covers: registry.runnable.hosting registry.runnable.page-behaviour registry.runnable.run-origin
+// covers: registry.runnable.surfaces toolchain-cli.publish-runnable-examples web.runnable-examples
+include std.dom;
+import site.{Page, Example, Code, Note, Warning, Planned, Xref};
+
+export fun App(): Node {
+    return <Page needs={["tools/packages/docs"]}>
+        <p>
+            Un exemple du README ou des pages d’un paquet peut être exécutable : frogpkg affiche un bouton Run à côté, et le lecteur le lance, ou le modifie puis le lance, dans le navigateur, avec le paquet et ses dépendances. L’auteur le demande exemple par exemple. <code>frog publish</code> les exécute tous d’abord et refuse la publication quand l’un échoue ou affiche autre chose : la sortie qu’une page montre est donc bien celle que donne le code. Le registre lui-même n’exécute jamais le code des paquets.
+        </p>
+        <Note>
+            <code>frog publish</code> n’est pas encore dans <code>frog</code>.
+        </Note>
+
+        <h2>En écrire un</h2>
+        <Code text={"```froglet run\nimport pond.{Pond, total};\nprint(total([Pond(name: \"a\", frogs: 1), Pond(name: \"b\", frogs: 2)]));\n```\n\n```output\n3\n```"}/>
+        <ul>
+            <li>Un bloc dont la ligne d’information est <code>froglet run</code> ou <code>flet run</code> est exécutable. Un bloc <code>output</code> placé à la suite, des lignes vides étant permises entre les deux, est ce qu’il affiche ; la comparaison ignore les fins de ligne et les espaces de fin. Sans ce bloc, l’exemple doit seulement s’exécuter.</li>
+            <li>Un bloc <code>froglet</code> ordinaire est coloré et jamais exécuté : servez-vous-en pour du code qui demande un système de fichiers, un réseau ou un bureau.</li>
+            <li>Le bloc accepte <code>surface=name</code> et <code>values=off</code> (<Xref page="tools/packages/docs">blocs exécutables</Xref>). Seule la surface <code>console</code> existe : un exemple qui en demande une autre est gardé, signalé par un avertissement de <code>frog publish</code>, et affiché avec "This example needs an output this site cannot show yet."</li>
+            <li>Une page contient au plus 200 exemples.</li>
+        </ul>
+
+        <h2>Ce que vérifie frog publish</h2>
+        <p>
+            Chaque bloc exécutable du <code>README.md</code> de la racine et de <code>docs/**/*.md</code> est compilé et exécuté avec le paquet tel qu’il va être publié. Tout échec arrête la publication, avec la page, la ligne, ce qui était attendu et ce qui a été affiché.
+        </p>
+        <ul>
+            <li>Les exemples d’un paquet que le navigateur ne peut pas exécuter, parce qu’il déclare une permission ou des bibliothèques natives, sont montrés sans Run et ne sont pas vérifiés.</li>
+            <li>Les dépendances viennent du cache de frog, aux versions que fixe le lock ; quand il en manque une, le message le dit.</li>
+        </ul>
+
+        <h2>L’espace de travail d’un exemple</h2>
+        <p>
+            Dans le navigateur comme dans <code>frog publish</code>, un exemple est compilé dans un petit projet : un manifeste qui dépend de chaque paquet de la fermeture à sa version exacte, un <code>frog.lock</code>, chaque paquet décompressé sous <code>.frog/packages</code>, et l’exemple dans <code>main.flet</code>. Ses imports se résolvent donc exactement comme dans un projet installé. Voici ce projet pour un exemple d’un paquet <code>words</code> :
+        </p>
+        <Example id="tools/frogpkg/runnable/workspace"/>
+        <ul>
+            <li>Chaque archive est comparée à son intégrité publiée avant toute décompression : un seul écart fait refuser l’exemple. La décompression suit les règles des archives hostiles (<Xref page="tools/packages/overview">l’archive</Xref>).</li>
+            <li>64 paquets et 32 MiB d’archives au plus.</li>
+            <li>Seuls les paquets en Froglet pur s’exécutent : un paquet de la fermeture qui déclare une permission (<code>net</code>, <code>fs</code>, <code>process</code>, <code>env</code>, <code>ffi</code>, <code>device</code>) ou des bibliothèques natives rend l’exemple non exécutable, et la page dit pourquoi en dessous.</li>
+        </ul>
+
+        <h2>La fermeture</h2>
+        <p>
+            La page demande au registre quelles archives charger :
+        </p>
+        <Code text={"GET /api/v2/packages/words/0.1.0/runnable\n{\n  \"runnable\": true,\n  \"reason\": null,\n  \"packages\": [\n    { \"name\": \"words\", \"version\": \"0.1.0\", \"integrity\": \"sha256:…\", \"url\": \"/v1/packages/words/0.1.0.zip\" }\n  ]\n}"}/>
+        <p>
+            La fermeture est résolue comme frog la résout : la version exacte demandée, les versions autorisées les plus récentes de ses dépendances, sans le délai d’attente, avec les intégrités que publie l’index. La réponse est gardée une minute en cache par nœud et peut être lue depuis n’importe quel site. Elle n’est pas exécutable quand un paquet déclare une permission ou des bibliothèques natives, quand il y a plus de 64 paquets, ou quand la résolution échoue.
+        </p>
+
+        <h2>Dans la page</h2>
+        <ul>
+            <li>Voir une page ne charge rien de plus. Sous chaque exemple, une barre dit "Runs in your browser, isolated from this site. Nothing is downloaded until you run or edit.", et le bouton Run annonce ce que le premier lancement télécharge.</li>
+            <li>Run, Edit ou un clic dans le code charge, une seule fois pour la page : l’éditeur de code, le cadre qui exécute le programme, le compilateur, la bibliothèque standard et la fermeture de la version. Un seul cadre sert tous les exemples de la page ; Stop ou une limite de durée le remplacent.</li>
+            <li>La sortie apparaît sous le bloc ; le bloc de l’auteur est étiqueté "Expected output".</li>
+            <li>Après une exécution, chaque ligne montre en gris la valeur qu’elle a affectée : la dernière, et le nombre de tours dans une boucle, toutes au clic. Une modification les marque périmées ; <code>values=off</code> les désactive.</li>
+            <li>Edit transforme le bloc en éditeur : Ctrl+Enter exécute, et les erreurs sont soulignées. Un seul éditeur à la fois.</li>
+        </ul>
+        <p>
+            La page et le cadre qui exécute le programme se parlent par messages. La page <Xref page="web/embed">Comment un exemple tourne sur la page d’un paquet</Xref> les décrit, avec les limites d’une exécution.
+        </p>
+
+        <h2>Héberger le moteur d’exécution</h2>
+        <p>
+            Les boutons Run n’apparaissent que si frogpkg est lancé avec <code>--playground folder</code>, le dossier contenant le bac à sable construit. Le registre le sert lui-même :
+        </p>
+        <ul>
+            <li>depuis <code>/run/b/build/…</code>, où <code>build</code> est fait de 16 chiffres hexadécimaux d’un hash du chemin, de la taille et de la date de chaque fichier, mis en cache un an ; et depuis <code>/run/path</code>, mis en cache cinq minutes ;</li>
+            <li>les chemins étant vérifiés segment par segment, avec seulement les types dont une page a besoin, aucun lien symbolique, et les fichiers Brotli envoyés quand le lecteur les accepte.</li>
+        </ul>
+        <p>
+            Le cadre d’exécution vient d’une origine d’exécution, un autre hôte que celui du registre : les cookies, le stockage et les pages du registre restent ainsi hors de sa portée.
+        </p>
+        <ul>
+            <li><code>--run-origin https://run.example.org</code> la désigne : une origine <code>http(s)</code> nue, qui n’est pas l’hôte du registre ("the frames would share its cookies. Use another host.").</li>
+            <li>Un registre local sans <code>--public-url</code> utilise <code>http://run.localhost:port</code> ; un registre public sans <code>--run-origin</code> garde ses exemples statiques.</li>
+            <li>L’hôte d’exécution ne répond qu’aux lectures de <code>/run/…</code>, de la fermeture et des archives, avec une politique qui isole le cadre, n’autorise que ses propres scripts et WebAssembly, ne se connecte qu’à lui-même (et au CDN des archives), et n’admet d’être encadré que par le registre.</li>
+        </ul>
+        <Warning>
+            Sans <code>--playground</code>, ou sur un registre public sans origine d’exécution, les exemples sont montrés comme du code statique avec leur sortie attendue, sans Run. Les autres options sont dans <Xref page="tools/frogpkg/operating">exploiter frogpkg</Xref>.
+        </Warning>
+
+        <Planned>
+            <ul>
+                <li>Un aperçu : un cadre qui montre un canevas WebGL2 à côté du texte.</li>
+                <li>Exécuter un exemple sans le compilateur : compilé à la publication en quelques kilo-octets de <Xref page="backends/wasm">WebAssembly</Xref>.</li>
+            </ul>
+        </Planned>
+    </Page>;
+}
