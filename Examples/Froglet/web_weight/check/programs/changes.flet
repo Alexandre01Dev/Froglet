@@ -64,6 +64,26 @@ say("a queue put back", fun(): Any? {
     for (n in batch) { push(n); }
     return batch;
 });
+// Held since before, and put back by the loop itself.
+var third: List<Int> = [1, 2];
+var older: List<List<Int>> = [third];
+fun addOlder() { older[0].add(9); }
+say("a queue held since before", fun(): Any? {
+    const batch = third;
+    List<Int> next = [];
+    third = next;
+    for (n in batch) { addOlder(); }
+    return batch;
+});
+var fourth: List<Int> = [1, 2];
+fun pushFourth(n: Int) { fourth.add(n); }
+say("a queue put back by the loop", fun(): Any? {
+    const batch = fourth;
+    List<Int> next = [];
+    fourth = next;
+    for (n in batch) { fourth = batch; pushFourth(n); }
+    return batch.length;
+});
 class Node2 { var next: Node2? = null; var seen: List<Int>; init() { this.seen = [1]; }; fun visit(): Int { var n = 0; for (x in this.seen) { n += x; if (this.next != null) { n += (this.next as Node2).visit(); }; }; return n; }; fun mark() { this.seen.add(2); } }
 Node2 p = Node2(); Node2 q = Node2(); p.next = q; print(p.visit()); q.mark(); print(p.visit());
 Map<String, List<Int>> groups = {}; for (x in [1, 2, 3, 4]) { const k = if (x % 2 == 0) "even" else "odd"; if (!groups.containsKey(k)) { groups[k] = List<Int>(); }; groups[k].add(x); }; for (k, v in groups) { print(k, v); }

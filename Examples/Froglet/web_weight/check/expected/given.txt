@@ -62,3 +62,6 @@ true 2
 loud 1
 loud 0
 a failure in an argument: FLET2002 Division by zero.
+[1, 0] [2, 0] [1, 0]
+[7] [1, 0]
+an argument of another type: FLET2005 Parameter 'n' expects 'Int', but received 'String'.

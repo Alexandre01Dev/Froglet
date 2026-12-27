@@ -573,7 +573,8 @@ export function emit(P, R, { exported = [], texts = 20 } = {}) {
     if (![...asked].some((t) => /^Float/.test(t))) for (const n of ["_ck", "_pa", "_rc"]) own.set(n, { ...own.get(n), text: own.get(n).text.replace("$fa(v,t)", "v") });
     if ([...asked].some((t) => test(t).includes("_isAny"))) { const p = R.get("$is"); own.set("_isAny", { ...p, name: "_isAny", text: p.text.replace(/\$is\(/g, "_isAny(") }); }
     const start = M.start >= 0 ? `${name(`f${M.start}`)}()` : M.app >= 0 ? flow?.own(flow.facts(`r${M.app}`)) && !/\?$|^Text/.test(flow.typeName(flow.facts(`r${M.app}`))) && on("own") ? `document.body.append(${name(`f${M.app}`)}())` : `$fl$append(document.body,${name(`f${M.app}`)}())` : "";
-    for (const n of names(start)) used.add(n);
+    const after = process.env.AFTER ?? ""; // what a page's own build adds at the end of its module
+    for (const n of names(start + ";" + after)) used.add(n);
     const pieces = link(R, used, own);
     const needsTypes = pieces.some((p) => p.name === "TYPES");
     const runtime = [];
@@ -592,6 +593,7 @@ export function emit(P, R, { exported = [], texts = 20 } = {}) {
         needsTypes ? `TYPES=new Set(${JSON.stringify([...new Set([...M.classes.flatMap((c) => [c[0], ...c[1]]), ...M.enums.map((e) => e[0])])])});` : "",
         'if(typeof document!="undefined"){let r=document.documentElement;r.setAttribute("data-platform","web");r.setAttribute("data-form-factor",$pf())}',
         `try{${topText}${start}}catch(x){_fail(x)}`.replace(/;\}catch/, "}catch"),
+        after,
         exportText(),
     ].join("");
     if (!on("tree")) return { ...short(text, new Set(pieces.map((p) => p.name))), pieces, functions: functions.length };

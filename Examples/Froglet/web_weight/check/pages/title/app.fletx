@@ -1,0 +1,12 @@
+// A drawing with a title: markup takes it, the page's helpers refuse it, as a script. The compiler's own template is then no proof
+// that nothing in it is refused.
+include std.dom;
+
+export fun App(): Node {
+    state shown = false;
+    return <main>
+        <button id="draw" type="button" onClick={fun() { shown = true; }}>draw</button>
+        <p id="said">{if (shown) "on" else "off"}</p>
+        {if (shown) <svg id="drawing" width="10" height="10"><title>A drawing</title><rect width="5" height="5"/></svg>}
+    </main>;
+}

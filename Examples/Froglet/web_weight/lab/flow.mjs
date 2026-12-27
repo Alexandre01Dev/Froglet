@@ -228,7 +228,7 @@ export function flow(P, { exported = [], templates = new Map() } = {}) {
                 const a = atoms[x]; let g;
                 if (a.k === "Null") continue; // an error
                 if (a.k === "S" && ["startsWith", "endsWith", "contains"].includes(name) && P.known(args[0])) { const all = args[0].ids.map((y) => a.x[name === "contains" ? "includes" : name](atoms[y].x)); g = flag(all.every((b) => b === all[0]) ? all[0] : undefined); }
-                else if (a.k === "String" || a.k === "S") g = name === "split" || name === "chars" ? list(i, STRING) : MEMBERS[name] ? ofType(MEMBERS[name]) : ["charAt", "padStart", "padEnd", "trimStart", "trimEnd", "toString", "value"].includes(name) ? STRING : lost();
+                else if (a.k === "String" || a.k === "S") g = name === "split" || name === "chars" ? list(i, STRING) : name === "length" ? COUNT : name === "indexOf" || name === "lastIndexOf" ? SMALL : MEMBERS[name] ? ofType(MEMBERS[name]) : ["charAt", "padStart", "padEnd", "trimStart", "trimEnd", "toString", "value"].includes(name) ? STRING : lost();
                 else if (a.k === "Int" || a.k === "Float") g = name === "toFixed" || name === "toString" ? STRING : name === "abs" ? one(a.k) : name === "isNaN" ? BOOL : lost();
                 else if (a.k === "Error") g = prop && (name === "code" || name === "message") ? STRING : lost();
                 else if (a.k === "L") {
@@ -328,7 +328,7 @@ export function flow(P, { exported = [], templates = new Map() } = {}) {
         const step = (x, st, i) => {
             const flat = (v) => { if (!v?.ref) return v; escape(ofRef(v)); toRef(v, TOP); return TOP; }, s = st.s, pop = (k = 1) => { for (let j = 0; j < k; j++) s.pop(); }, push = (v) => s.push(v), take = (k) => s.splice(s.length - k, k).map(flat), local = (k) => (cell.has(k) ? fact(at(k)) : st.l[k]);
             const store = (k, v) => { if (cell.has(k)) learn(at(k), v); else st.l[k] = v; };
-            const ofRef = (r) => (r.slot === undefined ? r.get() : local(r.slot)), toRef = (r, v) => { if (r.slot === undefined) r.set(v); else store(r.slot, cell.has(r.slot) ? v : join(st.l[r.slot], v)); };
+            const ofRef = (r) => (r.slot === undefined ? r.get() : local(r.slot)), toRef = (r, v) => { if (r.slot === undefined) r.set(v); else { store(r.slot, cell.has(r.slot) ? v : join(st.l[r.slot], v)); st.given = true; } };
             switch (x.o) {
                 case "LoadConstant": push(ofConst(K[x.a])); break;
                 case "LoadGlobal": push(fact(`g${x.a}`)); break;
@@ -426,7 +426,7 @@ export function flow(P, { exported = [], templates = new Map() } = {}) {
             if (x.o === "EnterTry") { const t = K[x.b]; const caught = t === "Any" || t === "Any?" ? (escape(fact("T")), TOP) : ofType(typeof t === "string" ? t : "Error"); st.t.push([x.a, st.s.slice(), caught]); }
             step(x, st, i);
             if (x.o === "LeaveTry") st.t.pop();
-            for (const [h, base, caught] of st.t) if (x.o === "EnterTry" || x.o === "StoreLocal" || x.o.startsWith("StoreRef")) if (meet(h, { l: st.l, s: [...base, caught], t: st.t.slice(0, st.t.findIndex((y) => y[0] === h)) })) work.push(h);
+            for (const [h, base, caught] of st.t) if (x.o === "EnterTry" || x.o === "StoreLocal" || st.given) if (meet(h, { l: st.l, s: [...base, caught], t: st.t.slice(0, st.t.findIndex((y) => y[0] === h)) })) work.push(h);
             if (ends.has(x.o)) continue;
             const test = x.o === "JumpIfFalse", known = test ? truth(IN[i].s[IN[i].s.length - 1]) : undefined;
             if (JUMPS.has(x.o) && x.o !== "EnterTry" && known !== true && meet(x.a, test ? learnt(i, st, false) : st)) work.push(x.a);

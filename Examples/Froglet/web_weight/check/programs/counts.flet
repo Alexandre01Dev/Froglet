@@ -23,3 +23,4 @@ say("a total that grows too much", fun(): Any? { var t = total; for (i in 0..10)
 fun next(n: Int): Int { return n + 1; }
 print(next(next(next(0))), next(9007199254740991), next(-1), next(9223372036854775806)); say("next past the end", fun(): Any? => next(9223372036854775807));
 Float mixed = 1; mixed += 1; print(mixed, mixed == 2, 1 + 0.5, up + 0.5);
+var minus = 0; for (i in 0..6) { minus -= 1; }; print(minus, Float(minus % 3), Float(minus % 4), Float(minus / 10), Float(minus / 3), "${minus % 2}", minus % 3 == 0);

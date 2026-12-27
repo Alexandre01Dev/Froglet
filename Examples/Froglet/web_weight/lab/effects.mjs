@@ -88,7 +88,7 @@ export function effects(P) {
     const versioned = new Set(); let unknown = false;
     // A list taken out of its variable, which gets a new one: `batch = queue; queue = []; for (x of batch)`. Whoever reads the variable
     // from then on reads the new one, when nothing else ever held the old one.
-    const freshStore = (f, i) => { let k = i - 1; const c = f.code; if (c[k]?.o === "LoadLocal" && c[k - 1]?.o === "StoreLocal" && c[k].a === c[k - 1].a && !f.cells.includes(c[k].a) && c.filter((x) => x.o === "LoadLocal" && x.a === c[k].a).length === 1) k -= 2; if (c[k]?.o === "CheckType") k--; return c[k]?.o === "CreateList" && c[k].a === 0; };
+    const freshStore = (f, i) => { let k = i - 1; const c = f.code; if (c[k]?.o === "LoadLocal" && c[k - 1]?.o === "StoreLocal" && c[k].a === c[k - 1].a && !f.cells.includes(c[k].a) && c.filter((x) => x.o === "LoadLocal" && x.a === c[k].a).length === 1) k -= 2; if (c[k]?.o === "CheckType") k--; return c[k]?.o === "CreateList"; };
     const taken = (f, i) => { // the iterated local's store is `LoadGlobal g; StoreLocal b`, then `StoreGlobal g` of a fresh list, up to i
         const c = f.code, load = c[i - 1]; if (load?.o !== "LoadLocal") return null;
         let b = load.a, k = i - 2; if (c[k]?.o === "StoreLocal" && c[k].a === b && c[k - 1]?.o === "LoadLocal") { b = c[k - 1].a; k -= 2; }

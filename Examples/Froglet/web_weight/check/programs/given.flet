@@ -31,3 +31,5 @@ class Tree { var kids: List<Tree> = []; var name: String; init(name: String) { t
 print(Tree("a").with(Tree("b").with(Tree("c"))).with(Tree("d")).show());
 print("one", 2, true, "three ${4}", 5.0, [6]); print("only"); print(); print("a", "b"); print(1, "x"); print(true, 2);
 say("a failure in an argument", fun(): Any? => put([], loud(1) / loud(0)));
+fun reset(l: List<Int>, n: Int): List<Int> { if (n > 1) { l = [n]; }; l.add(0); return l; }; List<Int> old = [1]; print(reset(old, 1), reset(old, 2), old); fun named(l: List<Int>): List<Int> { const f = fun() { l = [7]; }; f(); return l; }; print(named(old), old);
+fun onlyInts(n: Int): Int { return n; }; Any seven = "seven"; say("an argument of another type", fun(): Any? => onlyInts(seven));

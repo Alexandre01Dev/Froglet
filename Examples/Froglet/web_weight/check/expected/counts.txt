@@ -20,3 +20,4 @@ a total that grows too much: FLET2003 Integer arithmetic overflow.
 3 9007199254740992 0 9223372036854775807
 next past the end: FLET2003 Integer arithmetic overflow.
 2 true 1.5 5.5
+-6 0 -2 0 -2 0 true

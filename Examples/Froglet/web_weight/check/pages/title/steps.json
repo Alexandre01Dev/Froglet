@@ -1,0 +1,7 @@
+[
+  {"text": "#said"},
+  {"click": "#draw"},
+  {"text": "#said"},
+  {"count": "#drawing"},
+  {"dump": true}
+]
