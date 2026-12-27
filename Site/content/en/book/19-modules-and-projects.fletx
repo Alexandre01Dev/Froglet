@@ -103,7 +103,8 @@ export fun App(): Node {
             for <Xref page="tools/for-ai-agents">AI agents</Xref>.
         </p>
         <Warning>
-            In a folder that already has a <code>project.pad</code>, <code>frog new</code> and <code>frog init</code> put a new one in its place without asking. Your settings are lost, and <code>main.flet</code> is kept.
+            In a folder that already has a <code>project.pad</code>, <code>frog new</code> puts a new one in its place without
+            asking. Your settings are lost, and <code>main.flet</code> is kept. <code>frog init</code> refuses such a folder.
         </Warning>
 
         <h2>When the project grows</h2>

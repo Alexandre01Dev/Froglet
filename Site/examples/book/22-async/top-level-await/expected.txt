@@ -5,3 +5,4 @@ error FLET1962: await is only valid inside a function, which then becomes async;
   |             ^^^^^
 
 error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

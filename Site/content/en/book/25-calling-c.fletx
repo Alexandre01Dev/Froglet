@@ -32,8 +32,9 @@ export fun App(): Node {
             in <Xref page="ffi/types">types across the boundary</Xref>.
         </p>
         <Margin kind="cpp">
-            <code>extern</code> reads no header. You declare the functions you need, one by one. For a large
-            library, <Xref page="ffi/bind">frog bind</Xref> will write the declarations from the header. It is not
+            <code>extern</code> reads no header. You declare the functions you need, one by one. To have frog read the
+            header for you, <Xref page="ffi/foreign-files">import it</Xref>: <code>{"import c \"math.h\" as math"}</code>. The
+            command <Xref page="ffi/bind">frog bind</Xref>, which will write the declarations of a large library in a file, is not
             in <code>frog</code> yet.
         </Margin>
 
@@ -139,8 +140,9 @@ export fun App(): Node {
         <h2>What cannot cross yet</h2>
         <p>
             Some C functions want a function of yours, to call it back: <code>qsort</code> asks which of two values
-            comes first. That is not possible yet, and neither are the functions that take any number of arguments,
-            like <code>printf</code>. The other gaps are listed in <Xref page="ffi/index">the part on other
+            comes first. An <code>extern</code> line cannot say that yet. A <Xref page="ffi/foreign-files">header that you
+            import</Xref> can. Functions that take any number of arguments, like <code>printf</code>, cannot be called
+            either way. The other gaps are listed in <Xref page="ffi/index">the part on other
             languages</Xref>.
         </p>
 

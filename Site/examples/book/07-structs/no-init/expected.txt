@@ -11,3 +11,4 @@ error FLET1290: Constructor 'Spot' has no parameter named 'y'.
   |                       ^
 
 error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

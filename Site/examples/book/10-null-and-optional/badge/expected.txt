@@ -5,3 +5,4 @@ error FLET1245: Optional receiver 'String?' requires '?.' or a non-null check.
   |                    ^
 
 error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

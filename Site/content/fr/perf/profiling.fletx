@@ -1,4 +1,4 @@
-// from: 272075cf
+// from: ae87c3a1
 // covers: tracing.frog-diagnose-tracy tracing.tracy perf.profiling.system
 include std.dom;
 import site.{Page, Example, Code, Note, Xref};
@@ -40,8 +40,8 @@ export fun App(): Node {
         <Code text={"var frogs: Set<Int>;"}/>
         <p>Construisez et relancez : les cent jours passent d’un coup.</p>
         <p>
-            Sans <code>--chunks 1</code>, les fonctions d’un petit programme ont un numéro à la place de leur nom,
-            comme <code>flcall_flet_fn_1</code>. Nous avons essayé tout cela sur un Mac seulement. Sous Linux, l’outil
+            Sans <code>--chunks 1</code>, le nom de vos fonctions peut manquer dans le rapport : ici, tout le programme apparaît
+            sous <code>flet_top</code>. Nous avons essayé tout cela sur un Mac seulement. Sous Linux, l’outil
             s’appelle <code>perf</code>.
         </p>
 

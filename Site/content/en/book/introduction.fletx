@@ -101,6 +101,9 @@ export fun App(): Node {
                 for any browser. A page has no files, no workers and no C libraries.
             </li>
             <li>
+                <strong>A jar</strong> (<code>frog build --target jvm</code>): for a machine that has Java.
+            </li>
+            <li>
                 <strong>A bytecode file</strong> (<code>frog build --bytecode</code>): the checked program itself, the same
                 on every system.
             </li>

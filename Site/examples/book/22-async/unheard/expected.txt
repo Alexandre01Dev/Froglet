@@ -1,2 +1,7 @@
 Mint catches a fly
-FLET2032: A Future failed and nothing awaited it: KETTLE: the kettle is empty
+error FLET2032: A Future failed and nothing awaited it: KETTLE: the kettle is empty
+  --> main.flet:3:11
+  |
+3 |     throw Error("KETTLE", "the kettle is empty");
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error

@@ -12,7 +12,7 @@ export fun App(): Node {
             details in <Xref page="tools/frogpkg/signing">signatures and keys</Xref>.
         </p>
         <Note>
-            Not in <code>frog</code> yet, except <code>frog new</code>, <code>frog test</code> and <code>frog doc --json</code>.
+            Not in <code>frog</code> yet, except <code>frog new</code>, <code>frog test</code> and <code>frog doc</code>.
         </Note>
 
         <h2>Prepare a library and run a dry run</h2>

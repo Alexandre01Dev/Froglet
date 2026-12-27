@@ -1,3 +1,7 @@
 {
-    "id": "security/guarantees/no-return"
+    "id": "security/guarantees/no-return",
+    "expectCodes": [
+        "FLET2006"
+    ],
+    "expectExit": 2
 }

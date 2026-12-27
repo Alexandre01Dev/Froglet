@@ -3,5 +3,6 @@ error FLET1443: 'describe' has several overloads, so a reference to it needs an 
   |
 9 | var pick = describe
   |            ^^^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1443 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

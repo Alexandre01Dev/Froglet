@@ -4,7 +4,7 @@ import site.{Page, Xref, Lead};
 
 export fun App(): Node {
     return <Page>
-        <Lead>The project has yet to designate a private address for security reports or a response time. This page cannot receive reports.</Lead>
+        <Lead>Write to <a href="mailto:ata@taillet.net">ata@taillet.net</a>. Your message reaches the author of Froglet, and nobody else.</Lead>
         <h2>Preparing a report</h2>
         <p>Keep your report private. Record the affected component, its version, the operating system, the expected behaviour and what you observed. Describe the impact without including credentials, personal information or other people’s files.</p>
         <p>For intended behaviour, check <Xref page="security/guarantees">the compiler’s guarantees</Xref> and <Xref page="security/grants">the permissions granted to a program</Xref>. Keep sensitive details out of public issues.</p>

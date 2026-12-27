@@ -3,5 +3,6 @@ error FLET1988: 'numbers' was moved to another worker on line 9 and is used here
    |
 10 |     print(numbers.length)
    |           ^^^^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1988 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

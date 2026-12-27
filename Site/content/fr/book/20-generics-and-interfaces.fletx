@@ -1,4 +1,4 @@
-// from: a9798ab3
+// from: 1bf38618
 include std.dom;
 import site.{Page, Lead, Example, Margin, Recap, Exercise, Diag, Xref, Term};
 
@@ -138,9 +138,8 @@ export fun App(): Node {
             quels types frog sait distinguer.
         </p>
         <Margin kind="careful">
-            Quand frog ne connaît pas le type d’une valeur, le choix se fait pendant que le programme tourne. Une
-            valeur qui ne convient à aucune des fonctions va quand même à l’une d’elles, sans erreur :
-            avec <code>Any x = true;</code>, <code>tell(x)</code> répond <code>a frog called true</code>.
+            Quand frog ne connaît pas le type d’une valeur, le choix se fait pendant que le programme tourne. Une valeur qui ne convient à aucune des fonctions arrête le programme : avec <code>Any x = true;</code>, l’appel <code>tell(x)</code> finit
+            par <Diag code="FLET2005"/>.
         </Margin>
 
         <Recap>

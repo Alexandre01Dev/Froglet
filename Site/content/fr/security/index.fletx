@@ -1,4 +1,4 @@
-// from: f6713c8a
+// from: d3b5fbb3
 include std.dom;
 import site.{Page, Example, Warning, Diag, Xref};
 
@@ -23,7 +23,7 @@ export fun App(): Node {
                 <tr><td>que le projet, et chacun de ses paquets, a demandé ce que son code atteint : <Xref page="security/capabilities">capacités</Xref></td><td>quand il se compile</td></tr>
                 <tr><td>que vous avez accepté ce qu’un paquet demande : <Xref page="security/supply-chain">chaîne d’approvisionnement</Xref></td><td>quand on installe le paquet</td></tr>
                 <tr><td>que personne n’atteint ce que le projet refuse : <Xref page="security/forbid">forbid</Xref></td><td>quand on installe un paquet, et quand le programme se compile</td></tr>
-                <tr><td>quels fichiers et quelles variables du système un programme natif ouvre : <Xref page="security/grants">droits pendant l’exécution</Xref></td><td>pendant qu’il tourne</td></tr>
+                <tr><td>quels fichiers et quelles variables du système un programme natif ouvre, et où son serveur écoute : <Xref page="security/grants">droits pendant l’exécution</Xref></td><td>pendant qu’il tourne</td></tr>
             </tbody>
         </table>
         <p>

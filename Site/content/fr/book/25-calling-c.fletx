@@ -1,4 +1,4 @@
-// from: fd7d3b47
+// from: ef915831
 include std.dom;
 import site.{Page, Lead, Example, Code, Margin, Warning, Recap, Try, Diag, Xref, Term};
 
@@ -35,8 +35,10 @@ export fun App(): Node {
         </p>
         <Margin kind="cpp">
             <code>extern</code> ne lit aucun fichier d’en-tête. Vous déclarez les fonctions dont vous avez besoin, une par
-            une. Pour une grande bibliothèque, <Xref page="ffi/bind">frog bind</Xref> tirera les déclarations du fichier
-            d’en-tête. Cette commande n’est pas encore dans <code>frog</code>.
+            une. Pour que frog lise
+            l’en-tête à votre place, <Xref page="ffi/foreign-files">importez-le</Xref> : <code>{"import c \"math.h\" as math"}</code>. La
+            commande <Xref page="ffi/bind">frog bind</Xref>, qui écrira les déclarations d’une grande bibliothèque dans un fichier,
+            n’est pas encore dans <code>frog</code>.
         </Margin>
 
         <h2>Dire qui a le droit d’entrer</h2>
@@ -146,8 +148,9 @@ export fun App(): Node {
         <h2>Ce qui ne passe pas encore</h2>
         <p>
             Certaines fonctions C veulent une fonction à vous, pour la rappeler : <code>qsort</code> demande laquelle de
-            deux valeurs vient en premier. Ce n’est pas encore possible, et les fonctions qui prennent autant
-            d’arguments qu’on veut, comme <code>printf</code>, ne le sont pas non plus. Les autres manques sont
+            deux valeurs vient en premier. Une ligne <code>extern</code> ne sait pas encore le
+            dire. Un <Xref page="ffi/foreign-files">en-tête que vous importez</Xref> le peut. Les fonctions qui prennent
+            autant d’arguments qu’on veut, comme <code>printf</code>, ne s’appellent d’aucune des deux façons. Les autres manques sont
             dans <Xref page="ffi/index">la partie sur les autres langages</Xref>.
         </p>
 

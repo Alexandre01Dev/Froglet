@@ -1,4 +1,4 @@
-// from: f1a1e960
+// from: 8ec33c94
 include std.dom;
 import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xref, Term};
 
@@ -105,7 +105,8 @@ export fun App(): Node {
         <Example id="book/01-hello/new-project"/>
         <p>
             <code>project.pad</code> dit comment s’appelle le projet et ce qu’il utilise. Gardez sa
-            ligne <code>include std</code> : c’est de là que vient <code>print</code>. Dans <code>main.flet</code>, le bonjour
+            ligne <code>include std</code> : c’est de là que vient <code>print</code>. La dernière ligne fait refuser par frog
+            une réponse qui peut être une erreur et que rien ne lit (<Xref page="book/17-errors">chapitre 17</Xref>). Dans <code>main.flet</code>, le bonjour
             est à l’intérieur d’une <Term id="function">fonction</Term>, et la dernière ligne l’appelle. Sans elle, rien ne
             s’affiche. Les fonctions ont leur <Xref page="book/04-functions">chapitre</Xref> ; pour l’instant, vous pouvez
             remplacer tout <code>main.flet</code> par vos propres lignes.

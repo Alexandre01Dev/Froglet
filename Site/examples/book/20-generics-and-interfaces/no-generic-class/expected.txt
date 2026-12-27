@@ -9,5 +9,6 @@ error FLET1214: Unknown type 'T'.
   |
 2 |     fun push<T>(value: T) {
   |                        ^
-error: Compilation failed: 2 errors
-  → frog explain FLET1214 shows why, with an example and its fix.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

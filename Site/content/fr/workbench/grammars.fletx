@@ -1,4 +1,4 @@
-// from: ab0878d4
+// from: 8915879a
 include std.dom;
 import site.{Page, Example, Code, Note, Planned, Xref, Diag};
 
@@ -108,7 +108,7 @@ export fun App(): Node {
             </tbody>
         </table>
         <p>
-            Ces mêmes lignes donneront à <Xref page="workbench/editor">votre éditeur</Xref> « aller à la définition » et « renommer ».
+            Ces mêmes lignes donnent à <Xref page="workbench/editor">votre éditeur</Xref> « aller à la définition » et « renommer ».
         </p>
         <p>
             <code>NEWLINE?</code> a un point d’interrogation parce que la dernière ligne d’un fichier peut finir sans retour à la

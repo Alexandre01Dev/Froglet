@@ -1,4 +1,4 @@
-// from: 7e506dd4
+// from: e2cb3480
 // covers: examples.shaders.wave-and-boat
 include std.dom;
 import site.{Page, Example, Live, Code, Xref};
@@ -35,7 +35,7 @@ export fun App(): Node {
         <p>
             Froglet peut appeler une fonction précédée de <code>export</code>, si elle n’a besoin de rien qui soit sur la carte,
             comme une texture. <code>sin</code>, les produits et les sommes donnent la même réponse des deux côtés, aux derniers
-            chiffres près. Ce n’est pas encore le cas de <code>normalize</code> et de <code>log</code> : la liste est
+            chiffres près. Certaines fonctions et certaines formes ne le font pas encore : la liste est
             dans <Xref page="shaders/froglet#what-does-not-work-yet">Ce qui ne marche pas encore</Xref>.
         </p>
         <p>

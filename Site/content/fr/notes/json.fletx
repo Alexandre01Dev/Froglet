@@ -1,4 +1,4 @@
-// from: 73dd7c37
+// from: 1a9cc67c
 // covers:
 include std.dom;
 import site.{Page, Example, Code, Diag, Xref};
@@ -70,7 +70,7 @@ export fun App(): Node {
                 <tr><td><code>"id": 7.5</code></td><td>at $.id: expected an Int, found the number 7.5</td></tr>
                 <tr><td><code>"id": "7"</code></td><td>at $.id: expected an Int, found a String</td></tr>
                 <tr><td><code>{"\"items\": {}"}</code></td><td>at $.items: expected an array, found an object</td></tr>
-                <tr><td><code>id: 7</code>, sans guillemets</td><td>Not JSON: a name expected at 6 (<Diag code="FLET3303"/>)</td></tr>
+                <tr><td><code>id: 7</code>, sans guillemets</td><td>Not JSON: 'i' is an invalid start of a property name (<Diag code="FLET3303"/>)</td></tr>
             </tbody>
         </table>
         <p>

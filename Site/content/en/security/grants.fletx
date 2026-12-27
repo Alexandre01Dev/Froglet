@@ -1,12 +1,13 @@
 // covers: manifest.grant security.capability-grants security.grants
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Diag, Planned, Xref};
+import site.{Page, Example, Code, Warning, Diag, Planned, Xref};
 
 export fun App(): Node {
     return <Page needs={["security/capabilities"]}>
         <p>
             A native program is held to the <code>capability</code> lines of its project while it runs. It opens the
-            folders and the variables that they name, and nothing else, whether <code>frog run</code>, <code>frog
+            folders and the variables that they name, its server listens on the addresses that they name, and nothing
+            else, whether <code>frog run</code>, <code>frog
             test</code> or <code>frog build</code> made it. This one may write in one folder and read in another:
         </p>
         <Example id="security/grants/four-doors"/>
@@ -26,7 +27,10 @@ export fun App(): Node {
                 <tr><td><code>net</code></td><td><code>"localhost:8080"</code>, <code>"*:443"</code>, <code>"*.example.com:443"</code>, or a host without a port for all its ports</td><td>every address</td></tr>
             </tbody>
         </table>
-        <Note>Not in <code>frog</code> yet: the server that <code>net</code> is for. Only the form of its values is checked.</Note>
+        <p>
+            <code>net</code> is for the server of <Xref page="std/http">std.http</Xref>: <code>listen</code> on another
+            address stops with <Diag code="FLET3006"/>.
+        </p>
         <Warning>
             Always name a folder. With <code>capability fs</code> alone, the program can also
             change <code>project.pad</code>, and open the whole disk for itself the next time you run it with frog.

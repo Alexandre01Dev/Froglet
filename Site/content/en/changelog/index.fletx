@@ -1,6 +1,6 @@
 // covers: history.changelog
 include std.dom;
-import site.{Page, Xref, Lead};
+import site.{Page, Xref, Lead, Note};
 
 export fun App(): Node {
     return <Page>
@@ -9,6 +9,7 @@ export fun App(): Node {
         <p>A generated CSS class name depends on its declarations. Give a part you test a stable <code>data-part</code> attribute and select it through that attribute. Likewise, a generated animation name now reflects its frames. Check the element that moves instead of comparing a generated name.</p>
         <h2>0.1.2</h2>
         <p>The project window handles project creation, configuration and installation with <code>--gui</code>. See <Xref page="tools/frog/new">creating a project</Xref>.</p>
+        <Note>Not in <code>frog</code> yet: the project window.</Note>
         <h2>0.1.1</h2>
         <p><code>frog new --ui</code> creates a page and its style sheet. This version includes the MOSS provider for <Xref page="web/moss">page styles</Xref>.</p>
         <h2>0.1.0</h2>

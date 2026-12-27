@@ -5,3 +5,4 @@ error FLET1289: 'ReadList<Int>' is a read-only view, so 'sort' cannot change it;
   |           ^^^^
 
 error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

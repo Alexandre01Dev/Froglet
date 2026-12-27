@@ -5,11 +5,11 @@ import site.{Page, Diag, Xref};
 export fun App(): Node {
     return <Page needs={["book/appendix-b-operators"]}>
         <p>
-            You write a program once, and frog can make four things of it. The language and the checks are the same for
-            all four. Where one of them cannot take something yet, frog says so with a code.
+            You write a program once, and frog can make five things of it. The language and the checks are the same for
+            all five. Where one of them cannot take something yet, frog says so with a code.
         </p>
 
-        <h2>The four</h2>
+        <h2>The five</h2>
         <table>
             <thead><tr><th></th><th>Command</th><th>What you get</th><th>A C compiler</th></tr></thead>
             <tbody>
@@ -17,10 +17,11 @@ export fun App(): Node {
                 <tr><td>A library</td><td><code>frog build --lib</code></td><td>a C library and its header, for a program in another language</td><td>clang</td></tr>
                 <tr><td>A web page</td><td><code>frog build --target web</code></td><td>a folder with the page and its scripts</td><td>not needed</td></tr>
                 <tr><td>Bytecode</td><td><code>frog build --bytecode</code></td><td>a <code>.fletbc</code> file, for FletVm</td><td>not needed</td></tr>
+                <tr><td>A jar</td><td><code>frog build --target jvm</code></td><td>a file that <code>java -jar</code> runs, on Java 17 or later</td><td>not needed, and no JDK either</td></tr>
             </tbody>
         </table>
         <p>
-            A native program and a library are made for the system that builds them. A page and a bytecode file are the same
+            A native program and a library are made for the system that builds them. A page, a bytecode file and a jar are the same
             everywhere.
         </p>
 
@@ -37,7 +38,7 @@ export fun App(): Node {
             </tbody>
         </table>
         <p>
-            A library takes what a native program takes, except <code>extern</code>. The <Xref page="backends/matrix">support
+            A library takes what a native program takes. The <Xref page="backends/matrix">support
             matrix</Xref> has the rest, line by line.
         </p>
 
@@ -51,12 +52,13 @@ export fun App(): Node {
             <li><strong>The page</strong> is for what people open with a link:
                 see <Xref page="book/24-web-and-compute">chapter 24</Xref> and <Xref page="backends/js">How a browser runs
                 Froglet</Xref>.</li>
+            <li><strong>The jar</strong> is for a machine that has Java: see <Xref page="backends/jvm">Java programs</Xref>.</li>
             <li><strong>Bytecode</strong> is the checked program, before it becomes one of the others. FletVm is the machine
                 that reads it. <code>frog debug</code> uses it to stop a program at a
                 line: <Xref page="backends/vm">Bytecode and FletVm</Xref>.</li>
         </ul>
         <p>
-            <Xref page="backends/index">Choosing a backend</Xref> shows the four on one small program, and <Xref page="tools/frog/build">frog
+            <Xref page="backends/index">Choosing a backend</Xref> shows them on one small program, and <Xref page="tools/frog/build">frog
             build</Xref> has every option.
         </p>
     </Page>;

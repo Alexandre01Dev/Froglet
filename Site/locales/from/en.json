@@ -2090,10 +2090,6 @@
     "page/perf/benchmarks": [
         "57546d31"
     ],
-    "page/perf/tier-benchmarks": [
-        "1e3c0591",
-        "2562a3be"
-    ],
     "page/perf/ai-writing": [
         "42b0ee21"
     ],
@@ -2426,8 +2422,8 @@
     "reason/The startup block applies when frog run is given no file in the project folder; the site runs frog run main.flet, which ignores it. The output shown is what frog run printed in the folder.": [
         "f714e7ab"
     ],
-    "reason/This is what a page made with frog build --target web says. A native program prints null instead.": [
-        "a52707d5"
+    "reason/This is what a page prints. A native program does not cut the text.": [
+        "4d0e61f0"
     ],
     "reason/It waits for what you type; the output shown is a run where Mint was typed.": [
         "e7948724",

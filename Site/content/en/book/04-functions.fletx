@@ -53,14 +53,15 @@ export fun App(): Node {
         </p>
         <Example id="book/04-functions/lost-answer"/>
         <p>
-            You can read <code>63</code>, but the program has nothing to add ten to. A function that ends
-            without <code>return</code> gives <code>null</code>, which means “no value”. Write <code>return frogs * days * 3;</code> in
-            place of the <code>print</code> inside the function, and the program prints <code>73</code>.
+            You can read <code>63</code>, and then the program stops (<Diag code="FLET2006"/>). <code>flies</code> promises
+            an <code>Int</code> and gives back <code>null</code>, which means “no value”. Write <code>return frogs * days * 3;</code> in
+            place of the <code>print</code> inside the function, and the program prints <code>73</code>. A function that says
+            nothing about its answer may end without <code>return</code>: it then gives <code>null</code>.
         </p>
         <Margin kind="careful">
             With the <code>if</code> of the next chapter, a function can end in several places. Give each of them
-            its <code>return</code>. frog does not tell you about one that you forgot, and the call then
-            gives <code>null</code>.
+            its <code>return</code>. <code>frog check</code> does not tell you about one that you forgot. The program stops when it gets there,
+            with <Diag code="FLET2006"/>.
         </Margin>
 
         <h2>Values that a call can leave out</h2>
@@ -124,7 +125,7 @@ export fun App(): Node {
             <ul>
                 <li><code>fun</code> gives a name to a few lines. The name with its parentheses runs them.</li>
                 <li>Parameters bring values in, and <code>return</code> brings one out.</li>
-                <li>Without <code>return</code>, a call gives <code>null</code>.</li>
+                <li>A function that promises an answer must <code>return</code> one. Without a type and without <code>return</code>, a call gives <code>null</code>.</li>
                 <li>A parameter with a default can be left out, and an argument can carry its name.</li>
             </ul>
         </Recap>

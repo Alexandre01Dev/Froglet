@@ -5,9 +5,10 @@ error FLET1983: The worker's function 'look' reads 'seen', a variable of the pro
   |                               ^^^^
 
 error FLET1983: The worker's function 'look' reads 'seen', a variable of the program's statics. A worker has statics of its own and sees none of its parent's mutable ones, so it would read a copy, or write one nobody else sees. Pass the value as an argument, send results back on a WorkerChannel or as the worker's result, or make it a const.
-  --> main.flet:10:31
+   --> main.flet:10:31
    |
 10 |     const mint = Worker.spawn(look, 2);
    |                               ^^^^
 
 error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

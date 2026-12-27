@@ -9,5 +9,6 @@ error FLET1296: Required parameter 'to' cannot follow a parameter with a default
   |
 4 | fun range2(from: Int = start(), to: Int) { }   // a default must be a constant; required after optional
   |                                 ^^^^^^^
-error: Compilation failed: 2 errors
-  → frog explain FLET1296 shows why, with an example and its fix.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,7 +1,2 @@
-error FLET1216: Argument for parameter 'values' expects 'List<Int>', but received 'List<Any>'.
-   --> main.flet:10:13
-   |
-10 | print(total([]))
-   |             ^^
-error: Compilation failed: 1 error
-  → frog explain FLET1216 shows why, with an example and its fix.
+3
+0

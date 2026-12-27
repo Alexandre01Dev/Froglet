@@ -4,5 +4,6 @@ error FLET1239: 'ref items[0]' points into 'items', which this call also receive
 6 | reset(ref items, ref items[0]);
   |                  ^^^^^^^^^^^^
   = help: Pass the index or the key instead of a reference to the element, or copy the element into a local, make the call, and write the local back.
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

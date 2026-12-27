@@ -1,4 +1,4 @@
-// from: d11412fa
+// from: e7a63f39
 include std.dom;
 import site.{Page, Example, Code, Xref, Diag, Term};
 
@@ -21,7 +21,7 @@ export fun App(): Node {
             ses deux nombres, puis la place dans votre texte pour laquelle elle a été écrite, avec sa longueur et le numéro du
             fichier.
         </p>
-        <Code text={"i LoadConstant 0 0 92 6 0\ni LoadConstant 1 0 100 2 0\ni CallFlet 0 2 87 16 0\ni CallNative 0 1 81 23 0\ni Pop 0 0 81 23 0\ni Halt 0 0 106 0 0\ni LoadLocal 0 0 56 4 0\ni CallNative 1 1 56 4 0\ni LoadConstant 2 0 61 7 0\ni Add 0 0 61 7 0\ni LoadLocal 1 0 70 2 0\ni CallNative 1 1 70 2 0\ni Add 0 0 68 5 0\ni LoadConstant 3 0 73 3 0\ni Add 0 0 73 3 0\ni Return 0 0 46 31 0\ni LoadConstant 4 0 79 1 0\ni Return 0 0 79 1 0"}/>
+        <Code text={"i LoadConstant 0 0 92 6 0\ni LoadConstant 1 0 100 2 0\ni CallFlet 0 2 87 16 0\ni CallNative 0 1 81 23 0\ni Pop 0 0 81 23 0\ni Halt 0 0 106 0 0\ni LoadLocal 0 0 56 4 0\ni CallNative 1 1 56 4 0\ni LoadConstant 2 0 61 7 0\ni Add 0 0 61 7 0\ni LoadLocal 1 0 70 2 0\ni CallNative 1 1 70 2 0\ni Add 0 0 68 5 0\ni LoadConstant 3 0 73 3 0\ni Add 0 0 73 3 0\ni Return 0 0 46 31 0\ni LoadConstant 4 0 79 1 0\ni Return 1 0 79 1 0"}/>
         <p>
             Les six premières sont la dernière ligne du programme : prendre <code>"Lily"</code>, prendre <code>40</code>,
             appeler <code>jump</code> avec 2 valeurs, afficher, jeter la réponse de <code>print</code>, s’arrêter. Les douze autres

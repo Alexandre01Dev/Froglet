@@ -2,4 +2,5 @@ project hello {
     version = "0.1.0"
     froglet = "0.1"
     include std
+    features { flint.results = [declarative] }  // A Result that nothing reads is an error (FLINT1006); delete this line to allow it.
 }

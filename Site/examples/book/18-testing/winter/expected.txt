@@ -1,1 +1,6 @@
-FLET2011: winter: 0 degrees
+error FLET2011: winter: 0 degrees
+   --> main.flet:14:1
+   |
+14 | assert(winter == -3, "winter: ${winter} degrees");
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: Runtime error

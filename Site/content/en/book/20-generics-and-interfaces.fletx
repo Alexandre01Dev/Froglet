@@ -132,7 +132,8 @@ export fun App(): Node {
         </p>
         <Margin kind="careful">
             When frog does not know the type of a value, the choice is made while the program runs. A value that fits none
-            of the functions goes to one of them all the same, without an error: with <code>Any x = true;</code>, <code>tell(x)</code> answers <code>a frog called true</code>.
+            of the functions stops the program: with <code>Any x = true;</code>, <code>tell(x)</code> ends
+            with <Diag code="FLET2005"/>.
         </Margin>
 
         <Recap>

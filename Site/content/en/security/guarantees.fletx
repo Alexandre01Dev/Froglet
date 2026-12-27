@@ -39,35 +39,33 @@ export fun App(): Node {
             is <Diag code="FLET2005"/>.
         </p>
 
-        <h2>What gets through</h2>
         <p>
             The compiler follows <code>null</code> through the types that you write. In a variable without a type, such
-            as <code>lily</code>, it loses sight of it:
+            as <code>lily</code>, it loses sight of it. The program then stops at the call, with <Diag code="FLET2005"/>:
         </p>
         <Example id="security/guarantees/quiet-null"/>
         <p>
-            Write <code>String? lily</code> instead of <code>const lily</code>. The compiler then refuses the call, and
-            proposes a repair. Rarer ways for a <code>null</code> to get through are
-            in <Xref page="reference/types/nullable">Nullable types</Xref>.
+            Write <code>String? lily</code> instead of <code>const lily</code>. The compiler then refuses the call before
+            the program runs, and proposes a repair (<Xref page="reference/types/nullable">Nullable types</Xref>).
         </p>
+
+        <h2>What gets through</h2>
         <p>
-            While the program runs, the result of a function is not compared with its type. Lily is missing
-            from <code>weight</code>, and a <code>UInt8</code> ends at 255:
+            A result of a type such as <code>UInt8</code> is not compared with its range: <code>refill</code> gives back
+            300. A missing <code>return</code> is not reported by the compiler either. The program stops with <Diag code="FLET2006"/> when it
+            gets there:
         </p>
         <Example id="security/guarantees/no-return"/>
         <p>
-            The compiler does not report the missing <code>return</code>. End every path of a function with
-            a <code>return</code> or a <code>throw</code>.
+            End every path of a function with a <code>return</code> or a <code>throw</code>.
         </p>
         <p>
-            A value of type <code>Any</code> can be a text, a number or anything else. A variable that has a type looks at
-            what it gets while the program runs. The parameter of a function, a field and a list do not:
+            A value of type <code>Any</code> can be a text, a number or anything else. A parameter, a field and a variable
+            that has a type look at what they get while the program runs. A list and a <code>Map</code> do not:
         </p>
         <Example id="security/guarantees/from-any"/>
         <p>
-            Put such a value in a variable with a type before you pass it on. A page made
-            with <code>frog build --target web</code> looks at parameters and results too, and stops these three programs
-            with <Diag code="FLET2005"/> or <Diag code="FLET2006"/>.
+            Put such a value in a variable with a type before you add it to a list.
         </p>
         <p>
             A whole number in a list of <code>Float</code> stays an Int, and dividing an Int by an Int drops what comes after
@@ -107,7 +105,7 @@ export fun App(): Node {
             <Xref page="tools/frog/audit">frog audit</Xref> lists the first with their file and line.
         </p>
         <p>
-            All this was run on macOS on 23 December 2026, and most of it on Linux on 19 December. It was not tried on Windows.
+            All this was run on macOS on 27 December 2026. It was not tried on Windows.
         </p>
         <p>
             Conditions of your own, checked as the program runs, are written with <Xref page="std/contracts">contracts</Xref>.

@@ -21,5 +21,6 @@ error FLET1276: Record 'Point' is missing required field 'y'.
   |
 3 | const p = Point(1, 2)   // fields are always named
   |           ^^^^^^^^^^^
-error: Compilation failed: 4 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 4 error(s)
+help: Froglet's rules in one page: frog brief

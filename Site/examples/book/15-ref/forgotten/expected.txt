@@ -5,3 +5,4 @@ error FLET1233: Parameter 'points' requires a ref argument.
   |          ^^^^^
 
 error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

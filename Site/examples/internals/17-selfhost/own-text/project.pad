@@ -1,0 +1,4 @@
+project words {
+    include std
+    capability fs-read "."
+}

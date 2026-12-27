@@ -1,4 +1,4 @@
-// from: 4fb5b8cd
+// from: 74f62a6e
 include std.dom;
 import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xref, Term};
 
@@ -99,11 +99,6 @@ export fun App(): Node {
             (<Diag code="FLET1982"/>) : demandez les valeurs, et additionnez-les après. S’il y a moins de 256 tours, Froglet les
             fait l’un après l’autre.
         </p>
-        <Margin kind="careful">
-            Dans une telle boucle, et dans une lambda que vous donnez à <code>Worker.spawn</code>, servez-vous des constantes du
-            fichier. Un <code>const</code> de la fonction qui l’entoure est accepté, puis le programme s’arrête
-            (<Diag code="FLET2046"/> et <Diag code="FLET2040"/>).
-        </Margin>
 
         <h2>Moss garde le bocal</h2>
         <p>

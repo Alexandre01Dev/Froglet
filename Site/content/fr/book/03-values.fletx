@@ -1,4 +1,4 @@
-// from: 169be383
+// from: ff5a9bac
 include std.dom;
 import site.{Page, Lead, Example, Nodes, Margin, Recap, Exercise, Diag, Xref, Term};
 
@@ -126,9 +126,8 @@ export fun App(): Node {
             nom : <code>var jumps: Int = 3</code> dit la même chose.
         </p>
         <p>
-            Avec les fonctions, il y a un trou. Quand frog ne peut pas savoir ce que contient <code>anything</code>, une
-            fonction qui prend un <code>Int</code> laisse entrer le texte sans rien dire. Le programme s’arrête plus loin, ou
-            pas du tout.
+            Une fonction qui prend un <code>Int</code> veille aussi : donnez-lui <code>anything</code> quand il contient un
+            texte, et le programme s’arrête à l’appel (<Diag code="FLET2005"/>).
         </p>
         <Margin kind="csharp">
             <code>var jumps = 3</code> ne fait pas de <code>jumps</code> un <code>Int</code> pour de bon. Pour cela,

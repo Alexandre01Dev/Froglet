@@ -7,13 +7,13 @@ export fun App(): Node {
         <p>
             The first build of a program is the long one. frog cuts the program into pieces and keeps what it made of
             each, so the next build only makes the pieces that changed. Here is a program of 400 functions, built three
-            times:
+            times, on 27 December 2026, on a Mac with an Apple M1 Pro:
         </p>
         <table>
             <thead><tr><th>Before the build</th><th>What <code>frog build --verbose</code> says</th></tr></thead>
             <tbody>
                 <tr><td>nothing was built yet</td><td><code>reused 0 of 23 LLVM objects</code></td></tr>
-                <tr><td>nothing changed</td><td><code>reused 23 of 23 LLVM objects</code></td></tr>
+                <tr><td>nothing changed</td><td><code>nothing the last build read has changed: its result reused</code></td></tr>
                 <tr><td>one function changed</td><td><code>reused 21 of 23 LLVM objects</code></td></tr>
             </tbody>
         </table>
@@ -49,7 +49,7 @@ export fun App(): Node {
             <li>Cut a very long function into several. A function is never divided between two pieces, so one change in
                 it compiles all of it again.</li>
             <li>Look at the memory of the computer. frog runs several <code>clang</code> at once, and each of them needs
-                memory. On a small computer, <code>FROG_JOBS=2</code>, for two at a time, may be faster.</li>
+            memory. It already starts fewer when little memory is free. On a small computer, <code>FROG_JOBS=2</code>, for two at a time, may be faster.</li>
             <li>On a machine that builds your project after each change, keep the folder <code>~/.frog/cache</code> from
                 one build to the next.</li>
         </ul>

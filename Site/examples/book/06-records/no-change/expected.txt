@@ -5,3 +5,4 @@ error FLET1274: Record field 'jump' is immutable; use 'with' to copy-update it.
   |      ^^^^
 
 error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

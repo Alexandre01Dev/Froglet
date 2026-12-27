@@ -21,5 +21,6 @@ error FLET1293: Function 'move' is missing an argument for parameter 'x'.
   |
 5 | move(dx: 1, 1, 2)       // a positional argument after a named one
   | ^^^^^^^^^^^^^^^^^
-error: Compilation failed: 4 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 4 error(s)
+help: Froglet's rules in one page: frog brief

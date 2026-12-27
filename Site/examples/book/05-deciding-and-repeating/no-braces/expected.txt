@@ -5,3 +5,4 @@ error FLET1110: An if expression requires an 'else' branch.
   |                              ^
 
 error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

@@ -1,4 +1,4 @@
-// from: 29b19d02
+// from: f842c9b1
 // covers: perf-memory.compile-times perf.compile-times.today
 include std.dom;
 import site.{Page, Code, Diag, Xref};
@@ -7,14 +7,15 @@ export fun App(): Node {
     return <Page needs={["perf/index", "backends/c-compilers"]}>
         <p>
             La première construction d’un programme est la plus longue. frog coupe le programme en morceaux et garde ce qu’il
-            a fait de chacun : la fois suivante, il ne refait que les morceaux qui ont changé. Voici un programme de 400
-            fonctions, construit trois fois :
+            a fait de chacun : la fois suivante, il ne refait que les morceaux qui ont changé. Voici un programme de 400 fonctions,
+            construit trois fois le 27 décembre 2026, sur un Mac avec une puce
+            Apple M1 Pro :
         </p>
         <table>
             <thead><tr><th>Avant la construction</th><th>Ce que dit <code>frog build --verbose</code></th></tr></thead>
             <tbody>
                 <tr><td>rien n’a encore été construit</td><td><code>reused 0 of 23 LLVM objects</code></td></tr>
-                <tr><td>rien n’a changé</td><td><code>reused 23 of 23 LLVM objects</code></td></tr>
+                <tr><td>rien n’a changé</td><td><code>nothing the last build read has changed: its result reused</code></td></tr>
                 <tr><td>une fonction a changé</td><td><code>reused 21 of 23 LLVM objects</code></td></tr>
             </tbody>
         </table>
@@ -53,7 +54,7 @@ export fun App(): Node {
             <li>Coupez une très longue fonction en plusieurs. Une fonction n’est jamais partagée entre deux morceaux : au
                 moindre changement, elle est recompilée tout entière.</li>
             <li>Regardez la mémoire de l’ordinateur. frog lance plusieurs <code>clang</code> à la fois, et chacun a besoin de
-                mémoire. Sur un petit ordinateur, <code>FROG_JOBS=2</code>, c’est-à-dire deux à la fois, peut aller plus
+                mémoire. Il en lance déjà moins quand il reste peu de mémoire libre. Sur un petit ordinateur, <code>FROG_JOBS=2</code>, c’est-à-dire deux à la fois, peut aller plus
                 vite.</li>
             <li>Sur une machine qui construit votre projet après chaque changement, conservez le
                 dossier <code>~/.frog/cache</code> d’une construction à l’autre.</li>

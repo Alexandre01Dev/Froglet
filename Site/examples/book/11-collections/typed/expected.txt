@@ -3,5 +3,6 @@ error FLET1226: List element expects 'String', but received 'Int'.
   |
 2 | names.add(42)
   |           ^^
-error: Compilation failed: 1 error
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

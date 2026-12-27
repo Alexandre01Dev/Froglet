@@ -97,11 +97,6 @@ export fun App(): Node {
             (<Diag code="FLET1982"/>): ask for the values, and add them afterwards. With fewer than 256 turns, Froglet runs them
             one after the other.
         </p>
-        <Margin kind="careful">
-            In such a loop, and in a lambda that you give to <code>Worker.spawn</code>, use the constants of the file.
-            A <code>const</code> of the function around it is accepted, and then the program stops
-            (<Diag code="FLET2046"/> and <Diag code="FLET2040"/>).
-        </Margin>
 
         <h2>Moss keeps the jar</h2>
         <p>

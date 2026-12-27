@@ -5,3 +5,4 @@ error FLET1268: Postfix '?' requires an enclosing function with an explicit Resu
   |                       ^
 
 error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

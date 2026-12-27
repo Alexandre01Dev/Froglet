@@ -9,5 +9,6 @@ error FLET1279: A runtime type test cannot check 'Box<Int>': generic type argume
   |
 4 |     return value is Box<Int>
   |                     ^^^^^^^^
-error: Compilation failed: 2 errors
-  → frog check lists every problem of the project without running it.
+
+error: Compilation failed: 2 error(s)
+help: Froglet's rules in one page: frog brief

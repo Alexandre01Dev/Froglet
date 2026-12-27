@@ -1,7 +1,6 @@
-fun supper(flies: Int): String {
-    return "${flies} flies, then ${flies} more";
-}
-
+List<Int> flies = [1];
 Any word = "three";
-print(supper(word));
-Int flies = word;
+flies.add(word);
+print("in the list:", flies);
+Int last = flies[1];
+print("last:", last);

@@ -33,7 +33,7 @@ export fun App(): Node {
         <p>
             Froglet can call a function that has <code>export</code> before it, and that needs nothing from the card,
             such as a texture. <code>sin</code>, products and sums give the same answer on both sides, up to the last
-            digits. <code>normalize</code> and <code>log</code> do not yet: the list is
+            digits. Some functions and forms do not yet: the list is
             in <Xref page="shaders/froglet#what-does-not-work-yet">What does not work yet</Xref>.
         </p>
         <p>

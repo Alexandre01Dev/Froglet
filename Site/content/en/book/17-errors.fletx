@@ -80,9 +80,9 @@ export fun App(): Node {
             one <code>Err</code> line for each reason, frog believes that some are missing, even when they are all there.
         </p>
         <Margin kind="careful">
-            Froglet says nothing when you call <code>share(12, 0);</code> and drop the answer. The failure then goes unseen. The
-            rule <code>must-use-result</code> of <Xref page="reference/diagnostics/flint">Flint</Xref> finds these calls, once
-            you have turned Flint on.
+            A call such as <code>share(12, 0);</code> drops the answer, and the failure goes unseen. In a project made
+            by <code>frog new</code>, frog refuses it (<Diag code="FLINT1006"/>): read the answer with a <code>match</code>, or
+            write <code>var _ = share(12, 0);</code> to drop it on purpose. A file alone gets no such check.
         </Margin>
 
         <h2>Pass it on with ?</h2>

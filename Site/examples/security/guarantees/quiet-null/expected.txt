@@ -1,1 +1,6 @@
-Gone to null.
+error FLET2005: Parameter 'place' expects 'String', but received 'Null'.
+   --> main.flet:10:7
+   |
+10 | print(sign(lily));
+   |       ^^^^^^^^^^
+error: Runtime error

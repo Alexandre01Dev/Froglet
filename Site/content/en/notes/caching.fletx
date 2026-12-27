@@ -40,9 +40,8 @@ export fun App(): Node {
         <Example id="notes/caching/ttl"/>
         <p>
             Each entry keeps the reading of <code>now()</code> when it was stored, and a read past the maximum age
-            removes it. The variable is declared <code>Entry?</code>: with <code>var entry = cache.get(key)</code> the
-            compiler does not see the record's fields, and <code>entry.storedAt</code> is <Diag code="FLET1213"/>. A
-            nullable value is interpolated into a String to be printed, since <code>print</code> refuses it.
+            removes it. A nullable value is interpolated into a String to be printed, since <code>print</code> refuses
+            it.
         </p>
 
         <h2>A folder bounded in size and age</h2>

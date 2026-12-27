@@ -1,4 +1,4 @@
-// from: 23fb2b85
+// from: d5d1c14b
 include std.dom;
 import site.{Page, Lead, Example, Margin, Note, Recap, Exercise, Diag, Xref};
 
@@ -87,9 +87,9 @@ export fun App(): Node {
             même quand elles y sont toutes.
         </p>
         <Margin kind="careful">
-            Froglet ne dit rien quand vous appelez <code>share(12, 0);</code> sans regarder la réponse. L’échec passe alors
-            inaperçu. La règle <code>must-use-result</code> de <Xref page="reference/diagnostics/flint">Flint</Xref> trouve
-            ces appels, une fois que vous avez activé Flint.
+            Un appel comme <code>share(12, 0);</code> laisse tomber la réponse, et l’échec passe inaperçu. Dans un projet
+            créé par <code>frog new</code>, frog le refuse (<Diag code="FLINT1006"/>) : lisez la réponse avec un <code>match</code>,
+            ou écrivez <code>var _ = share(12, 0);</code> pour la laisser de côté exprès. Un fichier seul n’a pas ce contrôle.
         </Margin>
 
         <h2>Faire suivre avec ?</h2>

@@ -1,6 +1,6 @@
 // covers: packages.archive-extraction packages.capability-grants packages.cooldown registry.new-version-cooldown security.archive-safety security.name-confusables security.no-install-code security.source-scan security.supply-chain toolchain-cli.allow-new security.supply-chain.defences
 include std.dom;
-import site.{Page, Example, Code, Note, Xref};
+import site.{Page, Example, Code, Note, Diag, Xref};
 
 export fun App(): Node {
     return <Page needs={["tools/frog/packages", "security/capabilities"]}>
@@ -42,12 +42,22 @@ export fun App(): Node {
 
         <h2>Installing</h2>
         <p>
-            A package cannot ask for a command to be run when it is installed. frog reads its files, and runs nothing of
-            them.
+            A Froglet package cannot ask for a command to be run when it is installed. frog reads its files, and runs
+            nothing of them.
+        </p>
+
+        <h2>Packages of other languages</h2>
+        <p>
+            <code>frog add</code> also takes packages of Rust, Python, Java, C# and C. Froglet does not check their code,
+            and it runs with your rights. frog writes the hash of each package in <code>frog.lock</code>, and refuses to
+            build with one whose files have changed since (<Diag code="FLET1396"/>). A Python package with no ready file
+            for your machine is installed only with <code>--allow-build</code> and its name, for its code then runs. A
+            Rust crate can have a build script, which runs when the program is built: <code>frog add</code> says which
+            ones do. A project with <code>forbid ffi</code> takes none of these packages.
         </p>
 
         <h2>With a registry</h2>
-        <Note>Not in <code>frog</code> yet: packages come from folders on your machine.</Note>
+        <Note>Not in <code>frog</code> yet: a registry of Froglet packages. These come from folders on your machine.</Note>
         <table>
             <thead><tr><th>What the thief tries</th><th>What stops it</th></tr></thead>
             <tbody>

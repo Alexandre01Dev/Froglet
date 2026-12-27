@@ -100,7 +100,8 @@ export fun App(): Node {
         <Example id="book/01-hello/new-project"/>
         <p>
             <code>project.pad</code> says what the project is called and what it uses. Keep its line <code>include
-            std</code>: <code>print</code> comes from there. In <code>main.flet</code>, the greeting is inside
+            std</code>: <code>print</code> comes from there. The last line makes frog refuse an answer that can be an error
+            and that nothing reads (<Xref page="book/17-errors">chapter 17</Xref>). In <code>main.flet</code>, the greeting is inside
             a <Term id="function">function</Term>, and the last line calls it: without that line, nothing is printed. Functions have
             their <Xref page="book/04-functions">chapter</Xref>; for now, you can replace all of <code>main.flet</code> with
             your own lines.

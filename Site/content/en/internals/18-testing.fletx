@@ -89,7 +89,8 @@ export fun App(): Node {
                 results must be the same.</li>
         </ul>
         <p>
-            There is no test yet that runs a native program under a sanitizer, a tool that watches every access to memory.
+            Some tests of the memory, such as <code>GraphAllocator.py</code>, can also build their programs with a sanitizer, a
+            tool that watches every access to memory: run them with <code>--sanitize</code>.
         </p>
 
         <h2>Where to look</h2>

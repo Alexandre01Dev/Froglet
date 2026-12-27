@@ -1,4 +1,4 @@
-// from: 36a62cf6
+// from: be641552
 include std.dom;
 import site.{Page, Example, Code, Xref, Diag};
 
@@ -17,12 +17,13 @@ export fun App(): Node {
             l’a écrit. Voici la partie qui additionne, comme frog l’écrit alors en LLVM IR, le langage qu’il donne
             à <code>clang</code> :
         </p>
-        <Code text={"define i64 @flcall_flet_fn_0(ptr %mod, ptr %status, i64 %p0) {\n  %t1 = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 %p0, i64 %p0)\n  %t2 = extractvalue { i64, i1 } %t1, 1\n  br i1 %t2, label %fail_2, label %int_1, !prof !0"}/>
+        <Code text={"define internal i64 @flcall_flet_fn_0(ptr %mod, ptr noalias nonnull %status, i64 %p0.0) nounwind {\nentry:\n  br label %start\nstart:\n  %t1 = add nuw nsw i64 %p0.0, %p0.0\n  ret i64 %t1\n}"}/>
         <p>
-            Un nombre entre, il est ajouté à lui-même, et un test regarde si le résultat est trop grand pour un Int. Remettez la
+            Un nombre entre et il est ajouté à lui-même. frog a vu qu’il vaut toujours 20 : la somme ne peut pas être trop grande
+            pour un Int, et aucun test n’est nécessaire. Remettez la
             dernière ligne, et le début de la fonction change :
         </p>
-        <Code text={"define { i64, i64 } @flcall_flet_fn_0(ptr %mod, ptr %status, i64 %p0, i64 %q0) {"}/>
+        <Code text={"define internal { i64, i64 } @flcall_flet_fn_0(ptr %mod, ptr noalias nonnull %status, i64 %p0.0, i64 %p0.1) nounwind {"}/>
         <p>
             Chaque valeur voyage maintenant en deux nombres. Le deuxième dit ce qu’est le premier : 2 pour un Int, 6 pour un
             texte. La fonction le regarde, puis prend un chemin sur trois : un pour deux Int, un pour deux Float, un pour tout le
@@ -36,10 +37,10 @@ export fun App(): Node {
 
         <h2>Nos quatre lignes</h2>
         <p>
-            Voici les lignes de <code>jump</code> qui font le travail. Le nom est <code>%p0</code>, et <code>%p1</code> est le 40,
+            Voici les lignes de <code>jump</code> qui font le travail. Le nom est <code>%p0.0</code>, et <code>%p1.0</code> est le 40,
             un nombre tout seul.
         </p>
-        <Code text={"define i64 @flcall_flet_fn_0(ptr %mod, ptr %status, i64 %p0, i64 %p1) {\n  %t6 = call i64 @fletllvm_text_join(i64 %p0, i64 %t5, ptr %room3, ptr %status)\n  %t9 = call i64 @fletllvm_text_append_int(i64 %t6, i64 %p1, i64 1, ptr %room6, ptr %status)\n  %t17 = call i64 @fletllvm_text_append(i64 %t9, i64 %t16, i64 0, ptr null, ptr %status)\n  ret i64 %t17"}/>
+        <Code text={"define internal i64 @flcall_flet_fn_0(ptr %mod, ptr noalias nonnull %status, i64 %p0.0, i64 %p1.0) nounwind {\n  %t6 = call i64 @fletllvm_text_join(i64 %p0.0, i64 %t5, ptr %room3, ptr %status)\n  %t9 = call i64 @fletllvm_text_append_int(i64 %t6, i64 %p1.0, i64 1, ptr %room6, ptr %status)\n  %t17 = call i64 @fletllvm_text_append(i64 %t9, i64 %t16, i64 0, ptr null, ptr %status)\n  ret i64 %t17"}/>
         <p>
             Douze étapes sont devenues trois appels : mettre bout à bout le nom et <code>" jumps "</code>, écrire le 40 à la suite,
             ajouter <code>" cm"</code>. Les deux premiers textes restent dans <code>%room3</code> et <code>%room6</code>, une place

@@ -8,6 +8,6 @@ fun refill(flies: UInt8): UInt8 {
     return flies + 200;
 }
 
+print("flies in the bowl:", refill(100));
 print("Moss weighs", weight("Moss"));
 print("Lily weighs", weight("Lily"));
-print("flies in the bowl:", refill(100));

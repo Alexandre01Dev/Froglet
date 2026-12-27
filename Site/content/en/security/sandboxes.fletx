@@ -12,7 +12,7 @@ export fun App(): Node {
             <thead><tr><th>What runs</th><th>What holds it</th></tr></thead>
             <tbody>
                 <tr><td>a program in a page, such as the examples here</td><td>the browser, as for any script. Its files are in the memory of the page</td></tr>
-                <tr><td>a native program of a project</td><td>the runtime that frog puts in it, for files and variables only (<Xref page="security/grants">grants</Xref>)</td></tr>
+                <tr><td>a native program of a project</td><td>the runtime that frog puts in it, for files, variables and the addresses of its server only (<Xref page="security/grants">grants</Xref>)</td></tr>
                 <tr><td>a script or a mod that a program loads</td><td>Froglet's virtual machine. Not in <code>frog</code> yet: see <Xref page="security/sandboxes#scripts-and-mods">below</Xref></td></tr>
                 <tr><td>a file that belongs to no project, a library made with <code>--lib</code>, a program under <code>frog debug</code></td><td>nothing</td></tr>
             </tbody>

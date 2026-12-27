@@ -88,11 +88,11 @@ export fun App(): Node {
             Suppose the clock is honest, and its <code>project.pad</code> says <code>capabilities fs</code>. That is a
             request, and Lily has not said yes.
         </p>
-        <Code text={"frog install\nerror: New capabilities need your approval\n  A package would reach more than frog.lock grants it:\n    • moss.clock 0.2.0 (not granted anything in frog.lock yet) wants fs (reading and writing files)\n  frog never grants a capability silently: a version that suddenly wants more is how a taken-over package\n  starts. Only 'frog add' grants without asking, and it prints what it grants.\n  → If you trust it, run the same command again with --allow-capability fs."}/>
+        <Code text={"frog install\nerror: New capabilities need your approval\n  A package would reach more than frog.lock grants it:\n    • moss.clock 0.2.0 wants fs (reading and writing files)\n  frog never grants a capability silently: a version that suddenly wants more is how a taken-over package\n  starts. Only 'frog add' grants without asking, and it prints what it grants.\n  → If you trust it, run the same command again with --allow-capability fs."}/>
         <p>
             Why would a clock want files? That is the question to ask before the next command.
         </p>
-        <Code text={"frog install --allow-capability fs\nInstalled\n  + moss.clock 0.2.0\n  1 package\n  granted: moss.clock 0.2.0 may use fs (reading and writing files)"}/>
+        <Code text={"frog install --allow-capability fs\nAlready up to date\n  1 package, all up to date\n  granted: moss.clock 0.2.0 may use fs (reading and writing files)"}/>
         <p>
             Her yes is written in <code>frog.lock</code>, beside the name of the package. Since that file is kept with
             the sources, the others who work on the project see it too.
@@ -103,7 +103,7 @@ export fun App(): Node {
             The usual trick is to steal the account of somebody who writes a well-known package, and to publish a new
             version with something hidden in it.
         </p>
-        <Note>Not in <code>frog</code> yet: <code>frog update</code> and <code>frog add</code>.</Note>
+        <Note>Not in <code>frog</code> yet: <code>frog update</code> and <code>frog add</code> for Froglet packages.</Note>
         <Code text={"frog update pinger\nerror: New capabilities need your approval\n  A package would reach more than frog.lock grants it:\n    • pinger 0.1.0 → 0.1.1 now wants process (starting programs)\n  frog never grants a capability silently. Only 'frog add' grants without asking, and it prints what it grants.\n  → If you trust it, run the same command again with --allow-capability process."}/>
         <p>
             Yesterday <code>pinger</code> needed the network, and today it wants to start programs. The update stops,

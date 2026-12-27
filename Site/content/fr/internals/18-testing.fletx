@@ -1,4 +1,4 @@
-// from: 9785e3c9
+// from: f1a62859
 include std.dom;
 import site.{Page, Example, Code, Xref};
 
@@ -87,7 +87,8 @@ export fun App(): Node {
                 résultats doivent être les mêmes.</li>
         </ul>
         <p>
-            Aucun test ne lance encore un programme natif avec un « sanitizer », un outil qui surveille chaque accès à la mémoire.
+            Certains tests de la mémoire, comme <code>GraphAllocator.py</code>, peuvent aussi construire leurs programmes avec
+            un « sanitizer », un outil qui surveille chaque accès à la mémoire : lancez-les avec <code>--sanitize</code>.
         </p>
 
         <h2>Où regarder</h2>

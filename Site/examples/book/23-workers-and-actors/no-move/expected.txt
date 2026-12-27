@@ -5,3 +5,4 @@ error FLET1980: Argument 1 of Worker.spawn is 'List<Int>': a mutable List, which
   |                                       ^^^^^
 
 error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

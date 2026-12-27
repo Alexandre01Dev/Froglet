@@ -10,10 +10,12 @@ export fun App(): Node {
             and consumes it from two applications.
         </p>
         <Note>
-            <code>frog publish</code>, <code>add</code>, <code>update</code>, <code>search</code> and <code>registry</code> are
-            not in <code>frog</code> yet, and neither is the documentation package that <code>frog doc</code> will
-            write. <code>frog install</code> takes packages from folders. You can follow the page as far as the code of
-            step 2, with <code>{"text { path = \"../text\" }"}</code> under <code>dependencies</code>.
+            <code>frog publish</code>, <code>search</code> and <code>registry</code> are not in <code>frog</code> yet,
+            and <code>frog add</code> and <code>frog update</code> take only packages of other languages.
+            In <code>frog</code> today, <code>frog install</code> takes packages from folders,
+            and <code>frog doc</code> writes the documentation package.
+            You can follow the page as far as <code>frog doc</code> in step 3,
+            with <code>{"text { path = \"../text\" }"}</code> under <code>dependencies</code>.
         </Note>
         <ul>
             <li><code>text</code> (<code>0.1.0</code>): a leaf library exporting <code>bracket</code> and <code>repeat</code>.</li>
@@ -103,8 +105,8 @@ export fun App(): Node {
         </p>
         <Code text={"project weather {\n    version     = \"0.1.0\"\n    froglet     = \"0.1\"\n    description = \"A weather report in JSON\"\n\n    include std\n    startup = \"main.flet\"\n\n    dependencies { json = \"^1.0.0\" }\n}"}/>
         <p>
-            Installing fetches both <code>json 1.0.0</code> and its transitive dependency <code>text 0.1.0</code>,
-            writes <Term id="lock-file">frog.lock</Term>, and runs <code>main.flet</code>:
+            Installing fetches both <code>json 1.0.0</code> and its transitive dependency <code>text 0.1.0</code>, and
+            writes <Term id="lock-file">frog.lock</Term>. Then <code>frog run</code> runs <code>main.flet</code>:
         </p>
         <Code text={"cd ../weather\nfrog install --allow-new\nInstalled\n  + json 1.0.0\n  + text 0.1.0\n  2 packages in 221 ms · 1 downloaded (3.7 KiB)\n\nfrog run\n{ \"city\": \"Lyon\", \"sky\": \"[sunny]\" }"}/>
         <p>

@@ -1,4 +1,4 @@
-// from: 47465f5d
+// from: 73329809
 include std.dom;
 import site.{Page, Lead, Example, Code, Margin, Note, Recap, Exercise, Diag, Xref, Term};
 
@@ -53,8 +53,9 @@ export fun App(): Node {
         </p>
         <Code text={"dependencies {\n    moss.lamp { path = \"lamp\" }\n    lily.battery { path = \"battery\" }\n}"}/>
         <p>
-            Le message parle de <code>frog add</code>, qui écrira cette ligne pour vous. Cette commande n’est pas encore
-            dans <code>frog</code>. <code>frog list</code> y est, et montre qui emprunte quoi :
+            Le message parle de <code>frog add</code>, qui écrira cette ligne pour vous. Pour un paquet Froglet, elle n’est pas encore
+            dans <code>frog</code> : aujourd’hui <code>frog add</code> prend des paquets de Rust, Python, Java, C# et C
+            (<Xref page="ffi/foreign-files">les autres langages</Xref>). <code>frog list</code> y est, et montre qui emprunte quoi :
         </p>
         <Code text={"frog list\nmint.trip 0.1.0\n└── moss.lamp 1.0.0\n    └── lily.battery 0.3.0\n1 direct dependency, 1 indirect"}/>
 
@@ -65,7 +66,7 @@ export fun App(): Node {
             est <Xref page="tools/frogpkg/overview">frogpkg</Xref>. Il n’est pas encore ouvert, et une équipe peut avoir le sien.
         </p>
         <Note>
-            Pas encore dans <code>frog</code> : les commandes d’ici à la fin du chapitre. En
+            Pas encore dans <code>frog</code>, pour les paquets Froglet : les commandes d’ici à la fin du chapitre. En
             attendant, <code>frog install</code> refuse un projet qui emprunte à un registre, et n’y change rien.
         </Note>
         <Code text={"frog add json"}/>

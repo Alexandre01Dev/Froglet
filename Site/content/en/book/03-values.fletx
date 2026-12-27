@@ -117,8 +117,8 @@ export fun App(): Node {
             also come after the name: <code>var jumps: Int = 3</code> says the same.
         </p>
         <p>
-            Functions have a gap here. When frog cannot tell what <code>anything</code> holds, a function that takes
-            an <code>Int</code> lets the text in without a word. The program stops further on, or not at all.
+            A function that takes an <code>Int</code> watches too: hand it <code>anything</code> while it holds a text, and
+            the program stops at the call (<Diag code="FLET2005"/>).
         </p>
         <Margin kind="csharp">
             <code>var jumps = 3</code> does not make <code>jumps</code> an <code>Int</code> for good. Write <code>Int jumps =

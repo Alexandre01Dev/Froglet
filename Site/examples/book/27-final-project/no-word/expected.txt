@@ -1,1 +1,6 @@
-FLET2501: List index must be an Int within bounds.
+error FLET2501: List index must be an Int within bounds.
+  --> main.flet:3:14
+  |
+3 | const word = cli.args()[0];
+  |              ^^^^^^^^^^^^^
+error: Runtime error

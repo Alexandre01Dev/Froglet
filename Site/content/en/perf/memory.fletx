@@ -78,6 +78,10 @@ export fun App(): Node {
             while. A program can ask for it at a quiet moment,
             with <Xref page="std/memory"><code>memory.collect()</code></Xref>.
         </p>
+        <p>
+            At the end of a build, frog may warn that <code>cycle collection may be needed</code>. It could not prove that no
+            such group can form. Your program is right as it is, and <code>--gc-warning off</code> hides the line.
+        </p>
 
         <h2>Try it with less memory</h2>
         <p>
@@ -96,8 +100,9 @@ export fun App(): Node {
         <h2>What your system shows</h2>
         <p>
             The monitor of your system may show more than <code>memory.bytes()</code>. A program keeps most of the
-            memory that it freed, to use it again, and gives everything back when it ends. The
-            option <code>--malloc</code> of <code>frog build</code> is accepted and changes nothing.
+            memory that it freed, to use it again, and gives everything back when it ends. A native
+            program takes its memory from the allocator of your system. <code>frog build --malloc mimalloc</code> builds
+            it with another one, mimalloc.
         </p>
         <Planned>
             <p>

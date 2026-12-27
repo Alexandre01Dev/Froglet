@@ -1,4 +1,4 @@
-// from: 75ecac4b
+// from: 9be6956c
 include std.dom;
 import site.{Page, Example, Diag, Xref};
 
@@ -39,36 +39,36 @@ export fun App(): Node {
             variable <code>UInt8</code> donne <Diag code="FLET2005"/>.
         </p>
 
-        <h2>Ce qui passe quand même</h2>
         <p>
             Le compilateur suit <code>null</code> à travers les types que vous écrivez. Dans une variable sans type,
-            comme <code>lily</code>, il le perd de vue :
+            comme <code>lily</code>, il le perd de vue. Le programme s’arrête alors à l’appel,
+            avec <Diag code="FLET2005"/> :
         </p>
         <Example id="security/guarantees/quiet-null"/>
         <p>
-            Écrivez <code>String? lily</code> à la place de <code>const lily</code>. Le compilateur refuse alors
-            l’appel, et propose une réparation. D’autres chemins, plus rares, laissent passer un <code>null</code> : ils
-            sont dans <Xref page="reference/types/nullable">Types qui acceptent null</Xref>.
+            Écrivez <code>String? lily</code> à la place de <code>const lily</code>. Le compilateur refuse alors l’appel
+            avant le départ, et propose une réparation
+            (<Xref page="reference/types/nullable">Types qui acceptent null</Xref>).
         </p>
+
+        <h2>Ce qui passe quand même</h2>
         <p>
-            Pendant que le programme tourne, le résultat d’une fonction n’est pas comparé à son type. La
-            fonction <code>weight</code> ne connaît pas Lily, et un <code>UInt8</code> ne va que jusqu’à 255 :
+            Un résultat d’un type comme <code>UInt8</code> n’est pas comparé à ses bornes : <code>refill</code> rend
+            300. Le compilateur ne dit rien non plus d’un <code>return</code> qui manque. Le programme s’arrête
+            avec <Diag code="FLET2006"/> quand il y arrive :
         </p>
         <Example id="security/guarantees/no-return"/>
         <p>
-            Le compilateur ne dit rien du <code>return</code> qui manque. Terminez chaque chemin d’une fonction par
-            un <code>return</code> ou un <code>throw</code>.
+            Terminez chaque chemin d’une fonction par un <code>return</code> ou un <code>throw</code>.
         </p>
         <p>
-            Une valeur de type <code>Any</code> peut être un texte, un nombre ou n’importe quoi d’autre. Une variable
-            qui a un type regarde ce qu’elle reçoit pendant que le programme tourne. Le paramètre d’une fonction, un
-            champ et une liste ne le font pas :
+            Une valeur de type <code>Any</code> peut être un texte, un nombre ou n’importe quoi d’autre. Un paramètre, un
+            champ et une variable qui a un type regardent ce qu’ils reçoivent pendant que le programme tourne. Une liste
+            et une <code>Map</code> ne le font pas :
         </p>
         <Example id="security/guarantees/from-any"/>
         <p>
-            Rangez d’abord une telle valeur dans une variable qui a un type. Une page faite
-            avec <code>frog build --target web</code> regarde aussi les paramètres et les résultats, et arrête ces trois
-            programmes avec <Diag code="FLET2005"/> ou <Diag code="FLET2006"/>.
+            Rangez d’abord une telle valeur dans une variable qui a un type, avant de l’ajouter à une liste.
         </p>
         <p>
             Un nombre entier rangé dans une liste de <code>Float</code> reste un Int, et diviser un Int par un Int
@@ -111,8 +111,7 @@ export fun App(): Node {
             ligne.
         </p>
         <p>
-            Tout cela a été essayé sur macOS le 23 décembre 2026, et en grande partie sous Linux le 19 décembre, mais
-            pas sous Windows.
+            Tout cela a été essayé sur macOS le 27 décembre 2026, mais pas sous Windows.
         </p>
         <p>
             Pour vérifier vos propres conditions pendant que le programme tourne, écrivez

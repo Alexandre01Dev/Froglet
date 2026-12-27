@@ -1,4 +1,4 @@
-// from: 743f9c17
+// from: 9726dfee
 include std.dom;
 import site.{Page, Example, Code, Xref};
 
@@ -49,9 +49,13 @@ export fun App(): Node {
                 change ensuite.</li>
         </ul>
         <p>
-            Si un tour libère peu, le suivant attend une liste plus longue. Le ramasseur garde sa propre mémoire prête depuis le
-            début. Si l’ordinateur lui en refuse davantage, il abandonne ce tour, remet les nombres comme ils étaient, et le
-            programme continue.
+            Si un tour libère peu, le suivant attend une liste plus longue. Le ramasseur a une mémoire à lui, mise de côté au départ, ou plus tard quand frog voit que le programme peut s’en
+            passer au début. Si l’ordinateur lui en refuse davantage, il abandonne ce tour, remet les nombres comme ils étaient, et le programme continue.
+        </p>
+        <p>
+            À la fin d’une construction, frog peut avertir : <code>cycle collection may be needed</code>. Il n’a pas pu prouver
+            qu’aucune boucle ne peut se former. Le programme est juste tel quel, et <code>--gc-warning off</code> cache la
+            ligne.
         </p>
 
         <h2>À chaque thread la sienne</h2>

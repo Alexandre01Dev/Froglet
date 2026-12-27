@@ -11,7 +11,8 @@ export fun App(): Node {
             asked.
         </p>
         <p>
-            In any other native program they record nothing, and you can leave them in: <code>measure</code> runs its
+            <code>frog diagnose main.flet</code> records them with the Tracy profiler, in a build made for
+            that. In any other native program they record nothing, and you can leave them in: <code>measure</code> runs its
             body, and <code>report</code> answers false, as it does in a page, which has no black box.
         </p>
 

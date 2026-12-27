@@ -20,6 +20,10 @@ export fun App(): Node {
             frog writes every line of this kind when it builds the program. While the program runs, nothing has to search the
             memory for what is no longer used, except in the case that follows.
         </p>
+        <p>
+            Some objects are never made. When frog can see that a group of them stays inside one function, it works on their
+            fields directly, and there is nothing to count. <code>frog build --gc reference</code> turns this off.
+        </p>
 
         <h2>Two that hold each other</h2>
         <p>
@@ -47,8 +51,12 @@ export fun App(): Node {
             <li>an object that holds only what it received when it was made. A loop needs something that changes afterwards.</li>
         </ul>
         <p>
-            If a look frees little, the next one waits for a longer list. The collector keeps its own memory ready from the
-            start. If the computer refuses it more, it gives up that look and puts the numbers back, and the program goes on.
+            If a look frees little, the next one waits for a longer list. The collector has memory of its own, set aside at the start, or later when frog can see that the program may do
+            without it at first. If the computer refuses it more, it gives up that look and puts the numbers back, and the program goes on.
+        </p>
+        <p>
+            At the end of a build, frog may warn that <code>cycle collection may be needed</code>. It could not prove that no
+            loop can form. The program is right as it is, and <code>--gc-warning off</code> hides the line.
         </p>
 
         <h2>Each thread its own</h2>

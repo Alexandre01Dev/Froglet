@@ -3,5 +3,6 @@ error FLET1442: Function 'area(width: Int, height: Int = 1)' overlaps 'area(widt
   |
 5 | fun area(width: Int, height: Int = 1): Int {
   |     ^^^^
-error: Compilation failed: 1 error
-  → frog explain FLET1442 shows why, with an example and its fix.
+
+error: Compilation failed: 1 error(s)
+help: Froglet's rules in one page: frog brief

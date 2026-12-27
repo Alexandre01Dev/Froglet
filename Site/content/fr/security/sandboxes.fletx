@@ -1,4 +1,4 @@
-// from: 9c860fef
+// from: 840384f5
 include std.dom;
 import site.{Page, Example, Note, Warning, Diag, Xref};
 
@@ -12,7 +12,7 @@ export fun App(): Node {
             <thead><tr><th>Ce qui tourne</th><th>Ce qui le retient</th></tr></thead>
             <tbody>
                 <tr><td>un programme dans une page, comme les exemples d’ici</td><td>le navigateur, comme pour n’importe quel script. Ses fichiers sont dans la mémoire de la page</td></tr>
-                <tr><td>le programme natif d’un projet</td><td>le runtime que frog met dedans, pour les fichiers et les variables seulement (<Xref page="security/grants">droits pendant l’exécution</Xref>)</td></tr>
+                <tr><td>le programme natif d’un projet</td><td>le runtime que frog met dedans, pour les fichiers, les variables et les adresses de son serveur seulement (<Xref page="security/grants">droits pendant l’exécution</Xref>)</td></tr>
                 <tr><td>un script ou un mod qu’un programme charge</td><td>la machine virtuelle de Froglet. Pas encore dans <code>frog</code> : voyez <Xref page="security/sandboxes#scripts-and-mods">plus bas</Xref></td></tr>
                 <tr><td>un fichier qui n’appartient à aucun projet, une bibliothèque faite avec <code>--lib</code>, un programme sous <code>frog debug</code></td><td>rien</td></tr>
             </tbody>

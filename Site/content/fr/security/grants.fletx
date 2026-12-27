@@ -1,12 +1,13 @@
-// from: 9f713df0
+// from: 6254ca7a
 include std.dom;
-import site.{Page, Example, Code, Note, Warning, Diag, Planned, Xref};
+import site.{Page, Example, Code, Warning, Diag, Planned, Xref};
 
 export fun App(): Node {
     return <Page needs={["security/capabilities"]}>
         <p>
             Pendant qu’il tourne, un programme natif reste tenu aux lignes <code>capability</code> de son projet. Il
-            ouvre les dossiers et les variables qu’elles nomment, et rien d’autre, qu’on l’ait fait
+            ouvre les dossiers et les variables qu’elles nomment, son serveur écoute aux adresses qu’elles nomment, et rien
+            d’autre, qu’on l’ait fait
             avec <code>frog run</code>, <code>frog test</code> ou <code>frog build</code>. Celui-ci peut écrire dans un
             dossier et lire dans un autre :
         </p>
@@ -28,10 +29,10 @@ export fun App(): Node {
                 <tr><td><code>net</code></td><td><code>"localhost:8080"</code>, <code>"*:443"</code>, <code>"*.example.com:443"</code>, ou un hôte sans port, pour tous ses ports</td><td>toutes les adresses</td></tr>
             </tbody>
         </table>
-        <Note>
-            Pas encore dans <code>frog</code> : le serveur auquel <code>net</code> est destiné. Seule la forme de ses
-            valeurs est vérifiée.
-        </Note>
+        <p>
+            <code>net</code> sert au serveur de <Xref page="std/http">std.http</Xref> : <code>listen</code> sur une autre
+            adresse s’arrête avec <Diag code="FLET3006"/>.
+        </p>
         <Warning>
             Nommez toujours un dossier. Avec <code>capability fs</code> tout seul, le programme peut aussi
             modifier <code>project.pad</code>, et s’ouvrir tout le disque pour la prochaine fois que vous le lancerez

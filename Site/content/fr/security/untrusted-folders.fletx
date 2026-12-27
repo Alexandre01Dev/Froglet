@@ -1,4 +1,4 @@
-// from: 0b87a94a
+// from: 34366e21
 include std.dom;
 import site.{Page, Example, Code, Warning, Xref};
 
@@ -24,7 +24,7 @@ export fun App(): Node {
                 <tr><td><code>frog audit</code>, <code>frog list</code></td><td>non, elles ne font que lire</td><td><code>audit.lock</code>, avec <code>frog audit --update</code></td></tr>
                 <tr><td>votre éditeur, par <code>frog lsp</code></td><td>non</td><td>rien</td></tr>
                 <tr><td><code>frog install</code></td><td>non</td><td><code>frog.lock</code> et <code>.frog</code></td></tr>
-                <tr><td><code>frog check --no-fix</code></td><td>non</td><td>la même chose, quand le projet a des paquets</td></tr>
+                <tr><td><code>frog check --no-fix</code></td><td>non</td><td>rien</td></tr>
                 <tr><td><code>frog check</code>, <code>frog fix</code></td><td>non</td><td>les sources aussi : elles y font les réparations dont elles sont sûres</td></tr>
                 <tr><td><code>frog mcp</code></td><td>non</td><td>les sources, quand un agent appelle <code>frog_fix</code> avec <code>apply</code></td></tr>
                 <tr><td><code>frog build</code></td><td>non</td><td>le dossier <code>build</code></td></tr>
